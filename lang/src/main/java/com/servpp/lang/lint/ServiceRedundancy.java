@@ -103,6 +103,9 @@ final class ServiceRedundancy {
         return type != null && types.containsKey(type);
     }
 
+    /** The service type word; a quantum order service has none. */
+    private static String kind(AtomicserviceContext node) { return node.servicetype() == null ? "order" : node.servicetype().getText(); }
+
     private static String implicitCrudType(AtomicserviceContext node) {
         if (node.calculationBody() != null || node.quantumService() != null) return null;
         var params = parameters(node.serviceDefinition());
@@ -154,7 +157,7 @@ final class ServiceRedundancy {
     }
 
     private CopyProjection fieldCopy(Service service) {
-        if (!service.node.servicetype().getText().equals("calculate")
+        if (!kind(service.node).equals("calculate")
                 && !method(service.name()).matches("(prepare|select).*")) return null;
         var assignments = assignments(service);
         if (assignments.isEmpty()) return null;
@@ -249,7 +252,7 @@ final class ServiceRedundancy {
         visit(scenario, AtomiccallContext.class, call -> {
             if (call.Identifier() == null || call.scenarioBranch() != null || call.transactionBreak() != null) return;
             var setter = services.get(method(call.Identifier().getText()));
-            if (setter == null || !setter.node.servicetype().getText().equals("calculate")) return;
+            if (setter == null || !kind(setter.node).equals("calculate")) return;
             var parent = call.getParent();
             if (!inSerialGroup(call)) return;
             for (int i = 1; i < parent.getChildCount(); i++)
@@ -299,7 +302,7 @@ final class ServiceRedundancy {
                         if (inputs.contains(Integer.toString(index))) selectors = List.of(params.get(index));
                 } else if (inputs.isEmpty() && params.size() == 1) selectors = params;
             }
-            if (!query.node.servicetype().getText().equals("query") || selectors.size() != 1) return;
+            if (!kind(query.node).equals("query") || selectors.size() != 1) return;
             var selector = selectors.get(0);
             if (selector.roletype() == null || !selector.roletype().getText().equals(type)
                     || !actual.equals(actual(scenario, read, params, name(selector)))) return;

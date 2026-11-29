@@ -22,6 +22,7 @@ public final class NumericJavaRenderer {
 
     public String statement(IJavaStatement statement) {
         if (statement instanceof QuantumTransferStatement transfer) { return transfer(transfer); }
+        if (statement instanceof OrderStatement order) { return order(order); }
         if (statement instanceof CalculationServiceCall call) {
             String type = call.callee.getBasePackage() + "." + call.callee.getDomainName() + ".handler." + call.callee.getName();
             var args = call.resolvedArguments.stream().map(reference -> {
@@ -71,6 +72,126 @@ public final class NumericJavaRenderer {
                 + (loopDepth > 0 ? "\ncom.servpp.service.transaction.QuantumTransferExecution.leg("
                         + endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination()) + ");" : "")
                 + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();\n}";
+    }
+
+    private static final String ORDER = "com.servpp.service.quantum.order.";
+
+    /** Lowers the order statement to a call of the order port runtime and fills the result slots in place. */
+    private String order(OrderStatement order) {
+        var binding = service.getMarketBinding();
+        // The missing binding is reported as APP_MARKET_BINDING_MISSING before generation; the placeholder only keeps early passes total.
+        if (binding == null || !order.isCancel() && binding.position == null || !bindingComplete(order, binding))
+            return "throw new IllegalStateException(\"APP_MARKET_BINDING_MISSING\");";
+        var java = new StringBuilder("{\n");
+        String marketVariable = service.getLocalVar(order.market()).getName();
+        String result = order.clause("result").text;
+        String ticket = service.getLocalVar(result).getName();
+        String space = ORDER + "OrderCommand.Space";
+        java.append(space).append(" $space = new ").append(space).append("(")
+                .append(factText(marketVariable, binding.keyFact)).append(", ")
+                .append(factText(marketVariable, binding.paymentFact)).append(", ")
+                .append(factText(marketVariable, binding.commodityFact)).append(", ")
+                .append(factDecimal(service.getLocalVar(marketVariable), binding.priceTickFact)).append(", ")
+                .append(factDecimal(service.getLocalVar(marketVariable), binding.quantityTickFact)).append(");\n");
+        String call;
+        if (order.isCancel()) {
+            call = ORDER + "QuantumOrderExecution.cancel(getTransactionResourceId(), $space, " + text(order.clause("order").expression)
+                    + ", " + text(order.clause("owner").expression) + ")";
+        } else {
+            String position = ORDER + "OrderCommand.Position";
+            for (var endpoint : new String[]{"pay", "receive"}) {
+                var reference = endpoint.equals("pay") ? order.pay() : order.receive();
+                String participant = service.getLocalVar(reference.getValue().split("\\.")[0]).getName();
+                java.append(position).append(" $").append(endpoint).append(" = new ").append(position).append("(")
+                        .append(factText(participant, binding.position.keyFact)).append(", ")
+                        .append(factText(participant, binding.position.ownerFact)).append(", ")
+                        .append(factText(participant, binding.position.assetFact)).append(");\n");
+            }
+            String[] payPath = order.pay().getValue().split("\\.");
+            String payParticipant = service.getLocalVar(payPath[0]).getName();
+            String common = "getTransactionResourceId(), $space, $pay, $receive, " + ORDER + "QuantumOrderExecution.payBound("
+                    + payParticipant + ", \"" + payPath[1] + "\")";
+            if (order.kind() == OrderStatement.Kind.LIMIT) {
+                var tif = order.clause("tif");
+                String tifValue = tif.expression == null ? "\"" + tif.text.toUpperCase() + "\""
+                        : ORDER + "QuantumOrderExecution.enumName(" + expression(tif.expression) + ")";
+                call = ORDER + "QuantumOrderExecution.limit(" + common + ", " + orderNumber(order.clause("quantity").expression)
+                        + ", " + orderNumber(order.clause("price").expression) + ", " + tifValue + ", "
+                        + orderNumber(order.clause("makerRate").expression) + ", " + orderNumber(order.clause("takerRate").expression) + ")";
+            } else {
+                var budget = order.clause("budget");
+                var quantity = order.clause("quantity");
+                call = ORDER + "QuantumOrderExecution.market(" + common + ", " + (budget == null ? "null" : orderNumber(budget.expression))
+                        + ", " + (quantity == null ? "null" : orderNumber(quantity.expression)) + ", "
+                        + orderNumber(order.clause("takerRate").expression) + ")";
+            }
+        }
+        java.append(ORDER).append("OrderResult $result = ").append(call).append(";\n");
+        var type = (SppClass) service.getLocalVar(result).getType();
+        java.append(resultSetter(ticket, type.getField("orderId"), "$result.orderId()"));
+        var status = type.getField("status");
+        java.append(NameUtil.getNameCall(ticket + ".status", true)).append("(switch ($result.status()) {\n");
+        for (String member : new String[]{"NEW", "PARTIALLY_FILLED", "FILLED", "CANCELED", "REJECTED"})
+            java.append("case ").append(member).append(" -> ").append(localType(status)).append(".").append(member).append(";\n");
+        java.append("});\n");
+        java.append(resultSetter(ticket, type.getField("remaining"), "$result.remaining()"));
+        var fills = type.getField("fills");
+        var fillType = (SppClass) fills.getType();
+        String element = localType(new SppLocalVar(fillType, "fill"));
+        java.append("java.util.List<").append(element).append("> $fills = new java.util.ArrayList<>();\n")
+                .append("for (").append(ORDER).append("OrderResult.Fill $fill : $result.fills()) {\n")
+                .append(element).append(" $element = new ").append(element).append("();\n");
+        for (String slot : new String[]{"price", "quantity", "amount", "fee"})
+            java.append(resultSetter("$element", fillType.getField(slot), "$fill." + slot + "()"));
+        java.append(resultSetter("$element", fillType.getField("feeAsset"), "$fill.feeAsset()"))
+                .append("$fills.add($element);\n}\n")
+                .append(NameUtil.getNameCall(ticket + ".fills", true)).append("($fills);\n");
+        return java.append("}").toString();
+    }
+
+    /** Every fact the lowering reads exists; an incomplete binding is reported by the domain validation. */
+    private boolean bindingComplete(OrderStatement order, com.servpp.lang.models.app.MarketBinding binding) {
+        var market = service.getLocalVar(order.market());
+        if (market == null || !(market.getType() instanceof SppClass marketType)) return false;
+        for (String fact : new String[]{binding.keyFact, binding.paymentFact, binding.commodityFact, binding.priceTickFact, binding.quantityTickFact})
+            if (fact == null || marketType.getField(fact) == null) return false;
+        if (order.isCancel()) return true;
+        for (var endpoint : new Reference[]{order.pay(), order.receive()}) {
+            var local = service.getLocalVar(endpoint.getValue().split("\\.")[0]);
+            if (local == null || !(local.getType() instanceof SppClass type)) return false;
+            for (String fact : new String[]{binding.position.keyFact, binding.position.ownerFact, binding.position.assetFact})
+                if (fact == null || type.getField(fact) == null) return false;
+        }
+        return true;
+    }
+
+    private String resultSetter(String participant, SppLocalVar field, String value) {
+        String converted = "String".equals(field.getType().getName()) ? value
+                : assignmentValue(value, null, field);
+        return NameUtil.getNameCall(participant + "." + field.getName(), true) + "(" + converted + ");\n";
+    }
+
+    private String factText(String participant, String fact) {
+        return ORDER + "QuantumOrderExecution.text(" + NameUtil.getNameCall(participant + "." + fact) + ")";
+    }
+
+    private String factDecimal(SppLocalVar participant, String fact) {
+        var field = ((SppClass) participant.getType()).getField(fact);
+        String value = NameUtil.getNameCall(participant.getName() + "." + fact);
+        String adapter = field.getNumericAdapter();
+        return adapter == null ? ORDER + "QuantumOrderExecution.decimal(" + value + ")" : adapterDecimal(value, adapter);
+    }
+
+    /** A numeric clause value as BigDecimal; an absent (null) fact stays null for the engine to judge. */
+    private String orderNumber(IExpression expression) {
+        String value = decimal(expression);
+        if (expression instanceof CalculationReference reference && reference.field instanceof SppField)
+            return "(" + reference.getExpr() + " == null ? null : " + value + ")";
+        return value;
+    }
+
+    private String text(IExpression expression) {
+        return ORDER + "QuantumOrderExecution.text(" + expression(expression) + ")";
     }
 
     private String endpointArguments(Reference reference) {

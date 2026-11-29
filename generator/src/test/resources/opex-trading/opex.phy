@@ -1,0 +1,27 @@
+domain opex;
+phy {
+    repository records {
+        adapter jdbcObjectRepository;
+        config default = true;
+        config appDdlTables = true;
+        config persistenceMode = LOCAL; config persistenceResource = records;
+        config datasourceUrl = "${JDBC}";
+        config driverClassName = "org.h2.Driver";
+    }
+    backend tradingCore {
+        adapter localJdbc;
+        quantum tradingUnits;
+        repository records;
+        quantumStore values;
+        config datasourceUrl = "${JDBC}";
+        config driverClassName = "org.h2.Driver";
+    }
+    quantumStore values {
+        adapter jdbcQuantum;
+        config datasourceUrl = "${JDBC}";
+        config driverClassName = "org.h2.Driver";
+        config journalTable = "opex_journal";
+        config valueTable = "opex_value";
+        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore";
+    }
+}

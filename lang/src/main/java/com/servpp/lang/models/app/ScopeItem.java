@@ -19,6 +19,10 @@ public class ScopeItem {
     IConstance.TransactionType transactionType = IConstance.TransactionType.db;
     private String resourceId;
     private boolean implicitDefaultBinding;
+    private boolean orderResource;
+    /** Bound with {@code order resource(unit)}: the service runs in the order engine unit named by the resource id. */
+    public boolean isOrderResource() { return orderResource; }
+    public void setOrderResource(boolean value) { orderResource = value; }
     private boolean quantumResourceInferred;
     public boolean isQuantumResourceInferred() { return quantumResourceInferred; }
     public void setQuantumResourceInferred(boolean value) { quantumResourceInferred = value; }
@@ -328,6 +332,7 @@ public class ScopeItem {
         copy.resourceId = resourceId;
         copy.implicitDefaultBinding = implicitDefaultBinding;
         copy.quantumResourceInferred = quantumResourceInferred;
+        copy.orderResource = orderResource;
         copy.duplicateWindow = duplicateWindow;
         copy.resourceDeclaredBeforeTransactionMode = resourceDeclaredBeforeTransactionMode;
         copy.asyncModifierNames.addAll(asyncModifierNames);

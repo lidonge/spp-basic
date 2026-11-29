@@ -66,6 +66,59 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         getCurrentRuleBlock().setCurrentSerialRule(rule);
     }
     @Override public void exitSerialRule(AppParser.SerialRuleContext ctx) { }
+    @Override public void enterMarkets(AppParser.MarketsContext ctx) {
+        var binding = new com.servpp.lang.models.app.MarketBinding(ctx.name.getText(), ctx.marketType.getText(),
+                getAntlrFile() == null ? "" : getAntlrFile().getName() + ":" + ctx.getStart().getLine() + ":" + (ctx.getStart().getCharPositionInLine() + 1));
+        for (var item : ctx.marketItem()) {
+            if (item.marketFact() != null) {
+                String fact = item.marketFact().fact.getText();
+                switch (item.marketFact().item.getText()) {
+                    case "key" -> binding.keyFact = fact;
+                    case "payment" -> binding.paymentFact = fact;
+                    case "commodity" -> binding.commodityFact = fact;
+                    case "priceTick" -> binding.priceTickFact = fact;
+                    case "quantityTick" -> binding.quantityTickFact = fact;
+                    default -> logSppError(item, "[APP_MARKET_BINDING_MISSING] Unknown markets item " + item.marketFact().item.getText()
+                            + ". Use key, payment, commodity, priceTick, quantityTick, position or feeAccount. Run spp-basic explain APP_MARKET_BINDING_MISSING.");
+                }
+                continue;
+            }
+            var position = item.marketPosition();
+            String kind = position.kind.getText();
+            if (kind.equals("position")) {
+                var value = new com.servpp.lang.models.app.MarketBinding.Position(position.entity.getText(),
+                        position.keyFact.getText(), position.quantumFact.getText());
+                for (var part : position.marketPositionPart()) {
+                    switch (part.role.getText()) {
+                        case "owner" -> value.ownerFact = part.fact.getText();
+                        case "asset" -> value.assetFact = part.fact.getText();
+                        default -> logSppError(item, "[APP_MARKET_BINDING_MISSING] Unknown position part " + part.role.getText()
+                                + ". Use owner or asset. Run spp-basic explain APP_MARKET_BINDING_MISSING.");
+                    }
+                }
+                binding.position = value;
+            } else if (kind.equals("feeAccount")) {
+                binding.feeAccount = new com.servpp.lang.models.app.MarketBinding.FeeAccount(position.entity.getText(),
+                        position.keyFact.getText(), position.quantumFact.getText());
+            } else logSppError(item, "[APP_MARKET_BINDING_MISSING] Unknown markets item " + kind
+                    + ". Use key, payment, commodity, priceTick, quantityTick, position or feeAccount. Run spp-basic explain APP_MARKET_BINDING_MISSING.");
+        }
+        if (getCurrentRuleBlock().getMarketBindings().putIfAbsent(binding.marketType, binding) != null)
+            logSppError(ctx, "[APP_MARKET_BINDING_MISSING] Duplicate markets binding for " + binding.marketType
+                    + ". Run spp-basic explain APP_MARKET_BINDING_MISSING.");
+    }
+    @Override public void exitMarkets(AppParser.MarketsContext ctx) { }
+    @Override public void enterMarketItem(AppParser.MarketItemContext ctx) { }
+    @Override public void exitMarketItem(AppParser.MarketItemContext ctx) { }
+    @Override public void enterMarketFact(AppParser.MarketFactContext ctx) { }
+    @Override public void exitMarketFact(AppParser.MarketFactContext ctx) { }
+    @Override public void enterMarketPosition(AppParser.MarketPositionContext ctx) { }
+    @Override public void exitMarketPosition(AppParser.MarketPositionContext ctx) { }
+    @Override public void enterMarketPositionPart(AppParser.MarketPositionPartContext ctx) { }
+    @Override public void exitMarketPositionPart(AppParser.MarketPositionPartContext ctx) { }
+    @Override public void enterMarketWord(AppParser.MarketWordContext ctx) { }
+    @Override public void exitMarketWord(AppParser.MarketWordContext ctx) { }
+
     @Override public void enterSerialItem(AppParser.SerialItemContext ctx) {
         var rule = getCurrentRuleBlock().getCurrentSerialRule();
         String kind = ctx.getChild(0).getText();

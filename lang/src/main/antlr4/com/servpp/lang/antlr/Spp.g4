@@ -132,6 +132,36 @@ autosort
 
 atomicservice
     : (quantumService 'atomic'? | 'atomic') servicetype serviceDefinition (';' | calculationBody)
+    | quantumService orderMarker serviceDefinition orderBody
+    ;
+
+orderMarker
+    : {getCurrentToken().getText().equals("order")}? Identifier
+    ;
+
+orderBody
+    : '{' orderStatement* '}'
+    ;
+
+orderStatement
+    : orderPlace
+    | orderCancel
+    ;
+
+orderPlace
+    : qualifiedName '=>' qualifiedName orderOn market=Identifier kind=Identifier '{' orderClause* '}'
+    ;
+
+orderCancel
+    : {getCurrentToken().getText().equals("cancel")}? Identifier orderOn market=Identifier '{' orderClause* '}'
+    ;
+
+orderOn
+    : {getCurrentToken().getText().equals("on")}? Identifier
+    ;
+
+orderClause
+    : Identifier ':' expression ';'
     ;
 
 calculationBody
@@ -141,6 +171,7 @@ calculationBody
 calculationStatement
     : calculationBody
     | quantumTransfer ';'
+    | orderStatement
     | calculationAssignment ';'
     | pickLocal ';'
     | calculationLocal ';'

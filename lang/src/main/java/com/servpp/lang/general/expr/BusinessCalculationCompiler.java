@@ -28,6 +28,7 @@ public final class BusinessCalculationCompiler {
                     reference(transfer.qualifiedName(1).getText()), expression(transfer.expression(), domain),
                     sourceLocation(transfer.getStart()));
         }
+        if (ctx.orderStatement() != null) return order(ctx.orderStatement(), domain);
         if (ctx.atomiccall() != null) {
             var call = ctx.atomiccall();
             if (call.readBinding() != null || call.uniqueModifier() != null)
@@ -137,6 +138,41 @@ public final class BusinessCalculationCompiler {
             pick.pickKeys.add(new CalculationControl.PickKey(key.Identifier().getText(), value, match));
         }
         return pick;
+    }
+    /** Builds the order statement; clause shape and typing are checked by the order validator. */
+    public static OrderStatement order(SppParser.OrderStatementContext ctx, com.servpp.lang.models.SppDomain domain) {
+        OrderStatement statement;
+        java.util.List<SppParser.OrderClauseContext> clauses;
+        if (ctx.orderPlace() != null) {
+            var place = ctx.orderPlace();
+            String kind = place.kind.getText();
+            statement = new OrderStatement(kind.equals("market") ? OrderStatement.Kind.MARKET : OrderStatement.Kind.LIMIT,
+                    reference(place.qualifiedName(0).getText()), reference(place.qualifiedName(1).getText()),
+                    place.market.getText(), sourceLocation(place.getStart()));
+            if (!kind.equals("limit") && !kind.equals("market"))
+                throw new IllegalArgumentException(sourceLocation(place.kind) + " [SPP_ORDER_STATEMENT_PLACE] An order statement is limit or market, not "
+                        + kind + ". Run spp-basic explain SPP_ORDER_STATEMENT_PLACE.");
+            clauses = place.orderClause();
+        } else {
+            var cancel = ctx.orderCancel();
+            statement = new OrderStatement(OrderStatement.Kind.CANCEL, null, null, cancel.market.getText(), sourceLocation(cancel.getStart()));
+            clauses = cancel.orderClause();
+        }
+        for (var clause : clauses) {
+            String name = clause.Identifier().getText();
+            String location = sourceLocation(clause.getStart());
+            var value = clause.expression();
+            boolean bare = value instanceof SppParser.PrimExprContext primary && primary.primaryExpr().primaryExprQualified() != null
+                    && !value.getText().contains(".") && !value.getText().contains("[");
+            if (name.equals("result")) {
+                statement.clauses().add(new OrderStatement.Clause(name, null, value.getText(), location));
+            } else if (name.equals("tif") && bare) {
+                statement.clauses().add(new OrderStatement.Clause(name, null, value.getText(), location));
+            } else {
+                statement.clauses().add(new OrderStatement.Clause(name, expression(value, domain), value.getText(), location));
+            }
+        }
+        return statement;
     }
     private static CalculationControl local(SppParser.CalculationLocalContext ctx, com.servpp.lang.models.SppDomain domain) {
         String typeName = ctx.getChild(0).getText();

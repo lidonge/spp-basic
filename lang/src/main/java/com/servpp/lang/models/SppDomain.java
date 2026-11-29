@@ -255,6 +255,7 @@ public class SppDomain {
         errors.addAll(validateScenarioConditions());
         errors.addAll(validateScenarioCalls());
         errors.addAll(validateQuantumCallBounds());
+        errors.addAll(validateQuantumOrders());
         errors.addAll(validateScenarioContracts());
         errors.addAll(validateScenarioResults());
         errors.addAll(validateScenarioFailures());
@@ -747,8 +748,7 @@ public class SppDomain {
                         // The field may be a plain fact of the caller role when the callee is bound to a provider quantum update.
                         boolean viaProvider = !field.isQuantum() && call.getCallee() != target;
                         if (!field.isQuantum() && !viaProvider) continue;
-                        if (target == null || target.getQuantumServiceAttributes().stream().noneMatch(attribute ->
-                                attribute.getArgumentIndex() == argumentIndex && attribute.getPropertyName().equals(property))) {
+                        if (target == null || !target.ownsQuantumPosition(argumentIndex, property)) {
                             errors.add(label + "interval must target a conserved attribute of this quantum call: " + bound.path);
                             continue;
                         }
@@ -764,6 +764,99 @@ public class SppDomain {
         }
     }
 
+    /**
+     * Quantum order services: the APP binds the market ({@code markets ... for Market}) and the service
+     * ({@code order resource(unit)}), and a scenario transaction places at most one order.
+     */
+    private List<String> validateQuantumOrders() {
+        List<String> errors = new ArrayList<>();
+        for (var unit : mapsOfClass.values()) {
+            if (!(unit instanceof SppService service) || !service.isOrderService()) continue;
+            var order = service.getOrderStatement();
+            if (order == null) continue;
+            String where = order.sourceLocation() == null ? "" : order.sourceLocation() + " ";
+            String prefix = where + "[APP_MARKET_BINDING_MISSING] Quantum order " + service.getFuncName();
+            String hint = " Run spp-basic explain APP_MARKET_BINDING_MISSING.";
+            var marketLocal = service.getLocalVar(order.market());
+            String marketTypeName = marketLocal != null && marketLocal.getType() != null ? marketLocal.getType().getName() : order.market();
+            var binding = ruleBlock.getMarketBindings().get(marketTypeName);
+            if (service.getScopeItem() == null || !service.getScopeItem().isOrderResource())
+                errors.add(prefix + " has no order resource binding. Write order resource(unit) " + service.getFuncName() + "; in the APP scope." + hint);
+            if (binding == null) {
+                errors.add(prefix + " is placed on " + marketTypeName + ", which has no markets binding. Write markets name for "
+                        + marketTypeName + " { key ...; payment ...; commodity ...; priceTick ...; quantityTick ...; position ...; } in the APP." + hint);
+                continue;
+            }
+            service.setMarketBinding(binding);
+            var marketVar = service.getLocalVar(order.market());
+            if (marketVar != null && marketVar.getType() instanceof SppClass marketType) {
+                for (var item : new String[][]{{"key", binding.keyFact}, {"payment", binding.paymentFact}, {"commodity", binding.commodityFact},
+                        {"priceTick", binding.priceTickFact}, {"quantityTick", binding.quantityTickFact}}) {
+                    if (item[1] == null) errors.add(binding.sourceLocation + " [APP_MARKET_BINDING_MISSING] The markets binding " + binding.name
+                            + " lacks the " + item[0] + " item." + hint);
+                    else if (marketType.getField(item[1]) == null) errors.add(binding.sourceLocation + " [APP_MARKET_BINDING_MISSING] The markets binding "
+                            + binding.name + " names " + item[1] + " as " + item[0] + ", but " + marketType.getName() + " has no such fact." + hint);
+                }
+            }
+            if (order.isCancel()) continue;
+            if (binding.position == null) {
+                errors.add(binding.sourceLocation + " [APP_MARKET_BINDING_MISSING] The markets binding " + binding.name
+                        + " lacks the position item, so the order's pay and receive accounts cannot be mapped." + hint);
+                continue;
+            }
+            for (var endpoint : new String[]{order.pay().getValue(), order.receive().getValue()}) {
+                var local = service.getLocalVar(endpoint.split("\\.")[0]);
+                if (local == null || !(local.getType() instanceof SppClass type)) continue;
+                for (var fact : new String[]{binding.position.keyFact, binding.position.ownerFact, binding.position.assetFact}) {
+                    if (fact == null) errors.add(binding.sourceLocation + " [APP_MARKET_BINDING_MISSING] The position item of "
+                            + binding.name + " needs a key, an owner and an asset fact." + hint);
+                    else if (type.getField(fact) == null) errors.add(binding.sourceLocation + " [APP_MARKET_BINDING_MISSING] The position item of "
+                            + binding.name + " names the fact " + fact + ", but " + type.getName() + " has none." + hint);
+                }
+                if (type.getField(binding.position.quantumFact) == null) errors.add(binding.sourceLocation
+                        + " [APP_MARKET_BINDING_MISSING] The position item of " + binding.name + " names the quantum fact "
+                        + binding.position.quantumFact + ", but " + type.getName() + " has none." + hint);
+            }
+        }
+        for (var unit : mapsOfClass.values()) if (unit instanceof SppScenario scene) orderPerTransaction(scene, scene.getServiceBody().getSppServiceCallList(), errors);
+        return errors.stream().distinct().toList();
+    }
+
+    private void orderPerTransaction(SppScenario scene, List<IServiceBodyStatement> statements, List<String> errors) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            if (statement instanceof TransactionBlock block && !isNestedSharedTransaction(block)) {
+                var orders = new ArrayList<SppServiceCall>();
+                collectOrderCalls(block.getTransactionCallList(), orders);
+                for (int index = 1; index < orders.size(); index++) {
+                    var call = orders.get(index);
+                    errors.add((call.sourceLocation == null ? "" : call.sourceLocation + " ") + "[SPP_ORDER_SINGLE_PER_TRANSACTION] Scenario "
+                            + scene.getFuncName() + " calls " + call.getCallee().getFuncName() + " after "
+                            + orders.get(0).getCallee().getFuncName() + " in one transaction. One transaction carries one order call; use a second scenario."
+                            + " Run spp-basic explain SPP_ORDER_SINGLE_PER_TRANSACTION.");
+                }
+            }
+            for (var children : statementChildren(statement)) orderPerTransaction(scene, children, errors);
+        }
+    }
+    private boolean isNestedSharedTransaction(TransactionBlock block) {
+        for (var parent = block.getParent(); parent != null; parent = parent.getParent())
+            if (parent instanceof TransactionBlock && "REQUIRED".equals(block.getPropagation())) return true;
+        return false;
+    }
+    private void collectOrderCalls(List<IServiceBodyStatement> statements, List<SppServiceCall> orders) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            if (statement instanceof SppServiceCall call) {
+                SppService target = call.getCallee();
+                while (target != null && target.getLocalServiceProvider() != null) target = target.getLocalServiceProvider();
+                if (target != null && target.isOrderService()) orders.add(call);
+            }
+            if (statement instanceof TransactionBlock nested && !"REQUIRED".equals(nested.getPropagation())) continue;
+            for (var children : statementChildren(statement)) collectOrderCalls(children, orders);
+        }
+    }
+
     /** Every position a quantum update call can debit needs an explicit entry in the call bounds; no limit is written [null, null]. */
     private void requireDebitBounds(SppScenario scene, SppServiceCall call, List<String> errors) {
         SppService target = call.getCallee();
@@ -774,10 +867,11 @@ public class SppDomain {
             String argument = call.getSppParameterList().get(debit.getKey()).getName();
             for (String property : debit.getValue())
                 if (call.getQuantumBounds().stream().noneMatch(bound -> bound.path.equals(argument + "." + property)))
-                    errors.add((call.sourceLocation == null ? "" : call.sourceLocation + " ") + "[SPP_QUANTUM_BOUND_REQUIRED] Scenario "
+                    errors.add((call.sourceLocation == null ? "" : call.sourceLocation + " ") + "[" + (target.isOrderService() ? "SPP_ORDER_SCENARIO_BOUNDS" : "SPP_QUANTUM_BOUND_REQUIRED") + "] Scenario "
                             + scene.getFuncName() + " calls " + call.getCallee().getFuncName() + ", which debits " + argument + "." + property
                             + ", without a bound for it. Write bounds { " + argument + "." + property
-                            + ": [minimum, maximum]; } from the customer contract, or [null, null] for no limit. Run spp-basic explain SPP_QUANTUM_BOUND_REQUIRED.");
+                            + ": [minimum, maximum]; } from the customer contract, or [null, null] for no limit. Run spp-basic explain "
+                            + (target.isOrderService() ? "SPP_ORDER_SCENARIO_BOUNDS" : "SPP_QUANTUM_BOUND_REQUIRED") + ".");
         }
     }
 
@@ -7703,7 +7797,7 @@ public class SppDomain {
                 String mode = scopeItem.getTransactionModeName();
                 addTransactionResourceMode(resourceId, mode, service.getFuncName(), resourceModes,
                         resourceServices, errors);
-                if (scopeItem.getTransactionType() != IConstance.TransactionType.quantum) {
+                if (scopeItem.getTransactionType() != IConstance.TransactionType.quantum || scopeItem.isOrderResource()) {
                     continue;
                 }
                 // A shared deployment resource hosts independent inferred conservation groups.

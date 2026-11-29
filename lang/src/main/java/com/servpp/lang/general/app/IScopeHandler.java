@@ -88,7 +88,7 @@ public interface IScopeHandler extends IApplicationHandler {
         ScopeDefine scope = getLastElement(getCurrentRuleBlock().getAppScope().getScopelist());
         ScopeItem item = getLastElement(scope.getScopeItems());
         if (item.getTransactionType() == IConstance.TransactionType.quantum && item.getResourceId() != null
-                && item.getQuantumConservationAttributeIds().isEmpty() && item.getPersistenceRules().isEmpty()) {
+                && item.getQuantumConservationAttributeIds().isEmpty() && item.getPersistenceRules().isEmpty() && !item.isOrderResource()) {
             logSppError(ctx, "Quantum resource " + item.getResourceId()
                     + " must declare at least two conserved quantum attributes, or bind a persistence-only service.");
         }
@@ -210,6 +210,22 @@ public interface IScopeHandler extends IApplicationHandler {
 
     @Override
     default void exitResourceModifier(AppParser.ResourceModifierContext ctx) {
+    }
+
+    /** {@code order resource(unit) service;} binds a quantum order service to the order engine unit. */
+    @Override
+    default void enterOrderResourceModifier(AppParser.OrderResourceModifierContext ctx) {
+        RuleBlock ruleBlock = getCurrentRuleBlock();
+        ScopeDefine scopeDefine = getLastElement(ruleBlock.getAppScope().getScopelist());
+        ScopeItem scopeItem = getLastElement(scopeDefine.getScopeItems());
+        scopeItem.setTransactionType(IConstance.TransactionType.quantum);
+        scopeItem.setResourceId(ctx.Identifier(1).getText());
+        scopeItem.setOrderResource(true);
+        if (scopeItem.getService() != null) scopeItem.getService().setQuantumService(true);
+    }
+
+    @Override
+    default void exitOrderResourceModifier(AppParser.OrderResourceModifierContext ctx) {
     }
 
     @Override

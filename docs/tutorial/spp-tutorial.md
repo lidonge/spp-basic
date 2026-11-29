@@ -510,6 +510,56 @@ Each lookup checks both alternatives. One matching position supplies the
 balance. A missing position reads as zero and rejects transfers. An overlapping
 key is an error for both reads and transfers.
 
+### Trade across assets with a quantum order
+
+A transfer (`a -> b : x`) moves one asset between two positions. Trading swaps
+one asset for another, and the matching is the job of an order engine, so
+trading has its own statement and its own service kind. The statement is an
+intent, not a transfer: the engine expands it into same-asset transfers and
+keeps the books conserved.
+
+```spp
+quantum order placeLimit(OrderRequest, Market, TraderContract, PayPosition, ReceivePosition, OrderTicket) {
+    pay.balance => receive.balance on market limit {
+        quantity: request.quantity;
+        price: request.price;
+        tif: request.tif;                    // an enum value, or the literal gtc or ioc
+        makerRate: contract.makerRate;
+        takerRate: contract.takerRate;
+        result: ticket;                      // filled by the engine in the same transaction
+    }
+}
+Scenario serial placeLimitOrder(OrderRequest, Market, TraderContract, PayPosition, ReceivePosition, OrderTicket) {
+    transaction {
+        // ... read the market, the accounts and the contract, run the business checks ...
+        placeLimit(request, market, contract, pay, receive, ticket) bounds { pay.balance: [-contract.creditLine, null]; };
+    }
+}
+```
+
+The service body is exactly one statement. The pay endpoint is debited, so the
+scenario bounds it like any debited position; the bound comes from the customer
+contract, and `-contract.creditLine` is a valid endpoint. The direction (buy or
+sell) follows from the asset of the pay position, so no side is written. A
+`market` order writes `quantity`, `budget` or both (the engine requires exactly
+one to have a value). `cancel on market { order: ...; owner: ...; result: ...; }`
+cancels by order number and needs no bounds. One transaction carries at most
+one order call. The APP binds the market and the service:
+
+```app
+markets exchangeMarkets for Market {
+    key symbol;
+    payment paymentAsset;  commodity commodityAsset;
+    priceTick priceTick;   quantityTick quantityTick;
+    position Position(account) balance owner trader asset asset;
+}
+scope { local { order resource(tradingUnits) placeLimit; } }
+```
+
+See [Quantum order](../quantum-order.md) for the grammar, the diagnostics
+(`SPP_ORDER_*`, `APP_MARKET_BINDING_MISSING`; read one with `spp-basic explain`),
+the order port that a runtime installs, and the complete example.
+
 ## 7. Add a custom technical service
 
 The same example binds `callCounter` using APP:

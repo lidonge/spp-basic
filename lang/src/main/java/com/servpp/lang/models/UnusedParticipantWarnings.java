@@ -80,6 +80,13 @@ final class UnusedParticipantWarnings {
             } else if (statement instanceof RequireStatement require) {
                 expression(require.getCondition(), used);
                 expression(require.getRejectionCode(), used);
+            } else if (statement instanceof OrderStatement order) {
+                path(order.market(), used);
+                if (order.pay() != null) { expression(order.pay(), used); expression(order.receive(), used); }
+                for (var clause : order.clauses()) {
+                    if (clause.expression != null) expression(clause.expression, used);
+                    else if (clause.name.equals("result")) path(clause.text, used);
+                }
             } else if (statement instanceof QuantumTransferStatement transfer) {
                 expression(transfer.source(), used);
                 expression(transfer.destination(), used);

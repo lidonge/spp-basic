@@ -43,6 +43,7 @@ annotatableRule
     | technicalServices
     | serviceInterception
     | serialRule
+    | markets
     ;
 
 legacyForm
@@ -62,6 +63,32 @@ formItem
        ('decimal' '(' decimalPrecision=IntegerLiteral ',' decimalScale=IntegerLiteral ')'
         | {"date".equals(getCurrentToken().getText())}? date=Identifier)? ';'
        | '{' formItem+ '}')
+    ;
+
+markets
+    : {getCurrentToken().getText().equals("markets")}? Identifier name=Identifier 'for' marketType=Identifier '{' marketItem* '}'
+    ;
+
+marketItem
+    : marketFact ';'
+    | marketPosition ';'
+    ;
+
+marketFact
+    : item=marketWord fact=Identifier
+    ;
+
+marketPosition
+    : kind=marketWord entity=Identifier '(' keyFact=Identifier ')' quantumFact=Identifier marketPositionPart*
+    ;
+
+marketPositionPart
+    : role=marketWord fact=Identifier
+    ;
+
+marketWord
+    : Identifier
+    | 'key'
     ;
 
 technicalServices
@@ -628,6 +655,7 @@ scopeModifier
     : ('async' | 'asycn') # asycnModifier
     | transactionModifier # transModifier
     | 'resource' '(' Identifier (',' qualifiedName (',' qualifiedName)*)? ')' # resourceModifier
+    | {getCurrentToken().getText().equals("order")}? Identifier 'resource' '(' Identifier ')' # orderResourceModifier
     | 'reservation' '(' qualifiedName '->' qualifiedName ')' # tccReservationModifier
     | 'snapshot' '(' (snapshotTiming ',')? snapshotTarget (',' snapshotTarget)* ')' snapshotUsing? # snapshotModifier
     | 'repository' '(' repositoryTarget (',' repositoryTarget)* ',' qualifiedName ')' repositoryUsing? ('for' 'update')? repositoryKeyInterception? # repositoryModifier

@@ -41,7 +41,7 @@ public final class StructuralRedundancy {
                         types.add((p.queryKey() == null ? "" : "key ") + (p.roletype() == null ? p.type().getText() : p.roletype().getText()));
                     }
                     services.add(new Service(source, ctx, def.Identifier().getSymbol(), def.Identifier().getText(),
-                            (ctx.quantumService() == null ? "" : "quantum ") + ctx.servicetype().getText(),
+                            (ctx.quantumService() == null ? "" : "quantum ") + (ctx.servicetype() == null ? "order" : ctx.servicetype().getText()),
                             ctx.calculationBody() == null ? List.of() : terminals(ctx.calculationBody()), params, types, ctx));
                 } else if (unit.scenario() != null) {
                     var ctx = unit.scenario(); var def = ctx.serviceDefinition();

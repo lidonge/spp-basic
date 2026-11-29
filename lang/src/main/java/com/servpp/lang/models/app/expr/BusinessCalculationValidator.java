@@ -67,6 +67,7 @@ public final class BusinessCalculationValidator {
     }
     private void statements(List<IJavaStatement> statements) {
         for (IJavaStatement statement : statements) {
+            if (statement instanceof OrderStatement order) { validateOrder(order); continue; }
             if (service.isDeclaredQuantumService() && !(statement instanceof IOperationExpression)
                     && !(statement instanceof CalculationServiceCall)
                     && !(statement instanceof CalculationControl) && !(statement instanceof CalculationRule)
@@ -177,6 +178,170 @@ public final class BusinessCalculationValidator {
                      && service.conservesQuantumAttribute(destination)))) {
             error("Both quantum transfer endpoints must belong to the service's conserved group.");
         }
+    }
+
+    private static final java.util.Map<OrderStatement.Kind, java.util.List<String>> ORDER_REQUIRED = java.util.Map.of(
+            OrderStatement.Kind.LIMIT, java.util.List.of("quantity", "price", "tif", "makerRate", "takerRate", "result"),
+            OrderStatement.Kind.MARKET, java.util.List.of("takerRate", "result"),
+            OrderStatement.Kind.CANCEL, java.util.List.of("order", "owner", "result"));
+    private static final java.util.Map<OrderStatement.Kind, java.util.List<String>> ORDER_OPTIONAL = java.util.Map.of(
+            OrderStatement.Kind.LIMIT, java.util.List.<String>of(),
+            OrderStatement.Kind.MARKET, java.util.List.of("quantity", "budget"),
+            OrderStatement.Kind.CANCEL, java.util.List.<String>of());
+
+    private void orderRule(String code, String location, String message) {
+        rule(code, location, message + " Run spp-basic explain " + code + ".");
+    }
+
+    /** The compile-time checks of a quantum order statement: SPP_ORDER_* (design OPEX2SPP V0.8 section 14.7). */
+    private void validateOrder(OrderStatement order) {
+        String where = order.sourceLocation();
+        if (!service.isOrderService()) {
+            orderRule("SPP_ORDER_STATEMENT_PLACE", where, "An order statement belongs only to the one-statement body of a quantum order service, not to "
+                    + service.getFuncName() + ".");
+            return;
+        }
+        normalizeOrderParticipants(order);
+        var marketVar = service.getLocalVar(order.market());
+        if (marketVar == null || marketVar.getArrayDimension() != 0 || !(marketVar.getType() instanceof SppClass))
+            orderRule("SPP_ORDER_STATEMENT_PLACE", where, "The market after on must be a participant parameter of " + service.getFuncName()
+                    + ", but " + order.market() + " is not.");
+        // Clause shape.
+        var required = ORDER_REQUIRED.get(order.kind());
+        var allowed = new java.util.ArrayList<>(required);
+        allowed.addAll(ORDER_OPTIONAL.get(order.kind()));
+        var seen = new java.util.HashSet<String>();
+        for (var clause : order.clauses()) {
+            if (!allowed.contains(clause.name))
+                orderRule("SPP_ORDER_CLAUSE_UNKNOWN", clause.sourceLocation, "A " + order.kind().name().toLowerCase() + " order has no clause "
+                        + clause.name + "; its clauses are " + String.join(", ", allowed) + ".");
+            else if (!seen.add(clause.name))
+                orderRule("SPP_ORDER_CLAUSE_UNKNOWN", clause.sourceLocation, "Clause " + clause.name + " is written twice.");
+        }
+        for (String name : required) if (!seen.contains(name))
+            orderRule("SPP_ORDER_CLAUSE_MISSING", where, "A " + order.kind().name().toLowerCase() + " order requires the clause " + name + ".");
+        if (order.kind() == OrderStatement.Kind.MARKET && !seen.contains("quantity") && !seen.contains("budget"))
+            orderRule("SPP_ORDER_CLAUSE_EXCLUSIVE", where, "A market order needs a quantity clause or a budget clause. Write at least one;"
+                    + " the engine requires exactly one of them to have a value at run time.");
+        // Clause types.
+        for (var clause : order.clauses()) {
+            if (!allowed.contains(clause.name) || clause.name.equals("result")) continue;
+            if (clause.name.equals("tif")) {
+                if (clause.expression == null) {
+                    if (!clause.text.equals("gtc") && !clause.text.equals("ioc"))
+                        orderRule("SPP_ORDER_TIF_LITERAL", clause.sourceLocation, "The tif literal " + clause.text + " is not gtc or ioc.");
+                } else {
+                    Kind kind = type(clause.expression);
+                    var enumeration = clause.expression.getReturnType() instanceof SppEnum e ? e : null;
+                    if (kind != Kind.ENUM || enumeration == null
+                            || enumeration.getItems().stream().noneMatch(item -> item.getName().equals("GTC"))
+                            || enumeration.getItems().stream().noneMatch(item -> item.getName().equals("IOC")))
+                        orderRule("SPP_ORDER_CLAUSE_TYPE", clause.sourceLocation,
+                                "The tif clause must be gtc, ioc or an enum value whose enum has the members GTC and IOC.");
+                }
+                continue;
+            }
+            Kind kind = type(clause.expression);
+            boolean numeric = !clause.name.equals("order") && !clause.name.equals("owner");
+            boolean ok = numeric ? kind == Kind.NUMBER : clause.name.equals("order") ? kind == Kind.STRING : kind == Kind.STRING || kind == Kind.NUMBER;
+            if (!ok) orderRule("SPP_ORDER_CLAUSE_TYPE", clause.sourceLocation, "The " + clause.name + " clause must be "
+                    + (numeric ? "a number" : clause.name.equals("order") ? "a String order id" : "a String or number owner")
+                    + ", but " + kind.name().toLowerCase() + " was written.");
+        }
+        // Endpoints.
+        if (!order.isCancel()) {
+            SppLocalVar payOwner = orderEndpoint(order.pay(), "pay", where);
+            SppLocalVar receiveOwner = orderEndpoint(order.receive(), "receive", where);
+            if (payOwner != null && receiveOwner != null) {
+                if (order.pay().getValue().equals(order.receive().getValue()) || payOwner == receiveOwner)
+                    orderRule("SPP_ORDER_ENDPOINT", where, "The pay and receive endpoints are the same participant. Use two roles of the position,"
+                            + " one for the pay account and one for the receive account.");
+                else if (payOwner.getType().getName().equals(receiveOwner.getType().getName()))
+                    orderRule("SPP_ORDER_ENDPOINT", where, "The pay and receive endpoints have the same participant type "
+                            + payOwner.getType().getName() + ". Declare two roles over the position so the accounts are told apart.");
+            }
+        }
+        // Result slots.
+        var resultClause = order.clause("result");
+        if (resultClause != null) validateOrderResult(resultClause);
+    }
+
+    /** A participant is written by short name or by type name; later steps see the short name of the parameter. */
+    private String participantName(String name) {
+        if (service.getLocalVar(name) != null) return name;
+        var matches = service.getServiceBody().getSppLocalVarList().stream()
+                .filter(local -> local.getArrayDimension() == 0 && local.getType() != null && local.getType().getName().equals(name)).toList();
+        return matches.size() == 1 ? matches.get(0).getName() : name;
+    }
+    private void normalizeOrderParticipants(OrderStatement order) {
+        order.setMarket(participantName(order.market()));
+        if (order.pay() != null) { normalizeReference(order.pay()); normalizeReference(order.receive()); }
+        for (var clause : order.clauses()) {
+            if (clause.name.equals("result")) clause.text = participantName(clause.text);
+            else if (clause.expression != null) normalizeExpression(clause.expression);
+        }
+    }
+    private void normalizeReference(Reference reference) {
+        String value = reference.getValue();
+        int dot = value.indexOf('.');
+        String root = dot < 0 ? value : value.substring(0, dot);
+        String name = participantName(root);
+        if (!name.equals(root)) reference.setValue(name + (dot < 0 ? "" : value.substring(dot)));
+    }
+    private void normalizeExpression(IExpression expression) {
+        if (expression instanceof Reference reference) normalizeReference(reference);
+        else if (expression instanceof ConditionalExpression choice) {
+            normalizeExpression(choice.getCondition()); normalizeExpression(choice.getWhenTrue()); normalizeExpression(choice.getWhenFalse());
+        } else if (expression instanceof CalculationFunction function) function.getArguments().forEach(this::normalizeExpression);
+        else if (expression instanceof IOperationExpression operation) {
+            if (operation.getLeft() != null) normalizeExpression(operation.getLeft());
+            if (operation.getRight() != null) normalizeExpression(operation.getRight());
+        }
+    }
+
+    private SppLocalVar orderEndpoint(Reference reference, String role, String where) {
+        String[] path = reference.getValue().split("\\.");
+        var participant = path.length == 2 ? service.getLocalVar(path[0]) : null;
+        type(reference);
+        if (participant != null && participant.getArrayDimension() == 0
+                && resolve(reference.getValue()) instanceof SppField field && field.isQuantum()
+                && field.getArrayDimension() == 0 && NumericBinding.isNumeric(field.getType().getName()))
+            return participant;
+        orderRule("SPP_ORDER_ENDPOINT", where, "The " + role + " endpoint " + reference.getValue()
+                + " must be a scalar numeric quantum fact of a participant parameter.");
+        return null;
+    }
+
+    private void validateOrderResult(OrderStatement.Clause clause) {
+        var result = service.getLocalVar(clause.text);
+        if (result == null || result.getArrayDimension() != 0 || !(result.getType() instanceof SppClass type)) {
+            orderRule("SPP_ORDER_RESULT_SLOT", clause.sourceLocation, "The result " + clause.text + " must be a participant parameter of "
+                    + service.getFuncName() + ".");
+            return;
+        }
+        slot(type, "orderId", "String", clause);
+        slot(type, "remaining", "decimal", clause);
+        var status = type.getField("status");
+        if (status == null || status.getArrayDimension() != 0 || !(status.getType() instanceof SppEnum enumeration)) {
+            orderRule("SPP_ORDER_RESULT_SLOT", clause.sourceLocation, type.getName() + " needs the slot status of an enum type.");
+        } else for (String member : java.util.List.of("NEW", "PARTIALLY_FILLED", "FILLED", "CANCELED", "REJECTED"))
+            if (enumeration.getItems().stream().noneMatch(item -> item.getName().equals(member)))
+                orderRule("SPP_ORDER_RESULT_SLOT", clause.sourceLocation, "The status enum " + enumeration.getName() + " lacks the member " + member + ".");
+        var fills = type.getField("fills");
+        if (fills == null || fills.getArrayDimension() != 1 || !(fills.getType() instanceof SppClass fill)) {
+            orderRule("SPP_ORDER_RESULT_SLOT", clause.sourceLocation, type.getName() + " needs the slot fills, a collection of fill participants.");
+        } else {
+            for (String name : java.util.List.of("price", "quantity", "amount", "fee")) slot(fill, name, "decimal", clause);
+            slot(fill, "feeAsset", "String", clause);
+        }
+    }
+
+    private void slot(SppClass type, String name, String kind, OrderStatement.Clause clause) {
+        var field = type.getField(name);
+        boolean ok = field != null && field.getArrayDimension() == 0 && field.getType() != null
+                && (kind.equals("decimal") ? NumericBinding.isNumeric(field.getType().getName()) : field.getType().getName().equals(kind));
+        if (!ok) orderRule("SPP_ORDER_RESULT_SLOT", clause.sourceLocation, type.getName() + " needs the slot " + name
+                + " of type " + (kind.equals("decimal") ? "a number" : kind) + ".");
     }
 
     private String transferAttribute(Reference reference) {

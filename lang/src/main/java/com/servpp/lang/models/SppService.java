@@ -250,7 +250,12 @@ public class SppService extends SppClass{
     private void collectDebits(List<IJavaStatement> statements, Map<String, String> elements, Map<Integer, Set<String>> debited) {
         if (statements == null) return;
         for (IJavaStatement statement : statements) {
-            if (statement instanceof com.servpp.lang.models.app.expr.QuantumTransferStatement transfer) {
+            if (statement instanceof com.servpp.lang.models.app.expr.OrderStatement order && !order.isCancel()) {
+                String[] parts = order.pay().getValue().split("\\.");
+                if (parts.length != 2) continue;
+                var local = getLocalVar(parts[0]);
+                if (local != null) debited.computeIfAbsent(serviceBody.getSppLocalVarList().indexOf(local), k -> new LinkedHashSet<>()).add(parts[1]);
+            } else if (statement instanceof com.servpp.lang.models.app.expr.QuantumTransferStatement transfer) {
                 String[] parts = transfer.source().getValue().split("\\.");
                 if (parts.length != 2) continue;
                 String parameter = getLocalVar(parts[0]) != null ? parts[0] : elements.get(parts[0]);
@@ -442,6 +447,45 @@ public class SppService extends SppClass{
         return quantumService;
     }
 
+    private boolean orderService;
+    private com.servpp.lang.models.app.MarketBinding marketBinding;
+    /** A {@code quantum order} service: its body is one order statement, executed by the order engine. */
+    public boolean isOrderService() { return orderService; }
+    public void setOrderService(boolean orderService) { this.orderService = orderService; }
+    public com.servpp.lang.models.app.MarketBinding getMarketBinding() {
+        if (marketBinding == null && orderService && getOrderStatement() != null && getDeclaringDomain() != null)
+            marketBinding = getDeclaringDomain().getRuleBlock().getMarketBindings().get(marketTypeName());
+        return marketBinding;
+    }
+    /** The market participant type of the order statement ({@code on Market}). */
+    public String marketTypeName() {
+        var local = getLocalVar(getOrderStatement().market());
+        return local != null && local.getType() != null ? local.getType().getName() : getOrderStatement().market();
+    }
+    public void setMarketBinding(com.servpp.lang.models.app.MarketBinding binding) { this.marketBinding = binding; }
+    /** The order statement of an order service, or null. */
+    public com.servpp.lang.models.app.expr.OrderStatement getOrderStatement() {
+        if (!orderService || declaredBusinessStatements == null) return null;
+        return declaredBusinessStatements.stream().filter(statement -> statement instanceof com.servpp.lang.models.app.expr.OrderStatement)
+                .map(statement -> (com.servpp.lang.models.app.expr.OrderStatement) statement).findFirst().orElse(null);
+    }
+    /** Whether a call-site bound can name this property of the parameter: a conserved attribute, or the pay endpoint of an order. */
+    public boolean ownsQuantumPosition(int argumentIndex, String property) {
+        if (getQuantumServiceAttributes().stream().anyMatch(attribute ->
+                attribute.getArgumentIndex() == argumentIndex && attribute.getPropertyName().equals(property))) return true;
+        var order = getOrderStatement();
+        if (order == null || order.isCancel()) return false;
+        String[] parts = order.pay().getValue().split("\\.");
+        return parts.length == 2 && parts[1].equals(property) && getLocalVar(parts[0]) != null
+                && serviceBody.getSppLocalVarList().indexOf(getLocalVar(parts[0])) == argumentIndex;
+    }
+    /** The Java statement that opens the order transaction participant, in place of conservation. */
+    public String getOrderParticipantMethod() {
+        if (!orderService) return "";
+        return "    @Override\n    public com.servpp.service.transaction.TransactionParticipant getTransactionParticipant() {\n"
+                + "        return new com.servpp.service.quantum.order.QuantumOrderParticipant(getTransactionResourceId());\n    }\n\n";
+    }
+
     public String getQuantumExecutionRequirementStatement() {
         return declaredQuantumService
                 ? "        com.servpp.service.transaction.SourceTransactionBoundary.requireQuantumExecution();"
@@ -552,6 +596,7 @@ public class SppService extends SppClass{
     }
 
     public String getQuantumConservationParticipantMethod() {
+        if (orderService) return getOrderParticipantMethod();
         List<QuantumServiceAttribute> attributes = getQuantumServiceAttributes();
         if (attributes.isEmpty()) {
             return "";

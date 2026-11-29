@@ -46,6 +46,10 @@ public class RuleBlock {
     public AppSerialRule getCurrentSerialRule() { return currentSerialRule; }
     public void setCurrentSerialRule(AppSerialRule rule) { currentSerialRule = rule; }
 
+    private final Map<String, MarketBinding> marketBindings = new java.util.LinkedHashMap<>();
+    /** Market bindings by market participant type name. */
+    public Map<String, MarketBinding> getMarketBindings() { return marketBindings; }
+
     private final TechnicalServices technicalServices = new TechnicalServices();
     public TechnicalServices getTechnicalServices() { return technicalServices; }
     private final Map<String, DomainRoute> domainRoutes = new java.util.LinkedHashMap<>();

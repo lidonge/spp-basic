@@ -1,0 +1,223 @@
+domain opex;
+
+Enum TimeInForce { GTC: "GTC", IOC: "IOC", FOK: "FOK", OTHER: other }
+Enum OrderStatus { NEW: "NEW", PARTIALLY_FILLED: "PARTIALLY_FILLED", FILLED: "FILLED", CANCELED: "CANCELED", REJECTED: "REJECTED", OTHER: other }
+Enum OrderError {
+    MARKET_UNKNOWN: "OX001", MARKET_UNAVAILABLE: "OX002", SIZE_REQUIRED: "OX003", SIZE_AMBIGUOUS: "OX004",
+    TYPE_NOT_ALLOWED: "OX005", BELOW_MIN_ORDER: "OX006", ABOVE_MAX_ORDER: "OX007", ORDER_UNKNOWN: "OX008",
+    PAY_ACCOUNT_NOT_FOUND: "OX009", RECEIVE_ACCOUNT_NOT_FOUND: "OX010", ACCOUNT_NOT_OWNED: "OX011"
+}
+Enum FundsError {
+    ASSET_UNKNOWN: "FX001", AMOUNT_INVALID: "FX002", AMOUNT_PRECISION: "FX003",
+    ACCOUNT_NOT_FOUND: "FX004", ACCOUNT_NOT_OWNED: "FX005", ACCOUNT_ASSET: "FX006"
+}
+
+// 市场定义：业务事实（数据）。tick 与资产代码只在此声明一次，APP 引用。
+Entity Market short market {
+    String(16) symbol;
+    String(8) paymentAsset;
+    String(8) commodityAsset;
+    BigDecimal(20,10) priceTick;
+    BigDecimal(20,10) quantityTick;
+    BigDecimal(30,10) minOrder;
+    BigDecimal(30,10) maxOrder;
+    boolean available;
+    boolean limitEnabled;
+    boolean marketEnabled;
+}
+Entity Asset short asset { String(8) code; BigDecimal(2,0) scale; }
+
+// 客户合约：授信额度与费率。creditLine 无授信时为 0。
+Entity TraderContract short contract {
+    String(24) trader;
+    BigDecimal(30,10) creditLine;
+    BigDecimal(8,6) makerRate;
+    BigDecimal(8,6) takerRate;
+}
+
+// 账户位置：由账户标识唯一确定，开户不在切片内；模拟网关账户每资产一个。
+Entity Position short position { String(24) account; String(24) trader; String(8) asset; quantum BigDecimal(30,10) balance; }
+Entity Gateway short gateway { String(8) asset; quantum BigDecimal(30,10) balance; }
+Role PayPosition short pay;
+Role ReceivePosition short receive;
+take Position as PayPosition;
+take Position as ReceivePosition;
+
+// 请求：下单、撤单、查询共用。下单带付出账户与收取账户；撤单与查询用 orderId。
+Contract OrderRequest short request {
+    String(24) trader;
+    String(16) symbol;
+    String(24) payAccount;
+    String(24) receiveAccount;
+    TimeInForce tif;
+    BigDecimal(30,10) quantity;
+    BigDecimal(30,10) price;
+    BigDecimal(30,10) budget;
+    business("Order number returned by the order engine") String(24) orderId;
+}
+Contract FundsRequest short funds { String(24) trader; String(24) account; String(8) asset; BigDecimal(30,10) amount; }
+take OrderRequest as Market { mapsame; }
+take OrderRequest as TraderContract { mapsame; }
+take FundsRequest as Position { String account = account; }
+take FundsRequest as Gateway { mapsame; }
+take FundsRequest as Asset { String code = asset; }
+
+// 订单结果：固定槽位由 QService 填充；symbol/owner 取自请求，用作查询键。
+Role OrderFill short fill { BigDecimal(30,10) price; BigDecimal(30,10) quantity; BigDecimal(30,10) amount; BigDecimal(30,10) fee; String(8) feeAsset; }
+Role OrderTicket short ticket {
+    String(16) symbol;
+    String(24) owner;
+    business("Order number assigned by the order engine") String(24) orderId;
+    OrderStatus status;
+    BigDecimal(30,10) remaining;
+    OrderFill[] fills;
+}
+take OrderRequest as OrderTicket { mapsame; String owner = trader; }
+
+
+// The request names the two accounts; the roles are keyed from it before they are read.
+atomic calculate keyAccounts(OrderRequest, PayPosition, ReceivePosition) {
+    pay.account = request.payAccount;
+    receive.account = request.receiveAccount;
+}
+atomic check checkMarketKnown(Market) {
+    require(market, OrderError.MARKET_UNKNOWN);
+    require(market.available, OrderError.MARKET_UNAVAILABLE);
+}
+// 两个账户都是已存在、且属于下单人的账户；不存在即拒单，不自动开户。
+atomic check checkOrderAccounts(OrderRequest, PayPosition, ReceivePosition) {
+    require(pay, OrderError.PAY_ACCOUNT_NOT_FOUND);
+    require(receive, OrderError.RECEIVE_ACCOUNT_NOT_FOUND);
+    require(pay.trader == request.trader && receive.trader == request.trader, OrderError.ACCOUNT_NOT_OWNED);
+}
+atomic check checkLimitOrder(OrderRequest, Market) {
+    require(market.limitEnabled, OrderError.TYPE_NOT_ALLOWED);
+    require(request.quantity != null && request.price != null, OrderError.SIZE_REQUIRED);
+    BigDecimal value = request.quantity * request.price;
+    require(value >= market.minOrder, OrderError.BELOW_MIN_ORDER);
+    require(value <= market.maxOrder, OrderError.ABOVE_MAX_ORDER);
+}
+// 按数量不做金额检查；按金额用预算检查（Q-01.6）。
+atomic check checkMarketOrder(OrderRequest, Market) {
+    require(market.marketEnabled, OrderError.TYPE_NOT_ALLOWED);
+    require(request.quantity != null || request.budget != null, OrderError.SIZE_REQUIRED);
+    require(request.quantity == null || request.budget == null, OrderError.SIZE_AMBIGUOUS);
+    require(request.budget == null || request.budget >= market.minOrder, OrderError.BELOW_MIN_ORDER);
+    require(request.budget == null || request.budget <= market.maxOrder, OrderError.ABOVE_MAX_ORDER);
+}
+atomic check checkFundsAmount(FundsRequest, Asset) {
+    require(asset, FundsError.ASSET_UNKNOWN);
+    require(funds.amount > 0, FundsError.AMOUNT_INVALID);
+    require(roundDown(funds.amount, asset.scale) == funds.amount, FundsError.AMOUNT_PRECISION);
+}
+atomic check checkFundsAccount(FundsRequest, Position) {
+    require(position, FundsError.ACCOUNT_NOT_FOUND);
+    require(position.trader == funds.trader, FundsError.ACCOUNT_NOT_OWNED);
+    require(position.asset == funds.asset, FundsError.ACCOUNT_ASSET);
+}
+
+quantum order placeLimit(OrderRequest, Market, TraderContract, PayPosition, ReceivePosition, OrderTicket) {
+    PayPosition.balance => ReceivePosition.balance on Market limit {
+        quantity: OrderRequest.quantity;
+        price: OrderRequest.price;
+        tif: OrderRequest.tif;
+        makerRate: TraderContract.makerRate;
+        takerRate: TraderContract.takerRate;
+        result: OrderTicket;
+    }
+}
+// 市价买卖、按金额或按数量只有一个服务，数量子句二选一，场景不分支（A-001）。
+quantum order placeMarket(OrderRequest, Market, TraderContract, PayPosition, ReceivePosition, OrderTicket) {
+    PayPosition.balance => ReceivePosition.balance on Market market {
+        budget: OrderRequest.budget;
+        quantity: OrderRequest.quantity;
+        takerRate: TraderContract.takerRate;
+        result: OrderTicket;
+    }
+}
+quantum order cancelResting(OrderRequest, Market, OrderTicket) {
+    cancel on Market {
+        order: OrderRequest.orderId;
+        owner: OrderRequest.trader;
+        result: OrderTicket;
+    }
+}
+
+Scenario serial placeLimitOrder(OrderRequest, Market, TraderContract, PayPosition, ReceivePosition, OrderTicket) {
+    transaction {
+        findMarket(market) by request;
+        checkMarketKnown(market),breakTransaction;
+        checkLimitOrder(request, market),breakTransaction;
+        keyAccounts(request, pay, receive);
+        findPayPosition(pay);
+        findReceivePosition(receive);
+        checkOrderAccounts(request, pay, receive),breakTransaction;
+        findTraderContract(contract) by request;
+        placeLimit(request, market, contract, pay, receive, ticket) bounds { pay.balance: [-contract.creditLine, null]; };
+    }
+}
+
+Scenario serial placeMarketOrder(OrderRequest, Market, TraderContract, PayPosition, ReceivePosition, OrderTicket) {
+    transaction {
+        findMarket(market) by request;
+        checkMarketKnown(market),breakTransaction;
+        checkMarketOrder(request, market),breakTransaction;
+        keyAccounts(request, pay, receive);
+        findPayPosition(pay);
+        findReceivePosition(receive);
+        checkOrderAccounts(request, pay, receive),breakTransaction;
+        findTraderContract(contract) by request;
+        placeMarket(request, market, contract, pay, receive, ticket) bounds { pay.balance: [-contract.creditLine, null]; };
+    }
+}
+
+Scenario serial cancelOrder(OrderRequest, Market, OrderTicket) {
+    transaction {
+        findMarket(market) by request;
+        checkMarketKnown(market),breakTransaction;
+        cancelResting(request, market, ticket);
+    }
+}
+
+
+
+quantum update creditDeposit(FundsRequest, Gateway, Position) {
+    Gateway.balance -> Position.balance : FundsRequest.amount;
+}
+quantum update debitWithdrawal(FundsRequest, Position, Gateway) {
+    Position.balance -> Gateway.balance : FundsRequest.amount;
+}
+Scenario serial deposit(FundsRequest, Asset, Gateway, Position) {
+    transaction {
+        findAsset(asset) by funds;
+        checkFundsAmount(funds, asset),breakTransaction;
+        findPosition(position) by funds;
+        checkFundsAccount(funds, position),breakTransaction;
+        findGateway(gateway) by funds;
+        creditDeposit(funds, gateway, position) bounds { gateway.balance: [null, null]; };
+    }
+}
+Scenario serial withdraw(FundsRequest, Asset, Gateway, Position) {
+    transaction {
+        findAsset(asset) by funds;
+        checkFundsAmount(funds, asset),breakTransaction;
+        findPosition(position) by funds;
+        checkFundsAccount(funds, position),breakTransaction;
+        findGateway(gateway) by funds;
+        debitWithdrawal(funds, position, gateway) bounds { position.balance: [0, null]; gateway.balance: [null, null]; };
+    }
+}
+
+// Added for the rollback test: the order is placed, then a later check refuses the transaction.
+atomic check refuseAfterOrder(OrderRequest) { require(request.quantity < 0, OrderError.SIZE_REQUIRED); }
+Scenario serial placeLimitThenRefuse(OrderRequest, Market, TraderContract, PayPosition, ReceivePosition, OrderTicket) {
+    transaction {
+        findMarket(market) by request;
+        keyAccounts(request, pay, receive);
+        findPayPosition(pay);
+        findReceivePosition(receive);
+        findTraderContract(contract) by request;
+        placeLimit(request, market, contract, pay, receive, ticket) bounds { pay.balance: [-contract.creditLine, null]; };
+        refuseAfterOrder(request),breakTransaction;
+    }
+}
