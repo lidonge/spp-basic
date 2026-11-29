@@ -9,6 +9,8 @@ public final class QuantumTransferExecution {
     private static final class Invocation {
         boolean applied;
         QuantumConservationParticipant conservation;
+        String service = "";
+        String resources = "";
     }
 
     private QuantumTransferExecution() { }
@@ -23,6 +25,19 @@ public final class QuantumTransferExecution {
         if (invocation == null || invocation.conservation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
         if (invocation.conservation.samePosition(source, sourceField, destination, destinationField))
             throw rejection("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
+    }
+
+    /** A loop leg is complete: the bounds of both of its positions hold after it. */
+    public static void leg(Object source, String sourceField, Object destination, String destinationField) {
+        Invocation invocation = CURRENT.get();
+        if (invocation == null || invocation.conservation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
+        try { invocation.conservation.checkLegBounds(source, sourceField, destination, destinationField); }
+        catch (QuantumBoundRejection rejected) {
+            // The same rejection the settlement raises, found at the leg: it keeps the settlement phase and the service.
+            TransactionFailureHandling.recordOrigin(rejected, invocation.service, invocation.resources, "QUANTUM_SETTLEMENT");
+            SourceTransactionBoundary.markRollbackOnly(rejected);
+            throw rejected;
+        }
     }
 
     public static void applied() {
@@ -41,6 +56,8 @@ public final class QuantumTransferExecution {
         int previousRecords = boundary.recordCount();
         Invocation previous = CURRENT.get();
         var invocation = new Invocation();
+        invocation.service = service.getName();
+        invocation.resources = String.join(",", boundary.getResourceIds());
         CURRENT.set(invocation);
         try {
             action.run();

@@ -9716,7 +9716,10 @@ public class SppDomain {
     private boolean isIdentityBatchQuery(SppService service, RepositoryHydrationRule rule, SppLocalVar target) {
         return target.getArrayDimension() == 1 && rule.keyTargets().stream().allMatch(key -> {
             var parameter = service.getServiceBody().getLocalVar(key.argumentIndex());
-            return parameter == target && parameter.getType().getName().equals(key.getObjectType());
+            // A role collection is keyed by its own facts or by those of the player that stores them.
+            return parameter == target && (parameter.getType().getName().equals(key.getObjectType())
+                    || parameter.getType() instanceof SppClass role && getSppClass(key.getObjectType()) instanceof SppClass player
+                    && SharedPlayerBinding.player(this, role) == player);
         });
     }
 

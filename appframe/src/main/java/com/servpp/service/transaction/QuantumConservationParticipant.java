@@ -84,7 +84,18 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
      */
     public QuantumConservationParticipant conserveEachArgument(int argumentIndex, String groupId,
                                                                String attributeId, String propertyName) {
-        collectionAttributes.add(new CollectionAttribute(argumentIndex, groupId, attributeId, propertyName));
+        collectionAttributes.add(new CollectionAttribute(argumentIndex, groupId, attributeId, propertyName, null));
+        return this;
+    }
+
+    /**
+     * A collection of roles whose player owns the conserved attribute: every member books the position of its own
+     * player, selected like a scalar played argument. Two such collections of one player, or two members of one
+     * player collection, form one conserved group netted as a whole.
+     */
+    public QuantumConservationParticipant conservePlayedEachArgument(int argumentIndex, String groupId,
+            String logicalId, String propertyName, PlayEndpoint... endpoints) {
+        collectionAttributes.add(new CollectionAttribute(argumentIndex, groupId, logicalId, propertyName, List.of(endpoints)));
         return this;
     }
 
@@ -130,9 +141,10 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
 
     @Override
     public void beforeExecute(TransactionContext context) {
-        expandCollectionAttributes();
         bookedObjectIds.clear();
         Map<PerformerKey, Boolean> performers = new LinkedHashMap<>();
+        lockPerformers(performers);
+        expandCollectionAttributes(performers);
         playedAttributes.forEach((index, played) -> selectPerformer(index, played, performers));
         QuantumTransferExecution.bind(this);
         syncCurrentValuesFromStore(context);
@@ -145,9 +157,8 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         super.afterExecute(context);
         ConservationLedger ledger = context.getOrCreateAttribute(LEDGER_ATTRIBUTE, ConservationLedger::new);
         List<QuantumValue> afterValues = readValues();
-        java.util.Set<String> sharedGroups = new java.util.HashSet<>();
-        for (QuantumAttribute scalar : attributes.subList(0, scalarAttributeCount)) sharedGroups.add(scalar.groupId());
-        for (int i = 0; i < attributes.size(); i++) {
+        java.util.Set<String> sharedGroups = wholeGroups();
+        for (int i : lockOrder()) {
             QuantumAttribute attribute = attributes.get(i);
             BigDecimal before = beforeValues.get(i).value();
             BigDecimal after = afterValues.get(i).value();
@@ -176,8 +187,45 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         ledger.validate();
     }
 
-    private void expandCollectionAttributes() {
+    /**
+     * The existence test of a played position locks its row. Test every position the call can reach in one
+     * order, whatever the loop visits first, so opposite transfers over the same positions cannot deadlock.
+     */
+    private void lockPerformers(Map<PerformerKey, Boolean> performers) {
+        if (collectionAttributes.stream().noneMatch(definition -> definition.endpoints() != null)) return;
+        if (mappedPerformerExists == null) throw new IllegalStateException("QUANTUM_PLAY_LOOKUP_UNAVAILABLE");
+        java.util.TreeSet<PerformerKey> reachable = new java.util.TreeSet<>(java.util.Comparator
+                .comparing(PerformerKey::objectType).thenComparing(PerformerKey::objectId));
+        playedAttributes.values().forEach(played -> collectPerformers(participant(played.logical()), played.endpoints(), reachable));
+        for (CollectionAttribute definition : collectionAttributes) {
+            if (definition.endpoints() == null) continue;
+            for (Object member : members(arguments[definition.argumentIndex()]))
+                if (member != null) collectPerformers(member, definition.endpoints(), reachable);
+        }
+        for (PerformerKey key : reachable)
+            performers.computeIfAbsent(key, candidate -> mappedPerformerExists.test(candidate.objectType(), candidate.objectId()));
+    }
+
+    private void collectPerformers(Object participant, List<PlayEndpoint> endpoints, java.util.Set<PerformerKey> reachable) {
+        if (participant == null) return;
+        for (PlayEndpoint endpoint : endpoints) {
+            String id = mappedObjectId(participant, endpoint);
+            if (id != null) reachable.add(new PerformerKey(objectType(endpoint.attributeId()), id));
+        }
+    }
+
+    private static List<Object> members(Object collection) {
+        List<Object> members = new ArrayList<>();
+        if (collection instanceof Iterable<?> values) values.forEach(members::add);
+        else if (collection != null && collection.getClass().isArray())
+            for (int i = 0; i < java.lang.reflect.Array.getLength(collection); i++)
+                members.add(java.lang.reflect.Array.get(collection, i));
+        return members;
+    }
+
+    private void expandCollectionAttributes(Map<PerformerKey, Boolean> performers) {
         attributes.subList(scalarAttributeCount, attributes.size()).clear();
+        java.util.Set<String> identities = new java.util.HashSet<>();
         for (CollectionAttribute definition : collectionAttributes) {
             Object collection = arguments[definition.argumentIndex()];
             if (collection == null) throw new IllegalStateException("QUANTUM_COLLECTION_REQUIRED");
@@ -187,18 +235,56 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
                 for (int i = 0; i < java.lang.reflect.Array.getLength(collection); i++)
                     members.add(java.lang.reflect.Array.get(collection, i));
             } else throw new IllegalStateException("QUANTUM_COLLECTION_REQUIRED");
-            java.util.Set<String> identities = new java.util.HashSet<>();
             for (Object member : members) {
                 if (member == null) throw new IllegalStateException("QUANTUM_PARTICIPANT_REQUIRED");
                 QuantumAttribute attribute = new QuantumAttribute(definition.groupId(), definition.attributeId(),
                         () -> readNumberProperty(member, definition.propertyName()), definition.argumentIndex(),
                         definition.propertyName(), member);
-                String identity = objectId(attribute);
-                if (JdbcQuantumJournalStore.DEFAULT_OBJECT_ID.equals(identity) || !identities.add(identity))
+                String identity;
+                if (definition.endpoints() != null) {
+                    var chosen = choosePerformer(attribute, definition.endpoints(), performers);
+                    attribute = chosen.attribute();
+                    identity = chosen.objectId();
+                    bookedObjectIds.put(attribute, identity);
+                } else identity = objectId(attribute);
+                // One position is one object: a position reached twice would be two diverging copies.
+                if (JdbcQuantumJournalStore.DEFAULT_OBJECT_ID.equals(identity)
+                        || !identities.add(attribute.attributeId() + "\u0000" + identity))
                     throw new IllegalStateException("QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED");
                 attributes.add(attribute);
             }
         }
+    }
+
+    /** A collection group is netted as a whole unless its members each carry several attributes of their own. */
+    private java.util.Set<String> wholeGroups() {
+        java.util.Set<String> whole = new java.util.HashSet<>();
+        for (QuantumAttribute scalar : attributes.subList(0, scalarAttributeCount)) whole.add(scalar.groupId());
+        Map<String, java.util.Set<Integer>> arguments = new LinkedHashMap<>();
+        Map<String, java.util.Set<String>> ids = new LinkedHashMap<>();
+        for (CollectionAttribute definition : collectionAttributes) {
+            arguments.computeIfAbsent(definition.groupId(), key -> new java.util.HashSet<>()).add(definition.argumentIndex());
+            ids.computeIfAbsent(definition.groupId(), key -> new java.util.HashSet<>()).add(definition.attributeId());
+        }
+        arguments.forEach((group, indices) -> {
+            if (indices.size() > 1 || ids.get(group).size() == 1) whole.add(group);
+        });
+        return whole;
+    }
+
+    /**
+     * With collections the lock order is every position by attribute then identity, whatever the loop visits first,
+     * so two transactions moving between the same positions in opposite directions never wait on each other.
+     */
+    private List<Integer> lockOrder() {
+        List<Integer> order = new ArrayList<>();
+        for (int i = 0; i < attributes.size(); i++) order.add(i);
+        if (collectionAttributes.isEmpty()) return order;
+        Map<Integer, String> ids = new java.util.HashMap<>();
+        for (int i = 0; i < attributes.size(); i++) ids.put(i, attributes.get(i).isArgumentProperty() ? objectId(attributes.get(i)) : "");
+        order.sort(java.util.Comparator.<Integer, String>comparing(i -> attributes.get(i).attributeId())
+                .thenComparing(ids::get));
+        return order;
     }
 
     private Object participant(QuantumAttribute attribute) {
@@ -209,6 +295,22 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         QuantumAttribute from = endpoint(source, sourceField);
         QuantumAttribute to = endpoint(destination, destinationField);
         return from.attributeId().equals(to.attributeId()) && objectId(from).equals(objectId(to));
+    }
+
+    /** Bounds are checked per leg of a loop: a later leg cannot repay a position that an earlier leg overdrew. */
+    void checkLegBounds(Object source, String sourceField, Object destination, String destinationField) {
+        for (QuantumAttribute attribute : List.of(endpoint(source, sourceField), endpoint(destination, destinationField))) {
+            Object participant = participant(attribute);
+            String property = actualProperty(attribute.argumentIndex(), attribute.propertyName());
+            var bound = QuantumInvocationBounds.find(participant, property);
+            if (bound == null) continue;
+            BigDecimal value = toBigDecimal(readNumberProperty(participant, property));
+            BigDecimal minimum = QuantumInvocationBounds.decimal(bound.minimum());
+            BigDecimal maximum = QuantumInvocationBounds.decimal(bound.maximum());
+            if (minimum != null && value.compareTo(minimum) < 0 || maximum != null && value.compareTo(maximum) > 0)
+                throw new QuantumBoundRejection(new QuantumConservationRecord(attribute.groupId(), attribute.attributeId(),
+                        objectId(attribute), value, BigDecimal.ZERO, value, minimum, maximum));
+        }
     }
 
     private QuantumAttribute endpoint(Object instance, String property) {
@@ -271,7 +373,8 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         if (!(context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore store)) {
             return;
         }
-        for (QuantumAttribute attribute : attributes) {
+        for (int position : lockOrder()) {
+            QuantumAttribute attribute = attributes.get(position);
             if (!attribute.isArgumentProperty()) {
                 continue;
             }
@@ -289,11 +392,19 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     }
 
     private void selectPerformer(int index, PlayedAttribute played, Map<PerformerKey, Boolean> performers) {
-        var logical = played.logical();
+        var chosen = choosePerformer(played.logical(), played.endpoints(), performers);
+        attributes.set(index, chosen.attribute());
+        bookedObjectIds.put(chosen.attribute(), chosen.objectId());
+    }
+
+    private record ChosenPerformer(QuantumAttribute attribute, String objectId) { }
+
+    private ChosenPerformer choosePerformer(QuantumAttribute logical, List<PlayEndpoint> endpoints,
+                                            Map<PerformerKey, Boolean> performers) {
         if (mappedPerformerExists == null) throw new IllegalStateException("QUANTUM_PLAY_LOOKUP_UNAVAILABLE");
         QuantumAttribute selected = null;
         String selectedId = null;
-        for (var endpoint : played.endpoints()) {
+        for (var endpoint : endpoints) {
             String id = mappedObjectId(participant(logical), endpoint);
             if (id == null) continue;
             var key = new PerformerKey(objectType(endpoint.attributeId()), id);
@@ -302,13 +413,12 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
             if (selected != null)
                 throw new IllegalStateException("QUANTUM_PLAY_AMBIGUOUS: " + logical.attributeId());
             selected = new QuantumAttribute(logical.groupId(), endpoint.attributeId(), logical.reader(),
-                    logical.argumentIndex(), logical.propertyName(), null);
+                    logical.argumentIndex(), logical.propertyName(), logical.collectionMember());
             selectedId = id;
         }
         if (selected == null)
             throw new IllegalStateException("QUANTUM_PLAY_POSITION_NOT_FOUND: " + logical.attributeId());
-        attributes.set(index, selected);
-        bookedObjectIds.put(selected, selectedId);
+        return new ChosenPerformer(selected, selectedId);
     }
 
     private String mappedObjectId(Object participant, PlayEndpoint endpoint) {
@@ -450,9 +560,14 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         private boolean isArgumentProperty() {
             return argumentIndex >= 0 && propertyName != null;
         }
+
+        /** An attribute is a position in this transaction; the member it wraps is mutable and may hash by value. */
+        @Override public boolean equals(Object other) { return this == other; }
+        @Override public int hashCode() { return System.identityHashCode(this); }
     }
 
-    private record CollectionAttribute(int argumentIndex, String groupId, String attributeId, String propertyName) { }
+    private record CollectionAttribute(int argumentIndex, String groupId, String attributeId, String propertyName,
+                                       List<PlayEndpoint> endpoints) { }
 
     private record QuantumValue(BigDecimal value) {
     }

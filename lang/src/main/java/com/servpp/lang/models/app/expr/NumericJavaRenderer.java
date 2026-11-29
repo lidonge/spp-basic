@@ -16,6 +16,7 @@ public final class NumericJavaRenderer {
     private static final String NUMBERS = "com.servpp.service.numeric.ExactNumbers";
     private final SppService service;
     private int temporary;
+    private int loopDepth;
 
     public NumericJavaRenderer(SppService service) { this.service = service; }
 
@@ -66,6 +67,9 @@ public final class NumericJavaRenderer {
                 + "com.servpp.service.transaction.QuantumTransferExecution.requireDistinct("
                 + endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination()) + ");\n"
                 + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
+                // In a loop every leg stands alone: its bounds hold after it, not only after the whole loop.
+                + (loopDepth > 0 ? "\ncom.servpp.service.transaction.QuantumTransferExecution.leg("
+                        + endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination()) + ");" : "")
                 + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();\n}";
     }
 
@@ -148,6 +152,12 @@ public final class NumericJavaRenderer {
         }).collect(java.util.stream.Collectors.joining(", "));
     }
     private String control(CalculationControl control) {
+        boolean loop = control.kind == CalculationControl.Kind.WHILE || control.kind == CalculationControl.Kind.FOR
+                || control.kind == CalculationControl.Kind.EACH;
+        if (loop) loopDepth++;
+        try { return controlText(control); } finally { if (loop) loopDepth--; }
+    }
+    private String controlText(CalculationControl control) {
         return switch (control.kind) {
             case BLOCK -> "{\n" + statements(control.body) + "}";
             case LOCAL -> declaration(control) + ";\n" + statements(control.body);

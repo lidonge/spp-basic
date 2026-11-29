@@ -153,10 +153,9 @@ public final class DeploymentEnvironmentPlanner {
         service.setQuantumEndpoints(Map.of());
         Set<String> attributes = new LinkedHashSet<>();
         for (String path : service.getTransferPaths()) {
-            String[] parts = path.split("\\.");
-            var argument = service.getLocalVar(parts[0]);
-            if (parts.length == 2 && argument != null && argument.getType() instanceof SppClass type)
-                attributes.add(type.getName() + "." + parts[1]);
+            // An endpoint is a parameter or an element of a for-each over a participant collection parameter.
+            String attribute = service.transferAttributeId(path);
+            if (attribute != null) attributes.add(attribute);
         }
         if (attributes.stream().allMatch(attribute -> quantumIdentities(domain, attribute)
                 .equals(Set.of(domain.getName() + "." + attribute)))) return;

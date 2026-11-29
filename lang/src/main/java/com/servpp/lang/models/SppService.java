@@ -231,6 +231,32 @@ public class SppService extends SppClass{
     private final Set<String> transferPaths = new LinkedHashSet<>();
     Set<String> getTransferPaths() { return transferPaths; }
 
+    /** The attribute a transfer endpoint such as {@code source.pieces} names: its root is a parameter or a for-each element. */
+    String transferAttributeId(String path) {
+        String[] parts = path.split("\\.");
+        if (parts.length != 2) return null;
+        var parameter = getLocalVar(parts[0]);
+        SppCompilationUnit type = parameter != null ? parameter.getType() : loopElementType(declaredBusinessStatements, parts[0]);
+        return type instanceof SppClass participant ? participant.getName() + "." + parts[1] : null;
+    }
+
+    private static SppCompilationUnit loopElementType(List<IJavaStatement> statements, String element) {
+        if (statements == null) return null;
+        for (IJavaStatement statement : statements) {
+            if (statement instanceof com.servpp.lang.models.app.expr.CalculationControl control) {
+                if (control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.EACH
+                        && control.local != null && element.equals(control.local.getName())) return control.local.getType();
+                var found = loopElementType(control.children(), element);
+                if (found != null) return found;
+            } else if (statement instanceof com.servpp.lang.models.app.expr.CalculationRule rule) {
+                var found = loopElementType(rule.getWhenTrue(), element);
+                if (found == null) found = loopElementType(rule.getWhenFalse(), element);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
     record QuantumEndpoint(String attributeId, List<String> keyPaths, Map<String, PlayCodeBinding> codeTables, String storageType) { }
     private Map<String, List<QuantumEndpoint>> quantumEndpoints = Map.of();
 
@@ -473,7 +499,9 @@ public class SppService extends SppClass{
         for (QuantumServiceAttribute attribute : attributes) {
             var endpoints = quantumEndpoints.get(attribute.getAttributeId());
             if (endpoints != null) {
-                method.append("                .conservePlayedArgument(").append(attribute.getArgumentIndex())
+                method.append(serviceBody.getSppLocalVarList().get(attribute.getArgumentIndex()).isParticipantCollection()
+                                ? "                .conservePlayedEachArgument(" : "                .conservePlayedArgument(")
+                        .append(attribute.getArgumentIndex())
                         .append(", \"").append(attribute.getGroupId()).append("\", \"")
                         .append(attribute.getAttributeId()).append("\", \"").append(attribute.getPropertyName()).append("\"");
                 for (var endpoint : endpoints) {
