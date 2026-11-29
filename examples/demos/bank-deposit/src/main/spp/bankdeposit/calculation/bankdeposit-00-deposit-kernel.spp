@@ -1,0 +1,93 @@
+domain bankdeposit;
+
+// Source-derived KSADEP0 4110/4111 and balance formulas in 4150.
+// Account is an immutable input snapshot; plan contains proposed changes.
+
+Role DepositRequest {
+    BigDecimal(19, 2) amount;
+    String currency;
+    int valueDate;
+}
+
+Role DepositAccount {
+    String accountNumber;
+    quantum BigDecimal(19, 2) interestBase;
+    quantum BigDecimal(19, 2) frozenAmount;
+    quantum BigDecimal(19, 2) authorizedAmount;
+    quantum BigDecimal(19, 2) overdraftInterest;
+    quantum BigDecimal(19, 2) collectionInterest;
+    quantum BigDecimal(19, 2) overdraftPrincipal;
+    BigDecimal(19, 2) overdraftExposure;
+    LoanState loanState; // Normal, BadDebt, WrittenOff: decoded business states, not deployment flags.
+}
+
+Role DepositPlan {
+    BigDecimal(19, 2) interestPaid;
+    BigDecimal(19, 2) collectionInterestPaid;
+    BigDecimal(19, 2) principalPaid;
+    BigDecimal(19, 2) newInterestBase;
+    BigDecimal(19, 2) newAvailableBalance;
+    BigDecimal(19, 2) newOverdraftExposure;
+    BigDecimal(19, 2) newAccountBalance;
+    BigDecimal(19, 2) interestBaseIncrease;
+    BigDecimal(19, 2) interestBaseDecrease;
+}
+
+atomic check checkKernelInput(DepositRequest) {
+    require(depositRequest.amount >= 0, RejectionCode.E1095);
+}
+
+atomic calculate calculateDepositPlan(DepositRequest, DepositAccount, DepositPlan) {
+    boolean principalFirst = depositAccount.loanState == LoanState.BAD_DEBT
+        || depositAccount.loanState == LoanState.WRITTEN_OFF;
+    BigDecimal remaining = depositRequest.amount + depositAccount.interestBase - depositAccount.frozenAmount;
+    depositPlan.interestPaid = 0;
+    depositPlan.collectionInterestPaid = 0;
+    depositPlan.principalPaid = 0;
+    if (remaining > 0) {
+        if (principalFirst) {
+            depositPlan.principalPaid = min(remaining, -depositAccount.overdraftPrincipal);
+            remaining -= depositPlan.principalPaid;
+        }
+        depositPlan.interestPaid = min(remaining, -depositAccount.overdraftInterest);
+        remaining -= depositPlan.interestPaid;
+        depositPlan.collectionInterestPaid = min(remaining, -depositAccount.collectionInterest);
+        remaining -= depositPlan.collectionInterestPaid;
+        if (!principalFirst && remaining > 0) {
+            depositPlan.principalPaid = min(remaining, -depositAccount.overdraftPrincipal);
+            remaining -= depositPlan.principalPaid;
+        }
+    }
+    depositPlan.newOverdraftExposure = -depositAccount.overdraftPrincipal - depositPlan.principalPaid;
+    depositPlan.newInterestBase = depositAccount.interestBase
+        + depositRequest.amount
+        - depositPlan.interestPaid
+        - depositPlan.collectionInterestPaid
+        - depositPlan.principalPaid;
+    depositPlan.newAvailableBalance = max(
+        0,
+        depositPlan.newInterestBase - depositAccount.frozenAmount - depositAccount.authorizedAmount
+    );
+    depositPlan.newAccountBalance = depositPlan.newInterestBase
+        + depositAccount.overdraftInterest + depositPlan.interestPaid
+        + depositAccount.collectionInterest + depositPlan.collectionInterestPaid
+        + depositAccount.overdraftPrincipal + depositPlan.principalPaid;
+    depositPlan.interestBaseIncrease = max(0, depositPlan.newInterestBase - depositAccount.interestBase);
+    depositPlan.interestBaseDecrease = max(0, depositAccount.interestBase - depositPlan.newInterestBase);
+}
+
+atomic check checkPlan(DepositRequest, DepositAccount, DepositPlan) {
+    // Derived arithmetic invariant, rather than DepositAccount new claim about COBOL checks.
+    require(
+        depositPlan.newAccountBalance == depositAccount.interestBase
+            + depositAccount.overdraftInterest
+            + depositAccount.collectionInterest
+            + depositAccount.overdraftPrincipal
+            + depositRequest.amount,
+        RejectionCode.NET_BALANCE_INVARIANT
+    );
+}
+
+take BankAccount as DepositAccount {
+    mapsame;
+}

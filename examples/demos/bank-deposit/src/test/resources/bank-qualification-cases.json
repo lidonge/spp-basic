@@ -1,7 +1,7 @@
 [
   {
     "name": "01",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -52,7 +52,7 @@
   },
   {
     "name": "02",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -103,7 +103,7 @@
   },
   {
     "name": "03",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -154,7 +154,7 @@
   },
   {
     "name": "04",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -205,7 +205,7 @@
   },
   {
     "name": "05",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -256,7 +256,7 @@
   },
   {
     "name": "06",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -307,7 +307,7 @@
   },
   {
     "name": "07",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -358,7 +358,7 @@
   },
   {
     "name": "08",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -409,7 +409,7 @@
   },
   {
     "name": "09",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -460,7 +460,7 @@
   },
   {
     "name": "10",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -511,7 +511,7 @@
   },
   {
     "name": "11",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -562,7 +562,7 @@
   },
   {
     "name": "12",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -613,7 +613,7 @@
   },
   {
     "name": "13",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -664,7 +664,7 @@
   },
   {
     "name": "14",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -715,7 +715,7 @@
   },
   {
     "name": "15",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -766,7 +766,7 @@
   },
   {
     "name": "16",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -817,7 +817,7 @@
   },
   {
     "name": "17",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -868,7 +868,7 @@
   },
   {
     "name": "18",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -919,7 +919,7 @@
   },
   {
     "name": "19",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -970,7 +970,7 @@
   },
   {
     "name": "20",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1021,7 +1021,7 @@
   },
   {
     "name": "21",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1072,7 +1072,7 @@
   },
   {
     "name": "22",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1123,7 +1123,7 @@
   },
   {
     "name": "23",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1174,7 +1174,7 @@
   },
   {
     "name": "24",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1225,7 +1225,7 @@
   },
   {
     "name": "25",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1276,7 +1276,7 @@
   },
   {
     "name": "26",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1327,7 +1327,7 @@
   },
   {
     "name": "27",
-    "source": "cboddeposit-99ua-qualification-cases.spp",
+    "source": "bankdeposit-99ua-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1378,7 +1378,7 @@
   },
   {
     "name": "28",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1429,7 +1429,7 @@
   },
   {
     "name": "29",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1480,7 +1480,7 @@
   },
   {
     "name": "30",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1531,7 +1531,7 @@
   },
   {
     "name": "31",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1582,7 +1582,7 @@
   },
   {
     "name": "32",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1633,7 +1633,7 @@
   },
   {
     "name": "33",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1684,7 +1684,7 @@
   },
   {
     "name": "34",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1735,7 +1735,7 @@
   },
   {
     "name": "35",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1786,7 +1786,7 @@
   },
   {
     "name": "36",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1837,7 +1837,7 @@
   },
   {
     "name": "37",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1888,7 +1888,7 @@
   },
   {
     "name": "38",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1939,7 +1939,7 @@
   },
   {
     "name": "39",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -1990,7 +1990,7 @@
   },
   {
     "name": "40",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2041,7 +2041,7 @@
   },
   {
     "name": "41",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2092,7 +2092,7 @@
   },
   {
     "name": "42",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2143,7 +2143,7 @@
   },
   {
     "name": "43",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2194,7 +2194,7 @@
   },
   {
     "name": "44",
-    "source": "cboddeposit-99ub-qualification-cases.spp",
+    "source": "bankdeposit-99ub-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2245,7 +2245,7 @@
   },
   {
     "name": "45",
-    "source": "cboddeposit-99uc-qualification-cases.spp",
+    "source": "bankdeposit-99uc-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2299,7 +2299,7 @@
   },
   {
     "name": "46",
-    "source": "cboddeposit-99uc-qualification-cases.spp",
+    "source": "bankdeposit-99uc-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2353,7 +2353,7 @@
   },
   {
     "name": "47",
-    "source": "cboddeposit-99uc-qualification-cases.spp",
+    "source": "bankdeposit-99uc-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2407,7 +2407,7 @@
   },
   {
     "name": "48",
-    "source": "cboddeposit-99uc-qualification-cases.spp",
+    "source": "bankdeposit-99uc-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2461,7 +2461,7 @@
   },
   {
     "name": "49",
-    "source": "cboddeposit-99uc-qualification-cases.spp",
+    "source": "bankdeposit-99uc-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2515,7 +2515,7 @@
   },
   {
     "name": "50",
-    "source": "cboddeposit-99uc-qualification-cases.spp",
+    "source": "bankdeposit-99uc-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2569,7 +2569,7 @@
   },
   {
     "name": "51",
-    "source": "cboddeposit-99uc-qualification-cases.spp",
+    "source": "bankdeposit-99uc-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2623,7 +2623,7 @@
   },
   {
     "name": "52",
-    "source": "cboddeposit-99uc-qualification-cases.spp",
+    "source": "bankdeposit-99uc-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2677,7 +2677,7 @@
   },
   {
     "name": "53",
-    "source": "cboddeposit-99uc-qualification-cases.spp",
+    "source": "bankdeposit-99uc-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {
@@ -2728,7 +2728,7 @@
   },
   {
     "name": "54",
-    "source": "cboddeposit-99uc-qualification-cases.spp",
+    "source": "bankdeposit-99uc-qualification-cases.spp",
     "service": "assessBankQualification",
     "input": {
       "depositBankProfile": {

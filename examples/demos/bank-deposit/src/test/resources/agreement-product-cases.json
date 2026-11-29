@@ -1,7 +1,7 @@
 [
   {
     "name": "01",
-    "source": "cboddeposit-99qa-agreement-modes.spp",
+    "source": "bankdeposit-99qa-agreement-modes.spp",
     "input": {
       "normal": {
         "amount": 650,
@@ -63,7 +63,7 @@
   },
   {
     "name": "02",
-    "source": "cboddeposit-99qa-agreement-modes.spp",
+    "source": "bankdeposit-99qa-agreement-modes.spp",
     "input": {
       "normal": {
         "amount": 500,
@@ -125,7 +125,7 @@
   },
   {
     "name": "04",
-    "source": "cboddeposit-99qa-agreement-modes.spp",
+    "source": "bankdeposit-99qa-agreement-modes.spp",
     "input": {
       "normal": {
         "amount": 650,
@@ -187,7 +187,7 @@
   },
   {
     "name": "05",
-    "source": "cboddeposit-99qa-agreement-modes.spp",
+    "source": "bankdeposit-99qa-agreement-modes.spp",
     "input": {
       "normal": {
         "amount": 650,
@@ -249,7 +249,7 @@
   },
   {
     "name": "06",
-    "source": "cboddeposit-99qa-agreement-modes.spp",
+    "source": "bankdeposit-99qa-agreement-modes.spp",
     "input": {
       "normal": {
         "amount": 650,
@@ -311,7 +311,7 @@
   },
   {
     "name": "07",
-    "source": "cboddeposit-99qa-agreement-modes.spp",
+    "source": "bankdeposit-99qa-agreement-modes.spp",
     "input": {
       "normal": {
         "amount": 650,
@@ -373,7 +373,7 @@
   },
   {
     "name": "08",
-    "source": "cboddeposit-99qb-agreement-edges.spp",
+    "source": "bankdeposit-99qb-agreement-edges.spp",
     "input": {
       "normal": {
         "amount": 650,
@@ -435,7 +435,7 @@
   },
   {
     "name": "09",
-    "source": "cboddeposit-99qb-agreement-edges.spp",
+    "source": "bankdeposit-99qb-agreement-edges.spp",
     "input": {
       "normal": {
         "amount": 650,
@@ -497,7 +497,7 @@
   },
   {
     "name": "10",
-    "source": "cboddeposit-99qb-agreement-edges.spp",
+    "source": "bankdeposit-99qb-agreement-edges.spp",
     "input": {
       "normal": {
         "amount": 99,
@@ -559,7 +559,7 @@
   },
   {
     "name": "11",
-    "source": "cboddeposit-99qb-agreement-edges.spp",
+    "source": "bankdeposit-99qb-agreement-edges.spp",
     "input": {
       "normal": {
         "amount": 99,
@@ -621,7 +621,7 @@
   },
   {
     "name": "12",
-    "source": "cboddeposit-99qb-agreement-edges.spp",
+    "source": "bankdeposit-99qb-agreement-edges.spp",
     "input": {
       "normal": {
         "amount": 250,
@@ -683,7 +683,7 @@
   },
   {
     "name": "13",
-    "source": "cboddeposit-99qb-agreement-edges.spp",
+    "source": "bankdeposit-99qb-agreement-edges.spp",
     "input": {
       "normal": {
         "amount": 250,

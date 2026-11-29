@@ -1,0 +1,145 @@
+domain bankdeposit;
+
+Contract CashDepositAgreement {
+    DepositPostingLine[] postingEvidence;
+    DepositNotices notices;
+    DepositOperatorFacts operator;
+    DepositBankProfile bankProfile;
+    AdmissionDecision admission;
+    CashSettlementAccount settlement;
+    InterestIncomeAccount interestIncome;
+    CollectionInterestIncomeAccount collectionIncome;
+    PrincipalRecoveryAccount principalRecovery;
+    business("Cash deposit receipt number used for transaction enquiry") String depositNumber;
+    DepositAccount account;
+    BigDecimal(19, 2) amount;
+    String currency;
+    int valueDate;
+    BigDecimal(19, 2) interestBaseDelta;
+    BigDecimal(19, 2) interestPaid;
+    BigDecimal(19, 2) collectionPaid;
+    BigDecimal(19, 2) principalPaid;
+    BigDecimal(19, 2) exposureDelta;
+    BigDecimal(19, 2) fee;
+    int transactionDate;
+    int previousTransactionDate;
+    int settledDetailCount;
+    BigDecimal(25, 2) addedBackdatedProduct;
+    boolean reversed;
+}
+
+Contract CashReversalAgreement {
+    business("Cash reversal receipt number used for business enquiry") String reversalNumber;
+    CashDepositAgreement original;
+    int businessDate;
+    int newDetailItems;
+    boolean overnightMode2;
+    BigDecimal(19, 2) refundAmount;
+    boolean reverseInstitutionLimit;
+}
+
+Role CashFailureRecord {
+    business("Business failure handling receipt number") String handlingNumber;
+    CashDepositAgreement deposit;
+    CashReversalAgreement reversal;
+    CashHandlingState handlingState;
+}
+
+atomic calculate prepareDepositAgreement(
+    DepositRequest,
+    DepositAccount,
+    CashSettlementAccount,
+    InterestIncomeAccount,
+    CollectionInterestIncomeAccount,
+    PrincipalRecoveryAccount,
+    DepositPlan,
+    DepositFeePlan,
+    AccountEligibility,
+    BusinessDay,
+    DepositDetailPolicy,
+    DepositNotices,
+    DepositOperatorFacts,
+    DepositBankProfile,
+    AdmissionDecision,
+    CashDepositAgreement
+) {
+    cashDepositAgreement.notices = depositNotices;
+    cashDepositAgreement.operator = depositOperatorFacts;
+    cashDepositAgreement.bankProfile = depositBankProfile;
+    cashDepositAgreement.admission = admissionDecision;
+    cashDepositAgreement.settlement = cashSettlementAccount;
+    cashDepositAgreement.interestIncome = interestIncomeAccount;
+    cashDepositAgreement.collectionIncome = collectionInterestIncomeAccount;
+    cashDepositAgreement.principalRecovery = principalRecoveryAccount;
+    cashDepositAgreement.account = depositAccount;
+    cashDepositAgreement.amount = depositRequest.amount;
+    cashDepositAgreement.currency = depositRequest.currency;
+    cashDepositAgreement.valueDate = depositRequest.valueDate;
+    cashDepositAgreement.interestBaseDelta = depositPlan.newInterestBase - depositAccount.interestBase;
+    cashDepositAgreement.interestPaid = depositPlan.interestPaid;
+    cashDepositAgreement.collectionPaid = depositPlan.collectionInterestPaid;
+    cashDepositAgreement.principalPaid = depositPlan.principalPaid;
+    cashDepositAgreement.exposureDelta = -depositPlan.principalPaid;
+    cashDepositAgreement.fee = depositFeePlan.fee;
+    cashDepositAgreement.transactionDate = businessDay.date;
+    cashDepositAgreement.previousTransactionDate = accountEligibility.lastTransactionDate;
+    cashDepositAgreement.settledDetailCount = accountEligibility.detailCount + depositDetailPolicy.itemCount;
+    cashDepositAgreement.addedBackdatedProduct = 0;
+    cashDepositAgreement.reversed = false;
+}
+
+atomic check checkDetailPolicy(DepositDetailPolicy) {
+    require(depositDetailPolicy.itemCount > 0, RejectionCode.INVALID_DETAIL_COUNT);
+}
+
+atomic calculate completeDepositMetadata(
+    AccountEligibility,
+    BusinessDay,
+    DepositDetailPolicy,
+    AdmissionDecision,
+    DepositPlan
+) {
+    accountEligibility.cashDepositedToday = admissionDecision.dayCashTotal;
+    accountEligibility.accountBalance = depositPlan.newAccountBalance;
+    if (accountEligibility.lastTransactionDate != businessDay.date) {
+        accountEligibility.transferredToday = 0;
+    }
+    accountEligibility.detailCount += depositDetailPolicy.itemCount;
+    accountEligibility.lastTransactionDate = businessDay.date;
+}
+
+quantum update settleCashDeposit(
+    DepositAccount,
+    CashSettlementAccount,
+    InterestIncomeAccount,
+    CollectionInterestIncomeAccount,
+    CashDepositAgreement
+) {
+    if (cashDepositAgreement.interestBaseDelta >= 0) {
+        cashSettlementAccount.balance -> depositAccount.interestBase : cashDepositAgreement.interestBaseDelta;
+    } else {
+        depositAccount.interestBase -> cashSettlementAccount.balance : -cashDepositAgreement.interestBaseDelta;
+    }
+    cashSettlementAccount.balance -> depositAccount.overdraftInterest : cashDepositAgreement.interestPaid;
+    cashSettlementAccount.balance -> depositAccount.collectionInterest : cashDepositAgreement.collectionPaid;
+    cashSettlementAccount.balance -> depositAccount.overdraftPrincipal : cashDepositAgreement.principalPaid;
+}
+
+atomic calculate recordDepositFailure(CashDepositAgreement, CashFailureRecord) {
+    cashFailureRecord.deposit = cashDepositAgreement;
+    cashFailureRecord.handlingState = CashHandlingState.RECONCILIATION_REQUIRED;
+}
+
+atomic calculate recordReversalFailure(CashReversalAgreement, CashFailureRecord) {
+    cashFailureRecord.reversal = cashReversalAgreement;
+    cashFailureRecord.handlingState = CashHandlingState.RECONCILIATION_REQUIRED;
+}
+
+atomic calculate confirmNoCashMovement(CashFailureRecord) {
+    cashFailureRecord.handlingState = CashHandlingState.NOT_COMPLETED;
+}
+
+readonly Scenario serial readCashFailure(CashFailureRecord) {
+    findCashFailureRecord;
+    identify(cashFailureRecord);
+}

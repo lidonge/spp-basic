@@ -1,0 +1,56 @@
+domain bankdeposit;
+
+Contract AccountOpeningAgreement {
+    String openingNumber;
+    DepositAccount account;
+    AccountEligibility eligibility;
+    CashSettlementAccount settlement;
+}
+
+atomic check checkOpeningClaims(DepositAccount) {
+    require((depositAccount.overdraftPrincipal == null || depositAccount.overdraftPrincipal == 0)
+        && (depositAccount.overdraftInterest == null || depositAccount.overdraftInterest == 0)
+        && (depositAccount.collectionInterest == null || depositAccount.collectionInterest == 0),
+        RejectionCode.E1155);
+}
+
+atomic calculate prepareAccountOpening(
+    BankAccount,
+    DepositAccount,
+    AccountEligibility,
+    CashSettlementAccount,
+    DepositAccrualState,
+    AccountOpeningAgreement
+) {
+    depositAccount.accountNumber = bankAccount.accountNumber;
+    accountEligibility.accountNumber = bankAccount.accountNumber;
+    depositAccrualState.accountNumber = bankAccount.accountNumber;
+    depositAccrualState.lastProductDate = accountEligibility.openedOn;
+    depositAccount.overdraftExposure = 0;
+    depositAccount.loanState = LoanState.NORMAL;
+    if (accountEligibility.temporary == null) {
+        accountEligibility.temporary = false;
+    }
+    if (accountEligibility.temporaryOpen == null) {
+        accountEligibility.temporaryOpen = false;
+    }
+    if (accountEligibility.expiresOn == null) {
+        accountEligibility.expiresOn = 0;
+    }
+    accountEligibility.status = AccountStatus.ACTIVE;
+    accountEligibility.detailCount = 0;
+    accountEligibility.lastTransactionDate = accountEligibility.openedOn;
+    accountEligibility.cashDepositedToday = 0;
+    accountEligibility.transferredToday = 0;
+    accountEligibility.accountBalance = 0;
+    depositAccrualState.normalProduct = 0;
+    depositAccrualState.overdraftProduct = 0;
+    depositAccrualState.overdraftInterestProduct = 0;
+    depositAccrualState.actualProduct = 0;
+    depositAccrualState.agreementProduct = 0;
+    depositAccrualState.overdraftDays = 0;
+    depositAccrualState.overdraftInterestDays = 0;
+    accountOpeningAgreement.account = depositAccount;
+    accountOpeningAgreement.eligibility = accountEligibility;
+    accountOpeningAgreement.settlement = cashSettlementAccount;
+}

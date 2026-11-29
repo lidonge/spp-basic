@@ -24,7 +24,7 @@ install its SDK into the same local Maven repository used for the demos:
 
 ```bash
 ./tools/install-local-sdk.sh /path/to/spp-basic
-mvn -pl :petstore-demo,:xbod-deposit-demo -am test
+mvn -pl :petstore-demo,:bank-deposit-demo -am test
 ```
 
 The default build has no enhanced artifact dependency. Missing optional official

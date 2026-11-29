@@ -15,7 +15,7 @@ A useful analysis prompt is:
 > paths, required facts, calculations, persisted evidence and acceptance cases.
 > Identify unknown policy decisions. Do not choose a database or write code yet.
 
-Review the result against [depositCash](../src/main/spp/cboddeposit/deposit/cboddeposit-scene-depositCash.spp):
+Review the result against [depositCash](../src/main/spp/bankdeposit/deposit/bankdeposit-scene-depositCash.spp):
 
 | Phase | Business work | Review question |
 | --- | --- | --- |
@@ -40,18 +40,18 @@ owner to resolve them; the demo models selected policies, not every bank's rules
 - CashReversalAgreement refers to the original agreement for a separate reversal.
 - CashFailureRecord describes business handling evidence, not a generic exception.
 
-Read [calculation roles](../src/main/spp/cboddeposit/calculation/cboddeposit-00-deposit-kernel.spp)
-and [agreements](../src/main/spp/cboddeposit/deposit/cboddeposit-00-agreements.spp).
+Read [calculation roles](../src/main/spp/bankdeposit/calculation/bankdeposit-00-deposit-kernel.spp)
+and [agreements](../src/main/spp/bankdeposit/deposit/bankdeposit-00-agreements.spp).
 There is no need to turn every temporary value or collection into a Contract.
 
 ## D. Find entities and draw ownership boundaries
 
-The [account model](../src/main/spp/cboddeposit/account/cboddeposit-00-model.spp)
+The [account model](../src/main/spp/bankdeposit/account/bankdeposit-00-model.spp)
 declares BankAccount as an Entity. Deposit and settlement roles express how
 accounts participate in this business process. Role mappings and tables are
 visible in the source and APP, rather than inferred from similarly named fields.
 
-The supplied demo uses the cboddeposit domain. Its account, admission, calculation,
+The supplied demo uses the bankdeposit domain. Its account, admission, calculation,
 fee, accrual, posting, deposit and reversal folders separate responsibilities;
 they are not claims of separate deployed domains.
 
@@ -80,7 +80,7 @@ it must not report no movement merely because execution failed.
 
 > Reverse an eligible original cash deposit using its recorded settlement components without erasing unrelated later activity.
 
-Repeat A–E for [reverseCash](../src/main/spp/cboddeposit/reversal/cboddeposit-scene-reverseCash.spp):
+Repeat A–E for [reverseCash](../src/main/spp/bankdeposit/reversal/bankdeposit-scene-reverseCash.spp):
 identify original facts, check current eligibility and capacity, calculate inverse
 postings, settle, and persist a new agreement. Reversal is not restoration of an
 old whole-account snapshot.

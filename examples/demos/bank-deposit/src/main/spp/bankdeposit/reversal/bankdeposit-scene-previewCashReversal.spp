@@ -1,0 +1,54 @@
+domain bankdeposit;
+
+Scenario serial previewCashReversal(
+    DepositAccount,
+    CashSettlementAccount,
+    InterestIncomeAccount,
+    CollectionInterestIncomeAccount,
+    PrincipalRecoveryAccount,
+    AccountEligibility,
+    CashAccountControl,
+    CashDepositAgreement,
+    CashReversalAgreement,
+    DepositReversalCapacity,
+    DepositAccrualState,
+    CashReversalMetadataPlan,
+    DepositOperatorFacts,
+    CashChannel,
+    DepositPostingLine[],
+    CashReversalPostingLine[],
+    DepositPostingTotals
+) {
+    parallel {
+        findDepositAccount;
+        findCashSettlementAccount;
+        findInterestIncomeAccount;
+        findCollectionInterestIncomeAccount;
+        findPrincipalRecoveryAccount;
+        findAccountEligibility;
+        findCashDepositAgreement;
+        findDepositAccrualState;
+    }
+    identify(depositAccount);
+    identify(cashSettlementAccount);
+    identify(interestIncomeAccount);
+    identify(collectionInterestIncomeAccount);
+    identify(principalRecoveryAccount);
+    identify(accountEligibility);
+    identify(cashDepositAgreement);
+    identify(depositAccrualState);
+    checkAccountParticipants;
+    checkOriginalDepositAccount;
+    checkOriginalSettlementAccounts;
+    checkBankDepositCashReversalPath;
+    checkCoreDepositReversalEligibility;
+    checkOriginalCashMovement;
+    listDepositPostings;
+    checkOriginalDepositPostings;
+    checkCashReversalCapacity;
+    checkCashReversalFacts;
+    calculateBankDepositCashReversalMetadata;
+    prepareCashReversalAgreement;
+    prepareCashReversalPostings;
+    checkDepositPostings;
+}

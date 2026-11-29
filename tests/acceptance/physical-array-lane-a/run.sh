@@ -16,7 +16,7 @@ mvn -Pbasic -pl :spp-basic-cli -am install -DskipTests
 rm -rf "$generated"
 java -jar "$cli" generate \
   --source "$fixture" --output "$generated" \
-  --package com.servpp.xbod.array.generated --environment testing
+  --package com.servpp.bankdeposit.array.generated --environment testing
 python3 - "$generated/pom.xml" <<'PY'
 from pathlib import Path
 import sys

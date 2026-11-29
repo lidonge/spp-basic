@@ -5,7 +5,7 @@ public extension requirements](../../EXTENSION-CONTRACTS.md#core-1-business-beha
 
 At Basic baseline `80774a3`, SPP ordering operators supported only numbers.
 An alphanumeric range check could therefore fail to compile when translating
-a legacy rule, including the XBOD GCM00029 level comparison.
+a legacy rule, including a legacy level comparison.
 
 - `<`, `<=`, `>`, and `>=` accept scalar String operands. Right-pad to equal
   length with U+0020 and compare by Unicode code point.

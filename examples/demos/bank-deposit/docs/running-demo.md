@@ -3,7 +3,7 @@
 From the examples root (spp-basic/examples in the integrated distribution):
 
 ```bash
-mvn -pl :xbod-deposit-demo -am test
+mvn -pl :bank-deposit-demo -am test
 ./demos/bank-deposit/run-demo.sh web
 ```
 
@@ -14,7 +14,7 @@ by the launcher. Use only isolated demonstration data.
 Basic is the default. If official enhanced artifacts are separately installed:
 
 ```bash
-mvn -Penhanced -pl :xbod-deposit-demo -am test
+mvn -Penhanced -pl :bank-deposit-demo -am test
 ```
 
 Missing optional enhancements produce warnings and basic fallback behavior;

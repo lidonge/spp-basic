@@ -93,613 +93,613 @@
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-00-deposit-kernel.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-00-deposit-kernel.spp",
       "sourceSha256": "5edca3f6e1a571553c83582936b78a56991fc38b9eb9f291674dd57b1a4b48ef",
       "importedSha256": "5edca3f6e1a571553c83582936b78a56991fc38b9eb9f291674dd57b1a4b48ef",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-10-cash-admission.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-10-cash-admission.spp",
       "sourceSha256": "06091b1746064faa1b5cd4b3060cffb43c8005084321bd1186f301f4cba62f68",
       "importedSha256": "06091b1746064faa1b5cd4b3060cffb43c8005084321bd1186f301f4cba62f68",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-20-bank-calendar.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-20-bank-calendar.spp",
       "sourceSha256": "43c44b56452b790ab41943368baeda222ad14b51d42c074c50b98495e99458a3",
       "importedSha256": "43c44b56452b790ab41943368baeda222ad14b51d42c074c50b98495e99458a3",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-30-agreement-product.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-30-agreement-product.spp",
       "sourceSha256": "f156985d7bb7a852ddd4d1d85b7eb89678097765ea39de16d899213f26ed1003",
       "importedSha256": "f156985d7bb7a852ddd4d1d85b7eb89678097765ea39de16d899213f26ed1003",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-40-deposit-fee.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-40-deposit-fee.spp",
       "sourceSha256": "265a1f2df71eedb9f5696b70aa5c3508e96936d492d47c3a9f0fa1dfd6bef597",
       "importedSha256": "265a1f2df71eedb9f5696b70aa5c3508e96936d492d47c3a9f0fa1dfd6bef597",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-45-agreement-window.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-45-agreement-window.spp",
       "sourceSha256": "ee2da975a1f34601d987fded54a32e41ad13e9d9510a68956834fac5c131aa7b",
       "importedSha256": "ee2da975a1f34601d987fded54a32e41ad13e9d9510a68956834fac5c131aa7b",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-50-cash-deposit.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-50-cash-deposit.spp",
       "sourceSha256": "21d418d66487b3c97d74af3c696bbf84dc9e7b694c3a9f4ed9dc36a98b453856",
       "importedSha256": "21d418d66487b3c97d74af3c696bbf84dc9e7b694c3a9f4ed9dc36a98b453856",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-60-deposit-accrual.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-60-deposit-accrual.spp",
       "sourceSha256": "ef85ef2e8eefb9455f3462d4cf46c0fc8ac75881e6a8c7510def3d0a5c431867",
       "importedSha256": "ef85ef2e8eefb9455f3462d4cf46c0fc8ac75881e6a8c7510def3d0a5c431867",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-70-reversal-financial.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-70-reversal-financial.spp",
       "sourceSha256": "710d11f0f1bb5336338c9c3e884d388fa651a9f3580d222be875e7fd54b12319",
       "importedSha256": "710d11f0f1bb5336338c9c3e884d388fa651a9f3580d222be875e7fd54b12319",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-80-bank-qualification.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-80-bank-qualification.spp",
       "sourceSha256": "040c0f2c89cc79cc3e86d81711696e552016ec3e9cac73ab6c5a9de0dbdf13d9",
       "importedSha256": "040c0f2c89cc79cc3e86d81711696e552016ec3e9cac73ab6c5a9de0dbdf13d9",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-85-deposit-route.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-85-deposit-route.spp",
       "sourceSha256": "5e65ab1f669aba1dbcb344e348868113683a26a6291f060cc72f27a326a4ca9f",
       "importedSha256": "5e65ab1f669aba1dbcb344e348868113683a26a6291f060cc72f27a326a4ca9f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-90-cash-reversal.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-90-cash-reversal.spp",
       "sourceSha256": "d4d99c282f2c8dbb5a6cee69153c133b9c9fb736300b1b8ca81a3c0eb17e99d4",
       "importedSha256": "d4d99c282f2c8dbb5a6cee69153c133b9c9fb736300b1b8ca81a3c0eb17e99d4",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-91-cash-storage-model.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-91-cash-storage-model.spp",
       "sourceSha256": "98f8f44de253ff2c3843ba1dc3d2ef0bcce7a5fea8b13b5b3f4f4d8a8b8af82c",
       "importedSha256": "98f8f44de253ff2c3843ba1dc3d2ef0bcce7a5fea8b13b5b3f4f4d8a8b8af82c",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-92-cash-deposit-records.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-92-cash-deposit-records.spp",
       "sourceSha256": "a5efa1cba105c513640431af48aed71920c031feaa225e690a571572d6bb19bc",
       "importedSha256": "a5efa1cba105c513640431af48aed71920c031feaa225e690a571572d6bb19bc",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-93-cash-reversal-records.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-93-cash-reversal-records.spp",
       "sourceSha256": "3930834c84fc30cf23c087406bffc52701c67a99a6d238f314a49ee75528f848",
       "importedSha256": "3930834c84fc30cf23c087406bffc52701c67a99a6d238f314a49ee75528f848",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-95-cash-transaction.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-95-cash-transaction.spp",
       "sourceSha256": "c3416d49828addef6f6124b37ae81788f17a7cc8b223b0fcb4eae009484b90c8",
       "importedSha256": "c3416d49828addef6f6124b37ae81788f17a7cc8b223b0fcb4eae009484b90c8",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-96-deposit-work.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-96-deposit-work.spp",
       "sourceSha256": "35e17e25ce64b5f02dae011da84e92dd6cfa1d8b33a93462d11bc8d6b1114f8d",
       "importedSha256": "35e17e25ce64b5f02dae011da84e92dd6cfa1d8b33a93462d11bc8d6b1114f8d",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-97-deposit-execution.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-97-deposit-execution.spp",
       "sourceSha256": "907d2e1956222476473e38372f74729238f640fb7939b7aa3daabd66478b1c9e",
       "importedSha256": "907d2e1956222476473e38372f74729238f640fb7939b7aa3daabd66478b1c9e",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-98-deposit-lifecycle.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-98-deposit-lifecycle.spp",
       "sourceSha256": "6662c39f756df3b73749a5f1faaf11e6be3e7fae132d623c9f0665ae48e8ce0d",
       "importedSha256": "6662c39f756df3b73749a5f1faaf11e6be3e7fae132d623c9f0665ae48e8ce0d",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99-reversal-execution.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99-reversal-execution.spp",
       "sourceSha256": "844fc8aa613fc8f288e389b2874d6d64e63fb7bc190324840e052532d60c75ad",
       "importedSha256": "844fc8aa613fc8f288e389b2874d6d64e63fb7bc190324840e052532d60c75ad",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99b-reversal-lifecycle.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99b-reversal-lifecycle.spp",
       "sourceSha256": "e386464b13fa5bf475e2bfda32f580ac685792507cd5ef9ebf5b9852335cb3f9",
       "importedSha256": "e386464b13fa5bf475e2bfda32f580ac685792507cd5ef9ebf5b9852335cb3f9",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99c-failure-audit.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99c-failure-audit.spp",
       "sourceSha256": "e45b1440dd8055af348d5f2506b2e83cdceb742fdcaabb6b4304de7ecdc939a2",
       "importedSha256": "e45b1440dd8055af348d5f2506b2e83cdceb742fdcaabb6b4304de7ecdc939a2",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99ca-reversal-preparation.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99ca-reversal-preparation.spp",
       "sourceSha256": "18b2ef6ab92144a008473ea2d1d0ccaf93b4e62cd726728742300daf9e886747",
       "importedSha256": "18b2ef6ab92144a008473ea2d1d0ccaf93b4e62cd726728742300daf9e886747",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99d-source-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99d-source-examples.spp",
       "sourceSha256": "068890c239f1baa7f353fc85e885220673750a830ddc2685e117626423d0c1ea",
       "importedSha256": "068890c239f1baa7f353fc85e885220673750a830ddc2685e117626423d0c1ea",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99e-debt-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99e-debt-examples.spp",
       "sourceSha256": "516cb70c7d706b01ffe54e7d1be809c59674c7d9c2802a4fbae5bbc7e1e1876d",
       "importedSha256": "516cb70c7d706b01ffe54e7d1be809c59674c7d9c2802a4fbae5bbc7e1e1876d",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99f-authorization-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99f-authorization-examples.spp",
       "sourceSha256": "0721c233fb56a185313d765891c9f07e7fc9705d01686ec6b5903a37d3715788",
       "importedSha256": "0721c233fb56a185313d765891c9f07e7fc9705d01686ec6b5903a37d3715788",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99g-replay-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99g-replay-examples.spp",
       "sourceSha256": "5f7c0d9c86a762b81fc3129bfb1da51c2f45d7017cfa3e2b1cd3c6bdf0fac7cd",
       "importedSha256": "5f7c0d9c86a762b81fc3129bfb1da51c2f45d7017cfa3e2b1cd3c6bdf0fac7cd",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99h-fee-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99h-fee-examples.spp",
       "sourceSha256": "5e42bb945689bad0808c1a2559b76f79b313f4d79048bd39f8ac0039c753f041",
       "importedSha256": "5e42bb945689bad0808c1a2559b76f79b313f4d79048bd39f8ac0039c753f041",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99i-pending-current-account-example.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99i-pending-current-account-example.spp",
       "sourceSha256": "b5095157aae46bb08c828717070ff5591561145997513695944ef801cd37830b",
       "importedSha256": "b5095157aae46bb08c828717070ff5591561145997513695944ef801cd37830b",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99j-cash-reversal-example.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99j-cash-reversal-example.spp",
       "sourceSha256": "1e785e21ac222f0b3be892e0f45a93e84e67238d0909cb0d13f320e52769a701",
       "importedSha256": "1e785e21ac222f0b3be892e0f45a93e84e67238d0909cb0d13f320e52769a701",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99k-reversal-date-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99k-reversal-date-examples.spp",
       "sourceSha256": "cbef814c6b5f834bf5803f2ed07dc2887916c3fbd6de27d2b2ded952e0c8adb0",
       "importedSha256": "cbef814c6b5f834bf5803f2ed07dc2887916c3fbd6de27d2b2ded952e0c8adb0",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99l-debt-reversal-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99l-debt-reversal-examples.spp",
       "sourceSha256": "da9376a8d54ce1f7edb0abc55471382fab98e2bc576142dd197f77016a67fb7a",
       "importedSha256": "da9376a8d54ce1f7edb0abc55471382fab98e2bc576142dd197f77016a67fb7a",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99m-version-conflict-example.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99m-version-conflict-example.spp",
       "sourceSha256": "510a9690db3c9099243d7093cf0fcbb72ab8539fb0029e152f4847c78c7b797f",
       "importedSha256": "510a9690db3c9099243d7093cf0fcbb72ab8539fb0029e152f4847c78c7b797f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99n-write-failure-example.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99n-write-failure-example.spp",
       "sourceSha256": "0ca8b7cca29a08657acb1e760a352b64cfcbe92d725dd18e875279b53d89b6bd",
       "importedSha256": "0ca8b7cca29a08657acb1e760a352b64cfcbe92d725dd18e875279b53d89b6bd",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99o-calendar-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99o-calendar-examples.spp",
       "sourceSha256": "3e2c821958361af2b70db2916e72dfaa21f86c65957b1885b5eb0c3d5f38c6be",
       "importedSha256": "3e2c821958361af2b70db2916e72dfaa21f86c65957b1885b5eb0c3d5f38c6be",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99p-kernel-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99p-kernel-examples.spp",
       "sourceSha256": "974c1de4707ac3ddf05ee3e5629ca2d28b0f9248b6d56a74c8a22f867d1383aa",
       "importedSha256": "974c1de4707ac3ddf05ee3e5629ca2d28b0f9248b6d56a74c8a22f867d1383aa",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99pa-kernel-repayment.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99pa-kernel-repayment.spp",
       "sourceSha256": "665337f85d4296773f885d496187e9d30b3a1a905bda4c124e46f7af404ffe4b",
       "importedSha256": "665337f85d4296773f885d496187e9d30b3a1a905bda4c124e46f7af404ffe4b",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99pb-kernel-boundaries.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99pb-kernel-boundaries.spp",
       "sourceSha256": "eb7088c0d9737f798048bcb3ae91f9804f6df3460d6b701bf5a50943f8089a16",
       "importedSha256": "eb7088c0d9737f798048bcb3ae91f9804f6df3460d6b701bf5a50943f8089a16",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99q-agreement-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99q-agreement-examples.spp",
       "sourceSha256": "60763fabde9ec804b0d3e37b273642ac4bd2487178128d65c26c85893098ee67",
       "importedSha256": "60763fabde9ec804b0d3e37b273642ac4bd2487178128d65c26c85893098ee67",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99qa-agreement-modes.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99qa-agreement-modes.spp",
       "sourceSha256": "2d51e6c8542f60027eaab7acf48de813e830946995ad0b7659629dad01cf0122",
       "importedSha256": "2d51e6c8542f60027eaab7acf48de813e830946995ad0b7659629dad01cf0122",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99qb-agreement-edges.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99qb-agreement-edges.spp",
       "sourceSha256": "223fc78bbbf2f98b5ed241668f4397e3ce1fff87a7cb79f3cb691f783e1d2ee0",
       "importedSha256": "223fc78bbbf2f98b5ed241668f4397e3ce1fff87a7cb79f3cb691f783e1d2ee0",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99qc-agreement-rejections.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99qc-agreement-rejections.spp",
       "sourceSha256": "4fb4cf5dee61f60992e62d45f3c919ab4689459f33bae028ea7ff4254cbb3cce",
       "importedSha256": "4fb4cf5dee61f60992e62d45f3c919ab4689459f33bae028ea7ff4254cbb3cce",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99r-dated-agreement-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99r-dated-agreement-examples.spp",
       "sourceSha256": "a8b88741790106fe009f0b6e67008f830363c370057863e5df8aaf4b80ea7b9d",
       "importedSha256": "a8b88741790106fe009f0b6e67008f830363c370057863e5df8aaf4b80ea7b9d",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99s-cash-control-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99s-cash-control-examples.spp",
       "sourceSha256": "eb10e0f67d3858bab566a6b3d90ff6492d348608582b3dbd29c8c48ce39dcadb",
       "importedSha256": "eb10e0f67d3858bab566a6b3d90ff6492d348608582b3dbd29c8c48ce39dcadb",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99t-admission-rule-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99t-admission-rule-examples.spp",
       "sourceSha256": "6aba7330e9faec2f77b632006cf1ba50cf7c739c3a99da2c53ba29a11d2ef553",
       "importedSha256": "6aba7330e9faec2f77b632006cf1ba50cf7c739c3a99da2c53ba29a11d2ef553",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99ta-admission-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99ta-admission-cases.spp",
       "sourceSha256": "e01442b6dc34a94ad9c139aabc0b44077ab1db88cf13bbe6f083536d74381963",
       "importedSha256": "e01442b6dc34a94ad9c139aabc0b44077ab1db88cf13bbe6f083536d74381963",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99tb-admission-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99tb-admission-cases.spp",
       "sourceSha256": "2ef08b7ba90612d4d36a3a226f6c86df244a04ca676b9b0da6543e19f495ecee",
       "importedSha256": "2ef08b7ba90612d4d36a3a226f6c86df244a04ca676b9b0da6543e19f495ecee",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99tc-admission-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99tc-admission-cases.spp",
       "sourceSha256": "918c7b56b089fe6a645d3b4d726fde652070e4edc994c25988a9eca38b32bf3f",
       "importedSha256": "918c7b56b089fe6a645d3b4d726fde652070e4edc994c25988a9eca38b32bf3f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99u-bank-qualification-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99u-bank-qualification-examples.spp",
       "sourceSha256": "9525258b7d210f788af7e4e33060b4b9659f76c68cc153723e822e9135571cd9",
       "importedSha256": "9525258b7d210f788af7e4e33060b4b9659f76c68cc153723e822e9135571cd9",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99ua-qualification-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99ua-qualification-cases.spp",
       "sourceSha256": "fa56aa6df65d4c9ddbd773beda82ce623b7e9ccc8002545f24bafe86d8802929",
       "importedSha256": "fa56aa6df65d4c9ddbd773beda82ce623b7e9ccc8002545f24bafe86d8802929",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99ub-qualification-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99ub-qualification-cases.spp",
       "sourceSha256": "cc8a6466f5ac8c8ce76d10fd566c857bdd7148348442cd919c7e53c35132319c",
       "importedSha256": "cc8a6466f5ac8c8ce76d10fd566c857bdd7148348442cd919c7e53c35132319c",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99uc-qualification-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99uc-qualification-cases.spp",
       "sourceSha256": "3a812abef58d16979d1bba55c0bb4ece0636bfe07b704bdaf98cb6930d9dd3a9",
       "importedSha256": "3a812abef58d16979d1bba55c0bb4ece0636bfe07b704bdaf98cb6930d9dd3a9",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99v-bank-cash-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99v-bank-cash-examples.spp",
       "sourceSha256": "d237387c64e18f71f888e257126c140de5a1fa8152b00955b7c2478426faebe6",
       "importedSha256": "d237387c64e18f71f888e257126c140de5a1fa8152b00955b7c2478426faebe6",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99w-cash-policy-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99w-cash-policy-examples.spp",
       "sourceSha256": "ed751c7f71a025ccfd1861e19f45bf339d17d5575282f63799e6cd27cfa84d45",
       "importedSha256": "ed751c7f71a025ccfd1861e19f45bf339d17d5575282f63799e6cd27cfa84d45",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99x-fee-rule-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99x-fee-rule-examples.spp",
       "sourceSha256": "6889af932e97006299ba8baf86e473146313e2ae5170704771231d83af8e3cfc",
       "importedSha256": "6889af932e97006299ba8baf86e473146313e2ae5170704771231d83af8e3cfc",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99xa-fee-rule-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99xa-fee-rule-cases.spp",
       "sourceSha256": "40e6c990825e9a34dfc22ad168d32e46b9e82a6c0e70347471278326c8bd8be2",
       "importedSha256": "40e6c990825e9a34dfc22ad168d32e46b9e82a6c0e70347471278326c8bd8be2",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99xb-fee-rule-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99xb-fee-rule-cases.spp",
       "sourceSha256": "28bbb946f25db330bc5c3bda3951aab65493ae4e939e7742742fa84577e2676f",
       "importedSha256": "28bbb946f25db330bc5c3bda3951aab65493ae4e939e7742742fa84577e2676f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99y-financial-inverse-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99y-financial-inverse-examples.spp",
       "sourceSha256": "5e056ba5dc531e0547591102bc09dd831578fdb4064d39952fbd849c9ab86599",
       "importedSha256": "5e056ba5dc531e0547591102bc09dd831578fdb4064d39952fbd849c9ab86599",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99ya-inverse-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99ya-inverse-cases.spp",
       "sourceSha256": "461bf6894d8e364509a4638f0bbb33edc99d7ea4e15cfab5577f6079008c225a",
       "importedSha256": "461bf6894d8e364509a4638f0bbb33edc99d7ea4e15cfab5577f6079008c225a",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99yb-inverse-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99yb-inverse-cases.spp",
       "sourceSha256": "b54d3cc402a305ec28f6252333ce0b05c05fad563e806b3730c3fc7f32eaad5a",
       "importedSha256": "b54d3cc402a305ec28f6252333ce0b05c05fad563e806b3730c3fc7f32eaad5a",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99z-accrual-rule-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99z-accrual-rule-examples.spp",
       "sourceSha256": "22db7cfe602935403246377670223721773888147280b3d63e4c2b2e31afb625",
       "importedSha256": "22db7cfe602935403246377670223721773888147280b3d63e4c2b2e31afb625",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99za-accrual-cash-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99za-accrual-cash-examples.spp",
       "sourceSha256": "7b7c53b651772b6c8450b2217b89a569f1b2b4ef870d54f1200e6c0d793b5cfa",
       "importedSha256": "7b7c53b651772b6c8450b2217b89a569f1b2b4ef870d54f1200e6c0d793b5cfa",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zb-failure-audit-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zb-failure-audit-examples.spp",
       "sourceSha256": "2ffd14d53182f74529c2ad034066048d97c589fa54204f629a4547d3104fd54f",
       "importedSha256": "2ffd14d53182f74529c2ad034066048d97c589fa54204f629a4547d3104fd54f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zc-core-reversal-eligibility-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zc-core-reversal-eligibility-examples.spp",
       "sourceSha256": "6ab8b5772358eeb450d1a860c466622b49a2593bb0ae7561692320d16eb785d2",
       "importedSha256": "6ab8b5772358eeb450d1a860c466622b49a2593bb0ae7561692320d16eb785d2",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zd-core-reversal-current-example.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zd-core-reversal-current-example.spp",
       "sourceSha256": "0a355f684cdebf183f64b1d0a57fe35a8db8de5f1f7adc81506c44c2c3abdd56",
       "importedSha256": "0a355f684cdebf183f64b1d0a57fe35a8db8de5f1f7adc81506c44c2c3abdd56",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99ze-stored-reversal-preparation-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99ze-stored-reversal-preparation-examples.spp",
       "sourceSha256": "a79410170bef22211b5faa8328c09f3e94b388513f1f84cb291b0e7999cd4e59",
       "importedSha256": "a79410170bef22211b5faa8328c09f3e94b388513f1f84cb291b0e7999cd4e59",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zf-preparation-rejection-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zf-preparation-rejection-examples.spp",
       "sourceSha256": "ffa6e3c339e1d01fe7ea8e8a211d3afd35093774bac34be5dbb47278d290124b",
       "importedSha256": "ffa6e3c339e1d01fe7ea8e8a211d3afd35093774bac34be5dbb47278d290124b",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zg-preparation-evidence-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zg-preparation-evidence-examples.spp",
       "sourceSha256": "6be6f5428e5ef561a2dbdb0298369523b35a7019135f61081933dbf9fc69fc32",
       "importedSha256": "6be6f5428e5ef561a2dbdb0298369523b35a7019135f61081933dbf9fc69fc32",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zh-daily-cash-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zh-daily-cash-examples.spp",
       "sourceSha256": "af5a558041bc1c42fedef9e9f1fd182f14d0dcf34998166db4010bd3735f00d1",
       "importedSha256": "af5a558041bc1c42fedef9e9f1fd182f14d0dcf34998166db4010bd3735f00d1",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zi-concurrent-cash-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zi-concurrent-cash-examples.spp",
       "sourceSha256": "fb92fdd91f8da684532dd29179a2364165a01cda433a0e746551d6082e862b2e",
       "importedSha256": "fb92fdd91f8da684532dd29179a2364165a01cda433a0e746551d6082e862b2e",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zj-pending-restart-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zj-pending-restart-examples.spp",
       "sourceSha256": "8ff72509f08a31626f6e786ef71e96f7abc4f868d7cf769fafe0fa05e5676c04",
       "importedSha256": "8ff72509f08a31626f6e786ef71e96f7abc4f868d7cf769fafe0fa05e5676c04",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zk-uncommitted-collision-example.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zk-uncommitted-collision-example.spp",
       "sourceSha256": "fdd980b0fe2a8d50c8350378bf13f1258672d863d9751aa58c03f04427b27a84",
       "importedSha256": "fdd980b0fe2a8d50c8350378bf13f1258672d863d9751aa58c03f04427b27a84",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zl-jdbc-cash-fault-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zl-jdbc-cash-fault-examples.spp",
       "sourceSha256": "2db8d0c7375ab993d873095d9198cd18c97835984281fb1de75a1bcd35b93bf0",
       "importedSha256": "2db8d0c7375ab993d873095d9198cd18c97835984281fb1de75a1bcd35b93bf0",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zm-reversal-fault-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zm-reversal-fault-examples.spp",
       "sourceSha256": "aa615772dbd68e09754da6ca362e049157ae028a5fab94124be1f0838b93d474",
       "importedSha256": "aa615772dbd68e09754da6ca362e049157ae028a5fab94124be1f0838b93d474",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zma-reversal-fault-assertions.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zma-reversal-fault-assertions.spp",
       "sourceSha256": "c2e6f48a0de9366fae392a808353736999bd7b616bf1e68b67f2e26d93daddfd",
       "importedSha256": "c2e6f48a0de9366fae392a808353736999bd7b616bf1e68b67f2e26d93daddfd",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zmb-reversal-fault-runs.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zmb-reversal-fault-runs.spp",
       "sourceSha256": "281c929e23efa5c70ed492947264f731bfc60acd3303b50b53822338ff47a1bf",
       "importedSha256": "281c929e23efa5c70ed492947264f731bfc60acd3303b50b53822338ff47a1bf",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zn-reversal-restart-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zn-reversal-restart-examples.spp",
       "sourceSha256": "68bc2987363230af7f59089e799cea953a47060bb5217583fd89859feee045fa",
       "importedSha256": "68bc2987363230af7f59089e799cea953a47060bb5217583fd89859feee045fa",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zo-concurrent-reversal-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zo-concurrent-reversal-examples.spp",
       "sourceSha256": "1cca2d0b311e820bcaa66ae13cbbbaa8fd62ad91547cba81b51843345f28eb8b",
       "importedSha256": "1cca2d0b311e820bcaa66ae13cbbbaa8fd62ad91547cba81b51843345f28eb8b",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zoa-concurrent-reversal-assertions.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zoa-concurrent-reversal-assertions.spp",
       "sourceSha256": "0aa3c29fbda65470a08d3bfd935310fec6754e7f57f91567245ca0ab5c249306",
       "importedSha256": "0aa3c29fbda65470a08d3bfd935310fec6754e7f57f91567245ca0ab5c249306",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zob-concurrent-reversal-runs.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zob-concurrent-reversal-runs.spp",
       "sourceSha256": "e71ad0308cfe60bfa74477e88245843c24f4dc8457b9839a9c668e799bbd867f",
       "importedSha256": "e71ad0308cfe60bfa74477e88245843c24f4dc8457b9839a9c668e799bbd867f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zp-quantum-evidence.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zp-quantum-evidence.spp",
       "sourceSha256": "fe96fc02398c139f926c0974853835c4bbb199a13a3a2a5b9d8698abe711c0cb",
       "importedSha256": "fe96fc02398c139f926c0974853835c4bbb199a13a3a2a5b9d8698abe711c0cb",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zpa-quantum-lifecycle-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zpa-quantum-lifecycle-examples.spp",
       "sourceSha256": "1fdbf75d41b2de48b2ed292b3b533a8b94d4ba97ca1a6565e73d69859e705edc",
       "importedSha256": "1fdbf75d41b2de48b2ed292b3b533a8b94d4ba97ca1a6565e73d69859e705edc",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zq-cash-audit-failure-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zq-cash-audit-failure-examples.spp",
       "sourceSha256": "b4969aa42e46eae24863c5630889bb06e7ddb151b334c7b3b2434da62230ff43",
       "importedSha256": "b4969aa42e46eae24863c5630889bb06e7ddb151b334c7b3b2434da62230ff43",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zr-reversal-audit-failure-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zr-reversal-audit-failure-examples.spp",
       "sourceSha256": "e885667a1733961ed7fc9bae74e8ea7d0f32661f88e98aab86f7c1d6b5f8155a",
       "importedSha256": "e885667a1733961ed7fc9bae74e8ea7d0f32661f88e98aab86f7c1d6b5f8155a",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zs-partial-cash-posting-example.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zs-partial-cash-posting-example.spp",
       "sourceSha256": "86c476e333f3882ceeb092d22c7b875a994c8f7f54909d5d2c9191aa3af3924b",
       "importedSha256": "86c476e333f3882ceeb092d22c7b875a994c8f7f54909d5d2c9191aa3af3924b",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zt-partial-reversal-posting-example.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zt-partial-reversal-posting-example.spp",
       "sourceSha256": "bf8456afa9a5eaa606051d102145d3454c7da437090039efc790039a595b02a5",
       "importedSha256": "bf8456afa9a5eaa606051d102145d3454c7da437090039efc790039a595b02a5",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zu-prepared-reversal-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zu-prepared-reversal-examples.spp",
       "sourceSha256": "c0f12990f5ce0c37c5f6242cd8f1f99e8ac5ae9219a7f6b507400555d79336d6",
       "importedSha256": "c0f12990f5ce0c37c5f6242cd8f1f99e8ac5ae9219a7f6b507400555d79336d6",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zua-stale-prepared-reversal-example.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zua-stale-prepared-reversal-example.spp",
       "sourceSha256": "bdcf85ec7aa799579377a60a1e4c161ba4128412894a240fc9540b19d0395ec8",
       "importedSha256": "bdcf85ec7aa799579377a60a1e4c161ba4128412894a240fc9540b19d0395ec8",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zub-prepared-reversal-replay-example.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zub-prepared-reversal-replay-example.spp",
       "sourceSha256": "fc9333f56e37c7d9891f9ecc963cb934ae2f570277d55bab5c0f1991b6c642f8",
       "importedSha256": "fc9333f56e37c7d9891f9ecc963cb934ae2f570277d55bab5c0f1991b6c642f8",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zv-saga-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zv-saga-examples.spp",
       "sourceSha256": "7369cca8b518db9619f6125b4a692dfb6fbf32b9ce40846fdeb1c402606ca51d",
       "importedSha256": "7369cca8b518db9619f6125b4a692dfb6fbf32b9ce40846fdeb1c402606ca51d",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zw-posting-rules-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zw-posting-rules-examples.spp",
       "sourceSha256": "5b77e6a9b8307d71deaa193b1891447cc648bad1c92bf7c5895a8a86f9c92149",
       "importedSha256": "5b77e6a9b8307d71deaa193b1891447cc648bad1c92bf7c5895a8a86f9c92149",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zx-account-boundary-examples.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zx-account-boundary-examples.spp",
       "sourceSha256": "c54772f09a324b25ed804698bd931ed4c01c78c188cc0b522bba446c240bde45",
       "importedSha256": "c54772f09a324b25ed804698bd931ed4c01c78c188cc0b522bba446c240bde45",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zya-report-model.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zya-report-model.spp",
       "sourceSha256": "068234769969fd10e8d52481e52815339c3079146c814104df416bbdbbcae0c6",
       "importedSha256": "068234769969fd10e8d52481e52815339c3079146c814104df416bbdbbcae0c6",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zyb-report-cash-scenarios.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zyb-report-cash-scenarios.spp",
       "sourceSha256": "287554b11b08a61560b35457235e642688c3121cf8c4f98541e66825d4bd752a",
       "importedSha256": "287554b11b08a61560b35457235e642688c3121cf8c4f98541e66825d4bd752a",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zyc-report-complete-model.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zyc-report-complete-model.spp",
       "sourceSha256": "bf4f684444723f6dce0791fce83388106b1d128192f8a89a2fd9e3eb3e742a98",
       "importedSha256": "bf4f684444723f6dce0791fce83388106b1d128192f8a89a2fd9e3eb3e742a98",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zyd-report-cases.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zyd-report-cases.spp",
       "sourceSha256": "c9a02820aa72da18a592618a504a816575271c6f059e329edddc8dd0033358b6",
       "importedSha256": "c9a02820aa72da18a592618a504a816575271c6f059e329edddc8dd0033358b6",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zyda-report-reversal-repeat.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zyda-report-reversal-repeat.spp",
       "sourceSha256": "17023be0a32d1e03d69faf2c9b5046799d2f5d66e5b96c34d60e5c71cbddfffa",
       "importedSha256": "17023be0a32d1e03d69faf2c9b5046799d2f5d66e5b96c34d60e5c71cbddfffa",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zye-report-actual-reversals.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zye-report-actual-reversals.spp",
       "sourceSha256": "a180ff79071b24755e0a481ff7d2e505c64ba8c51f1a40f6c12248cbedb00de6",
       "importedSha256": "a180ff79071b24755e0a481ff7d2e505c64ba8c51f1a40f6c12248cbedb00de6",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit-99zyf-report-restart.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit-99zyf-report-restart.spp",
       "sourceSha256": "f394aae84cc399b442bc9306a3f62480b6f8eb6a4d7c96df0e7493603111d378",
       "importedSha256": "f394aae84cc399b442bc9306a3f62480b6f8eb6a4d7c96df0e7493603111d378",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit.app",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit.app",
       "sourceSha256": "9e588cb40c91e8cee70c8c4759e97daf8d1f4845e26cae38fc78aa8b760070a3",
       "importedSha256": "9e588cb40c91e8cee70c8c4759e97daf8d1f4845e26cae38fc78aa8b760070a3",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit.phy",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit.phy",
       "sourceSha256": "ec8fd1dea2daee4e0f032088f9f10587b58811590e93136c346cad897ee6f28f",
       "importedSha256": "ec8fd1dea2daee4e0f032088f9f10587b58811590e93136c346cad897ee6f28f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/docs/legacy-source/cboddeposit.spp",
+      "path": "demos/bank-deposit/docs/legacy-source/bankdeposit.spp",
       "sourceSha256": "ed0f8062b5836b91014295506fd40cbb7a8611067c1926ab8722993ad6c005c2",
       "importedSha256": "ed0f8062b5836b91014295506fd40cbb7a8611067c1926ab8722993ad6c005c2",
       "executable": false
@@ -753,427 +753,427 @@
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/account/cboddeposit-00-model.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/account/bankdeposit-00-model.spp",
       "sourceSha256": "ae685fac8a3b8c29eb92b18f92ff1107ffbddeaf6b1a1f49db8f928cdf2368cc",
       "importedSha256": "ae685fac8a3b8c29eb92b18f92ff1107ffbddeaf6b1a1f49db8f928cdf2368cc",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/account/cboddeposit-10-opening.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/account/bankdeposit-10-opening.spp",
       "sourceSha256": "567fe188ba33344aca2ec6ce350a2553c7788ae7652d43eb23736a4d2e054a95",
       "importedSha256": "567fe188ba33344aca2ec6ce350a2553c7788ae7652d43eb23736a4d2e054a95",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/account/cboddeposit-20-internal-accounts.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/account/bankdeposit-20-internal-accounts.spp",
       "sourceSha256": "1fd7009101c4ad53878d7c309d75da580161a14a0b3f3acf8e948bde1c0887fc",
       "importedSha256": "1fd7009101c4ad53878d7c309d75da580161a14a0b3f3acf8e948bde1c0887fc",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/account/cboddeposit-scene-openBankRepaymentAccounts.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/account/bankdeposit-scene-openBankRepaymentAccounts.spp",
       "sourceSha256": "fc2d5baa6d8ad709d64629f922bf9d370e8a1fba24446d2d4a5cc693a7141eb2",
       "importedSha256": "fc2d5baa6d8ad709d64629f922bf9d370e8a1fba24446d2d4a5cc693a7141eb2",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/account/cboddeposit-scene-openDepositAccount.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/account/bankdeposit-scene-openDepositAccount.spp",
       "sourceSha256": "990f3e616edaa413885cd2b697a749420a863fb69a5e91d3b15f5a02d790e8a2",
       "importedSha256": "990f3e616edaa413885cd2b697a749420a863fb69a5e91d3b15f5a02d790e8a2",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/account/cboddeposit-scene-readDepositAccount.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/account/bankdeposit-scene-readDepositAccount.spp",
       "sourceSha256": "018e8e68b7a9db05f77164704a3982607d1e97cc57ea917dffcb8cbb425b5025",
       "importedSha256": "018e8e68b7a9db05f77164704a3982607d1e97cc57ea917dffcb8cbb425b5025",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/accrual/cboddeposit-20-bank-calendar.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/accrual/bankdeposit-20-bank-calendar.spp",
       "sourceSha256": "9a4963e0c09549f2f68947c81833ebb68ac0d5427dbf35e37070448c21c833a4",
       "importedSha256": "9a4963e0c09549f2f68947c81833ebb68ac0d5427dbf35e37070448c21c833a4",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/accrual/cboddeposit-30-agreement-product.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/accrual/bankdeposit-30-agreement-product.spp",
       "sourceSha256": "5019c2b7f8fdf4628295272cbd9a9e087aa12fad161007c230519a83fecc8054",
       "importedSha256": "5019c2b7f8fdf4628295272cbd9a9e087aa12fad161007c230519a83fecc8054",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/accrual/cboddeposit-45-agreement-window.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/accrual/bankdeposit-45-agreement-window.spp",
       "sourceSha256": "cd90530880d97156d905e5b4c2dea41121df6a042f9e1518c12e9e3178cca3b1",
       "importedSha256": "cd90530880d97156d905e5b4c2dea41121df6a042f9e1518c12e9e3178cca3b1",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/accrual/cboddeposit-60-accrual.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/accrual/bankdeposit-60-accrual.spp",
       "sourceSha256": "d0508c0f425024a18c464102ef4d7ac3e518f86b0e2dbe1d6c91cfe610c474f6",
       "importedSha256": "d0508c0f425024a18c464102ef4d7ac3e518f86b0e2dbe1d6c91cfe610c474f6",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/admission/cboddeposit-10-cash-admission.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/admission/bankdeposit-10-cash-admission.spp",
       "sourceSha256": "19d439f34badd0c94a28844e61129ab8d58e8a1624adad9a48cbc94b38591278",
       "importedSha256": "19d439f34badd0c94a28844e61129ab8d58e8a1624adad9a48cbc94b38591278",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/admission/cboddeposit-80-bank-qualification.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/admission/bankdeposit-80-bank-qualification.spp",
       "sourceSha256": "d2652ada79463128900a0b22894dabb7aa44aa1f7d823128f983111660ef3038",
       "importedSha256": "d2652ada79463128900a0b22894dabb7aa44aa1f7d823128f983111660ef3038",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/admission/cboddeposit-scene-assessBankQualification.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/admission/bankdeposit-scene-assessBankQualification.spp",
       "sourceSha256": "b9f7274cfea321ff1096fc61fe6bfdbb513a3ba0c9145fdd8946b718cc7ab667",
       "importedSha256": "b9f7274cfea321ff1096fc61fe6bfdbb513a3ba0c9145fdd8946b718cc7ab667",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/admission/cboddeposit-scene-assessCashDeposit.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/admission/bankdeposit-scene-assessCashDeposit.spp",
       "sourceSha256": "24e8efc30d71b58f4118faff976cdfcdb0524b2f75e0a3d6b3b519403380c083",
       "importedSha256": "24e8efc30d71b58f4118faff976cdfcdb0524b2f75e0a3d6b3b519403380c083",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/calculation/cboddeposit-00-deposit-kernel.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/calculation/bankdeposit-00-deposit-kernel.spp",
       "sourceSha256": "b6f8ca206e0ff12e1a77ba4f6b26b06b360b1a2922c5e5b480197790edec60d6",
       "importedSha256": "b6f8ca206e0ff12e1a77ba4f6b26b06b360b1a2922c5e5b480197790edec60d6",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/calculation/cboddeposit-scene-previewAgreementProduct.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/calculation/bankdeposit-scene-previewAgreementProduct.spp",
       "sourceSha256": "e19309d783c9e79682b086b9a9453126ad652f93cf99bc8f3bac86b8e827a02f",
       "importedSha256": "e19309d783c9e79682b086b9a9453126ad652f93cf99bc8f3bac86b8e827a02f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/calculation/cboddeposit-scene-previewDeposit.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/calculation/bankdeposit-scene-previewDeposit.spp",
       "sourceSha256": "80f25a7382da7399357c91dc39417f5db0990548ec1e33c7225645f8268764bf",
       "importedSha256": "80f25a7382da7399357c91dc39417f5db0990548ec1e33c7225645f8268764bf",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/calculation/cboddeposit-scene-previewInterestProduct.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/calculation/bankdeposit-scene-previewInterestProduct.spp",
       "sourceSha256": "55a7c285edd679a58d92217d509caeed8fb903e22ef59273b4f8e57a78a109d3",
       "importedSha256": "55a7c285edd679a58d92217d509caeed8fb903e22ef59273b4f8e57a78a109d3",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/calculation/cboddeposit-scene-previewUnitInterest.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/calculation/bankdeposit-scene-previewUnitInterest.spp",
       "sourceSha256": "34da7476e1dc9dbb8a899e4a7e7bc9c9858a96bcbdb44c6ebe0c97cfc32c5ade",
       "importedSha256": "34da7476e1dc9dbb8a899e4a7e7bc9c9858a96bcbdb44c6ebe0c97cfc32c5ade",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/cboddeposit.app",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/bankdeposit.app",
       "sourceSha256": "9e5aefea79ec0e3cc3f4ac4b1f64ccbb9c610258ddafbc5833d4d44109ff27fa",
       "importedSha256": "9e5aefea79ec0e3cc3f4ac4b1f64ccbb9c610258ddafbc5833d4d44109ff27fa",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/cboddeposit.enum",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/bankdeposit.enum",
       "sourceSha256": "23e74b99370ca04f14cfc68cdae836fc8e7f402a668b3351e6ab5b32e5cf2490",
       "importedSha256": "23e74b99370ca04f14cfc68cdae836fc8e7f402a668b3351e6ab5b32e5cf2490",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/cboddeposit.phy",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/bankdeposit.phy",
       "sourceSha256": "ef2a903780dbf977d1e69bdc5be3ce232102b9b3056173f150fb22008781e45d",
       "importedSha256": "ef2a903780dbf977d1e69bdc5be3ce232102b9b3056173f150fb22008781e45d",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/cboddeposit.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/bankdeposit.spp",
       "sourceSha256": "5a24465ddfab0ba3085fc4e60bae06c562507bd009e4f736f64ab44334a34d32",
       "importedSha256": "5a24465ddfab0ba3085fc4e60bae06c562507bd009e4f736f64ab44334a34d32",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/deposit/cboddeposit-00-agreements.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/deposit/bankdeposit-00-agreements.spp",
       "sourceSha256": "72c4d096be36247840c3d791076b9c2cb64ce60a39eb8b82b2b12bd3c6275985",
       "importedSha256": "72c4d096be36247840c3d791076b9c2cb64ce60a39eb8b82b2b12bd3c6275985",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/deposit/cboddeposit-scene-depositCash.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/deposit/bankdeposit-scene-depositCash.spp",
       "sourceSha256": "a45f57dea0d176124f32590133569301f19dd7be3e13f5c031da60b7a498c1e7",
       "importedSha256": "a45f57dea0d176124f32590133569301f19dd7be3e13f5c031da60b7a498c1e7",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/deposit/cboddeposit-scene-readCashDeposit.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/deposit/bankdeposit-scene-readCashDeposit.spp",
       "sourceSha256": "6a2f4cc037cd2b1444d2b6ccbf70182ee761e76cdadb726cf3609330e11e7fb2",
       "importedSha256": "6a2f4cc037cd2b1444d2b6ccbf70182ee761e76cdadb726cf3609330e11e7fb2",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/fee/cboddeposit-40-deposit-fee.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/fee/bankdeposit-40-deposit-fee.spp",
       "sourceSha256": "bed34d856bf3239556fecd95d4c7fb2115f929042fa7b3c050466efa6834034d",
       "importedSha256": "bed34d856bf3239556fecd95d4c7fb2115f929042fa7b3c050466efa6834034d",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/fee/cboddeposit-50-fee-schedule.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/fee/bankdeposit-50-fee-schedule.spp",
       "sourceSha256": "2f9ee10fca0a971a4cce561e175cb7baf93931b8e9e765fd8a5befcea7c2a4ab",
       "importedSha256": "2f9ee10fca0a971a4cce561e175cb7baf93931b8e9e765fd8a5befcea7c2a4ab",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/fee/cboddeposit-scene-previewDepositFee.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/fee/bankdeposit-scene-previewDepositFee.spp",
       "sourceSha256": "2f0471a7081ed83d5451f2190e74ee88bf37a2dd1d78e9bec2059778e4436a1f",
       "importedSha256": "2f0471a7081ed83d5451f2190e74ee88bf37a2dd1d78e9bec2059778e4436a1f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/fee/cboddeposit-scene-quoteDepositFee.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/fee/bankdeposit-scene-quoteDepositFee.spp",
       "sourceSha256": "d77a8790620987e2b76cbe6afe96bec01d99580d1e5597d646a8d43c25a1a42f",
       "importedSha256": "d77a8790620987e2b76cbe6afe96bec01d99580d1e5597d646a8d43c25a1a42f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/fee/cboddeposit-scene-registerFeeSchedule.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/fee/bankdeposit-scene-registerFeeSchedule.spp",
       "sourceSha256": "2b603364ea2f57e9423b681c07faf43fd2e5def000aedac7bb739666e13c2b04",
       "importedSha256": "2b603364ea2f57e9423b681c07faf43fd2e5def000aedac7bb739666e13c2b04",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/posting/cboddeposit-00-postings.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/posting/bankdeposit-00-postings.spp",
       "sourceSha256": "9453c375a5aef00d88d43cf66734340e93187390e9b3a5086ca22c47b3357fcd",
       "importedSha256": "9453c375a5aef00d88d43cf66734340e93187390e9b3a5086ca22c47b3357fcd",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/reversal/cboddeposit-00-rules.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/reversal/bankdeposit-00-rules.spp",
       "sourceSha256": "2f4fb073d5a3a1d2309eb164750d6118a9563b7432a0f8126f0ad99986d486c2",
       "importedSha256": "2f4fb073d5a3a1d2309eb164750d6118a9563b7432a0f8126f0ad99986d486c2",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/reversal/cboddeposit-10-postings.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/reversal/bankdeposit-10-postings.spp",
       "sourceSha256": "090ae5efa669bd7d5d9791de77ea78c149916887151c9dd3a7ceb4ce939190c8",
       "importedSha256": "43961c5872d1840a30855b38ad42b192d2dede14b5f8b59a30d0b6d24297cea2",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/reversal/cboddeposit-scene-previewCashReversal.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/reversal/bankdeposit-scene-previewCashReversal.spp",
       "sourceSha256": "c4ffaa0e70802b9d6066a76d04192a08e4fa2aaabab12833051b57f4e4790fc6",
       "importedSha256": "c4ffaa0e70802b9d6066a76d04192a08e4fa2aaabab12833051b57f4e4790fc6",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/reversal/cboddeposit-scene-readCashReversal.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/reversal/bankdeposit-scene-readCashReversal.spp",
       "sourceSha256": "73f3e5b195bc9566db3f629079b4f75aa0c1b384e6802699cd27c4efbc15fad7",
       "importedSha256": "73f3e5b195bc9566db3f629079b4f75aa0c1b384e6802699cd27c4efbc15fad7",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/reversal/cboddeposit-scene-reverseCash.spp",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/reversal/bankdeposit-scene-reverseCash.spp",
       "sourceSha256": "f0c9d03c8f7b18089a39f394ec8bedb9bd343757c585a0b40b605c1f56000f36",
       "importedSha256": "f0c9d03c8f7b18089a39f394ec8bedb9bd343757c585a0b40b605c1f56000f36",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/technical-services.app",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/technical-services.app",
       "sourceSha256": "886ebc231fbcd825b9237bd980d41dbe6741fa56fc6fb5638062fca8f41f8d40",
       "importedSha256": "886ebc231fbcd825b9237bd980d41dbe6741fa56fc6fb5638062fca8f41f8d40",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/main/spp/cboddeposit/technical-services.phy",
+      "path": "demos/bank-deposit/src/main/spp/bankdeposit/technical-services.phy",
       "sourceSha256": "db452d43f4da0ad3fc24cb227632e9e94ebfbc4966c2b4a1142bfabc008fdadc",
       "importedSha256": "db452d43f4da0ad3fc24cb227632e9e94ebfbc4966c2b4a1142bfabc008fdadc",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodAccrualFailureTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositAccrualFailureTest.java",
       "sourceSha256": "f53dc497aab0ae0ea534644157169bc8917097f7a702989171f8b482644d7b01",
       "importedSha256": "f53dc497aab0ae0ea534644157169bc8917097f7a702989171f8b482644d7b01",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodAccrualRuleTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositAccrualRuleTest.java",
       "sourceSha256": "40de2c3f8eb64b6caaa19f7d306103aba09d42d434609a3f6be5bafe522d01d4",
       "importedSha256": "40de2c3f8eb64b6caaa19f7d306103aba09d42d434609a3f6be5bafe522d01d4",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodAccrualTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositAccrualTest.java",
       "sourceSha256": "ed8d1f2fa7a5ced489cd98f3f80160c1553bf80f3b8c3cb0fbe89649c74dfba5",
       "importedSha256": "ed8d1f2fa7a5ced489cd98f3f80160c1553bf80f3b8c3cb0fbe89649c74dfba5",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodAdmissionBoundaryTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositAdmissionBoundaryTest.java",
       "sourceSha256": "280ee654efd2eb8814294d835f1924790335079ba667d8f1e9da7c286efccb5f",
       "importedSha256": "280ee654efd2eb8814294d835f1924790335079ba667d8f1e9da7c286efccb5f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodAgreementReuseTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositAgreementReuseTest.java",
       "sourceSha256": "126680ed3c61d04ac30f581222f7c785950708f463149962ba3228108afaa667",
       "importedSha256": "126680ed3c61d04ac30f581222f7c785950708f463149962ba3228108afaa667",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodBankNoticeTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositBankNoticeTest.java",
       "sourceSha256": "3944f75a97888fa3418133774869c0a40e01fe4056e6f090b363198fa4b102b5",
       "importedSha256": "3944f75a97888fa3418133774869c0a40e01fe4056e6f090b363198fa4b102b5",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodCalculationTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositCalculationTest.java",
       "sourceSha256": "5216e2e11c41429f3a036ef15cf4cbb09f8054b5c7466b8d8a19c41d24e69c25",
       "importedSha256": "5216e2e11c41429f3a036ef15cf4cbb09f8054b5c7466b8d8a19c41d24e69c25",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodCalendarTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositCalendarTest.java",
       "sourceSha256": "7af6e25ddb4f00697318fca213e5ab871027fb04f277e54582869b1bab01f1e4",
       "importedSha256": "7af6e25ddb4f00697318fca213e5ab871027fb04f277e54582869b1bab01f1e4",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodCashPolicyTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositCashPolicyTest.java",
       "sourceSha256": "47deca49c8480cc7c4d0d37164891247fca6284d363a79b32d0b34701b7f64d0",
       "importedSha256": "47deca49c8480cc7c4d0d37164891247fca6284d363a79b32d0b34701b7f64d0",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodCommitOutcomeTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositCommitOutcomeTest.java",
       "sourceSha256": "3e99098b85e36434aaafa680cb72fbe54271c12bcd99012630f766af5b011fec",
       "importedSha256": "3e99098b85e36434aaafa680cb72fbe54271c12bcd99012630f766af5b011fec",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodConcurrencyTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositConcurrencyTest.java",
       "sourceSha256": "5d74815bf09096be1f71c2d607f512c2887e766826ae2f02f260f543db1bfcc0",
       "importedSha256": "5d74815bf09096be1f71c2d607f512c2887e766826ae2f02f260f543db1bfcc0",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodCurrentEligibilityTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositCurrentEligibilityTest.java",
       "sourceSha256": "c9908fbb8d6d27bf2a921ece2225fc9b60861fd197320f0f5c2cdbb6c863a446",
       "importedSha256": "c9908fbb8d6d27bf2a921ece2225fc9b60861fd197320f0f5c2cdbb6c863a446",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodDailyCashTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositDailyCashTest.java",
       "sourceSha256": "a37e985cbe12098fdd42faa56404aa67524fb0111b45becf66d8f21021716d16",
       "importedSha256": "a37e985cbe12098fdd42faa56404aa67524fb0111b45becf66d8f21021716d16",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodDatedAgreementTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositDatedAgreementTest.java",
       "sourceSha256": "3e6e5a8d7023f458d383e732d46ce0bdff44368e6e36e92fee63f1a79851971f",
       "importedSha256": "3e6e5a8d7023f458d383e732d46ce0bdff44368e6e36e92fee63f1a79851971f",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodFailureDispositionTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositFailureDispositionTest.java",
       "sourceSha256": "45bd3d06211de305f588d6a794f595febe21acbdea796f68f09c5035fe52a4d8",
       "importedSha256": "45bd3d06211de305f588d6a794f595febe21acbdea796f68f09c5035fe52a4d8",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodHttpTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositHttpTest.java",
       "sourceSha256": "9dc5c32a99867f6c67e4006132645f14d19de67a4b9f5a97691c99e4f8be886e",
       "importedSha256": "9dc5c32a99867f6c67e4006132645f14d19de67a4b9f5a97691c99e4f8be886e",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodIdempotencyTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositIdempotencyTest.java",
       "sourceSha256": "3ec3dcdefd7daa2a25ef1ff542940f7424ec7c0b915015963379b14177033856",
       "importedSha256": "3ec3dcdefd7daa2a25ef1ff542940f7424ec7c0b915015963379b14177033856",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodOriginalAgreementIntegrityTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositOriginalAgreementIntegrityTest.java",
       "sourceSha256": "e53a994b8f5abff3af96f2566c3d71b8c4fbc387a2527936372de167b8e99d75",
       "importedSha256": "e53a994b8f5abff3af96f2566c3d71b8c4fbc387a2527936372de167b8e99d75",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodOriginalPostingIntegrityTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositOriginalPostingIntegrityTest.java",
       "sourceSha256": "8693342fdc8d497c8d75ddf747ac393f5d5cc0133fedd008bf10c0fa05e1e671",
       "importedSha256": "8693342fdc8d497c8d75ddf747ac393f5d5cc0133fedd008bf10c0fa05e1e671",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodPartialPostingTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositPartialPostingTest.java",
       "sourceSha256": "548c349049fb22cd7f6c75713777363c7b79fde9cdaae51fd9c7841a79ec0c6b",
       "importedSha256": "548c349049fb22cd7f6c75713777363c7b79fde9cdaae51fd9c7841a79ec0c6b",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodPostingRulesTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositPostingRulesTest.java",
       "sourceSha256": "7c72e3891b987194d9cd27efc2ba055cc020b37cbd14fc290758176a92b246bc",
       "importedSha256": "7c72e3891b987194d9cd27efc2ba055cc020b37cbd14fc290758176a92b246bc",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodRepaymentTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositRepaymentTest.java",
       "sourceSha256": "51e35ac5c676d0a16af99f034bf414535c4849afea07b4537eb9b4223a815c05",
       "importedSha256": "51e35ac5c676d0a16af99f034bf414535c4849afea07b4537eb9b4223a815c05",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodRestartProbe.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositRestartProbe.java",
       "sourceSha256": "95446b87585b25abc1b1a7a5dde6d2d89c448dfcb9222ec97589108c07751539",
       "importedSha256": "95446b87585b25abc1b1a7a5dde6d2d89c448dfcb9222ec97589108c07751539",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodRestartTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositRestartTest.java",
       "sourceSha256": "1bf21097ee2a0efb6184b361fab2ef4d687f577a0874c2fa786fe8a286a65186",
       "importedSha256": "1bf21097ee2a0efb6184b361fab2ef4d687f577a0874c2fa786fe8a286a65186",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodReversalCapacityTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositReversalCapacityTest.java",
       "sourceSha256": "dd1b81104555044821d282a742bd202182b30a724fae662d2a38b8e44d47e365",
       "importedSha256": "dd1b81104555044821d282a742bd202182b30a724fae662d2a38b8e44d47e365",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodReversalPreviewTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositReversalPreviewTest.java",
       "sourceSha256": "cee54a9261cce754c2d6f9f432537951a144aa73dc5748962cb185ccc531c73d",
       "importedSha256": "cee54a9261cce754c2d6f9f432537951a144aa73dc5748962cb185ccc531c73d",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodReversalRuleTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositReversalRuleTest.java",
       "sourceSha256": "e7eb89e9ddd3836dfd21a3d6347d5ae875fd3f0aa28453c78244d5c336cdfd2a",
       "importedSha256": "e7eb89e9ddd3836dfd21a3d6347d5ae875fd3f0aa28453c78244d5c336cdfd2a",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodRuleTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositRuleTest.java",
       "sourceSha256": "9c391c06e9af9aac0ea5de12963f9c5f007d84cf4d6f1aeb6accedfcb53af7ee",
       "importedSha256": "9c391c06e9af9aac0ea5de12963f9c5f007d84cf4d6f1aeb6accedfcb53af7ee",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodSourceIntegrityTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositSourceIntegrityTest.java",
       "sourceSha256": "6acad3db7b77c39844b13bf95f1ec2839305cb9742a62c8ab8cbb0947322df78",
       "importedSha256": "6acad3db7b77c39844b13bf95f1ec2839305cb9742a62c8ab8cbb0947322df78",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodStaleReversalTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositStaleReversalTest.java",
       "sourceSha256": "af7cab74fa794818a2dc06a5a6ee4ddabdce9b47423e05186c2d16e5386c86a4",
       "importedSha256": "af7cab74fa794818a2dc06a5a6ee4ddabdce9b47423e05186c2d16e5386c86a4",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodTestSupport.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositTestSupport.java",
       "sourceSha256": "2b635cdeedadb9078b07bfa18fa8f543db414095ac3ad0dc35094ec43c87178b",
       "importedSha256": "2b635cdeedadb9078b07bfa18fa8f543db414095ac3ad0dc35094ec43c87178b",
       "executable": false
     },
     {
-      "path": "demos/bank-deposit/src/test/java/com/servpp/xboddemo/XbodTransactionTest.java",
+      "path": "demos/bank-deposit/src/test/java/com/servpp/bankdepositdemo/BankDepositTransactionTest.java",
       "sourceSha256": "4a578467f0764ad856440f9b80512d313c72e386f0c4db7d90b6407a6f9fc02d",
       "importedSha256": "4a578467f0764ad856440f9b80512d313c72e386f0c4db7d90b6407a6f9fc02d",
       "executable": false

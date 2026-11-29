@@ -1,4 +1,4 @@
-# XBOD demo implementation rules
+# Bank deposit demo implementation rules
 
 These explicit user requirements take precedence over implementation choices in
 older design documents.

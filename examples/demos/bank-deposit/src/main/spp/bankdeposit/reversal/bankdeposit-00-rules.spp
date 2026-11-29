@@ -1,0 +1,191 @@
+domain bankdeposit;
+
+Role DepositReversalCapacity {
+    boolean overdraftPermitted;
+    BigDecimal(19, 2) overdraftLimit;
+}
+
+Role CashReversalMetadataPlan {
+    int detailCount;
+    int lastTransactionDate;
+    BigDecimal(19, 2) cashDepositedToday;
+    BigDecimal(25, 2) normalProduct;
+    BigDecimal(25, 2) actualProduct;
+    boolean reverseInstitutionLimit;
+}
+
+atomic check checkOriginalCashMovement(CashDepositAgreement) {
+    require(
+        cashDepositAgreement.amount >= 0
+            && cashDepositAgreement.interestPaid >= 0
+            && cashDepositAgreement.collectionPaid >= 0
+            && cashDepositAgreement.principalPaid >= 0,
+        RejectionCode.INVALID_ORIGINAL_DEPOSIT_MOVEMENT
+    );
+    require(
+        cashDepositAgreement.amount == cashDepositAgreement.interestBaseDelta
+            + cashDepositAgreement.interestPaid
+            + cashDepositAgreement.collectionPaid
+            + cashDepositAgreement.principalPaid,
+        RejectionCode.ORIGINAL_DEPOSIT_MOVEMENT_NOT_BALANCED
+    );
+    require(!cashDepositAgreement.reversed, RejectionCode.DEPOSIT_ALREADY_REVERSED);
+    require(cashDepositAgreement.fee >= 0, RejectionCode.INVALID_ORIGINAL_DEPOSIT_FEE);
+}
+
+atomic check checkCashReversalCapacity(DepositAccount, CashDepositAgreement, DepositReversalCapacity) {
+    BigDecimal available = max(
+        0,
+        depositAccount.interestBase - depositAccount.frozenAmount - depositAccount.authorizedAmount
+    );
+    require(
+        cashDepositAgreement.amount <= available
+            || (depositReversalCapacity.overdraftPermitted
+            && depositReversalCapacity.overdraftLimit >= cashDepositAgreement.amount
+            - available),
+        RejectionCode.ES020
+    );
+    BigDecimal interestBase = depositAccount.interestBase - cashDepositAgreement.interestBaseDelta;
+    require(interestBase >= 0, RejectionCode.EN249);
+    require(
+        !(interestBase > 0
+            && depositAccount.overdraftPrincipal
+            - cashDepositAgreement.principalPaid < 0
+            && interestBase > depositAccount.frozenAmount),
+        RejectionCode.EN177
+    );
+}
+
+atomic check checkCashReversalFacts(CashDepositAgreement, CashReversalAgreement, DepositAccrualState) {
+    require(
+        cashReversalAgreement.newDetailItems > 0 && cashDepositAgreement.addedBackdatedProduct >= 0,
+        RejectionCode.INVALID_CASH_REVERSAL_FACTS
+    );
+    require(depositAccrualState.normalProduct >= cashDepositAgreement.addedBackdatedProduct, RejectionCode.EN097);
+}
+
+atomic calculate calculateBankDepositCashReversalMetadata(
+    CashDepositAgreement,
+    CashReversalAgreement,
+    AccountEligibility,
+    DepositAccrualState,
+    CashReversalMetadataPlan
+) {
+    cashReversalMetadataPlan.normalProduct = depositAccrualState.normalProduct
+        - cashDepositAgreement.addedBackdatedProduct;
+    cashReversalMetadataPlan.actualProduct = cashReversalMetadataPlan.normalProduct
+        - depositAccrualState.overdraftProduct;
+    cashReversalMetadataPlan.detailCount = accountEligibility.detailCount
+        + cashReversalAgreement.newDetailItems;
+    if (accountEligibility.detailCount == cashDepositAgreement.settledDetailCount) {
+        cashReversalMetadataPlan.lastTransactionDate = cashDepositAgreement.previousTransactionDate;
+    } else {
+        cashReversalMetadataPlan.lastTransactionDate = cashReversalAgreement.businessDate;
+    }
+    if (cashReversalAgreement.overnightMode2) {
+        cashReversalMetadataPlan.lastTransactionDate = cashReversalAgreement.businessDate;
+    }
+    cashReversalMetadataPlan.cashDepositedToday = max(
+        0,
+        accountEligibility.cashDepositedToday - cashDepositAgreement.amount
+    );
+    cashReversalMetadataPlan.reverseInstitutionLimit = cashDepositAgreement.transactionDate == cashReversalAgreement.businessDate
+        && accountEligibility.detailCount == cashDepositAgreement.settledDetailCount;
+}
+
+atomic calculate prepareCashReversalAgreement(
+    CashDepositAgreement,
+    CashReversalAgreement,
+    CashReversalMetadataPlan
+) {
+    cashReversalAgreement.original = cashDepositAgreement;
+    cashReversalAgreement.refundAmount = cashDepositAgreement.fee;
+    cashReversalAgreement.reverseInstitutionLimit = cashReversalMetadataPlan.reverseInstitutionLimit;
+}
+
+quantum update reverseCashDeposit(
+    DepositAccount,
+    CashSettlementAccount,
+    InterestIncomeAccount,
+    CollectionInterestIncomeAccount,
+    CashDepositAgreement
+) {
+    if (cashDepositAgreement.interestBaseDelta >= 0) {
+        depositAccount.interestBase -> cashSettlementAccount.balance : cashDepositAgreement.interestBaseDelta;
+    } else {
+        cashSettlementAccount.balance -> depositAccount.interestBase : -cashDepositAgreement.interestBaseDelta;
+    }
+    depositAccount.overdraftInterest -> cashSettlementAccount.balance : cashDepositAgreement.interestPaid;
+    depositAccount.collectionInterest -> cashSettlementAccount.balance : cashDepositAgreement.collectionPaid;
+    depositAccount.overdraftPrincipal -> cashSettlementAccount.balance : cashDepositAgreement.principalPaid;
+}
+
+atomic calculate completeCashReversal(
+    DepositAccount,
+    CashDepositAgreement,
+    CashReversalMetadataPlan,
+    AccountEligibility,
+    DepositAccrualState
+) {
+    accountEligibility.accountBalance = depositAccount.interestBase
+        + depositAccount.overdraftInterest
+        + depositAccount.collectionInterest
+        + depositAccount.overdraftPrincipal;
+    accountEligibility.cashDepositedToday = cashReversalMetadataPlan.cashDepositedToday;
+    cashDepositAgreement.reversed = true;
+    accountEligibility.detailCount = cashReversalMetadataPlan.detailCount;
+    accountEligibility.lastTransactionDate = cashReversalMetadataPlan.lastTransactionDate;
+    depositAccrualState.normalProduct = cashReversalMetadataPlan.normalProduct;
+    depositAccrualState.actualProduct = cashReversalMetadataPlan.actualProduct;
+}
+
+atomic check checkBankDepositCashReversalPath(DepositOperatorFacts, CashChannel) {
+    require(
+        cashChannel.teller
+            && cashChannel.channel == "Teller"
+            && cashChannel.transactionId == "GSA01102"
+            && depositOperatorFacts.operationCode == "1102"
+            && depositOperatorFacts.transactionPrefix == "SA01102",
+        RejectionCode.UNSUPPORTED_CASH_REVERSAL_PATH
+    );
+}
+
+atomic check checkOriginalDepositAccount(DepositAccount, CashDepositAgreement) {
+    require(
+        cashDepositAgreement.account.accountNumber == depositAccount.accountNumber,
+        RejectionCode.ORIGINAL_DEPOSIT_ACCOUNT_MISMATCH
+    );
+}
+
+atomic check checkOriginalSettlementAccounts(
+    CashDepositAgreement,
+    CashSettlementAccount,
+    InterestIncomeAccount,
+    CollectionInterestIncomeAccount,
+    PrincipalRecoveryAccount
+) {
+    require(
+        cashDepositAgreement.settlement.accountNumber == cashSettlementAccount.accountNumber
+            && cashDepositAgreement.interestIncome.accountNumber == interestIncomeAccount.accountNumber
+            && cashDepositAgreement.collectionIncome.accountNumber == collectionInterestIncomeAccount.accountNumber
+            && cashDepositAgreement.principalRecovery.accountNumber == principalRecoveryAccount.accountNumber,
+        RejectionCode.ORIGINAL_SETTLEMENT_ACCOUNTS_MISMATCH
+    );
+}
+
+readonly Scenario serial assessCashReversalFunding(DepositAccount, CashDepositAgreement, DepositReversalCapacity) {
+    checkOriginalCashMovement;
+    checkCashReversalCapacity;
+}
+
+readonly Scenario serial previewCashReversalMetadata(
+    CashDepositAgreement, CashReversalAgreement, AccountEligibility, DepositAccrualState, CashReversalMetadataPlan
+) {
+    checkCashReversalFacts;
+    calculateBankDepositCashReversalMetadata;
+}
+
+readonly Scenario serial quoteCashReversal(CashDepositAgreement, CashReversalAgreement, CashReversalMetadataPlan) {
+    checkOriginalCashMovement;
+    prepareCashReversalAgreement;
+}

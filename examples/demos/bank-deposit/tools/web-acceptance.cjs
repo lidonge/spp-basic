@@ -36,7 +36,7 @@ const assert=require('node:assert/strict');
   await page.locator('[data-page="deposit"]').click();
   await page.locator('#currency').selectOption('USD');
   await page.locator('[data-page="reversal"]').click();
-  await page.screenshot({path:process.env.SCREENSHOT||'/tmp/xbod-web-desktop.png',fullPage:true});
+  await page.screenshot({path:process.env.SCREENSHOT||'/tmp/bankdeposit-web-desktop.png',fullPage:true});
   await clickService('reverseCash');
   assert.match(await page.locator('#lookup').inputValue(),/REVERSAL/);
   await page.locator('[data-page="query"]').click();await clickService('readCashReversal');
@@ -60,7 +60,7 @@ const assert=require('node:assert/strict');
   await page.locator('#service').selectOption('readDepositAccount');await page.locator('#prepare').click();
   let captured, release;
   const intercepted=new Promise(resolve=>captured=resolve), gate=new Promise(resolve=>release=resolve);
-  const queryPath='**/api/cboddeposit.readDepositAccount';
+  const queryPath='**/api/bankdeposit.readDepositAccount';
   const hold=async route=>{captured();await gate;await route.continue();};
   await page.route(queryPath,hold);await page.locator('#execute').click();await intercepted;
   assert.equal(await page.locator('#account').isDisabled(),true,'account fixed during invocation');
@@ -79,7 +79,7 @@ const assert=require('node:assert/strict');
 
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'mobile overflow');
-  await page.screenshot({path:'/tmp/xbod-web-mobile.png',fullPage:true});
+  await page.screenshot({path:'/tmp/bankdeposit-web-mobile.png',fullPage:true});
   assert.deepEqual(errors,[]);console.log('PASS: opening, exact-decimal deposit, rejection, preview, reversal, stored queries, reload, account history, advanced JSON, in-flight controls, network failure, mobile; no page errors');
  } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exit(1);});

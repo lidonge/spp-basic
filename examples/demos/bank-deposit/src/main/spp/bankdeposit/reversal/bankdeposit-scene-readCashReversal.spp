@@ -1,0 +1,7 @@
+domain bankdeposit;
+
+Scenario serial readCashReversal(CashReversalAgreement, CashReversalPostingLine[]) {
+    findCashReversalAgreement;
+    identify(cashReversalAgreement);
+    listCashReversalPostings;
+}

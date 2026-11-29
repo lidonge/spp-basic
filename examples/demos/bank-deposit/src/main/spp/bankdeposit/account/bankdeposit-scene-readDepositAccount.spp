@@ -1,0 +1,31 @@
+domain bankdeposit;
+
+Scenario serial readDepositAccount(
+    DepositAccount,
+    AccountEligibility,
+    DepositAccrualState,
+    CashSettlementAccount,
+    InterestIncomeAccount,
+    CollectionInterestIncomeAccount,
+    PrincipalRecoveryAccount
+) {
+    parallel {
+        findDepositAccount;
+        findAccountEligibility;
+        findDepositAccrualState;
+        findCashSettlementAccount;
+        findInterestIncomeAccount;
+        findCollectionInterestIncomeAccount;
+        findPrincipalRecoveryAccount;
+    }
+    identify(depositAccount);
+    identify(accountEligibility);
+    identify(depositAccrualState);
+    identify(cashSettlementAccount);
+    identify(interestIncomeAccount);
+    identify(collectionInterestIncomeAccount);
+    identify(principalRecoveryAccount);
+    checkAccountParticipants;
+    deriveOverdraftExposure;
+    describeAccountBalance;
+}

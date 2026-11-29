@@ -21,7 +21,7 @@ Then explore [language syntax and semantics](docs/language-tour.md),
 From the examples root:
 
 ```bash
-mvn -pl :xbod-deposit-demo -am test
+mvn -pl :bank-deposit-demo -am test
 ./demos/bank-deposit/run-demo.sh web
 ```
 

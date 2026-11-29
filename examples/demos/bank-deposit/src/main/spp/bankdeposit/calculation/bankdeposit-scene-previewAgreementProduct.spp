@@ -1,0 +1,12 @@
+domain bankdeposit;
+
+Scenario serial previewAgreementProduct(
+    InterestPeriod,
+    OverlapPeriod,
+    AgreementPolicy,
+    AgreementBand[],
+    AgreementProduct
+) {
+    checkAgreementProductInput(normal, overlap, agreementBands);
+    calculateAgreementProduct(normal, overlap, agreementPolicy, agreementBands, agreementProduct);
+}

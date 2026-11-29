@@ -1,0 +1,13 @@
+domain bankdeposit;
+
+atomic check checkFeeAmount(DepositRequest) {
+    require(depositRequest.amount >= 0, RejectionCode.EP192);
+}
+
+Contract FeeScheduleAgreement {
+    DepositFeeRate rate;
+}
+
+atomic calculate describeFeeSchedule(DepositFeeRate, FeeScheduleAgreement) {
+    feeScheduleAgreement.rate = depositFeeRate;
+}

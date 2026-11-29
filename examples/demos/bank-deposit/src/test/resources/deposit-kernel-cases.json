@@ -1,6 +1,6 @@
 [
   {
-    "source": "cboddeposit-99pa-kernel-repayment.spp",
+    "source": "bankdeposit-99pa-kernel-repayment.spp",
     "request": {
       "amount": 0.01
     },
@@ -28,7 +28,7 @@
     "name": "fractional-interest-business-exact"
   },
   {
-    "source": "cboddeposit-99pa-kernel-repayment.spp",
+    "source": "bankdeposit-99pa-kernel-repayment.spp",
     "request": {
       "amount": 0.01
     },
@@ -56,7 +56,7 @@
     "name": "fractional-bad-debt-business-exact"
   },
   {
-    "source": "cboddeposit-99pa-kernel-repayment.spp",
+    "source": "bankdeposit-99pa-kernel-repayment.spp",
     "request": {
       "amount": 50
     },
@@ -84,7 +84,7 @@
     "name": "normal-credit"
   },
   {
-    "source": "cboddeposit-99pa-kernel-repayment.spp",
+    "source": "bankdeposit-99pa-kernel-repayment.spp",
     "request": {
       "amount": 50
     },
@@ -112,7 +112,7 @@
     "name": "ordinary-interest-first"
   },
   {
-    "source": "cboddeposit-99pa-kernel-repayment.spp",
+    "source": "bankdeposit-99pa-kernel-repayment.spp",
     "request": {
       "amount": 50
     },
@@ -140,7 +140,7 @@
     "name": "bad-debt-principal-first"
   },
   {
-    "source": "cboddeposit-99pa-kernel-repayment.spp",
+    "source": "bankdeposit-99pa-kernel-repayment.spp",
     "request": {
       "amount": 50
     },
@@ -168,7 +168,7 @@
     "name": "written-off-principal-first"
   },
   {
-    "source": "cboddeposit-99pa-kernel-repayment.spp",
+    "source": "bankdeposit-99pa-kernel-repayment.spp",
     "request": {
       "amount": 200
     },
@@ -196,7 +196,7 @@
     "name": "ordinary-all-paid"
   },
   {
-    "source": "cboddeposit-99pa-kernel-repayment.spp",
+    "source": "bankdeposit-99pa-kernel-repayment.spp",
     "request": {
       "amount": 200
     },
@@ -224,7 +224,7 @@
     "name": "bad-debt-all-paid"
   },
   {
-    "source": "cboddeposit-99pb-kernel-boundaries.spp",
+    "source": "bankdeposit-99pb-kernel-boundaries.spp",
     "request": {
       "amount": 150
     },
@@ -252,7 +252,7 @@
     "name": "ordinary-partial-principal"
   },
   {
-    "source": "cboddeposit-99pb-kernel-boundaries.spp",
+    "source": "bankdeposit-99pb-kernel-boundaries.spp",
     "request": {
       "amount": 150
     },
@@ -280,7 +280,7 @@
     "name": "bad-debt-partial-collection"
   },
   {
-    "source": "cboddeposit-99pb-kernel-boundaries.spp",
+    "source": "bankdeposit-99pb-kernel-boundaries.spp",
     "request": {
       "amount": 100
     },
@@ -308,7 +308,7 @@
     "name": "exact-principal-boundary"
   },
   {
-    "source": "cboddeposit-99pb-kernel-boundaries.spp",
+    "source": "bankdeposit-99pb-kernel-boundaries.spp",
     "request": {
       "amount": 100.01
     },
@@ -336,7 +336,7 @@
     "name": "beyond-principal-boundary"
   },
   {
-    "source": "cboddeposit-99pb-kernel-boundaries.spp",
+    "source": "bankdeposit-99pb-kernel-boundaries.spp",
     "request": {
       "amount": 10
     },
@@ -364,7 +364,7 @@
     "name": "frozen-exceeds-funds"
   },
   {
-    "source": "cboddeposit-99pb-kernel-boundaries.spp",
+    "source": "bankdeposit-99pb-kernel-boundaries.spp",
     "request": {
       "amount": 50
     },
@@ -392,7 +392,7 @@
     "name": "frozen-and-authorized"
   },
   {
-    "source": "cboddeposit-99pb-kernel-boundaries.spp",
+    "source": "bankdeposit-99pb-kernel-boundaries.spp",
     "request": {
       "amount": 0
     },

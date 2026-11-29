@@ -403,12 +403,12 @@ one attribute between distinct positions. APP declares the attribute once,
 `quantum resource(movement, Slot.pieces) moveSlip;`. An existing loop from one
 scalar source to a collection of members is unchanged.
 
-The transaction locks every position of both collections before the body runs,
-in the order of attribute then position key, so two slips moving between the
-same positions in opposite directions never wait on each other. Each plural
-find locks the rows it reads, so two slips in opposite directions that find their
-two role collections with two finds can still wait on each other there; one plural
-find over one player collection reads both holders in key order. A position is
+The finds that load the positions take no row locks. After the finds the
+transaction locks every position of both collections in the order of attribute
+then position key, so two slips moving between the same positions in opposite
+directions never wait on each other, however they find the two collections. A
+non-quantum fact changed by another transaction since the find is rejected at the
+write with PERSISTENCE_VERSION_CONFLICT; retry the scenario. A position is
 one object: key it once in its collection however many lines move it, and the
 legs that touch it accumulate on it. A key that occurs twice in a collection, or
 once in each of two collections, is rejected with

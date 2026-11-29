@@ -2,7 +2,7 @@
 
 ## Allocation is not simple balance addition
 
-The [deposit kernel](../src/main/spp/cboddeposit/calculation/cboddeposit-00-deposit-kernel.spp)
+The [deposit kernel](../src/main/spp/bankdeposit/calculation/bankdeposit-00-deposit-kernel.spp)
 uses existing interest base and frozen funds when computing available repayment.
 Normal debt pays interest before principal; bad-debt/written-off states choose
 principal first. Collection interest is a separately recorded component.
@@ -18,24 +18,24 @@ formulas. Do not infer every balance from a single total.
 
 ## Admission and calculation answer different questions
 
-[Admission rules](../src/main/spp/cboddeposit/admission/) decide whether the operation
+[Admission rules](../src/main/spp/bankdeposit/admission/) decide whether the operation
 may proceed, including account, operator and authorization facts.
-[Fees](../src/main/spp/cboddeposit/fee/) decide applicability and amounts.
-[Accrual](../src/main/spp/cboddeposit/accrual/) supplies date/product calculations.
+[Fees](../src/main/spp/bankdeposit/fee/) decide applicability and amounts.
+[Accrual](../src/main/spp/bankdeposit/accrual/) supplies date/product calculations.
 
 A valid mathematical plan does not prove permission to execute it. Conversely,
 a permitted operation still needs a valid posting and settlement plan.
 
 ## Preserve posting evidence
 
-[Posting rules](../src/main/spp/cboddeposit/posting/) produce explainable movement
+[Posting rules](../src/main/spp/bankdeposit/posting/) produce explainable movement
 components. The accepted deposit retains evidence for later inquiry and reversal.
 Compare component totals, recipient identities and actual settled balances,
 rather than only comparing a receipt's final status.
 
 ## Reverse an agreement, not all later account activity
 
-[Reversal](../src/main/spp/cboddeposit/reversal/) loads the original deposit,
+[Reversal](../src/main/spp/bankdeposit/reversal/) loads the original deposit,
 checks account/recipient identity and eligibility, checks current capacity,
 builds inverse postings and records a distinct CashReversalAgreement.
 

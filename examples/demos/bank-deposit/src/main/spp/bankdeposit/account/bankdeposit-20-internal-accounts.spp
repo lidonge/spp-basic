@@ -1,0 +1,77 @@
+domain bankdeposit;
+
+Role InterestIncomeAccount;
+
+Role CollectionInterestIncomeAccount;
+
+Role PrincipalRecoveryAccount;
+
+take InterestSubject as InterestIncomeAccount {
+    takeall;
+    quantum BigDecimal(19, 2) balance;
+}
+
+take CollectionSubject as CollectionInterestIncomeAccount {
+    takeall;
+    quantum BigDecimal(19, 2) balance;
+}
+
+take PrincipalSubject as PrincipalRecoveryAccount {
+    takeall;
+    quantum BigDecimal(19, 2) balance;
+}
+
+// The three internal accounts are opened together, so each subject is its own role with its own table.
+Role InterestSubject short interestSubject {
+    String accountNumber;
+}
+
+Role CollectionSubject short collectionSubject {
+    String accountNumber;
+}
+
+Role PrincipalSubject short principalSubject {
+    String accountNumber;
+}
+
+Contract InternalAccountOpeningAgreement {
+    InterestIncomeAccount interestIncome;
+    CollectionInterestIncomeAccount collectionIncome;
+    PrincipalRecoveryAccount principalRecovery;
+}
+
+atomic check checkInternalAccountNumbers(
+    InterestSubject,
+    CollectionSubject,
+    PrincipalSubject
+) {
+    require(
+        interestSubject.accountNumber != BLANK
+            && collectionSubject.accountNumber != BLANK
+            && principalSubject.accountNumber != BLANK,
+        RejectionCode.INTERNAL_ACCOUNT_NUMBER_REQUIRED
+    );
+    require(
+        interestSubject.accountNumber != collectionSubject.accountNumber
+            && interestSubject.accountNumber != principalSubject.accountNumber
+            && collectionSubject.accountNumber != principalSubject.accountNumber,
+        RejectionCode.INTERNAL_ACCOUNTS_MUST_DIFFER
+    );
+}
+
+atomic calculate prepareInternalAccounts(
+    InterestSubject,
+    CollectionSubject,
+    PrincipalSubject,
+    InterestIncomeAccount,
+    CollectionInterestIncomeAccount,
+    PrincipalRecoveryAccount,
+    InternalAccountOpeningAgreement
+) {
+    interestIncomeAccount.accountNumber = interestSubject.accountNumber;
+    collectionInterestIncomeAccount.accountNumber = collectionSubject.accountNumber;
+    principalRecoveryAccount.accountNumber = principalSubject.accountNumber;
+    internalAccountOpeningAgreement.interestIncome = interestIncomeAccount;
+    internalAccountOpeningAgreement.collectionIncome = collectionInterestIncomeAccount;
+    internalAccountOpeningAgreement.principalRecovery = principalRecoveryAccount;
+}

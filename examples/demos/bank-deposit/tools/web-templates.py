@@ -6,7 +6,7 @@ Requires PyYAML.
 from pathlib import Path
 import json, re, yaml
 root = Path(__file__).resolve().parents[1]
-schemas = yaml.safe_load((root/'target/spp/src/main/resources/cboddeposit.spp.yaml').read_text())['components']['schemas']
+schemas = yaml.safe_load((root/'target/spp/src/main/resources/bankdeposit.spp.yaml').read_text())['components']['schemas']
 def defaults(schema):
     if '$ref' in schema:
         target = schemas[schema['$ref'].split('/')[-1]]

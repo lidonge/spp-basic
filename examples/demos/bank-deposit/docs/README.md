@@ -12,6 +12,6 @@ eligibility, debt allocation, postings, accrual and reversal explicit.
 5. [Validate the model](validation-guide.md): observable outcomes, boundaries and failures.
 6. [Run the demo](running-demo.md): generation, tests and the workbench.
 
-Read the [current source tree](../src/main/spp/cboddeposit/) alongside each guide.
+Read the [current source tree](../src/main/spp/bankdeposit/) alongside each guide.
 This is a selected banking demonstration, not a complete core banking system or
 a production certification. Business parameters in examples are not live bank policy.

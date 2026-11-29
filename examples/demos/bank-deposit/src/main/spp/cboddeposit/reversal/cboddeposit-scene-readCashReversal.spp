@@ -1,7 +1,0 @@
-domain cboddeposit;
-
-Scenario serial readCashReversal(CashReversalAgreement, CashReversalPostingLine[]) {
-    findCashReversalAgreement;
-    identify(cashReversalAgreement);
-    listCashReversalPostings;
-}

@@ -2,7 +2,7 @@
 
 ## Begin with business ownership
 
-The demo's domain is cboddeposit. Its functional folders group account identity,
+The demo's domain is bankdeposit. Its functional folders group account identity,
 admission, calculations, fees, accrual, postings and deposit/reversal agreements.
 They do not by themselves imply microservices or independent databases.
 
@@ -15,9 +15,9 @@ deposit, not accept arbitrary replacement accounts.
 
 | Layer | Responsibility | Source |
 | --- | --- | --- |
-| SPP | Participants, rules, formulas, workflow and transaction boundaries | [business source](../src/main/spp/cboddeposit/) |
-| APP | Deployment, table/key mappings, exposure and technical request policies | [cboddeposit.app](../src/main/spp/cboddeposit/cboddeposit.app) |
-| PHY | Numeric substitution, adapters and concrete storage/quantum resources | [cboddeposit.phy](../src/main/spp/cboddeposit/cboddeposit.phy) |
+| SPP | Participants, rules, formulas, workflow and transaction boundaries | [business source](../src/main/spp/bankdeposit/) |
+| APP | Deployment, table/key mappings, exposure and technical request policies | [bankdeposit.app](../src/main/spp/bankdeposit/bankdeposit.app) |
+| PHY | Numeric substitution, adapters and concrete storage/quantum resources | [bankdeposit.phy](../src/main/spp/bankdeposit/bankdeposit.phy) |
 
 The PHY numeric mapping replaces BigDecimal(19, 2) with BigDecimal(25, 6).
 That representation choice does not decide a banking rounding rule or fee policy.

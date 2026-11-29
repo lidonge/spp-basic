@@ -1,0 +1,127 @@
+domain bankdeposit;
+Contract BankDepositCashPolicyExampleFacts {
+    DepositRequest original; CashReversalJournal journal; CashReversalContext execution;
+    AccountEligibility current; AccountEligibility snapshot; DepositAccrualState accrual; CashReversalMetadataPlan result;
+    CashReversalMetadataPlan expected; CashFailureFacts failure; DepositFeePlan fee; DepositReversalFeeDecision refund; double expectedRefund;
+}
+atomic calculate initializeBankDepositCashPolicyExample(context BankDepositCashPolicyExampleFacts example) {
+    example.original = new DepositRequest(); example.original.amount = 600;
+    example.journal = new CashReversalJournal(); example.journal.transactionDate = 20261007;
+    example.journal.previousTransactionDate = 20261006; example.journal.settledDetailCount = 1;
+    example.execution = new CashReversalContext(); example.execution.newDetailItems = 2;
+    example.current = new AccountEligibility(); example.accrual = new DepositAccrualState();
+    example.accrual.normalProduct = 2200; example.accrual.overdraftProduct = 100;
+    example.result = new CashReversalMetadataPlan(); example.expected = new CashReversalMetadataPlan(); example.failure = null;
+    example.fee = new DepositFeePlan(); example.refund = new DepositReversalFeeDecision();
+}
+atomic check verifyBankDepositCashPolicyExample(BankDepositCashPolicyExampleFacts example) {
+    require(example.result.detailCount == example.expected.detailCount, "EXAMPLE_BANKDEPOSIT_POLICY_DETAILCOUNT");
+    require(example.result.lastTransactionDate == example.expected.lastTransactionDate, "EXAMPLE_BANKDEPOSIT_POLICY_LASTTRANSACTIONDATE");
+    require(example.result.cashDepositedToday == example.expected.cashDepositedToday, "EXAMPLE_BANKDEPOSIT_POLICY_CASHDEPOSITEDTODAY");
+    require(example.result.normalProduct == example.expected.normalProduct, "EXAMPLE_BANKDEPOSIT_POLICY_NORMALPRODUCT");
+    require(example.result.actualProduct == example.expected.actualProduct, "EXAMPLE_BANKDEPOSIT_POLICY_ACTUALPRODUCT");
+    require(example.result.reverseInstitutionLimit == example.expected.reverseInstitutionLimit, "EXAMPLE_BANKDEPOSIT_POLICY_REVERSEINSTITUTIONLIMIT");
+}
+atomic check verifyBankDepositCashPolicyInputExample(BankDepositCashPolicyExampleFacts example) {
+    require(example.accrual.normalProduct == 2200 && example.accrual.overdraftProduct == 100
+        && example.current.detailCount == example.snapshot.detailCount
+        && example.current.cashDepositedToday == example.snapshot.cashDepositedToday, "EXAMPLE_BANKDEPOSIT_POLICY_INPUT_MUTATED");
+}
+atomic check verifyBankDepositCashPolicyFailureExample(BankDepositCashPolicyExampleFacts example) {
+    require(example.failure != null && example.failure.code == "EN097", "EXAMPLE_BANKDEPOSIT_POLICY_PRODUCT_CAPACITY");
+}
+atomic check verifyBankDepositCashPolicyRefundExample(BankDepositCashPolicyExampleFacts example) {
+    require(example.refund.refundAmount == example.expectedRefund && example.fee.fee == example.expectedRefund, "EXAMPLE_BANKDEPOSIT_ACTUAL_FEE_REFUND");
+}
+atomic calculate configureBankDepositCashPolicyCase01(context BankDepositCashPolicyExampleFacts example) {
+    example.current.detailCount = 3; example.current.cashDepositedToday = 100;
+    example.snapshot = copy(example.current); example.execution.businessDate = 20261008; example.execution.overnightMode2 = false;
+    example.journal.addedBackdatedProduct = 0;
+    example.expected.detailCount = 5;
+    example.expected.lastTransactionDate = 20261008;
+    example.expected.cashDepositedToday = 0;
+    example.expected.normalProduct = 2200;
+    example.expected.actualProduct = 2100;
+    example.expected.reverseInstitutionLimit = false;
+}
+atomic calculate configureBankDepositCashPolicyCase02(context BankDepositCashPolicyExampleFacts example) {
+    example.current.detailCount = 1; example.current.cashDepositedToday = 900;
+    example.snapshot = copy(example.current); example.execution.businessDate = 20261008; example.execution.overnightMode2 = false;
+    example.journal.addedBackdatedProduct = 50;
+    example.expected.detailCount = 3;
+    example.expected.lastTransactionDate = 20261006;
+    example.expected.cashDepositedToday = 300;
+    example.expected.normalProduct = 2150;
+    example.expected.actualProduct = 2050;
+    example.expected.reverseInstitutionLimit = false;
+}
+atomic calculate configureBankDepositCashPolicyCase03(context BankDepositCashPolicyExampleFacts example) {
+    example.current.detailCount = 1; example.current.cashDepositedToday = 600;
+    example.snapshot = copy(example.current); example.execution.businessDate = 20261007; example.execution.overnightMode2 = true;
+    example.journal.addedBackdatedProduct = 0;
+    example.expected.detailCount = 3;
+    example.expected.lastTransactionDate = 20261007;
+    example.expected.cashDepositedToday = 0;
+    example.expected.normalProduct = 2200;
+    example.expected.actualProduct = 2100;
+    example.expected.reverseInstitutionLimit = true;
+}
+atomic calculate configureBankDepositCashPolicyCase04(context BankDepositCashPolicyExampleFacts example) {
+    example.current.detailCount = 2; example.current.cashDepositedToday = 600;
+    example.snapshot = copy(example.current); example.execution.businessDate = 20261007; example.execution.overnightMode2 = false;
+    example.journal.addedBackdatedProduct = 0;
+    example.expected.detailCount = 4;
+    example.expected.lastTransactionDate = 20261007;
+    example.expected.cashDepositedToday = 0;
+    example.expected.normalProduct = 2200;
+    example.expected.actualProduct = 2100;
+    example.expected.reverseInstitutionLimit = false;
+}
+atomic calculate configureBankDepositCashPolicyCase05(context BankDepositCashPolicyExampleFacts example) {
+    example.current.detailCount = 1; example.current.cashDepositedToday = 0;
+    example.snapshot = copy(example.current); example.execution.businessDate = 20261008; example.execution.overnightMode2 = false;
+    example.journal.addedBackdatedProduct = 2200.001;
+}
+atomic calculate configureBankDepositCashRefundCase01(context BankDepositCashPolicyExampleFacts example) { example.fee.fee = 0; example.expectedRefund = 0; }
+atomic calculate configureBankDepositCashRefundCase02(context BankDepositCashPolicyExampleFacts example) { example.fee.fee = 2; example.expectedRefund = 2; }
+atomic calculate configureBankDepositCashRefundCase03(context BankDepositCashPolicyExampleFacts example) { example.fee.fee = 1.005; example.expectedRefund = 1.005; }
+Scenario serial bankdepositCashPolicyExampleRun(context BankDepositCashPolicyExampleFacts example) {
+    initializeBankDepositCashPolicyExample(example);
+    configureBankDepositCashPolicyCase01(example);
+    calculateBankDepositCashReversalMetadata(example.original, example.journal, example.execution, example.current, example.accrual, example.result);
+    verifyBankDepositCashPolicyExample(example);
+    verifyBankDepositCashPolicyInputExample(example);
+    initializeBankDepositCashPolicyExample(example);
+    configureBankDepositCashPolicyCase02(example);
+    calculateBankDepositCashReversalMetadata(example.original, example.journal, example.execution, example.current, example.accrual, example.result);
+    verifyBankDepositCashPolicyExample(example);
+    verifyBankDepositCashPolicyInputExample(example);
+    initializeBankDepositCashPolicyExample(example);
+    configureBankDepositCashPolicyCase03(example);
+    calculateBankDepositCashReversalMetadata(example.original, example.journal, example.execution, example.current, example.accrual, example.result);
+    verifyBankDepositCashPolicyExample(example);
+    verifyBankDepositCashPolicyInputExample(example);
+    initializeBankDepositCashPolicyExample(example);
+    configureBankDepositCashPolicyCase04(example);
+    calculateBankDepositCashReversalMetadata(example.original, example.journal, example.execution, example.current, example.accrual, example.result);
+    verifyBankDepositCashPolicyExample(example);
+    verifyBankDepositCashPolicyInputExample(example);
+    initializeBankDepositCashPolicyExample(example);
+    configureBankDepositCashPolicyCase05(example);
+    try { calculateBankDepositCashReversalMetadata(example.original, example.journal, example.execution, example.current, example.accrual, example.result); }
+    catch (CashFailureFacts example.failure) {}
+    verifyBankDepositCashPolicyFailureExample(example);
+    verifyBankDepositCashPolicyInputExample(example);
+    initializeBankDepositCashPolicyExample(example);
+    configureBankDepositCashRefundCase01(example);
+    selectBankDepositCashReversalFee(example.fee, example.refund);
+    verifyBankDepositCashPolicyRefundExample(example);
+    initializeBankDepositCashPolicyExample(example);
+    configureBankDepositCashRefundCase02(example);
+    selectBankDepositCashReversalFee(example.fee, example.refund);
+    verifyBankDepositCashPolicyRefundExample(example);
+    initializeBankDepositCashPolicyExample(example);
+    configureBankDepositCashRefundCase03(example);
+    selectBankDepositCashReversalFee(example.fee, example.refund);
+    verifyBankDepositCashPolicyRefundExample(example);
+}

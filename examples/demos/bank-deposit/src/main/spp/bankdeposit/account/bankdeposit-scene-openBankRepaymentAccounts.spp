@@ -1,0 +1,30 @@
+domain bankdeposit;
+
+Scenario serial openBankRepaymentAccounts(
+    InterestSubject,
+    CollectionSubject,
+    PrincipalSubject,
+    InterestIncomeAccount,
+    CollectionInterestIncomeAccount,
+    PrincipalRecoveryAccount,
+    InternalAccountOpeningAgreement
+) {
+    checkInternalAccountNumbers(interestSubject, collectionSubject, principalSubject);
+    prepareInternalAccounts(
+        interestSubject,
+        collectionSubject,
+        principalSubject,
+        interestIncomeAccount,
+        collectionInterestIncomeAccount,
+        principalRecoveryAccount,
+        internalAccountOpeningAgreement
+    );
+    transaction {
+        insertInterestSubject(interestSubject);
+        insertCollectionSubject(collectionSubject);
+        insertPrincipalSubject(principalSubject);
+        insertInterestIncomeAccount;
+        insertCollectionInterestIncomeAccount;
+        insertPrincipalRecoveryAccount;
+    }
+}

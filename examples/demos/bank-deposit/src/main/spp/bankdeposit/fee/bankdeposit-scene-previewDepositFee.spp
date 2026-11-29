@@ -1,0 +1,15 @@
+domain bankdeposit;
+
+Scenario serial previewDepositFee(
+    DepositRequest,
+    DepositFeeParty,
+    DepositFeeContext,
+    DepositFeeRate,
+    DepositFeePlan
+) {
+    checkFeeAmount;
+    checkFeeAccount;
+    classifyDepositFee;
+    checkFeeRate;
+    calculateDepositFee;
+}

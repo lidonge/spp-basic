@@ -1,0 +1,20 @@
+domain bankdeposit;
+
+Scenario serial openDepositAccount(
+    BankAccount,
+    DepositAccount,
+    AccountEligibility,
+    CashSettlementAccount,
+    DepositAccrualState,
+    AccountOpeningAgreement
+) {
+    checkOpeningClaims;
+    prepareAccountOpening;
+    transaction {
+        insertBankAccount;
+        insertDepositAccount;
+        insertAccountEligibility;
+        insertCashSettlementAccount;
+        insertDepositAccrualState;
+    }
+}

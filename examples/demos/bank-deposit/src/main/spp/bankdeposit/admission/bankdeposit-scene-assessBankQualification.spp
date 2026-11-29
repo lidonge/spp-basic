@@ -1,0 +1,11 @@
+domain bankdeposit;
+
+Scenario serial assessBankQualification(
+    DepositBankProfile,
+    DepositOperatorFacts,
+    CashChannel,
+    DepositNotices
+) {
+    checkDepositBranchRange;
+    assessDepositDocumentNotices;
+}

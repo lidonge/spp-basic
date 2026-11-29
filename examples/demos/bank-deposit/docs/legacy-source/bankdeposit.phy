@@ -1,0 +1,33 @@
+domain bankdeposit;
+phy {
+    numeric double as BigDecimal;
+    repository cashRecords {
+        adapter jdbcObjectRepository;
+        config default = true;
+        config appDdlTables = true;
+        config datasourceUrl = "${spp.bankdeposit.datasource-url:jdbc:h2:mem:bankdeposit;DB_CLOSE_DELAY=-1}";
+        config driverClassName = "org.h2.Driver";
+        config table = "bankdeposit_cash_record";
+    }
+    backend cashDatabase {
+        adapter localJdbc;
+        quantum cashBusinessRecords;
+        quantum cashSettlement;
+        saga cashSagaDepositNode;
+        saga cashSagaLaterNode;
+        saga cashSagaWorkflow;
+        repository cashRecords;
+        quantumStore cashLedger;
+        config datasourceUrl = "${spp.bankdeposit.datasource-url:jdbc:h2:mem:bankdeposit;DB_CLOSE_DELAY=-1}";
+        config driverClassName = "org.h2.Driver";
+    }
+    quantumStore cashLedger {
+        adapter jdbcQuantum;
+        config datasourceUrl = "${spp.bankdeposit.datasource-url:jdbc:h2:mem:bankdeposit;DB_CLOSE_DELAY=-1}";
+        config driverClassName = "org.h2.Driver";
+        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore";
+        config journalTable = "bankdeposit_quantum_journal";
+        config valueTable = "bankdeposit_quantum_value";
+        config decimalStorage = "text";
+    }
+}

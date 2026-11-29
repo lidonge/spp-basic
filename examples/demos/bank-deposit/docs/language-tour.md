@@ -4,7 +4,7 @@ Excerpts below are taken from the linked sources; use the complete demo for comp
 
 ## Entity and role separate identity from participation
 
-From [account model](../src/main/spp/cboddeposit/account/cboddeposit-00-model.spp):
+From [account model](../src/main/spp/bankdeposit/account/bankdeposit-00-model.spp):
 
 ```spp
 Entity BankAccount {
@@ -19,7 +19,7 @@ not sufficient evidence of ownership.
 
 ## Typed proposals and explicit validation
 
-From [deposit kernel](../src/main/spp/cboddeposit/calculation/cboddeposit-00-deposit-kernel.spp):
+From [deposit kernel](../src/main/spp/bankdeposit/calculation/bankdeposit-00-deposit-kernel.spp):
 
 ```spp
 Role DepositRequest {
@@ -51,7 +51,7 @@ it does not hide eligibility checks or choose a technical transaction mode.
 
 ## Scenario: business order is explicit
 
-From [depositCash](../src/main/spp/cboddeposit/deposit/cboddeposit-scene-depositCash.spp):
+From [depositCash](../src/main/spp/bankdeposit/deposit/bankdeposit-scene-depositCash.spp):
 
 ```spp
     checkKernelInput;
