@@ -107,4 +107,20 @@ public class ScenarioFailureSemanticsTest {
     @Test public void checkOutsideTransactionIsUnchanged() throws Exception {
         assertEquals(0, rejections(rollbackCalls("eligible(work); if (work.allowed) { eligible(work); } serial { eligible(work); }")));
     }
+
+    @Test public void checkInIfOrGuardBodyBreaksTheEnclosingBlock() throws Exception {
+        for (String body : new String[] {
+                "if (work.allowed) { eligible(work); } step(work);",
+                "if (work.allowed) { step(work); } else { eligible(work); } step(work);",
+                "if (work.allowed) { if (work.value > 0) { eligible(work); } } step(work);",
+                "eligible(work) { eligible(work); }; step(work);"}) {
+            String code = rollbackCalls(body);
+            assertEquals(code, 2, code.split("\\$sppBlock\\d+: \\{", -1).length - 1);
+            assertTrue(code, code.contains("break $sppBlock1;"));
+            assertFalse(code, code.contains("break $sppBlock2;"));
+        }
+        // an explicit bare block is still its own exit
+        String code = rollbackCalls("if (work.allowed) { serial { eligible(work); } } step(work);");
+        assertTrue(code, code.contains("break $sppBlock2;"));
+    }
 }

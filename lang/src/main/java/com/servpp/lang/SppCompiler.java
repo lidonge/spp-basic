@@ -58,8 +58,20 @@ public class SppCompiler extends AntlrCompiler {
         return (SppParser.ProgramContext) parseTree(parser, parser::program);
     }
 
+    private boolean enumsDeclared;
+
+    /**
+     * Declares participant types and enums (with their members) of this source before any source is compiled, so
+     * expressions such as Status.DONE resolve whatever the order of the staged files.
+     */
     public void declareParticipantTypes(SppParser.ProgramContext tree) {
         var domain = sppProject.addDomain(ParticipantNames.domain(tree));
+        var enumHandler = new SppGeneralHandler(sppProject);
+        enumHandler.setSppFile(antlrFile);
+        enumHandler.setSppDomain(domain);
+        for (var unit : tree.compilationUnits().compilationUnit())
+            if (unit.enumeration() != null) createWalker().walk(enumHandler, unit.enumeration());
+        enumsDeclared = true;
         for (var unit : tree.compilationUnits().compilationUnit()) {
             if (unit.entity() != null) {
                 var entity = unit.entity();
@@ -82,6 +94,7 @@ public class SppCompiler extends AntlrCompiler {
     public SppGeneralHandler compile(SppParser.ProgramContext tree, ParticipantNames names) {
         var listener = new SppGeneralHandler(sppProject);
         listener.setSppFile(antlrFile);
+        listener.setEnumsDeclared(enumsDeclared);
         sppProject.addDomain(ParticipantNames.domain(tree)).setParticipantNames(names);
         names.bind(tree);
         walkTree(listener, tree);

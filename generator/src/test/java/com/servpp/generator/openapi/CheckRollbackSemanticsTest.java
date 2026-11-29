@@ -30,7 +30,7 @@ public class CheckRollbackSemanticsTest {
                 domain ledger;
                 Contract Voucher short voucher { String voucherCode; boolean rejected; }
                 Contract Marker short marker { String markerCode; }
-                Enum Fault { REJECTED }
+                Enum Fault { REJECTED, LATER }
                 atomic check guard(Voucher) { require(voucher.rejected == false, Fault.REJECTED); }
                 atomic update storeVoucher(Voucher);
                 atomic update storeMarker(Marker);
@@ -39,6 +39,10 @@ public class CheckRollbackSemanticsTest {
                 Scenario serial recordNested(Voucher, Marker) { transaction { storeVoucher; serial { guard; } storeMarker; } }
                 Scenario serial recordNestedBreak(Voucher, Marker) { transaction { storeVoucher; serial { guard,breakTransaction; } storeMarker; } }
                 Scenario serial recordOutside(Voucher) { guard; }
+                atomic check later(Voucher) { require(voucher.rejected == false, Fault.LATER); }
+                Scenario serial recordOutsideIf(Voucher) { if (voucher.rejected) { guard; } later; }
+                Scenario serial recordOutsideGuard(Voucher) { guard { guard; }; later; }
+                Scenario serial recordOutsideElse(Voucher) { if (voucher.voucherCode == "none") { later; } else { guard; } later; }
                 Scenario serial recordThenFail(Voucher, Marker) { transaction { storeVoucher; storeMarker; } }
                 """);
         Files.writeString(source.resolve("ledger.app"), """
@@ -67,6 +71,8 @@ public class CheckRollbackSemanticsTest {
     @Test public void checkInNestedBareBlockExitsOnlyThatBlock() throws Exception { run("nested"); }
     @Test public void breakTransactionInNestedBareBlockRollsBack() throws Exception { run("nestedBreak"); }
     @Test public void checkOutsideTransactionOnlyEndsItsBlock() throws Exception { run("outside"); }
+    @Test public void checkInIfBodyEndsTheEnclosingBlockOutsideTransaction() throws Exception { run("outsideIf"); }
+    @Test public void checkInElseBodyEndsTheEnclosingBlockOutsideTransaction() throws Exception { run("outsideElse"); }
     @Test public void anExceptionRollsTheEarlierRowBack() throws Exception { run("exception"); }
 
     public static class Fixture {
@@ -78,7 +84,8 @@ public class CheckRollbackSemanticsTest {
             try (var c = source.getConnection(); var s = c.createStatement()) { s.executeUpdate("INSERT INTO MARKERS (markerCode) VALUES ('M1')"); }
             String variant = args[0];
             String scenario = switch (variant) { case "direct" -> "recordDirect"; case "if" -> "recordIf"; case "nested" -> "recordNested";
-                case "nestedBreak" -> "recordNestedBreak"; case "outside" -> "recordOutside"; default -> "recordThenFail"; };
+                case "nestedBreak" -> "recordNestedBreak"; case "outside" -> "recordOutside";
+                case "outsideIf" -> "recordOutsideIf"; case "outsideElse" -> "recordOutsideElse"; default -> "recordThenFail"; };
             var data = new HashMap<String, Object>();
             data.put("voucherCode", "V1"); data.put("rejected", !variant.equals("exception"));
             var body = new HashMap<String, Object>(); body.put("voucher", data);
@@ -100,6 +107,11 @@ public class CheckRollbackSemanticsTest {
                 case "direct", "if", "nestedBreak", "exception" -> assertEquals(variant + " rolled back", 0, rows);
                 case "nested" -> { assertTrue("the check failed", rejected); assertEquals("row stays committed", 1, rows); assertEquals("transaction continued", 2, markers); }
                 case "outside" -> { assertTrue("the check failed", rejected); assertFalse("only its block ends", threw); }
+                case "outsideIf", "outsideElse" -> {
+                    assertFalse("rejected, not an exception", threw);
+                    assertEquals("the later check never ran: the failure of the nested check ended the scenario block",
+                            "REJECTED", BusinessChecks.scenarioResult().code());
+                }
                 default -> fail(variant);
             }
         }

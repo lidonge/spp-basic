@@ -112,6 +112,16 @@ participants. SPP prepares the business data and checks the result. No handwritt
 Java implementation of the scenario is needed. This example has no business
 persistence and therefore needs no PHY file.
 
+A service is bound by the scope that lists it. Services that no scope lists take
+the default local scope. APP files of one domain may each declare their own
+`local { }` scope (for example a shared file and a flow-specific file): when all
+local scopes carry the same `in`/`out` headers (or none), they are interchangeable
+and an unlisted service takes the first, so a flow does not have to list every
+service. Local scopes with different headers make an unlisted service ambiguous,
+because the choice would change its headers; list the service in the scope you
+mean. The order of the staged `.spp`, `.enum` and `.app` files does not matter:
+an enum literal such as `Status.DONE` resolves wherever its enum is declared.
+
 ## 4. Check and generate
 
 From the SDK source root:
@@ -276,6 +286,9 @@ transaction therefore also rolls it back. To leave only part of the logic, wrap
 it in an extra `serial { }`: a failing check there exits only that block and
 the transaction continues and commits. Outside a transaction a failing check
 only ends its block.
+This holds at any depth of `if`/`else` nesting and inside the braces of a guarded
+check: a failing check ends the enclosing `serial`/`parallel`/`transaction` block
+(or the scenario body) and none of the statements that follow the `if` run.
 
 Use `,breakTransaction` to roll back the whole transaction from any depth,
 including from inside a nested bare block.

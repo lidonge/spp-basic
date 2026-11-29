@@ -556,11 +556,31 @@ public class SppService extends SppClass{
     private final java.util.Deque<String> scenarioBlocks = new java.util.ArrayDeque<>();
     private int scenarioBlockSequence;
     private void appendScenarioBlock(StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
-        statements = readyQuantumFirst(statements);
         String label = "$sppBlock" + scenarioBlockSequence++;
         scenarioBlocks.push(label);
+        boolean outerRest = restHasTransfer; restHasTransfer = false;
         indent(java, indent).append(label).append(": {\n");
-        try {
+        try { appendScenarioStatements(java, statements, indent); }
+        finally { scenarioBlocks.pop(); restHasTransfer = outerRest; }
+        indent(java, indent).append("}\n");
+    }
+    /**
+     * Emits statements into the current bare block without opening a new break label. The bodies of if/else and of a
+     * guarded check are transparent: a failing check there ends the enclosing bare block, not just its own body.
+     */
+    private boolean restHasTransfer, restAfterCurrent;
+    private void appendTransparentBody(StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
+        boolean saved = restHasTransfer; restHasTransfer = restAfterCurrent;
+        // The braces of a guarded check are parsed as a serial block; they are not a bare block of their own.
+        if (statements != null && statements.size() == 1 && statements.get(0) instanceof ExecuteBlock group
+                && !(group instanceof ConditionalBlock) && "Serial".equals(group.getUpperType())
+                && group.getParent() instanceof SppServiceCall) statements = group.getExecuteCallList();
+        try { appendScenarioStatements(java, statements, indent); }
+        finally { restHasTransfer = saved; }
+    }
+    private void appendScenarioStatements(StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
+        statements = readyQuantumFirst(statements);
+        {
             if (statements != null) for (int index = 0; index < statements.size();) {
                 var statement = statements.get(index);
                 if (statement instanceof SppServiceCall call && insideParallelTransaction(statement) && preparedOrdinaryUpdate(call)) {
@@ -577,16 +597,15 @@ public class SppService extends SppClass{
                         java.append("));\n");
                     } else appendScenarioStatement(java, batch.get(0), indent + 4);
                 } else {
+                    // A transparent body leaves the enclosing block on failure, so what follows the if/guard is skipped too.
+                    restAfterCurrent = restHasTransfer || hasRequiredTransfer(statements.subList(index + 1, statements.size()));
                     if (statement instanceof SppServiceCall call && isCheckCall(call) && call.getGuardStatements() == null)
-                        appendCheck(java, call, indent + 4, insideDeclaredTransaction(call)
-                                && hasRequiredTransfer(statements.subList(index + 1, statements.size())));
+                        appendCheck(java, call, indent + 4, insideDeclaredTransaction(call) && restAfterCurrent);
                     else appendScenarioStatement(java, statement, indent + 4);
                     index++;
                 }
             }
         }
-        finally { scenarioBlocks.pop(); }
-        indent(java, indent).append("}\n");
     }
     private boolean isCheckCall(SppServiceCall call) {
         return call.getIdentityTarget() != null || (call.getCallee() != null
@@ -598,7 +617,7 @@ public class SppService extends SppClass{
                 : "com.servpp.service.runtime.BusinessChecks.evaluate(() -> " + scenarioInvocation(call) + ").passed()";
         if (call.getGuardStatements() != null) {
             indent(java, indent).append("if (").append(condition).append(") {\n");
-            appendScenarioBlock(java, call.getGuardStatements(), indent + 4);
+            appendTransparentBody(java, call.getGuardStatements(), indent);
             indent(java, indent).append("}\n");
         } else {
             indent(java, indent).append("if (!(").append(condition).append(")) {\n");
@@ -1196,11 +1215,11 @@ public class SppService extends SppClass{
         String condition = new com.servpp.lang.models.app.expr.NumericJavaRenderer(this)
                 .condition(block.getCondition());
         indent(java, indent).append("if (").append(condition).append(") {\n");
-        appendScenarioBlock(java, block.getThenStatements(), indent + 4);
+        appendTransparentBody(java, block.getThenStatements(), indent);
         indent(java, indent).append("}");
         if (!block.getElseStatements().isEmpty()) {
             java.append(" else {\n");
-            appendScenarioBlock(java, block.getElseStatements(), indent + 4);
+            appendTransparentBody(java, block.getElseStatements(), indent);
             indent(java, indent).append("}");
         }
         java.append("\n");

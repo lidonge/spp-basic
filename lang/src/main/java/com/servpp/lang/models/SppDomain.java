@@ -4804,20 +4804,37 @@ public class SppDomain {
         List<ScopeDefine> localScopes = ruleBlock.getAppScope().getScopelist().stream()
                 .filter(scope -> scope.isLocal() && scope != appPlayProviderScope).toList();
         if (localScopes.isEmpty()) return errors;
+        ScopeDefine defaultScope = defaultLocalScope(localScopes);
         for (SppCompilationUnit unit : mapsOfClass.values()) {
             if (!(unit instanceof SppService service) || unit instanceof SppRoleMapper
                     || service.getScopeItem() != null || isDefaultGeneratedService(service)) continue;
-            if (localScopes.size() != 1) {
+            if (defaultScope == null) {
                 errors.add("Service " + service.getFuncName()
                         + " has ambiguous default local scopes; declare its scope explicitly.");
                 continue;
             }
             ScopeItem item = new ScopeItem();
             item.setDeclaredServiceName(service.getFuncName());
-            localScopes.get(0).addScopeItem(item);
+            defaultScope.addScopeItem(item);
             item.setService(service);
         }
         return errors;
+    }
+
+    /**
+     * A scope differs from another only by its in/out headers and its listed services. Local scopes that carry the same
+     * headers (for example several header-less scopes staged from shared and flow-specific APP files) are therefore
+     * interchangeable for an unlisted service: it binds to the first of them. Scopes with different headers stay
+     * ambiguous, because the choice would change the service's headers.
+     */
+    private static ScopeDefine defaultLocalScope(List<ScopeDefine> localScopes) {
+        ScopeDefine first = localScopes.get(0);
+        for (ScopeDefine scope : localScopes)
+            if (!sameHeader(first.getIn(), scope.getIn()) || !sameHeader(first.getOut(), scope.getOut())) return null;
+        return first;
+    }
+    private static boolean sameHeader(AppHeader left, AppHeader right) {
+        return left == right || (left != null && right != null && left.getName().equals(right.getName()));
     }
 
     private record ImplicitCrudCall(SppService owner, SppServiceCall call, String operation,

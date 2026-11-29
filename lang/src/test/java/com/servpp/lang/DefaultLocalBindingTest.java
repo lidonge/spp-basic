@@ -55,4 +55,13 @@ public class DefaultLocalBindingTest {
         assertFalse(domain.validateAppDeclarations().stream()
                 .anyMatch(message -> message.contains("ambiguous default local scopes")));
     }
+
+    @Test public void scopesWithTheSameHeadersAreInterchangeableForUnlistedServices() throws Exception {
+        var domain = compile("local { secondary; } local { step; }");
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        assertNotNull(((SppService) domain.getSppClass("Run")).getScopeItem());
+        assertTrue(domain.validateUniqueScopeServiceDeclarations().isEmpty());
+        var sameHeaders = compile("local(in request, out response) { step; } local(in request, out response) { secondary; }");
+        assertTrue(sameHeaders.validateAppDeclarations().toString(), sameHeaders.validateAppDeclarations().isEmpty());
+    }
 }
