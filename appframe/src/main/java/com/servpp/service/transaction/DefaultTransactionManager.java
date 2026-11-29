@@ -101,9 +101,39 @@ public class DefaultTransactionManager {
         } else {
             // Ordinary-only applications need their declared repositories enlisted too.
             // The quantum access scope alone may use a different bootstrap datasource.
+            // A LOCAL transaction without any quantum transfer is a plain JDBC transaction on the repository
+            // datasource(s): the quantum journal (possibly on another bootstrap datasource) is not enlisted.
+            boolean plainLocal = DeclaredTransactionContext.currentMode() == TransactionMode.LOCAL
+                    && !mayTransferQuantum(executors);
             withRepositoryScopes(executors.stream().flatMap(call -> call.getRepositoryScopeServices().stream()).toList(), 0,
-                    () -> quantumAccessAdapter.executeInAccessScope(() -> executeInCurrentScope(executors, parallelUpdates)));
+                    plainLocal ? () -> executeInCurrentScope(executors, parallelUpdates)
+                            : () -> quantumAccessAdapter.executeInAccessScope(() -> executeInCurrentScope(executors, parallelUpdates)));
         }
+    }
+
+    /** True when any call (or a service it scopes) can take part in a quantum transfer. */
+    private static boolean mayTransferQuantum(Collection<IExecutor> executors) {
+        for (IExecutor call : executors) {
+            if (call.isQuantumUpdate() || QuantumInvocationBounds.hasLimits(call.getQuantumBounds())
+                    || call.getTransactionModeHint() == TransactionMode.QUANTUM) return true;
+            var services = new ArrayList<Service>(call.getRepositoryScopeServices());
+            if (call.getService() != null) services.add(call.getService());
+            for (Service service : services) if (mayTransferQuantum(service, 0)) return true;
+        }
+        return false;
+    }
+
+    private static boolean mayTransferQuantum(Service service, int depth) {
+        if (service == null || depth > 8) return false;
+        if (service instanceof QuantumServiceMetadataProvider metadata
+                && (!metadata.getQuantumAttributeIds().isEmpty() || metadata.hasQuantumTransfers())) return true;
+        if (service instanceof TransactionalService transactional
+                && transactional.getTransactionMode() == TransactionMode.QUANTUM) return true;
+        if (service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider delegate
+                && !com.servpp.service.runtime.DomainServiceRouter.isRemote(delegate.getLocalDelegateServiceName()))
+            return mayTransferQuantum(com.servpp.service.server.DefaultServiceContainer.getInstance()
+                    .getService(delegate.getLocalDelegateServiceName()), depth + 1);
+        return false;
     }
 
     private static void withRepositoryScopes(java.util.List<com.servpp.service.Service> calls, int index, Runnable action) {
@@ -455,6 +485,15 @@ public class DefaultTransactionManager {
 
     private void commitQuantumBoundary(TransactionContext context, List<TransactionEntry> executed) {
         QuantumEntanglementBoundary boundary = context.getQuantumEntanglementBoundary();
+        // A LOCAL transaction entered without the quantum access scope must stay quantum-free when the
+        // journal is JDBC-backed: settling would use a connection outside the repository transaction.
+        if (boundary != null && boundary.recordCount() > 0 && DeclaredTransactionContext.currentMode() == TransactionMode.LOCAL
+                && context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore jdbc
+                && JdbcTransactionScope.currentConnection(jdbc.getDataSource()).isEmpty()) {
+            var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
+            SourceTransactionBoundary.markRollbackOnly(failure);
+            throw failure;
+        }
         if (boundary != null) settleQuantum(boundary, executed, () -> quantumAccessAdapter.commit(context, boundary));
     }
 
