@@ -3400,7 +3400,8 @@ public class LocalGeneratedServiceRuntime {
     }
 
     private boolean remoteAdapterExecutable(String adapterName) {
-        return "httpJson".equals(adapterName) || isObjectRepositoryRemoteAdapter(adapterName);
+        return "httpJson".equals(adapterName) || "openApiClient".equals(adapterName)
+                || isObjectRepositoryRemoteAdapter(adapterName);
     }
 
     private List<PhysicalQuantumPlan> physicalQuantumPlans() {
@@ -7013,7 +7014,7 @@ public class LocalGeneratedServiceRuntime {
     }
 
     private boolean isRemoteExternalImplementation(String implementationType) {
-        return "httpJson".equals(implementationType);
+        return "httpJson".equals(implementationType) || "openApiClient".equals(implementationType);
     }
 
     private List<String> validateRemoteServices(List<GeneratedServiceMetadata> metadata,
@@ -7281,6 +7282,9 @@ public class LocalGeneratedServiceRuntime {
     private RemoteServiceAdapter createCatalogRemoteServiceAdapter(PhysicalRuntimeCatalog.RemoteAdapter adapter) {
         if ("httpJson".equals(adapter.adapterName())) {
             return new HttpJsonRemoteServiceAdapter(adapter);
+        }
+        if ("openApiClient".equals(adapter.adapterName())) {
+            return new OpenApiClientRemoteAdapter(adapter);
         }
         if (isObjectRepositoryRemoteAdapter(adapter.adapterName())) {
             return new ObjectRepositoryRemoteServiceAdapter(adapter, this::getRepository);

@@ -85,6 +85,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
     private final com.servpp.generator.spi.ModelGenerationExtension trackingExtension =
             com.servpp.generator.spi.ModelGenerationExtension.find("propertyTracking");
     private boolean propertyTracking;
+    private Map<String, Integer> rejectionStatuses = Map.of();
+    private Integer rejectionFallback;
     private final OptionalEnhancements optionalEnhancements = new OptionalEnhancements();
 
     public OpenAPI generate(SppDomain sppDomain, File domainPath, String basePackage)
@@ -106,6 +108,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                         "Review the selected optional deployment features.", List.of(), List.of(), false));
         }
         roleStoragePlan = sppDomain.getRuleBlock().hasTransactionPolicy();
+        rejectionStatuses = com.servpp.lang.models.app.InterfaceDeclarations.rejectionStatuses(sppDomain);
+        rejectionFallback = com.servpp.lang.models.app.InterfaceDeclarations.fallbackStatus(sppDomain);
         exampleFaults = java.util.Map.copyOf(sppDomain.getRuleBlock().getExampleFaults());
         exampleServiceNames = List.copyOf(sppDomain.getRuleBlock().getExampleServiceNames());
         webServiceNames = List.copyOf(sppDomain.getRuleBlock().getWebServiceNames());
@@ -357,6 +361,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             web.setProperty(kind + ".count", Integer.toString(n));
         }
         try (var out = new FileOutputStream(catalogFile(resources, "web.properties"))) { com.servpp.generator.GeneratorUtil.storeStable(web, out, "Generated APP web deployment"); }
+        createInterfaceProperties(resources);
         java.util.Properties examples = new java.util.Properties();
         int index = 0;
         for (String exampleName : exampleServiceNames) {
@@ -1181,10 +1186,19 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         }
         IConstance.ServiceType serviceType = sppService.getServiceType();
         PathItem pathItem = new PathItem();
-        Operation operation = findMethod(serviceType, sppService, pathItem).addTagsItem(domainName);
+        var declared = com.servpp.lang.models.app.InterfaceDeclarations.operation(sppService);
+        String declaredMethod = declared == null ? null : declared.method();
+        Operation operation = (declaredMethod != null ? declaredOperation(declaredMethod, pathItem)
+                : findMethod(serviceType, sppService, pathItem)).addTagsItem(domainName);
         operation.setOperationId(sppService.getFuncName());
         addARequestBody(operation, sppService, openAPI);
+        if ("GET".equals(declaredMethod) || "DELETE".equals(declaredMethod)) operation.setRequestBody(null);
         addResponsesBody(openAPI,sppService, operation);
+        if (declared != null) for (String query : declared.queryNames())
+            operation.addParametersItem(new Parameter().name(query).in("query").required(false)
+                    .schema(new Schema<>().type("string")));
+        rejectionStatusResponses().forEach(status -> operation.getResponses().addApiResponse(status,
+                new ApiResponse().description("Business rejection")));
 
         String path = null;
         if(param != null && (path =param.getParameters().get("path") )!= null){
@@ -1202,6 +1216,55 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             openAPI.path("/" + domainName + "/" + path, pathItem);
         }else {
             openAPI.path("/" + domainName + "/" + sppService.getFuncName(), pathItem);
+        }
+    }
+
+    private static Operation declaredOperation(String method, PathItem pathItem) {
+        Operation operation = new Operation();
+        switch (method) {
+            case "GET" -> pathItem.setGet(operation);
+            case "POST" -> pathItem.setPost(operation);
+            case "PUT" -> pathItem.setPut(operation);
+            case "PATCH" -> pathItem.setPatch(operation);
+            case "DELETE" -> pathItem.setDelete(operation);
+            default -> throw new IllegalStateException("Unsupported HTTP method " + method);
+        }
+        return operation;
+    }
+
+    /** Distinct HTTP statuses of the declared rejection mapping, as OpenAPI response keys. */
+    private List<String> rejectionStatusResponses() {
+        java.util.TreeSet<Integer> statuses = new java.util.TreeSet<>(rejectionStatuses.values());
+        if (rejectionFallback != null) statuses.add(rejectionFallback);
+        return statuses.stream().map(String::valueOf).toList();
+    }
+
+    /** Declared interface bindings (APP annotations), written beside the other catalogs for the runtime dispatcher. */
+    private void createInterfaceProperties(File resources) throws IOException {
+        java.util.Properties properties = new java.util.Properties();
+        int index = 0;
+        for (SppService service : scenarios) {
+            var declared = com.servpp.lang.models.app.InterfaceDeclarations.operation(service);
+            if (declared == null) continue;
+            String prefix = "operation." + index++ + ".";
+            properties.setProperty(prefix + "service", service.getDeploymentServiceName());
+            properties.setProperty(prefix + "request", service.getBasePackage() + "." + service.getDomainName()
+                    + ".model." + service.getName() + service.getRequestSuffix());
+            properties.setProperty(prefix + "method", declared.method() == null ? "PUT" : declared.method());
+            if (declared.path() != null) properties.setProperty(prefix + "path", "/" + service.getDomainName() + "/" + declared.path());
+            int n = 0;
+            for (var entry : declared.request())
+                properties.setProperty(prefix + "in." + n++, entry.participant() + "." + entry.field() + "=" + entry.kind() + "." + entry.name());
+            n = 0;
+            for (var entry : declared.response())
+                properties.setProperty(prefix + "out." + n++, entry.wireName() + "=" + entry.participant() + "." + entry.field());
+        }
+        if (index == 0 && rejectionStatuses.isEmpty() && rejectionFallback == null) return;
+        properties.setProperty("operation.count", Integer.toString(index));
+        rejectionStatuses.forEach((code, status) -> properties.setProperty("status." + code, status.toString()));
+        if (rejectionFallback != null) properties.setProperty("status.fallback", rejectionFallback.toString());
+        try (var out = new FileOutputStream(catalogFile(resources, "interface.properties"))) {
+            com.servpp.generator.GeneratorUtil.storeStable(properties, out, "Generated APP interface declarations");
         }
     }
 

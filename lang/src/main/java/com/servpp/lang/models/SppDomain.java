@@ -259,6 +259,7 @@ public class SppDomain {
         errors.addAll(validateScenarioResults());
         errors.addAll(validateScenarioFailures());
         errors.addAll(validatePhysicalRuntimeDeclarations());
+        errors.addAll(com.servpp.lang.models.app.InterfaceDeclarations.validate(this));
         BlankPolicy.validate(this, errors);
         AppForm.validate(this, errors);
         errors.addAll(validateAppTableDeclarations());
@@ -1050,6 +1051,8 @@ public class SppDomain {
             }
             if ("httpJson".equals(adapter.getAdapterName())) {
                 validateHttpJsonRemoteAdapterConfig(adapter, errors);
+            } else if ("openApiClient".equals(adapter.getAdapterName())) {
+                validateOpenApiClientRemoteAdapterConfig(adapter, errors);
             } else if (isObjectRepositoryRemoteAdapter(adapter.getAdapterName())) {
                 validateObjectRepositoryRemoteAdapterConfig(adapter, errors);
             }
@@ -2047,6 +2050,26 @@ public class SppDomain {
             }
         }
         return false;
+    }
+
+    private void validateOpenApiClientRemoteAdapterConfig(AppRemoteAdapter adapter, List<String> errors) {
+        String prefix = "PHY remote adapter " + adapter.getName() + " openApiClient config ";
+        var configuration = adapter.getConfiguration();
+        if (!configuration.containsKey("baseUrl")) errors.add(prefix + "baseUrl must not be blank.");
+        else configValueForStaticValidation(configuration.get("baseUrl")).ifPresent(base -> {
+            try {
+                var uri = java.net.URI.create(base);
+                if (uri.getHost() == null || !("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())))
+                    errors.add(prefix + "baseUrl must be an absolute http or https URI.");
+            } catch (IllegalArgumentException invalid) {
+                errors.add(prefix + "baseUrl is invalid: " + base + ".");
+            }
+        });
+        String path = configuration.get("path");
+        if (path == null || !path.startsWith("/")) errors.add(prefix + "path must start with /.");
+        String method = configuration.getOrDefault("method", "POST").toUpperCase();
+        if (!java.util.Set.of("GET", "POST", "PUT", "PATCH", "DELETE").contains(method))
+            errors.add(prefix + "method must be GET, POST, PUT, PATCH or DELETE.");
     }
 
     private void validateHttpJsonRemoteAdapterConfig(AppRemoteAdapter adapter, List<String> errors) {
