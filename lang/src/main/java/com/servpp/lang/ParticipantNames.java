@@ -189,7 +189,8 @@ public final class ParticipantNames {
             if (parent instanceof CalculationBodyContext || parent instanceof CalculationCaseContext) {
                 for (int index = 0; index < parent.getChildCount() && parent.getChild(index) != child; index++) {
                     if (parent.getChild(index) instanceof CalculationStatementContext statement
-                            && declares(statement.calculationLocal(), name)) return true;
+                            && (declares(statement.calculationLocal(), name)
+                                || statement.pickLocal() != null && statement.pickLocal().Identifier(1).getText().equals(name))) return true;
                 }
             } else if (parent instanceof CalculationStatementContext statement
                     && statement.getStart().getText().equals("for") && child != statement.calculationLocal()

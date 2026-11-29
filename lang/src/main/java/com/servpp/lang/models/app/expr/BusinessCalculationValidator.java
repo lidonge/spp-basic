@@ -15,6 +15,8 @@ public final class BusinessCalculationValidator {
     private int loops, switches;
     /** For-each elements that range over a top-level participant collection of the service, by element name. */
     private final Map<String, SppLocalVar> elementCollections = new HashMap<>();
+    /** Locals declared by pick: aliases of collection elements that must never be reassigned. */
+    private final Set<String> pickLocals = new HashSet<>();
     private boolean reportOrderingInfo = true;
     private enum Kind { NUMBER, BOOLEAN, STRING, CHAR, ENUM, OBJECT, NULL, UNKNOWN }
     public BusinessCalculationValidator(SppService service) { this.service = service; }
@@ -101,6 +103,11 @@ public final class BusinessCalculationValidator {
                     var target = assignment.getLeft() instanceof Reference reference ? resolve(reference.getValue()) : null;
                     if (!(target instanceof SppField field) || !field.isQuantum())
                         error("Quantum updates can change only quantum participant attributes.");
+                }
+                if (assignment.getLeft() instanceof Reference picked && !picked.getValue().contains(".")
+                        && pickLocals.contains(picked.getValue()) && lookupLocal(picked.getValue()) != null) {
+                    rule("PICK_REASSIGNED", ((AssignExpression) assignment).sourceLocation, "Local " + picked.getValue()
+                            + " is the element a pick chose, so it cannot be assigned another value. Run spp-basic explain PICK_REASSIGNED.");
                 }
                 boolean local = assignment.getLeft() instanceof CalculationReference ref && lookupLocal(ref.getValue()) != null && !ref.getValue().contains(".");
                 if (service.getServiceType() == IConstance.ServiceType.check && !local) { error("Check services cannot assign business attributes."); }
@@ -282,6 +289,58 @@ public final class BusinessCalculationValidator {
             error("Duplicate local variable " + local.getName());
         }
         scopes.peek().put(local.getName(), local);
+        elementCollections.remove(local.getName());
+        pickLocals.remove(local.getName());
+    }
+    private void pick(CalculationControl pick) {
+        String where = pick.sourceLocation == null ? "" : pick.sourceLocation;
+        type(pick.condition);
+        SppLocalVar collection = pick.condition instanceof CalculationReference ref ? ref.field : null;
+        if (collection == null || collection.getArrayDimension() != 1 || !(collection.getType() instanceof SppClass element)
+                || collection.getType() instanceof SppService || collection.getType().getType() == null) {
+            rule("PICK_COLLECTION", where, "pick takes a one-dimensional participant collection, not " + pick.collectionName
+                    + ". Run spp-basic explain PICK_COLLECTION.");
+            declare(pick.local); pickLocals.add(pick.local.getName()); return;
+        }
+        if (!collection.getType().getName().equals(pick.local.getType().getName())) {
+            rule("PICK_COLLECTION", where, "pick " + pick.collectionName + " yields " + collection.getType().getName()
+                    + " elements, so the local must be declared as " + collection.getType().getName() + ", not "
+                    + pick.local.getType().getName() + ". Run spp-basic explain PICK_COLLECTION.");
+        }
+        scopes.push(new HashMap<>());
+        var hidden = new SppLocalVar(collection.getType(), CalculationControl.PICK_ELEMENT);
+        scopes.peek().put(hidden.getName(), hidden);
+        Set<String> seen = new HashSet<>();
+        for (var key : pick.pickKeys) {
+            var field = element.getField(key.field());
+            if (!seen.add(key.field())) {
+                rule("PICK_KEY", where, "pick keys on " + key.field() + " twice. Run spp-basic explain PICK_KEY.");
+            } else if (field == null || field.getArrayDimension() != 0 || field.isQuantum()
+                    || field.getType() == null || !(NumericBinding.isNumeric(field.getType().getName())
+                        || Set.of("String", "boolean", "char").contains(field.getType().getName())
+                        || field.getType() instanceof SppEnum)) {
+                rule("PICK_KEY", where, "pick key " + key.field() + " is not a scalar fact of " + element.getName()
+                        + " (number, String, boolean, char or enum). Run spp-basic explain PICK_KEY.");
+            } else {
+                int before = errors.size();
+                Kind left = type(key.match().getLeft()), right = type(key.value());
+                boolean nullKey = right == Kind.NULL;
+                if (nullKey || !compatible(left, right) && !compatible(right, left)) {
+                    rule("PICK_KEY", where, "pick key " + key.field() + " compares " + left.name().toLowerCase(Locale.ROOT)
+                            + " with " + right.name().toLowerCase(Locale.ROOT) + ". Run spp-basic explain PICK_KEY.");
+                } else {
+                    validateEnumLiteral(key.match().getLeft(), key.value());
+                    validateEnumLiteral(key.value(), key.match().getLeft());
+                    if (errors.size() == before) type(key.match());
+                }
+            }
+        }
+        scopes.pop();
+        declare(pick.local);
+        pickLocals.add(pick.local.getName());
+        if (pick.condition instanceof CalculationReference ref && !ref.getValue().contains(".")
+                && service.getLocalVar(ref.getValue()) == collection)
+            elementCollections.put(pick.local.getName(), collection);
     }
     private void scoped(List<IJavaStatement> body) {
         scopes.push(new HashMap<>()); statements(body); scopes.pop();
@@ -313,6 +372,7 @@ public final class BusinessCalculationValidator {
                 }
                 declare(control.local); statements(control.body);
             }
+            case PICK -> pick(control);
             case WHILE, FOR, EACH -> {
                 scopes.push(new HashMap<>()); statements(control.init);
                 if (control.kind == CalculationControl.Kind.EACH) {

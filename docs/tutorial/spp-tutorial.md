@@ -416,6 +416,49 @@ one attribute between distinct positions. APP declares the attribute once,
 `quantum resource(movement, Slot.pieces) moveSlip;`. An existing loop from one
 scalar source to a collection of members is unchanged.
 
+#### Pick the positions by key
+
+The nested loops above only select two positions. `pick` states the selection
+directly and checks that it found exactly one element:
+
+```spp
+quantum update moveSlip(Slip, Giving[], Receiving[]) {
+    for (SlipLine line : slip.lines) {
+        Giving source = pick givings by owner = slip.giver and kind = line.kind;
+        Receiving target = pick receivings by owner = slip.taker and kind = line.kind;
+        source.pieces -> target.pieces : line.units;
+    }
+}
+```
+
+`pick <collection parameter> by field = expression [and field = expression]...`
+yields the element whose fields equal the expressions. The local is the element
+itself, and it can be a transfer endpoint. A line with no matching position is
+`QUANTUM_MATCH_MISSING` and a key that matches two is `QUANTUM_MATCH_AMBIGUOUS`;
+both roll back the slip, where the nested loops would silently do nothing or
+transfer twice. The key must cover the whole position identity here (owner and
+kind), otherwise the compiler reports `PICK_KEY_INCOMPLETE`. Everything else in
+this section is unchanged: the whole collection is locked in key order, elements
+no line picks included, and bounds apply after each leg.
+
+The same expression reads one element in a calculate or check, replacing a loop
+that searches a collection:
+
+```spp
+atomic calculate tally(Slip, Slot[]) {
+    for (SlipLine line : slip.lines) {
+        Slot held = pick slots by owner = slip.giver and kind = line.kind;
+        slip.total += held.rank * line.units;
+    }
+}
+```
+
+There the codes are `PICK_MATCH_MISSING` and `PICK_MATCH_AMBIGUOUS`. When the
+original logic takes one of several matches, say so with `pick first` or
+`pick last`; in a calculate or check a `first`/`last` pick that finds nothing
+leaves the local null. Run `spp-basic explain PICK_KEY` (or any code named
+here) for the rule and an example.
+
 The finds that load the positions take no row locks. After the finds the
 transaction locks every position of both collections in the order of attribute
 then position key, so two slips moving between the same positions in opposite

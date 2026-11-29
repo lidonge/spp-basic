@@ -6,7 +6,12 @@ import java.util.*;
 
 /** Java control structure whose expressions retain business numeric semantics. */
 public final class CalculationControl implements IJavaStatement {
-    public enum Kind { BLOCK, WHILE, FOR, EACH, SWITCH, CASE, LOCAL, BREAK, CONTINUE, EMPTY }
+    public enum Kind { BLOCK, WHILE, FOR, EACH, SWITCH, CASE, LOCAL, BREAK, CONTINUE, EMPTY, PICK }
+    public enum PickMode { ONE, FIRST, LAST }
+    /** One key of a pick: the element field, the value it must equal, and the comparison the validator types. */
+    public record PickKey(String field, IExpression value, OperationExpression match) { }
+    /** Name of the hidden for-each element a pick key compares against. */
+    public static final String PICK_ELEMENT = "$pick";
     public final Kind kind;
     public IExpression condition;
     public SppLocalVar local;
@@ -14,6 +19,9 @@ public final class CalculationControl implements IJavaStatement {
     public final List<IJavaStatement> body = new ArrayList<>();
     public final List<IJavaStatement> init = new ArrayList<>();
     public final List<IJavaStatement> update = new ArrayList<>();
+    public PickMode pickMode = PickMode.ONE;
+    public final List<PickKey> pickKeys = new ArrayList<>();
+    public String collectionName;
     private IContainer parent;
     public CalculationControl(Kind kind) { this.kind = kind; }
     public List<IJavaStatement> children() {

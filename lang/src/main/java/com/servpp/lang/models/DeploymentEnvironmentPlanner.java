@@ -141,11 +141,37 @@ public final class DeploymentEnvironmentPlanner {
         List<String> errors = new ArrayList<>();
         for (var domain : project.getSppDomainMap().values()) {
             for (var unit : domain.getMapsOfClass().values()) {
-                if (unit instanceof SppService service && !service.getTransferPaths().isEmpty())
+                if (unit instanceof SppService service && !service.getTransferPaths().isEmpty()) {
+                    int before = errors.size();
                     bindQuantumTransfer(project, domain, service, errors);
+                    if (errors.size() == before) validatePickKeys(domain, service, errors);
+                }
             }
         }
         return errors;
+    }
+
+    /** A pick that chooses a transfer endpoint must name every key field of the position it chooses. */
+    private static void validatePickKeys(SppDomain domain, SppService service, List<String> errors) {
+        service.pickEndpoints().forEach((pick, attributes) -> {
+            Set<String> required = new LinkedHashSet<>();
+            for (String attribute : attributes) {
+                Set<String> mapped = service.quantumKeyPaths(attribute);
+                if (!mapped.isEmpty()) { required.addAll(mapped); continue; }
+                if (pick.local.getType() instanceof SppClass type && type.getReferenceSource() == null)
+                    required.addAll(ParticipantRoleBindings.primaryKeys(domain, type));
+            }
+            // An independent storage identity (@...) is not a fact a pick can key on.
+            required.removeIf(key -> key.startsWith("@"));
+            Set<String> given = new LinkedHashSet<>();
+            pick.pickKeys.forEach(key -> given.add(key.field()));
+            required.removeAll(given);
+            if (!required.isEmpty())
+                errors.add(domain.getName() + "." + service.getFuncName() + ": " + pick.sourceLocation
+                        + " [PICK_KEY_INCOMPLETE] pick " + pick.collectionName + " by " + String.join(", ", given)
+                        + " chooses a quantum position but does not key " + String.join(", ", required)
+                        + ", so it may match several positions. Run spp-basic explain PICK_KEY_INCOMPLETE.");
+        });
     }
 
     private static void bindQuantumTransfer(SppProject project, SppDomain domain, SppService service,

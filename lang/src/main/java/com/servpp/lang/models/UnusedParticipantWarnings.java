@@ -90,6 +90,7 @@ final class UnusedParticipantWarnings {
                 calculations(rule.getWhenFalse(), used);
             } else if (statement instanceof CalculationControl control) {
                 expression(control.condition, used);
+                control.pickKeys.forEach(key -> expression(key.value(), used));
                 calculations(control.children(), used);
             }
         }

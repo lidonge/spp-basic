@@ -20,6 +20,7 @@ public final class BusinessCalculationCompiler {
         return statements;
     }
     private static IJavaStatement statement(SppParser.CalculationStatementContext ctx, com.servpp.lang.models.SppDomain domain) {
+        if (ctx.pickLocal() != null) { return pick(ctx.pickLocal(), domain); }
         String keyword = ctx.getChild(0).getText();
         if (ctx.quantumTransfer() != null) {
             var transfer = ctx.quantumTransfer();
@@ -42,7 +43,7 @@ public final class BusinessCalculationCompiler {
         }
         if (keyword.equals("if") || keyword.equals("for") || keyword.equals("while")) {
             for (var child : ctx.calculationStatement()) {
-                if (child.calculationLocal() != null) { throw new IllegalArgumentException("Local declaration requires a block in a control body."); }
+                if (child.calculationLocal() != null || child.pickLocal() != null) { throw new IllegalArgumentException("Local declaration requires a block in a control body."); }
             }
         }
         if (keyword.equals("if")) {
@@ -103,6 +104,39 @@ public final class BusinessCalculationCompiler {
         if (ctx.calculationLocal() != null) { return local(ctx.calculationLocal(), domain); }
         return new CalculationControl(keyword.equals("break") ? CalculationControl.Kind.BREAK
                 : keyword.equals("continue") ? CalculationControl.Kind.CONTINUE : CalculationControl.Kind.EMPTY);
+    }
+    private static CalculationControl pick(SppParser.PickLocalContext ctx, com.servpp.lang.models.SppDomain domain) {
+        String typeName = ctx.Identifier(0).getText();
+        var type = domain.getSppClass(typeName);
+        String location = sourceLocation(ctx.Identifier(1).getSymbol());
+        if (!(type instanceof com.servpp.lang.models.SppClass) || type instanceof com.servpp.lang.models.SppService
+                || type.getType() == null || !java.util.Set.of(com.servpp.lang.general.IConstance.CompilationUnitType.role,
+                    com.servpp.lang.general.IConstance.CompilationUnitType.entity,
+                    com.servpp.lang.general.IConstance.CompilationUnitType.contract,
+                    com.servpp.lang.general.IConstance.CompilationUnitType.reference).contains(type.getType())) {
+            throw new IllegalArgumentException(location + " [PICK_COLLECTION] pick takes a declared participant type, not " + typeName
+                    + ". Run spp-basic explain PICK_COLLECTION.");
+        }
+        var pick = new CalculationControl(CalculationControl.Kind.PICK);
+        pick.sourceLocation = location;
+        pick.local = new com.servpp.lang.models.SppLocalVar(type, ctx.Identifier(1).getText());
+        if (ctx.pickMode() != null) {
+            pick.pickMode = CalculationControl.PickMode.valueOf(ctx.pickMode().getText().toUpperCase(java.util.Locale.ROOT));
+        }
+        pick.collectionName = ctx.pickSource().getText();
+        pick.condition = reference(pick.collectionName);
+        for (var key : ctx.pickKey()) {
+            OperationExpression match = new OperationExpression();
+            LogicOperation operation = new LogicOperation();
+            operation.setOperator("==");
+            operation.setType(IOperation.Opers_Type.Double);
+            match.setOperation(operation);
+            var value = expression(key.expression(), domain);
+            match.setLeft(reference(CalculationControl.PICK_ELEMENT + "." + key.Identifier().getText()));
+            match.setRight(value);
+            pick.pickKeys.add(new CalculationControl.PickKey(key.Identifier().getText(), value, match));
+        }
+        return pick;
     }
     private static CalculationControl local(SppParser.CalculationLocalContext ctx, com.servpp.lang.models.SppDomain domain) {
         String typeName = ctx.getChild(0).getText();

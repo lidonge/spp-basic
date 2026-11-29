@@ -244,7 +244,8 @@ public class SppService extends SppClass{
         if (statements == null) return null;
         for (IJavaStatement statement : statements) {
             if (statement instanceof com.servpp.lang.models.app.expr.CalculationControl control) {
-                if (control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.EACH
+                if ((control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.EACH
+                        || control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.PICK)
                         && control.local != null && element.equals(control.local.getName())) return control.local.getType();
                 var found = loopElementType(control.children(), element);
                 if (found != null) return found;
@@ -255,6 +256,40 @@ public class SppService extends SppClass{
             }
         }
         return null;
+    }
+
+    /** The picks of the body whose picked element is a transfer endpoint, with the endpoint attribute each feeds. */
+    Map<com.servpp.lang.models.app.expr.CalculationControl, Set<String>> pickEndpoints() {
+        Map<com.servpp.lang.models.app.expr.CalculationControl, Set<String>> result = new LinkedHashMap<>();
+        collectPicks(declaredBusinessStatements, result);
+        return result;
+    }
+
+    private void collectPicks(List<IJavaStatement> statements,
+                              Map<com.servpp.lang.models.app.expr.CalculationControl, Set<String>> result) {
+        if (statements == null) return;
+        for (IJavaStatement statement : statements) {
+            if (statement instanceof com.servpp.lang.models.app.expr.CalculationControl control) {
+                if (control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.PICK) {
+                    for (String path : transferPaths) {
+                        String[] parts = path.split("\\.");
+                        if (parts.length == 2 && parts[0].equals(control.local.getName()) && getLocalVar(parts[0]) == null)
+                            result.computeIfAbsent(control, ignored -> new LinkedHashSet<>())
+                                    .add(control.local.getType().getName() + "." + parts[1]);
+                    }
+                }
+                collectPicks(control.children(), result);
+            } else if (statement instanceof com.servpp.lang.models.app.expr.CalculationRule rule) {
+                collectPicks(rule.getWhenTrue(), result); collectPicks(rule.getWhenFalse(), result);
+            }
+        }
+    }
+
+    /** The key paths that identify one position of a logical quantum attribute, or empty if it is not mapped. */
+    Set<String> quantumKeyPaths(String logicalAttribute) {
+        Set<String> keys = new LinkedHashSet<>();
+        for (var endpoint : quantumEndpoints.getOrDefault(logicalAttribute, List.of())) keys.addAll(endpoint.keyPaths());
+        return keys;
     }
 
     record QuantumEndpoint(String attributeId, List<String> keyPaths, Map<String, PlayCodeBinding> codeTables, String storageType) { }

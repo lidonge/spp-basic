@@ -166,6 +166,7 @@ public final class NumericJavaRenderer {
                     + (control.condition == null ? "true" : expression(control.condition)) + "; "
                     + header(control.update) + ") {\n" + statements(control.body) + "} }";
             case EACH -> each(control);
+            case PICK -> pick(control);
             case SWITCH -> switchStatement(control);
             case BREAK -> "break;";
             case CONTINUE -> "continue;";
@@ -173,6 +174,41 @@ public final class NumericJavaRenderer {
             default -> throw new IllegalArgumentException("Unexpected business control " + control.kind);
         };
     }
+    /** pick lowers to the for-each it abbreviates, plus the match-count check of its mode. */
+    private String pick(CalculationControl control) {
+        String element = temporary("$sppElement"), count = temporary("$sppMatches");
+        String local = "$sppLocal_" + control.local.getName();
+        boolean quantum = service.isDeclaredQuantumService();
+        boolean counted = control.pickMode == CalculationControl.PickMode.ONE || quantum;
+        StringBuilder condition = new StringBuilder();
+        StringBuilder keys = new StringBuilder();
+        for (var key : control.pickKeys) {
+            String value = expression(key.value());
+            // A null key value matches nothing, not the elements whose field is null.
+            condition.append("java.util.Objects.nonNull(").append(value).append(") && ")
+                    .append(condition(key.match())).append(" && ");
+            keys.append(keys.length() == 0 ? "" : ", ").append('"').append(key.field()).append("\", ").append(value);
+        }
+        condition.setLength(condition.length() - 4);
+        String type = localType(control.local);
+        String hidden = type + " $sppLocal_" + CalculationControl.PICK_ELEMENT + " = " + element + ";\n";
+        StringBuilder result = new StringBuilder(type + " " + local + " = null;\n");
+        if (counted) result.append("int ").append(count).append(" = 0;\n");
+        result.append("for (var ").append(element).append(" : ").append(expression(control.condition)).append(") {\n")
+                .append(hidden).append("if (").append(condition).append(") {\n").append(local).append(" = ").append(element).append(";\n");
+        if (counted) result.append(count).append("++;\n");
+        if (control.pickMode == CalculationControl.PickMode.FIRST) result.append("break;\n");
+        result.append("}\n}\n");
+        String collection = "\"" + control.collectionName + "\"";
+        if (control.pickMode == CalculationControl.PickMode.ONE)
+            result.append("com.servpp.service.transaction.PickMatch.exactlyOne(").append(count).append(", ").append(quantum)
+                    .append(", ").append(collection).append(", ").append(keys).append(");\n");
+        else if (quantum)
+            result.append("com.servpp.service.transaction.PickMatch.atLeastOne(").append(count).append(", ")
+                    .append(collection).append(", ").append(keys).append(");\n");
+        return result.toString();
+    }
+
     private String each(CalculationControl control) {
         String element = temporary("$sppElement");
         String value = element;

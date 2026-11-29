@@ -40,6 +40,37 @@ rule `SPP_QUANTUM_LOOP_ENDPOINT` refuses endpoints that are not parameters or
 elements of a loop over a participant collection parameter. A position keyed
 twice is `QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED`.
 
+### Choosing a position with pick
+
+Instead of a nested loop and an `if`, a transfer names its two positions with
+`pick`. Each iteration picks exactly one element out of the collection
+parameter by key, and the picked local is that element (an alias, not a copy).
+
+```spp
+quantum update moveSlip(Slip, Giving[], Receiving[]) {
+    for (SlipLine line : slip.lines) {
+        Giving source = pick givings by owner = slip.giver and kind = line.kind;
+        Receiving target = pick receivings by owner = slip.taker and kind = line.kind;
+        source.pieces -> target.pieces : line.units;
+    }
+}
+```
+
+The local may be a transfer endpoint. In a quantum update the key must hold for
+exactly one element: none is `QUANTUM_MATCH_MISSING`, several is
+`QUANTUM_MATCH_AMBIGUOUS`, and either rolls the whole transaction back instead
+of skipping or repeating the line. A pick that is a transfer endpoint must key
+every field that identifies one position (the table primary key, or the play key
+of a role), or the compiler reports `PICK_KEY_INCOMPLETE`; the pick of a
+collection that is not a parameter is refused by `SPP_QUANTUM_LOOP_ENDPOINT`.
+`pick first` and `pick last` state which of several matches to take (in
+collection order); in a quantum update a pick that finds nothing is still a
+rejection. A key whose value is null matches nothing. The collection is still
+locked whole, sorted, before the body runs, so elements no line picks take part
+in the lock order, and per-leg bounds and `QUANTUM_SELF_TRANSFER` apply as in the
+loop form. The local cannot be assigned (`PICK_REASSIGNED`). The compiler lowers a
+pick to the for-each and match count it abbreviates.
+
 Multiple statements express multiple transfers, each with its own amount.
 APP chooses the conservation resource and the deployment transaction. Grouping
 the calls in a scenario transaction makes the transfers commit together.
