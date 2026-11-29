@@ -1,7 +1,7 @@
 package com.servpp.service.repository;
 
 import com.servpp.service.jdbc.JdbcTransactionScope;
-import com.servpp.service.transaction.JdbcQuantumJournalStore;
+import com.servpp.service.transaction.QuantumFactLedger;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
@@ -9,10 +9,10 @@ import java.util.List;
 /** Durable technical work, committed with the ordinary owner row. No business compensation. */
 final class JdbcQuantumOpeningTasks {
     private final JdbcObjectSnapshotStore store;
-    private final JdbcQuantumJournalStore ledger;
+    private final QuantumFactLedger ledger;
     private final String table;
 
-    JdbcQuantumOpeningTasks(JdbcObjectSnapshotStore store, JdbcQuantumJournalStore ledger) {
+    JdbcQuantumOpeningTasks(JdbcObjectSnapshotStore store, QuantumFactLedger ledger) {
         this.store = store; this.ledger = ledger;
         table = store.getTableName() + "_quantum_openings";
         try (var connection = store.getDataSource().getConnection(); var statement = connection.createStatement()) {

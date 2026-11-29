@@ -23,6 +23,7 @@ import com.servpp.service.Scenario;
 import com.servpp.service.Service;
 import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.ChainedTransactionParticipant;
+import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.QuantumConservationParticipant;
 import com.servpp.service.transaction.TccReservationParticipant;
 import com.servpp.service.transaction.TccReservationRule;
@@ -275,7 +276,10 @@ public class GeneratedServiceRuntime {
                         quantumObjectIdentityResolver(snapshotRules);
                 return quantumParticipant
                         .resolveRoleIdentities(roleIdentityResolver)
-                        .resolveMappedPerformers((type, id) -> getSnapshotStore().findForUpdate(type, id).isPresent())
+                        .resolveMappedPerformers((type, id) -> DefaultTransactionManager.getInstance().getQuantumAccessAdapter()
+                                .locksRepositoryRows()
+                                ? getSnapshotStore().findForUpdate(type, id).isPresent()
+                                : getSnapshotStore().find(type, id).isPresent())
                         .resolveObjectIdentities((objectType, arguments) ->
                                 quantumObjectIdentityResolver.resolve(objectType, arguments)
                                         .or(() -> snapshotCompatibilityResolver.resolve(objectType, arguments)));

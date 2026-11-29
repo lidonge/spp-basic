@@ -11,6 +11,14 @@ public interface LogicalQuantumServiceClient {
         throw new UnsupportedOperationException("This logical quantum client has no query.");
     }
 
+    /**
+     * {@code GET /logical/quanta/{namespace}/{attributeId}/{objectId}}: the committed value of one
+     * logical quantum, or null when it is not provisioned.
+     */
+    default LogicalQuantumValueResponse read(LogicalQuantumServiceCommand.LogicalKey key) {
+        throw new UnsupportedOperationException("This logical quantum client has no value read.");
+    }
+
     /** {@code GET /capabilities}; null when the client does not advertise, which keeps the local default. */
     default LogicalQuantumCapabilities capabilities() {
         return null;

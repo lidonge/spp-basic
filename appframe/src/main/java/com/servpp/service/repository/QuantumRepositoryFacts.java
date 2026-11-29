@@ -5,21 +5,22 @@ import com.servpp.service.runtime.WireMappedEnum;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.runtime.AppDdlCatalog;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
+import com.servpp.service.transaction.QuantumFactLedger;
 import java.math.BigDecimal;
 import java.util.*;
 
 /** Ordinary snapshots exclude quantum facts; reads hydrate those facts from the chosen ledger. */
 final class QuantumRepositoryFacts {
     private final ObjectMapper mapper;
-    private final JdbcQuantumJournalStore ledger;
+    private final QuantumFactLedger ledger;
     private final AppDdlCatalog catalog;
     private final JdbcQuantumOpeningTasks openingTasks;
     private final Map<String, Set<String>> attributes = new HashMap<>();
 
-    QuantumRepositoryFacts(ObjectMapper mapper, JdbcQuantumJournalStore ledger,
+    QuantumRepositoryFacts(ObjectMapper mapper, QuantumFactLedger ledger,
                            AppDdlCatalog catalog, Collection<String> attributeIds, JdbcObjectSnapshotStore store) {
         this.mapper = mapper; this.ledger = ledger; this.catalog = catalog;
-        openingTasks = ledger.getDataSource() == store.getDataSource() ? null
+        openingTasks = ledger.getDataSource() != null && ledger.getDataSource() == store.getDataSource() ? null
                 : new JdbcQuantumOpeningTasks(store, ledger);
         recoverOpenings();
         for (String id : attributeIds) {

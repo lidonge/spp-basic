@@ -29,7 +29,22 @@ public record LogicalQuantumServiceCommand(
     public record Definition(String numberType, String minValue, String maxValue, int scale) {
     }
 
-    public record Mutation(LogicalKey logicalKey, Definition definition, String delta) {
+    /** The caller's interval on the value a quantum takes after the command; either end may be null, not both. */
+    public record Interval(@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String min,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String max) {
+        public Interval {
+            if (min == null && max == null) {
+                throw new IllegalArgumentException("invocation bounds require a minimum or a maximum");
+            }
+        }
+    }
+
+    public record Mutation(LogicalKey logicalKey, Definition definition, String delta,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                           Interval invocationBounds) {
+        public Mutation(LogicalKey logicalKey, Definition definition, String delta) {
+            this(logicalKey, definition, delta, null);
+        }
     }
 
     public LogicalQuantumServiceCommand {

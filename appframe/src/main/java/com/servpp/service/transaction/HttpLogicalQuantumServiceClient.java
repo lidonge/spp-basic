@@ -15,6 +15,7 @@ public class HttpLogicalQuantumServiceClient implements LogicalQuantumServiceCli
 
     private final URI commandUri;
     private final URI capabilitiesUri;
+    private final URI readUri;
     private final long timeoutMillis;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
@@ -50,6 +51,7 @@ public class HttpLogicalQuantumServiceClient implements LogicalQuantumServiceCli
         this.security = security == null ? QServiceClientSecurity.defaults() : security;
         this.commandUri = commandUri(endpoint);
         this.capabilitiesUri = resolve(endpoint, "capabilities");
+        this.readUri = resolve(endpoint, "logical/quanta");
         this.security.requireEndpoint(commandUri);
         this.timeoutMillis = timeoutMillis;
         this.objectMapper = objectMapper == null
@@ -95,6 +97,38 @@ public class HttpLogicalQuantumServiceClient implements LogicalQuantumServiceCli
         LogicalQuantumServiceResponse decoded = get(uri, LogicalQuantumServiceResponse.class);
         decoded.requireIdentity(namespace, requestKey);
         return decoded;
+    }
+
+    @Override
+    public LogicalQuantumValueResponse read(LogicalQuantumServiceCommand.LogicalKey key) {
+        URI uri = URI.create(readUri + "/" + segment(key.namespace()) + "/" + segment(key.attributeId())
+                + "/" + segment(key.objectId()));
+        try {
+            HttpRequest.Builder request = HttpRequest.newBuilder(uri)
+                    .timeout(Duration.ofMillis(timeoutMillis))
+                    .header("Accept", "application/json")
+                    .GET();
+            security.authorize(request);
+            HttpResponse<String> response = httpClient.send(request.build(), HttpResponse.BodyHandlers.ofString());
+            QServiceClientSecurity.requireAuthorized(response.statusCode(), "QService logical");
+            if (response.statusCode() == 404) {
+                return null;
+            }
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new IllegalStateException("QService logical HTTP " + response.statusCode()
+                        + ": " + response.body());
+            }
+            LogicalQuantumValueResponse decoded = objectMapper.readValue(response.body(), LogicalQuantumValueResponse.class);
+            if (!key.equals(decoded.logicalKey())) {
+                throw new IllegalStateException("QService logical value identity mismatch");
+            }
+            return decoded;
+        } catch (IOException e) {
+            throw new IllegalStateException("QService logical HTTP I/O failed.", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("QService logical HTTP interrupted.", e);
+        }
     }
 
     @Override

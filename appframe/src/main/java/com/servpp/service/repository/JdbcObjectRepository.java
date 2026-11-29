@@ -29,7 +29,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         return this;
     }
 
-    public void useQuantumFacts(com.servpp.service.transaction.JdbcQuantumJournalStore ledger, java.util.Collection<String> attributes) {
+    public void useQuantumFacts(com.servpp.service.transaction.QuantumFactLedger ledger, java.util.Collection<String> attributes) {
         quantumFacts = new QuantumRepositoryFacts(objectMapper, ledger, appDdlCatalog, attributes, store);
     }
 

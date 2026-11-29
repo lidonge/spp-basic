@@ -11,6 +11,7 @@ public final class QuantumTransferExecution {
         QuantumConservationParticipant conservation;
         String service = "";
         String resources = "";
+        QuantumAccessAdapter adapter;
     }
 
     private QuantumTransferExecution() { }
@@ -31,6 +32,7 @@ public final class QuantumTransferExecution {
     public static void leg(Object source, String sourceField, Object destination, String destinationField) {
         Invocation invocation = CURRENT.get();
         if (invocation == null || invocation.conservation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
+        if (invocation.adapter != null && !invocation.adapter.checksLegBoundsLocally()) return;
         try { invocation.conservation.checkLegBounds(source, sourceField, destination, destinationField); }
         catch (QuantumBoundRejection rejected) {
             // The same rejection the settlement raises, found at the leg: it keeps the settlement phase and the service.
@@ -46,7 +48,7 @@ public final class QuantumTransferExecution {
         invocation.applied = true;
     }
 
-    static void execute(Service service, TransactionContext context, Runnable action) {
+    static void execute(Service service, TransactionContext context, QuantumAccessAdapter adapter, Runnable action) {
         if (!(service instanceof QuantumServiceMetadataProvider metadata) || !metadata.hasQuantumTransfers()) {
             action.run();
             return;
@@ -57,6 +59,7 @@ public final class QuantumTransferExecution {
         Invocation previous = CURRENT.get();
         var invocation = new Invocation();
         invocation.service = service.getName();
+        invocation.adapter = adapter;
         invocation.resources = String.join(",", boundary.getResourceIds());
         CURRENT.set(invocation);
         try {

@@ -14,7 +14,7 @@ import javax.sql.DataSource;
 
 import com.servpp.service.jdbc.JdbcTransactionScope;
 
-public class JdbcQuantumJournalStore implements QuantumJournalStore {
+public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFactLedger {
     private static final String DEFAULT_JOURNAL_TABLE = "quantum_journal";
     private static final String DEFAULT_VALUE_TABLE = "quantum_attribute_value";
     public static final String DEFAULT_OBJECT_ID = "GLOBAL";

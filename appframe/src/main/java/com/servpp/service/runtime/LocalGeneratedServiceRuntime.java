@@ -8631,13 +8631,26 @@ public class LocalGeneratedServiceRuntime {
                 var quantumAttributes = physicalRuntimeCatalog.quantumStores().stream()
                         .flatMap(store -> store.attributeIds().stream()).distinct().toList();
                 if (!quantumAttributes.isEmpty()) {
-                    if (physicalRuntimeCatalog.quantumStores().stream().anyMatch(store ->
-                            !Set.of("jdbcQuantum", "jdbc-quantum").contains(store.adapterName())))
-                        throw new IllegalStateException("REPOSITORY_QUANTUM_FACT_PROJECTION_BACKEND_UNSUPPORTED");
-                    jdbcObjectRepository.useQuantumFacts(physicalRuntime.getQuantumJournalStore(), quantumAttributes);
+                    jdbcObjectRepository.useQuantumFacts(quantumFactLedger(), quantumAttributes);
                 }
             }
         });
+    }
+
+    /**
+     * Where the repository reads and opens quantum facts: the JDBC journal store, or the one QService every
+     * quantum store of this application is bound to (committed reads, provisioning on first use).
+     */
+    private com.servpp.service.transaction.QuantumFactLedger quantumFactLedger() {
+        var stores = physicalRuntimeCatalog.quantumStores();
+        if (stores.stream().allMatch(store -> Set.of("jdbcQuantum", "jdbc-quantum").contains(store.adapterName())))
+            return physicalRuntime.getQuantumJournalStore();
+        if (stores.stream().allMatch(store -> "quantumService".equals(store.adapterName())
+                && usesLogicalQuantumServiceProtocol(store))
+                && physicalRuntime.getQuantumAccessAdapter() instanceof SettlementQuantumAccessAdapter settlement
+                && settlement.getService() instanceof QServiceQuantumSettlement)
+            return new com.servpp.service.transaction.QServiceQuantumFactLedger(settlement);
+        throw new IllegalStateException("REPOSITORY_QUANTUM_FACT_PROJECTION_BACKEND_UNSUPPORTED");
     }
 
     private boolean isAppDdlTablesEnabled(PhysicalRuntimeCatalog.RepositoryAdapter adapter) {

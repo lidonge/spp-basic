@@ -1,5 +1,7 @@
 package com.servpp.service.quantum.settlement;
 
+import java.math.BigDecimal;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -31,6 +33,15 @@ public interface QuantumSettlementService {
 
     default SettlementResponse cancel(SettlementKey reservation) { throw unsupported("cancel"); }
 
+    /**
+     * The committed value of one quantum, with the version it reflects; empty when it is not provisioned.
+     * Present only when {@link #capabilities()} contains COMMITTED_READ.
+     */
+    default Optional<CommittedValue> read(LogicalQuantumKey key) { throw unsupported("read"); }
+
+    /** A committed value and what it reflects (spaces agreeing / replicas for QService). */
+    record CommittedValue(LogicalQuantumKey key, BigDecimal value, String reflects) { }
+
     /** Same-resource atomicity for LOCAL and the central store's own side. */
     default void executeInAccessScope(Runnable action) { action.run(); }
 
@@ -39,5 +50,5 @@ public interface QuantumSettlementService {
                 "Quantum settlement service " + name() + " does not support " + operation + ".");
     }
 
-    enum Capability { ONE_PHASE, TWO_PHASE, INVOCATION_BOUNDS, PROVISIONING, SHARED_LOCAL_TRANSACTION }
+    enum Capability { ONE_PHASE, TWO_PHASE, INVOCATION_BOUNDS, PROVISIONING, SHARED_LOCAL_TRANSACTION, COMMITTED_READ }
 }

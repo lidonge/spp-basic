@@ -70,6 +70,37 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         return service.capabilities().contains(QuantumSettlementService.Capability.INVOCATION_BOUNDS);
     }
 
+    /** A service that takes the intervals checks them atomically inside its command; no client-side pre-check. */
+    @Override
+    public boolean checksLegBoundsLocally() {
+        return !(service instanceof QServiceQuantumSettlement) || !supportsInvocationBounds();
+    }
+
+    @Override
+    public boolean locksRepositoryRows() {
+        return !(service instanceof QServiceQuantumSettlement);
+    }
+
+    /** Whether the committed value of a quantum can be read from the service. */
+    public boolean supportsCommittedReads() {
+        return service.capabilities().contains(QuantumSettlementService.Capability.COMMITTED_READ);
+    }
+
+    /** The committed value of one quantum of this namespace; empty when it is not provisioned. */
+    public Optional<BigDecimal> readCommitted(String attributeId, String objectId) {
+        requireNamespace();
+        return service.read(new LogicalQuantumKey(namespace, requireText(attributeId, "attributeId"),
+                requireText(objectId, "objectId"))).map(QuantumSettlementService.CommittedValue::value);
+    }
+
+    /**
+     * Provisions one position on first use. Idempotent: an existing quantum keeps its value, so a
+     * replayed or concurrent provisioning never overwrites traded quantity.
+     */
+    public void provisionIfAbsent(String attributeId, String objectId, BigDecimal initialValue) {
+        provisionObject(objectId, Map.of(attributeId, initialValue));
+    }
+
     @Override
     public void executeInAccessScope(Runnable action) {
         service.executeInAccessScope(action);
@@ -173,10 +204,34 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
             mark(operation, boundary);
             return;
         }
+        if (operation == Operation.SETTLE && response.outcome() == Outcome.BUSINESS_FAILED) {
+            QuantumBoundRejection bound = callerBoundRejection(boundary, response);
+            if (bound != null) throw bound;
+        }
         throw new QuantumServiceOutcomeException(outcome, "Quantum settlement " + operation + " returned "
                 + outcome + " for request " + command.key().requestKey()
                 + response.failureReason().map(reason -> ": " + reason.code()
                         + (reason.message().isBlank() ? "" : " (" + reason.message() + ")")).orElse("") + ".");
+    }
+
+    /**
+     * A service rejection on a leg that carried the caller's own interval is the same business
+     * rejection the local settlement raises, so the scenario fails with the same code in every
+     * environment. Anything else (the binding range, an unattributed failure) stays a service outcome.
+     */
+    private QuantumBoundRejection callerBoundRejection(QuantumEntanglementBoundary boundary, SettlementResponse response) {
+        var reason = response.failureReason().orElse(null);
+        if (reason == null || reason.quantum().isEmpty()) return null;
+        boolean lower = reason.code().equals("LOWER_BOUND");
+        if (!lower && !reason.code().equals("UPPER_BOUND")) return null;
+        var key = reason.quantum().get();
+        for (QuantumConservationRecord record : boundary.getRecords()) {
+            if (record.getAttributeId().equals(key.attributeId()) && record.getObjectId().equals(key.objectId())
+                    && (lower ? record.getMinimum() != null : record.getMaximum() != null)) {
+                return new QuantumBoundRejection(record);
+            }
+        }
+        return null;
     }
 
     /** The durable result under the command's key, or null when the service cannot answer. */
@@ -205,9 +260,16 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         }
         requireNamespace();
         Map<LogicalQuantumKey, BigDecimal> netDeltas = new LinkedHashMap<>();
+        Map<LogicalQuantumKey, BigDecimal[]> bounds = new LinkedHashMap<>();
         for (QuantumConservationRecord record : boundary.getRecords()) {
-            netDeltas.merge(new LogicalQuantumKey(namespace, record.getAttributeId(), record.getObjectId()),
-                    record.getDeltaValue(), BigDecimal::add);
+            LogicalQuantumKey key = new LogicalQuantumKey(namespace, record.getAttributeId(), record.getObjectId());
+            netDeltas.merge(key, record.getDeltaValue(), BigDecimal::add);
+            if (record.getMinimum() != null || record.getMaximum() != null) {
+                // Every leg of one quantum must hold: the interval is the intersection of the legs' own.
+                bounds.merge(key, new BigDecimal[] {record.getMinimum(), record.getMaximum()}, (a, b) -> new BigDecimal[] {
+                        a[0] == null ? b[0] : b[0] == null ? a[0] : a[0].max(b[0]),
+                        a[1] == null ? b[1] : b[1] == null ? a[1] : a[1].min(b[1])});
+            }
         }
         List<QuantumMutation> mutations = new ArrayList<>();
         for (Map.Entry<LogicalQuantumKey, BigDecimal> entry : netDeltas.entrySet()) {
@@ -219,8 +281,12 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 throw new IllegalStateException("Quantum service has no binding definition for "
                         + entry.getKey().attributeId() + ".");
             }
+            BigDecimal[] interval = bounds.get(entry.getKey());
             mutations.add(new QuantumMutation(entry.getKey(), definition,
-                    entry.getValue().stripTrailingZeros().toPlainString()));
+                    entry.getValue().stripTrailingZeros().toPlainString(),
+                    interval == null ? Optional.empty() : Optional.of(new QuantumMutation.Interval(
+                            interval[0] == null ? null : interval[0].stripTrailingZeros().toPlainString(),
+                            interval[1] == null ? null : interval[1].stripTrailingZeros().toPlainString()))));
         }
         if (mutations.isEmpty()) {
             return Optional.empty();

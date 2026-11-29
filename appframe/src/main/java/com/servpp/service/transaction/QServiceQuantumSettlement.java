@@ -40,7 +40,8 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
     }
 
     /**
-     * Asks the service once ({@code GET /capabilities}), accepts only ONE_PHASE and PROVISIONING
+     * Asks the service once ({@code GET /capabilities}), accepts only ONE_PHASE, PROVISIONING,
+     * INVOCATION_BOUNDS and COMMITTED_READ
      * and fails fast unless the contract is {@code spp-qservice-logical/1}. PROVISIONING also
      * needs a provisioning client. A client that does not advertise keeps the local default.
      */
@@ -68,7 +69,8 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
             }
             Set<String> names = answer.capabilities() == null ? Set.of() : new java.util.HashSet<>(answer.capabilities());
             for (String capability : names) {
-                if (!capability.equals("ONE_PHASE") && !capability.equals("PROVISIONING")) {
+                if (!capability.equals("ONE_PHASE") && !capability.equals("PROVISIONING")
+                        && !capability.equals("INVOCATION_BOUNDS") && !capability.equals("COMMITTED_READ")) {
                     throw new IllegalStateException("Quantum service " + name
                             + " advertises unsupported capability " + capability + ".");
                 }
@@ -78,6 +80,12 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
             }
             if (names.contains("PROVISIONING") && provisioningClient != null) {
                 capabilities.add(Capability.PROVISIONING);
+            }
+            if (names.contains("INVOCATION_BOUNDS")) {
+                capabilities.add(Capability.INVOCATION_BOUNDS);
+            }
+            if (names.contains("COMMITTED_READ")) {
+                capabilities.add(Capability.COMMITTED_READ);
             }
         } else if (provisioningClient != null) {
             capabilities.add(Capability.PROVISIONING);
@@ -128,6 +136,21 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
         response.requireIdentity(request);
         return new ProvisionResponse(command.key(), command.definition(),
                 response.physicalInitialValue(), Outcome.SUCCESS);
+    }
+
+    /** The committed value from the service's majority read; empty when the quantum is not provisioned. */
+    @Override
+    public Optional<CommittedValue> read(LogicalQuantumKey key) {
+        if (!capabilities().contains(Capability.COMMITTED_READ)) {
+            throw new UnsupportedOperationException(
+                    "Quantum service " + name + " does not advertise COMMITTED_READ.");
+        }
+        var value = client.read(wire(key));
+        if (value == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new CommittedValue(key, new java.math.BigDecimal(value.value()),
+                value.spaces().size() + "/" + value.replicas() + " " + String.join(",", value.spaces())));
     }
 
     private SettlementResponse execute(LogicalQuantumServiceCommand.Operation operation,
@@ -182,7 +205,9 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
 
     private static LogicalQuantumServiceCommand.Mutation wire(QuantumMutation mutation) {
         return new LogicalQuantumServiceCommand.Mutation(
-                wire(mutation.key()), wire(mutation.definition()), mutation.delta());
+                wire(mutation.key()), wire(mutation.definition()), mutation.delta(),
+                mutation.invocationBounds().map(interval ->
+                        new LogicalQuantumServiceCommand.Interval(interval.min(), interval.max())).orElse(null));
     }
 
     private static LogicalQuantumServiceCommand.LogicalKey wire(LogicalQuantumKey key) {
