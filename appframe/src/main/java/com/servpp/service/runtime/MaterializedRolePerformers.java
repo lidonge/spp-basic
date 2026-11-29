@@ -52,6 +52,20 @@ public final class MaterializedRolePerformers {
         }
         return new HashSet<>(matching.get(0)).equals(new HashSet<>(definition.entities()));
     }
+    /** A role never found and never filled carries no facts: writing it back would blank the performers it shares with other roles. */
+    private static boolean isBlankUnidentified(Object role) {
+        if (ParticipantIdentity.isIdentified(role)) return false;
+        try {
+            for (var property : Introspector.getBeanInfo(role.getClass(),Object.class).getPropertyDescriptors()) {
+                var getter = property.getReadMethod(); if (getter == null) continue;
+                Object value = getter.invoke(role);
+                if (value != null && !(value instanceof Iterable<?> items && !items.iterator().hasNext())) return false;
+            }
+            return true;
+        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
+            throw new IllegalStateException("ROLE_ENTITY_MAPPING_FAILED",failure);
+        }
+    }
     private static List<Object> actors(Definition definition,Object role) {
         List<Object> result = new ArrayList<>(RoleIdentityContext.performers(role,definition.role().getSimpleName()).orElse(List.of()));
         try {
@@ -92,7 +106,7 @@ public final class MaterializedRolePerformers {
         try {
             for(Definition definition:definitions) {
                 if(!definition.role().isInstance(value)) continue;
-                if (isActive(definition,value)) materialize(definition,value);
+                if (isActive(definition,value) && !isBlankUnidentified(value)) materialize(definition,value);
             }
             for(var property:Introspector.getBeanInfo(value.getClass(),Object.class).getPropertyDescriptors()) {
                 var getter=property.getReadMethod(); if(getter!=null) walk(definitions,getter.invoke(value),visited);

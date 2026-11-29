@@ -5,7 +5,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RolePerformerAlternativesTest {
-    public static class A { }
+    public static class A { String key; }
     public static class B { }
     public static class C { }
     public static class D { }
@@ -85,5 +85,25 @@ public class RolePerformerAlternativesTest {
         assertTrue(MaterializedRolePerformers.isActive(forA,both)); assertTrue(MaterializedRolePerformers.isActive(forB,both));
         R one = new R(); RoleIdentityContext.attachPerformers(one,"R",new A());
         assertTrue(MaterializedRolePerformers.isActive(forA,one)); assertFalse(MaterializedRolePerformers.isActive(forB,one));
+    }
+    public static class Facts {
+        private String key; public String getKey() { return key; } public void setKey(String value) { key = value; }
+    }
+    public static class FactsMapper {
+        int calls;
+        public void roleToEntity(Facts role, Map<String,Object> actors) { calls++; ((A)actors.get("A")).key = role.getKey(); }
+    }
+    @Test public void blankUnidentifiedRoleDoesNotBlankThePerformersItSharesWithOtherRoles() {
+        // A role never found or filled (a skipped find) is bound to the request performer; materializing it would null that performer.
+        var mapper = new FactsMapper();
+        var definition = new MaterializedRolePerformers.Definition(Facts.class,List.of(A.class),mapper,List.of(),
+                List.of(List.of(A.class),List.of(B.class)));
+        A shared = new A(); shared.key = "001";
+        Facts blank = new Facts(); RoleIdentityContext.attachPerformers(blank,"Facts",shared);
+        MaterializedRolePerformers.bind(List.of(definition),new Object[]{blank});
+        assertEquals("001",shared.key); assertEquals(0,mapper.calls);
+        Facts filled = new Facts(); filled.setKey("002"); RoleIdentityContext.attachPerformers(filled,"Facts",shared);
+        MaterializedRolePerformers.bind(List.of(definition),new Object[]{filled});
+        assertEquals("002",shared.key); assertEquals(1,mapper.calls);
     }
 }
