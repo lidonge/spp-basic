@@ -9407,7 +9407,7 @@ public class LocalGeneratedServiceRuntime {
         if (physicalRuntimeCatalog.backends().isEmpty()) {
             return Optional.empty();
         }
-        GeneratedServiceMetadata metadata = describeGeneratedService(service);
+        GeneratedServiceMetadata metadata = describeGeneratedServiceInstalled(service);
         if (metadata.remote() || metadata.transactionMode() == null || !metadata.physicalBindingRequired()) {
             return Optional.empty();
         }
