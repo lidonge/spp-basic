@@ -52,6 +52,21 @@ public final class GeneratedServiceEntry {
             throw new IllegalStateException("P0-b: call the atomic service from its scenario.");
     }
 
+    /** Closeable marker with no checked exception, for try-with-resources. */
+    interface Scope extends AutoCloseable { @Override void close(); }
+
+    /**
+     * The repository invoking a generated query service to hydrate participants. Inside a scenario the call is
+     * already authorized. Outside one it is authorized only when the technical layer opened a
+     * {@link TechnicalHydration} scope and only for query (hydration) invocations; atomic updates, checks and
+     * calculations, and direct calls of any atomic service, still require their scenario (P0-b).
+     */
+    static Scope hydration(boolean query) {
+        if (!query || ACTIVE.get() != null || ENTRY.get() != null || !TechnicalHydration.isOpen()) return () -> { };
+        ACTIVE.set(true);
+        return ACTIVE::remove;
+    }
+
     static <T> T inService(Supplier<T> action) {
         Boolean previous = ACTIVE.get();
         ACTIVE.set(true);

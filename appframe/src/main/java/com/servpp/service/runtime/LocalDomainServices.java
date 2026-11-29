@@ -285,7 +285,7 @@ public final class LocalDomainServices {
         }
         var blankKeys = BlankReadKeys.capture(participants);
         Runnable action = () -> BlankReadKeys.project(blankKeys, projected, () -> {
-            try { method.invoke(service, projected); }
+            try (var ignored = GeneratedServiceEntry.hydration(query)) { method.invoke(service, projected); }
             catch (InvocationTargetException failure) {
                 Throwable cause = failure.getCause();
                 if (cause instanceof RuntimeException runtime) throw runtime;
