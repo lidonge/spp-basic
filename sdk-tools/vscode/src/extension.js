@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { runCli } = require('./runner');
 const { createLanguageController } = require('./language-client');
+const { registerCobolCommands } = require('./cobol');
 const { setTimeout: delay } = require('node:timers/promises');
 const { performance } = require('node:perf_hooks');
 
@@ -197,6 +198,7 @@ function activate(context) {
     output.appendLine(JSON.stringify(result));
     vscode.window.showInformationMessage(operation === 'check' ? 'S++ check passed.' : 'S++ Java artifacts generated.');
   });
+  registerCobolCommands({ vscode, output, register });
 }
 
 module.exports = { activate };

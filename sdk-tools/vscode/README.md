@@ -40,3 +40,14 @@ bundle hash identifies content; it does not establish who published it.
 Downstream packages can reuse these sources and supply their own extension
 metadata with `tools/package-vsix.js --manifest /path/to/package.json`. The
 compiler requirements and basic-edition component checks still apply.
+
+## COBOL2SPP commands (membership build, phase 0)
+
+The membership build adds **S++: COBOL Inventory**, **S++: COBOL Convert Program**,
+**S++: COBOL Accept**, **S++: COBOL Equivalence Report** and **S++: COBOL Decisions**.
+They run the local COBOL2SPP engine (the `c2s` executable, setting `spp.cobol.engine`)
+in the workspace folder; COBOL source, test data and results never leave the machine.
+Phase 0 is local only: the engine writes a signed local metering record after a passing
+accept, and the platform entitlement (accepted effective lines per month) is not enforced
+yet (`spp.cobol.requireMembership` is reserved for that). The basic bundle does not
+contain these commands or settings. Model-driven steps stay manual in phase 0.

@@ -80,6 +80,26 @@
       {
         "command": "spp.generate",
         "title": "S++: Generate Java Artifacts"
+      },
+      {
+        "command": "spp.cobol.inventory",
+        "title": "S++: COBOL Inventory"
+      },
+      {
+        "command": "spp.cobol.convert",
+        "title": "S++: COBOL Convert Program"
+      },
+      {
+        "command": "spp.cobol.accept",
+        "title": "S++: COBOL Accept"
+      },
+      {
+        "command": "spp.cobol.report",
+        "title": "S++: COBOL Equivalence Report"
+      },
+      {
+        "command": "spp.cobol.decisions",
+        "title": "S++: COBOL Decisions"
       }
     ],
     "configuration": {
@@ -129,6 +149,24 @@
           "type": "string",
           "default": "",
           "description": "Optional physical deployment profile."
+        },
+        "spp.cobol.engine": {
+          "type": "string",
+          "default": "c2s",
+          "scope": "machine",
+          "description": "Trusted COBOL2SPP engine executable (membership build). The engine runs locally; COBOL source never leaves the machine."
+        },
+        "spp.cobol.config": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Optional absolute path to the engine configuration file. Empty uses <workspace>/c2s.toml."
+        },
+        "spp.cobol.requireMembership": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "description": "Reserved: require the platform COBOL entitlement before running engine commands. Not enforced by phase 0 platforms."
         }
       }
     }
@@ -136,7 +174,7 @@
   "scripts": {
     "test": "node tools/build-client.js && node --test test/*.test.js",
     "build:client": "node tools/build-client.js",
-    "check": "node --check src/extension.js && node --check src/runner.js && node --check src/language-client.js && node --check tools/build-client.js && node --check tools/package-vsix.js && node --check tools/test-host.js && node --check test/host-suite.js"
+    "check": "node --check src/extension.js && node --check src/runner.js && node --check src/cobol.js && node --check src/language-client.js && node --check tools/build-client.js && node --check tools/package-vsix.js && node --check tools/test-host.js && node --check test/host-suite.js"
   },
   "files": [
     "src/",

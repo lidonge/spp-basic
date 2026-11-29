@@ -56,7 +56,8 @@ async function stageExtension({ extensionRoot, cliJar, languageServerJar, previe
       manifest.displayName = 'S++ Tools (basic)';
       manifest.description = 'Local S++ editing, offline compilation and Java generation without an account or scenario quota.';
       manifest.license = 'Apache-2.0';
-      manifest.contributes.commands = manifest.contributes.commands.filter(command => !['spp.signIn', 'spp.signOut', 'spp.unregister'].includes(command.command));
+      manifest.contributes.commands = manifest.contributes.commands.filter(command => !['spp.signIn', 'spp.signOut', 'spp.unregister'].includes(command.command) && !command.command.startsWith('spp.cobol.'));
+      for (const key of Object.keys(manifest.contributes.configuration.properties)) if (key.startsWith('spp.cobol.')) delete manifest.contributes.configuration.properties[key];
       manifest.contributes.commands.find(command => command.command === 'spp.status').title = 'S++: Compiler Edition';
       delete manifest.contributes.configuration.properties['spp.shareUsageEvents'];
     }

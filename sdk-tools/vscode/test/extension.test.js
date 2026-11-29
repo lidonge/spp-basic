@@ -63,6 +63,7 @@ function harness({ basic = false, currentAccount = false, trusted = true, fail =
         if(args[2][0]==='auth-refresh') {if(refreshFailure)throw Object.assign(new Error('refresh failed'),{code:refreshFailure});return {...fresh,accessToken:'c'.repeat(43),refreshToken:'r_'+'d'.repeat(43)};}
         return { expiresAt: 1800000000 };
       } };
+      if (name === './cobol') return require('../src/cobol');
       if (name === './language-client') return { createLanguageController: () => ({
         refresh: async () => { languageCalls.push('refresh'); }, stop() { languageCalls.push('stop'); }
       }) };
