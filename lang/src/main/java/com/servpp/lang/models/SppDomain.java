@@ -742,8 +742,11 @@ public class SppDomain {
                         if (participant == null || participant.getArrayDimension() > 1 || !(participant.getType() instanceof SppClass type)) continue;
                         String property = bound.path.substring(prefix.length());
                         var field = type.getField(property);
-                        if (field == null || !field.isQuantum() || field.getArrayDimension() != 0) continue;
+                        if (field == null || field.getArrayDimension() != 0) continue;
                         int argumentIndex = call.getSppParameterList().indexOf(argument);
+                        // The field may be a plain fact of the caller role when the callee is bound to a provider quantum update.
+                        boolean viaProvider = !field.isQuantum() && call.getCallee() != target;
+                        if (!field.isQuantum() && !viaProvider) continue;
                         if (target == null || target.getQuantumServiceAttributes().stream().noneMatch(attribute ->
                                 attribute.getArgumentIndex() == argumentIndex && attribute.getPropertyName().equals(property))) {
                             errors.add(label + "interval must target a conserved attribute of this quantum call: " + bound.path);
