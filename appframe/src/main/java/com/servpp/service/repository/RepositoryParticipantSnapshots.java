@@ -68,7 +68,7 @@ public final class RepositoryParticipantSnapshots {
                 if (!source.getClass().getSimpleName().equals(target.getClass().getSimpleName())) platform = previous.platform();
             }
             revisions.putAll(data.revisions());
-            CURRENT.get().put(target, new Baseline(projectFacts.apply(data.facts()), platform, Map.copyOf(revisions)));
+            CURRENT.get().put(target, new Baseline(data.facts() == null ? null : projectFacts.apply(data.facts()), platform, Map.copyOf(revisions)));
         }
     }
     public static String requireRevision(Object participant, ObjectRepository repository, String type, String id) {
