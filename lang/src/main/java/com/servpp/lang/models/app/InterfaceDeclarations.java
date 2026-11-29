@@ -26,8 +26,8 @@ import java.util.TreeMap;
  * &#64;rejectionStatus(FACILITY_NOT_FOUND="404", fallback="400") { }                   // domain wide
  * </pre>
  *
- * A request entry is {@code participant.field=source}; the source is {@code path.NAME}, {@code query.NAME} or
- * {@code body.A.B} (nested wire name). A response entry is {@code wire.name=participant.field}; dotted wire names
+ * A request entry is {@code participant.field=source}; the source is {@code path.NAME}, {@code query.NAME},
+ * {@code body.A.B} (nested wire name) or {@code generate.uuid} (a server generated instance reference). A response entry is {@code wire.name=participant.field}; dotted wire names
  * produce nested objects.
  */
 public final class InterfaceDeclarations {
@@ -176,11 +176,15 @@ public final class InterfaceDeclarations {
                             errors.add(name + " request maps path." + entry.name() + " but the path has no {" + entry.name() + "}.");
                     }
                     case "query" -> { }
+                    case "generate" -> {
+                        if (!entry.name().equals("uuid"))
+                            errors.add(name + " request can only generate uuid, not " + entry.name() + ".");
+                    }
                     case "body" -> {
                         if (operation.method() != null && (operation.method().equals("GET") || operation.method().equals("DELETE")))
                             errors.add(name + " maps body." + entry.name() + " but " + operation.method() + " carries no body.");
                     }
-                    default -> errors.add(name + " request source must be path., query. or body.: " + entry.kind() + "." + entry.name() + ".");
+                    default -> errors.add(name + " request source must be path., query., body. or generate.uuid: " + entry.kind() + "." + entry.name() + ".");
                 }
             }
             if (!operation.request().isEmpty()) for (String placeholder : placeholders)

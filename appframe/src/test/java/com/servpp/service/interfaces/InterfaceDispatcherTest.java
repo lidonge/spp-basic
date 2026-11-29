@@ -29,7 +29,7 @@ public class InterfaceDispatcherTest {
         public Account getAccount() { return account; } public void setAccount(Account v) { account = v; } }
 
     private static final String CATALOG = """
-            operation.count=4
+            operation.count=5
             operation.0.service=bank.retrieve
             operation.0.request=%1$s
             operation.0.method=GET
@@ -56,6 +56,12 @@ public class InterfaceDispatcherTest {
             operation.3.request=%1$s
             operation.3.method=POST
             operation.3.path=/bank/Raw
+            operation.4.service=bank.open
+            operation.4.request=%1$s
+            operation.4.method=POST
+            operation.4.path=/bank/Open
+            operation.4.in.0=order.number=generate.uuid
+            operation.4.out.0=Reference=order.number
             status.NOT_FOUND=404
             status.FROZEN=403
             status.fallback=400
@@ -134,5 +140,12 @@ public class InterfaceDispatcherTest {
         assertEquals("X", reply.body().at("/ref/number").asText());
         assertTrue("the whole request is returned, including the participants the scenario fills", reply.body().has("account"));
         assertEquals(List.of("bank.raw"), calls);
+    }
+
+    @Test public void generatedReferencesAreFreshPerCall() {
+        String first = dispatcher.handle("POST", "/bank/Open", Map.of(), null).body().get("Reference").asText();
+        String second = dispatcher.handle("POST", "/bank/Open", Map.of(), null).body().get("Reference").asText();
+        assertEquals(36, first.length());
+        assertNotEquals(first, second);
     }
 }

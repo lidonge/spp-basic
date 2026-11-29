@@ -71,7 +71,8 @@ public class InterfaceDeclarationsTest {
         rejects("@payload(request=\"nobody.number=query.n\") { retrieve; }", "unknown participant nobody");
         rejects("@payload(response=\"Out=account.missing\") { retrieve; }", "unknown field account.missing");
         rejects("@payload(request=\"account.number\") { retrieve; }", "participant.field=source");
-        rejects("@payload(request=\"account.number=cookie.n\") { retrieve; }", "path., query. or body.");
+        rejects("@payload(request=\"account.number=cookie.n\") { retrieve; }", "path., query., body. or generate.uuid");
+        rejects("@payload(request=\"account.number=generate.guid\") { retrieve; }", "can only generate uuid");
         rejects("@rejectionStatus(NO_SUCH_CODE=\"404\") { }", "not a member of any enum");
         rejects("@rejectionStatus(NOT_FOUND=\"999\") { }", "HTTP status 100..599");
     }

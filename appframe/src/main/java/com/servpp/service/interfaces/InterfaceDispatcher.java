@@ -94,6 +94,7 @@ public final class InterfaceDispatcher {
                 JsonNode value = switch (input.kind()) {
                     case "path" -> path.containsKey(input.name()) ? json.getNodeFactory().textNode(path.get(input.name())) : null;
                     case "query" -> query.containsKey(input.name()) ? json.getNodeFactory().textNode(query.get(input.name())) : null;
+                    case "generate" -> json.getNodeFactory().textNode(java.util.UUID.randomUUID().toString());
                     default -> wire(body, input.name());
                 };
                 if (value != null && !value.isNull()) set(patch, input.participant() + "." + input.field(), value);
