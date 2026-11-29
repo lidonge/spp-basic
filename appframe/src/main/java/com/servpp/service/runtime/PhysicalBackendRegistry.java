@@ -19,7 +19,12 @@ public class PhysicalBackendRegistry {
         this.catalog = catalog;
     }
 
+    private volatile long version;
+    /** Changes whenever an adapter is registered; lets callers cache what they derived from this registry. */
+    public long version() { return version; }
+
     public PhysicalBackendRegistry registerAdapter(PhysicalBackendAdapter adapter) {
+        version++;
         for (String backendName : adapter.backendNames()) {
             adapters.put(backendName, adapter);
         }

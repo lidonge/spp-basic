@@ -149,7 +149,29 @@ public class LocalGeneratedServiceRuntime {
 
     public void install() {
         physicalRuntime.install();
-        refreshFrameworkIdempotencyBypassServices();
+        applyFrameworkIdempotencyBypassServices();
+    }
+
+    /** What the framework idempotency bypass list was derived from; any change recomputes it. */
+    private record BypassSnapshot(PhysicalBackendRegistry registry, long registryVersion, PhysicalRuntimeCatalog catalog,
+                                  long servicesVersion, List<String> services) { }
+    private BypassSnapshot bypassSnapshot;
+    private long registeredServicesVersion;
+
+    /**
+     * The bypass list is a pure function of the registered services, the physical catalog and the backend adapters, so
+     * every call re-installs the cached list instead of describing all services again; the shared static list is still
+     * reset on each call because another runtime may have replaced it.
+     */
+    private void applyFrameworkIdempotencyBypassServices() {
+        var snapshot = bypassSnapshot;
+        if (snapshot == null || snapshot.registry() != physicalBackendRegistry
+                || snapshot.registryVersion() != physicalBackendRegistry.version()
+                || snapshot.catalog() != physicalRuntimeCatalog || snapshot.servicesVersion() != registeredServicesVersion) {
+            refreshFrameworkIdempotencyBypassServices();
+            return;
+        }
+        BusinessIdempotencyManager.setFrameworkBypassServices(snapshot.services());
     }
 
     public void clear() {
@@ -27918,6 +27940,7 @@ public class LocalGeneratedServiceRuntime {
     private void rememberGeneratedServiceWithoutRefresh(Service service) {
         registeredGeneratedServices.removeIf(item -> item.getName().equals(service.getName()));
         registeredGeneratedServices.add(service);
+        registeredServicesVersion++;
     }
 
     public GeneratedServiceMetadata describeGeneratedService(Service service) {
@@ -28005,8 +28028,13 @@ public class LocalGeneratedServiceRuntime {
     }
 
     private void refreshFrameworkIdempotencyBypassServices() {
+        var registry = physicalBackendRegistry;
+        long registryVersion = registry.version();
+        var catalog = physicalRuntimeCatalog;
+        long servicesVersion = registeredServicesVersion;
         if (registeredGeneratedServices.isEmpty()) {
             BusinessIdempotencyManager.clearFrameworkBypassServices();
+            bypassSnapshot = new BypassSnapshot(registry, registryVersion, catalog, servicesVersion, List.of());
             return;
         }
         List<GeneratedServiceMetadata> metadata = registeredGeneratedServices.stream()
@@ -28019,6 +28047,7 @@ public class LocalGeneratedServiceRuntime {
                 .map(IdempotencyPlan::serviceName)
                 .toList();
         BusinessIdempotencyManager.setFrameworkBypassServices(bypassServices);
+        bypassSnapshot = new BypassSnapshot(registry, registryVersion, catalog, servicesVersion, bypassServices);
     }
 
     private String idempotencyKeyPath(ScopeMetadataProvider scopeMetadataProvider) {
