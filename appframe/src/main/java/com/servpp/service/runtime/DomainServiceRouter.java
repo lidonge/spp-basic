@@ -2,7 +2,6 @@ package com.servpp.service.runtime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Service;
-import com.servpp.service.repository.TransactionQueryReads;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
@@ -111,9 +110,6 @@ public final class DomainServiceRouter {
 
         if (prototype instanceof QuantumServiceMetadataProvider quantum && !quantum.getQuantumAttributeIds().isEmpty())
             throw new IllegalStateException("REMOTE_DOMAIN_QUANTUM_RECEIPT_PROTOCOL_REQUIRED");
-        for (Object participant : participants) if (TransactionQueryReads.protects(participant,true)
-                && prototype instanceof GeneratedServiceKindProvider kind && kind.getGeneratedServiceKind()==GeneratedServiceKind.ATOMIC_QUERY)
-            throw new IllegalStateException("REMOTE_TRANSACTION_QUERY_LOCK_PROTOCOL_REQUIRED");
         String domain=name.substring(0,name.indexOf('.')); Route route=ROUTES.get(domain);
         String trace=com.servpp.service.transaction.BusinessTraceContext.currentGlobalSerialNumber().orElseGet(() -> UUID.randomUUID().toString());
         Map<String,String> transaction=DomainServiceProtocol.captureTransaction();

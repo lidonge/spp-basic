@@ -72,3 +72,36 @@ For a staged migration, start the compiler JVM with
 `-Dspp.rule.P0-a=warning` to report direct writes or
 `-Dspp.rule.require-enum=warning` to report legacy string literals.
 Each flag applies independently. Omit the flags to enforce both rules.
+
+
+## Locking: hydration takes none
+
+Finds that hydrate the participants of an updating service are plain snapshot
+reads, in every transaction mode. They never issue `SELECT ... FOR UPDATE`, so
+two scenarios that find the same positions in opposite order (teller A to B
+and B to A, each finding the giver rows and then the receiver rows) cannot
+deadlock in the database before they reach the quantum step. All locks are
+taken after the finds, once per entanglement, in one sorted order:
+
+- Quantum attributes: `QuantumConservationParticipant` re-reads and locks every
+  position of the entanglement ordered by attribute and position key
+  (`JdbcQuantumJournalStore`, select-for-update). The existence test of a
+  played position locks its row in the same sorted pass (`lockPerformers`).
+- Non-quantum facts: the write locks the row, then compares the
+  `revision_token` read at hydration (`JdbcObjectRepository.prepareMappedUpdate`
+  and `JdbcObjectSnapshotStore.updateRevision`). A fact changed by a
+  concurrent transaction since the find is rejected with
+  `PERSISTENCE_VERSION_CONFLICT`; it is never overwritten. The caller retries
+  the scenario. Before, such a writer waited on the hydration lock and then
+  saw the new value.
+
+Remaining `FOR UPDATE` sites and why they stay:
+
+| Site | Why it stays | Deadlock |
+| --- | --- | --- |
+| Quantum value and journal rows (`JdbcQuantumJournalStore`) | The entanglement step itself | Sorted order |
+| Played-position existence test (`QuantumConservationParticipant.lockPerformers`) | Pairs with the credit that opens a missing position | Same sorted pass |
+| A repository query the APP declares `locked` | The application asked for it (`HydrationRule.readLocked`), for example find-then-assign | Possible if two scenarios declare locked finds in opposite order; declare it only on one scalar key |
+| Row lock inside a write (`prepareMappedUpdate`, `JdbcObjectSnapshotStore.update`, `delete`) | Holds the row through the revision compare and the native write | Rows of one service are written in the service's order; two ordinary updaters of the same rows in opposite order can still deadlock, as quantum transfers cannot |
+| Gapless serial counter (`GaplessCounterEngine`) | A locked `UPDATE v = v + 1` is the allocation | One counter row per request |
+

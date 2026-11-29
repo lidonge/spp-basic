@@ -5,7 +5,10 @@ import java.lang.reflect.Array;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
-/** Generated participant read intent. Locking remains scoped to an existing source transaction. */
+/**
+ * Generated participant read intent. It no longer locks anything: hydration reads are plain snapshot reads and
+ * every lock is taken in the entanglement/commit step (see RepositoryHydratingServiceProxy).
+ */
 public final class TransactionQueryReads {
     private static final ThreadLocal<Map<Object, Boolean>> CURRENT = ThreadLocal.withInitial(IdentityHashMap::new);
     private TransactionQueryReads() { }

@@ -404,15 +404,14 @@ public final class RepositoryHydratingServiceProxy {
             return null;
         }
 
+        /**
+         * Hydration reads take no row lock, whatever the transaction mode. Rows are locked later and together:
+         * quantum attributes at the entanglement step (sorted by attribute and position key), non-quantum facts
+         * at the write, where the {@code revision_token} compare-and-set rejects a concurrent change. Only a
+         * query the application declared {@code locked} keeps its {@code FOR UPDATE}.
+         */
         private HydrationRule effectiveReadRule(HydrationRule rule, Object[] args) {
-            if (rule == null || rule.readLocked() || rule.ordinaryRead() == null) return rule;
-            Object target = null;
-            if (participantTarget(rule)) {
-                String[] path = rule.responseMethodName().substring("@participant:".length()).split(":", 2);
-                target = argument(args, Integer.parseInt(path[0]));
-                if (path.length == 2 && !path[1].isEmpty()) target = ObjectPropertyAccess.read(target, path[1]);
-            }
-            return TransactionQueryReads.protects(target, rule.ordinaryRead()) ? rule.forUpdate() : rule;
+            return rule;
         }
 
         private boolean participantTarget(HydrationRule rule) {

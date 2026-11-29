@@ -234,6 +234,8 @@ public class QuantumLoopRuntimeTest {
     @Test public void twoMembersOfOnePlayerCollectionTransferInALoop() throws Exception { run("within"); }
     @Test public void oppositeTransfersLockInOneOrderAndNeverDeadlock() throws Exception { run("concurrent"); }
 
+    @Test public void oppositeTransfersOverTwoPluralFindsNeverDeadlock() throws Exception { run("concurrent2"); }
+
     public static class Fixture {
         static String id(String owner, String kind) { return com.servpp.service.repository.CompositeObjectId.encode(List.of(owner, kind)); }
 
@@ -255,11 +257,11 @@ public class QuantumLoopRuntimeTest {
                     }
                 } catch (ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
             }));
-            long start = args[0].equals("concurrent") ? 100 : 10;
+            long start = args[0].startsWith("concurrent") ? 100 : 10;
             store.seedCurrentValue("$state", "Slot.pieces", id("A", "X"), BigDecimal.valueOf(start));
-            store.seedCurrentValue("$state", "Slot.pieces", id("A", "Y"), BigDecimal.valueOf(args[0].equals("concurrent") ? 100 : 5));
-            store.seedCurrentValue("$state", "Slot.pieces", id("B", "X"), args[0].equals("concurrent") ? BigDecimal.valueOf(100) : BigDecimal.ZERO);
-            store.seedCurrentValue("$state", "Slot.pieces", id("B", "Y"), args[0].equals("concurrent") ? BigDecimal.valueOf(100) : BigDecimal.ZERO);
+            store.seedCurrentValue("$state", "Slot.pieces", id("A", "Y"), BigDecimal.valueOf(args[0].startsWith("concurrent") ? 100 : 5));
+            store.seedCurrentValue("$state", "Slot.pieces", id("B", "X"), args[0].startsWith("concurrent") ? BigDecimal.valueOf(100) : BigDecimal.ZERO);
+            store.seedCurrentValue("$state", "Slot.pieces", id("B", "Y"), args[0].startsWith("concurrent") ? BigDecimal.valueOf(100) : BigDecimal.ZERO);
             var observer = new JdbcQuantumJournalStore(dataSource, "d_journal", "d_value");
             switch (args[0]) {
                 case "loop" -> {
@@ -319,6 +321,22 @@ public class QuantumLoopRuntimeTest {
                     pool.shutdown();
                     expect(observer, 100, 100, 100, 100);
                     assertEquals(25 * 2 * 4, observer.findAll().size());
+                }
+                case "concurrent2" -> {
+                    // Two plural finds (givings, then receivings): tellers A->B and B->A would take rows in opposite call order
+                    // if hydration locked them; hydration reads take no lock, so only the sorted quantum step locks.
+                    var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
+                    List<java.util.concurrent.Future<?>> done = new java.util.ArrayList<>();
+                    for (String[] direction : new String[][]{{"A", "B"}, {"B", "A"}, {"A", "B"}, {"B", "A"}}) done.add(pool.submit(() -> {
+                        for (int i = 0; i < 30; i++) {
+                            try { call(runtime, mapper, "transfer", direction[0], direction[1], rows("X", 1, "Y", 1)); }
+                            catch (Exception failure) { throw new IllegalStateException(failure); }
+                        }
+                    }));
+                    for (var future : done) future.get(60, java.util.concurrent.TimeUnit.SECONDS);
+                    pool.shutdown();
+                    expect(observer, 100, 100, 100, 100);
+                    assertEquals(30 * 4 * 4, observer.findAll().size());
                 }
                 default -> throw new IllegalArgumentException(args[0]);
             }

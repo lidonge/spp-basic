@@ -80,4 +80,38 @@ public class LockedRepositoryQueryTest {
         }
         transaction(() -> assertTrue(store.findForUpdate("SnapshotObject", "a").isPresent()));
     }
+    /** A transaction-protected read (the former implicit FOR UPDATE) is now a plain snapshot read. */
+    @Test public void hydrationReadsInATransactionTakeNoLockAndAConcurrentChangeIsStillRejectedAtTheWrite() throws Exception {
+        MutableSnapshotObject original = key("a"); original.name = "original";
+        store.save("SnapshotObject", "a", original);
+        var repository = new JdbcObjectRepository(store, mapper);
+        var rule = new RepositoryHydratingServiceProxy.HydrationRule("querySnapshot", 0, "SnapshotObject", "id", "snapshotObject")
+                .transactionRead(true);
+        Service query = RepositoryHydratingServiceProxy.decorate(new OptionalRepositoryQueryTest.EnvelopeQuery(), repository, List.of(rule));
+        MutableSnapshotObject input = key("a");
+        RepositoryParticipantSnapshots.execute(() -> transaction(() -> com.servpp.service.repository.TransactionQueryReads.execute(
+                new Object[]{input}, new boolean[]{true}, () -> {
+            var hydrated = ((TestQuery) query).querySnapshot(input).snapshotObject;
+            assertEquals("original", hydrated.name);
+            // Another transaction writes the same row while this one is open: no lock may block it.
+            var failure = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+            var other = new Thread(() -> {
+                try {
+                    RepositoryParticipantSnapshots.execute(() -> transaction(() -> {
+                        var winner = repository.require("SnapshotObject", "a", MutableSnapshotObject.class);
+                        winner.name = "committed";
+                        repository.updateFromRead("SnapshotObject", "a", winner);
+                    }));
+                } catch (Throwable t) { failure.set(t); }
+            });
+            other.start();
+            try { other.join(10000); assertFalse("blocked by a hydration lock", other.isAlive()); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+            assertNull(String.valueOf(failure.get()), failure.get());
+            hydrated.name = "stale";
+            assertEquals("PERSISTENCE_VERSION_CONFLICT", assertThrows(IllegalStateException.class,
+                    () -> repository.updateFromRead("SnapshotObject", "a", hydrated)).getMessage());
+        })));
+        assertEquals("committed", store.find("SnapshotObject", "a").map(s -> s.payloadJson()).orElseThrow()
+                .replaceAll(".*\"name\":\"([a-z]+)\".*", "$1"));
+    }
 }
