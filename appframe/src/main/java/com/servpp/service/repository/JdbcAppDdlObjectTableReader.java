@@ -645,7 +645,14 @@ public class JdbcAppDdlObjectTableReader {
         return true;
     }
 
+    private final com.servpp.service.runtime.ClassMemo<Property> readableProperties = new com.servpp.service.runtime.ClassMemo<>();
+    private final com.servpp.service.runtime.ClassMemo<WritableProperty> writableProperties = new com.servpp.service.runtime.ClassMemo<>();
+
     private Property findReadableProperty(Class<?> type, String propertyName) {
+        return readableProperties.get(type, propertyName, name -> lookupReadableProperty(type, name));
+    }
+
+    private Property lookupReadableProperty(Class<?> type, String propertyName) {
         for (Method method : type.getMethods()) {
             if (method.getParameterCount() == 0 && methodNameMatches(method.getName(), propertyName)) {
                 return new MethodProperty(method);
@@ -656,6 +663,10 @@ public class JdbcAppDdlObjectTableReader {
     }
 
     private WritableProperty findWritableProperty(Class<?> type, String propertyName) {
+        return writableProperties.get(type, propertyName, name -> lookupWritableProperty(type, name));
+    }
+
+    private WritableProperty lookupWritableProperty(Class<?> type, String propertyName) {
         for (Method method : type.getMethods()) {
             if (method.getParameterCount() == 1 && setterNameMatches(method.getName(), propertyName)) {
                 return new MethodWritableProperty(method);

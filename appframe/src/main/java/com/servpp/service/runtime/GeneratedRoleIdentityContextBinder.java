@@ -50,13 +50,7 @@ public final class GeneratedRoleIdentityContextBinder {
         if (currentValue == null || !isTraversable(currentValue) || !visited.add(currentValue)) {
             return;
         }
-        for (Method roleGetter : currentValue.getClass().getMethods()) {
-            if (roleGetter.getParameterCount() != 0 || !roleGetter.getName().startsWith("get")) {
-                continue;
-            }
-            if ("getClass".equals(roleGetter.getName())) {
-                continue;
-            }
+        for (Method roleGetter : roleGetters(currentValue.getClass())) {
             Object roleValue = invoke(roleGetter, currentValue).orElse(null);
             if (roleValue == null) {
                 continue;
@@ -341,13 +335,30 @@ public final class GeneratedRoleIdentityContextBinder {
         }
     }
 
-    private static Optional<Method> getter(Class<?> type, String propertyName) {
-        String suffix = Character.toUpperCase(propertyName.charAt(0)) + propertyName.substring(1);
-        try {
-            return Optional.of(type.getMethod("get" + suffix));
-        } catch (NoSuchMethodException e) {
-            return Optional.empty();
+    private static final ClassValue<List<Method>> ROLE_GETTERS = new ClassValue<>() {
+        @Override protected List<Method> computeValue(Class<?> type) {
+            var getters = new ArrayList<Method>();
+            for (Method method : type.getMethods())
+                if (method.getParameterCount() == 0 && method.getName().startsWith("get") && !"getClass".equals(method.getName()))
+                    getters.add(method);
+            return List.copyOf(getters);
         }
+    };
+
+    /** The public zero-argument {@code get*} methods of the class in {@code getMethods()} order, computed once per class. */
+    private static List<Method> roleGetters(Class<?> type) { return ROLE_GETTERS.get(type); }
+
+    private static final ClassMemo<Method> NAMED_GETTERS = new ClassMemo<>();
+
+    private static Optional<Method> getter(Class<?> type, String propertyName) {
+        return Optional.ofNullable(NAMED_GETTERS.get(type, propertyName, name -> {
+            String suffix = Character.toUpperCase(name.charAt(0)) + name.substring(1);
+            try {
+                return type.getMethod("get" + suffix);
+            } catch (NoSuchMethodException e) {
+                return null;
+            }
+        }));
     }
 
     private static Optional<Object> invoke(Method method, Object target) {

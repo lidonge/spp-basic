@@ -13,7 +13,7 @@ public final class MaterializedRolePerformers {
         }
         public Definition {
             entities = List.copyOf(entities); snapshotFacts = List.copyOf(snapshotFacts);
-            alternatives = alternatives.stream().map(List::copyOf).toList();
+            alternatives = alternatives.isEmpty() ? List.of() : alternatives.stream().map(List::copyOf).toList();
         }
     }
     /** Only the selected take branch is materialized; common role members do not select a branch. */
