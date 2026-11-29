@@ -45,8 +45,9 @@ public final class LocalDomainServices {
                 actual[index] = members;
             } else actual[index] = projectArgument(arguments[index], role, original);
         }
-        com.servpp.service.repository.TransactionQueryReads.project(arguments, actual,
-                () -> RoleArgumentAliases.run(original, () -> call.accept(actual)));
+        Runnable invocation = () -> RoleArgumentAliases.run(original, () -> call.accept(actual));
+        Runnable bound = carryBlankKeys(arguments, actual, roles, invocation);
+        com.servpp.service.repository.TransactionQueryReads.project(arguments, actual, bound);
         for (int index = 0; index < actual.length; index++) {
             var role = roles[index];
             if (role == null || actual[index] == null) continue;
@@ -63,6 +64,26 @@ public final class LocalDomainServices {
         Object target = projectRole(source, role.type(), role.fields());
         originals.put(target, source);
         return target;
+    }
+
+    /**
+     * An explicit BLANK key binding names the caller participant; the callee receives a projection of it,
+     * so the binding moves to the projection under the entity-side names of the bound fields.
+     */
+    private static Runnable carryBlankKeys(Object[] arguments, Object[] actual, RoleArgument[] roles, Runnable invocation) {
+        var intent = BlankReadKeys.capture(arguments);
+        if (intent == null) return invocation;
+        int index = intent.argument();
+        var role = roles[index];
+        if (role == null || actual[index] == arguments[index] || actual[index] instanceof List<?>) return invocation;
+        var carried = new java.util.HashSet<String>();
+        for (String path : intent.paths()) {
+            int dot = path.indexOf('.');
+            String root = dot < 0 ? path : path.substring(0, dot), rest = dot < 0 ? "" : path.substring(dot);
+            role.fields().forEach((target, field) -> { if (field.equals(root)) carried.add(target + rest); });
+        }
+        if (carried.isEmpty()) return invocation;
+        return () -> BlankReadKeys.execute(actual[index], carried, invocation);
     }
 
     /** The facts of a role as an instance of its player type, without call-site bookkeeping. */
