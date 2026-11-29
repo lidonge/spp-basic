@@ -1,6 +1,5 @@
 package com.servpp.service.runtime;
 
-import java.beans.Introspector;
 import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -44,7 +43,7 @@ public final class ParticipantFacts {
         if (visited.put(source, target) != null) return;
         try {
             java.util.Set<String> handled = new java.util.HashSet<>();
-            for (var property : Introspector.getBeanInfo(target.getClass(), Object.class).getPropertyDescriptors()) {
+            for (var property : BeanProperties.of(target.getClass())) {
                 var getter = property.getReadMethod(); var setter = property.getWriteMethod();
                 if (getter == null || setter == null) continue;
                 getter.setAccessible(true); setter.setAccessible(true);
@@ -122,7 +121,7 @@ public final class ParticipantFacts {
         if(type.isPrimitive() || type.isEnum() || WireMappedEnum.class.isAssignableFrom(type) || type.isArray() || type.getName().startsWith("java.")
                 || Number.class.isAssignableFrom(type) || java.util.Collection.class.isAssignableFrom(type)) return false;
         try {
-            for(var property:Introspector.getBeanInfo(type,Object.class).getPropertyDescriptors())
+            for(var property:BeanProperties.of(type))
                 if(property.getReadMethod()!=null && property.getWriteMethod()!=null) return true;
             for (var field : type.getFields())
                 if (!java.lang.reflect.Modifier.isStatic(field.getModifiers())

@@ -6,7 +6,6 @@ import com.servpp.service.repository.BlankReadKeys;
 import com.servpp.service.scenario.IExecutor;
 import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.DefaultTransactionManager;
-import java.beans.Introspector;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
@@ -148,7 +147,7 @@ public final class LocalDomainServices {
         if (type.isInstance(participant)) return participant;
         Object view = roleView(participant, type);
         try {
-            String[] facts = java.util.Arrays.stream(Introspector.getBeanInfo(type, Object.class).getPropertyDescriptors())
+            String[] facts = java.util.Arrays.stream(BeanProperties.of(type))
                     .filter(property -> property.getReadMethod() != null && property.getWriteMethod() != null)
                     .map(java.beans.PropertyDescriptor::getName).toArray(String[]::new);
             copyFacts(view, participant, type, facts, new String[0], false, false);
@@ -162,7 +161,7 @@ public final class LocalDomainServices {
     static void mergeRoleProjection(Object target, Object source, boolean query) {
         if (target == source) return;
         try {
-            String[] facts = java.util.Arrays.stream(Introspector.getBeanInfo(target.getClass(), Object.class).getPropertyDescriptors())
+            String[] facts = java.util.Arrays.stream(BeanProperties.of(target.getClass()))
                     .filter(property -> property.getReadMethod() != null && property.getWriteMethod() != null)
                     .map(java.beans.PropertyDescriptor::getName).toArray(String[]::new);
             copyFacts(target, source, target.getClass(), facts, new String[0], false, query);
@@ -345,7 +344,7 @@ public final class LocalDomainServices {
             return;
         }
         try {
-            for (var property : Introspector.getBeanInfo(target.getClass(), Object.class).getPropertyDescriptors()) {
+            for (var property : BeanProperties.of(target.getClass())) {
                 if (!java.util.Arrays.asList(facts).contains(property.getName()) || property.getWriteMethod() == null) continue;
                 Object incoming = read(source, property.getName());
                 var propertyType = MAPPER.getTypeFactory().constructType(
@@ -393,9 +392,9 @@ public final class LocalDomainServices {
         } else if (!source.getClass().getName().startsWith("java.") && !(source instanceof Enum<?>) && !(source instanceof WireMappedEnum)) {
             try {
                 var inputs = new java.util.HashMap<String,Method>();
-                for (var property : Introspector.getBeanInfo(source.getClass(), Object.class).getPropertyDescriptors())
+                for (var property : BeanProperties.of(source.getClass()))
                     if (property.getReadMethod() != null) inputs.put(property.getName(), property.getReadMethod());
-                for (var property : Introspector.getBeanInfo(target.getClass(), Object.class).getPropertyDescriptors()) {
+                for (var property : BeanProperties.of(target.getClass())) {
                     Method input = inputs.get(property.getName());
                     if (input != null && property.getReadMethod() != null)
                         projectMetadata(input.invoke(source), property.getReadMethod().invoke(target), visited);
@@ -420,7 +419,7 @@ public final class LocalDomainServices {
     private static Object read(Object bean, String propertyName) {
         if (bean instanceof Map<?, ?> facts) return facts.get(propertyName);
         try {
-            for (var property : Introspector.getBeanInfo(bean.getClass(), Object.class).getPropertyDescriptors())
+            for (var property : BeanProperties.of(bean.getClass()))
                 if (property.getName().equals(propertyName) && property.getReadMethod() != null)
                     return property.getReadMethod().invoke(bean);
         } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {

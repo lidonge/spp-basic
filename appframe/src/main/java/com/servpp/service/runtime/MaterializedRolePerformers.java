@@ -1,6 +1,5 @@
 package com.servpp.service.runtime;
 
-import java.beans.Introspector;
 import java.lang.reflect.Array;
 import java.util.*;
 
@@ -69,7 +68,7 @@ public final class MaterializedRolePerformers {
     private static List<Object> actors(Definition definition,Object role) {
         List<Object> result = new ArrayList<>(RoleIdentityContext.performers(role,definition.role().getSimpleName()).orElse(List.of()));
         try {
-            for (var property : Introspector.getBeanInfo(role.getClass(),Object.class).getPropertyDescriptors()) {
+            for (var property : BeanProperties.of(role.getClass())) {
                 var getter = property.getReadMethod(); if (getter == null) continue;
                 Object value = getter.invoke(role); if (value != null) result.add(value);
             }
@@ -108,7 +107,7 @@ public final class MaterializedRolePerformers {
                 if(!definition.role().isInstance(value)) continue;
                 if (isActive(definition,value) && !isBlankUnidentified(value)) materialize(definition,value);
             }
-            for(var property:Introspector.getBeanInfo(value.getClass(),Object.class).getPropertyDescriptors()) {
+            for(var property:BeanProperties.of(value.getClass())) {
                 var getter=property.getReadMethod(); if(getter!=null) walk(definitions,getter.invoke(value),visited);
             }
         } catch(ReflectiveOperationException | java.beans.IntrospectionException failure) {

@@ -5,7 +5,6 @@ import com.servpp.service.runtime.WireMappedEnum;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.runtime.AppDdlCatalog;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
-import java.beans.Introspector;
 import java.math.BigDecimal;
 import java.util.*;
 
@@ -54,7 +53,7 @@ final class QuantumRepositoryFacts {
             Map<String,Object> result = new LinkedHashMap<>();
             Set<String> excluded = attributes.getOrDefault(value.getClass().getSimpleName(), Set.of());
             Set<String> snapshots = snapshotProperties(value.getClass().getSimpleName());
-            for (var property : Introspector.getBeanInfo(value.getClass(), Object.class).getPropertyDescriptors())
+            for (var property : com.servpp.service.runtime.BeanProperties.of(value.getClass()))
                 if (property.getReadMethod() != null && !excluded.contains(property.getName()))
                     result.put(property.getName(), snapshots.contains(property.getName())
                             ? mapper.convertValue(property.getReadMethod().invoke(value), Object.class)
@@ -103,7 +102,7 @@ final class QuantumRepositoryFacts {
             Set<String> quantum = attributes.getOrDefault(actualType, Set.of());
             Set<String> snapshots = snapshotProperties(actualType);
             String identity = quantum.isEmpty() ? id : id == null ? identity(actualType, value) : id;
-            for (var property : Introspector.getBeanInfo(value.getClass(), Object.class).getPropertyDescriptors()) {
+            for (var property : com.servpp.service.runtime.BeanProperties.of(value.getClass())) {
                 if (snapshots.contains(property.getName())) continue;
                 if (quantum.contains(property.getName())) {
                     if (property.getWriteMethod() == null) throw new IllegalStateException("QUANTUM_FACT_UNWRITABLE");

@@ -67,7 +67,7 @@ public final class ParticipantRoleQueries {
                 captured.put(property, com.servpp.service.repository.ObjectPropertyAccess.read(participant, property));
             step.definition().mapper().getClass().getMethod("entityToRole",Map.class,step.definition().role())
                     .invoke(step.definition().mapper(),entities,participant);
-            for (var property : java.beans.Introspector.getBeanInfo(participant.getClass(),Object.class).getPropertyDescriptors())
+            for (var property : BeanProperties.of(participant.getClass()))
                 if (captured.containsKey(property.getName()))
                     property.getWriteMethod().invoke(participant,captured.get(property.getName()));
             PropertyChanges.clean(participant);

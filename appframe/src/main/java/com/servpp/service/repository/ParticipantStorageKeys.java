@@ -1,6 +1,5 @@
 package com.servpp.service.repository;
 
-import java.beans.Introspector;
 import java.util.*;
 
 /** Resolve APP flattened column identities without exposing them in SPP. */
@@ -14,7 +13,7 @@ public final class ParticipantStorageKeys {
         String nativeKey = key;
         List<String> path = new ArrayList<>(); Object current = value;
         try {
-            var direct = Arrays.stream(Introspector.getBeanInfo(value.getClass(),Object.class).getPropertyDescriptors())
+            var direct = Arrays.stream(com.servpp.service.runtime.BeanProperties.of(value.getClass()))
                     .filter(property -> property.getName().equalsIgnoreCase(nativeKey)).findFirst();
             if (direct.isPresent()) return direct.get().getName();
             String[] segments=key.split("_");
@@ -26,7 +25,7 @@ public final class ParticipantStorageKeys {
                 if(role!=null && role.independent() && role.primaryKey().equalsIgnoreCase(remaining)) {
                     path.add("@storageIdentity");return String.join(".",path);
                 }
-                var properties = Introspector.getBeanInfo(current.getClass(),Object.class).getPropertyDescriptors();
+                var properties = com.servpp.service.runtime.BeanProperties.of(current.getClass());
                 var property = Arrays.stream(properties).filter(candidate -> candidate.getName().equalsIgnoreCase(segment))
                         .findFirst().orElseThrow(() -> new IllegalStateException("PARTICIPANT_IDENTITY_COLUMN_UNMAPPED: " + segment));
                 path.add(property.getName()); current = ObjectPropertyAccess.read(current,property.getName());

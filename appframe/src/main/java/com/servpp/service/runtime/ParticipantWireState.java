@@ -2,7 +2,6 @@ package com.servpp.service.runtime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.repository.RepositoryParticipantSnapshots;
-import java.beans.Introspector;
 import java.lang.reflect.Array;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -58,7 +57,7 @@ public final class ParticipantWireState {
             for (int index = 0; index < Array.getLength(value); index++) action.accept(Integer.toString(index),Array.get(value,index));
         } else if (!value.getClass().getName().startsWith("java.")) {
             try {
-                for (var property : Introspector.getBeanInfo(value.getClass(),Object.class).getPropertyDescriptors())
+                for (var property : BeanProperties.of(value.getClass()))
                     if (property.getReadMethod() != null) action.accept(property.getName(),property.getReadMethod().invoke(value));
             } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
                 throw new IllegalStateException("PARTICIPANT_WIRE_STATE_FAILED",failure);

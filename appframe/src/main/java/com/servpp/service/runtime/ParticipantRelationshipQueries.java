@@ -1,7 +1,6 @@
 package com.servpp.service.runtime;
 
 import com.servpp.service.repository.ObjectPropertyAccess;
-import java.beans.Introspector;
 import java.util.*;
 
 /** Stored participant associations are identities, completed through declared query services. */
@@ -39,7 +38,7 @@ public final class ParticipantRelationshipQueries {
             }
         }
         try {
-            for (var property : Introspector.getBeanInfo(value.getClass(),Object.class).getPropertyDescriptors())
+            for (var property : BeanProperties.of(value.getClass()))
                 if (property.getReadMethod() != null
                         && (table.isEmpty() || !table.get().snapshotFacts().contains(property.getName())))
                     visit(property.getReadMethod().invoke(value),catalog,false);
@@ -52,7 +51,7 @@ public final class ParticipantRelationshipQueries {
         }
     }
     private static String[] facts(Object value) {
-        try { return Arrays.stream(Introspector.getBeanInfo(value.getClass(),Object.class).getPropertyDescriptors())
+        try { return Arrays.stream(BeanProperties.of(value.getClass()))
                 .filter(property -> property.getReadMethod() != null && property.getWriteMethod() != null)
                 .map(java.beans.PropertyDescriptor::getName).toArray(String[]::new); }
         catch (java.beans.IntrospectionException failure) { throw new IllegalStateException("PARTICIPANT_ASSOCIATION_MODEL_INVALID",failure); }

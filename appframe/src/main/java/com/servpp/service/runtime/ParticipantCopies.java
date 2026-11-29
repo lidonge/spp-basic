@@ -61,7 +61,7 @@ public final class ParticipantCopies {
         }
         if (source.getClass().getName().startsWith("java.") || source instanceof Enum<?>) return;
         try {
-            for (var property : java.beans.Introspector.getBeanInfo(source.getClass(),Object.class).getPropertyDescriptors())
+            for (var property : BeanProperties.of(source.getClass()))
                 if (property.getReadMethod() != null) copyMetadata(property.getReadMethod().invoke(source),property.getReadMethod().invoke(target),visited);
             String role = source.getClass().getSimpleName();
             var actors = RoleIdentityContext.performers(source,role);

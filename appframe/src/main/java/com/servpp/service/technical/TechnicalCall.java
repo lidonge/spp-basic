@@ -9,7 +9,6 @@ import com.servpp.service.runtime.ChangeTrackedParticipant;
 import com.servpp.service.runtime.PropertyChanges;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.transaction.ScenarioCommitEvidence;
-import java.beans.Introspector;
 import java.lang.reflect.Array;
 import java.util.*;
 
@@ -102,7 +101,7 @@ public final class TechnicalCall {
             return; // Nested facts belong to this participant's mapped update paths.
         }
         try {
-            for (var property : Introspector.getBeanInfo(value.getClass(),Object.class).getPropertyDescriptors()) {
+            for (var property : com.servpp.service.runtime.BeanProperties.of(value.getClass())) {
                 var getter = property.getReadMethod();
                 if (getter == null) continue;
                 getter.setAccessible(true); collect(getter.invoke(value),output,visited);

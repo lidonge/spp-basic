@@ -1,6 +1,5 @@
 package com.servpp.service.runtime;
 
-import java.beans.Introspector;
 import java.lang.reflect.Array;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -58,7 +57,7 @@ public final class ParticipantIdentity {
         if(value.getClass().getName().startsWith("java.") || value instanceof Number || value instanceof Enum<?> || value instanceof WireMappedEnum) return;
         visitor.accept(path,value);
         try {
-            for(var property:Introspector.getBeanInfo(value.getClass(),Object.class).getPropertyDescriptors()) {
+            for(var property:BeanProperties.of(value.getClass())) {
                 var getter=property.getReadMethod(); if(getter==null) continue; getter.setAccessible(true);
                 walk(getter.invoke(value),path.isEmpty()?property.getName():path+"."+property.getName(),visitor,visited);
             }
