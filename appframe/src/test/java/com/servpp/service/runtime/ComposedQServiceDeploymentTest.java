@@ -11,6 +11,7 @@ import com.servpp.service.transaction.QuantumAccessAdapter;
 import com.servpp.service.transaction.QuantumConservationRecord;
 import com.servpp.service.transaction.QuantumEntanglementBoundary;
 import com.servpp.service.transaction.QuantumServiceOutcomeException;
+import com.servpp.service.transaction.SettlementQuantumAccessAdapter;
 import com.servpp.service.transaction.TransactionContext;
 import com.servpp.service.transaction.TransactionMode;
 import com.sun.net.httpserver.HttpServer;
@@ -221,6 +222,91 @@ public class ComposedQServiceDeploymentTest {
             assertEquals(1, commands.size());
             assertEquals(2, commands.get(0).get("mutations").size());
             assertTrue(failure.get().getMessage(), failure.get() != null);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    // ---- one unified store, every domain's attributes provisioned under their own identity ------------------
+
+    private static Properties ownedStore(String store, String attribute, String maxValue, int port) {
+        Properties values = new Properties();
+        values.setProperty("quantumStores", store);
+        for (String line : store(store, attribute, port).replace("1000000", maxValue).split("\n")) {
+            int cut = line.indexOf('=');
+            values.setProperty(line.substring(0, cut), line.substring(cut + 1));
+        }
+        return values;
+    }
+
+    private static HttpServer provisioningService(List<JsonNode> provisions) throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/capabilities", exchange -> reply(exchange,
+                "{\"capabilities\":[\"ONE_PHASE\",\"PROVISIONING\"],\"contract\":\"spp-qservice-logical/1\"}"));
+        server.createContext("/logical/provisions", exchange -> {
+            JsonNode request = MAPPER.readTree(exchange.getRequestBody().readAllBytes());
+            provisions.add(request);
+            reply(exchange, """
+                    {"logicalKey":%s,"quantumID":%d,"definition":%s,"physicalInitialValue":"%s"}
+                    """.formatted(request.get("logicalKey"), provisions.size(), request.get("definition"),
+                    request.get("initialValue").asText()));
+        });
+        server.start();
+        return server;
+    }
+
+    private static SettlementQuantumAccessAdapter unifiedAdapter(Properties savings, Properties positions) {
+        GeneratedApplicationDeployment.unifyLocalQuantumStores(Map.of("savings", savings, "positions", positions));
+        Properties physical = new Properties();
+        GeneratedApplicationDeployment.merge(physical, savings);
+        GeneratedApplicationDeployment.merge(physical, positions);
+        physical.setProperty("backends", "ledger");
+        physical.setProperty("backend.ledger.bindings", "quantum:accounting");
+        physical.setProperty("backend.ledger.quantumStore", physical.getProperty("quantumStores"));
+        LocalGeneratedServiceRuntime runtime = LocalGeneratedServiceRuntime.jsonSnapshots(
+                h2(), new ObjectMapper(), type -> null);
+        var output = new java.io.ByteArrayOutputStream();
+        try { physical.store(output, "unified"); } catch (java.io.IOException failure) { throw new IllegalStateException(failure); }
+        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(output.toByteArray()));
+        return (SettlementQuantumAccessAdapter) runtime.getPhysicalRuntime().getQuantumAccessAdapter();
+    }
+
+    @Test
+    public void twoDomainsOwningDifferentAttributesBothProvisionOnTheOneStore() throws Exception {
+        List<JsonNode> provisions = new CopyOnWriteArrayList<>();
+        HttpServer server = provisioningService(provisions);
+        try {
+            int port = server.getAddress().getPort();
+            var adapter = unifiedAdapter(ownedStore("savingsLedger", "Savings.balance", "1000000", port),
+                    ownedStore("positionsLedger", "Positions.position", "5000", port));
+            adapter.provisionObject("S1", Map.of("Savings.balance", 100));
+            adapter.provisionObject("P1", Map.of("Positions.position", 7));
+            assertEquals(2, provisions.size());
+            assertEquals("Savings.balance", provisions.get(0).get("logicalKey").get("attributeId").asText());
+            assertEquals("1000000", provisions.get(0).get("definition").get("maxValue").asText());
+            assertEquals("Positions.position", provisions.get(1).get("logicalKey").get("attributeId").asText());
+            assertEquals("5000", provisions.get(1).get("definition").get("maxValue").asText());
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    public void aSharedAttributeDefinedIdenticallyIsOneDefinitionAndConflictingOnesFailClearly() throws Exception {
+        List<JsonNode> provisions = new CopyOnWriteArrayList<>();
+        HttpServer server = provisioningService(provisions);
+        try {
+            int port = server.getAddress().getPort();
+            var adapter = unifiedAdapter(ownedStore("savingsLedger", "Shared.hold", "1000", port),
+                    ownedStore("positionsLedger", "Shared.hold", "1000", port));
+            adapter.provisionObject("H1", Map.of("Shared.hold", 1));
+            assertEquals(1, provisions.size());
+            IllegalStateException conflict = assertThrows(IllegalStateException.class,
+                    () -> unifiedAdapter(ownedStore("savingsLedger", "Shared.hold", "1000", port),
+                            ownedStore("positionsLedger", "Shared.hold", "2000", port)));
+            assertTrue(conflict.getMessage(), conflict.getMessage().startsWith("QUANTUM_DEFINITION_CONFLICT")
+                    && conflict.getMessage().contains("Shared.hold") && conflict.getMessage().contains("savings")
+                    && conflict.getMessage().contains("positions"));
         } finally {
             server.stop(0);
         }

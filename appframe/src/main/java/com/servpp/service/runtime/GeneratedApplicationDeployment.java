@@ -82,7 +82,7 @@ public final class GeneratedApplicationDeployment {
         }
     }
     /** The deployment contract has already checked that these aliases share one JDBC store or one QService. */
-    private static void unifyLocalQuantumStores(Map<String, Properties> domains) {
+    static void unifyLocalQuantumStores(Map<String, Properties> domains) {
         Properties owner = domains.values().stream()
                 .filter(properties -> !properties.getProperty("quantumStores", "").isBlank()).findFirst().orElseThrow();
         String canonical = owner.getProperty("quantumStores").split(",")[0];
@@ -94,6 +94,43 @@ public final class GeneratedApplicationDeployment {
         // A QService store stays a QService store: the domains share its one endpoint and namespace.
         if (!"quantumService".equals(owner.getProperty(canonicalRoot + "adapter")))
             configuration.setProperty(canonicalRoot + "adapter", "jdbcQuantum");
+
+        // The one store serves every domain, so it carries the quantum definitions of all of them. Each attribute is
+        // defined once under its own identity; an attribute several domains declare must be declared identically.
+        var definitions = new java.util.LinkedHashMap<String, List<String>>();
+        var definedBy = new java.util.LinkedHashMap<String, String>();
+        for (var entry : domains.entrySet()) {
+            Properties domain = entry.getValue();
+            for (String name : domain.getProperty("quantumStores", "").split(",")) {
+                if (name.isBlank()) continue;
+                String root = "quantumStore." + name + ".";
+                int count = Integer.parseInt(domain.getProperty(root + "definitionCount", "0").trim());
+                for (int index = 0; index < count; index++) {
+                    String from = root + "definition." + index + ".";
+                    String attribute = domain.getProperty(from + "attributeId", "").trim();
+                    List<String> shape = List.of(domain.getProperty(from + "numberType", ""), domain.getProperty(from + "minValue", ""),
+                            domain.getProperty(from + "maxValue", ""), domain.getProperty(from + "scale", ""));
+                    var previous = definitions.putIfAbsent(attribute, shape);
+                    if (previous == null) definedBy.put(attribute, entry.getKey());
+                    else if (!previous.equals(shape))
+                        throw new IllegalStateException("QUANTUM_DEFINITION_CONFLICT: quantum attribute " + attribute
+                                + " is defined by domain " + definedBy.get(attribute) + " as " + previous + " and by domain "
+                                + entry.getKey() + " as " + shape + "; a shared attribute must be defined identically.");
+                }
+            }
+        }
+        configuration.keySet().removeIf(key -> key.toString().startsWith(canonicalRoot + "definition"));
+        configuration.setProperty(canonicalRoot + "definitionCount", Integer.toString(definitions.size()));
+        int position = 0;
+        for (var definition : definitions.entrySet()) {
+            String to = canonicalRoot + "definition." + position++ + ".";
+            configuration.setProperty(to + "attributeId", definition.getKey());
+            var shape = definition.getValue();
+            configuration.setProperty(to + "numberType", shape.get(0));
+            configuration.setProperty(to + "minValue", shape.get(1));
+            configuration.setProperty(to + "maxValue", shape.get(2));
+            configuration.setProperty(to + "scale", shape.get(3));
+        }
 
         for (Properties domain : domains.values()) {
             var attributes = new LinkedHashSet<String>();
