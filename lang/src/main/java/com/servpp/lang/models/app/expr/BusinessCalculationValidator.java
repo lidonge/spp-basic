@@ -13,6 +13,8 @@ public final class BusinessCalculationValidator {
     private List<String> migrationWarnings;
     private final Deque<Map<String, SppLocalVar>> scopes = new ArrayDeque<>();
     private int loops, switches;
+    /** For-each elements that range over a top-level participant collection of the service, by element name. */
+    private final Map<String, SppLocalVar> elementCollections = new HashMap<>();
     private boolean reportOrderingInfo = true;
     private enum Kind { NUMBER, BOOLEAN, STRING, CHAR, ENUM, OBJECT, NULL, UNKNOWN }
     public BusinessCalculationValidator(SppService service) { this.service = service; }
@@ -150,6 +152,7 @@ public final class BusinessCalculationValidator {
             error("A transfer belongs to a quantum update service.");
             return;
         }
+        currentTransfer = transfer;
         type(transfer.source());
         type(transfer.destination());
         if (type(transfer.amount()) != Kind.NUMBER) {
@@ -172,6 +175,14 @@ public final class BusinessCalculationValidator {
     private String transferAttribute(Reference reference) {
         String[] path = reference.getValue().split("\\.");
         var participant = resolve(path[0]);
+        // A loop transfer keeps its lock set known: the only locals an endpoint may name are the elements of a
+        // for-each over a participant collection parameter, whose positions the transaction locks up front.
+        if (lookupLocal(path[0]) != null && !elementCollections.containsKey(path[0])) {
+            rule("SPP_QUANTUM_LOOP_ENDPOINT", locationOf(reference), "Transfer endpoint " + reference.getValue()
+                    + " is a local value, so the positions the transaction must lock cannot be known up front. Name a participant"
+                    + " parameter or an element of a for-each over a participant collection parameter. Run spp-basic explain SPP_QUANTUM_LOOP_ENDPOINT.");
+            return null;
+        }
         if (path.length == 2 && participant != null && participant.getArrayDimension() == 0
                 && resolve(reference.getValue()) instanceof SppField field && field.isQuantum()
                 && field.getArrayDimension() == 0 && NumericBinding.isNumeric(field.getType().getName())) {
@@ -314,8 +325,12 @@ public final class BusinessCalculationValidator {
                         error("Enhanced for element type mismatch.");
                     }
                     declare(control.local);
+                    if (collection != null && control.condition instanceof CalculationReference ref
+                            && !ref.getValue().contains(".") && service.getLocalVar(ref.getValue()) == collection)
+                        elementCollections.put(control.local.getName(), collection);
                 } else if (control.condition != null) { bool(control.condition); }
                 loops++; statements(control.body); statements(control.update); loops--;
+                elementCollections.remove(control.local == null ? "" : control.local.getName());
                 scopes.pop();
             }
             case SWITCH -> {
@@ -669,6 +684,10 @@ public final class BusinessCalculationValidator {
             error("Unknown value " + text + " for enum " + enumeration.getName());
         }
     }
+    private String locationOf(Reference reference) {
+        return currentTransfer == null || currentTransfer.sourceLocation() == null ? "" : currentTransfer.sourceLocation();
+    }
+    private QuantumTransferStatement currentTransfer;
     private void rule(String rule, String location, String message) {
         String diagnostic = location + " [" + rule + "] " + message;
         if ((rule.equals("require-enum") || rule.equals("P0-a"))

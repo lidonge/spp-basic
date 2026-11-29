@@ -22,6 +22,7 @@ public final class QuantumTransferStatement implements IJavaStatement {
     public Reference source() { return source; }
     public Reference destination() { return destination; }
     public IExpression amount() { return amount; }
+    public String sourceLocation() { return sourceLocation; }
 
     public List<AssignExpression> movements(IExpression amountValue) {
         return List.of(movement(source, "-", amountValue), movement(destination, "+", amountValue));

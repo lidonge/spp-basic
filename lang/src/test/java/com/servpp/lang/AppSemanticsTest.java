@@ -14324,6 +14324,34 @@ public class AppSemanticsTest {
     }
 
     @Test
+    public void loopTransferEndpointsAreElementsOfParticipantCollectionParameters() throws Exception {
+        var domain = compileDomain("""
+                domain loops;
+                Entity Slot { String owner; quantum BigDecimal(15,0) pieces; }
+                Contract Slip { BigDecimal(15,0) units; Slot[] held; }
+                quantum update between(Slip slip, Slot[] slots) {
+                    for (Slot source : slots) { for (Slot target : slots) { source.pieces -> target.pieces : slip.units; } }
+                }
+                quantum update viaLocal(Slip slip, Slot[] slots) {
+                    for (Slot source : slots) { Slot target = source; source.pieces -> target.pieces : slip.units; }
+                }
+                quantum update viaFact(Slip slip, Slot[] slots) {
+                    for (Slot source : slip.held) { for (Slot target : slots) { source.pieces -> target.pieces : slip.units; } }
+                }
+                """, """
+                domain loops;
+                quantumStore ledger { attribute Slot.pieces; }
+                scope { local { quantum resource(pieces, Slot.pieces) between; } }
+                """);
+        var errors = domain.validateBusinessCalculations();
+        assertEquals(errors.toString(), 2, errors.size());
+        assertTrue(errors.toString(), errors.stream().allMatch(error -> error.contains("[SPP_QUANTUM_LOOP_ENDPOINT]")));
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("ViaLocal:")));
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("ViaFact:")));
+        assertTrue(com.servpp.lang.lint.DiagnosticPages.explain("SPP_QUANTUM_LOOP_ENDPOINT").isPresent());
+    }
+
+    @Test
     public void quantumTransferRejectsOrdinaryEndpointsUnconservedScopeAndIdenticalAttributes() throws Exception {
         var domain = compileDomain("""
                 domain cashflow;
