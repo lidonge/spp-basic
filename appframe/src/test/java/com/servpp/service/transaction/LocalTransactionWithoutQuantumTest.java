@@ -15,11 +15,12 @@ import static org.junit.Assert.*;
  * which a quantum transfer participates still requires the journal to share the JDBC resource.
  */
 public class LocalTransactionWithoutQuantumTest {
-    @Test public void ordinaryLocalUpdateCommitsWithoutSharedJournal() throws Exception { verify(false, false); }
-    @Test public void ordinaryLocalUpdateRollsBackOnFailingCheck() throws Exception { verify(true, false); }
-    @Test public void quantumLocalStillRequiresSharedJdbcResource() throws Exception { verify(false, true); }
+    @Test public void ordinaryLocalUpdateCommitsWithoutSharedJournal() throws Exception { verify(false, false, false); }
+    @Test public void ordinaryLocalUpdateRollsBackOnFailingCheck() throws Exception { verify(true, false, false); }
+    @Test public void quantumLocalStillRequiresSharedJdbcResource() throws Exception { verify(false, true, false); }
+    @Test public void queryServiceWithoutRepositoryScopeDoesNotEnterQuantumScope() throws Exception { verify(false, false, true); }
 
-    private void verify(boolean failure, boolean quantum) throws Exception {
+    private void verify(boolean failure, boolean quantum, boolean withQueryService) throws Exception {
         String url = "jdbc:h2:mem:localtx_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
         var source = new JdbcDataSource(); source.setURL(url);
         var bootstrap = new JdbcDataSource(); bootstrap.setURL(url);   // same database, different resource
@@ -39,9 +40,11 @@ public class LocalTransactionWithoutQuantumTest {
             public List<String> getQuantumAttributeIds() { return quantum ? List.of("Account.balance") : List.of(); }
         }
         var writer = new Writer();
+        // A hydration/query service: no repository scope of its own, so no reason to open the journal datasource.
+        Service query = new Service() { public String getName() { return "local.query"; } public Object execute(Object... args) { return null; } };
         IExecutor opaque = new IExecutor() {
             public Service getService() { return null; }
-            public List<Service> getRepositoryScopeServices() { return List.of(writer); }
+            public List<Service> getRepositoryScopeServices() { return withQueryService ? List.of(query, writer) : List.of(writer); }
             public TransactionMode getTransactionModeHint() { return TransactionMode.LOCAL; }
             public void execute() {
                 for (int id = 1; id <= 2; id++) { final int value = id;

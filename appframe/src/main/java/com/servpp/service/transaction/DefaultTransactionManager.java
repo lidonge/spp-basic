@@ -105,7 +105,7 @@ public class DefaultTransactionManager {
             // datasource(s): the quantum journal (possibly on another bootstrap datasource) is not enlisted.
             boolean plainLocal = DeclaredTransactionContext.currentMode() == TransactionMode.LOCAL
                     && !mayTransferQuantum(executors);
-            withRepositoryScopes(executors.stream().flatMap(call -> call.getRepositoryScopeServices().stream()).toList(), 0,
+            withRepositoryScopes(executors.stream().flatMap(call -> call.getRepositoryScopeServices().stream()).toList(), 0, plainLocal,
                     plainLocal ? () -> executeInCurrentScope(executors, parallelUpdates)
                             : () -> quantumAccessAdapter.executeInAccessScope(() -> executeInCurrentScope(executors, parallelUpdates)));
         }
@@ -136,11 +136,21 @@ public class DefaultTransactionManager {
         return false;
     }
 
-    private static void withRepositoryScopes(java.util.List<com.servpp.service.Service> calls, int index, Runnable action) {
+    private static void withRepositoryScopes(java.util.List<com.servpp.service.Service> calls, int index,
+                                              boolean plainLocal, Runnable action) {
         if (index == calls.size()) { action.run(); return; }
         var service = calls.get(index);
+        // A plain LOCAL transaction does not open the quantum access scope (its journal may sit on another datasource)
+        // for a local hydration or query service that owns no repository scope. A remote-adapter service has no repository
+        // of its own and may rely on the connection the scope enlists.
+        if (plainLocal && !(service instanceof com.servpp.service.repository.RepositoryWriteRuleProvider)
+                && !(service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider)
+                && !(service instanceof com.servpp.service.runtime.RemoteGeneratedService)) {
+            withRepositoryScopes(calls, index + 1, plainLocal, action);
+            return;
+        }
         com.servpp.service.repository.RepositoryWriteRuleProvider.executeInRepositoryScope(
-                service, () -> withRepositoryScopes(calls, index + 1, action));
+                service, () -> withRepositoryScopes(calls, index + 1, plainLocal, action));
     }
 
     /** Suspend undo enlistment: independently committed work must not join outer undo. */
