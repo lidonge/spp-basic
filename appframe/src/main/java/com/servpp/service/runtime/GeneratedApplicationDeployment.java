@@ -81,7 +81,7 @@ public final class GeneratedApplicationDeployment {
             } else throw new IllegalStateException("APP_SHARED_RESOURCE_CONFIGURATION_CONFLICT: " + name);
         }
     }
-    /** The deployment contract has already checked that these aliases share one JDBC store. */
+    /** The deployment contract has already checked that these aliases share one JDBC store or one QService. */
     private static void unifyLocalQuantumStores(Map<String, Properties> domains) {
         Properties owner = domains.values().stream()
                 .filter(properties -> !properties.getProperty("quantumStores", "").isBlank()).findFirst().orElseThrow();
@@ -91,7 +91,9 @@ public final class GeneratedApplicationDeployment {
         for (String key : owner.stringPropertyNames())
             if (key.startsWith(canonicalRoot) && !key.equals(canonicalRoot + "attributes"))
                 configuration.setProperty(key, owner.getProperty(key));
-        configuration.setProperty(canonicalRoot + "adapter", "jdbcQuantum");
+        // A QService store stays a QService store: the domains share its one endpoint and namespace.
+        if (!"quantumService".equals(owner.getProperty(canonicalRoot + "adapter")))
+            configuration.setProperty(canonicalRoot + "adapter", "jdbcQuantum");
 
         for (Properties domain : domains.values()) {
             var attributes = new LinkedHashSet<String>();

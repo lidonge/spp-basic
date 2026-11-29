@@ -94,6 +94,10 @@ public final class DeploymentEnvironmentPlanner {
                 for (var domain : project.getSppDomainMap().values()) {
                     var member = domain.getRuleBlock();
                     String storageMode = mode.equals("LOCAL") || mode.equals("SEATA_AT") ? "AT" : mode;
+                    // UNIFIED_SERVICE: ordinary rows stay local `at` writes in the domain datasource; only the
+                    // quantum stage is a separate service command (settled first, reversed if a later stage fails).
+                    if ("SAGA".equals(mode) && "UNIFIED_SERVICE".equals(environment.getQuantumSystem())
+                            && "AT".equals(member.getDefaultUpdateMode())) storageMode = "AT";
                     if (member.hasTransactionPolicy() && !Objects.equals(member.getDefaultUpdateMode(), storageMode)
                             && !Objects.equals(member.getDefaultUpdateMode(), mode))
                         errors.add("Domain " + domain.getName() + " conflicts with environment transaction mode " + mode);
@@ -126,15 +130,38 @@ public final class DeploymentEnvironmentPlanner {
 
     private record QuantumPosition(SppDomain owner, String attributeId, List<String> keys, Map<String, PlayCodeBinding> codeTables) { }
 
+    /** {@code service} is the QService endpoint, namespace and protocol; empty for a JDBC store. */
     private record QuantumStoreIdentity(String adapter, String jdbc, String valueTable,
-                                        String journalTable, String decimalStorage) {
+                                        String journalTable, String decimalStorage, String service) {
         static QuantumStoreIdentity of(AppQuantumStoreAdapter store) {
             var config = store.getConfiguration();
             String adapter = "jdbc-quantum".equals(store.getAdapterName()) ? "jdbcQuantum" : store.getAdapterName();
             return new QuantumStoreIdentity(adapter, localIdentity(config),
                     config.get("valueTable"), config.get("journalTable"),
-                    config.getOrDefault("decimalStorage", "decimal"));
+                    config.getOrDefault("decimalStorage", "decimal"),
+                    "quantumService".equals(adapter) ? config.get("endpoint") + "|" + config.get("namespace")
+                            + "|" + config.get("serviceProtocol") : "");
         }
+    }
+
+    /**
+     * Endpoints in different domains whose quantum stores all resolve to the SAME QService (one endpoint,
+     * namespace and protocol, selected by {@code quantum { system: UNIFIED_SERVICE }} in every deploying
+     * environment) are not a distributed transfer: QService is one central quantum store and the runtime
+     * settles every leg as one ONE_PHASE command. Endpoints on different stores remain TCC territory.
+     */
+    private static boolean sameQServiceEverywhere(SppProject project, List<DeploymentEnvironment> environments,
+                                                  Collection<SppDomain> owners, Collection<AppQuantumStoreAdapter> stores) {
+        if (stores.isEmpty() || stores.stream().anyMatch(Objects::isNull) || environments.isEmpty()
+                || !stores.stream().allMatch(store -> "quantumService".equals(store.getAdapterName()))) return false;
+        var identities = stores.stream().map(QuantumStoreIdentity::of).collect(java.util.stream.Collectors.toSet());
+        if (identities.size() != 1) return false;
+        var identity = identities.iterator().next();
+        return environments.stream().allMatch(environment -> "UNIFIED_SERVICE".equals(environment.getQuantumSystem())
+                && owners.stream().allMatch(owner -> environment.getDomains().contains(owner.getName()))
+                && environment.getDomains().stream().map(project::getDomain).filter(Objects::nonNull)
+                        .flatMap(member -> member.getRuleBlock().getAppQuantumStoreAdapters().stream())
+                        .map(QuantumStoreIdentity::of).allMatch(identity::equals));
     }
 
     static List<String> bindQuantumTransfers(SppProject project) {
@@ -282,6 +309,16 @@ public final class DeploymentEnvironmentPlanner {
         }
 
         var environments = quantumEnvironments(project, domain);
+        var positionOwners = positions.values().stream().flatMap(List::stream)
+                .map(QuantumPosition::owner).collect(java.util.stream.Collectors.toSet());
+        var storeAdapters = positionOwners.isEmpty() ? List.<AppQuantumStoreAdapter>of()
+                : positions.values().stream().flatMap(List::stream).map(position -> position.owner()
+                        .quantumStoreAdapter(position.owner().quantumStoreNameForAttribute(position.attributeId()))).toList();
+        if (sameQServiceEverywhere(project, environments, positionOwners, storeAdapters)) {
+            if (!checkUnifiedDeclarations(project, environments, prefix, errors)) return;
+            registerQuantumEndpoints(service, positions);
+            return;
+        }
         if (stores.size() != 1 || !"LOCAL".equals(domain.getRuleBlock().getDeploymentTransactionMode())
                 || environments.isEmpty() || environments.stream().anyMatch(environment ->
                         positions.values().stream().flatMap(List::stream)
@@ -305,6 +342,12 @@ public final class DeploymentEnvironmentPlanner {
             errors.add(prefix + TCC_PENDING);
             return;
         }
+        if (!checkUnifiedDeclarations(project, environments, prefix, errors)) return;
+        registerQuantumEndpoints(service, positions);
+    }
+
+    private static boolean checkUnifiedDeclarations(SppProject project, List<DeploymentEnvironment> environments,
+                                                    String prefix, List<String> errors) {
         for (var environment : environments) {
             Set<String> ownedAttributes = new HashSet<>();
             for (String name : environment.getDomains()) {
@@ -313,13 +356,13 @@ public final class DeploymentEnvironmentPlanner {
                     for (String attribute : new HashSet<>(assignment.getAttributeIds())) {
                         if (!ownedAttributes.add(attribute)) {
                             errors.add(prefix + "Unified quantum store has conflicting declarations for " + attribute);
-                            return;
+                            return false;
                         }
                     }
                 }
             }
         }
-        registerQuantumEndpoints(service, positions);
+        return true;
     }
 
     private static void registerQuantumEndpoints(SppService service, Map<String, List<QuantumPosition>> positions) {
@@ -489,6 +532,7 @@ public final class DeploymentEnvironmentPlanner {
                             .filter(field -> field.isQuantum() && play.fields().containsValue(field.getName()))
                             .map(field -> owner.quantumStoreAdapter(owner.quantumStoreNameForAttribute(
                                     performer.getName() + "." + field.getName()))).toList();
+                    if (sameQServiceEverywhere(project, environments, List.of(owner), stores)) continue;
                     if (environments.isEmpty() || !"LOCAL".equals(domain.getRuleBlock().getDeploymentTransactionMode())
                             || environments.stream().anyMatch(env -> !env.getDomains().contains(owner.getName())
                                     || !commonLocalStore(project, env))
@@ -607,6 +651,8 @@ public final class DeploymentEnvironmentPlanner {
         for (var domain : project.getSppDomainMap().values()) {
             boolean quantum = domain.getMapsOfClass().values().stream().anyMatch(unit -> unit instanceof SppClass type
                     && !(type instanceof SppService) && type.getReferenceSource() == null
+                    // An APP-played consumer role owns no storage: its quantum attributes are the provider domain's.
+                    && !isAppPlayedRole(domain, type)
                     && type.getSppFieldList().stream().anyMatch(SppField::isQuantum));
             if (!quantum) continue;
             var stores = domain.getRuleBlock().getAppQuantumStoreAdapters().stream()

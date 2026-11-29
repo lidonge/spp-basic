@@ -1159,8 +1159,9 @@ public class SppDomain {
                     List.of("localJdbc", "local-jdbc").contains(backend.getAdapterName()));
         // UNIFIED_SERVICE settles the managed transaction's quantum boundary through the settlement
         // service (one logical command to QService), the same boundary a LOCAL source plan builds.
+        // A consumer domain whose quantum roles are played by another domain owns no store: it uses the
+        // environment's one service, whose stores are validated in the environment plan.
         boolean quantumSettlementService = "UNIFIED_SERVICE".equals(ruleBlock.getDeploymentQuantumSystem())
-                && !ruleBlock.getAppQuantumStoreAdapters().isEmpty()
                 && ruleBlock.getAppQuantumStoreAdapters().stream()
                     .allMatch(adapter -> "quantumService".equals(adapter.getAdapterName()));
         for (var unit : mapsOfClass.values()) {

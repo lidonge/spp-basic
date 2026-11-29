@@ -98,7 +98,10 @@ public final class DeploymentContracts {
             throw new IllegalStateException("LOCAL_REQUIRES_SHARED_DATABASE_SCHEMA_AND_RESOURCE");
         if (Set.of("XA","SEATA_AT").contains(mode) && coordinators.size()!=1)
             throw new IllegalStateException("APP_TRANSACTION_COORDINATION_IDENTITY_MISMATCH");
-        if (crossDomainQuantum && (!"LOCAL".equals(mode) || quantumStores.size() != 1))
+        // Cross-domain transfers whose endpoints all resolve to the one QService (same endpoint, namespace and
+        // protocol in every domain) are one ONE_PHASE command on a central store, not a distributed transfer.
+        boolean oneQService = "UNIFIED_SERVICE".equals(system) && !"LOCAL".equals(mode) && quantumStores.size() == 1;
+        if (crossDomainQuantum && !oneQService && (!"LOCAL".equals(mode) || quantumStores.size() != 1))
             throw new IllegalStateException("distributed cross-domain quantum transfer not yet supported (APP TCC pending)");
         if (quantumStores.size() > 1) throw new IllegalStateException("APP_QUANTUM_SYSTEM_IDENTITY_MISMATCH");
     }
