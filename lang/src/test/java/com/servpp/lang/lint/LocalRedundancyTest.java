@@ -45,14 +45,6 @@ public class LocalRedundancyTest {
         }
     }
 
-    @Test public void warnsOnNullNullBoundAndAcceptsRealLimit() {
-        var sources = List.of(source("bounds.spp", "domain d; Entity E { int id; } "
-                + "atomic calculate read(E) {} "
-                + "Scenario all(E) { read bounds { value: [null, null]; }; "
-                + "read bounds { value: [0, null]; }; }"));
-        assertEquals(List.of("SPP_REDUNDANT_VACUOUS_BOUNDS"), run(sources));
-    }
-
     @Test public void warnsOnEmptyAndSpaceOnlyStringsButNotMeaningfulText() {
         var sources = List.of(source("blank.spp", """
                 domain d; Role Input { String value; }

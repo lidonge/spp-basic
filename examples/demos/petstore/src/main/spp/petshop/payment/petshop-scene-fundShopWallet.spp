@@ -27,6 +27,7 @@ Scenario serial fundShopWallet(Buyer, SettlementAccount, WalletFundingAgreement)
     transaction {
         transferWalletFunds bounds {
             buyer.wallet: [0, null];
+            settlementAccount.balance: [null, null];
         };
     }
 }

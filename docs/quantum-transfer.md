@@ -23,6 +23,16 @@ the selected provider's full primary key, including mapped key codes. A
 successful movement records the debit and credit under their respective keys.
 Bounds apply to the participant named by each interval.
 
+Every position a call can debit needs an explicit bound at the scenario call
+site. The source endpoint of a `->` transfer, including the elements of a
+for-each over a collection parameter, must have an entry in the call's
+`bounds { ... }` block, named by the scenario argument passed to that
+parameter (`givings.pieces: [0, null];`). The limit is a fact of the business
+transaction, usually read from the customer contract, so it is never declared
+on the account. An unlimited debit is written `[null, null]`. A missing entry is
+the compile error `SPP_QUANTUM_BOUND_REQUIRED`. Credit-only positions need no
+entry.
+
 Writing the same endpoint on both sides is a compile error. If two distinct
 endpoints resolve to the same stored attribute and key at execution time, the
 runtime rejects the statement with `QUANTUM_SELF_TRANSFER` and rolls back the

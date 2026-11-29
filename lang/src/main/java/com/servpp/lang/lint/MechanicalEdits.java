@@ -20,20 +20,13 @@ final class MechanicalEdits {
 
     static List<Edit> forFinding(List<Source> domain, Finding f) {
         if (!List.of("SPP_REDUNDANT_FIELD_COPY", "SPP_REDUNDANT_PRESENCE_CHECK", "SPP_REDUNDANT_IMPLICIT_CRUD",
-                "SPP_REDUNDANT_VACUOUS_BOUNDS", "SPP_REDUNDANT_TAKE_MAP").contains(f.code())) return List.of();
+                "SPP_REDUNDANT_TAKE_MAP").contains(f.code())) return List.of();
         var source = domain.stream().filter(s -> s.path().equals(f.path())).findFirst().orElse(null);
         if (source == null || !(source.tree() instanceof ProgramContext program)) return List.of();
         var anchor = tokenNode(program, f.token());
         if (anchor == null) return List.of();
         var edits = new ArrayList<Edit>();
         switch (f.code()) {
-            case "SPP_REDUNDANT_VACUOUS_BOUNDS" -> {
-                var bound = ancestor(anchor, QuantumBoundContext.class);
-                if (bound == null || bound.getStart() != f.token() || !vacuous(bound)) return List.of();
-                var bounds = (QuantumBoundsContext) bound.getParent();
-                var target = bounds.quantumBound().stream().allMatch(MechanicalEdits::vacuous) ? bounds : bound;
-                edits.add(edit(source.path(), target, ""));
-            }
             case "SPP_REDUNDANT_TAKE_MAP" -> {
                 var take = ancestor(anchor, ActasContext.class);
                 if (take == null || take.Identifier(take.Identifier().size() - 1).getSymbol() != f.token()
@@ -157,10 +150,6 @@ final class MechanicalEdits {
                     || mentions(source.tree(), atomic.serviceDefinition().Identifier().getText())) return false;
         }
         return true;
-    }
-
-    private static boolean vacuous(QuantumBoundContext bound) {
-        return bound.expression().size() == 2 && bound.expression().stream().allMatch(LocalRedundancy::isNull);
     }
 
     private static boolean globallyIntercepted(List<Source> domain) {

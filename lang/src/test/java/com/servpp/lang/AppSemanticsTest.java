@@ -14372,6 +14372,34 @@ public class AppSemanticsTest {
     }
 
     @Test
+    public void everyDebitedPositionNeedsAnExplicitBoundAtTheCallSite() throws Exception {
+        String spp = """
+                domain bounded;
+                Entity Slot { String owner; quantum BigDecimal(15,0) pieces; }
+                Contract Slip { BigDecimal(15,0) units; }
+                quantum update between(Slip slip, Slot[] slots) {
+                    for (Slot source : slots) { for (Slot target : slots) { source.pieces -> target.pieces : slip.units; } }
+                }
+                quantum update pay(Slip slip, Slot payer, Slot payee) { payer.pieces -> payee.pieces : slip.units; }
+                Scenario serial shuffle(Slip slip, Slot[] slots) { transaction { between(slip, slots)%s; } }
+                Scenario serial settle(Slip slip, Slot payer, Slot payee) { transaction { pay(slip, payer, payee)%s; } }
+                """;
+        String app = """
+                domain bounded;
+                quantumStore ledger { attribute Slot.pieces; }
+                scope { local { quantum resource(pieces, Slot.pieces) between; quantum resource(pieces, Slot.pieces) pay; } }
+                """;
+        var missing = compileDomain(spp.formatted("", ""), app).validateAppDeclarations();
+        assertEquals(missing.toString(), 2, missing.stream().filter(error -> error.contains("[SPP_QUANTUM_BOUND_REQUIRED]")).count());
+        assertTrue(missing.toString(), missing.stream().anyMatch(error -> error.contains("debits slots.pieces")));
+        assertTrue(missing.toString(), missing.stream().anyMatch(error -> error.contains("debits payer.pieces")));
+        var explicit = compileDomain(spp.formatted(" bounds { slots.pieces: [null, null]; }", " bounds { payer.pieces: [0, null]; }"), app)
+                .validateAppDeclarations();
+        assertTrue(explicit.toString(), explicit.stream().noneMatch(error -> error.contains("SPP_QUANTUM_BOUND_REQUIRED")));
+        assertTrue(com.servpp.lang.lint.DiagnosticPages.explain("SPP_QUANTUM_BOUND_REQUIRED").isPresent());
+    }
+
+    @Test
     public void quantumTransferRejectsOrdinaryEndpointsUnconservedScopeAndIdenticalAttributes() throws Exception {
         var domain = compileDomain("""
                 domain cashflow;

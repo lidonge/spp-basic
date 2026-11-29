@@ -240,6 +240,35 @@ public class SppService extends SppClass{
         return type instanceof SppClass participant ? participant.getName() + "." + parts[1] : null;
     }
 
+    /** Parameter index to the quantum properties that a transfer of this service debits (source endpoints, loop elements mapped to their collection parameter). */
+    public Map<Integer, Set<String>> debitedQuantumPositions() {
+        Map<Integer, Set<String>> debited = new LinkedHashMap<>();
+        collectDebits(declaredBusinessStatements, new java.util.HashMap<>(), debited);
+        return debited;
+    }
+
+    private void collectDebits(List<IJavaStatement> statements, Map<String, String> elements, Map<Integer, Set<String>> debited) {
+        if (statements == null) return;
+        for (IJavaStatement statement : statements) {
+            if (statement instanceof com.servpp.lang.models.app.expr.QuantumTransferStatement transfer) {
+                String[] parts = transfer.source().getValue().split("\\.");
+                if (parts.length != 2) continue;
+                String parameter = getLocalVar(parts[0]) != null ? parts[0] : elements.get(parts[0]);
+                var local = parameter == null ? null : getLocalVar(parameter);
+                if (local != null) debited.computeIfAbsent(serviceBody.getSppLocalVarList().indexOf(local), k -> new LinkedHashSet<>()).add(parts[1]);
+            } else if (statement instanceof com.servpp.lang.models.app.expr.CalculationControl control) {
+                String element = control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.EACH && control.local != null
+                        && control.condition instanceof com.servpp.lang.models.app.expr.Reference ref
+                        && !ref.getValue().contains(".") && getLocalVar(ref.getValue()) != null ? control.local.getName() : null;
+                String previous = element == null ? null : elements.put(element, ((com.servpp.lang.models.app.expr.Reference) control.condition).getValue());
+                collectDebits(control.children(), elements, debited);
+                if (element != null) { if (previous == null) elements.remove(element); else elements.put(element, previous); }
+            } else if (statement instanceof com.servpp.lang.models.app.expr.CalculationRule rule) {
+                collectDebits(rule.getWhenTrue(), elements, debited); collectDebits(rule.getWhenFalse(), elements, debited);
+            }
+        }
+    }
+
     private static SppCompilationUnit loopElementType(List<IJavaStatement> statements, String element) {
         if (statements == null) return null;
         for (IJavaStatement statement : statements) {

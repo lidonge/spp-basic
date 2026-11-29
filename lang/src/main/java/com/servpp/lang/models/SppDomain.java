@@ -721,6 +721,7 @@ public class SppDomain {
     private void validateQuantumCallBounds(SppScenario scene, List<IServiceBodyStatement> statements, List<String> errors) {
         if (statements == null) return;
         for (var statement : statements) {
+            if (statement instanceof SppServiceCall call) requireDebitBounds(scene, call, errors);
             if (statement instanceof SppServiceCall call && !call.getQuantumBounds().isEmpty()) {
                 SppService target = call.getCallee();
                 while (target != null && target.getLocalServiceProvider() != null) target = target.getLocalServiceProvider();
@@ -757,6 +758,23 @@ public class SppDomain {
                 }
             }
             for (var children : statementChildren(statement)) validateQuantumCallBounds(scene, children, errors);
+        }
+    }
+
+    /** Every position a quantum update call can debit needs an explicit entry in the call bounds; no limit is written [null, null]. */
+    private void requireDebitBounds(SppScenario scene, SppServiceCall call, List<String> errors) {
+        SppService target = call.getCallee();
+        while (target != null && target.getLocalServiceProvider() != null) target = target.getLocalServiceProvider();
+        if (target == null || !target.isQuantumService() || target.getServiceType() != IConstance.ServiceType.update) return;
+        for (var debit : target.debitedQuantumPositions().entrySet()) {
+            if (debit.getKey() >= call.getSppParameterList().size()) continue;
+            String argument = call.getSppParameterList().get(debit.getKey()).getName();
+            for (String property : debit.getValue())
+                if (call.getQuantumBounds().stream().noneMatch(bound -> bound.path.equals(argument + "." + property)))
+                    errors.add((call.sourceLocation == null ? "" : call.sourceLocation + " ") + "[SPP_QUANTUM_BOUND_REQUIRED] Scenario "
+                            + scene.getFuncName() + " calls " + call.getCallee().getFuncName() + ", which debits " + argument + "." + property
+                            + ", without a bound for it. Write bounds { " + argument + "." + property
+                            + ": [minimum, maximum]; } from the customer contract, or [null, null] for no limit. Run spp-basic explain SPP_QUANTUM_BOUND_REQUIRED.");
         }
     }
 

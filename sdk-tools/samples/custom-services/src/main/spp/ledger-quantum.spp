@@ -22,7 +22,7 @@ quantum update moveFunds(Funds, ProviderPlayedRole, TransferInput) {
 
 Scenario serial transferFunds(Funds, ProviderPlayedRole, TransferInput) {
     transaction {
-        moveFunds bounds { played.claim: [null, 0]; };
+        moveFunds bounds { consumerFunds.amount: [null, null]; played.claim: [null, 0]; };
     }
 }
 
@@ -47,7 +47,7 @@ quantum update settleFunds(Funds, SettlementPosition, TransferInput) {
 }
 
 Scenario serial settlePosition(Funds, SettlementPosition, TransferInput) {
-    transaction { settleFunds bounds { position.claim: [null, 0]; }; }
+    transaction { settleFunds bounds { consumerFunds.amount: [null, null]; position.claim: [null, 0]; }; }
 }
 
 quantum update movePosition(ProviderPlayedRole, SettlementPosition, TransferInput) {

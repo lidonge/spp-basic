@@ -25,7 +25,6 @@ public final class LocalRedundancy {
             if (source.tree() instanceof SppParser.ProgramContext program) {
                 checkSameNameTakes(source, program, typeMaps, reporter);
                 walk(program, node -> {
-                    if (node instanceof SppParser.QuantumBoundContext bound) checkBound(source, bound, reporter);
                     if (node instanceof SppParser.CalculationAssignmentContext assignment)
                         checkBlankAssignment(source, assignment, typeMaps, reporter);
                     if (node instanceof SppParser.CalculationLocalContext local)
@@ -141,14 +140,6 @@ public final class LocalRedundancy {
         Set<String> listed = new HashSet<>();
         mappings.forEach(mapping -> listed.add(mapping.Identifier(0).getText()));
         return listed.size() == mappings.size() && listed.equals(sameFields);
-    }
-
-    private static void checkBound(RedundancyLint.Source source, SppParser.QuantumBoundContext bound,
-                                   RedundancyLint.Reporter reporter) {
-        if (bound.expression().size() != 2) return;
-        if (isNull(bound.expression(0)) && isNull(bound.expression(1)))
-            reporter.warn(source, bound.getStart(), "SPP_REDUNDANT_VACUOUS_BOUNDS",
-                    "Both limits are null; remove this bounds entry because it imposes no constraint.");
     }
 
     static boolean isNull(ParseTree tree) {

@@ -367,8 +367,7 @@ public final class QueryLint {
         var protectedPaths = new HashSet<String>();
         if (call.quantumBounds() != null)
             for (var bound : call.quantumBounds().quantumBound())
-                if (bound.expression().stream().anyMatch(e -> !unwrap(e).getText().equals("null")))
-                    protectedPaths.add(bound.qualifiedName().getText());
+                protectedPaths.add(bound.qualifiedName().getText()); // an explicit [null, null] is the author stating no limit
         var formals = parameters(service.serviceDefinition());
         var floors = declaredFloors(service.calculationBody());
         for (var transfer : nodes(service.calculationBody(), QuantumTransferContext.class)) {

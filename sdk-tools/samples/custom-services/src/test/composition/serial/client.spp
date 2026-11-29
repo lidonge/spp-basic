@@ -40,7 +40,7 @@ Scenario serial confirmAbsent(Receipt, Handover, Till, Intake, Accepted) {
         insertIntake;
         chooseMissingReceipt;
         prepare;
-        receive;
+        receive bounds { handover.cash: [null, null]; };
         insertAccepted;
     }
 }
@@ -54,7 +54,7 @@ Scenario serial confirmSkipped(Receipt, Handover, Till, Intake, Accepted) {
         chooseMissingReceipt;
         findHandover by receipt;
         identify(handover);
-        receive;
+        receive bounds { handover.cash: [null, null]; };
         insertAccepted;
     }
 }
@@ -70,7 +70,7 @@ Scenario serial confirmNoMovement(Receipt, Handover, Till, Intake, Accepted) {
     stageAccepted;
     transaction {
         insertIntake;
-        skipReceive;
+        skipReceive bounds { handover.cash: [null, null]; };
         insertAccepted;
     }
 }

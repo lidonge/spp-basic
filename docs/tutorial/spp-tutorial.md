@@ -470,6 +470,12 @@ legs that touch it accumulate on it. A key that occurs twice in a collection, or
 once in each of two collections, is rejected with
 `QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED`.
 
+Every position the call can debit needs an explicit bound at the call site, named
+by the scenario argument; write `[null, null]` when the debit has no limit. A
+missing entry is the compile error `SPP_QUANTUM_BOUND_REQUIRED`, and a credit-only
+position needs none. The limit belongs to the transaction, not the account, so the
+scenario reads it from the customer contract.
+
 Bounds on the call, `bounds { givings.pieces: [0, null]; }`, are checked after
 each leg, so a later leg cannot repay a position an earlier leg overdrew. Any
 failure rolls back every leg of the slip. An endpoint must be a participant

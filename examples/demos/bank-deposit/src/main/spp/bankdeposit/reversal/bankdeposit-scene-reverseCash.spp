@@ -58,6 +58,7 @@ Scenario serial reverseCash(
             depositAccount.overdraftInterest: [null, 0];
             depositAccount.collectionInterest: [null, 0];
             depositAccount.overdraftPrincipal: [null, 0];
+            cashSettlementAccount.balance: [null, null];
         };
         deriveOverdraftExposure;
         completeCashReversal;

@@ -132,7 +132,7 @@ public class QuantumLoopRuntimeTest {
                     keySlip(slip, givings, receivings);
                     findGivings(givings);
                     findReceivings(receivings);
-                    moveSlip(slip, givings, receivings);
+                    moveSlip(slip, givings, receivings) bounds { givings.pieces: [null, null]; };
                 }
             }
             Scenario serial transferStrict(Slip, Giving[], Receiving[]) {
@@ -148,14 +148,14 @@ public class QuantumLoopRuntimeTest {
                     keySlipAll(slip, givings, receivings);
                     findGivings(givings);
                     findReceivings(receivings);
-                    moveSlip(slip, givings, receivings);
+                    moveSlip(slip, givings, receivings) bounds { givings.pieces: [null, null]; };
                 }
             }
             Scenario serial overdrawAndRepay(Slip, Slot[]) {
                 transaction {
                     keySlots(slip, slots);
                     findSlots(slots);
-                    moveBoth(slip, slots);
+                    moveBoth(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             Scenario serial overdrawAndRepayBounded(Slip, Slot[]) {
@@ -169,7 +169,7 @@ public class QuantumLoopRuntimeTest {
                 transaction {
                     keySlots(slip, slots);
                     findSlots(slots);
-                    moveWithin(slip, slots);
+                    moveWithin(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
             """;

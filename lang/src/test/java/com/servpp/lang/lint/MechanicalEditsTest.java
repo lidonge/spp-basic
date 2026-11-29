@@ -54,18 +54,6 @@ public class MechanicalEditsTest {
                 + "Scenario serial lookup(Item i) { findItem(i); }"), "IMPLICIT_CRUD").isEmpty());
     }
 
-    @Test public void dropsVacuousEntriesAndRemovesAllNullClauseAsOneEdit() {
-        String prefix = "domain d; Scenario serial step(R r) { change(r) ";
-        for (String clause : List.of("bounds { r.x: [(null), null]; }", "bounds { r.x: [null,null]; r.y: [null,null]; }")) {
-            var source = Map.of("s.spp", prefix + clause + "; }");
-            assertEquals(prefix + "; }", apply(source, "VACUOUS_BOUNDS").get("s.spp"));
-            assertEquals(1, plan(source, "VACUOUS_BOUNDS").size());
-        }
-        var mixed = Map.of("s.spp", prefix + "bounds { r.x: [null,null]; r.y: [0,null]; }; }");
-        assertEquals(prefix + "bounds {  r.y: [0,null]; }; }", apply(mixed, "VACUOUS_BOUNDS").get("s.spp"));
-        assertTrue(plan(Map.of("s.spp", prefix + "bounds { r.x: [/*audit*/null,null]; }; }"), "VACUOUS_BOUNDS").isEmpty());
-    }
-
     @Test public void inlinesBuiltinWithoutDeletingGuardedBranchOrBreak() {
         var files = Map.of("defs.spp", """
             domain d; Role Item { int id; }

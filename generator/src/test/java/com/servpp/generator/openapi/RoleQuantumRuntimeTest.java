@@ -33,11 +33,11 @@ public class RoleQuantumRuntimeTest {
                 """ + roles + """
                 quantum update receiveCover(Wallet, Pool, Cover) { pool.funds -> wallet.funds : cover.amount; }
                 quantum update deliverCover(Wallet, Pool, Cover) { wallet.funds -> pool.funds : cover.amount; }
-                Scenario serial receive(%1$s, Pool, Cover) { transaction { receiveCover(%2$s, pool, cover); } }
-                Scenario serial deliver(%1$s, Pool, Cover) { transaction { deliverCover(%2$s, pool, cover); } }
+                Scenario serial receive(%1$s, Pool, Cover) { transaction { receiveCover(%2$s, pool, cover) bounds { pool.funds: [null, null]; }; } }
+                Scenario serial deliver(%1$s, Pool, Cover) { transaction { deliverCover(%2$s, pool, cover) bounds { %2$s.funds: [null, null]; }; } }
                 """.formatted(first, firstName) + (first.equals("Holder") ? """
                 quantum update moveRoles(Holder, Pool, Cover) { holder.funds -> pool.funds : cover.amount; }
-                Scenario serial move(Holder, Pool, Cover) { transaction { moveRoles(holder, pool, cover); } }
+                Scenario serial move(Holder, Pool, Cover) { transaction { moveRoles(holder, pool, cover) bounds { holder.funds: [null, null]; }; } }
                 """ : ""));
         Files.writeString(source.resolve("d.app"), """
                 domain d;

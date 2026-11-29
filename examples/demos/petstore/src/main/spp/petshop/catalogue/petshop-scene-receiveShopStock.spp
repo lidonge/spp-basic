@@ -29,6 +29,7 @@ Scenario serial receiveShopStock(Goods, StockLine, StockSupply, StockReceiptAgre
     transaction {
         receiveInventory bounds {
             stockLine.available: [0, null];
+            stockSupply.balance: [null, null];
         };
     }
 }
