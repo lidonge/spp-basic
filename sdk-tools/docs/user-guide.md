@@ -872,4 +872,6 @@ The fields `code`, `severity`, `file`, `line`, `column`, `message`, `cause`, `fi
 
 The [diagnostic reference](../../lang/src/main/resources/diagnostics) contains the rule, review rationale and examples for each code. Run `spp-basic explain CODE` to read the same page offline. Run `spp-basic fix --source src/main/spp --code CODE` to apply a single rule or `--all-safe` to apply all eligible edits. The command compares the source with the checked snapshot and recompiles after applying a batch. A warning may require human review even when other occurrences of the same code carry edits.
 
+Quantum transfers in a for-each report `SPP_QUANTUM_LOOP_ENDPOINT` at compile time when an endpoint is not a participant parameter or an element of a loop over a participant collection parameter. At run time `QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED` and `QUANTUM_BOUND_REJECTED` roll the transaction back. `spp-basic explain` reads the page of each code.
+
 Set Java system properties `spp.lint.maxParticipants` (8), `spp.lint.maxCalculateStatements` (40) and `spp.lint.maxNesting` (4) to positive integers to configure the complexity warnings.

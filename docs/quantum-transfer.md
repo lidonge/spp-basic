@@ -31,6 +31,15 @@ remain distinct positions. Endpoints can also be elements bound by a participant
 collection loop. An explicit APP conservation selection must include the field
 of each endpoint. A shared field is listed once.
 
+A transfer inside a for-each moves the amount for each element. Both endpoints
+may be elements of two collections of one player (for example two roles over the
+same stored position), or of one player collection. Each element is a distinct
+position of the player's attribute, locked up front in attribute and key order,
+and the loop's legs net as one group. Bounds hold after every leg. Compile
+rule `SPP_QUANTUM_LOOP_ENDPOINT` refuses endpoints that are not parameters or
+elements of a loop over a participant collection parameter. A position keyed
+twice is `QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED`.
+
 Multiple statements express multiple transfers, each with its own amount.
 APP chooses the conservation resource and the deployment transaction. Grouping
 the calls in a scenario transaction makes the transfers commit together.

@@ -367,6 +367,59 @@ If a calculation may lose fractional digits at a target with a scale and
 no rounding mode, the compiler warns and uses `DOWN`. Choose the mode in
 SPP so the same business rule applies across PHY representations.
 
+### Move a variable number of lines in one transaction
+
+A slip with several lines moves each line's units between two holders. Give the
+quantum update the collections of positions and loop over the lines. Each
+iteration is one conserved transfer, the whole slip is all-or-none.
+
+```spp
+Entity Slot { String owner; String kind; quantum BigDecimal(16,0) pieces; }
+Role Giving short giving, givings;
+Role Receiving short receiving, receivings;
+take Slot as Giving;
+take Slot as Receiving;
+quantum update moveSlip(Slip, Giving[], Receiving[]) {
+    for (SlipLine line : slip.lines) {
+        for (Giving source : givings) {
+            for (Receiving target : receivings) {
+                if (source.kind == line.kind && target.kind == line.kind) {
+                    source.pieces -> target.pieces : line.units;
+                }
+            }
+        }
+    }
+}
+```
+
+The scenario keys the positions once per kind, finds them with a plural find
+and calls `moveSlip(slip, givings, receivings)` in a transaction. The two
+collections may be roles of one player, or one collection of the player
+(`for (Slot source : slots) { for (Slot target : slots) { ... } }`). Both are
+resolved as positions of the player's conserved attribute, so the transfers move
+one attribute between distinct positions. APP declares the attribute once,
+`quantum resource(movement, Slot.pieces) moveSlip;`. An existing loop from one
+scalar source to a collection of members is unchanged.
+
+The transaction locks every position of both collections before the body runs,
+in the order of attribute then position key, so two slips moving between the
+same positions in opposite directions never wait on each other. A position is
+one object: key it once in its collection however many lines move it, and the
+legs that touch it accumulate on it. A key that occurs twice in a collection, or
+once in each of two collections, is rejected with
+`QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED`.
+
+Bounds on the call, `bounds { givings.pieces: [0, null]; }`, are checked after
+each leg, so a later leg cannot repay a position an earlier leg overdrew. Any
+failure rolls back every leg of the slip. An endpoint must be a participant
+parameter or an element of a loop over a participant collection parameter. A
+local copy, an element of a local collection or of a collection that is a fact
+of another participant is refused with `SPP_QUANTUM_LOOP_ENDPOINT`. Run
+`spp-basic explain` with that code, or with
+`QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED` or `QUANTUM_BOUND_REJECTED`,
+to read the rule and an example. An empty slip applies no transfer and is
+rejected. A boolean fact that nothing set is `false` in a generated model.
+
 ### Bind a quantum role across domains
 
 Declare the role and the transfer in the consumer SPP. The provider SPP defines
