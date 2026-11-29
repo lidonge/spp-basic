@@ -80,7 +80,9 @@ public interface IScopeHandler extends IApplicationHandler {
         }
         RuleBlock ruleBlock = getCurrentRuleBlock();
         ScopeDefine scopeDefine = getLastElement(ruleBlock.getAppScope().getScopelist());
-        scopeDefine.addScopeItem(new ScopeItem());
+        var item = new ScopeItem();
+        item.setSourceLocation(getAntlrFile() + ":" + ctx.getStart().getLine());
+        scopeDefine.addScopeItem(item);
     }
 
     @Override

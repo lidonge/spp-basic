@@ -409,7 +409,7 @@ public final class DeploymentEnvironmentPlanner {
 
     private static boolean isStoredRolePlay(SppDomain domain, SppClass role, RolePlay play) {
         return domain.getRuleBlock().getAppTables().stream().flatMap(group -> group.getAppTableList().stream())
-                .anyMatch(table -> table.getEntity() == role)
+                .anyMatch(table -> ParticipantRoleBindings.mapsType(table, role))
                 && play.fields().keySet().stream().map(role::getField).filter(Objects::nonNull)
                         .noneMatch(SppField::isQuantum);
     }
@@ -613,7 +613,7 @@ public final class DeploymentEnvironmentPlanner {
 
     private static SppClass takeQuantumPlayer(SppDomain domain, SppClass role) {
         boolean stored = domain.getRuleBlock().getAppTables().stream()
-                .flatMap(group -> group.getAppTableList().stream()).anyMatch(table -> table.getEntity() == role);
+                .flatMap(group -> group.getAppTableList().stream()).anyMatch(table -> ParticipantRoleBindings.mapsType(table, role));
         return stored ? role : SharedPlayerBinding.player(domain, role);
     }
 

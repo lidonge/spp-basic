@@ -62,11 +62,13 @@ public interface ITablesHandler extends IApplicationHandler {
         RuleBlock currentRuleBlock = getCurrentRuleBlock();
         AppTable appTable = (AppTable) currentRuleBlock.getCurrentAnnotatable();
         appTable.setName(name);
+        appTable.setSourceLocation(getAntlrFile() + ":" + ctx.getStart().getLine());
         AppTables appTables = getLastElement(currentRuleBlock.getAppTables());
         appTable.setCategory(appTables.getCategory());
         if(currentRuleBlock.getAllTables().get(name) != null){
-            currentRuleBlock.addDuplicateTableName(name);
-            logSppError(ctx, "Duplicate table " + name);
+            var first = currentRuleBlock.getAllTables().get(name);
+            currentRuleBlock.addDuplicateTableName(name, String.valueOf(first.getSourceLocation()), appTable.getSourceLocation());
+            logSppError(ctx, "Duplicate table " + name + "; first declared at " + first.getSourceLocation());
             appTables.getAppTableList().add(appTable);
         }else {
             appTables.getAppTableList().add(appTable);

@@ -95,7 +95,8 @@ public class GeneratorUtil {
             domain.generateDefaultServices(handler);
         });
         //parse app file
-        List<ParseTreeListener> appTreeListeners = compileAntlr(sppSourceDirectory, project, ".app", parse);
+        compileAppSources(sppSourceDirectory, project, sources);
+        List<ParseTreeListener> appTreeListeners;
         //parse rdb file
         appTreeListeners = compileAntlr(sppSourceDirectory, project, ".rdb", parse);
         //parse phy file
@@ -137,6 +138,8 @@ public class GeneratorUtil {
         boolean multipleDomains = domainHandlers.size() > 1 || project.getSppDomainMap().values().stream()
                 .anyMatch(domain -> !domain.getRuleBlock().getApplicationDeployments().isEmpty());
         if (multipleDomains) writeApplicationDeployments(project, javaOutputDirectory);
+        // Resolve and validate every domain before any domain is generated: generation rewrites its domain's model
+        // (table entities, default services), and a domain that plays or calls another must see that one as declared.
         for(ParseTreeListener parseTreeListener: domainHandlers.values()){
             SppGeneralHandler sppGeneralHandler = (SppGeneralHandler) parseTreeListener;
             SppDomain sppDomain = sppGeneralHandler.getSppDomain();
@@ -163,6 +166,10 @@ public class GeneratorUtil {
                 throw new MojoFailureException("S++ physical runtime catalog validation failed:\n"
                         + String.join("\n", physicalCatalogErrors));
             }
+        }
+        for(ParseTreeListener parseTreeListener: domainHandlers.values()){
+            SppGeneralHandler sppGeneralHandler = (SppGeneralHandler) parseTreeListener;
+            SppDomain sppDomain = sppGeneralHandler.getSppDomain();
             DDLGenerator ddlGenerator = new DDLGenerator(sppDomain,null);
             List<String> mapperErrors = ddlGenerator.validateMapperDeclarations();
             if (!mapperErrors.isEmpty()) {
@@ -338,6 +345,32 @@ public class GeneratorUtil {
         return Comparator
                 .comparingInt((File file) -> matchesExplicitPhysicalProfile(file, physicalProfile) ? 1 : 0)
                 .thenComparing(File::getName);
+    }
+
+    /**
+     * Compiles all APP files of the source directory in two passes: first the table declarations of every file,
+     * then everything else, so a scope or play resolves tables whatever the file names sort like and a domain's
+     * tables and scope may be split over several files.
+     */
+    private static void compileAppSources(File sppSourceDirectory, SppProject sppProject,
+                                          List<RedundancyLint.Source> sources) throws MojoExecutionException {
+        record AppFile(File file, AppCompiler compiler, com.servpp.lang.antlr.AppParser.ProgramContext tree,
+                       com.servpp.lang.general.app.AppGeneralHandler handler) { }
+        List<AppFile> files = new ArrayList<>();
+        for (File file : sourceFiles(sppSourceDirectory, ".app", ignored -> true, Comparator.comparing(File::getName))) {
+            var compiler = new AppCompiler(file, sppProject);
+            try {
+                files.add(new AppFile(file, compiler, compiler.parse(), compiler.newHandler()));
+            } catch (IOException e) {
+                throw new MojoExecutionException("Failed to compile S++ source file " + file + ".", e);
+            }
+        }
+        for (var source : files) source.compiler().walk(source.handler(), source.tree(), AppCompiler.Pass.TABLES);
+        for (var source : files) {
+            source.compiler().walk(source.handler(), source.tree(), AppCompiler.Pass.REST);
+            sources.add(new RedundancyLint.Source(sppSourceDirectory.toPath().relativize(source.file().toPath()).toString(),
+                    source.tree()));
+        }
     }
 
     private static List<ParseTreeListener> compileAntlr(File sppSourceDirectory, SppProject sppProject, String suffix,

@@ -12,6 +12,10 @@ import java.util.Locale;
  */
 public class ScopeItem {
     SppService service;
+    private String sourceLocation;
+    /** File and line of the scope item, for diagnostics that must name the declaring APP files. */
+    public String getSourceLocation() { return sourceLocation; }
+    public void setSourceLocation(String value) { sourceLocation = value; }
     private String declaredServiceName;
     boolean isAsync;
 

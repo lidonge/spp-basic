@@ -41,6 +41,11 @@ public class AppTable extends Annotation implements INamedObject{
     public String getPerformerTable() { return performerTable; }
     public void setPerformerTable(String value) { performerTable = value; }
 
+    private String sourceLocation;
+    /** File and line of the declaration, for diagnostics that must name the declaring APP files. */
+    public String getSourceLocation() { return sourceLocation; }
+    public void setSourceLocation(String value) { sourceLocation = value; }
+
     public AppTable() {
     }
 

@@ -30,9 +30,34 @@ public class AppCompiler extends AntlrCompiler{
         return parser1;
     }
 
+    /**
+     * Which rule blocks a walk visits. A domain's APP files are walked in two passes over all files, so that table
+     * declarations of every file are known before any scope, play or mapping that names them is resolved.
+     */
+    public enum Pass { ALL, TABLES, REST }
+    private Pass pass = Pass.ALL;
+
+    private static boolean declaresTables(AppParser.RuleBlockContext block) {
+        return block.annotatableRule() != null && block.annotatableRule().tables() != null;
+    }
+
+    public AppParser.ProgramContext parse() throws IOException {
+        var parser = (AppParser) getParser();
+        return (AppParser.ProgramContext) parseTree(parser, parser::program);
+    }
+
+    public AppGeneralHandler newHandler() { return new AppGeneralHandler(antlrFile, sppProject); }
+
+    public void walk(AppGeneralHandler listener, AppParser.ProgramContext tree, Pass selected) {
+        pass = selected;
+        try { createWalker().walk(listener, tree); } finally { pass = Pass.ALL; }
+    }
+
     @Override protected org.antlr.v4.runtime.tree.ParseTreeWalker createWalker() {
         return new org.antlr.v4.runtime.tree.ParseTreeWalker() {
             @Override public void walk(ParseTreeListener listener, org.antlr.v4.runtime.tree.ParseTree tree) {
+                if (tree instanceof AppParser.RuleBlockContext block && pass != Pass.ALL
+                        && declaresTables(block) != (pass == Pass.TABLES)) return;
                 if (tree instanceof AppParser.PhyEnvironmentContext environment
                         && !environment.Identifier().getText().equals(System.getProperty("spp.environment", "develop"))) return;
                 super.walk(listener, tree);

@@ -66,6 +66,10 @@ public final class ParticipantRoleBindings {
         if (!target.equals(identity(sourceDomain, performer))) return null;
         return new LocalServiceBinding.ParticipantRole(performer, mapper, performer.getName(), true, sourceDomain.getName());
     }
+    /** A table maps a participant type by name within its domain, so a table's entity may be a derived copy of the type. */
+    static boolean mapsType(com.servpp.lang.models.app.AppTable table, SppClass type) {
+        return table.getEntity() == type || table.getEntity() != null && table.getEntity().getName().equals(type.getName());
+    }
     public static List<String> primaryKeys(SppDomain domain, SppClass type) {
         if (type.getReferenceSource() != null && domain.getProject() != null) {
             String[] source=type.getReferenceSource().split("\\.");
@@ -81,7 +85,7 @@ public final class ParticipantRoleBindings {
         var context = new org.antlr.v4.runtime.ParserRuleContext();
         context.start = new org.antlr.v4.runtime.CommonToken(0, "participant identity");
         boolean mapped = domain.getRuleBlock().getAppTables().stream().flatMap(group -> group.getAppTableList().stream())
-                .anyMatch(table -> table.getEntity() == type);
+                .anyMatch(table -> mapsType(table, type));
         if (!mapped) return List.of();
         boolean independent = domain.getRuleBlock().getAppTables().stream().flatMap(group -> group.getAppTableList().stream())
                 .anyMatch(table -> table.getEntity().getName().equals(type.getName()) && table.isIndependentIdentity());

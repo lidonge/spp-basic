@@ -6,6 +6,7 @@ import com.servpp.lang.models.IContainer;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -182,6 +183,16 @@ public class RuleBlock {
 
     public void addDuplicateTableName(String tableName) {
         duplicateTableNames.add(tableName);
+    }
+
+    /** Where a duplicated table is declared: the first declaration and the redeclaration. */
+    private final Map<String, String> duplicateTableLocations = new LinkedHashMap<>();
+    public void addDuplicateTableName(String tableName, String firstLocation, String duplicateLocation) {
+        duplicateTableNames.add(tableName);
+        duplicateTableLocations.putIfAbsent(tableName, firstLocation + " and " + duplicateLocation);
+    }
+    public String getDuplicateTableLocations(String tableName) {
+        return duplicateTableLocations.get(tableName);
     }
 
     public Set<String> getDuplicateTableNames() {

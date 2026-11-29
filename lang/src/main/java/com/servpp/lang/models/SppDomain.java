@@ -3392,8 +3392,9 @@ public class SppDomain {
     public List<String> validateAppTableDeclarations() {
         List<String> errors = new ArrayList<>();
         for (String duplicateTableName : ruleBlock.getDuplicateTableNames()) {
+            String where = ruleBlock.getDuplicateTableLocations(duplicateTableName);
             errors.add("APP table " + duplicateTableName
-                    + " is declared multiple times.");
+                    + " is declared multiple times" + (where == null ? "." : " (" + where + ")."));
         }
         Map<String, AppTable> tableByBusinessType = referencedAppTables();
         Map<String, Integer> tableCountByBusinessType = new LinkedHashMap<>();
@@ -3407,6 +3408,7 @@ public class SppDomain {
             }
         }
         Map<String, String> mappedBusinessTypes = new LinkedHashMap<>();
+        Map<String, AppTable> mappedBusinessTables = new LinkedHashMap<>();
         Set<String> duplicateBusinessTypes = new LinkedHashSet<>();
         for (AppTables appTables : ruleBlock.getAppTables()) {
             if (!appTables.isKnownCategory()) {
@@ -3433,10 +3435,14 @@ public class SppDomain {
                             + " is " + target.getType().name() + ".");
                 }
                 String previousTable = mappedBusinessTypes.putIfAbsent(target.getName(), appTable.getName());
+                mappedBusinessTables.putIfAbsent(target.getName(), appTable);
                 if (previousTable != null && duplicateBusinessTypes.add(target.getName())) {
+                    var first = mappedBusinessTables.get(target.getName());
                     errors.add("Business type " + target.getName()
                             + " is mapped by multiple APP tables: "
-                            + previousTable + " and " + appTable.getName() + ".");
+                            + previousTable + " and " + appTable.getName() + "."
+                            + (first.getSourceLocation() == null || appTable.getSourceLocation() == null ? ""
+                                : " Declared at " + first.getSourceLocation() + " and " + appTable.getSourceLocation() + "."));
                 }
                 validateTablePrimaryKeys(appTable, tableByBusinessType, tableCountByBusinessType, errors);
                 validateTableForeignKeys(appTable, tableByBusinessType, tableCountByBusinessType, errors);
@@ -7597,7 +7603,9 @@ public class SppDomain {
                 ScopeItem previous = declaredServices.putIfAbsent(service.getFuncName(), scopeItem);
                 if (previous != null && previous != scopeItem && duplicatedServices.add(service.getFuncName())) {
                     errors.add("Service " + service.getFuncName()
-                            + " is declared multiple times in APP scope.");
+                            + " is declared multiple times in APP scope."
+                            + (previous.getSourceLocation() == null || scopeItem.getSourceLocation() == null ? ""
+                                : " Declared at " + previous.getSourceLocation() + " and " + scopeItem.getSourceLocation() + "."));
                 }
             }
         }
