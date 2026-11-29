@@ -9045,11 +9045,19 @@ public class LocalGeneratedServiceRuntime {
                                     quantumServiceTimeoutMillis(store.name(), config.get("timeoutMillis")))));
                     return;
                 }
+                // One transaction is one entanglement: every logical-protocol store bound to the same
+                // QService (same endpoint and namespace) shares this adapter, so its quantum transfers
+                // are netted into one command instead of being split per store.
                 Map<String, QuantumDefinition> definitions = new LinkedHashMap<>();
-                for (var definition : store.definitions()) {
-                    if (definitions.putIfAbsent(definition.attributeId(), settlementDefinition(definition)) != null) {
-                        throw new IllegalStateException(
-                                "Duplicate quantum service definition " + definition.attributeId() + ".");
+                for (var sibling : catalog.quantumStores()) {
+                    if (sibling != store && !sameQuantumService(store, sibling)) {
+                        continue;
+                    }
+                    for (var definition : sibling.definitions()) {
+                        if (definitions.putIfAbsent(definition.attributeId(), settlementDefinition(definition)) != null) {
+                            throw new IllegalStateException(
+                                    "Duplicate quantum service definition " + definition.attributeId() + ".");
+                        }
                     }
                 }
                 long timeoutMillis = quantumServiceTimeoutMillis(store.name(), config.get("timeoutMillis"));
@@ -9089,6 +9097,18 @@ public class LocalGeneratedServiceRuntime {
                     config.get("valueTable"),
                     config.getOrDefault("decimalStorage", "decimal")));
         });
+    }
+
+    private boolean sameQuantumService(PhysicalRuntimeCatalog.QuantumStore store,
+                                       PhysicalRuntimeCatalog.QuantumStore other) {
+        Map<String, String> config = store.configuration();
+        Map<String, String> otherConfig = other.configuration();
+        return "quantumService".equals(other.adapterName())
+                && usesLogicalQuantumServiceProtocol(other)
+                && !hasMalformedPhysicalConfigPlaceholder(otherConfig)
+                && validQuantumServiceRuntimeConfig(other)
+                && java.util.Objects.equals(config.get("endpoint"), otherConfig.get("endpoint"))
+                && java.util.Objects.equals(config.get("namespace"), otherConfig.get("namespace"));
     }
 
     private Optional<JdbcTccObjectStoreQuantumCoordinator> createJdbcTccObjectStoreQuantumCoordinator(
