@@ -70,21 +70,21 @@ fees USD=5.4425 GBP=8.45 total USD=34500 GBP=19000
 
 # market orders by budget and by quantity
 erin sells 100 at 2.00: NEW remaining=100 id=order17
-frank buys with a budget of 150: FILLED remaining=0 id=order18 | fill 75 at 2 for 150 fee 0.075 GBP
+frank buys with a budget of 150: FILLED remaining=0 id=order18 | fill 75 at 2 for 150 fee 0.08 GBP
 frank buys 10 by quantity: FILLED remaining=0 id=order19 | fill 10 at 2 for 20 fee 0.01 GBP
-frank buys 100 by quantity, only 15 left: CANCELED remaining=85 id=order20 | fill 15 at 2 for 30 fee 0.015 GBP
+frank buys 100 by quantity, only 15 left: CANCELED remaining=85 id=order20 | fill 15 at 2 for 30 fee 0.02 GBP
 market order without size: rejected OX003
 market order with both sizes: rejected OX004
-state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=-150 dave-gbp=0 dave-usd=3750 erin-gbp=900 erin-usd=1199.9 frank-gbp=99.9 frank-usd=800 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
-fees USD=5.5425 GBP=8.55 total USD=34500 GBP=19000
+state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=-150 dave-gbp=0 dave-usd=3750 erin-gbp=900 erin-usd=1199.9 frank-gbp=99.89 frank-usd=800 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=5.5425 GBP=8.56 total USD=34500 GBP=19000
 
 # self-trade prevention cancels the newest order
 erin sells 20 at 2.00: NEW remaining=20 id=order21
 erin buys 10 at 2.00 from herself: CANCELED remaining=10 id=order22
-state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=-150 dave-gbp=0 dave-usd=3750 erin-gbp=880 erin-usd=1199.9 frank-gbp=99.9 frank-usd=800 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
-fees USD=5.5425 GBP=8.55 total USD=34500 GBP=19000
+state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=-150 dave-gbp=0 dave-usd=3750 erin-gbp=880 erin-usd=1199.9 frank-gbp=99.89 frank-usd=800 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=5.5425 GBP=8.56 total USD=34500 GBP=19000
 
 # the transaction is refused after the order was accepted
 alice sells 10 at 1.40 then a check refuses: rejected OX003
-state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=-150 dave-gbp=0 dave-usd=3750 erin-gbp=880 erin-usd=1199.9 frank-gbp=99.9 frank-usd=800 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
-fees USD=5.5425 GBP=8.55 total USD=34500 GBP=19000
+state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=-150 dave-gbp=0 dave-usd=3750 erin-gbp=880 erin-usd=1199.9 frank-gbp=99.89 frank-usd=800 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=5.5425 GBP=8.56 total USD=34500 GBP=19000

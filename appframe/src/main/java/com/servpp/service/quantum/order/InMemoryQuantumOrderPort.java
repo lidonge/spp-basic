@@ -103,6 +103,7 @@ public final class InMemoryQuantumOrderPort implements QuantumOrderPort {
 
     private static OrderRejectedException reject(String code) { return new OrderRejectedException(code); }
     private static boolean positive(BigDecimal value) { return value != null && value.signum() > 0; }
+    private static int scale(BigDecimal tick) { return Math.max(0, tick.stripTrailingZeros().scale()); }
     private static boolean multiple(BigDecimal value, BigDecimal tick) { return value.remainder(tick).signum() == 0; }
     private static BigDecimal floorToTick(BigDecimal value, BigDecimal tick) {
         return value.divideToIntegralValue(tick).multiply(tick);
@@ -134,19 +135,20 @@ public final class InMemoryQuantumOrderPort implements QuantumOrderPort {
         if (limit) {
             var order = (OrderCommand.Limit) command;
             qty = order.qty(); price = order.price(); takerRate = order.takerRate(); makerRate = order.makerRate();
-            if (!positive(qty) || !positive(price) || !multiple(qty, space.quantityTick()) || !multiple(price, space.priceTick()))
-                throw reject("ORDER_TICK_REJECTED");
+            // The order of the checks is the engine's: rates, time in force, then ticks.
+            if (!validRate(makerRate) || !validRate(takerRate)) throw reject("ORDER_RATE_INVALID");
             if ("GTC".equals(order.tif())) gtc = true;
             else if (!"IOC".equals(order.tif())) throw reject("ORDER_TIF_UNSUPPORTED");
-            if (!validRate(makerRate) || !validRate(takerRate)) throw reject("ORDER_RATE_INVALID");
+            if (!positive(qty) || !positive(price) || !multiple(qty, space.quantityTick()) || !multiple(price, space.priceTick()))
+                throw reject("ORDER_TICK_REJECTED");
         } else {
             var order = (OrderCommand.Market) command;
             qty = order.qty(); budget = order.budget(); takerRate = order.takerRate();
+            if (!validRate(takerRate)) throw reject("ORDER_RATE_INVALID");
             if ((qty == null) == (budget == null)) throw reject("ORDER_SIZE_EXCLUSIVE");
             if (budget != null && !buy) throw reject("ORDER_BUDGET_REQUIRES_BUY");
             if (qty != null && (!positive(qty) || !multiple(qty, space.quantityTick()))) throw reject("ORDER_TICK_REJECTED");
             if (budget != null && !positive(budget)) throw reject("ORDER_TICK_REJECTED");
-            if (!validRate(takerRate)) throw reject("ORDER_RATE_INVALID");
         }
         // Bounds: the worst debit must keep the balance inside the call-site interval.
         BigDecimal worst = limit ? (buy ? price.multiply(qty) : qty)
@@ -161,7 +163,11 @@ public final class InMemoryQuantumOrderPort implements QuantumOrderPort {
 
         String owner = pay.owner();
         String orderId = id();
-        int paymentScale = space.priceTick().scale() + space.quantityTick().scale(), commodityScale = space.quantityTick().scale();
+        // Every order is on record: one that does not rest (filled, IOC, market) answers a later cancel with ORDER_NOT_OPEN.
+        var record = new Resting();
+        record.orderId = orderId; record.owner = owner; record.open = false;
+        state.orders.put(orderId, record);
+        int paymentScale = scale(space.priceTick()) + scale(space.quantityTick()), commodityScale = scale(space.quantityTick());
         var book = new ArrayList<Resting>();
         for (var resting : state.orders.values())
             if (resting.open && resting.space.equals(space.key()) && resting.sell != sell) book.add(resting);
@@ -176,8 +182,11 @@ public final class InMemoryQuantumOrderPort implements QuantumOrderPort {
             if (limit && (buy ? resting.price.compareTo(price) > 0 : resting.price.compareTo(price) < 0)) break;
             if (resting.owner.equals(owner)) { selfTrade = true; break; }
             BigDecimal fill = qty != null ? remaining.min(resting.remaining) : resting.remaining;
-            if (buy && budgetLeft != null)
-                fill = fill.min(floorToTick(budgetLeft.divide(resting.price, 20, RoundingMode.DOWN), space.quantityTick()));
+            boolean cappedByBudget = false;
+            if (buy && budgetLeft != null) {
+                BigDecimal affordable = floorToTick(budgetLeft.divide(resting.price, 20, RoundingMode.DOWN), space.quantityTick());
+                if (affordable.compareTo(fill) < 0) { fill = affordable; cappedByBudget = true; }
+            }
             if (buy && available != null)
                 fill = fill.min(floorToTick(available.divide(resting.price, 20, RoundingMode.DOWN), space.quantityTick()));
             if (fill.signum() <= 0) { budgetExhausted = true; break; }
@@ -209,6 +218,8 @@ public final class InMemoryQuantumOrderPort implements QuantumOrderPort {
             resting.remaining = resting.remaining.subtract(fill);
             if (resting.remaining.signum() == 0) resting.open = false;
             if (remaining != null) remaining = remaining.subtract(fill);
+            // The budget bought less than the maker had: what is left cannot pay one more quantity tick.
+            if (cappedByBudget) { budgetExhausted = true; break; }
         }
 
         if (budget != null) {

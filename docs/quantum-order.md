@@ -117,6 +117,41 @@ engine shares the quantum store. A production adapter maps `submit` to the Limit
 and Cancel commands of the QService order interface and the two completions to the commit
 or abort of the same QService transaction.
 
+## Choosing the engine in the PHY
+
+The port is a PHY decision; the S++ and APP sources do not change. A backend that binds the
+quantum unit selects it with `config orderPort`:
+
+```phy
+backend tradingCore {
+    adapter localJdbc;
+    quantum tradingUnits;
+    config orderPort = "memory";          // the reference engine
+    ...
+}
+```
+
+`memory` installs `InMemoryQuantumOrderPort`. Any other value is the class name of a
+`QuantumOrderPortFactory` (public constructor without arguments), which receives the unit
+and every `config` entry of the backend and returns the port. `GeneratedApplicationDeployment`
+installs the configured ports when it loads the PHY catalog, so no code installs a port by
+hand. The QService order engine is selected the same way
+(`config orderPort = "com.servpp.integration.oqe.OqeOrderPortFactory"`,
+`config orderPortCluster = "opex"`); its adapter belongs to the QService repository, which
+depends on the Basic runtime and not the other way round.
+
+## Golden scenarios
+
+`OpexGoldenDriver` (appframe test jar, package `...quantum.order.golden`) drives the OPEX
+trading domain through its generated services: the design sweep with the platform fees,
+IOC remainders, FIFO at one price, the buyer as maker, the fee example, cancels and their
+rejections, bounds and the credit line, budget and quantity market orders, self-trade
+prevention, and a transaction refused after its order was accepted. It records what a
+caller sees (tickets, rejections, every position, fees, conservation totals) as a
+transcript in which order ids are numbered by first appearance. The expected text is the
+resource `opex-golden/transcript.txt`; `OpexGoldenRuntimeTest` reproduces it on the in-memory
+port, and every other engine behind the same sources must reproduce it byte for byte.
+
 ## Diagnostics
 
 | Code | Condition |

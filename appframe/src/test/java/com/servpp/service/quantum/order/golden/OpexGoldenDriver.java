@@ -43,17 +43,23 @@ public final class OpexGoldenDriver {
     private final LocalGeneratedServiceRuntime runtime;
     private final ObjectMapper mapper;
     private final Engine engine;
+    private final String modelPackage;
     private final List<String> lines = new ArrayList<>();
     private final List<String> keys = new ArrayList<>();
     private final Map<String, String> orderNumbers = new HashMap<>();
 
-    private OpexGoldenDriver(LocalGeneratedServiceRuntime runtime, ObjectMapper mapper, Engine engine) {
-        this.runtime = runtime; this.mapper = mapper; this.engine = engine;
+    private OpexGoldenDriver(LocalGeneratedServiceRuntime runtime, ObjectMapper mapper, Engine engine, String modelPackage) {
+        this.runtime = runtime; this.mapper = mapper; this.engine = engine; this.modelPackage = modelPackage;
     }
 
-    /** Seeds the domain and the engine, runs every scenario and returns the transcript. */
+    /** Seeds the domain and the engine, runs every scenario and returns the transcript (models in {@code generated.opex.model}). */
     public static List<String> run(LocalGeneratedServiceRuntime runtime, ObjectMapper mapper, Engine engine) throws Exception {
-        var driver = new OpexGoldenDriver(runtime, mapper, engine);
+        return run(runtime, mapper, engine, "generated.opex.model");
+    }
+
+    /** As {@link #run(LocalGeneratedServiceRuntime, ObjectMapper, Engine)} with the Java package of the generated models. */
+    public static List<String> run(LocalGeneratedServiceRuntime runtime, ObjectMapper mapper, Engine engine, String modelPackage) throws Exception {
+        var driver = new OpexGoldenDriver(runtime, mapper, engine, modelPackage);
         driver.seed();
         driver.scenarios();
         return List.copyOf(driver.lines);
@@ -198,7 +204,7 @@ public final class OpexGoldenDriver {
     }
 
     private Object model(String name, Map<String, Object> values) throws Exception {
-        return mapper.convertValue(values, Class.forName("generated.opex.model." + name));
+        return mapper.convertValue(values, Class.forName(modelPackage + "." + name));
     }
 
     private void insert(String type, String key, Map<String, Object> values) throws Exception {
@@ -240,7 +246,7 @@ public final class OpexGoldenDriver {
     private void funds(String scenario, String trader, String account, String asset, String amount) throws Exception {
         var request = mapper.convertValue(Map.of("funds", Map.of("trader", trader, "account", account, "asset", asset, "amount", amount),
                 "asset", Map.of(), "gateway", Map.of(), "position", Map.of()),
-                Class.forName("generated.opex.model." + Character.toUpperCase(scenario.charAt(0)) + scenario.substring(1) + "Request"));
+                Class.forName(modelPackage + "." + Character.toUpperCase(scenario.charAt(0)) + scenario.substring(1) + "Request"));
         runtime.executeGeneratedService("opex." + scenario, request);
     }
 
@@ -266,14 +272,14 @@ public final class OpexGoldenDriver {
     private JsonNode cancelId(String trader, String orderId) throws Exception {
         var request = Map.<String, Object>of("trader", trader, "symbol", SYMBOL, "orderId", orderId);
         var envelope = mapper.convertValue(Map.of("request", request, "market", Map.of(), "ticket", Map.of()),
-                Class.forName("generated.opex.model.CancelOrderRequest"));
+                Class.forName(modelPackage + ".CancelOrderRequest"));
         runtime.executeGeneratedService("opex.cancelOrder", envelope);
         return mapper.valueToTree(envelope);
     }
 
     private JsonNode place(String scenario, Map<String, Object> request) throws Exception {
         var envelope = mapper.convertValue(Map.of("request", request, "market", Map.of(), "contract", Map.of(),
-                "pay", Map.of(), "receive", Map.of(), "ticket", Map.of()), Class.forName("generated.opex.model."
+                "pay", Map.of(), "receive", Map.of(), "ticket", Map.of()), Class.forName(modelPackage + "."
                 + Character.toUpperCase(scenario.charAt(0)) + scenario.substring(1) + "Request"));
         runtime.executeGeneratedService("opex." + scenario, envelope);
         return mapper.valueToTree(envelope);

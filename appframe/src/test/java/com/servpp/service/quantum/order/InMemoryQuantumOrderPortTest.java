@@ -144,4 +144,32 @@ public class InMemoryQuantumOrderPortTest {
         assertFalse(port.isOpen(first.orderId()));
         assertEquals(1, port.rolledBackKeys().size());
     }
+
+    @Test public void aTickWithTrailingZerosSetsTheSamePrecisionAsTheShortTick() {
+        var padded = new OrderCommand.Space("GBP_USD", "USD", "GBP", d("0.0100"), d("0.0100"));
+        port.submit(new OrderCommand.Limit("units", "p0", padded, new OrderCommand.Position("alice-gbp", "alice", "GBP"),
+                new OrderCommand.Position("alice-usd", "alice", "USD"), NO_LIMIT, d("75"), d("2.00"), "GTC", d("0"), d("0")));
+        var taken = port.submit(new OrderCommand.Limit("units", "p1", padded, new OrderCommand.Position("bob-usd", "bob", "USD"),
+                new OrderCommand.Position("bob-gbp", "bob", "GBP"), NO_LIMIT, d("75"), d("2.00"), "IOC", d("0"), d("0.001")));
+        // 75 * 0.001 = 0.075 rounds up to the commodity precision of two decimals
+        assertEquals(0, d("0.08").compareTo(taken.fills().get(0).fee()));
+    }
+
+    @Test public void aFilledOrderAnswersACancelWithNotOpenAndAForeignOneWithNotFound() {
+        limit("alice", false, "100", "1.25", "GTC");
+        var taken = limit("bob", true, "100", "1.25", "IOC");
+        assertEquals(OrderResult.Status.FILLED, taken.status());
+        assertEquals("ORDER_NOT_OPEN", code(() -> port.submit(new OrderCommand.Cancel("units", "c0", SPACE, taken.orderId(), "bob"))));
+        assertEquals("ORDER_NOT_FOUND", code(() -> port.submit(new OrderCommand.Cancel("units", "c1", SPACE, taken.orderId(), "alice"))));
+    }
+
+    @Test public void aBudgetThatCannotPayAnotherTickAfterTheLastLevelIsFilled() {
+        limit("alice", false, "1000", "1.20", "GTC");
+        var budget = port.submit(new OrderCommand.Market("units", "m0", SPACE,
+                new OrderCommand.Position("bob-usd", "bob", "USD"), new OrderCommand.Position("bob-gbp", "bob", "GBP"),
+                NO_LIMIT, d("19.55"), null, d("0")));
+        assertEquals(OrderResult.Status.FILLED, budget.status());
+        assertEquals(0, d("16.29").compareTo(budget.fills().get(0).quantity()));
+        assertEquals(0, d("0.002").compareTo(budget.remaining()));
+    }
 }
