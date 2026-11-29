@@ -437,7 +437,7 @@ itself, and it can be a transfer endpoint. A line with no matching position is
 `QUANTUM_MATCH_MISSING` and a key that matches two is `QUANTUM_MATCH_AMBIGUOUS`;
 both roll back the slip, where the nested loops would silently do nothing or
 transfer twice. The key must cover the whole position identity here (owner and
-kind), otherwise the compiler reports `PICK_KEY_INCOMPLETE`. Everything else in
+kind), otherwise the compiler reports `PICK_KEY_INCOMPLETE`. A field that the query hydrating the collection already fixes (for example `owner`, when the scenario finds the giver's positions by a scalar key participant) may be left out of the key: `pick givings by kind = line.kind`. Everything else in
 this section is unchanged: the whole collection is locked in key order, elements
 no line picks included, and bounds apply after each leg.
 

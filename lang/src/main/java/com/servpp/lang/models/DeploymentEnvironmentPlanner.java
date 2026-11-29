@@ -166,12 +166,76 @@ public final class DeploymentEnvironmentPlanner {
             Set<String> given = new LinkedHashSet<>();
             pick.pickKeys.forEach(key -> given.add(key.field()));
             required.removeAll(given);
+            // Fields every element of the collection shares, because the query that hydrates it is keyed by them.
+            if (!required.isEmpty()) required.removeAll(fixedHydrationKeys(domain, service, pick.collectionName));
             if (!required.isEmpty())
                 errors.add(domain.getName() + "." + service.getFuncName() + ": " + pick.sourceLocation
                         + " [PICK_KEY_INCOMPLETE] pick " + pick.collectionName + " by " + String.join(", ", given)
                         + " chooses a quantum position but does not key " + String.join(", ", required)
-                        + ", so it may match several positions. Run spp-basic explain PICK_KEY_INCOMPLETE.");
+                        + ", so it may match several positions. Key them, or omit them only if the scenario finds "
+                        + pick.collectionName + " by a query keyed by them in its APP repository declaration."
+                        + " Run spp-basic explain PICK_KEY_INCOMPLETE.");
         });
+    }
+
+    /**
+     * Key fields constant across a collection parameter: the scalar-argument keys of the repository rule of the query
+     * that hydrates it, in every scenario that calls the service. Empty when no scenario or rule shows them.
+     */
+    private static Set<String> fixedHydrationKeys(SppDomain domain, SppService service, String collection) {
+        var formals = service.getServiceBody().getSppLocalVarList();
+        int position = -1;
+        for (int i = 0; i < formals.size(); i++) if (formals.get(i).getName().equals(collection)) position = i;
+        if (position < 0) return Set.of();
+        Set<String> fixed = null;
+        for (var unit : domain.getMapsOfClass().values()) {
+            if (!(unit instanceof SppScenario scenario)) continue;
+            List<SppServiceCall> calls = new ArrayList<>();
+            flattenCalls(scenario.getServiceBody().getSppServiceCallList(), calls);
+            for (int c = 0; c < calls.size(); c++) {
+                var call = calls.get(c);
+                if (call.getCallee() != service || call.getSppParameterList().size() <= position) continue;
+                String actual = call.getSppParameterList().get(position).getName();
+                Set<String> here = new LinkedHashSet<>();
+                for (int q = 0; q < c; q++) here.addAll(hydrationKeys(calls.get(q), actual));
+                fixed = fixed == null ? here : new LinkedHashSet<>(fixed);
+                fixed.retainAll(here.isEmpty() ? Set.of() : here);
+                if (here.isEmpty()) fixed.clear();
+            }
+        }
+        return fixed == null ? Set.of() : fixed;
+    }
+
+    private static Set<String> hydrationKeys(SppServiceCall query, String actual) {
+        var callee = query.getCallee();
+        if (callee == null || callee.getScopeItem() == null) return Set.of();
+        var formals = callee.getServiceBody().getSppLocalVarList();
+        int destination = -1;
+        for (int i = 0; i < query.getSppParameterList().size() && i < formals.size(); i++)
+            if (query.getSppParameterList().get(i).getName().equals(actual) && formals.get(i).getArrayDimension() == 1) destination = i;
+        if (destination < 0) return Set.of();
+        Set<String> keys = new LinkedHashSet<>();
+        for (var rule : callee.getScopeItem().getRepositoryHydrationRules()) {
+            if (!rule.responseMethodName().equals(formals.get(destination).getName())) continue;
+            for (var target : rule.keyTargets())
+                if (target.argumentIndex() >= 0 && target.argumentIndex() < formals.size()
+                        && formals.get(target.argumentIndex()).getArrayDimension() == 0)
+                    keys.add(target.getRepositoryObjectIdPath());
+        }
+        return keys;
+    }
+
+    private static void flattenCalls(List<IServiceBodyStatement> statements, List<SppServiceCall> result) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            if (statement instanceof SppServiceCall call) { result.add(call); flattenCalls(call.getGuardStatements(), result); }
+            else if (statement instanceof TryBlock block) {
+                flattenCalls(block.getTryStatements(), result); flattenCalls(block.getCatchStatements(), result);
+            } else if (statement instanceof ConditionalBlock block) {
+                flattenCalls(block.getThenStatements(), result); flattenCalls(block.getElseStatements(), result);
+            } else if (statement instanceof ExecuteBlock block) flattenCalls(block.getExecuteCallList(), result);
+            else if (statement instanceof TransactionBlock block) flattenCalls(block.getTransactionCallList(), result);
+        }
     }
 
     private static void bindQuantumTransfer(SppProject project, SppDomain domain, SppService service,

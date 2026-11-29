@@ -26,10 +26,14 @@ public class PickExpressionTest {
             """;
 
     private SppProject project(String services, String quantumService) throws Exception {
+        return project(services, quantumService, "");
+    }
+
+    private SppProject project(String services, String quantumService, String repositories) throws Exception {
         File dir = Files.createTempDirectory("pick-test").toFile();
         var spp = new File(dir, "picks.spp"); Files.writeString(spp.toPath(), TYPES + services);
         var app = new File(dir, "picks.app"); Files.writeString(app.toPath(), APP.formatted(services.contains("quantum update move")
-                ? "scope { local { quantum resource(pieces, Slot.pieces) " + quantumService + "; } }" : ""));
+                ? "scope { local { " + repositories + " quantum resource(pieces, Slot.pieces) " + quantumService + "; } }" : ""));
         var project = new SppProject();
         new SppCompiler(spp, project).compile();
         project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
@@ -125,6 +129,36 @@ public class PickExpressionTest {
         var errors = DomainDeploymentValidator.validate(project(move(keyed.replace(" and kind = line.kind;", ";")), "move"));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("[PICK_KEY_INCOMPLETE]") && error.contains("kind")));
         assertTrue(DiagnosticPages.explain("PICK_KEY_INCOMPLETE").isPresent());
+    }
+
+    private static final String HYDRATED = """
+            atomic query findHeld(Slot key, Slot[] held);
+            quantum update move(Slip slip, Slot[] slots) {
+                for (Line line : slip.lines) {
+                    Slot source = pick slots by kind = line.kind;
+                    Slot target = pick slots by kind = line.kind;
+                    source.pieces -> target.pieces : line.units;
+                }
+            }
+            Scenario serial run(Slip slip, Slot probe, Slot[] slots) {
+                transaction { findHeld(probe, slots); move(slip, slots); }
+            }""";
+
+    @Test public void keysFixedByTheHydratingQueryNeedNotBeRepeated() throws Exception {
+        // findHeld is keyed by the scalar probe's owner, so every element of slots has that owner.
+        var fixed = DomainDeploymentValidator.validate(project(HYDRATED, "move", "repository(argument(0, Slot.owner), held) findHeld;"));
+        assertTrue(fixed.toString(), fixed.stream().noneMatch(error -> error.contains("PICK_KEY_INCOMPLETE")));
+    }
+
+    @Test public void keysNotFixedByHydrationStillMustBeGiven() throws Exception {
+        // Keyed by kind instead: owner still varies, so the pick by kind does not identify a position.
+        var errors = DomainDeploymentValidator.validate(project(HYDRATED, "move", "repository(argument(0, Slot.kind), held) findHeld;"));
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("[PICK_KEY_INCOMPLETE]")
+                && error.contains("owner") && error.contains("omit")));
+        // No scenario shows how the collection is found: the explicit keys are required.
+        var unknown = DomainDeploymentValidator.validate(project(HYDRATED.replace("transaction { findHeld(probe, slots); move(slip, slots); }",
+                "transaction { move(slip, slots); }"), "move", "repository(argument(0, Slot.owner), held) findHeld;"));
+        assertTrue(unknown.toString(), unknown.stream().anyMatch(error -> error.contains("[PICK_KEY_INCOMPLETE]")));
     }
 
     @Test public void runtimeCodesAreExplained() {
