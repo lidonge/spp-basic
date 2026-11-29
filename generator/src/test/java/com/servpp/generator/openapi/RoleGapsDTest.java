@@ -79,6 +79,18 @@ public class RoleGapsDTest {
         return schema.substring(start, end < 0 ? schema.length() : end);
     }
 
+    @Test public void anUnsetBooleanFactIsFalseInTheGeneratedModel() throws Exception {
+        generate("""
+                domain d;
+                Entity Flag { String flagCode; boolean enabled; String note; }
+                atomic calculate touch(Flag) { flag.flagCode = "x"; }
+                Scenario run(Flag) { touch(flag); }
+                """, null, "bf");
+        String model = schema("Flag");
+        assertTrue(model, model.contains("default: false"));
+        assertEquals(model, 1, model.split("default: false", -1).length - 1);
+    }
+
     @Test public void d1FieldlessRoleWithSeveralTakesCarriesItsFirstSourcesFacts() throws Exception {
         var java = generate("""
                 domain d;

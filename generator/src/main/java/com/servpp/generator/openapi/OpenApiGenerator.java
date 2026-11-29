@@ -1445,6 +1445,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 && sppExtendField.getDefaultValue() != null
                 && !sppExtendField.getDefaultValue().isBlank()) {
             prop.setDefault(toOpenApiDefaultValue(sppExtendField));
+        } else if (!isArray && field.getType() != null && "boolean".equals(field.getType().getName())) {
+            // An unset boolean fact is false, so a comparison never unboxes null.
+            prop.setDefault(Boolean.FALSE);
         }
         SppCompilationUnit type = field.getType();
         if (type.getType() == null) {
