@@ -22,7 +22,15 @@ public final class GeneratedRoleIdentityContextBinder {
 
     /** Installs the plans merged from the namespaced catalogs of a deployed application, which have no root catalog. */
     static void configure(Properties catalog) {
-        roleBindingPlans = parseRoleBindingPlans(catalog);
+        roleBindingPlans = multiTakePlans(parseRoleBindingPlans(catalog));
+    }
+
+    /** Only roles with several takes need performer selection. A single-take role keeps its facts independent of the
+     *  performer: binding it would write every later role fact back onto the performer (materialization). */
+    static List<RoleBindingPlan> multiTakePlans(List<RoleBindingPlan> all) {
+        return all.stream()
+                .filter(plan -> all.stream().filter(other -> other.roleType().equals(plan.roleType())).count() > 1)
+                .toList();
     }
 
     public static void attach(Object request) {

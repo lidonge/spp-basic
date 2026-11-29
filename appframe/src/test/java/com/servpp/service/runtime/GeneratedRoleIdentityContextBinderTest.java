@@ -117,6 +117,12 @@ public class GeneratedRoleIdentityContextBinderTest {
                 new GeneratedRoleIdentityContextBinder.RoleBindingPlan("Goods",List.of("Bundle"))));
         assertEquals(List.of(product),RoleIdentityContext.performers(only,"Goods").orElseThrow());
     }
+    @Test public void deploymentBindsOnlyRolesWithSeveralTakes() {
+        var single = new GeneratedRoleIdentityContextBinder.RoleBindingPlan("Rule",List.of("Request"));
+        var a = new GeneratedRoleIdentityContextBinder.RoleBindingPlan("Settlement",List.of("Account"));
+        var b = new GeneratedRoleIdentityContextBinder.RoleBindingPlan("Settlement",List.of("PayerKey"));
+        assertEquals(List.of(a,b),GeneratedRoleIdentityContextBinder.multiTakePlans(List.of(single,a,b)));
+    }
     private static class Bundle { }
     private record AlternativeGoodsRequest(Goods goods, Product goodsProduct, Bundle goodsBundle) {
         public Goods getGoods() { return goods; }
