@@ -35,7 +35,7 @@ public final class InterfaceDispatcher {
     public InterfaceDispatcher(InterfaceCatalog catalog, ScenarioExecutor executor, ObjectMapper json) {
         this.catalog = catalog;
         this.executor = executor;
-        this.json = json;
+        this.json = DecimalJson.configure(json);
         for (var operation : catalog.operations()) {
             if (operation.path() == null) continue;
             routes.add(new Route(operation, InterfaceCatalog.pattern(operation.path()),

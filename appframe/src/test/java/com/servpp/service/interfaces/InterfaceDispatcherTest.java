@@ -148,4 +148,23 @@ public class InterfaceDispatcherTest {
         assertEquals(36, first.length());
         assertNotEquals(first, second);
     }
+
+    @Test public void decimalsKeepTheirScaleInRepliesAndRejectionFreeBodies() throws Exception {
+        var reply = dispatcher.handle("GET", "/bank/A-1/Retrieve", Map.of("holder", "L"), null);
+        assertEquals("12.50", reply.body().get("AccountBalance").decimalValue().toPlainString());
+        assertEquals("12.50", new ObjectMapper().writeValueAsString(reply.body().get("AccountBalance")));
+        try (var host = new JdkInterfaceHost(dispatcher, new ObjectMapper())) {
+            int port = host.start();
+            var client = java.net.http.HttpClient.newHttpClient();
+            var get = client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(
+                    "http://127.0.0.1:" + port + "/bank/A-1/Retrieve?holder=L")).build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertTrue(get.body(), get.body().contains("\"AccountBalance\":12.50"));
+            var post = client.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(
+                    "http://127.0.0.1:" + port + "/bank/A-1/Deposit"))
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString("{\"Deposit\":{\"Amount\":100.25}}")).build(),
+                    java.net.http.HttpResponse.BodyHandlers.ofString());
+            assertTrue(post.body(), post.body().contains("\"Amount\":100.25"));
+        }
+    }
 }

@@ -47,7 +47,8 @@ public class OpenApiClientRemoteAdapterTest {
             String path = exchange.getRequestURI().getPath();
             int status = 200;
             String reply = "{\"Customer\":{\"Name\":\"Ada\"},\"Status\":\"ACTIVE\",\"Ignored\":1}";
-            if (path.contains("/missing/")) { status = 404; reply = "{}"; }
+            if (path.contains("/money/")) reply = "{\"Amount\":120.50,\"Fee\":0.10,\"Whole\":300.00}";
+            else if (path.contains("/missing/")) { status = 404; reply = "{}"; }
             else if (path.contains("/closed/")) { status = 409; reply = "{}"; }
             else if (path.contains("/broken/")) { status = 500; reply = "boom"; }
             else if (path.contains("/flaky/") && flaky.incrementAndGet() < 3) { status = 503; reply = "retry"; }
@@ -130,6 +131,32 @@ public class OpenApiClientRemoteAdapterTest {
         adapter(Map.of("method", "PUT", "path", "/Party/Register", "send", "")).execute("lookupParty", withName("P-9", "Grace"));
         assertEquals("P-9", json.readTree(bodies.get(0)).get("partyId").asText());
         assertEquals("PUT /api/Party/Register", requests.get(1));
+    }
+
+    public static class Money { private String id; private java.math.BigDecimal amount, fee, whole;
+        public String getId() { return id; } public void setId(String v) { id = v; }
+        public java.math.BigDecimal getAmount() { return amount; } public void setAmount(java.math.BigDecimal v) { amount = v; }
+        public java.math.BigDecimal getFee() { return fee; } public void setFee(java.math.BigDecimal v) { fee = v; }
+        public java.math.BigDecimal getWhole() { return whole; } public void setWhole(java.math.BigDecimal v) { whole = v; } }
+
+    @Test public void moneyIsSentAsPlainDecimalWithScaleAndParsedBackTheSame() throws Exception {
+        var money = new Money(); money.setId("money"); money.setAmount(new java.math.BigDecimal("120.00"));
+        money.setFee(new java.math.BigDecimal("1E+2")); money.setWhole(new java.math.BigDecimal("0.10"));
+        adapter(Map.of("method", "POST", "path", "/money/{id}", "send",
+                "path.id=Money.id, query.q=Money.amount, body.Amount=Money.amount, body.Nested.Fee=Money.fee, body.Whole=Money.whole",
+                "receive", "Money.amount=Amount, Money.fee=Fee, Money.whole=Whole")).execute("lookupParty", money);
+        String sent = bodies.get(0);
+        assertTrue(sent, sent.contains("\"Amount\":120.00"));
+        assertTrue(sent, sent.contains("\"Fee\":100"));
+        assertTrue(sent, sent.contains("\"Whole\":0.10"));
+        assertFalse(sent, sent.contains("E+"));
+        assertTrue(requests.get(0), requests.get(0).endsWith("?q=120.00"));
+        assertEquals("120.50", money.getAmount().toPlainString());
+        assertEquals("0.10", money.getFee().toPlainString());
+        assertEquals("300.00", money.getWhole().toPlainString());
+        bodies.clear();
+        adapter(Map.of("method", "POST", "path", "/money/x", "send", "")).execute("lookupParty", money);
+        assertTrue("whole participant body: " + bodies.get(0), bodies.get(0).contains("\"whole\":300.00"));
     }
 
     private Party withName(String id, String name) { var p = party(id); p.setName(name); return p; }

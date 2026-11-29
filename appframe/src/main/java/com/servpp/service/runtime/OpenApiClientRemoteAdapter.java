@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.servpp.service.interfaces.DecimalJson;
 import com.servpp.service.transaction.BusinessTransactionRejection;
 
 import java.io.IOException;
@@ -78,7 +79,7 @@ public class OpenApiClientRemoteAdapter implements MethodAwareRemoteServiceAdapt
                                       HttpClient http, AuthHeaders auth) {
         this.serviceName = serviceName;
         this.configuration = Map.copyOf(configuration);
-        this.json = json.copy().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
+        this.json = DecimalJson.configure(json).configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
         this.http = http;
         this.auth = auth != null ? auth : configuredAuth(configuration.get("authHeaders"));
         this.method = configuration.getOrDefault("method", "POST").toUpperCase();
@@ -213,8 +214,8 @@ public class OpenApiClientRemoteAdapter implements MethodAwareRemoteServiceAdapt
             if (value == null || value.isNull()) continue;
             String[] target = entry.left().split("\\.", 2);
             switch (target[0]) {
-                case "path" -> path = path.replace("{" + target[1] + "}", URLEncoder.encode(value.asText(), StandardCharsets.UTF_8).replace("+", "%20"));
-                case "query" -> query.put(target[1], value.asText());
+                case "path" -> path = path.replace("{" + target[1] + "}", URLEncoder.encode(DecimalJson.text(value), StandardCharsets.UTF_8).replace("+", "%20"));
+                case "query" -> query.put(target[1], DecimalJson.text(value));
                 default -> set(body, target[1], value);
             }
         }

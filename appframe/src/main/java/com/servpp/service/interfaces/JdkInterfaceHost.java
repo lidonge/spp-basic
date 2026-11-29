@@ -20,7 +20,7 @@ public final class JdkInterfaceHost implements AutoCloseable {
 
     public JdkInterfaceHost(InterfaceDispatcher dispatcher, ObjectMapper json) {
         this.dispatcher = dispatcher;
-        this.json = json;
+        this.json = DecimalJson.configure(json);
     }
 
     /** Starts on a free loopback port and returns it. */
