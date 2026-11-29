@@ -65,4 +65,25 @@ public class RolePerformerAlternativesTest {
                 new ParticipantRoleQueries.Step("absent.findA",A.class,new String[0],definitions.get(0))));
         assertTrue(error.getMessage().contains("ROLE_PERFORMER_VARIANT_INVALID"));
     }
+    @Test public void hydratingStoredRoleFactsKeepsThePerformerTheRequestSupplied() {
+        // take A as R; take B as R: the request supplies A only, then the stored role row (no stored links) is hydrated.
+        R role = new R(); var request = new A();
+        RoleIdentityContext.attachPerformers(role,"R",request);
+        ParticipantFacts.hydrate(role,new R());
+        assertEquals(List.of(request),RoleIdentityContext.performers(role,"R").orElseThrow());
+        var definition = new MaterializedRolePerformers.Definition(R.class,List.of(B.class),new Mapper(),List.of(),
+                List.of(List.of(A.class),List.of(B.class)));
+        ParticipantIdentity.confirm(role,true);
+        ParticipantRoleQueries.complete(role,new ParticipantRoleQueries.Step("absent.findB",B.class,new String[0],definition));
+    }
+    @Test public void takesSuppliedTogetherAreJointAndEachMaterializesItsOwnEntity() {
+        // take A as R; take B as R (HistoryCashOffice pattern): both performers supplied activate both takes.
+        var alternatives = List.<List<Class<?>>>of(List.of(A.class),List.of(B.class));
+        var forA = new MaterializedRolePerformers.Definition(R.class,List.of(A.class),new Mapper(),List.of(),alternatives);
+        var forB = new MaterializedRolePerformers.Definition(R.class,List.of(B.class),new Mapper(),List.of(),alternatives);
+        R both = new R(); RoleIdentityContext.attachPerformers(both,"R",new A(),new B());
+        assertTrue(MaterializedRolePerformers.isActive(forA,both)); assertTrue(MaterializedRolePerformers.isActive(forB,both));
+        R one = new R(); RoleIdentityContext.attachPerformers(one,"R",new A());
+        assertTrue(MaterializedRolePerformers.isActive(forA,one)); assertFalse(MaterializedRolePerformers.isActive(forB,one));
+    }
 }

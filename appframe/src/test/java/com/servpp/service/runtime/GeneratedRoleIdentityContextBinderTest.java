@@ -105,11 +105,17 @@ public class GeneratedRoleIdentityContextBinderTest {
         GeneratedRoleIdentityContextBinder.attach(new AlternativeGoodsRequest(goods,null,bundle),alternatives);
         assertEquals(List.of(bundle),RoleIdentityContext.performers(goods,"Goods").orElseThrow());
     }
-    @Test public void simultaneousAlternativeSidecarsRequireAnExplicitJointClause() {
-        assertThrows(IllegalStateException.class,() -> GeneratedRoleIdentityContextBinder.attach(
-                new AlternativeGoodsRequest(new Goods(),new Product(),new Bundle()),List.of(
+    @Test public void simultaneousTakeSidecarsAreJointWithoutAnExplicitJointClause() {
+        var goods = new Goods(); var product = new Product(); var bundle = new Bundle();
+        GeneratedRoleIdentityContextBinder.attach(new AlternativeGoodsRequest(goods,product,bundle),List.of(
                 new GeneratedRoleIdentityContextBinder.RoleBindingPlan("Goods",List.of("Product")),
-                new GeneratedRoleIdentityContextBinder.RoleBindingPlan("Goods",List.of("Bundle")))));
+                new GeneratedRoleIdentityContextBinder.RoleBindingPlan("Goods",List.of("Bundle"))));
+        assertEquals(List.of(product,bundle),RoleIdentityContext.performers(goods,"Goods").orElseThrow());
+        var only = new Goods();
+        GeneratedRoleIdentityContextBinder.attach(new AlternativeGoodsRequest(only,product,null),List.of(
+                new GeneratedRoleIdentityContextBinder.RoleBindingPlan("Goods",List.of("Product")),
+                new GeneratedRoleIdentityContextBinder.RoleBindingPlan("Goods",List.of("Bundle"))));
+        assertEquals(List.of(product),RoleIdentityContext.performers(only,"Goods").orElseThrow());
     }
     private static class Bundle { }
     private record AlternativeGoodsRequest(Goods goods, Product goodsProduct, Bundle goodsBundle) {

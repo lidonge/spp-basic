@@ -34,6 +34,18 @@ public final class MaterializedRolePerformers {
             Set<Class<?>> distinct = new HashSet<>(branch); distinct.removeAll(common); return distinct.equals(observed);
         }).toList();
         if (matching.size() > 1) throw new IllegalStateException("ROLE_PERFORMER_VARIANT_AMBIGUOUS: " + definition.role().getSimpleName());
+        if (matching.isEmpty() && !observed.isEmpty()) {
+            // Several takes supplied together are joint: the observed performers must be a union of whole takes.
+            Set<Class<?>> covered = new HashSet<>();
+            for (var branch : definition.alternatives()) {
+                Set<Class<?>> distinct = new HashSet<>(branch); distinct.removeAll(common);
+                if (observed.containsAll(distinct)) covered.addAll(distinct);
+            }
+            if (covered.equals(observed)) {
+                Set<Class<?>> own = new HashSet<>(definition.entities()); own.removeAll(common);
+                return observed.containsAll(own);
+            }
+        }
         if (matching.isEmpty()) {
             if (observed.isEmpty() && !requireSelection) return false; // A primary-key query can load stored links before choosing a branch.
             throw new IllegalStateException("ROLE_PERFORMER_VARIANT_INVALID: " + definition.role().getSimpleName());

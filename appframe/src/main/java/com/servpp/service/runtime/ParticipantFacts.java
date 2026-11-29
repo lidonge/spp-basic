@@ -78,7 +78,7 @@ public final class ParticipantFacts {
                     attached.add(existing);
                 }
                 RoleIdentityContext.attachPerformers(target, role, attached.toArray());
-            } else RoleIdentityContext.clear(target);
+            } else if (assignment) RoleIdentityContext.clear(target); // hydration keeps the performer binding the request supplied
         } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
             throw new IllegalStateException("PARTICIPANT_HYDRATION_FAILED", failure);
         }

@@ -20,6 +20,11 @@ public final class GeneratedRoleIdentityContextBinder {
     private GeneratedRoleIdentityContextBinder() {
     }
 
+    /** Installs the plans merged from the namespaced catalogs of a deployed application, which have no root catalog. */
+    static void configure(Properties catalog) {
+        roleBindingPlans = parseRoleBindingPlans(catalog);
+    }
+
     public static void attach(Object request) {
         attach(request, roleBindingPlans());
     }
@@ -97,14 +102,23 @@ public final class GeneratedRoleIdentityContextBinder {
                 }
                 if (!present.isEmpty()) {
                     var matching = bindableRolePlans.stream().filter(plan -> new LinkedHashSet<>(plan.performerTypes()).equals(present)).toList();
-                    if (matching.size() != 1) throw new IllegalStateException("ROLE_PERFORMER_VARIANT_INVALID: " + roleType);
-                    attach(rootRequest,rolePath,roleValue,collectionIndex,matching.get(0));
+                    if (matching.size() > 1) throw new IllegalStateException("ROLE_PERFORMER_VARIANT_INVALID: " + roleType);
+                    // Takes whose sidecars are supplied together are joint; an exact declared joint take wins.
+                    RoleBindingPlan selected = matching.isEmpty() ? jointOfWholeTakes(roleType, bindableRolePlans, present) : matching.get(0);
+                    if (selected == null) throw new IllegalStateException("ROLE_PERFORMER_VARIANT_INVALID: " + roleType);
+                    attach(rootRequest,rolePath,roleValue,collectionIndex,selected);
                 }
             } else bindableRolePlans.stream()
                     .filter(plan -> attach(rootRequest, rolePath, roleValue, collectionIndex, plan))
                     .findFirst();
         }
         attach(rootRequest, roleValue, rolePath, plans, visited);
+    }
+
+    private static RoleBindingPlan jointOfWholeTakes(String roleType, List<RoleBindingPlan> plans, Set<String> present) {
+        Set<String> covered = new LinkedHashSet<>();
+        for (RoleBindingPlan plan : plans) if (present.containsAll(plan.performerTypes())) covered.addAll(plan.performerTypes());
+        return covered.equals(present) ? new RoleBindingPlan(roleType, new ArrayList<>(present)) : null;
     }
 
     private static boolean roleBindingApplies(Object rootRequest, String rolePath, String roleType,
