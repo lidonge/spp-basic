@@ -47,6 +47,7 @@ public final class GeneratedApplicationDeployment {
         }
         runtime.loadAppDdlCatalog(stream(ddl));
         runtime.loadPhysicalRuntimeCatalog(stream(physical));
+        com.servpp.service.quantum.order.QuantumOrderPorts.installConfigured(physical);
         runtime.loadRoleParticipantPlans(stream(roles));
         runtime.registerGeneratedServices(com.servpp.service.server.DefaultServiceContainer.getInstance(), stream(services));
         DomainServiceRouter.configure(applications,prefix,domains,allPhysical);

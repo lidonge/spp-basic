@@ -11,6 +11,8 @@ phy {
     backend tradingCore {
         adapter localJdbc;
         quantum tradingUnits;
+        // The engine behind the quantum order services: memory is the reference engine, a factory class is a real one.
+        config orderPort = "memory";
         repository records;
         quantumStore values;
         config datasourceUrl = "${JDBC}";

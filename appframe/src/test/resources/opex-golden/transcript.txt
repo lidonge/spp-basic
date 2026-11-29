@@ -1,0 +1,90 @@
+
+# funding by ordinary quantum updates
+state alice-gbp=7000 alice-usd=0 bob-gbp=0 bob-usd=10000 carol-gbp=0 carol-usd=3750 dave-gbp=0 dave-usd=3750 erin-gbp=1000 erin-usd=1000 frank-gbp=0 frank-usd=1000 gina-gbp=10000 gina-usd=0 hank-gbp=0 hank-usd=10000 ivan-gbp=1000 ivan-usd=0 judy-gbp=0 judy-usd=5000
+fees USD=0 GBP=0 total USD=34500 GBP=19000
+
+# sweep two levels, rest the remainder, cancel it (design 14.8)
+gina sells 2000 at 1.20: NEW remaining=2000 id=order1
+gina sells 1000 at 1.25: NEW remaining=1000 id=order2
+hank buys 5000 at 1.25: PARTIALLY_FILLED remaining=2000 id=order3 | fill 2000 at 1.2 for 2400 fee 2 GBP | fill 1000 at 1.25 for 1250 fee 1 GBP
+hank cancels the resting remainder: CANCELED remaining=2000 id=order3
+state alice-gbp=7000 alice-usd=0 bob-gbp=0 bob-usd=10000 carol-gbp=0 carol-usd=3750 dave-gbp=0 dave-usd=3750 erin-gbp=1000 erin-usd=1000 frank-gbp=0 frank-usd=1000 gina-gbp=7000 gina-usd=3648.175 hank-gbp=2997 hank-usd=6350 ivan-gbp=1000 ivan-usd=0 judy-gbp=0 judy-usd=5000
+fees USD=1.825 GBP=3 total USD=34500 GBP=19000
+
+# IOC remainder cancelled, IOC without liquidity
+ivan sells 100 at 1.30: NEW remaining=100 id=order4
+judy IOC buys 300 at 1.30: CANCELED remaining=200 id=order5 | fill 100 at 1.3 for 130 fee 0.1 GBP
+judy IOC buys 50 at 1.10 into an empty book: CANCELED remaining=50 id=order6
+state alice-gbp=7000 alice-usd=0 bob-gbp=0 bob-usd=10000 carol-gbp=0 carol-usd=3750 dave-gbp=0 dave-usd=3750 erin-gbp=1000 erin-usd=1000 frank-gbp=0 frank-usd=1000 gina-gbp=7000 gina-usd=3648.175 hank-gbp=2997 hank-usd=6350 ivan-gbp=900 ivan-usd=129.935 judy-gbp=99.9 judy-usd=4870
+fees USD=1.89 GBP=3.1 total USD=34500 GBP=19000
+
+# FIFO at one price, partial fill of the last maker
+gina sells 100 at 1.50 (first): NEW remaining=100 id=order7
+ivan sells 100 at 1.50 (second): NEW remaining=100 id=order8
+gina sells 100 at 1.50 (third): NEW remaining=100 id=order9
+judy buys 250 at 1.50: FILLED remaining=0 id=order10 | fill 100 at 1.5 for 150 fee 0.1 GBP | fill 100 at 1.5 for 150 fee 0.1 GBP | fill 50 at 1.5 for 75 fee 0.05 GBP
+gina cancels the part-filled third: CANCELED remaining=50 id=order9
+state alice-gbp=7000 alice-usd=0 bob-gbp=0 bob-usd=10000 carol-gbp=0 carol-usd=3750 dave-gbp=0 dave-usd=3750 erin-gbp=1000 erin-usd=1000 frank-gbp=0 frank-usd=1000 gina-gbp=6850 gina-usd=3873.0625 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=349.65 judy-usd=4495
+fees USD=2.0775 GBP=3.35 total USD=34500 GBP=19000
+
+# buyer first: the resting buy is the maker
+judy buys 500 at 1.20: NEW remaining=500 id=order11
+gina IOC sells 200 at 1.20: FILLED remaining=0 id=order12 | fill 200 at 1.2 for 240 fee 0.24 USD
+judy cancels the rest: CANCELED remaining=300 id=order11
+state alice-gbp=7000 alice-usd=0 bob-gbp=0 bob-usd=10000 carol-gbp=0 carol-usd=3750 dave-gbp=0 dave-usd=3750 erin-gbp=1000 erin-usd=1000 frank-gbp=0 frank-usd=1000 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=2.3175 GBP=3.45 total USD=34500 GBP=19000
+
+# fee example (design 5.4): rest 5000 at 1.25, take 5000 at 1.25
+alice sells 5000 at 1.25: NEW remaining=5000 id=order13
+bob buys 5000 at 1.25: FILLED remaining=0 id=order14 | fill 5000 at 1.25 for 6250 fee 5 GBP
+alice cancels the filled sell: rejected ORDER_NOT_OPEN
+state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=3750 dave-gbp=0 dave-usd=3750 erin-gbp=1000 erin-usd=1000 frank-gbp=0 frank-usd=1000 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=5.4425 GBP=8.45 total USD=34500 GBP=19000
+
+# cancel a resting order, repeated and foreign cancels
+alice sells 1000 at 1.30: NEW remaining=1000 id=order15
+alice cancels it: CANCELED remaining=1000 id=order15
+alice cancels it again: rejected ORDER_NOT_OPEN
+bob cancels alice's order: rejected ORDER_NOT_FOUND
+alice cancels an unknown order: rejected ORDER_NOT_FOUND
+state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=3750 dave-gbp=0 dave-usd=3750 erin-gbp=1000 erin-usd=1000 frank-gbp=0 frank-usd=1000 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=5.4425 GBP=8.45 total USD=34500 GBP=19000
+
+# withdrawal respects the lower bound
+alice withdraws 8000 GBP: rejected QUANTUM_BOUND_REJECTED
+alice withdraws 2000 GBP: accepted (the S++ quantum store only; the engine position is not involved)
+
+# runtime rejections leave no trace
+FOK is not supported: rejected ORDER_TIF_UNSUPPORTED
+price off the tick: rejected ORDER_TICK_REJECTED
+buy beyond the balance: rejected QUANTUM_BOUND_REJECTED
+both positions in one asset: rejected ORDER_ASSET_MISMATCH
+state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=3750 dave-gbp=0 dave-usd=3750 erin-gbp=1000 erin-usd=1000 frank-gbp=0 frank-usd=1000 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=5.4425 GBP=8.45 total USD=34500 GBP=19000
+
+# credit line bound
+carol (line 500) buys 3000 at 1.30: NEW remaining=3000 id=order16
+dave (no line) buys 3000 at 1.30: rejected QUANTUM_BOUND_REJECTED
+state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=-150 dave-gbp=0 dave-usd=3750 erin-gbp=1000 erin-usd=1000 frank-gbp=0 frank-usd=1000 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=5.4425 GBP=8.45 total USD=34500 GBP=19000
+
+# market orders by budget and by quantity
+erin sells 100 at 2.00: NEW remaining=100 id=order17
+frank buys with a budget of 150: FILLED remaining=0 id=order18 | fill 75 at 2 for 150 fee 0.075 GBP
+frank buys 10 by quantity: FILLED remaining=0 id=order19 | fill 10 at 2 for 20 fee 0.01 GBP
+frank buys 100 by quantity, only 15 left: CANCELED remaining=85 id=order20 | fill 15 at 2 for 30 fee 0.015 GBP
+market order without size: rejected OX003
+market order with both sizes: rejected OX004
+state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=-150 dave-gbp=0 dave-usd=3750 erin-gbp=900 erin-usd=1199.9 frank-gbp=99.9 frank-usd=800 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=5.5425 GBP=8.55 total USD=34500 GBP=19000
+
+# self-trade prevention cancels the newest order
+erin sells 20 at 2.00: NEW remaining=20 id=order21
+erin buys 10 at 2.00 from herself: CANCELED remaining=10 id=order22
+state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=-150 dave-gbp=0 dave-usd=3750 erin-gbp=880 erin-usd=1199.9 frank-gbp=99.9 frank-usd=800 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=5.5425 GBP=8.55 total USD=34500 GBP=19000
+
+# the transaction is refused after the order was accepted
+alice sells 10 at 1.40 then a check refuses: rejected OX003
+state alice-gbp=2000 alice-usd=6246.875 bob-gbp=4995 bob-usd=3750 carol-gbp=0 carol-usd=-150 dave-gbp=0 dave-usd=3750 erin-gbp=880 erin-usd=1199.9 frank-gbp=99.9 frank-usd=800 gina-gbp=6650 gina-usd=4112.8225 hank-gbp=2997 hank-usd=6350 ivan-gbp=800 ivan-usd=279.86 judy-gbp=549.55 judy-usd=4255
+fees USD=5.5425 GBP=8.55 total USD=34500 GBP=19000

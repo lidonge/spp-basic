@@ -57,7 +57,11 @@
                         <goals><goal>test-jar</goal></goals>
                         <configuration>
                             <classifier>testing</classifier>
-                            <includes><include>**/AtomicServiceTesting*.class</include></includes>
+                            <includes>
+                                <include>**/AtomicServiceTesting*.class</include>
+                                <include>**/order/golden/**</include>
+                                <include>opex-golden/**</include>
+                            </includes>
                         </configuration>
                     </execution>
                 </executions>
