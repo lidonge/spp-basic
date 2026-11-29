@@ -14324,6 +14324,26 @@ public class AppSemanticsTest {
     }
 
     @Test
+    public void aRoleCollectionOfAStoredPlayerIsKeyedByThePlayer() throws Exception {
+        String spp = """
+                domain pieces;
+                Entity Slot { String owner; quantum BigDecimal(15,0) pieces; }
+                Role Giving;
+                take Slot as Giving;
+                atomic query findGivings(Giving[] givings);
+                """;
+        String app = """
+                domain pieces;
+                tables entities { table SLOTS(Slot) { primarykey(Slot.owner); } }
+                scope { local { repository(argument(0, %s.owner), givings) findGivings; } }
+                """;
+        var byRole = compileDomainWithRepository(spp, app.formatted("Giving")).validateRepositoryHydrationDeclarations();
+        assertTrue(byRole.toString(), byRole.stream().anyMatch(error -> error.contains("keys the role collection Giving by the role")));
+        var byPlayer = compileDomainWithRepository(spp, app.formatted("Slot")).validateRepositoryHydrationDeclarations();
+        assertTrue(byPlayer.toString(), byPlayer.isEmpty());
+    }
+
+    @Test
     public void loopTransferEndpointsAreElementsOfParticipantCollectionParameters() throws Exception {
         var domain = compileDomain("""
                 domain loops;

@@ -9698,6 +9698,13 @@ public class SppDomain {
                             + rule.getObjectType() + " or be a mapped role of that participant.");
                 } else service.setRepositoryResultProjection(rule.responseMethodName(), projection);
             }
+            if (target.getArrayDimension() == 1 && target.getType() instanceof SppClass keyedRole
+                    && rule.getObjectType().equals(keyedRole.getName())
+                    && SharedPlayerBinding.player(this, keyedRole) instanceof SppClass keyedPlayer && keyedPlayer != keyedRole
+                    && !isStoredEntity(keyedRole) && isStoredEntity(keyedPlayer))
+                errors.add("Repository query " + service.getFuncName() + " keys the role collection " + keyedRole.getName()
+                        + " by the role, but the rows belong to its player: key it by " + keyedPlayer.getName() + ", for example argument(0, "
+                        + keyedPlayer.getName() + ".field).");
             if (target.getArrayDimension() > 1) errors.add("Repository queries support scalar participants or one-dimensional participant collections.");
             boolean collectionKey = rule.keyTargets().stream().anyMatch(key -> {
                 int index = key.argumentIndex();
@@ -9711,6 +9718,11 @@ public class SppDomain {
                     && target.getArrayDimension() != 0 && !isIdentityBatchQuery(service, rule, target))
                 errors.add("Locked/optional repository query " + service.getFuncName() + " requires a scalar participant; collection queries accept empty results.");
         }
+    }
+
+    private boolean isStoredEntity(SppClass type) {
+        return ruleBlock.getAppTables().stream().flatMap(group -> group.getAppTableList().stream())
+                .anyMatch(table -> table.getEntity() == type);
     }
 
     private boolean isIdentityBatchQuery(SppService service, RepositoryHydrationRule rule, SppLocalVar target) {

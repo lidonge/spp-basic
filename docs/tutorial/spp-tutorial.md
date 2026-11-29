@@ -393,7 +393,9 @@ quantum update moveSlip(Slip, Giving[], Receiving[]) {
 ```
 
 The scenario keys the positions once per kind, finds them with a plural find
-and calls `moveSlip(slip, givings, receivings)` in a transaction. The two
+keyed by the player (`repository(argument(0, Slot.owner), argument(0, Slot.kind),
+givings) using records findGivings;`; keying the role collection by the role is
+refused, because the rows belong to the player) and calls `moveSlip(slip, givings, receivings)` in a transaction. The two
 collections may be roles of one player, or one collection of the player
 (`for (Slot source : slots) { for (Slot target : slots) { ... } }`). Both are
 resolved as positions of the player's conserved attribute, so the transfers move
@@ -403,7 +405,10 @@ scalar source to a collection of members is unchanged.
 
 The transaction locks every position of both collections before the body runs,
 in the order of attribute then position key, so two slips moving between the
-same positions in opposite directions never wait on each other. A position is
+same positions in opposite directions never wait on each other. Each plural
+find locks the rows it reads, so two slips in opposite directions that find their
+two role collections with two finds can still wait on each other there; one plural
+find over one player collection reads both holders in key order. A position is
 one object: key it once in its collection however many lines move it, and the
 legs that touch it accumulate on it. A key that occurs twice in a collection, or
 once in each of two collections, is rejected with

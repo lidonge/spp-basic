@@ -192,13 +192,13 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
      * order, whatever the loop visits first, so opposite transfers over the same positions cannot deadlock.
      */
     private void lockPerformers(Map<PerformerKey, Boolean> performers) {
-        if (collectionAttributes.stream().noneMatch(definition -> definition.endpoints() != null)) return;
+        if (collectionAttributes.stream().noneMatch(definition -> definition.endpoints() != null && definition.endpoints().size() > 1)) return;
         if (mappedPerformerExists == null) throw new IllegalStateException("QUANTUM_PLAY_LOOKUP_UNAVAILABLE");
         java.util.TreeSet<PerformerKey> reachable = new java.util.TreeSet<>(java.util.Comparator
                 .comparing(PerformerKey::objectType).thenComparing(PerformerKey::objectId));
         playedAttributes.values().forEach(played -> collectPerformers(participant(played.logical()), played.endpoints(), reachable));
         for (CollectionAttribute definition : collectionAttributes) {
-            if (definition.endpoints() == null) continue;
+            if (definition.endpoints() == null || definition.endpoints().size() == 1) continue;
             for (Object member : members(arguments[definition.argumentIndex()]))
                 if (member != null) collectPerformers(member, definition.endpoints(), reachable);
         }
@@ -404,11 +404,14 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         if (mappedPerformerExists == null) throw new IllegalStateException("QUANTUM_PLAY_LOOKUP_UNAVAILABLE");
         QuantumAttribute selected = null;
         String selectedId = null;
+        // A member whose role has one provider needs no existence test to pick it: a position that is not there yet
+        // is opened by the credit, as for members of an entity collection.
+        boolean sole = logical.collectionMember() != null && endpoints.size() == 1;
         for (var endpoint : endpoints) {
             String id = mappedObjectId(participant(logical), endpoint);
             if (id == null) continue;
             var key = new PerformerKey(objectType(endpoint.attributeId()), id);
-            if (!performers.computeIfAbsent(key, candidate ->
+            if (!sole && !performers.computeIfAbsent(key, candidate ->
                     mappedPerformerExists.test(candidate.objectType(), candidate.objectId()))) continue;
             if (selected != null)
                 throw new IllegalStateException("QUANTUM_PLAY_AMBIGUOUS: " + logical.attributeId());

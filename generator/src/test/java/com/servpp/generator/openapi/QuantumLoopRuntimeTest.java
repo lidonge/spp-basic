@@ -33,8 +33,6 @@ public class QuantumLoopRuntimeTest {
             atomic query findGivings(Giving[]);
             atomic query findReceivings(Receiving[]);
             atomic query findSlots(Slot[]);
-            atomic query findGivingSlots(Giving[]);
-            atomic query findReceivingSlots(Receiving[]);
             // One key per kind on the slip: a position is one object however many lines move it.
             atomic calculate keySlip(Slip, Giving[], Receiving[]) {
                 givings = new Giving[] {};
@@ -153,14 +151,6 @@ public class QuantumLoopRuntimeTest {
                     moveSlip(slip, givings, receivings);
                 }
             }
-            Scenario serial transferBySlot(Slip, Giving[], Receiving[]) {
-                transaction {
-                    keySlip(slip, givings, receivings);
-                    findGivingSlots(givings);
-                    findReceivingSlots(receivings);
-                    moveSlip(slip, givings, receivings);
-                }
-            }
             Scenario serial overdrawAndRepay(Slip, Slot[]) {
                 transaction {
                     keySlots(slip, slots);
@@ -195,11 +185,9 @@ public class QuantumLoopRuntimeTest {
                 tables entities { table SLOTS(Slot) { primarykey(Slot.owner, Slot.kind); } }
                 quantumStore values { attribute Slot.pieces; }
                 scope { local {
-                    repository(argument(0, Giving.owner), argument(0, Giving.kind), givings) using records findGivings;
-                    repository(argument(0, Receiving.owner), argument(0, Receiving.kind), receivings) using records findReceivings;
+                    repository(argument(0, Slot.owner), argument(0, Slot.kind), givings) using records findGivings;
+                    repository(argument(0, Slot.owner), argument(0, Slot.kind), receivings) using records findReceivings;
                     repository(argument(0, Slot.owner), argument(0, Slot.kind), slots) using records findSlots;
-                    repository(argument(0, Slot.owner), argument(0, Slot.kind), givings) using records findGivingSlots;
-                    repository(argument(0, Slot.owner), argument(0, Slot.kind), receivings) using records findReceivingSlots;
                     quantum resource(movement, Slot.pieces) moveSlip;
                     quantum resource(movement, Slot.pieces) moveWithin;
                     quantum resource(movement, Slot.pieces) moveBoth;
@@ -239,7 +227,6 @@ public class QuantumLoopRuntimeTest {
     }
 
     @Test public void roleCollectionsOfOnePlayerTransferInALoop() throws Exception { run("loop"); }
-    @Test public void roleCollectionsHydrateFromTheirPlayersKeys() throws Exception { run("bySlot"); }
     @Test public void aRepeatedKindMovesTheSamePositionsTwice() throws Exception { run("repeated"); }
     @Test public void aLegBelowItsBoundRollsBackEveryLeg() throws Exception { run("bound"); }
     @Test public void aLegThatOverdrawsFailsEvenIfALaterLegRepaysIt() throws Exception { run("repay"); }
@@ -280,10 +267,6 @@ public class QuantumLoopRuntimeTest {
                     expect(observer, 6, 0, 4, 5);
                     assertEquals(4, observer.findAll().size());
                 }
-                case "bySlot" -> {
-                    call(runtime, mapper, "transferBySlot", "A", "B", rows("X", 4, "Y", 5));
-                    expect(observer, 6, 0, 4, 5);
-                }
                 case "repeated" -> {
                     call(runtime, mapper, "transfer", "A", "B", rows("X", 4, "X", 3));
                     expect(observer, 3, 5, 7, 0);
@@ -323,11 +306,12 @@ public class QuantumLoopRuntimeTest {
                     assertEquals(4, observer.findAll().size());
                 }
                 case "concurrent" -> {
+                    // One plural find hydrates (and locks) the rows of both tellers in key order; two finds would lock in call order.
                     var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
                     List<java.util.concurrent.Future<?>> done = new java.util.ArrayList<>();
                     for (String[] direction : new String[][]{{"A", "B"}, {"B", "A"}}) done.add(pool.submit(() -> {
                         for (int i = 0; i < 25; i++) {
-                            try { call(runtime, mapper, "transfer", direction[0], direction[1], rows("X", 1, "Y", 1)); }
+                            try { call(runtime, mapper, "shuffle", direction[0], direction[1], rows("X", 1, "Y", 1), "slots"); }
                             catch (Exception failure) { throw new IllegalStateException(failure); }
                         }
                     }));
