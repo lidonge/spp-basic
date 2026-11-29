@@ -742,8 +742,15 @@ returns zero for the quantum fields and transfers fail with
 the role's read data. Switch the APP declaration to change providers between
 deployments.
 
-The consumer and providers must be deployed in one unified LOCAL JDBC store.
-The compiler reports distributed deployments as
+The consumer and providers must resolve every transfer endpoint to one quantum
+store: either one unified LOCAL JDBC store, or the same QService (`quantum {
+system: UNIFIED_SERVICE; resource: r; }` in every deploying environment, one
+`endpoint`, `namespace` and `serviceProtocol` in the PHY `quantumStore` of every
+domain that declares one). A consumer domain whose quantum roles are all played by
+other domains declares no store. With one QService every leg of the transaction
+is netted into one ONE_PHASE command; the quantum stage settles first, before the
+ordinary writes, and is reversed with a new `:reversal` command if a later stage
+fails. Endpoints on different stores are reported as
 `distributed cross-domain quantum transfer not yet supported (APP TCC pending)`.
 The `play ... by` spelling is provisional. Same-domain SPP `take` continues to
 define local role composition.
