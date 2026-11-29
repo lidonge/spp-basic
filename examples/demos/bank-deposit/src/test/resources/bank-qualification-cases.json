@@ -42,8 +42,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -93,8 +93,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -144,8 +144,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -195,8 +195,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -246,8 +246,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -297,8 +297,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -348,8 +348,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -399,8 +399,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -450,8 +450,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -501,8 +501,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -552,8 +552,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -603,8 +603,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -654,8 +654,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -705,8 +705,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -756,8 +756,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -807,8 +807,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -858,8 +858,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -909,8 +909,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -960,8 +960,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1011,8 +1011,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1062,8 +1062,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1113,8 +1113,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1164,8 +1164,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1215,8 +1215,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1266,8 +1266,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "FL0"
       }
     },
@@ -1317,8 +1317,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "RE0"
       }
     },
@@ -1368,8 +1368,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "AG0"
       }
     },
@@ -1419,8 +1419,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1470,8 +1470,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1521,8 +1521,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1572,8 +1572,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1623,8 +1623,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1674,8 +1674,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1725,8 +1725,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1776,8 +1776,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1827,8 +1827,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1878,8 +1878,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1929,8 +1929,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -1980,8 +1980,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2031,8 +2031,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2082,8 +2082,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2133,8 +2133,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2184,8 +2184,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2235,8 +2235,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2286,8 +2286,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2340,8 +2340,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2394,8 +2394,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2448,8 +2448,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "CR0"
       }
     },
@@ -2502,8 +2502,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2556,8 +2556,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2610,8 +2610,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2664,8 +2664,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2718,8 +2718,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },
@@ -2769,8 +2769,8 @@
       "cashChannel": {
         "teller": true,
         "channel": "Teller",
-        "transactionId": "GSA01102",
-        "transactionFamily": "GSA0110",
+        "transactionId": "DEP_CASH",
+        "transactionFamily": "DEP_FAMILY",
         "businessCode": "SA0"
       }
     },

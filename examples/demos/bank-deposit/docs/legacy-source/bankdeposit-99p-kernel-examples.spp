@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// Independent KSADEP0 expectations migrated from DepositKernelTest.
+// Independent the legacy deposit program expectations migrated from DepositKernelTest.
 // Negative amount is a kernel rejection; zero amount is valid for this calculation, not cash admission.
 Contract DepositKernelExampleFacts {
     DepositRequest request;

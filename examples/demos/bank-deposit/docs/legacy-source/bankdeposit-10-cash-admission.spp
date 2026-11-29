@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// GSA01102 normal cash entry, distinct from the zero-amount kernel.
+// DEP_CASH normal cash entry, distinct from the zero-amount kernel.
 Role BusinessDay { int date; }
 Role AccountEligibility {
     String accountId;
@@ -37,7 +37,7 @@ atomic check checkDepositEligibility(DepositRequest d, AccountEligibility a, Dep
     }
     require(product.maximumBalance <= 0 || d.amount + a.accountBalance <= product.maximumBalance, "EN175");
 }
-// Cash-only subset of KSADEP0 warning/authorization. Parameter values are queried facts.
+// Cash-only subset of the legacy deposit program warning/authorization. Parameter values are queried facts.
 Role CashAuthorizationPolicy {
     double warningThreshold;
     double tellerLimit;

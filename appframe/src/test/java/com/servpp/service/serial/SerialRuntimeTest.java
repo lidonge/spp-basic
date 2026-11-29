@@ -158,11 +158,11 @@ public class SerialRuntimeTest {
     @Test public void gaplessEngineCoexistsWithALegacyCounterTable() throws Exception {
         var ds = h2("serial_rt_legacy");
         try (var c = ds.getConnection(); var s = c.createStatement()) {
-            s.executeUpdate("CREATE TABLE CCMSRL2 (BRANCH_KEY VARCHAR(200) PRIMARY KEY, LAST_NO BIGINT NOT NULL)");
-            s.executeUpdate("INSERT INTO CCMSRL2 VALUES ('r', 41)");
+            s.executeUpdate("CREATE TABLE SERIAL_TABLE (BRANCH_KEY VARCHAR(200) PRIMARY KEY, LAST_NO BIGINT NOT NULL)");
+            s.executeUpdate("INSERT INTO SERIAL_TABLE VALUES ('r', 41)");
         }
         var binding = binding(rule(GaplessCounterEngine.class.getName(),
-                Map.of("table", "CCMSRL2", "keyColumn", "BRANCH_KEY", "valueColumn", "LAST_NO"), "gapless", "true"));
+                Map.of("table", "SERIAL_TABLE", "keyColumn", "BRANCH_KEY", "valueColumn", "LAST_NO"), "gapless", "true"));
         var row = new Row();
         JdbcTransactionScope.execute(ds, c -> { insert(row, "seqNo", binding); return null; });
         assertEquals("the legacy counter is the last number issued", 42, row.getSeqNo());

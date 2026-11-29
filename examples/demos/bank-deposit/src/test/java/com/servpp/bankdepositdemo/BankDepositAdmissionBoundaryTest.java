@@ -62,7 +62,7 @@ public class BankDepositAdmissionBoundaryTest {
     @Test public void crossBranchMinimumFeeIsPersistedInBothFeeLines() throws Exception {
         try (var demo = new BankDepositTestSupport()) {
             open(demo);
-            demo.call("registerFeeSchedule",Map.of("depositFeeRate",Map.of("customerNumber","FEE-CUSTOMER","tariff","SAC00001",
+            demo.call("registerFeeSchedule",Map.of("depositFeeRate",Map.of("customerNumber","FEE-CUSTOMER","tariff","TRF00001",
                     "rate",0.001,"discount",1,"fixedAmount",1,"minimum",2,"maximum",50)));
             var result = demo.call("depositCash",crossBranchInput());
             assertEquals("SUCCEEDED",result.path("cashDepositAgreement").path("resultInfo").path("status").asText());

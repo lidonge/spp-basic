@@ -13,9 +13,9 @@ atomic calculate configureCrossBranchFeeExample(context CashExample example) {
     example.postingKey.tradeId = example.command.id;
     example.tariffRecord = new DepositTariffRateRecord();
     example.tariffRecord.customerId = example.seed.feeParty.customerId;
-    example.tariffRecord.tariff = "SAC00001";
+    example.tariffRecord.tariff = "TRF00001";
     example.tariffRecord.rate = new DepositFeeRate();
-    example.tariffRecord.rate.tariff = "SAC00001";
+    example.tariffRecord.rate.tariff = "TRF00001";
     example.tariffRecord.rate.rate = 0.001;
     example.tariffRecord.rate.discount = 1;
     example.tariffRecord.rate.fixedAmount = 1;
@@ -28,7 +28,7 @@ atomic calculate configureCrossBranchFeeExample(context CashExample example) {
 atomic check verifyCrossBranchFeeExample(CashExample example) {
     require(example.lifecycle.execution.status == "Committed", "EXAMPLE_FEE_NOT_COMMITTED");
     require(example.lifecycle.execution.work.fee.applicable && example.lifecycle.execution.work.fee.range == 1
-        && example.lifecycle.execution.work.fee.tariff == "SAC00001"
+        && example.lifecycle.execution.work.fee.tariff == "TRF00001"
         && example.lifecycle.execution.work.fee.fee == 2, "EXAMPLE_CROSS_BRANCH_FEE");
     require(example.observed.version == 1 && example.observed.eligibility.accountBalance == 700,
         "EXAMPLE_FEE_ACCOUNT_BALANCE");

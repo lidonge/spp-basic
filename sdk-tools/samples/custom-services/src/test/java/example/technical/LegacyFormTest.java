@@ -22,7 +22,7 @@ public class LegacyFormTest {
         assertEquals(63, bytes.length);
         assertEquals(0, bytes[0]);
         assertEquals(63, bytes[1]);
-        assertEquals("PZZZ7602clé        " + " ".repeat(11) + "-12.5020240229a      1b     10",
+        assertEquals("RSV00001clé        " + " ".repeat(11) + "-12.5020240229a      1b     10",
                 new String(bytes, 2, 61, StandardCharsets.UTF_8));
         var result = ReserveSlipForm.read(bytes);
         assertEquals(slip(), result);
@@ -38,7 +38,7 @@ public class LegacyFormTest {
         assertThrows(IllegalArgumentException.class, () -> ReserveSlipForm.read(Arrays.copyOf(bytes, 62)));
         bytes[2] = 'X';
         assertThrows(IllegalArgumentException.class, () -> ReserveSlipForm.read(bytes));
-        bytes[2] = 'P';
+        bytes[2] = 'R';
         bytes[46] = '0';
         bytes[45] = '3';
         assertThrows(java.time.DateTimeException.class, () -> ReserveSlipForm.read(bytes));

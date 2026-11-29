@@ -17,7 +17,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -53,7 +53,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -66,7 +66,7 @@
       "fee": 6,
       "variableAmount": 5,
       "range": 1,
-      "tariff": "SAC00001",
+      "tariff": "TRF00001",
       "applicable": true
     },
     "service": "previewDepositFee"
@@ -89,7 +89,7 @@
         "regionCode": "0002"
       },
       "depositFeeRate": {
-        "tariff": "SAP00001",
+        "tariff": "TRF00002",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -102,7 +102,7 @@
       "fee": 6,
       "variableAmount": 5,
       "range": 2,
-      "tariff": "SAP00001",
+      "tariff": "TRF00002",
       "applicable": true
     },
     "service": "previewDepositFee"
@@ -125,7 +125,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -138,7 +138,7 @@
       "fee": 2,
       "variableAmount": 0,
       "range": 1,
-      "tariff": "SAC00001",
+      "tariff": "TRF00001",
       "applicable": true
     },
     "service": "previewDepositFee"
@@ -161,7 +161,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -174,7 +174,7 @@
       "fee": 2,
       "variableAmount": 1,
       "range": 1,
-      "tariff": "SAC00001",
+      "tariff": "TRF00001",
       "applicable": true
     },
     "service": "previewDepositFee"
@@ -197,7 +197,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -210,7 +210,7 @@
       "fee": 6,
       "variableAmount": 5,
       "range": 1,
-      "tariff": "SAC00001",
+      "tariff": "TRF00001",
       "applicable": true
     },
     "service": "previewDepositFee"
@@ -233,7 +233,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -246,7 +246,7 @@
       "fee": 50,
       "variableAmount": 49,
       "range": 1,
-      "tariff": "SAC00001",
+      "tariff": "TRF00001",
       "applicable": true
     },
     "service": "previewDepositFee"
@@ -269,7 +269,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -282,7 +282,7 @@
       "fee": 50,
       "variableAmount": 50,
       "range": 1,
-      "tariff": "SAC00001",
+      "tariff": "TRF00001",
       "applicable": true
     },
     "service": "previewDepositFee"
@@ -305,7 +305,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.005,
         "discount": 1,
         "fixedAmount": 0.03,
@@ -318,7 +318,7 @@
       "fee": 0.04,
       "variableAmount": 0.01,
       "range": 1,
-      "tariff": "SAC00001",
+      "tariff": "TRF00001",
       "applicable": true
     },
     "service": "previewDepositFee"
@@ -341,7 +341,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.005,
         "discount": 1,
         "fixedAmount": 0.03,
@@ -354,7 +354,7 @@
       "fee": 0.03,
       "variableAmount": 0,
       "range": 1,
-      "tariff": "SAC00001",
+      "tariff": "TRF00001",
       "applicable": true
     },
     "service": "previewDepositFee"
@@ -377,7 +377,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.01,
         "discount": 1,
         "fixedAmount": 0,
@@ -390,7 +390,7 @@
       "fee": 0,
       "variableAmount": 1,
       "range": 1,
-      "tariff": "SAC00001",
+      "tariff": "TRF00001",
       "applicable": true
     },
     "service": "previewDepositFee"
@@ -413,7 +413,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -449,7 +449,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -479,7 +479,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -509,7 +509,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAP00001",
+        "tariff": "TRF00002",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,
@@ -539,7 +539,7 @@
         "regionCode": "0001"
       },
       "depositFeeRate": {
-        "tariff": "SAC00001",
+        "tariff": "TRF00001",
         "rate": 0.001,
         "discount": 0.5,
         "fixedAmount": 1,

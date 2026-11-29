@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// Independent expectations from CCMDAT1/CSAPRD2, migrated from BankCalendarTest.
+// Independent expectations from the legacy date module/the legacy product module A, migrated from BankCalendarTest.
 Contract BankCalendarExampleFacts {
     BankDate start;
     BankDate end;

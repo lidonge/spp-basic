@@ -143,7 +143,7 @@ atomic check checkBankDepositCashReversalPath(DepositOperatorFacts, CashChannel)
     require(
         cashChannel.teller
             && cashChannel.channel == "Teller"
-            && cashChannel.transactionId == "GSA01102"
+            && cashChannel.transactionId == "DEP_CASH"
             && depositOperatorFacts.operationCode == "1102"
             && depositOperatorFacts.transactionPrefix == "SA01102",
         RejectionCode.UNSUPPORTED_CASH_REVERSAL_PATH

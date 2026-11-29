@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// Normal cash-entry subset of GSA01102 and CSAQRY1, distinct from special channels.
+// Normal cash-entry subset of DEP_CASH and the legacy query module, distinct from special channels.
 Role CashAccountControl {
     String controllingInstitution;
     String controlStatus;
@@ -14,7 +14,7 @@ atomic check checkCashAccountControl(CashAccountControl control, AccountEligibil
 }
 atomic check checkCoreCashAccount(CashAccountControl control) {
     require(control.cancelledOn == 0, "EN113");
-    // CSAQRY1 permits real-estate deposits only through business code 1182, not cash 1102.
+    // the legacy query module permits real-estate deposits only through business code 1182, not cash 1102.
     require(control.productKind != "RealEstate", "EI090");
 }
 Scenario serial assessNormalCashDeposit(DepositRequest d, CashAccountControl control, AccountEligibility a,
@@ -27,7 +27,7 @@ Scenario serial assessNormalCashDeposit(DepositRequest d, CashAccountControl con
     assessCashAdmission(d, a, day, channel, policy, evidence, decision);
 }
 
-// KSADEP0 6100: business amount categories before runtime accounting rule selection.
+// the legacy deposit program: business amount categories before runtime accounting rule selection.
 Contract DepositAccounting {
     double transactionAmount;
     double depositIncrease;
@@ -114,7 +114,7 @@ atomic calculate prepareDepositAccountUpdate(DepositAccount before, context Depo
     after.loanState = before.loanState;
 }
 
-// KSADEP0 updates detail count by WK-DET-ITEM; the demo explicitly configures its item count.
+// the legacy deposit program updates detail count by the legacy item counter; the demo explicitly configures its item count.
 Role DepositDetailPolicy { int itemCount; }
 atomic calculate prepareDepositEligibilityUpdate(AccountEligibility before, BusinessDay day,
     DepositDetailPolicy details, context AdmissionDecision admission, context DepositPlan plan,
@@ -134,7 +134,7 @@ atomic calculate prepareDepositEligibilityUpdate(AccountEligibility before, Busi
     after.accountBalance = plan.newAccountBalance;
 }
 atomic check checkNormalCashDemoPath(CashChannel channel, DepositFeeContext feeContext) {
-    require(channel.teller && channel.channel == "Teller" && channel.transactionId == "GSA01102"
+    require(channel.teller && channel.channel == "Teller" && channel.transactionId == "DEP_CASH"
         && channel.channel == feeContext.channel, "UNSUPPORTED_CASH_DEMO_PATH");
 }
 Scenario serial prepareNormalCashDeposit(DepositRequest d, DepositAccount before, CashAccountControl control,

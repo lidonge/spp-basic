@@ -63,7 +63,7 @@ atomic check checkDepositReversalInvariant(DepositAccount current, context Origi
     require(plan.accountBalance == current.interestBase - current.overdraftInterest
         - current.collectionInterest - current.overdraftPrincipal - original.amount, "REVERSAL_NET_BALANCE_INVARIANT");
 }
-// KSADEP0:637 and 4610/4640: inverse existence does not replace business eligibility.
+// the legacy deposit program : inverse existence does not replace business eligibility.
 Role DepositReversalCapacity { boolean overdraftPermitted; double overdraftLimit; }
 atomic check checkDepositReversalCapacity(DepositAccount current, context OriginalDepositMovement original,
     DepositReversalCapacity capacity) {

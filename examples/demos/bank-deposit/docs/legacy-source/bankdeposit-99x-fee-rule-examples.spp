@@ -9,8 +9,8 @@ atomic calculate initializeFeeRuleExample(context FeeRuleExampleFacts example) {
     example.party.branchId = "001001001"; example.party.regionCode = "0001";
     example.channel = new DepositFeeContext(); example.channel.channel = "Teller"; example.channel.branchId = "001001002"; example.channel.regionCode = "0001";
     example.rate = new DepositFeeRate(); example.plan = new DepositFeePlan(); example.expected = new DepositFeePlan();
-    example.record = new DepositTariffRateRecord(); example.record.tariff = "SAC00001";
-    example.record.rate = new DepositFeeRate(); example.record.rate.tariff = "SAC00001";
+    example.record = new DepositTariffRateRecord(); example.record.tariff = "TRF00001";
+    example.record.rate = new DepositFeeRate(); example.record.rate.tariff = "TRF00001";
     example.record.rate.rate = 0.001; example.record.rate.discount = 0.5; example.record.rate.fixedAmount = 1;
     example.record.rate.minimum = 2; example.record.rate.maximum = 50;
     example.failure = null; example.expectedCode = "";

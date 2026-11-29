@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// Business interest-unit quantization, CSAPRD2 5300; dates supplied by shared calendar service.
+// Business interest-unit quantization, the legacy product module A; dates supplied by shared calendar service.
 Role InterestPeriod { double amount; double unit; int days; }
 Contract InterestProduct { double qualifiedAmount; double product; }
 atomic calculate calculateInterestProduct(InterestPeriod period, context InterestProduct result) {
@@ -9,7 +9,7 @@ atomic calculate calculateInterestProduct(InterestPeriod period, context Interes
     result.product = result.qualifiedAmount * period.days;
 }
 
-// CSAPRD2/CCMDAT1 function O: start included, end excluded.
+// the legacy product module A/the legacy date module function O: start included, end excluded.
 // The shared Gregorian functions decode representation; business selects ACT or deposit 360-day policy.
 Role BankDate { int encoded; int year; int month; int day; int epochDay; }
 Role InterestCalendar { String convention; }

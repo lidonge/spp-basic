@@ -160,7 +160,7 @@ public class BankDepositRepaymentTest {
                 snapshots.save(saved.objectType(), saved.objectId(), payload);
             }
             demo.call("registerFeeSchedule", Map.of("depositFeeRate", Map.of("customerNumber", "DEBT-CUSTOMER",
-                    "tariff", "SAC00001", "fixedAmount", 2, "minimum", 0, "maximum", 100, "discount", 1)));
+                    "tariff", "TRF00001", "fixedAmount", 2, "minimum", 0, "maximum", 100, "discount", 1)));
             var input = BankDepositTransactionTest.deposit(50);
             input.put("depositRequest", Map.of("amount", new BigDecimal(fractional ? "0.01" : "50"), "currency", "CNY", "valueDate", 20261007));
             input.put("depositInterestPolicy", Map.of("normalEnabled", true, "normalUnit", 1, "overdraftUnit", new BigDecimal(fractional ? "0.01" : "1")));

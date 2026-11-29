@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// Source-derived KSADEP0 4110/4111 and balance formulas in 4150.
+// Source-derived the legacy deposit program and balance formulas.
 // Account is an immutable input snapshot; plan contains proposed changes.
 
 Role DepositRequest {

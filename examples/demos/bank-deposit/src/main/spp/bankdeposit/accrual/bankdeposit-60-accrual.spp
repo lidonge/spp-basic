@@ -33,7 +33,7 @@ atomic calculate prepareNormalAccrualPeriod(DepositAccount, DepositInterestPolic
     normal.unit = depositInterestPolicy.normalUnit;
 }
 
-// CSAPRD4 uses ACT days for overdraft independently of the normal interest calendar.
+// the legacy product module B uses ACT days for overdraft independently of the normal interest calendar.
 
 atomic calculate calculateAccrual(
     DepositAccount,

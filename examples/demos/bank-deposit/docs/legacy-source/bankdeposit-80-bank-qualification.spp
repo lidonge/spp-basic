@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// CSAQRY1 9704/9709: decoded account and operator facts, with business selection in SPP.
+// the legacy query module: decoded account and operator facts, with business selection in SPP.
 Role DepositBankProfile {
     boolean normalSavings;
     boolean restrictedSubtype;
@@ -116,7 +116,7 @@ atomic check checkDepositBranchRange(DepositBankProfile account, DepositOperator
 atomic calculate mergeDepositNotices(context AdmissionDecision admission, context DepositNotices notices) {
     if (admission.executable && (notices.cardWarning != "" || notices.passbookWarning != "")) { admission.status = "Warning"; }
 }
-// KSADEP0:603 and CSAQRY1 5000/9751/9753. Reversal uses its own eligibility path.
+// the legacy deposit program and the legacy query module. Reversal uses its own eligibility path.
 atomic check checkCoreDepositReversalEligibility(CashAccountControl control, AccountEligibility account,
     DepositOperatorFacts operator) {
     require(account.status != "Closed", "EO082");

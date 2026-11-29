@@ -34,7 +34,7 @@ public class BankDepositTransactionTest {
         for (int slot=5;slot>=1;slot--) bands.add(Map.of("slot",slot,"threshold",0));
         input.put("agreementBands", bands);
         input.put("depositDetailPolicy", Map.of("itemCount", 1));
-        input.put("cashChannel", Map.of("teller", true, "channel", "Teller", "transactionId", "GSA01102"));
+        input.put("cashChannel", Map.of("teller", true, "channel", "Teller", "transactionId", "DEP_CASH"));
         input.put("cashAuthorizationPolicy", Map.of("tellerLimit", 100000));
         input.put("depositFeeParty", Map.of("accountKind", "NormalSavings", "branchNumber", "001", "regionCode", "R001"));
         input.put("depositFeeContext", Map.of("channel", "Teller", "branchNumber", "001", "regionCode", "R001"));
@@ -56,7 +56,7 @@ public class BankDepositTransactionTest {
         input.put("depositAccrualState", Map.of("accountNumber", "ACCOUNT-001"));
         input.put("cashDepositAgreement", Map.of("depositNumber", original.path("depositNumber").asText()));
         input.put("cashReversalAgreement", Map.of("businessDate", day, "newDetailItems", 1, "overnightMode2", overnight));
-        input.put("cashChannel", Map.of("teller", true, "channel", "Teller", "transactionId", "GSA01102"));
+        input.put("cashChannel", Map.of("teller", true, "channel", "Teller", "transactionId", "DEP_CASH"));
         input.put("depositOperatorFacts", Map.of("operationCode", "1102", "transactionPrefix", "SA01102"));
         return input;
     }
@@ -124,7 +124,7 @@ public class BankDepositTransactionTest {
     @Test public void reversalPersistsEightInverseLinesIncludingOriginalCashFee() throws Exception {
         try (var demo = new BankDepositTestSupport()) {
             open(demo);
-            demo.call("registerFeeSchedule",Map.of("depositFeeRate",Map.of("customerNumber","FEE-CUSTOMER","tariff","SAC00001","rate",0.001,"discount",0.5,"fixedAmount",1,"minimum",2,"maximum",50)));
+            demo.call("registerFeeSchedule",Map.of("depositFeeRate",Map.of("customerNumber","FEE-CUSTOMER","tariff","TRF00001","rate",0.001,"discount",0.5,"fixedAmount",1,"minimum",2,"maximum",50)));
             var input = deposit(10000);
             input.put("depositFeeParty",Map.of("accountKind","NormalSavings","customerNumber","FEE-CUSTOMER","branchNumber","001","regionCode","R001"));
             input.put("depositFeeContext",Map.of("channel","Teller","branchNumber","002","regionCode","R001"));

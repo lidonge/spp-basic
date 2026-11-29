@@ -3,7 +3,7 @@ Contract BankQualificationExampleFacts { DepositBankProfile profile; DepositOper
 atomic calculate initializeBankQualificationExample(context BankQualificationExampleFacts example) {
     example.profile = new DepositBankProfile(); example.operator = new DepositOperatorFacts();
     example.channel = new CashChannel(); example.channel.teller = true; example.channel.channel = "Teller";
-    example.channel.transactionId = "GSA01102"; example.channel.transactionFamily = "GSA0110"; example.channel.businessCode = "SA0";
+    example.channel.transactionId = "DEP_CASH"; example.channel.transactionFamily = "DEP_FAMILY"; example.channel.businessCode = "SA0";
     example.notices = new DepositNotices(); example.failure = null; example.expectedCode = "";
     example.profile.normalSavings = true;
     example.profile.restrictedSubtype = false;

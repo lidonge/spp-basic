@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// CSAPRD2 5500/5555: retain the five source slots, traversed 5 down to 1.
+// the legacy product module A: retain the five source slots, traversed 5 down to 1.
 // Normal and agreement periods have already been clipped/decoded by calendar services.
 
 Role AgreementBand {

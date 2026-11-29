@@ -82,8 +82,8 @@ atomic calculate assembleDepositReportCases(context DepositCompleteReportExample
             item.status = "Rejected"; item.code = rejected.failure.code;
             item.before = copy(rejected.seed); item.after = copy(rejected.observed); item.history = copy(rejected.history);
         }
-        item.sourceProgram = "GSA01102 / KSADEP0";
-        item.sourceParagraph = "KSADEP0:1481,1540-1768,1925-2067；详见docs/source-map.md";
+        item.sourceProgram = "legacy deposit posting kernel";
+        item.sourceParagraph = "旧存款过账内核（现金存入主路径）；详见docs/source-map.md";
         item.expectedOrigin = "SOURCE_DERIVED_WITH_DEMO_CONFIGURATION";
         item.businessDay = new BusinessDay(); item.authorizationLevel = "None";
         if (item.receipt != null) { item.request = copy(item.receipt.request); item.businessDay.date = item.receipt.accrual.endDate; }
@@ -93,14 +93,14 @@ atomic calculate assembleDepositReportCases(context DepositCompleteReportExample
             item.authorizationLevel = example.report.cash.pendingCommand.evidence.grantedLevel;
         }
         if (item.slot == 6) { item.authorizationLevel = example.report.cash.authorizedCommand.evidence.grantedLevel; }
-        if (item.slot == 5 || item.slot == 6) { item.sourceParagraph = "KSADEP0:750-860；GSYSEHRT；详见docs/source-map.md"; }
+        if (item.slot == 5 || item.slot == 6) { item.sourceParagraph = "旧存款内核与错误路由规则；详见docs/source-map.md"; }
         if (item.slot == 7) {
             item.request = copy(example.report.cash.replayCommand.request); item.businessDay = copy(example.report.cash.replayCommand.day);
             item.authorizationLevel = example.report.cash.replayCommand.evidence.grantedLevel;
             item.before = copy(example.report.cash.replayCurrent); item.after = copy(example.report.cash.replayCurrent);
             item.sourceParagraph = "原成交身份与重放为demo执行契约；详见docs/cash-execution-contract.md";
         }
-        if (item.slot == 8) { item.sourceParagraph = "KSADEP0:1802-1867,1990-2048；CSAPRD2/CSAPRD4；详见docs/source-map.md"; }
+        if (item.slot == 8) { item.sourceParagraph = "旧存款内核与产品计息模块；详见docs/source-map.md"; }
         if (item.slot == 9 || item.slot == 10) {
             CashExample rejected = example.report.controlRejected; if (item.slot == 10) { rejected = example.report.dateRejected; }
             item.request = copy(rejected.command.request); item.businessDay = copy(rejected.command.day);

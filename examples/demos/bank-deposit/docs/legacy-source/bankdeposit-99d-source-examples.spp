@@ -71,8 +71,8 @@ atomic calculate prepareOrdinaryCashExample(context CashExample example) {
     example.command.channel = new CashChannel();
     example.command.channel.teller = true;
     example.command.channel.channel = "Teller";
-    example.command.channel.transactionId = "GSA01102";
-    example.command.channel.transactionFamily = "GSA0110";
+    example.command.channel.transactionId = "DEP_CASH";
+    example.command.channel.transactionFamily = "DEP_FAMILY";
     example.command.channel.businessCode = "SA0";
     example.command.authorizationPolicy = new CashAuthorizationPolicy();
     example.command.authorizationPolicy.warningThreshold = 500;

@@ -16,7 +16,7 @@ atomic calculate initializeAdmissionRuleExample(context AdmissionRuleExampleFact
     example.policy = new CashAuthorizationPolicy(); example.policy.warningThreshold = 500; example.policy.tellerLimit = 1000;
     example.policy.levelAMultiplier = 2; example.policy.specialUsdLevelB = 1500; example.policy.specialUsdLevelA = 3000;
     example.channel = new CashChannel(); example.channel.teller = true; example.channel.channel = "Teller";
-    example.channel.transactionId = "GSA01102"; example.channel.transactionFamily = "GSA0110"; example.channel.businessCode = "SA0";
+    example.channel.transactionId = "DEP_CASH"; example.channel.transactionFamily = "DEP_FAMILY"; example.channel.businessCode = "SA0";
     example.evidence = new AuthorizationEvidence(); example.evidence.grantedLevel = "None";
     example.decision = new AdmissionDecision(); example.failure = null; example.expectedCode = "";
     example.control = new CashAccountControl(); example.control.controllingInstitution = ""; example.control.controlStatus = "Normal";

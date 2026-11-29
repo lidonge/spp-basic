@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// KSADEP0 6100: business amount categories before runtime accounting rule selection.
+// the legacy deposit program: business amount categories before runtime accounting rule selection.
 
 Role DepositAccounting {
     BigDecimal(19, 2) transactionAmount;

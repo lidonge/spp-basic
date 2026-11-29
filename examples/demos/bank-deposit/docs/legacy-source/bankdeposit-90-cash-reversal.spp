@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// legacy cash reversal policy: KSADEP0 4600/4630/4640, KSAFEE0 5500.
+// legacy cash reversal policy: the legacy deposit program the legacy fee program.
 // Original journal facts are immutable; counters/products start from CURRENT facts.
 Role CashReversalJournal {
     int transactionDate;
@@ -62,6 +62,6 @@ atomic calculate applyBankDepositCashReversal(DepositAccount current, context Or
 }
 
 atomic check checkBankDepositCashReversalPath(DepositOperatorFacts operator, CashChannel channel) {
-    require(channel.teller && channel.channel == "Teller" && channel.transactionId == "GSA01102"
+    require(channel.teller && channel.channel == "Teller" && channel.transactionId == "DEP_CASH"
         && operator.operationCode == "1102" && operator.transactionPrefix == "SA01102", "UNSUPPORTED_CASH_REVERSAL_PATH");
 }

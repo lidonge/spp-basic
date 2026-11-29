@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// KSADEP0 4140/4150; normal and overdraft periods both use the pre-trade account.
+// the legacy deposit program; normal and overdraft periods both use the pre-trade account.
 Role DepositInterestPolicy { boolean normalEnabled; double normalUnit; double overdraftUnit; }
 Role DepositAccrualState {
     int lastProductDate;
@@ -57,7 +57,7 @@ atomic calculate prepareDepositAccrualInputs(DepositAccount account, BusinessDay
     plan.startDate = before.state.lastProductDate;
     plan.endDate = day.date;
 }
-// CSAPRD4 5100/5200/5300: ACT days, explicit unit quantization, and source day-counter conditions.
+// the legacy product module B: ACT days, explicit unit quantization, and source day-counter conditions.
 atomic calculate calculateOverdraftAccrual(DepositAccount account, DepositAccrualInput before,
     InterestPeriod period, context DepositAccrualPlan plan) {
     require(account.overdraftPrincipal >= 0, "E1155");

@@ -160,8 +160,8 @@ public class BusinessCalculationGenerationTest {
         }
     }
 
-    @Test public void bocDenominationAndTotalRulesExecuteAsBusinessExpressions() throws Exception {
-        // MBD820 CHECK-INPUT: total equals summed detail amounts; CHECK-DENOM-MULTIPLE: REM = 0.
+    @Test public void denominationAndTotalRulesExecuteAsBusinessExpressions() throws Exception {
+        // Legacy rules: total equals summed detail amounts; remainder modulo the denomination is 0.
         SppDomain domain = compile("""
                 v.a = v.b + v.c;
                 v.allowed = v.a == v.total && v.b % v.c == 0;

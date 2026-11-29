@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// GSA01102 -> KSAFEE0 -> CSAFEE0, normal savings payee-only cash deposit path.
+// DEP_CASH -> the legacy fee program -> the legacy fee module, normal savings payee-only cash deposit path.
 // Branch identifiers and four-character cross-area codes are decoded/query facts.
 Role DepositFeeParty { String accountKind; String customerId; String branchId; String regionCode; }
 Role DepositFeeContext { String channel; String branchId; String regionCode; }
@@ -21,15 +21,15 @@ atomic calculate classifyDepositFee(DepositFeeParty party, DepositFeeContext cha
     plan.variableAmount = 0;
     plan.fee = 0;
     if (channel.channel == "Teller") {
-        // Other account kinds need the separate KCMFEE0 contract, outside this selected path.
+        // Other account kinds need the separate the legacy common fee program contract, outside this selected path.
         require(party.accountKind == "NormalSavings", "UNSUPPORTED_DEPOSIT_FEE_ACCOUNT");
         if (party.regionCode != channel.regionCode) {
             plan.range = 2;
-            plan.tariff = "SAP00001";
+            plan.tariff = "TRF00002";
         } else {
             if (party.branchId != channel.branchId) {
                 plan.range = 1;
-                plan.tariff = "SAC00001";
+                plan.tariff = "TRF00001";
             }
         }
         plan.applicable = plan.range > 0;

@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-// Independent five-slot CSAPRD2 expectations migrated from AgreementProductTest.
+// Independent five-slot the legacy product module A expectations migrated from AgreementProductTest.
 Contract AgreementProductExampleFacts {
     InterestPeriod normal;
     InterestPeriod overlap;

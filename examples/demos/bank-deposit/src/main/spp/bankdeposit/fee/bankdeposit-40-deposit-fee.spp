@@ -47,11 +47,11 @@ atomic calculate classifyDepositFee(DepositFeeParty, DepositFeeContext, DepositF
     if (depositFeeContext.channel == "Teller") {
         if (depositFeeParty.regionCode != depositFeeContext.regionCode) {
             depositFeePlan.range = 2;
-            depositFeePlan.tariff = "SAP00001";
+            depositFeePlan.tariff = "TRF00002";
         } else {
             if (depositFeeParty.branchNumber != depositFeeContext.branchNumber) {
                 depositFeePlan.range = 1;
-                depositFeePlan.tariff = "SAC00001";
+                depositFeePlan.tariff = "TRF00001";
             }
         }
         depositFeePlan.applicable = depositFeePlan.range > 0;

@@ -37,7 +37,7 @@ public class BankDepositBankNoticeTest {
                     "accountSeries","49927","cardLinked",true,"cardRecordFound",true,"cardLoss","Oral","passbookLoss","Written"));
             input.put("depositOperatorFacts",Map.of("branch","001","area","R001","province","P1","accountingCentre",true,
                     "operationCode","1102","transactionPrefix","SA01102","numericTeller",true,"mode","Online","agencySigned",false));
-            input.put("cashChannel",Map.of("teller",true,"channel","Teller","transactionId","GSA01102","businessCode","SA0"));
+            input.put("cashChannel",Map.of("teller",true,"channel","Teller","transactionId","DEP_CASH","businessCode","SA0"));
             input.put("cashAuthorizationPolicy",Map.of("tellerLimit",100000,"warningThreshold",500));
             var paid = demo.call("depositCash",input);
             assertEquals("SUCCEEDED",paid.path("cashDepositAgreement").path("resultInfo").path("status").asText());

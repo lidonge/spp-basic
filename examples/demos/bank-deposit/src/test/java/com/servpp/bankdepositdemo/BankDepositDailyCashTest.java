@@ -16,7 +16,7 @@ public class BankDepositDailyCashTest {
                 var input=deposit(payments[i]);
                 input.put("businessDay",Map.of("date",day));input.put("depositRequest",Map.of("amount",payments[i],"currency","CNY","valueDate",day));
                 input.put("cashAuthorizationPolicy",Map.of("warningThreshold",500,"tellerLimit",100000));
-                input.put("cashChannel",Map.of("teller",true,"channel","Teller","transactionId","GSA01102","businessCode","SA0"));
+                input.put("cashChannel",Map.of("teller",true,"channel","Teller","transactionId","DEP_CASH","businessCode","SA0"));
                 var result=demo.call("depositCash",input);
                 var stored=demo.readAccounts().path("accountEligibility");
                 amount(daily[i],stored.path("cashDepositedToday"));assertEquals(i+1,stored.path("detailCount").asInt());

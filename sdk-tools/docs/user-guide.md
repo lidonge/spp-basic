@@ -401,7 +401,7 @@ formHeader SlipHeader {
     length width 2;
     code width 8;
 }
-form ReserveSlip as "PZZZ7602" length 63 {
+form ReserveSlip as "RSV00001" length 63 {
     header SlipHeader;
     referenceCode at 11 width 12;
     amount width 17 decimal(15,2);
