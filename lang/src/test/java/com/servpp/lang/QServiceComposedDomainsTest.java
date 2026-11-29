@@ -46,12 +46,14 @@ public class QServiceComposedDomainsTest {
     private static final String UNIFIED_SERVICE = "transactions { mode: SAGA; resource: records; } "
             + "quantum { system: UNIFIED_SERVICE; resource: ledger; }";
 
+    private String extraPlay = "";
+
     /** The consumer moves its own Funds quantum into the provider's Position through a played role. */
     private SppProject project(String environment, String consumerStore, String providerStore) throws Exception {
         var project = new SppProject();
         parse(project, ".spp", """
                 domain provider;
-                Entity Position { String account; String currency; quantum decimal outstanding; }
+                Entity Position { String account; String currency; quantum decimal outstanding; String status; }
                 """);
         parse(project, ".app", """
                 domain provider;
@@ -60,6 +62,7 @@ public class QServiceComposedDomainsTest {
         parse(project, ".spp", """
                 domain consumer;
                 Role Funds { String wallet; quantum decimal amount; }
+                Role StateView { String accountCode; String(2) currency; String state; }
                 Role ConsumerRole { String accountCode; String(2) currency; quantum decimal claim; }
                 quantum update moveFunds(Funds consumerFunds, ConsumerRole played) {
                     consumerFunds.amount -> played.claim : 1.125;
@@ -74,7 +77,8 @@ public class QServiceComposedDomainsTest {
                 tables roles { table FUNDS(Funds) { primarykey(Funds.wallet); } }
                 scope { local { moveFunds; } }
                 %s
-                """.formatted(environment, PLAY));
+                %s
+                """.formatted(environment, PLAY, extraPlay));
         parse(project, ".phy", physical("consumer", consumerStore));
         parse(project, ".phy", physical("provider", providerStore));
         return project;
@@ -148,5 +152,15 @@ public class QServiceComposedDomainsTest {
         assertTrue(pending(errors(project(UNIFIED_SERVICE, service("http://127.0.0.1:1", "bank"), JDBC))));
         assertTrue(pending(errors(project("transactions { mode: SAGA; resource: records; }",
                 service("http://127.0.0.1:1", "bank"), service("http://127.0.0.1:1", "bank")))));
+    }
+
+    /** A play that moves no quantum (a read of the provider record) needs no coordinator in any mode. */
+    @Test public void aPlayWithoutQuantumIsAcceptedInEveryModeLikeLocal() throws Exception {
+        extraPlay = "play StateView by provider.Position { accountCode = account; currency = currency; state = status; }";
+        for (String environment : List.of(LOCAL, UNIFIED_SERVICE)) {
+            var store = environment == LOCAL ? JDBC : service("http://127.0.0.1:1", "bank");
+            var errors = errors(project(environment, store, store));
+            assertTrue(environment + " " + errors, errors.isEmpty());
+        }
     }
 }

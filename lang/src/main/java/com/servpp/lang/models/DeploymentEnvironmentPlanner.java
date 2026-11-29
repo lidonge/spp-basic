@@ -533,6 +533,15 @@ public final class DeploymentEnvironmentPlanner {
                             .map(field -> owner.quantumStoreAdapter(owner.quantumStoreNameForAttribute(
                                     performer.getName() + "." + field.getName()))).toList();
                     if (sameQServiceEverywhere(project, environments, List.of(owner), stores)) continue;
+                    if (stores.isEmpty()) {
+                        // A play that moves no quantum (a read of the provider record) needs no coordinator in any
+                        // mode: it runs in the consumer transaction, which commits as plain JDBC. It only needs the
+                        // provider deployed in the same application, and under LOCAL the shared database.
+                        if (environments.isEmpty() || environments.stream().anyMatch(env -> !env.getDomains().contains(owner.getName())
+                                || ("LOCAL".equals(domain.getRuleBlock().getDeploymentTransactionMode()) && !commonLocalStore(project, env))))
+                            errors.add(prefix + TCC_PENDING);
+                        continue;
+                    }
                     if (environments.isEmpty() || !"LOCAL".equals(domain.getRuleBlock().getDeploymentTransactionMode())
                             || environments.stream().anyMatch(env -> !env.getDomains().contains(owner.getName())
                                     || !commonLocalStore(project, env))
