@@ -31,7 +31,9 @@ public final class LocalDomainServices {
         return () -> { var previous = PROJECTIONS.get(); PROJECTIONS.set(shared); try { DomainServiceRouter.executeScope(action); } finally { PROJECTIONS.set(previous); } };
     }
     /** A call-site view of a participant with a compiler-validated target-to-source fact map. */
-    public record RoleArgument(Class<?> type, Class<?> sourceType, Map<String, String> fields) { }
+    public record RoleArgument(Class<?> type, Class<?> sourceType, Map<String, String> fields, boolean player) {
+        public RoleArgument(Class<?> type, Class<?> sourceType, Map<String, String> fields) { this(type, sourceType, fields, false); }
+    }
 
     public static void withRoleArguments(Object[] arguments, RoleArgument[] roles, java.util.function.Consumer<Object[]> call) {
         Object[] actual = arguments.clone();
@@ -139,6 +141,16 @@ public final class LocalDomainServices {
 
     private static void mergeRoleArgument(Object target, Object source, RoleArgument role) {
         mergeRole(target, source, role.fields());
+        if (role.player() && target != null && source != null) bindPerformer(target, source, role.sourceType());
+    }
+
+    /** A role handed to a call as its own player: the player that took part is the role's performer. */
+    private static void bindPerformer(Object role, Object player, Class<?> roleType) {
+        String name = roleType.getSimpleName();
+        var performers = new ArrayList<Object>(RoleIdentityContext.performers(role, name).orElse(List.of()));
+        performers.removeIf(existing -> existing == player || existing.getClass() == player.getClass());
+        performers.add(player);
+        RoleIdentityContext.attachPerformers(role, name, performers.toArray());
     }
 
     public static void mergeRole(Object target, Object source, Map<String, String> fields) {

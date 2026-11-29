@@ -38,5 +38,7 @@ public class StatementRoleBindingTest {
         var generated = Files.readString(java.resolve("generated/catalog/service/SimpleReadStock.java"));
         assertTrue(generated, generated.contains("withRoleArguments(new Object[]{selected}"));
         assertTrue(generated, generated.contains("Stock.class, generated.catalog.model.Selection.class"));
+        // The call receives the role's own player, so the runtime binds it as the performer of the role.
+        assertTrue(generated, generated.matches("(?s).*Stock.class, generated.catalog.model.Selection.class, java.util.Map.ofEntries\\([^;]*\\), true\\).*"));
     }
 }

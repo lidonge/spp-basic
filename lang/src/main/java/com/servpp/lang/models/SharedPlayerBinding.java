@@ -4,7 +4,8 @@ import java.util.*;
 import com.servpp.lang.general.IConstance.CompilationUnitType;
 
 /** Resolve compatible role views only through a single declared shared player. */
-public record SharedPlayerBinding(SppClass source, Map<String, String> fields) {
+public record SharedPlayerBinding(SppClass source, Map<String, String> fields, boolean toPlayer) {
+    public SharedPlayerBinding(SppClass source, Map<String, String> fields) { this(source, fields, false); }
     private record View(SppClass player, Map<String, String> fields) { }
 
     public static boolean exact(SppParameter actual, SppParameter formal) {
@@ -25,6 +26,8 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields) {
                 || !(formal.getType() instanceof SppClass to) || from == to) return null;
         var source = view(domain, from);
         var target = view(domain, to);
+        // The formal parameter is the player of the actual role: the call receives the role's performer.
+        boolean toPlayer = source != null && source.player == to;
         if (source != null && source.player == to) target = new View(to, sameFields(to));
         else if (target != null && target.player == from) source = new View(from, sameFields(from));
         if (source == null || target == null || source.player != target.player) return null;
@@ -39,7 +42,7 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields) {
                     || available.isQuantum() != field.isQuantum()) return null;
             mapped.put(field.getName(), original);
         }
-        return new SharedPlayerBinding(from, Collections.unmodifiableMap(mapped));
+        return new SharedPlayerBinding(from, Collections.unmodifiableMap(mapped), toPlayer);
     }
 
     public static SppClass player(SppDomain domain, SppClass role) {
@@ -132,7 +135,8 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields) {
 
     private String roleArgument(String type) {
         return "new com.servpp.service.runtime.LocalDomainServices.RoleArgument(" + type
-                + ".class, " + source.getPackageName() + "." + source.getName() + ".class, " + javaFields() + ")";
+                + ".class, " + source.getPackageName() + "." + source.getName() + ".class, " + javaFields()
+                + (toPlayer ? ", true" : "") + ")";
     }
 
     /** The call-site view of each argument, for the participants that book the call; null where passed as is. */
