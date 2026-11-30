@@ -56,6 +56,9 @@ the database. A row stored under `""` is therefore found by `""`, `null` and `" 
 policy reads those. The explicit form `by ..., x.f = BLANK` stays valid and gives the same result,
 and it remains the only way to read a blank part that is not declared blankable.
 
+A non-primary lookup (`unique findX by ...`) over a declared index field canonicalises the bound
+value in the same way, so every blank spelling matches the canonical stored form.
+
 For an undeclared part nothing changes: a blank part is a missing key and no SELECT is issued.
 
 ### Write
@@ -108,5 +111,5 @@ parts are unchanged.
 Tests with neutral names cover reading and writing a declared blank part through an entity
 participant, a role and a role with several takes; the undeclared part (blank stays a missing
 key, writes fail with `PERSISTENCE_MISSING_KEY`); the explicit BLANK override; a blank bound from
-another participant; a find followed by an update of a blank-keyed row; the object id round trip
+another participant; a unique lookup by a blankable index field; a find followed by an update of a blank-keyed row; the object id round trip
 and absence of collisions; and the compiler validation above.
