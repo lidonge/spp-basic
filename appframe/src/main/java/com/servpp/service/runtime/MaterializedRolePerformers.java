@@ -1,6 +1,10 @@
 package com.servpp.service.runtime;
 
 import java.lang.reflect.Array;
+import java.lang.reflect.GenericArrayType;
+import java.lang.reflect.ParameterizedType;
+import java.lang.reflect.Type;
+import java.lang.reflect.WildcardType;
 import java.util.*;
 
 /** Generated take mappings construct/backfill entity facts inside atomic service execution. */
@@ -95,23 +99,80 @@ public final class MaterializedRolePerformers {
     }
     public static void bind(List<Definition> definitions,Object[] roots) {
         Set<Object> visited=Collections.newSetFromMap(new IdentityHashMap<>());
-        for(Object root:roots) walk(definitions,root,visited);
+        List<Class<?>> roles=definitions.stream().map(Definition::role).distinct().collect(java.util.stream.Collectors.toUnmodifiableList());
+        for(Object root:roots) walk(definitions,roles,root,visited);
     }
-    private static void walk(List<Definition> definitions,Object value,Set<Object> visited) {
-        if(value==null || !visited.add(value)) return;
-        if(value instanceof Iterable<?> items) { for(Object item:items) walk(definitions,item,visited); return; }
-        if(value.getClass().isArray()) { for(int i=0;i<Array.getLength(value);i++) walk(definitions,Array.get(value,i),visited); return; }
+    private static void walk(List<Definition> definitions,List<Class<?>> roles,Object value,Set<Object> visited) {
+        if(value==null) return;
+        if(value instanceof Iterable<?> items) {
+            if(!visited.add(value)) return;
+            Class<?> lastClass=null; boolean lastReaches=false;
+            for(Object item:items) {
+                if(item==null) continue;
+                // consecutive elements of one class share the verdict: a collection of facts that hold no role costs no graph walk per element
+                if(item.getClass()!=lastClass) { lastClass=item.getClass(); lastReaches=reaches(lastClass,roles); }
+                if(lastReaches) walk(definitions,roles,item,visited);
+            }
+            return;
+        }
+        if(value.getClass().isArray()) {
+            if(!visited.add(value) || !reaches(value.getClass().getComponentType(),roles)) return;
+            for(int i=0;i<Array.getLength(value);i++) walk(definitions,roles,Array.get(value,i),visited);
+            return;
+        }
         if(value.getClass().getName().startsWith("java.") || value instanceof Number || value instanceof Enum<?> || value instanceof WireMappedEnum) return;
+        if(!visited.add(value)) return;
         try {
             for(Definition definition:definitions) {
                 if(!definition.role().isInstance(value)) continue;
                 if (isActive(definition,value) && !isBlankUnidentified(value)) materialize(definition,value);
             }
             for(var property:BeanProperties.of(value.getClass())) {
-                var getter=property.getReadMethod(); if(getter!=null) walk(definitions,getter.invoke(value),visited);
+                var getter=property.getReadMethod(); if(getter==null) continue;
+                // a property whose declared type cannot lead to a role (a table of plain facts) is not read, let alone walked
+                if(reaches(getter.getGenericReturnType(),roles)) walk(definitions,roles,getter.invoke(value),visited);
             }
         } catch(ReflectiveOperationException | java.beans.IntrospectionException failure) {
             throw new IllegalStateException("ROLE_ENTITY_MAPPING_FAILED",failure);
         }
+    }
+
+    private static final Map<List<Class<?>>,Map<Type,Boolean>> REACH=new java.util.concurrent.ConcurrentHashMap<>();
+    /** Whether a value declared as {@code type} can be, or hold anywhere below it, an instance of one of the role types. Memoized per role set. */
+    private static boolean reaches(Type type,List<Class<?>> roles) {
+        return REACH.computeIfAbsent(roles,k->new java.util.concurrent.ConcurrentHashMap<>())
+                .computeIfAbsent(type,t->reaches(t,roles,new HashSet<>()));
+    }
+    /** Conservative by declared types: Object, interfaces, raw and unbound types may hold anything and count as reaching. */
+    private static boolean reaches(Type type,List<Class<?>> roles,Set<Class<?>> seen) {
+        if(type instanceof Class<?> c) {
+            if(c.isArray()) return reaches(c.getComponentType(),roles,seen);
+            if(c.isPrimitive() || c.isEnum() || Number.class.isAssignableFrom(c) || WireMappedEnum.class.isAssignableFrom(c)) return false;
+            if(c==Object.class || c.isInterface()) return true;
+            if(c.getName().startsWith("java.")) return Iterable.class.isAssignableFrom(c);
+            for(Class<?> role:roles) if(role.isAssignableFrom(c) || c.isAssignableFrom(role)) return true;
+            if(!seen.add(c)) return false;
+            try {
+                for(var property:BeanProperties.of(c)) {
+                    var getter=property.getReadMethod();
+                    if(getter!=null && reaches(getter.getGenericReturnType(),roles,seen)) return true;
+                }
+            } catch(java.beans.IntrospectionException failure) { return true; }
+            return false;
+        }
+        if(type instanceof ParameterizedType p) {
+            Class<?> raw=(Class<?>) p.getRawType();
+            if(Iterable.class.isAssignableFrom(raw) && raw.getName().startsWith("java.")) {
+                for(Type argument:p.getActualTypeArguments()) if(reaches(argument,roles,seen)) return true;
+                return false;
+            }
+            return reaches(raw,roles,seen);
+        }
+        if(type instanceof GenericArrayType g) return reaches(g.getGenericComponentType(),roles,seen);
+        if(type instanceof WildcardType w) {
+            for(Type bound:w.getUpperBounds()) if(reaches(bound,roles,seen)) return true;
+            return false;
+        }
+        return true;
     }
 }
