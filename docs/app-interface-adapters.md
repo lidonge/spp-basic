@@ -29,7 +29,7 @@ calls other REST services, and the design (not yet built) for publishing events.
   `path.NAME` (a `{NAME}` placeholder of the path), `query.NAME` (a query parameter, declared in the OpenAPI as an
   optional query parameter), `body.A.B` (nested wire name in the JSON body) or `generate.uuid` (a server generated
   reference, for Initiate operations).
-* A participant is addressed by its short name, or by its type name when it has none (`CounterDepositInstruction.amount`);
+* A participant is addressed by its short name, or by its type name when it has none (`DepositInstruction.amount`);
   the runtime resolves both to the same request property.
 * A response entry is `wire.name=participant.field`. A dotted wire name produces a nested object. Absent or null
   values are omitted.
