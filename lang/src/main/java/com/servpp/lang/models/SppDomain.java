@@ -1151,7 +1151,7 @@ public class SppDomain {
     private void validateSourcePlanPhysicalCapabilities(List<String> errors) {
         var backends = ruleBlock.getAppPhysicalBackends();
         boolean localJdbcBackends = !backends.isEmpty() && backends.stream().allMatch(backend ->
-                List.of("localJdbc", "local-jdbc").contains(backend.getAdapterName()));
+                ("localJdbc".equals(backend.getAdapterName()) || "local-jdbc".equals(backend.getAdapterName())));
         var quantumBackends = backends.stream().filter(backend -> backend.getQuantumStoreName() != null
                 || backend.getBindings().stream().anyMatch(binding -> binding.getKind()
                     == com.servpp.lang.models.app.AppPhysicalBinding.Kind.quantum)).toList();
@@ -1160,7 +1160,7 @@ public class SppDomain {
         // Ordinary distributed backends do not determine the independent quantum store's capability.
         boolean centralizedQuantumJdbc = jdbcQuantumStores && !quantumBackends.isEmpty()
                 && quantumBackends.stream().allMatch(backend ->
-                    List.of("localJdbc", "local-jdbc").contains(backend.getAdapterName()));
+                    ("localJdbc".equals(backend.getAdapterName()) || "local-jdbc".equals(backend.getAdapterName())));
         // UNIFIED_SERVICE settles the managed transaction's quantum boundary through the settlement
         // service (one logical command to QService), the same boundary a LOCAL source plan builds.
         // A consumer domain whose quantum roles are played by another domain owns no store: it uses the

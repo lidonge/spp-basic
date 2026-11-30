@@ -716,7 +716,7 @@ public final class DeploymentEnvironmentPlanner {
             var domain = project.getDomain(name); if (domain == null) return false;
             var rules = domain.getRuleBlock();
             for (var backend : rules.getAppPhysicalBackends()) {
-                if (!List.of("localJdbc", "local-jdbc").contains(backend.getAdapterName())) return false;
+                if (!("localJdbc".equals(backend.getAdapterName()) || "local-jdbc".equals(backend.getAdapterName()))) return false;
                 String url = backend.getConfiguration().get("datasourceUrl");
                 if (url == null || url.isBlank()) return false;
                 String schema = backend.getConfiguration().getOrDefault("schema", "<default>");

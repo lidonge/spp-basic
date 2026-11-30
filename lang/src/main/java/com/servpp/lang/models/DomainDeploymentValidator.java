@@ -334,7 +334,7 @@ public final class DomainDeploymentValidator {
             var rules = domain.getRuleBlock();
             if (!rules.hasTransactionPolicy() || (rules.getDeploymentTransactionMode() != null && !"LOCAL".equals(rules.getDeploymentTransactionMode()))) continue;
             for (var backend : rules.getAppPhysicalBackends()) {
-                if (!List.of("localJdbc","local-jdbc").contains(backend.getAdapterName())) continue;
+                if (!("localJdbc".equals(backend.getAdapterName()) || "local-jdbc".equals(backend.getAdapterName()))) continue;
                 String datasource = backend.getConfiguration().getOrDefault("datasourceUrl",rules.getPhysicalConfiguration().get("datasourceUrl"));
                 String schema = backend.getConfiguration().getOrDefault("schema",rules.getPhysicalConfiguration().getOrDefault("schema","<default>"));
                 if (datasource != null) scopes.add(datasource + ":schema=" + schema);
