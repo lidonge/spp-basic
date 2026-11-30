@@ -90,9 +90,6 @@ public class QServiceBoundsAndReadsTest {
         var without = adapter(new Fake("ONE_PHASE"));
         assertTrue(with.supportsInvocationBounds());
         assertFalse(without.supportsInvocationBounds());
-        // the service checks the interval atomically: the application's own per-leg check is skipped for it only
-        assertFalse(with.checksLegBoundsLocally());
-        assertTrue(without.checksLegBoundsLocally());
     }
 
     @Test

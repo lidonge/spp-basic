@@ -297,22 +297,6 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         return from.attributeId().equals(to.attributeId()) && objectId(from).equals(objectId(to));
     }
 
-    /** Bounds are checked per leg of a loop: a later leg cannot repay a position that an earlier leg overdrew. */
-    void checkLegBounds(Object source, String sourceField, Object destination, String destinationField) {
-        for (QuantumAttribute attribute : List.of(endpoint(source, sourceField), endpoint(destination, destinationField))) {
-            Object participant = participant(attribute);
-            String property = actualProperty(attribute.argumentIndex(), attribute.propertyName());
-            var bound = QuantumInvocationBounds.find(participant, property);
-            if (bound == null) continue;
-            BigDecimal value = toBigDecimal(readNumberProperty(participant, property));
-            BigDecimal minimum = QuantumInvocationBounds.decimal(bound.minimum());
-            BigDecimal maximum = QuantumInvocationBounds.decimal(bound.maximum());
-            if (minimum != null && value.compareTo(minimum) < 0 || maximum != null && value.compareTo(maximum) > 0)
-                throw new QuantumBoundRejection(new QuantumConservationRecord(attribute.groupId(), attribute.attributeId(),
-                        objectId(attribute), value, BigDecimal.ZERO, value, minimum, maximum));
-        }
-    }
-
     private QuantumAttribute endpoint(Object instance, String property) {
         // A role passed where its player is expected reaches the body as a projected copy of the tracked participant.
         Object tracked = com.servpp.service.runtime.RoleArgumentAliases.original(instance);

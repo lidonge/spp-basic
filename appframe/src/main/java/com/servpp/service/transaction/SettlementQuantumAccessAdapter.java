@@ -70,12 +70,6 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         return service.capabilities().contains(QuantumSettlementService.Capability.INVOCATION_BOUNDS);
     }
 
-    /** A service that takes the intervals checks them atomically inside its command; no client-side pre-check. */
-    @Override
-    public boolean checksLegBoundsLocally() {
-        return !(service instanceof QServiceQuantumSettlement) || !supportsInvocationBounds();
-    }
-
     @Override
     public boolean locksRepositoryRows() {
         return !(service instanceof QServiceQuantumSettlement);

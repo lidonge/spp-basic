@@ -439,7 +439,7 @@ both roll back the slip, where the nested loops would silently do nothing or
 transfer twice. The key must cover the whole position identity here (owner and
 kind), otherwise the compiler reports `PICK_KEY_INCOMPLETE`. A field that the query hydrating the collection already fixes (for example `owner`, when the scenario finds the giver's positions by a scalar key participant) may be left out of the key: `pick givings by kind = line.kind`. Everything else in
 this section is unchanged: the whole collection is locked in key order, elements
-no line picks included, and bounds apply after each leg.
+no line picks included, and bounds are checked once on the net result.
 
 The same expression reads one element in a calculate or check, replacing a loop
 that searches a collection:
@@ -476,9 +476,13 @@ missing entry is the compile error `SPP_QUANTUM_BOUND_REQUIRED`, and a credit-on
 position needs none. The limit belongs to the transaction, not the account, so the
 scenario reads it from the customer contract.
 
-Bounds on the call, `bounds { givings.pieces: [0, null]; }`, are checked after
-each leg, so a later leg cannot repay a position an earlier leg overdrew. Any
-failure rolls back every leg of the slip. An endpoint must be a participant
+Bounds on the call, `bounds { givings.pieces: [0, null]; }`, are checked once per
+command, on the net resulting value of each position (together with the
+attribute's own bounds), in every mode. Legs apply as deltas, so a later leg
+can repay a position an earlier leg took below its minimum; only a final value
+outside its interval fails, as `QUANTUM_BOUND_REJECTED` naming the quantum
+(`LOWER_BOUND`/`UPPER_BOUND` from QService), and then every leg of the slip is
+rolled back. An endpoint must be a participant
 parameter or an element of a loop over a participant collection parameter. A
 local copy, an element of a local collection or of a collection that is a fact
 of another participant is refused with `SPP_QUANTUM_LOOP_ENDPOINT`. Run

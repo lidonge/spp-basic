@@ -45,7 +45,7 @@ A transfer inside a for-each moves the amount for each element. Both endpoints
 may be elements of two collections of one player (for example two roles over the
 same stored position), or of one player collection. Each element is a distinct
 position of the player's attribute, locked up front in attribute and key order,
-and the loop's legs net as one group. Bounds hold after every leg. Compile
+and the loop's legs net as one group. Bounds are checked once on the net result of the command, not after each leg. Compile
 rule `SPP_QUANTUM_LOOP_ENDPOINT` refuses endpoints that are not parameters or
 elements of a loop over a participant collection parameter. A position keyed
 twice is `QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED`.
@@ -82,7 +82,7 @@ collection that is not a parameter is refused by `SPP_QUANTUM_LOOP_ENDPOINT`.
 collection order); in a quantum update a pick that finds nothing is still a
 rejection. A key whose value is null matches nothing. The collection is still
 locked whole, sorted, before the body runs, so elements no line picks take part
-in the lock order, and per-leg bounds and `QUANTUM_SELF_TRANSFER` apply as in the
+in the lock order, and net bounds and `QUANTUM_SELF_TRANSFER` apply as in the
 loop form. The local cannot be assigned (`PICK_REASSIGNED`). The compiler lowers a
 pick to the for-each and match count it abbreviates.
 

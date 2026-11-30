@@ -279,7 +279,7 @@ public class DefaultTransactionManager {
             if (entry.executor().getService() instanceof RemoteGeneratedService)
                 throw new IllegalStateException("REMOTE_SERVICE_QUANTUM_BOUNDS_TRANSPORT_UNSUPPORTED");
         }
-        QuantumInvocationBounds.execute(bounds, () -> QuantumTransferExecution.execute(entry.executor().getService(), context, quantumAccessAdapter, () -> {
+        QuantumInvocationBounds.execute(bounds, () -> QuantumTransferExecution.execute(entry.executor().getService(), context, () -> {
             strategy(entry).beforeExecute(context, entry.participant());
             executed.add(entry);
             entry.executor().execute();
