@@ -299,6 +299,16 @@ public class GeneratorUtil {
             throws MojoExecutionException, MojoFailureException {
         boolean matchedProfile = physicalProfile == null || physicalProfile.isBlank()
                 || hasMatchingPhysicalProfile(sppSourceDirectory, physicalProfile);
+        // Shared environments are declared once and inherited from any file: register them all before any file is applied.
+        for (File file : sourceFiles(sppSourceDirectory, ".phy", f -> matchesPhysicalProfile(f, physicalProfile),
+                physicalFileComparator(physicalProfile))) {
+            try {
+                var compiler = new AppCompiler(file, sppProject);
+                compiler.registerSharedEnvironments(compiler.parse());
+            } catch (IOException e) {
+                throw new MojoExecutionException("Failed to compile S++ source file " + file + ".", e);
+            }
+        }
         List<ParseTreeListener> listeners = compileAntlr(sppSourceDirectory, sppProject, ".phy",
                 file -> matchesPhysicalProfile(file, physicalProfile),
                 physicalFileComparator(physicalProfile), antlrCompiler);

@@ -58,11 +58,36 @@ public class AppCompiler extends AntlrCompiler{
             @Override public void walk(ParseTreeListener listener, org.antlr.v4.runtime.tree.ParseTree tree) {
                 if (tree instanceof AppParser.RuleBlockContext block && pass != Pass.ALL
                         && declaresTables(block) != (pass == Pass.TABLES)) return;
-                if (tree instanceof AppParser.PhyEnvironmentContext environment
-                        && !environment.Identifier().getText().equals(System.getProperty("spp.environment", "develop"))) return;
+                if (tree instanceof AppParser.PhySharedEnvironmentContext shared) {
+                    // Only inherited, never applied in place; a second declaration of a name is reported here.
+                    if (listener instanceof AppGeneralHandler handler)
+                        PhyInheritance.checkDeclaration(sppProject, antlrFile.getName(), shared, message -> handler.logSppError(shared, message));
+                    return;
+                }
+                if (tree instanceof AppParser.PhyEnvironmentContext environment) {
+                    if (!environment.Identifier().getText().equals(System.getProperty("spp.environment", "develop"))) return;
+                    if (environment.phyInherits() != null) { walkInherited(listener, environment); return; }
+                }
                 super.walk(listener, tree);
             }
         };
+    }
+
+    /** An inheriting environment applies the effective items of its parents and itself, in the documented order. */
+    private void walkInherited(ParseTreeListener listener, AppParser.PhyEnvironmentContext environment) {
+        var handler = listener instanceof AppGeneralHandler general ? general : null;
+        var items = PhyInheritance.effectiveItems(sppProject, environment,
+                message -> { if (handler != null) handler.logSppError(environment, message); });
+        listener.enterEveryRule(environment);
+        environment.enterRule(listener);
+        for (var item : items) createWalker().walk(listener, item);
+        environment.exitRule(listener);
+        listener.exitEveryRule(environment);
+    }
+
+    /** Makes the shared PHY environments of this file visible to inheriting environments of any file. */
+    public void registerSharedEnvironments(AppParser.ProgramContext tree) {
+        PhyInheritance.register(sppProject, antlrFile.getName(), tree);
     }
 
     @Override
@@ -70,7 +95,11 @@ public class AppCompiler extends AntlrCompiler{
         AppParser appParser = (AppParser) getParser();
         AppGeneralHandler listener = new AppGeneralHandler(antlrFile, sppProject);
 
-        parseFile(appParser, ()->appParser.program(),listener);
+        parseFile(appParser, () -> {
+            var tree = appParser.program();
+            if (tree != null) registerSharedEnvironments(tree);
+            return tree;
+        }, listener);
         return listener;
     }
 }

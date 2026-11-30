@@ -288,6 +288,10 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     @Override public void exitDeploymentQuantum(AppParser.DeploymentQuantumContext ctx) { }
     @Override public void enterPhyEnvironment(AppParser.PhyEnvironmentContext ctx) { }
     @Override public void exitPhyEnvironment(AppParser.PhyEnvironmentContext ctx) { }
+    @Override public void enterPhySharedEnvironment(AppParser.PhySharedEnvironmentContext ctx) { }
+    @Override public void exitPhySharedEnvironment(AppParser.PhySharedEnvironmentContext ctx) { }
+    @Override public void enterPhyInherits(AppParser.PhyInheritsContext ctx) { }
+    @Override public void exitPhyInherits(AppParser.PhyInheritsContext ctx) { }
     @Override public void exitApplicationDeployment(AppParser.ApplicationDeploymentContext ctx) { }
     @Override public void enterRolePlay(AppParser.RolePlayContext ctx) {
         var fields = new java.util.LinkedHashMap<String, String>();

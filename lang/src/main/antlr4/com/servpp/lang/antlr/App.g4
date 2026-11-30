@@ -394,6 +394,7 @@ phyItem
     | phyNumericRules
     | phyI18nResources
     | phyEnvironment
+    | phySharedEnvironment
     | phyDomainRoute
     ;
 
@@ -759,6 +760,14 @@ transactionMode : Identifier | StringLiteral | 'at' | 'saga';
 deployDomain : 'deploy' Identifier ';';
 deploymentEnvironment : 'environment' Identifier '{' (deployDomain | transactionPolicy | deploymentQuantum)+ '}';
 deploymentQuantum : 'quantum' '{' 'system' ':' Identifier ';' 'resource' ':' Identifier ';' '}';
-phyEnvironment : 'environment' Identifier '{' phyItem* '}';
+phyEnvironment
+    : 'environment' Identifier phyInherits? '{' phyItem* '}'
+    | 'environment' Identifier phyInherits ';'
+    ;
+// A shared environment is declared once, anywhere in the project, and takes effect only where an environment inherits it.
+phySharedEnvironment
+    : {"shared".equals(getCurrentToken().getText())}? Identifier 'environment' Identifier phyInherits? '{' phyItem* '}'
+    ;
+phyInherits : {"inherits".equals(getCurrentToken().getText())}? Identifier parents+=Identifier (',' parents+=Identifier)* ;
 
 phyDomainRoute : 'domainRoute' Identifier '{' 'endpoint' ':' StringLiteral ';' ('timeoutMillis' ':' IntegerLiteral ';')? '}';

@@ -8,6 +8,12 @@ import java.util.Map;
  */
 public class SppProject {
     Map<String, SppDomain> sppDomainMap = new HashMap<>();
+    private final Map<String, com.servpp.lang.PhyInheritance.Shared> sharedPhyEnvironments = new java.util.TreeMap<>();
+
+    /** PHY environments declared once with {@code shared environment}, visible to every domain's PHY. */
+    public Map<String, com.servpp.lang.PhyInheritance.Shared> getSharedPhyEnvironments() {
+        return sharedPhyEnvironments;
+    }
 
     public SppDomain addDomain(String name){
         SppDomain sppDomain = sppDomainMap.get(name);
