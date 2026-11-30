@@ -14,7 +14,7 @@ public class InterfaceDeclarationsTest {
         var spp = Files.createTempFile("spp-interface", ".spp");
         var appFile = Files.createTempFile("spp-interface", ".app");
         try {
-            Files.writeString(spp, "domain bank; Enum Fault { NOT_FOUND, FROZEN } "
+            Files.writeString(spp, "domain bank; Enum Fault { NOT_FOUND, FROZEN, LOCKED:\"E1061\" } Enum Other { HELD:\"E1061\" } "
                     + "Entity Account short account { String number; String holder; } "
                     + "atomic query readAccount(Account); "
                     + "Scenario serial retrieve(Account) { readAccount(account); } "
@@ -53,6 +53,21 @@ public class InterfaceDeclarationsTest {
         assertEquals(404, (int) InterfaceDeclarations.rejectionStatuses(domain).get("NOT_FOUND"));
         assertEquals(400, (int) InterfaceDeclarations.fallbackStatus(domain));
         assertNull(InterfaceDeclarations.operation((SppService) domain.getSppClass("Close")));
+    }
+
+    @Test public void aStatusDeclaredByMemberNameAlsoAppliesToTheWireCodeOfThatMember() throws Exception {
+        var domain = compile("@rejectionStatus(LOCKED=\"423\", NOT_FOUND=\"404\", E1061=\"409\") { }");
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        var statuses = InterfaceDeclarations.rejectionStatuses(domain);
+        assertEquals("the member name stays a key", 423, (int) statuses.get("LOCKED"));
+        assertEquals("a declared wire code wins over the one derived from a member name", 409, (int) statuses.get("E1061"));
+        assertEquals("a member without a wire value is its own wire code", 404, (int) statuses.get("NOT_FOUND"));
+        var derived = InterfaceDeclarations.rejectionStatuses(compile("@rejectionStatus(LOCKED=\"423\") { }"));
+        assertEquals("the runtime looks the status up by the wire code of the rejection", 423, (int) derived.get("E1061"));
+    }
+
+    @Test public void twoMembersOfOneWireCodeMustNotDeclareDifferentStatuses() throws Exception {
+        rejects("@rejectionStatus(LOCKED=\"423\", HELD=\"409\") { }", "share the wire code E1061");
     }
 
     private void rejects(String app, String diagnostic) throws Exception {

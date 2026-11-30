@@ -39,6 +39,10 @@ calls other REST services, and the design (not yet built) for publishing events.
 `@rejectionStatus(CODE="status", ..., fallback="status") { }` (once per domain)
 
 * Maps a business rejection code (a member of an enum of the domain, checked at compile time) to an HTTP status.
+  A key is an enum member name or a wire code. A rejection reaches the runtime by its wire code, so a status declared
+  by member name also applies to every wire code of that member (the member name itself is its wire code when the
+  member declares none); a key written as a wire code wins over one derived from a member name. Two members that
+  share a wire code must not declare different statuses by name (compile error); declare the wire code itself.
   Codes without an entry take `fallback`, or 400 when there is none. Technical failures are always 500.
 * The distinct statuses are also listed as responses of each exposed operation in the generated OpenAPI.
 

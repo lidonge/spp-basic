@@ -63,13 +63,24 @@ public final class InterfaceDeclarations {
                 payload == null ? List.of() : parseResponse(payload.getParameters().get("response")));
     }
 
-    /** Rejection code to HTTP status. The {@link #FALLBACK} key is not in the map; see {@link #fallbackStatus}. */
+    /**
+     * Rejection code to HTTP status. A rejection reaches the runtime by its wire code, so a status declared by enum
+     * member name also applies to every wire code of that member; a key declared literally always wins. The
+     * {@link #FALLBACK} key is not in the map; see {@link #fallbackStatus}.
+     */
     public static Map<String, Integer> rejectionStatuses(SppDomain domain) {
         Map<String, Integer> statuses = new TreeMap<>();
         for (AnnotationDefine define : domainAnnotations(domain, REJECTION_STATUS))
             define.getParameters().forEach((code, status) -> {
                 if (!code.equals(FALLBACK)) statuses.put(code, Integer.parseInt(status.trim()));
             });
+        Map<String, Integer> derived = new TreeMap<>();
+        for (var unit : domain.getMapsOfClass().values())
+            if (unit instanceof SppEnum en) for (var item : en.getItems()) {
+                Integer status = statuses.get(item.getName());
+                if (status != null) for (String wire : item.getWireValues()) derived.putIfAbsent(wire, status);
+            }
+        derived.forEach(statuses::putIfAbsent);
         return statuses;
     }
 
@@ -150,6 +161,7 @@ public final class InterfaceDeclarations {
                 else if (!code.equals(FALLBACK) && !codes.contains(code))
                     errors.add("rejectionStatus " + code + " is not a member of any enum in domain " + domain.getName() + ".");
             });
+        errors.addAll(sharedWireCodeConflicts(domain));
         for (var unit : domain.getMapsOfClass().values()) {
             if (!(unit instanceof SppService service)) continue;
             Operation operation;
@@ -193,6 +205,30 @@ public final class InterfaceDeclarations {
             for (ResponseEntry entry : operation.response())
                 checkField(name, "response", entry.participant(), entry.field(), participants, errors);
         }
+        return errors;
+    }
+
+    /** Two members declared with different statuses cannot both apply to the one wire code they share. */
+    private static List<String> sharedWireCodeConflicts(SppDomain domain) {
+        Map<String, Integer> declared = new java.util.HashMap<>();
+        for (AnnotationDefine define : domainAnnotations(domain, REJECTION_STATUS))
+            define.getParameters().forEach((code, status) -> {
+                if (!code.equals(FALLBACK) && isStatus(status)) declared.put(code, Integer.parseInt(status.trim()));
+            });
+        Map<String, String> owner = new TreeMap<>();
+        List<String> errors = new ArrayList<>();
+        for (var unit : domain.getMapsOfClass().values())
+            if (unit instanceof SppEnum en) for (var item : en.getItems()) {
+                Integer status = declared.get(item.getName());
+                if (status == null) continue;
+                for (String wire : item.getWireValues()) {
+                    if (declared.containsKey(wire)) continue;
+                    String previous = owner.putIfAbsent(wire, item.getName());
+                    if (previous != null && !previous.equals(item.getName()) && !declared.get(previous).equals(status))
+                        errors.add("rejectionStatus " + previous + " and " + item.getName() + " share the wire code " + wire
+                                + " but declare different statuses; declare " + wire + " itself.");
+                }
+            }
         return errors;
     }
 
