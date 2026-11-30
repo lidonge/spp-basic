@@ -10,6 +10,7 @@
         <module>lang</module>
         <module>generator</module>
         <module>generator-api</module>
+        <module>amount-expr</module>
         <module>appframe</module>
         <module>appframe-serial-cosid</module>
         <module>sdk-tools/java-project</module>
