@@ -8118,7 +8118,8 @@ public class SppDomain {
                 continue;
             }
             if (statement instanceof TransactionBlock block && !handled) {
-                var calls = new ArrayList<SppServiceCall>(); flattenPreparedCalls(block.getTransactionCallList(), calls);
+                var calls = new ArrayList<SppServiceCall>();
+                if (block.getTransactionCallList() != null) flattenPreparedCalls(block.getTransactionCallList(), calls);
                 for (int index = 0; index < calls.size(); index++) {
                     var callee = calls.get(index).getCallee();
                     if (callee == null || callee.getScopeItem() == null || !callee.getScopeItem().isIrreversible()) continue;
