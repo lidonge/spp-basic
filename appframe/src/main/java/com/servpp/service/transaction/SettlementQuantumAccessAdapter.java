@@ -181,7 +181,8 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
 
     /** Opens the positions of owners created in the scenario: the service cannot settle a quantum it has not got. */
     private void openPositions(QuantumEntanglementBoundary boundary) {
-        if (!service.capabilities().contains(QuantumSettlementService.Capability.PROVISIONING)) return;
+        if (boundary.getOpenings().isEmpty()
+                || !service.capabilities().contains(QuantumSettlementService.Capability.PROVISIONING)) return;
         for (String[] opening : boundary.getOpenings())
             if (definitions.containsKey(opening[0])) provisionIfAbsent(opening[0], opening[1], BigDecimal.ZERO);
     }
