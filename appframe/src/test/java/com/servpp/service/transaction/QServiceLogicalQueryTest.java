@@ -130,15 +130,20 @@ public class QServiceLogicalQueryTest {
     }
 
     @Test
-    public void capabilitiesFailFastOnForeignContractOrCapability() throws Exception {
+    public void capabilitiesFailFastOnForeignContractOrMissingOnePhase() throws Exception {
         for (String body : List.of(
                 "{\"capabilities\":[\"ONE_PHASE\"],\"contract\":\"spp-qservice-logical/2\"}",
-                "{\"capabilities\":[\"ONE_PHASE\",\"TWO_PHASE\"],\"contract\":\"spp-qservice-logical/1\"}",
                 "{\"capabilities\":[\"PROVISIONING\"],\"contract\":\"spp-qservice-logical/1\"}")) {
             String endpoint = serve(exchange -> body);
             assertThrows(body, RuntimeException.class, () -> settlement(endpoint, true).capabilities());
             server.stop(0);
         }
+    }
+
+    @Test
+    public void aCapabilityTheClientDoesNotKnowIsIgnoredAtDiscovery() throws Exception {
+        String endpoint = serve(exchange -> "{\"capabilities\":[\"ONE_PHASE\",\"FUTURE_THING\"],\"contract\":\"spp-qservice-logical/1\"}");
+        assertEquals(Set.of(Capability.ONE_PHASE), settlement(endpoint, false).capabilities());
     }
 
     @Test

@@ -22,6 +22,9 @@ import java.util.Set;
  * their responses) is one to one, and the four outcomes are carried over by name.
  */
 public class QServiceQuantumSettlement implements QuantumSettlementService {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(QServiceQuantumSettlement.class);
+    private static final Set<String> KNOWN = Set.of("ONE_PHASE", "PROVISIONING", "INVOCATION_BOUNDS",
+            "COMMITTED_READ", "SETTLE_RETURNS_BALANCES");
     private final String name;
     private final LogicalQuantumServiceClient client;
     private final LogicalQuantumProvisioningClient provisioningClient;
@@ -40,9 +43,7 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
     }
 
     /**
-     * Asks the service once ({@code GET /capabilities}), accepts only ONE_PHASE, PROVISIONING,
-     * INVOCATION_BOUNDS and COMMITTED_READ
-     * and fails fast unless the contract is {@code spp-qservice-logical/1}. PROVISIONING also
+     * Asks the service once ({@code GET /capabilities}), ignores capability names it does not know and fails fast unless the contract is {@code spp-qservice-logical/1}. PROVISIONING also
      * needs a provisioning client. A client that does not advertise keeps the local default.
      */
     @Override
@@ -68,12 +69,11 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
                         + answer.contract() + ", expected " + LogicalQuantumCapabilities.CONTRACT + ".");
             }
             Set<String> names = answer.capabilities() == null ? Set.of() : new java.util.HashSet<>(answer.capabilities());
+            // A capability this client does not know is ignored, so an older client and a newer service
+            // (or the reverse) never fail at discovery.
             for (String capability : names) {
-                if (!capability.equals("ONE_PHASE") && !capability.equals("PROVISIONING")
-                        && !capability.equals("INVOCATION_BOUNDS") && !capability.equals("COMMITTED_READ")
-                        && !capability.equals("SETTLE_RETURNS_BALANCES")) {
-                    throw new IllegalStateException("Quantum service " + name
-                            + " advertises unsupported capability " + capability + ".");
+                if (!KNOWN.contains(capability)) {
+                    LOG.debug("Quantum service {} advertises unknown capability {}; ignored", name, capability);
                 }
             }
             if (!names.contains("ONE_PHASE")) {
