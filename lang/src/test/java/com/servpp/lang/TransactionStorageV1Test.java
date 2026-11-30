@@ -26,6 +26,28 @@ public class TransactionStorageV1Test {
         assertTrue(((SppService)domain.getSppClass("Commit")).getScenarioBodyJava().contains("usesSourceTransactionPlan"));
         assertTrue(domain.unusedParticipantWarnings().stream().anyMatch(message -> message.contains("quantum commits first")));
     }
+    private static final String MIXED_APP = "at resource(records) save; quantum resource(ledger, Values.amount) change; commit;";
+    private void acceptsMixed(String scenario) throws Exception {
+        var domain = compile("atomic update save(Values v); atomic query find(Values v); quantum update change(Values v) { v.amount += 1; } "
+                + scenario, MIXED_APP);
+        assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
+    }
+    @Test public void aQueryAfterTheMixedBoundaryIsAllowed() throws Exception {
+        acceptsMixed("Scenario serial commit(Values v) { transaction { save(v); change(v); } find(v); }");
+    }
+    @Test public void aConditionalAfterTheMixedBoundaryIsAllowed() throws Exception {
+        acceptsMixed("Scenario serial commit(Values v) { transaction { save(v); change(v); } find(v); if (v.amount > 0) { find(v); } }");
+    }
+    @Test public void aConditionalWriteInsideTheMixedBoundaryIsAllowed() throws Exception {
+        acceptsMixed("Scenario serial commit(Values v) { transaction { save(v); change(v); if (v.amount > 0) { save(v); } } }");
+    }
+    @Test public void aQuantumUpdateOrAReadInsideAConditionalOfTheMixedBoundaryIsStillRefused() throws Exception {
+        for (String branch : new String[]{"change(v);", "find(v);"}) {
+            var domain = compile("atomic update save(Values v); atomic query find(Values v); quantum update change(Values v) { v.amount += 1; } "
+                    + "Scenario serial commit(Values v) { transaction { save(v); change(v); if (v.amount > 0) { " + branch + " } } }", MIXED_APP);
+            assertTrue(branch, domain.validateDeclaredTransactionGroups().stream().anyMatch(message -> message.contains("mixed transaction v1")));
+        }
+    }
     @Test public void unsupportedNestedAndQuantumIndependentParentAreRejected() throws Exception {
         for (String propagation : new String[]{"NESTED","REQUIRES_NEW"}) {
             var domain = compile("quantum update change(Values v) { v.amount += 1; } Scenario serial commit(Values v) { transaction { change(v); transaction " + propagation + " { change(v); } } }",

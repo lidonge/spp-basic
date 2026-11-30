@@ -924,8 +924,34 @@ public class SppDomain {
         for (var statement : statements) {
             if (statement instanceof TransactionBlock nested) {
                 if (!staticUpdatePlan(nested.getTransactionCallList())) return false;
+            } else if (statement instanceof ConditionalBlock choice) {
+                if (!ordinaryConditionalPlan(choice.getThenStatements()) || !ordinaryConditionalPlan(choice.getElseStatements())) return false;
             } else if (!(statement instanceof SppServiceCall call) || call.getCallee() == null
                     || !List.of(IConstance.ServiceType.update,IConstance.ServiceType.calculate).contains(call.getCallee().getServiceType()) || call.getGuardStatements() != null && !call.getGuardStatements().isEmpty()) return false;
+        }
+        return true;
+    }
+
+    /**
+     * A conditional inside a mixed boundary runs as one ordinary stage after the quantum commit, so its branches may
+     * hold only ordinary updates and calculations, never a quantum update, a read or a check.
+     */
+    private boolean ordinaryConditionalPlan(List<IServiceBodyStatement> statements) {
+        if (statements == null) return true;
+        for (var statement : statements) {
+            if (statement instanceof ConditionalBlock nested) {
+                if (!ordinaryConditionalPlan(nested.getThenStatements()) || !ordinaryConditionalPlan(nested.getElseStatements())) return false;
+            } else if (!(statement instanceof SppServiceCall call) || call.getCallee() == null
+                    || call.getGuardStatements() != null && !call.getGuardStatements().isEmpty()) return false;
+            else {
+                var callee = call.getCallee();
+                if (callee.getServiceType() == IConstance.ServiceType.calculate) continue;
+                if (callee.getServiceType() != IConstance.ServiceType.update || callee.isQuantumService()
+                        || "QUANTUM".equals(callee.getTransactionModeName())) return false;
+                var implementation = callee;
+                while (implementation.getLocalServiceProvider() != null) implementation = implementation.getLocalServiceProvider();
+                if (implementation.isQuantumService()) return false;
+            }
         }
         return true;
     }
