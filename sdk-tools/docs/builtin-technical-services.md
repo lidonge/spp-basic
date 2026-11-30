@@ -421,6 +421,48 @@ Setting an enum without establishing the actual managed context does not bypass
 normal remote request protection. The transaction controller handles its branch
 retries; SPP does not add a duplicate business ledger for those retries.
 
+### DTM saga coordinator (open, in Basic)
+
+A PHY backend selects the saga engine like any other technical service:
+
+```
+backend database {
+    adapter localJdbc;
+    coordinator dtm;
+    config dtmServer = "http://dtm:36789";
+    config dtmCallbackHost = "app-host";        // how DTM reaches this node's branch ingress
+    config dtmRetryIntervalSeconds = 10;        // DTM retry policy: interval, doubled by DTM on each retry
+    config dtmTimeoutToFailSeconds = 35;
+    config dtmStoreDatasourceUrl = "jdbc:...";  // durable barrier and compensation evidence (default: in memory)
+}
+```
+
+`SagaTransactionGroupCoordinator` is implemented as a thin adapter over DTM's saga HTTP API
+(`DtmSagaTransactionGroupCoordinator`; no dtmcli dependency). Each source stage is one DTM branch. DTM owns the
+durable branch log, retry with backoff, resumption after a crash and idempotency keys; the adapter runs the stage and its
+technical compensation when DTM calls the branch ingress, behind a durable barrier keyed by (gid, branch, op) that gives
+DTM's semantics: replay of a finished call is a no-op, a compensation for an action that never ran is empty and suspends a
+late action, a refused stage is never compensated. A quantum stage compensates through the committed boundary reversal; a
+record stage through its declared `compensate(...)`; an external update through its `remoteCompensate(...)`. The
+compensation evidence is persisted, so after a crash any node resumes the compensation. A stage outcome that is not known
+(`UNKNOWN`) stops the saga without compensating anything and needs manual recovery. A forward action cannot be resumed
+without its request: after a crash DTM rolls the saga back. Selecting a saga engine makes the environment a distributed
+SAGA environment (LOCAL is one local transaction). The in-process coordinator remains the default.
+
+Layers. Layer 1 is the technical compensation above; business SPP carries no compensation plumbing. Layer 2 is business
+compensation written in SPP (`transaction { } fail { }`); APP only flags `irreversible` on a remote atomic (scope `remote
+{ irreversible x; }`): the engine never compensates it, a transaction that can fail after it must have a `fail` block
+(compile error otherwise), and `remoteCompensate` is not allowed on it. Every other external update is eligible for layer 1
+when it declares `remoteCompensate`, and a remote update may be a stage only when the selected engine has remote-branch
+support. Advice: run local domain transactions first and external calls last; a lint warning
+(`SPP_EXTERNAL_BEFORE_LOCAL`) says so. Extension hook: `ScopeMetadataProvider.isIrreversibleExternal()` may also be
+supplied by an adapter or by the external system's own declaration (protocol not defined yet).
+
+Handled business compensation: when the `fail` block handled the failure after the technical layer restored the boundary
+(nothing committed, or the committed stages reversed), the scenario call completes and the contract reports `Status =
+FAILED`, `Handled = true`, with the failure facts (`RecoveryStatus` `ROLLED_BACK` or `REVERSED`). This holds in LOCAL and in
+QService composed mode alike.
+
 A usable AT/XA deployment also needs a compatible coordinator, datasource/resource
 adapter, transaction context propagation, persistence schema and recovery
 operations. Do not treat adding the JAR or selecting the APP mode as a completed

@@ -1,6 +1,7 @@
 package com.servpp.service.transaction;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertThrows;
 
 import com.servpp.service.Service;
@@ -13,6 +14,7 @@ import com.servpp.service.quantum.settlement.SettlementKey;
 import com.servpp.service.quantum.settlement.SettlementResponse;
 import com.servpp.service.quantum.settlement.SettlementResponse.Outcome;
 import com.servpp.service.scenario.IExecutor;
+import com.servpp.service.runtime.ScopeMetadataProvider;
 import com.servpp.service.scenario.ITransactionGroup;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -164,5 +166,80 @@ public class SourceTransactionQuantumServiceTest {
                 }));
         assertEquals(LogicalQuantumServiceResponse.Outcome.BUSINESS_FAILED, failure.getOutcome());
         assertEquals(List.of("settle"), events);
+    }
+
+    /** An external atomic update: it commits on its own system and is marked irreversible in APP. */
+    private record ExternalService(String name, boolean irreversible) implements Service, TransactionalService, ScopeMetadataProvider {
+        public String getName() { return name; }
+        public Object execute(Object... args) { return null; }
+        public TransactionMode getTransactionMode() { return TransactionMode.AT; }
+        public String getTransactionResourceId() { return "external"; }
+        public TransactionParticipant getTransactionParticipant() { return TransactionParticipant.noop("external"); }
+        public boolean isLocalScope() { return false; }
+        public boolean isIrreversibleExternal() { return irreversible; }
+        public String getInputHeaderName() { return null; }
+        public String getOutputHeaderName() { return null; }
+    }
+
+    private ITransactionGroup groupWithExternal(boolean irreversible) {
+        Stock stock = new Stock();
+        IExecutor quantum = new IExecutor() {
+            final StageService service = new StageService("reserveStock", TransactionMode.QUANTUM);
+            public Service getService() { return service; }
+            public Object[] getArguments() { return new Object[] {stock}; }
+            public boolean isQuantumUpdate() { return true; }
+            public void execute() { stock.available -= 2; stock.reserved += 2; }
+        };
+        IExecutor external = new IExecutor() {
+            final ExternalService service = new ExternalService("notifyVendor", irreversible);
+            public Service getService() { return service; }
+            public void execute() { events.add("external"); }
+        };
+        IExecutor ordinary = new IExecutor() {
+            final StageService service = new StageService("saveReservation", TransactionMode.AT);
+            public Service getService() { return service; }
+            public void execute() { events.add("ordinary"); throw new IllegalStateException("RESERVATION_SAVE_FAILED"); }
+        };
+        return new ITransactionGroup() {
+            public boolean usesSourceTransactionPlan() { return true; }
+            public TransactionMode getDeclaredTransactionMode() { return TransactionMode.SAGA; }
+            public IExecutor[] getServices() { return new IExecutor[] {quantum, external, ordinary}; }
+        };
+    }
+
+    @Test
+    public void anIrreversibleExternalStageIsNeverCompensatedAndOurOwnStagesAreReversed() {
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> BusinessTraceContext.execute("TRACE-QS-4", () -> {
+                    groupWithExternal(true).execute();
+                    return null;
+                }));
+        assertEquals("RESERVATION_SAVE_FAILED", failure.getMessage());
+        assertEquals(List.of("settle", "external", "ordinary", "reverse"), events);
+        assertTrue("the failure is a clean reversal, so the fail block may handle it",
+                TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN);
+    }
+
+    @Test
+    public void aReversibleExternalStageWithoutATechnicalReverseCannotBeRecovered() {
+        // Not marked irreversible and no remoteCompensate declared: the technical layer has no undo for it. This is why the
+        // APP compile check requires one of the two declarations; at runtime the failure is reported as needing recovery.
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> BusinessTraceContext.execute("TRACE-QS-5", () -> {
+                    groupWithExternal(false).execute();
+                    return null;
+                }));
+        assertEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+    }
+
+    @Test
+    public void aFirstStageRefusalIsACleanRollbackInEveryMode() {
+        settleOutcome = Outcome.BUSINESS_FAILED;
+        QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
+                () -> BusinessTraceContext.execute("TRACE-QS-6", () -> {
+                    group(false).execute();
+                    return null;
+                }));
+        assertEquals(TransactionOutcomes.Outcome.ROLLED_BACK, TransactionOutcomes.outcome(failure));
     }
 }

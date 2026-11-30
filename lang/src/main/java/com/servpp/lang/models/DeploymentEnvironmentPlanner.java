@@ -50,7 +50,7 @@ public final class DeploymentEnvironmentPlanner {
                 var environment=profiles.get(selected); if (environment==null) continue;
                 String mode=environment.getTransactionMode();
                 if (mode==null) mode=!distributedEnvironment && !hasExternalBindings(project,environment)
-                        && commonLocalStore(project,environment)?"LOCAL":"SAGA";
+                        && !selectsSagaEngine(project,environment) && commonLocalStore(project,environment)?"LOCAL":"SAGA";
                 String resource=environment.getTransactionResource();
                 if (resource==null) resource=inferResource(project,environment,mode);
                 if (resource==null) continue;
@@ -80,7 +80,8 @@ public final class DeploymentEnvironmentPlanner {
                     if ("LOCAL".equals(candidate.getTransactionMode()) && hasExternalBindings(project,candidate))
                         errors.add("LOCAL environment " + candidate.getName() + " cannot invoke undeployed domain services");
                 }
-                boolean local = !hasExternalBindings(project, environment) && commonLocalStore(project,environment);
+                boolean local = !hasExternalBindings(project, environment) && commonLocalStore(project,environment)
+                        && !selectsSagaEngine(project, environment);
                 String mode = environment.getTransactionMode() == null ? local && !distributedEnvironment ? "LOCAL" : "SAGA" : environment.getTransactionMode();
                 if ("LOCAL".equals(mode) && !local)
                     errors.add("LOCAL environment " + selected + " requires same JVM, database, schema and shared JDBC resource");
@@ -690,6 +691,15 @@ public final class DeploymentEnvironmentPlanner {
         if (identities.size() > 1) errors.add("Environment " + environment.getName() + " has incompatible quantum coordination identities across domains");
     }
 
+    /** A PHY backend that selects a saga coordinator (coordinator dtm) makes the environment a distributed SAGA one. */
+    private static boolean selectsSagaEngine(SppProject project, DeploymentEnvironment environment) {
+        for (String name : environment.getDomains()) {
+            var domain = project.getDomain(name); if (domain == null) continue;
+            for (var backend : domain.getRuleBlock().getAppPhysicalBackends())
+                if ("dtm".equalsIgnoreCase(backend.getConfiguration().getOrDefault("coordinator", ""))) return true;
+        }
+        return false;
+    }
     private static boolean hasExternalBindings(SppProject project, DeploymentEnvironment environment) {
         for (String name : environment.getDomains()) {
             var domain = project.getDomain(name); if (domain == null) continue;

@@ -147,6 +147,10 @@ public final class DtmSagaTransactionGroupCoordinator implements SagaTransaction
     /** Global transaction id of the most recent saga this node submitted (diagnostics). */
     public String lastGid() { return lastGid; }
 
+    /** DTM issues the global transaction id; the business key is only carried for traceability. */
+    @Override
+    public boolean requiresBusinessKey() { return false; }
+
     @Override
     public void execute(SagaExecutionScope scope, List<IExecutor> executors) {
         // The participant (legacy) path has no stage structure to register; it keeps the in-process manager.

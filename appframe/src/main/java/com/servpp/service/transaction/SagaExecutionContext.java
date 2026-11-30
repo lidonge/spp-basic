@@ -51,6 +51,15 @@ public final class SagaExecutionContext {
         return new SagaExecutionScope(scope.sagaServiceName(), sourceBusinessKey(scope, boundaryId, occurrence));
     }
 
+    /** Scope for an engine that does not need a business key: the key is carried when the request has one. */
+    static SagaExecutionScope optionalSourceScope(String boundaryId) {
+        var occurrences = SOURCE_OCCURRENCES.get();
+        if (occurrences == null) throw new IllegalStateException("SOURCE_SAGA_INVOCATION_SCOPE_REQUIRED");
+        var scope = currentScope();
+        if (scope.businessKey().isBlank()) return scope;
+        return nextSourceScope(boundaryId);
+    }
+
     /** Persistent key for a particular source boundary occurrence; fits Seata's 48-character column. */
     public static String sourceBusinessKey(SagaExecutionScope scope, String boundaryId, int occurrence) {
         if (scope.businessKey().isBlank() || boundaryId == null || boundaryId.isBlank() || occurrence < 1)

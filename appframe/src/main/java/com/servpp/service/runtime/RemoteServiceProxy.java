@@ -134,7 +134,7 @@ public final class RemoteServiceProxy {
                         "getIdempotencyKeyFieldName", "hasIdempotencyKeyField",
                         "getServiceParameterNames",
                         "getGeneratedServiceKind", "getQuantumAttributeIds", "getTechnicalInterceptors",
-                        "isUpdateEntry", "isSystemIdempotencyEnabled", "isSystemDuplicateGuardEnabled",
+                        "isUpdateEntry", "isIrreversibleExternal", "isSystemIdempotencyEnabled", "isSystemDuplicateGuardEnabled",
                         "getDeclaredIdempotencyKeyPaths", "getDuplicateWindow",
                         "getDeclaredIdempotencyFactsPath", "getDeclaredIdempotencyFactsPaths" -> true;
                 default -> false;

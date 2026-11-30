@@ -49,10 +49,23 @@ public final class TransactionOutcomes {
 
     private static void drainStaleFailures() {
         Key stale;
-        while ((stale = (Key) QUEUE.poll()) != null) FAILURES.remove(stale);
+        while ((stale = (Key) QUEUE.poll()) != null) { FAILURES.remove(stale); DEFINITIVE.remove(stale); }
+    }
+
+    private static final Map<Key, Boolean> DEFINITIVE = new HashMap<>();
+
+    /**
+     * The failure is a definitive refusal by a service that applies its command atomically (for example a quantum
+     * service rejecting a bounded settlement): nothing of the boundary was applied, whatever inner resources reported.
+     */
+    public static synchronized void recordDefinitiveRollback(Throwable failure) {
+        drainStaleFailures();
+        DEFINITIVE.put(new Key(failure, QUEUE), Boolean.TRUE);
+        FAILURES.put(new Key(failure, QUEUE), Outcome.ROLLED_BACK);
     }
 
     public static synchronized void record(Throwable failure, Outcome outcome) {
+        if (DEFINITIVE.containsKey(new Key(failure, null))) return;
         drainStaleFailures();
         Key key = new Key(failure, QUEUE);
         FAILURES.put(key, merge(FAILURES.getOrDefault(key, Outcome.UNREPORTED), outcome));
@@ -74,6 +87,7 @@ public final class TransactionOutcomes {
             while (!pending.isEmpty()) {
                 Throwable item = pending.removeFirst();
                 if (!visited.add(item)) continue;
+                if (DEFINITIVE.containsKey(new Key(item, null))) return Outcome.ROLLED_BACK;
                 result = merge(result, FAILURES.getOrDefault(new Key(item, null), Outcome.UNREPORTED));
                 if (item.getCause() != null) pending.add(item.getCause());
                 Collections.addAll(pending, item.getSuppressed());

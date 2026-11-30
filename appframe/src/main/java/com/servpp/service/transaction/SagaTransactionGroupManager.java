@@ -28,7 +28,8 @@ public final class SagaTransactionGroupManager {
     static void executeSourceStages(String boundaryId, java.util.function.Supplier<List<SourceSagaStage>> stages, Runnable localFallback) {
         var selected = coordinator;
         if (selected == DEFAULT_COORDINATOR) localFallback.run();
-        else selected.executeSourceStages(SagaExecutionContext.nextSourceScope(boundaryId), List.copyOf(stages.get()));
+        else selected.executeSourceStages(selected.requiresBusinessKey() ? SagaExecutionContext.nextSourceScope(boundaryId)
+                : SagaExecutionContext.optionalSourceScope(boundaryId), List.copyOf(stages.get()));
     }
 
     public static synchronized void useCoordinator(

@@ -109,20 +109,26 @@ public final class QuantumBoundaryPayloadCodec {
                                  String objectId,
                                  BigDecimal beforeValue,
                                  BigDecimal deltaValue,
-                                 BigDecimal afterValue) {
+                                 BigDecimal afterValue,
+                                 BigDecimal minimum,
+                                 BigDecimal maximum) {
         @JsonCreator
         private RecordPayload(@JsonProperty("groupId") String groupId,
                               @JsonProperty("attributeId") String attributeId,
                               @JsonProperty("objectId") String objectId,
                               @JsonProperty("beforeValue") BigDecimal beforeValue,
                               @JsonProperty("deltaValue") BigDecimal deltaValue,
-                              @JsonProperty("afterValue") BigDecimal afterValue) {
+                              @JsonProperty("afterValue") BigDecimal afterValue,
+                              @JsonProperty("minimum") BigDecimal minimum,
+                              @JsonProperty("maximum") BigDecimal maximum) {
             this.groupId = groupId;
             this.attributeId = attributeId;
             this.objectId = objectId;
             this.beforeValue = beforeValue;
             this.deltaValue = deltaValue;
             this.afterValue = afterValue;
+            this.minimum = minimum;
+            this.maximum = maximum;
         }
 
         private static RecordPayload from(QuantumConservationRecord record) {
@@ -132,12 +138,14 @@ public final class QuantumBoundaryPayloadCodec {
                     record.getObjectId(),
                     record.getBeforeValue(),
                     record.getDeltaValue(),
-                    record.getAfterValue());
+                    record.getAfterValue(),
+                    record.getMinimum(),
+                    record.getMaximum());
         }
 
         private QuantumConservationRecord toRecord() {
             return new QuantumConservationRecord(
-                    groupId, attributeId, objectId, beforeValue, deltaValue, afterValue);
+                    groupId, attributeId, objectId, beforeValue, deltaValue, afterValue, minimum, maximum);
         }
     }
 }

@@ -228,12 +228,16 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         }
         if (operation == Operation.SETTLE && response.outcome() == Outcome.BUSINESS_FAILED) {
             QuantumBoundRejection bound = callerBoundRejection(boundary, response);
-            if (bound != null) throw bound;
+            if (bound != null) { TransactionOutcomes.recordDefinitiveRollback(bound); throw bound; }
         }
-        throw new QuantumServiceOutcomeException(outcome, "Quantum settlement " + operation + " returned "
+        QuantumServiceOutcomeException refused = new QuantumServiceOutcomeException(outcome, "Quantum settlement " + operation + " returned "
                 + outcome + " for request " + command.key().requestKey()
                 + response.failureReason().map(reason -> ": " + reason.code()
                         + (reason.message().isBlank() ? "" : " (" + reason.message() + ")")).orElse("") + ".");
+        // The service answered a definitive business refusal to the atomic settle command: nothing of it was applied.
+        if (operation == Operation.SETTLE && response.outcome() == Outcome.BUSINESS_FAILED)
+            TransactionOutcomes.recordDefinitiveRollback(refused);
+        throw refused;
     }
 
     /**
