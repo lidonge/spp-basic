@@ -420,6 +420,7 @@ phyBackendName
 
 phyBackendItem
     : phyBackendAdapter
+    | phyBackendCoordinator
     | phyBackendQuantumStore
     | phyBinding
     | phyConfig
@@ -427,6 +428,10 @@ phyBackendItem
 
 phyBackendAdapter
     : 'adapter' phyAdapterName ';'
+    ;
+
+phyBackendCoordinator
+    : 'coordinator' phyAdapterName ';'
     ;
 
 phyBinding
@@ -452,6 +457,7 @@ phyConfig
 
 phyConfigName
     : 'default'
+    | 'coordinator'
     | 'endpoint'
     | 'timeoutMillis'
     | Identifier
@@ -637,6 +643,7 @@ scopeModifier
     | 'repository' '(' Identifier ')' repositoryUsing? # repositoryByTypeModifier
     | 'compensate' '(' Identifier (',' Identifier)* ')' # compensateModifier
     | 'remoteCompensate' '(' Identifier (',' Identifier)* ')' # remoteCompensateModifier
+    | 'irreversible' # irreversibleModifier
     | 'idempotency' 'business' # businessIdempotencyModifier
     | ('idempotency' | 'duplicate') 'key' '(' keyPaths+=qualifiedName (',' keyPaths+=qualifiedName)* ')' 'facts' '(' factPaths+=qualifiedName (',' factPaths+=qualifiedName)* ')' ('window' requestDuration)? # declaredIdempotencyModifier
     | 'optional' # optionalRepositoryModifier

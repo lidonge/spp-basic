@@ -28,12 +28,18 @@ public final class SourceSagaCompensation {
             Service service = executor.getService();
             if (service == null || service instanceof GeneratedServiceKindProvider kind
                     && kind.getGeneratedServiceKind() != GeneratedServiceKind.ATOMIC_UPDATE) continue;
+            // An irreversible external call is never compensated by the technical layer.
+            if (isIrreversible(service)) continue;
             result.add(new Call(service.getName(),
                     service instanceof CompensationRuleProvider local ? local.getCompensationServiceNames() : List.of(),
                     service instanceof RemoteCompensationRuleProvider remote ? remote.getRemoteCompensationServiceNames() : List.of(),
                     executor.getArguments()));
         }
         return List.copyOf(result);
+    }
+
+    public static boolean isIrreversible(Service service) {
+        return service instanceof com.servpp.service.runtime.ScopeMetadataProvider scope && scope.isIrreversibleExternal();
     }
 
     public static boolean localResourceStage(TransactionMode mode, List<IExecutor> calls) {

@@ -110,6 +110,16 @@ public interface IPhyHandler extends IApplicationHandler {
     }
 
     @Override
+    default void enterPhyBackendCoordinator(AppParser.PhyBackendCoordinatorContext ctx) {
+        AppPhysicalBackend backend = getLastElement(getCurrentRuleBlock().getAppPhysicalBackends());
+        backend.putConfiguration("coordinator", normalizeBackendName(ctx.phyAdapterName().getText()));
+    }
+
+    @Override
+    default void exitPhyBackendCoordinator(AppParser.PhyBackendCoordinatorContext ctx) {
+    }
+
+    @Override
     default void enterPhyBinding(AppParser.PhyBindingContext ctx) {
         AppPhysicalBackend backend = getLastElement(getCurrentRuleBlock().getAppPhysicalBackends());
         AppPhysicalBinding.Kind kind = AppPhysicalBinding.Kind.valueOf(ctx.phyBindingKind().getText());

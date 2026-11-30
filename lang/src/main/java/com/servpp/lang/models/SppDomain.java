@@ -281,6 +281,7 @@ public class SppDomain {
         errors.addAll(validateTccResourceDeclarations());
         errors.addAll(validateCompensationDeclarations());
         errors.addAll(validateRemoteCompensationDeclarations());
+        errors.addAll(validateIrreversibleDeclarations());
         errors.addAll(validateCompensationSnapshotDeclarations());
         errors.addAll(validateSnapshotDeclarations());
         errors.addAll(validateSagaScopeDeclarations());
@@ -652,6 +653,8 @@ public class SppDomain {
                 collectUniqueWarnings(service.getServiceBody().getSppServiceCallList(), service.getFuncName(), warnings);
                 if (ruleBlock.hasTransactionPolicy() && service instanceof SppScenario scene)
                     transactionPlanWarnings(scene,scene.getServiceBody().getSppServiceCallList(),warnings);
+                if (service instanceof SppScenario scene)
+                    externalOrderingWarnings(scene,scene.getServiceBody().getSppServiceCallList(),warnings);
             }
         }
         for (String locale : ruleBlock.getSupportedLocales()) for (var constant : constants.values())
@@ -1019,6 +1022,7 @@ public class SppDomain {
                 validateSeataBackendConfig(backend, errors);
             }
             validateSupportedTransactionsBackendConfig(backend, errors);
+            validateCoordinatorBackendConfig(backend, errors);
             for (String duplicateBindingKey : backend.getDuplicateBindingKeys()) {
                 errors.add("PHY backend " + backendName
                         + " declares duplicate binding " + duplicateBindingKey + ".");
@@ -1179,10 +1183,17 @@ public class SppDomain {
                 var modes = new java.util.LinkedHashSet<String>();
                 collectAppTransactionModes(group.getTransactionCallList(),modes);
                 var calls = new ArrayList<SppServiceCall>(); flattenPreparedCalls(group.getTransactionCallList(),calls);
-                for (var call : calls) if (call.getCallee() != null && call.getCallee().getServiceType() == IConstance.ServiceType.update
-                        && call.getCallee().getScopeItem() != null && !call.getCallee().getScopeItem().isLocal())
-                    errors.add("Scenario " + scene.getFuncName() + " transaction storage v1 cannot enlist remote update "
-                            + call.getCallee().getFuncName() + " without a supported transaction/recovery protocol; local deployment is the default implementation.");
+                for (var call : calls) if (isRemoteUpdate(call.getCallee())) {
+                    var callee = call.getCallee();
+                    if (!coordinatorSupportsRemoteBranches())
+                        errors.add("Scenario " + scene.getFuncName() + " transaction storage v1 cannot enlist remote update "
+                                + callee.getFuncName() + ": the selected transaction engine has no remote branch capability; "
+                                + "select a coordinator with remote branches in PHY (coordinator dtm;) or call it outside the transaction.");
+                    else if (!callee.getScopeItem().isIrreversible() && !callee.getScopeItem().hasRemoteCompensationServices())
+                        errors.add("Scenario " + scene.getFuncName() + " remote update " + callee.getFuncName()
+                                + " in a source transaction needs a technical reverse (remoteCompensate(...)) so the saga can undo it, "
+                                + "or an explicit irreversible marker in APP so that the fail block compensates it.");
+                }
                 if (!centralizedQuantumJdbc && modes.contains("QUANTUM"))
                     errors.add("Scenario " + scene.getFuncName() + " transaction storage v1 quantum batching/reversal requires a centralized JDBC quantum store with localJdbc backend; external quantum/TCC propagation requires a supported protocol.");
                 if (!localJdbcBackends && containsIndependentBoundary(group.getTransactionCallList()))
@@ -1674,6 +1685,21 @@ public class SppDomain {
             }
         }
         return storeNames;
+    }
+
+    private void validateCoordinatorBackendConfig(AppPhysicalBackend backend, List<String> errors) {
+        var coordinator = backend.getConfiguration().get("coordinator");
+        if (coordinator == null) return;
+        var name = configValueForStaticValidation(coordinator);
+        if (name.isEmpty()) return;
+        if ("dtm".equalsIgnoreCase(name.get())) {
+            var server = backend.getConfiguration().get("dtmServer");
+            if (server == null || configValueForStaticValidation(server).map(String::isBlank).orElse(false))
+                errors.add("PHY backend " + backend.getName() + " selects coordinator dtm but config dtmServer is missing.");
+        } else if (!"native".equalsIgnoreCase(name.get())) {
+            errors.add("PHY backend " + backend.getName() + " selects unsupported coordinator " + name.get()
+                    + "; supported coordinators are native and dtm.");
+        }
     }
 
     private boolean isSupportedPhysicalBackendAdapter(String adapterName) {
@@ -8045,6 +8071,93 @@ public class SppDomain {
             }
         }
         return errors;
+    }
+
+    private static boolean isRemoteUpdate(SppService callee) {
+        return callee != null && callee.getServiceType() == IConstance.ServiceType.update
+                && callee.getScopeItem() != null && !callee.getScopeItem().isLocal();
+    }
+
+    /** Engine capability: only a coordinator that records branches durably may enlist remote updates. */
+    private boolean coordinatorSupportsRemoteBranches() {
+        for (AppPhysicalBackend backend : ruleBlock.getAppPhysicalBackends()) {
+            var value = backend.getConfiguration().get("coordinator");
+            if (value != null && configValueForStaticValidation(value).map("dtm"::equalsIgnoreCase).orElse(false)) return true;
+        }
+        return false;
+    }
+
+    public List<String> validateIrreversibleDeclarations() {
+        List<String> errors = new ArrayList<>();
+        for (SppCompilationUnit unit : mapsOfClass.values()) {
+            if (!(unit instanceof SppService service) || service.getScopeItem() == null
+                    || !service.getScopeItem().isIrreversible()) continue;
+            if (service.getScopeItem().isLocal() || service.getType() != IConstance.CompilationUnitType.atomicservice
+                    || service.getServiceType() != IConstance.ServiceType.update)
+                errors.add("APP irreversible marker on " + service.getFuncName() + " must be declared on a remote atomic update service.");
+            else if (service.getScopeItem().hasRemoteCompensationServices())
+                errors.add("Service " + service.getFuncName() + " is marked irreversible and cannot declare remoteCompensate; "
+                        + "compensate it in a SPP fail block.");
+        }
+        for (SppCompilationUnit unit : mapsOfClass.values())
+            if (unit instanceof SppScenario scene)
+                validateIrreversibleCalls(scene, scene.getServiceBody().getSppServiceCallList(), false, errors);
+        return errors;
+    }
+
+    private void validateIrreversibleCalls(SppScenario scene, List<IServiceBodyStatement> statements,
+                                           boolean handled, List<String> errors) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            if (statement instanceof TransactionFailureBlock failure) {
+                // children: the guarded transaction, then the handler; only the transaction is covered
+                if (failure.getExecuteCallList() != null && !failure.getExecuteCallList().isEmpty())
+                    validateIrreversibleCalls(scene, List.of(failure.getExecuteCallList().get(0)), true, errors);
+                if (failure.getExecuteCallList() != null && failure.getExecuteCallList().size() > 1)
+                    validateIrreversibleCalls(scene, List.of(failure.getExecuteCallList().get(1)), handled, errors);
+                continue;
+            }
+            if (statement instanceof TransactionBlock block && !handled) {
+                var calls = new ArrayList<SppServiceCall>(); flattenPreparedCalls(block.getTransactionCallList(), calls);
+                for (int index = 0; index < calls.size(); index++) {
+                    var callee = calls.get(index).getCallee();
+                    if (callee == null || callee.getScopeItem() == null || !callee.getScopeItem().isIrreversible()) continue;
+                    for (int later = index + 1; later < calls.size(); later++) {
+                        var next = calls.get(later).getCallee();
+                        if (next != null && next.getServiceType() == IConstance.ServiceType.update) {
+                            errors.add("Scenario " + scene.getFuncName() + " transaction can fail after the irreversible call "
+                                    + callee.getFuncName() + " (later update " + next.getFuncName()
+                                    + ") and has no fail block; the technical layer never undoes it, so add a fail block that "
+                                    + "compensates it.");
+                            break;
+                        }
+                    }
+                }
+            }
+            for (var children : statementChildren(statement)) validateIrreversibleCalls(scene, children, handled, errors);
+        }
+    }
+
+    /** Advice only: local domain transactions first, external calls last. */
+    private void externalOrderingWarnings(SppScenario scene, List<IServiceBodyStatement> statements, List<String> warnings) {
+        var external = new String[1];
+        scanExternalOrdering(scene, statements, external, warnings);
+    }
+
+    private void scanExternalOrdering(SppScenario scene, List<IServiceBodyStatement> statements, String[] external, List<String> warnings) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            if (statement instanceof SppServiceCall call) {
+                var callee = call.getCallee();
+                if (isRemoteUpdate(callee)) { if (external[0] == null) external[0] = callee.getFuncName(); }
+                else if (external[0] != null && callee != null && callee.getServiceType() == IConstance.ServiceType.update
+                        && callee.getScopeItem() != null && callee.getScopeItem().isLocal())
+                    warnings.add("[SPP_EXTERNAL_BEFORE_LOCAL] Scenario " + scene.getFuncName() + ": external call " + external[0]
+                            + " comes before local update " + callee.getFuncName()
+                            + "; advice: run local domain transactions first and external calls last, so a local failure needs no external undo.");
+            }
+            for (var children : statementChildren(statement)) scanExternalOrdering(scene, children, external, warnings);
+        }
     }
 
     public List<String> validateRemoteCompensationDeclarations() {

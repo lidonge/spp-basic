@@ -85,7 +85,22 @@ public final class SourceTransactionPlan {
     private static List<SourceSagaStage> sourceStages(List<IExecutor> calls) {
         return stages(calls).stream().map(stage -> (SourceSagaStage)new SourceSagaStage() {
             private String quantumBoundary = "";
+            private volatile Committed committed;
             public com.servpp.service.Service getService() { return null; }
+            public boolean isIrreversible() {
+                return !isIndependentBoundary() && !stage.calls().isEmpty() && stage.calls().stream().allMatch(call ->
+                        SourceSagaCompensation.isIrreversible(call.getService()));
+            }
+            public void compensate() {
+                if (isIndependentBoundary() || isIrreversible()) return;
+                var done = committed;
+                if (done == null) throw new IllegalStateException("SOURCE_SAGA_STAGE_NOT_COMMITTED");
+                reverse(done);
+            }
+            public String compensationEvidence() {
+                var done = committed;
+                return done == null || isIndependentBoundary() ? "" : evidenceOf(done);
+            }
             public TransactionMode getStageMode() { return stage.mode(); }
             public List<IExecutor> getStageCalls() { return List.copyOf(stage.calls()); }
             public boolean isIndependentBoundary() { return stage.calls().get(0) instanceof ITransactionGroup; }
@@ -95,6 +110,7 @@ public final class SourceTransactionPlan {
                 else {
                     var completed = new ArrayList<Committed>();
                     executeStage(stage, completed, false);
+                    committed = completed.get(0);
                     quantumBoundary = Objects.toString(completed.get(0).quantumPayload(), "");
                 }
             }
@@ -113,6 +129,10 @@ public final class SourceTransactionPlan {
     }
     private static TransactionMode mode(IExecutor call) {
         if (call.getTransactionModeHint() != null) return call.getTransactionModeHint();
+        // An external update commits on its own system: it is always a separate saga stage.
+        if (call.getService() instanceof ScopeMetadataProvider scope && !scope.isLocalScope() && isUpdate(call)
+                && !(call.getService() instanceof GeneratedServiceKindProvider kind
+                    && kind.getGeneratedServiceKind() != GeneratedServiceKind.ATOMIC_UPDATE)) return TransactionMode.SAGA;
         if (call.getService() instanceof GeneratedServiceKindProvider kind
                 && kind.getGeneratedServiceKind() != GeneratedServiceKind.ATOMIC_UPDATE) return TransactionMode.AT;
         return call.getService() instanceof TransactionalService service ? service.getTransactionMode() : TransactionMode.AT;
@@ -177,14 +197,7 @@ public final class SourceTransactionPlan {
             for (int index = completed.size()-1; index >= 0; index--) {
                 Committed committed = completed.get(index);
                 try {
-                    TransactionOutcomes.observeIndependent(() -> {
-                        if (committed.stage().mode() == TransactionMode.QUANTUM) {
-                            if (committed.quantumPayload() == null) throw new IllegalStateException("QUANTUM_REVERSAL_EVIDENCE_REQUIRED");
-                            DefaultTransactionManager.getInstance().reverseCommittedQuantumBoundary(committed.quantumPayload(),committed.context());
-                        } else SourceSagaCompensation.compensate(
-                                SourceSagaCompensation.localResourceStage(committed.stage().mode(), committed.stage().calls()),
-                                committed.compensation());
-                    });
+                    reverse(committed);
                     SagaLogManager.appendCurrentTrace("sourceTransactionPlan","REVERSED",committed.stage().mode().name());
                 } catch (RuntimeException | Error recovery) {
                     if (recovery != failure) failure.addSuppressed(recovery);
@@ -194,7 +207,67 @@ public final class SourceTransactionPlan {
             }
             if (!completed.isEmpty() && TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN)
                 TransactionFailureHandling.recordReversed(failure);
+            // Nothing of this boundary committed before the failing stage: a refusal is a clean rollback in every
+            // deployment mode (LOCAL reports it through the JDBC rollback, a service-settled quantum stage has none).
+            if (completed.isEmpty() && TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNREPORTED)
+                TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.ROLLED_BACK);
             throw failure;
+        }
+    }
+
+    private static void reverse(Committed committed) {
+        TransactionOutcomes.observeIndependent(() -> {
+            if (committed.stage().mode() == TransactionMode.QUANTUM) {
+                if (committed.quantumPayload() == null) throw new IllegalStateException("QUANTUM_REVERSAL_EVIDENCE_REQUIRED");
+                DefaultTransactionManager.getInstance().reverseCommittedQuantumBoundary(committed.quantumPayload(),committed.context());
+            } else SourceSagaCompensation.compensate(
+                    SourceSagaCompensation.localResourceStage(committed.stage().mode(), committed.stage().calls()),
+                    committed.compensation());
+        });
+    }
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper EVIDENCE = new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private static String evidenceOf(Committed committed) {
+        var node = EVIDENCE.createObjectNode();
+        node.put("version", 1);
+        node.put("mode", committed.stage().mode().name());
+        node.put("atomicLocal", SourceSagaCompensation.localResourceStage(committed.stage().mode(), committed.stage().calls()));
+        if (committed.quantumPayload() != null) node.put("quantum", committed.quantumPayload());
+        var calls = node.putArray("calls");
+        for (var call : committed.compensation()) {
+            var item = calls.addObject();
+            item.put("service", call.service());
+            var local = item.putArray("local"); call.local().forEach(local::add);
+            var remote = item.putArray("remote"); call.remote().forEach(remote::add);
+            item.put("arguments", TccRecoveryPayloadCodec.encode(call.arguments()));
+        }
+        return node.toString();
+    }
+
+    /** Compensates a stage that committed in another process (or before a crash) from its persisted evidence. */
+    static void compensateFromEvidence(String evidence) {
+        if (evidence == null || evidence.isBlank()) throw new IllegalStateException("SOURCE_SAGA_EVIDENCE_REQUIRED");
+        try {
+            var node = EVIDENCE.readTree(evidence);
+            String mode = node.path("mode").asText();
+            TransactionOutcomes.observeIndependent(() -> {
+                if (TransactionMode.QUANTUM.name().equals(mode)) {
+                    if (!node.hasNonNull("quantum")) throw new IllegalStateException("QUANTUM_REVERSAL_EVIDENCE_REQUIRED");
+                    DefaultTransactionManager.getInstance().reverseCommittedQuantumBoundary(node.get("quantum").asText(), null);
+                    return;
+                }
+                var calls = new ArrayList<SourceSagaCompensation.Call>();
+                for (var item : node.path("calls")) {
+                    var local = new ArrayList<String>(); item.path("local").forEach(name -> local.add(name.asText()));
+                    var remote = new ArrayList<String>(); item.path("remote").forEach(name -> remote.add(name.asText()));
+                    calls.add(new SourceSagaCompensation.Call(item.path("service").asText(), local, remote,
+                            TccRecoveryPayloadCodec.decode(item.path("arguments").asText())));
+                }
+                SourceSagaCompensation.compensate(node.path("atomicLocal").asBoolean(), calls);
+            });
+        } catch (java.io.IOException unreadable) {
+            throw new IllegalStateException("SOURCE_SAGA_EVIDENCE_UNREADABLE", unreadable);
         }
     }
     private static void executeStages(List<IExecutor> calls, List<Committed> completed, boolean parallelUpdates) {

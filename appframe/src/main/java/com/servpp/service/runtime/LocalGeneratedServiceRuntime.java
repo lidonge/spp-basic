@@ -6300,6 +6300,17 @@ public class LocalGeneratedServiceRuntime {
 
     private void applyCatalogSagaCoordinator(PhysicalRuntimeCatalog catalog) {
         SagaTransactionGroupManager.resetCoordinator();
+        List<PhysicalRuntimeCatalog.PhysicalBackend> dtmBackends = catalog.backends().stream()
+                .filter(backend -> "dtm".equalsIgnoreCase(backend.configuration().getOrDefault("coordinator", "")))
+                .toList();
+        if (dtmBackends.size() > 1) {
+            throw new IllegalStateException("Only one physical backend can select coordinator dtm");
+        }
+        if (dtmBackends.size() == 1) {
+            SagaTransactionGroupManager.useCoordinator(new com.servpp.service.transaction.dtm.DtmSagaTransactionGroupCoordinator(
+                    Map.copyOf(dtmBackends.get(0).configuration())));
+            return;
+        }
         List<PhysicalRuntimeCatalog.PhysicalBackend> nativeSagaBackends = catalog.backends().stream()
                 .filter(backend -> "SEATA_SAGA".equalsIgnoreCase(
                         backend.configuration().getOrDefault("sagaImplementation", "")))

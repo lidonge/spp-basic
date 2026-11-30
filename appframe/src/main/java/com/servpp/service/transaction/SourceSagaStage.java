@@ -9,4 +9,22 @@ public interface SourceSagaStage extends IExecutor {
     List<IExecutor> getStageCalls();
     default boolean isIndependentBoundary() { return false; }
     default String getCommittedQuantumBoundary() { return ""; }
+
+    /** True when the stage only calls external atomics marked irreversible: no technical layer ever undoes it. */
+    default boolean isIrreversible() { return false; }
+
+    /**
+     * Technical compensation of this stage after it committed, from the evidence the live stage retained.
+     * An engine that owns recovery calls this; a stage that is irreversible or independent does nothing.
+     */
+    default void compensate() { throw new IllegalStateException("SOURCE_SAGA_STAGE_COMPENSATION_UNSUPPORTED"); }
+
+    /**
+     * Durable, self-contained evidence of the committed stage (quantum boundary payload and compensation calls),
+     * empty before the stage committed. A coordinator persists it so another process can compensate after a crash.
+     */
+    default String compensationEvidence() { return ""; }
+
+    /** Compensates a committed stage from persisted {@link #compensationEvidence()} in a process that never ran it. */
+    static void compensateFromEvidence(String evidence) { SourceTransactionPlan.compensateFromEvidence(evidence); }
 }

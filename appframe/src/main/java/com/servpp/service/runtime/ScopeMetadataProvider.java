@@ -7,6 +7,13 @@ public interface ScopeMetadataProvider {
 
     default boolean isUpdateEntry() { return false; }
 
+    /**
+     * True when the external atomic cannot be undone: the developer marked it {@code irreversible} in APP,
+     * or (extension hook, protocol not yet defined) the adapter or the external system's metadata declares it.
+     * The technical layer never compensates such a call; business compensation belongs to the SPP fail block.
+     */
+    default boolean isIrreversibleExternal() { return false; }
+
     default boolean isSystemIdempotencyEnabled() { return true; }
 
     default boolean isSystemDuplicateGuardEnabled() { return true; }

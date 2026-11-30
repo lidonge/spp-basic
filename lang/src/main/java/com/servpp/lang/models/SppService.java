@@ -1807,7 +1807,9 @@ public class SppService extends SppClass{
     }
 
     public String getScopeMetadataMethods() {
-        return "    @Override public boolean isSystemIdempotencyEnabled() { return " + systemIdempotencyEnabled + "; }\n"
+        return (scopeItem != null && scopeItem.isIrreversible()
+                    ? "    @Override public boolean isIrreversibleExternal() { return true; }\n" : "")
+                + "    @Override public boolean isSystemIdempotencyEnabled() { return " + systemIdempotencyEnabled + "; }\n"
                 + "    @Override public boolean isSystemDuplicateGuardEnabled() { return " + systemDuplicateGuardEnabled + "; }\n"
                 + "    @Override public boolean isSystemPartialUpdateEnabled() { return " + systemPartialUpdateEnabled + "; }\n"
                 + "    @Override public boolean isUpdateEntry() { return " + updateEntry + "; }\n" + getDeclaredIdempotencyMethods() + "    @Override\n"

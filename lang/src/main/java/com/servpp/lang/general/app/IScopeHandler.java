@@ -475,6 +475,17 @@ public interface IScopeHandler extends IApplicationHandler {
     }
 
     @Override
+    default void enterIrreversibleModifier(AppParser.IrreversibleModifierContext ctx) {
+        RuleBlock ruleBlock = getCurrentRuleBlock();
+        ScopeDefine scopeDefine = getLastElement(ruleBlock.getAppScope().getScopelist());
+        getLastElement(scopeDefine.getScopeItems()).setIrreversible(true);
+    }
+
+    @Override
+    default void exitIrreversibleModifier(AppParser.IrreversibleModifierContext ctx) {
+    }
+
+    @Override
     default void enterRepositoryModifier(AppParser.RepositoryModifierContext ctx) {
         RuleBlock ruleBlock = getCurrentRuleBlock();
         ScopeDefine scopeDefine = getLastElement(ruleBlock.getAppScope().getScopelist());

@@ -319,6 +319,17 @@ public class ScopeItem {
         remoteCompensationServiceNames.add(remoteCompensationServiceName);
     }
 
+    /** Explicit developer declaration: this external atomic cannot be undone, so no technical layer reverses it. */
+    private boolean irreversible;
+
+    public boolean isIrreversible() {
+        return irreversible;
+    }
+
+    public void setIrreversible(boolean irreversible) {
+        this.irreversible = irreversible;
+    }
+
     public boolean hasRemoteCompensationServices() {
         return !remoteCompensationServiceNames.isEmpty();
     }
@@ -350,6 +361,7 @@ public class ScopeItem {
         copy.tccReservationRules.addAll(tccReservationRules);
         copy.compensationServiceNames.addAll(compensationServiceNames);
         copy.remoteCompensationServiceNames.addAll(remoteCompensationServiceNames);
+        copy.irreversible = irreversible;
         copy.persistenceRules.addAll(persistenceRules);
         copy.persistenceVersions.addAll(persistenceVersions);
         copy.setService(service);
