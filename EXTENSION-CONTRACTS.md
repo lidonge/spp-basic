@@ -109,6 +109,15 @@ including its source-stage entry point. Compensation for a grouped local commit
 must also be atomic; stage identity, prepared inputs and recovery evidence cannot
 be replaced by mutable objects from a later call.
 
+A boundary that mixes the quantum mode with an ordinary mode accepts, besides
+the updates and calculations, a conditional whose branches hold only ordinary
+updates and calculations: it runs as one ordinary stage after the quantum commit
+and the ordinary writes. A quantum update, a read or a check inside such a
+conditional is refused at compile time (move it before the boundary); reads after
+the boundary are unrestricted. A participant the scenario creates and moves in
+the same mixed boundary has its quantum read as zero, and a service-side store
+opens its position (provisioned at zero) before the quantum stage settles it.
+
 An optional [UpdateSchedulingProvider](appframe/src/main/java/com/servpp/service/transaction/UpdateSchedulingProvider.java)
 may reorder only the supplied ready segment. It must prepare on the owner thread,
 bind actions after preparation, execute each action once and join every started
