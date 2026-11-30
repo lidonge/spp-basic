@@ -180,6 +180,8 @@ public interface IPhyHandler extends IApplicationHandler {
     default void enterPhyRemoteAdapter(AppParser.PhyRemoteAdapterContext ctx) {
         AppRemoteAdapter adapter = new AppRemoteAdapter();
         adapter.setName(ctx.Identifier().getText());
+        if (ctx.phyRemoteAdapterName() == null)
+            logSppError(ctx, "PHY remote " + adapter.getName() + " declares no adapter");
         getCurrentRuleBlock().addRemoteAdapter(adapter);
     }
 
@@ -219,6 +221,8 @@ public interface IPhyHandler extends IApplicationHandler {
     default void enterPhyRepositoryAdapter(AppParser.PhyRepositoryAdapterContext ctx) {
         AppRepositoryAdapter adapter = new AppRepositoryAdapter();
         adapter.setName(ctx.Identifier().getText());
+        if (ctx.phyRepositoryAdapterName() == null)
+            logSppError(ctx, "PHY repository " + adapter.getName() + " declares no adapter");
         getCurrentRuleBlock().addRepositoryAdapter(adapter);
     }
 
@@ -250,6 +254,8 @@ public interface IPhyHandler extends IApplicationHandler {
     default void enterPhyQuantumStoreAdapter(AppParser.PhyQuantumStoreAdapterContext ctx) {
         AppQuantumStoreAdapter adapter = new AppQuantumStoreAdapter();
         adapter.setName(ctx.Identifier().getText());
+        if (ctx.phyQuantumStoreAdapterName() == null)
+            logSppError(ctx, "PHY quantumStore " + adapter.getName() + " declares no adapter");
         getCurrentRuleBlock().addQuantumStoreAdapter(adapter);
     }
 

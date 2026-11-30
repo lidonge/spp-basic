@@ -38,9 +38,11 @@ One rule for every kind of environment configuration; quantum is one instance of
 
 * An item is identified by its kind and name: `backend database`, `repository records`, `quantumStore ledger`,
   `remote billing`, `technical service trace`, `config table` (global config), `domainRoute customer`,
-  `constants "en"`, `numeric X`, `blank Type`, `numeric rules`, `i18n resources`. Everything allowed in a PHY
+  `constants "en"`, `numeric X`, `blank Type`, `numeric rules`, `i18n resources`. The block kinds (`backend`,
+  `repository`, `remote`, `quantumStore`) are also keyed inside: `backend database / config datasourceUrl`,
+  `backend database / quantumStore`, `quantumStore ledger / quantum "attr"`. Everything allowed in a PHY
   environment can be shared: quantum system and settlement service (the quantum store adapter and its config), the
-  quantumStore assignment (`quantumStore` / `quantum` bindings in the backend), the coordinator and transaction
+  quantumStore assignment (`quantumStore` / `quantum` bindings of the backend), the coordinator and transaction
   engine (backend bindings `at`, `xa`, `tcc`, `saga` and their config), datasources and backends, remote
   endpoints and adapter defaults (timeouts, retries, auth config of `remote` items), interface hosts and domain
   routes, technical services.
@@ -53,20 +55,28 @@ One rule for every kind of environment configuration; quantum is one instance of
 
 The effective items of an environment are, in order:
 
-1. the items of each parent, in the order the parents are listed (a parent's own parents first, recursively);
-2. an item the environment declares itself with the same key replaces the inherited item at the inherited
-   position (an override is visible: the key is written in the inheriting environment). Items are replaced as a whole,
-   not merged key by key: restate the complete item;
+1. the items of each parent, in the order the parents are listed (a parent's own parents first, recursively). Parents
+   may contribute different inner items of one block (`backend database`: the engine from one parent, the datasource
+   from another); the inner items are applied in parent order;
+2. a key the environment declares itself replaces the inherited item at its inherited position. For a block the
+   environment names again, only the inner items it restates are replaced (same inner key, same position) and its other
+   inner items are added after the inherited ones; the inherited rest stays. So a domain that owns quantum attributes
+   writes `backend database { quantumStore ledger; }` and `quantumStore ledger { quantum "x" { ... } }` and nothing else.
+   An inherited inner item cannot be removed, only replaced;
 3. the environment's other items, in source order.
+
+In a block the adapter may be left out when an inherited block of the same name supplies it; a block that nothing
+completes is still an error (`repository x declares no adapter`).
 
 An environment that inherits nothing is processed exactly as before.
 
 ## Validation (compile errors)
 
 * Unknown parent: `environment testing inherits unknown shared environment x`.
-* Two parents define the same key: `Conflicting inherited PHY item backend database in environment testing: defined by
-  shared environment a (a.phy:3) and shared environment b (b.phy:9); declare backend database in environment testing to
-  choose`. Declaring the key in the inheriting environment is the explicit resolution; nothing else resolves a conflict.
+* Two parents define the same key (for blocks, the same inner key): `Conflicting inherited PHY item backend database /
+  config datasourceUrl in environment testing: defined by shared environment a (a.phy:3) and shared environment b
+  (b.phy:9); declare ... in environment testing to choose`. Declaring that key in the inheriting environment is the
+  explicit resolution; nothing else resolves a conflict.
   The same item reached through two paths (a diamond) is not a conflict.
 * Cycle: `Shared environment inheritance cycle: a -> b -> a`.
 * Duplicate shared environment name: both files and lines are named.

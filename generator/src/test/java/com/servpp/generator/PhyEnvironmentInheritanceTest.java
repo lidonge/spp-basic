@@ -118,6 +118,34 @@ public class PhyEnvironmentInheritanceTest {
         assertEquals(expected, generate());
     }
 
+    /** A block the environment names again is merged by inner key: only the restated inner items change. */
+    @Test public void blockOverrideRestatesOnlyTheChangedInnerItems() throws Exception {
+        start("first");
+        flat("first", ITEMS.replace("config table = \"records\"", "config table = \"own_records\""));
+        String expected = generate();
+        assertTrue(expected, expected.contains("own_records") && !expected.contains("table=records"));
+        start("first");
+        write("app.phy", "domain first; phy { shared environment bank { " + ITEMS + "} }");
+        write("first.phy", "domain first; phy { environment develop inherits bank { repository data { config table = \"own_records\"; } } }");
+        assertEquals(expected, generate());
+    }
+
+    /** Parents contribute different inner items of one block; the same inner item in two parents is the conflict. */
+    @Test public void parentsMayContributeDifferentInnerItemsOfOneBlock() throws Exception {
+        String expected = flatOutput("first");
+        start("first");
+        write("app.phy", "domain first; phy { shared environment records { "
+                + ITEMS.substring(0, ITEMS.indexOf("backend database")) + "} "
+                + "shared environment engine { backend database { adapter localJdbc; repository data; } } "
+                + "shared environment url { backend database { config datasourceUrl = \"" + STORE_URL + "\"; config driverClassName = \"org.h2.Driver\"; } } }");
+        write("first.phy", "domain first; phy { environment develop inherits records, engine, url; }");
+        assertEquals(expected, generate());
+        write("app.phy", Files.readString(source.resolve("app.phy")).replace("shared environment url {",
+                "shared environment url { backend database { adapter localJdbc; } "));
+        String error = generationError();
+        assertTrue(error, error.contains("backend database / adapter") && error.contains("engine") && error.contains("url"));
+    }
+
     @Test public void ownItemsAreAddedToTheInheritedOnes() throws Exception {
         start("first");
         flat("first", ITEMS + "repository audit { adapter jdbcObjectRepository; config appDdlTables = true; config datasourceUrl = \"" + STORE_URL + "\"; config driverClassName = \"org.h2.Driver\"; config table = \"audit\"; } ");
@@ -172,6 +200,14 @@ public class PhyEnvironmentInheritanceTest {
         write("app.phy", "domain first; phy { shared environment a inherits b { } shared environment b inherits a { } }");
         write("first.phy", "domain first; phy { environment develop inherits a { " + ITEMS + "} }");
         String cycle = generationError(); assertTrue(cycle, cycle.contains("inheritance cycle"));
+    }
+
+    /** The adapter became optional in the grammar so that a block can be restated partially; a plain block still needs one. */
+    @Test public void aBlockWithoutAdapterThatNothingCompletesIsStillAnError() throws Exception {
+        start("first");
+        flat("first", ITEMS + "repository audit { config table = \"audit\"; } ");
+        String error = generationError();
+        assertTrue(error, error.contains("repository audit declares no adapter"));
     }
 
     @Test public void sharedEnvironmentIsNotAppliedWhereNothingInheritsIt() throws Exception {

@@ -80,7 +80,18 @@ public class AppCompiler extends AntlrCompiler{
                 message -> { if (handler != null) handler.logSppError(environment, message); });
         listener.enterEveryRule(environment);
         environment.enterRule(listener);
-        for (var item : items) createWalker().walk(listener, item);
+        for (var unit : items) {
+            if (unit.subs() == null) { createWalker().walk(listener, unit.item()); continue; }
+            // a block assembled from the inherited and the declared inner items
+            var item = unit.item();
+            var block = unit.block();
+            listener.enterEveryRule(item); item.enterRule(listener);
+            listener.enterEveryRule(block); block.enterRule(listener);
+            for (var header : unit.header()) createWalker().walk(listener, header);
+            for (var inner : unit.subs()) createWalker().walk(listener, inner);
+            block.exitRule(listener); listener.exitEveryRule(block);
+            item.exitRule(listener); listener.exitEveryRule(item);
+        }
         environment.exitRule(listener);
         listener.exitEveryRule(environment);
     }

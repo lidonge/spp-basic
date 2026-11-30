@@ -476,7 +476,7 @@ phyConfigValue
     ;
 
 phyRemoteAdapter
-    : 'remote' Identifier '{' phyRemoteAdapterName phyRemoteConfig* '}' ';'?
+    : 'remote' Identifier '{' phyRemoteAdapterName? phyRemoteConfig* '}' ';'?
     ;
 
 phyRemoteAdapterName
@@ -493,7 +493,7 @@ phyRemoteConfig
     ;
 
 phyRepositoryAdapter
-    : 'repository' Identifier '{' phyRepositoryAdapterName phyRepositoryConfig* '}' ';'?
+    : 'repository' Identifier '{' phyRepositoryAdapterName? phyRepositoryConfig* '}' ';'?
     ;
 
 phyRepositoryAdapterName
@@ -505,7 +505,7 @@ phyRepositoryConfig
     ;
 
 phyQuantumStoreAdapter
-    : 'quantumStore' Identifier '{' phyQuantumStoreAdapterName phyQuantumStoreItem* '}' ';'?
+    : 'quantumStore' Identifier '{' phyQuantumStoreAdapterName? phyQuantumStoreItem* '}' ';'?
     ;
 
 phyQuantumStoreAdapterName
