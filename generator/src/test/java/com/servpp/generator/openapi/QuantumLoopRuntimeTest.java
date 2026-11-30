@@ -229,7 +229,7 @@ public class QuantumLoopRuntimeTest {
     @Test public void roleCollectionsOfOnePlayerTransferInALoop() throws Exception { run("loop"); }
     @Test public void aRepeatedKindMovesTheSamePositionsTwice() throws Exception { run("repeated"); }
     @Test public void aLegBelowItsBoundRollsBackEveryLeg() throws Exception { run("bound"); }
-    @Test public void aLegThatOverdrawsFailsEvenIfALaterLegRepaysIt() throws Exception { run("repay"); }
+    @Test public void aLegThatOverdrawsIsRepaidByALaterLegWhenTheNetResultHolds() throws Exception { run("repay"); }
     @Test public void aPositionKeyedTwiceInOneCollectionIsRejected() throws Exception { run("duplicate"); }
     @Test public void twoMembersOfOnePlayerCollectionTransferInALoop() throws Exception { run("within"); }
     @Test public void oppositeTransfersLockInOneOrderAndNeverDeadlock() throws Exception { run("concurrent"); }
@@ -285,14 +285,20 @@ public class QuantumLoopRuntimeTest {
                     expect(observer, 6, 0, 4, 5);
                 }
                 case "repay" -> {
-                    // Row one takes A|Y to -3 and row two puts 8 back: the net is fine, the first leg is not.
+                    // Row one takes A|Y to -3 and row two puts 8 back: bounds are checked once on the net result,
+                    // so the bounded call succeeds exactly like the unbounded one.
                     var overdraw = rows("Y", 8, "Y", 8);
                     overdraw.set(1, Map.of("kind", "Y", "units", 8, "reverse", true));
                     call(runtime, mapper, "overdrawAndRepay", "A", "B", overdraw, "slots");
                     expect(observer, 10, 5, 0, 0);
                     call(runtime, mapper, "overdrawAndRepayBounded", "A", "B", overdraw, "slots");
                     expect(observer, 10, 5, 0, 0);
-                    assertEquals(2, observer.findAll().size());
+                    assertEquals(4, observer.findAll().size());
+                    // A net result outside the bound fails the whole command and books nothing.
+                    try { call(runtime, mapper, "overdrawAndRepayBounded", "A", "B", rows("Y", 8), "slots"); }
+                    catch (RuntimeException rejected) { assertTrue(rejected.toString(), rejected.toString().contains("QUANTUM_BOUND")); }
+                    expect(observer, 10, 5, 0, 0);
+                    assertEquals(4, observer.findAll().size());
                 }
                 case "duplicate" -> {
                     try { call(runtime, mapper, "transferDuplicate", "A", "B", rows("X", 4, "X", 3)); fail("one position keyed twice"); }
