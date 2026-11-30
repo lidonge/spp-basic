@@ -29,7 +29,7 @@ public class InterfaceDispatcherTest {
         public Account getAccount() { return account; } public void setAccount(Account v) { account = v; } }
 
     private static final String CATALOG = """
-            operation.count=5
+            operation.count=6
             operation.0.service=bank.retrieve
             operation.0.request=%1$s
             operation.0.method=GET
@@ -62,6 +62,14 @@ public class InterfaceDispatcherTest {
             operation.4.path=/bank/Open
             operation.4.in.0=order.number=generate.uuid
             operation.4.out.0=Reference=order.number
+            operation.5.service=bank.typed
+            operation.5.request=%1$s
+            operation.5.method=POST
+            operation.5.path=/bank/{no}/Typed
+            operation.5.in.0=Order.number=path.no
+            operation.5.in.1=Order.amount=body.Amount
+            operation.5.out.0=Reference=Order.number
+            operation.5.out.1=Paid=Order.amount
             status.NOT_FOUND=404
             status.FROZEN=403
             status.fallback=400
@@ -97,6 +105,13 @@ public class InterfaceDispatcherTest {
         assertEquals("Ada Lovelace", reply.body().at("/Customer/Name").asText());
         assertEquals(12.5, reply.body().get("AccountBalance").asDouble(), 0);
         assertFalse("null values are omitted", reply.body().path("Customer").has("Missing"));
+    }
+
+    @Test public void aParticipantWithoutShortNameIsAddressedByItsTypeName() throws Exception {
+        var reply = dispatcher.handle("POST", "/bank/A-1/Typed", Map.of(), json.readTree("{\"Amount\":7.5}"));
+        assertEquals(reply.body().toString(), 200, reply.status());
+        assertEquals("A-1", reply.body().get("Reference").asText());
+        assertEquals(7.5, reply.body().get("Paid").asDouble(), 0);
     }
 
     @Test public void postBindsNestedBodyAndPath() throws Exception {

@@ -87,6 +87,7 @@ public final class InterfaceDispatcher {
             Object request = type.getDeclaredConstructor().newInstance();
             instantiateParticipants(request);
             ObjectNode patch = json.createObjectNode();
+            JsonNode known = json.valueToTree(request);
             if (!operation.shapesRequest()) {
                 if (body.isObject()) patch.setAll((ObjectNode) body);
             } else for (var input : operation.inputs()) {
@@ -96,7 +97,7 @@ public final class InterfaceDispatcher {
                     case "generate" -> json.getNodeFactory().textNode(java.util.UUID.randomUUID().toString());
                     default -> wire(body, input.name());
                 };
-                if (value != null && !value.isNull()) set(patch, input.participant() + "." + input.field(), value);
+                if (value != null && !value.isNull()) set(patch, property(known, input.participant()) + "." + input.field(), value);
             }
             try {
                 return json.readerForUpdating(request).readValue(patch);
@@ -129,10 +130,28 @@ public final class InterfaceDispatcher {
     private JsonNode shape(InterfaceCatalog.Operation operation, JsonNode tree) {
         ObjectNode shaped = json.createObjectNode();
         for (var output : operation.outputs()) {
-            JsonNode value = wire(tree.path(output.participant()), output.field());
+            JsonNode value = wire(tree.path(property(tree, output.participant())), output.field());
             if (value != null && !value.isNull() && !value.isMissingNode()) set(shaped, output.wireName(), value);
         }
         return shaped;
+    }
+
+    /**
+     * The request property of a participant. The compiler addresses a participant by its short name, or by its type
+     * name when it has none; the request property is the same name in lower camel case. An exact match wins, else the
+     * one property that differs only in the case of its first letter.
+     */
+    private static String property(JsonNode request, String participant) {
+        if (request.has(participant)) return participant;
+        String found = null;
+        for (var names = request.fieldNames(); names.hasNext(); ) {
+            String name = names.next();
+            if (name.equalsIgnoreCase(participant)) {
+                if (found != null) return participant;
+                found = name;
+            }
+        }
+        return found == null ? participant : found;
     }
 
     /** Reads a dotted wire path out of a JSON tree; null when absent. */
