@@ -144,3 +144,14 @@ Scenario serial storeLevy(LevyInput, Levy) {
     applyLevy(levyInput, levy);
     transaction { insertLevy(levy); }
 }
+
+// a blankable index field, read through a non-primary lookup
+Entity Ticket short ticket { String(2) code; String(3) channel; BigDecimal(8,5) amount; }
+Contract TicketQuestion short ticketQuestion { String(3) channel; }
+Contract TicketAnswer short ticketAnswer { BigDecimal(8,5) amount; }
+take TicketQuestion as Ticket { mapsame; }
+atomic calculate publishTicket(Ticket, TicketAnswer) { ticketAnswer.amount = ticket.amount; }
+Scenario serial ticketByChannel(TicketQuestion, Ticket, TicketAnswer) {
+    unique findTicket by ticketQuestion;
+    publishTicket(ticket, ticketAnswer);
+}

@@ -35,7 +35,8 @@ public class BlankableKeyPartTest {
         GeneratedApplicationDeployment.install(runtime, "basicLedger");
         sql("INSERT INTO QUOTES(quoteType, currency, rate) VALUES ('', '01', 1.5), ('02', '01', 2.5)",
             "INSERT INTO FEES(tier, amount) VALUES ('', 1.5), ('02', 2.5)",
-            "INSERT INTO LEVIES(tier, region, factor) VALUES ('', '01', 1.5), ('02', '01', 2.5)");
+            "INSERT INTO LEVIES(tier, region, factor) VALUES ('', '01', 1.5), ('02', '01', 2.5)",
+            "INSERT INTO TICKETS(code, channel, amount) VALUES ('T1', '', 3.5), ('T2', 'WEB', 4.5)");
     }
 
     @After public void clean() {
@@ -105,6 +106,14 @@ public class BlankableKeyPartTest {
                     .quote(new Quote()).quoteAnswer(new QuoteAnswer());
             runtime.executeGeneratedService("ledger.quoteByBinding", r);
             assertRate("1.5", r.getQuoteAnswer().getRate());
+        }
+    }
+
+    @Test public void blankIndexFieldIsAKeyValueOfANonPrimaryLookup() throws Exception {
+        for (String blank : new String[] {"", null, "  ", "WEB"}) {
+            var r = new TicketByChannelRequest().ticketQuestion(new TicketQuestion().channel(blank)).ticket(new Ticket()).ticketAnswer(new TicketAnswer());
+            runtime.executeGeneratedService("ledger.ticketByChannel", r);
+            assertEquals(0, new BigDecimal("WEB".equals(blank) ? "4.5" : "3.5").compareTo(r.getTicketAnswer().getAmount()));
         }
     }
 

@@ -810,6 +810,9 @@ public class SppService extends SppClass{
                 if (call.getUniquePredicatePaths().contains(path)) {
                     paths.add("\"" + path + "\"");
                     String keyValue = "$sppReadKey" + index;
+                    var declared = path.contains(".") || keys.get(index).field() == null || keys.get(index).field().getParent() == null
+                            ? null : blankKeyLiteral(keys.get(index).field().getParent().getName(), path);
+                    if (declared != null && !keys.get(index).blank()) keyValue = declared + ".canonicalize(" + keyValue + ")";
                     if (keys.get(index).blank() && !call.isPrimaryKeyCovered())
                         keyValue = "com.servpp.service.repository.BlankReadKeys.predicateValue(" + keyValue + ")";
                     values.add(keyValue);
