@@ -142,6 +142,16 @@ public class QuantumLoopTransferTest {
     }
 
     @Test
+    public void aPositionThatWasUnsetBeforeTheServiceRanIsReportedAsOpening() {
+        Position created = unset("B");
+        new DefaultTransactionManager().execute(List.of(executor(new MoveOne(), new Position("A", "10"), created)));
+        var openings = DefaultTransactionManager.getLastContext().getQuantumEntanglementBoundary().getOpenings();
+        assertEquals(1, openings.size());
+        assertEquals("Position.pieces", openings.get(0)[0]);
+        assertEquals("B", openings.get(0)[1]);
+    }
+
+    @Test
     public void anUnsetQuantumOfANewMemberOfACollectionIsZero() {
         List<Position> givers = positions("A", "10");
         List<Position> takers = new java.util.ArrayList<>(List.of(unset("B")));

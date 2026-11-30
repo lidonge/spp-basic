@@ -32,7 +32,7 @@ public class QServiceBoundsAndReadsTest {
     }
 
     /** A logical client with scripted capabilities, outcome and committed values. */
-    private static final class Fake implements LogicalQuantumServiceClient {
+    private static class Fake implements LogicalQuantumServiceClient {
         final List<LogicalQuantumServiceCommand> sent = new ArrayList<>();
         final List<String> capabilities;
         LogicalQuantumServiceResponse.FailureReason failure;
@@ -184,6 +184,45 @@ public class QServiceBoundsAndReadsTest {
         assertEquals("Account.balance", provisioned.get(0).logicalKey().attributeId());
         assertEquals("A", provisioned.get(0).logicalKey().objectId());
         assertEquals("0", provisioned.get(0).expectedPhysicalInitialValue());
+    }
+
+    @Test
+    public void aPositionOpenedInTheSameScenarioIsProvisionedBeforeItsSettlement() {
+        var events = new ArrayList<String>();
+        var client = new Fake("ONE_PHASE", "PROVISIONING") {
+            @Override public LogicalQuantumServiceResponse execute(LogicalQuantumServiceCommand command) {
+                events.add("settle");
+                return super.execute(command);
+            }
+        };
+        var adapter = new SettlementQuantumAccessAdapter(new QServiceQuantumSettlement("q", client, request -> {
+            events.add("provision " + request.logicalKey().objectId() + " " + request.initialValue());
+            return new LogicalQuantumProvisioningResponse(request.logicalKey(), 1, request.definition(),
+                    request.expectedPhysicalInitialValue());
+        }), "commerce", DEFINITIONS);
+        var boundary = boundary(leg("Account.balance", "A", "-10", null, null), leg("Order.balance", "B", "10", null, null));
+        boundary.addOpening("Order.balance", "B");
+
+        adapter.commit(context(), boundary);
+
+        assertEquals(List.of("provision B 0", "settle"), events);
+    }
+
+    @Test
+    public void aPositionThatAlreadyExistsOnTheServiceIsNotProvisionedAgain() {
+        var provisioned = new ArrayList<LogicalQuantumProvisioningRequest>();
+        var client = new Fake("ONE_PHASE", "PROVISIONING", "COMMITTED_READ");
+        client.values.put("Account.balance/A", "25.10");
+        var adapter = new SettlementQuantumAccessAdapter(new QServiceQuantumSettlement("q", client, request -> {
+            provisioned.add(request);
+            return new LogicalQuantumProvisioningResponse(request.logicalKey(), 1, request.definition(),
+                    request.expectedPhysicalInitialValue());
+        }), "commerce", DEFINITIONS);
+
+        new QServiceQuantumFactLedger(adapter).initializeZeroValueIfAbsent("Account.balance", "A");
+        assertTrue("a moved quantum keeps its value and its provisioning fact", provisioned.isEmpty());
+        new QServiceQuantumFactLedger(adapter).initializeZeroValueIfAbsent("Account.balance", "B");
+        assertEquals(1, provisioned.size());
     }
 
     @Test

@@ -114,6 +114,8 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
      * replayed or concurrent provisioning never overwrites traded quantity.
      */
     public void provisionIfAbsent(String attributeId, String objectId, BigDecimal initialValue) {
+        // A quantum that already moved no longer matches its provisioning fact: opening it again would be refused.
+        if (supportsCommittedReads() && readCommitted(attributeId, objectId).isPresent()) return;
         provisionObject(objectId, Map.of(attributeId, initialValue));
     }
 
@@ -177,6 +179,13 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         return List.copyOf(responses);
     }
 
+    /** Opens the positions of owners created in the scenario: the service cannot settle a quantum it has not got. */
+    private void openPositions(QuantumEntanglementBoundary boundary) {
+        if (!service.capabilities().contains(QuantumSettlementService.Capability.PROVISIONING)) return;
+        for (String[] opening : boundary.getOpenings())
+            if (definitions.containsKey(opening[0])) provisionIfAbsent(opening[0], opening[1], BigDecimal.ZERO);
+    }
+
     private void submit(Operation operation, TransactionContext context, QuantumEntanglementBoundary boundary) {
         if (boundary == null) {
             return;
@@ -188,6 +197,7 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
             return;
         }
         SettlementCommand command = built.get();
+        if (operation == Operation.SETTLE) openPositions(boundary);
         SettlementResponse response = null;
         for (int attempt = 0; attempt <= notReceivedRetries; attempt++) {
             RuntimeException cause = null;

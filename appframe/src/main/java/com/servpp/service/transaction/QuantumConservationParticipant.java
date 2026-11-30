@@ -27,6 +27,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     private record PlayedAttribute(QuantumAttribute logical, List<PlayEndpoint> endpoints) { }
     private final Map<Integer, PlayedAttribute> playedAttributes = new LinkedHashMap<>();
     private final Map<QuantumAttribute, String> bookedObjectIds = new LinkedHashMap<>();
+    private final java.util.Set<QuantumAttribute> unsetAtStart = new java.util.LinkedHashSet<>();
     private java.util.function.BiPredicate<String, String> mappedPerformerExists;
     private int scalarAttributeCount;
     private List<QuantumValue> beforeValues = List.of();
@@ -176,6 +177,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
                     value -> writeNumberProperty(participant, actualProperty, value));
             QuantumEntanglementBoundary boundary = context.getQuantumEntanglementBoundary();
             if (boundary != null) {
+                if (unsetAtStart.contains(attribute)) boundary.addOpening(attribute.attributeId(), objectId(attribute));
                 boundary.addRecord(record);
             }
         }
@@ -359,6 +361,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
      * that as zero (the service body adds to and subtracts from the value, which must exist).
      */
     private void zeroUnsetQuantumProperties() {
+        unsetAtStart.clear();
         for (QuantumAttribute attribute : attributes) {
             Object participant = attribute.collectionMember() != null ? attribute.collectionMember()
                     : attribute.isArgumentProperty() && attribute.argumentIndex() < arguments.length
@@ -366,7 +369,10 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
             if (participant == null) continue;
             String property = actualProperty(attribute.argumentIndex(), attribute.propertyName());
             try {
-                if (readProperty(participant, property) == null) writeNumberProperty(participant, property, BigDecimal.ZERO);
+                if (readProperty(participant, property) == null) {
+                    writeNumberProperty(participant, property, BigDecimal.ZERO);
+                    unsetAtStart.add(attribute);
+                }
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException("Cannot read quantum property " + property
                         + " on " + participant.getClass().getName(), e);

@@ -10,6 +10,7 @@ public class QuantumEntanglementBoundary {
     private final String serviceId;
     private final List<String> resourceIds;
     private final List<QuantumConservationRecord> records = new ArrayList<>();
+    private final List<String[]> openings = new ArrayList<>();
     private Status status = Status.OPEN;
     private LogicalQuantumServiceResponse.Outcome quantumServiceOutcome;
 
@@ -28,6 +29,19 @@ public class QuantumEntanglementBoundary {
 
     void enlistResource(String resourceId) {
         resourceIds.add(resourceId);
+    }
+
+    /**
+     * A position whose owner the scenario created: a service-side store has no row for it yet, so it is opened
+     * (provisioned at zero) before the first settlement that moves it.
+     */
+    public void addOpening(String attributeId, String objectId) {
+        for (String[] opening : openings) if (opening[0].equals(attributeId) && opening[1].equals(objectId)) return;
+        openings.add(new String[] {attributeId, objectId});
+    }
+
+    public List<String[]> getOpenings() {
+        return List.copyOf(openings);
     }
 
     public void addRecord(QuantumConservationRecord record) {
