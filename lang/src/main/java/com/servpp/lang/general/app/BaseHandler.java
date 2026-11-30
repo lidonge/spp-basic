@@ -207,7 +207,7 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         try {
             var policy = new com.servpp.lang.models.app.BlankPolicy(
                     ctx.reads.stream().map(form -> form.getText()).collect(java.util.stream.Collectors.toSet()),
-                    ctx.written.getText());
+                    ctx.written.getText(), ctx.keyMark != null);
             if (getCurrentRuleBlock().getBlankPolicies().putIfAbsent(target, policy) != null)
                 logSppError(ctx, "Duplicate blank policy for " + (target.isEmpty() ? "deployment" : target));
         } catch (IllegalArgumentException invalid) { logSppError(ctx, invalid.getMessage()); }

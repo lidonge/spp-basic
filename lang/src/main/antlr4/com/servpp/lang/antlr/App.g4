@@ -115,7 +115,8 @@ transactionPolicy
 blankPolicy
     : {"blank".equals(getCurrentToken().getText())}? Identifier qualifiedName? '{'
       {"read".equals(getCurrentToken().getText())}? Identifier ':' reads+=blankForm (',' reads+=blankForm)* ';'
-      {"write".equals(getCurrentToken().getText())}? Identifier ':' written=blankForm ';' '}'
+      {"write".equals(getCurrentToken().getText())}? Identifier ':' written=blankForm ';'
+      (keyMark='key' ';')? '}'
     ;
 
 blankForm : NullLiteral | StringLiteral | Identifier;

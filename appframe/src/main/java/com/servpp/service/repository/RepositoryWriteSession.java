@@ -107,6 +107,7 @@ public final class RepositoryWriteSession {
 
     private void writeRow(RepositoryWriteRule rule, Object value, Object expectedVersion, String expectedId) {
         String id = objectId(rule, value);
+        canonicalizeBlankKeys(rule, value);
         if (expectedId != null && !expectedId.equals(id)) { throw new IllegalStateException("PERSISTENCE_IDENTITY_CHANGED"); }
         switch (rule.operation()) {
             case INSERT_IF_ABSENT -> repository.insertIfAbsent(rule.objectType(), id, value);
@@ -138,6 +139,22 @@ public final class RepositoryWriteSession {
         }
     }
 
+    /** A blank key part is stored in its canonical form, whichever blank spelling the participant carries. */
+    private static void canonicalizeBlankKeys(RepositoryWriteRule rule, Object value) {
+        rule.blankKeys().forEach((path, blank) -> {
+            if (path.contains(".") || path.startsWith("@")) return;
+            Object current = ObjectPropertyAccess.read(value, path);
+            if (!blank.matches(current) || blank.canonical().equals(current)) return;
+            String setter = "set" + Character.toUpperCase(path.charAt(0)) + path.substring(1);
+            for (var method : value.getClass().getMethods()) {
+                if (!method.getName().equals(setter) || method.getParameterCount() != 1
+                        || !method.getParameterTypes()[0].isAssignableFrom(String.class)) continue;
+                try { method.invoke(value, blank.canonical()); return; }
+                catch (ReflectiveOperationException failure) { throw new IllegalStateException("PERSISTENCE_KEY_WRITE_FAILED", failure); }
+            }
+        });
+    }
+
     private void setVersion(Object target, String path, BigDecimal value) {
         String[] parts = path.split("\\.");
         for (int i = 0; i < parts.length - 1; i++) target = ObjectPropertyAccess.read(target, parts[i]);
@@ -163,7 +180,7 @@ public final class RepositoryWriteSession {
         if (rule.keyPaths().equals(List.of("@generatedIdentity")))
             return RepositoryParticipantSnapshots.identityOrCreate(value,rule.objectType());
         if (rule.keyPaths().isEmpty()) { throw new IllegalStateException("PERSISTENCE_MISSING_KEY"); }
-        List<String> keys = rule.keyPaths().stream().map(path -> "@singleton".equals(path) ? "singleton" : key(identityProperty(rule, value, path))).toList();
+        List<String> keys = rule.keyPaths().stream().map(path -> "@singleton".equals(path) ? "singleton" : key(identityProperty(rule, value, path), rule.blankKeys().get(path))).toList();
         return keys.size() == 1 ? keys.get(0) : CompositeObjectId.encode(keys);
     }
 
@@ -190,7 +207,8 @@ public final class RepositoryWriteSession {
         return ObjectPropertyAccess.read(matches.get(0), source.substring(separator + 1));
     }
 
-    private String key(Object value) {
+    private String key(Object value, BlankKey blankKey) {
+        if (blankKey != null && blankKey.matches(value)) return blankKey.canonical();
         if (value == null) { throw new IllegalStateException("PERSISTENCE_MISSING_KEY"); }
         String key = value instanceof Number ? new BigDecimal(value.toString()).stripTrailingZeros().toPlainString() : value.toString();
         if (key.isBlank()) { throw new IllegalStateException("PERSISTENCE_MISSING_KEY"); }

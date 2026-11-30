@@ -203,7 +203,11 @@ public final class RepositoryHydratingServiceProxy {
         }
 
         public record KeyTarget(int argumentIndex, String objectType, String objectIdPath,
-                                String repositoryObjectIdPath) {
+                                String repositoryObjectIdPath, BlankKey blankKey) {
+            public KeyTarget(int argumentIndex, String objectType, String objectIdPath,
+                             String repositoryObjectIdPath) {
+                this(argumentIndex, objectType, objectIdPath, repositoryObjectIdPath, null);
+            }
             public KeyTarget(int argumentIndex, String objectType, String objectIdPath) {
                 this(argumentIndex, objectType, objectIdPath, objectIdPath);
             }
@@ -597,6 +601,7 @@ public final class RepositoryHydratingServiceProxy {
                 Object value = "@storageIdentity".equals(key.objectIdPath())
                         ? RepositoryParticipantSnapshots.objectIdentity(argument(args,key.argumentIndex()),key.objectType()).orElse(null)
                         : readPath(argument(args,key.argumentIndex()),key.objectIdPath());
+                if (key.blankKey() != null && key.blankKey().matches(value)) continue;
                 if (value == null || (value.toString().isBlank()
                         && !BlankReadKeys.contains(argument(args, key.argumentIndex()), key.objectIdPath()))) return true;
             }
@@ -636,7 +641,7 @@ public final class RepositoryHydratingServiceProxy {
             return "@storageIdentity".equals(target.objectIdPath())
                     ? RepositoryParticipantSnapshots.objectIdentity(source, target.objectType())
                         .orElseThrow(() -> new IllegalStateException("PERSISTENCE_READ_IDENTITY_REQUIRED"))
-                    : readRequiredValue(source, target.objectIdPath());
+                    : readRequiredValue(source, target.objectIdPath(), target.blankKey());
         }
 
         private Optional<RoleIdentity> roleIdentity(HydrationRule rule, Object[] args) {
@@ -661,9 +666,10 @@ public final class RepositoryHydratingServiceProxy {
             return args[index];
         }
 
-        private static Object readRequiredValue(Object value, String path) {
+        private static Object readRequiredValue(Object value, String path, BlankKey blankKey) {
             if ("@singleton".equals(path)) return "singleton";
             Object resolved = readPath(value, path);
+            if (blankKey != null && blankKey.matches(resolved)) return blankKey.canonical();
             if (resolved == null || (resolved.toString().isBlank() && !BlankReadKeys.contains(value, path))) {
                 throw new IllegalStateException(path + " is required for repository query");
             }

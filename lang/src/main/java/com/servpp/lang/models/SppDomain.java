@@ -5035,6 +5035,7 @@ public class SppDomain {
             return null;
         }
         SppService service = existing instanceof SppService placeholder ? placeholder : new SppService(name);
+        if (service.getDeclaringDomain() == null) service.setDeclaringDomain(this);
         service.setReal(true);
         service.setType(IConstance.CompilationUnitType.atomicservice);
         service.setFuncName(method);
@@ -10386,6 +10387,7 @@ public class SppDomain {
         if(sppCompilationUnit instanceof SppService){
             sppCompilationUnit.setReal(true);
             SppService sppService = (SppService) sppCompilationUnit;
+            if (sppService.getDeclaringDomain() == null) sppService.setDeclaringDomain(this);
             sppService.setFuncName(NameUtil.firstToLowerCase(prefix,true) + sppClass.getName());
             sppService.setType(IConstance.CompilationUnitType.atomicservice);
             ScopeItem scopeItem = new ScopeItem();

@@ -5,7 +5,12 @@ import java.util.Map;
 
 /** Metadata emitted from APP persistence declarations. */
 public record RepositoryWriteRule(Operation operation, int argumentIndex, String objectType,
-                                   List<String> keyPaths, VersionCheck versionCheck, ArgumentProjection projection) {
+                                   List<String> keyPaths, VersionCheck versionCheck, ArgumentProjection projection,
+                                   Map<String, BlankKey> blankKeys) {
+    public RepositoryWriteRule(Operation operation, int argumentIndex, String objectType,
+                               List<String> keyPaths, VersionCheck versionCheck, ArgumentProjection projection) {
+        this(operation, argumentIndex, objectType, keyPaths, versionCheck, projection, Map.of());
+    }
     public RepositoryWriteRule(Operation operation, int argumentIndex, String objectType,
                                List<String> keyPaths, VersionCheck versionCheck) {
         this(operation, argumentIndex, objectType, keyPaths, versionCheck, null);
@@ -22,5 +27,5 @@ public record RepositoryWriteRule(Operation operation, int argumentIndex, String
             this(expectedArgumentIndex, expectedPath, proposedPath, false);
         }
     }
-    public RepositoryWriteRule { keyPaths = List.copyOf(keyPaths); }
+    public RepositoryWriteRule { keyPaths = List.copyOf(keyPaths); blankKeys = Map.copyOf(blankKeys); }
 }

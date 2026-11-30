@@ -1918,6 +1918,15 @@ public class SppService extends SppClass{
             String projectionArgument = projection == null ? "" : ", new " + prefix
                     + "RepositoryWriteRule.ArgumentProjection(" + getBasePackage() + "." + getDomainName()
                     + ".model." + projection.player().getName() + ".class, " + projection.binding().javaFields() + ")";
+            var blankKeys = new java.util.ArrayList<String>();
+            String keyOwner = projection == null ? rule.objectType() : projection.player().getName();
+            for (var key : rule.keys()) {
+                if (!key.getObjectType().equals(rule.objectType())) continue;
+                String literal = blankKeyLiteral(keyOwner, key.getObjectIdPath());
+                if (literal != null) blankKeys.add("\"" + key.getObjectIdPath() + "\", " + literal);
+            }
+            if (!blankKeys.isEmpty()) projectionArgument = (projection == null ? ", null" : projectionArgument)
+                    + ", java.util.Map.of(" + String.join(", ", blankKeys) + ")";
             rules.add("new " + prefix + "RepositoryWriteRule(" + prefix + "RepositoryWriteRule.Operation."
                     + (rule.operation().equals("insertIfAbsent") ? "INSERT_IF_ABSENT" : rule.operation().toUpperCase(java.util.Locale.ROOT)) + ", " + rule.argumentIndex()
                     + ", \"" + rule.objectType() + "\", " + keys + ", " + guard + projectionArgument + ")");
@@ -2142,11 +2151,28 @@ public class SppService extends SppClass{
         return java.toString();
     }
 
+    /** Java for the blankable-key form of an entity key part declared with the APP {@code key} marker, or null. */
+    private String blankKeyLiteral(String type, String path) {
+        if (declaringDomain == null || type == null || path == null || path.isEmpty()
+                || path.contains(".") || path.startsWith("@")) return null;
+        var policy = com.servpp.lang.models.app.BlankPolicy.declaredKey(declaringDomain, type, path);
+        if (policy == null || !(declaringDomain.getSppClass(type) instanceof SppClass owner)
+                || owner.getField(path) == null) return null;
+        return "new com.servpp.service.repository.BlankKey(" + policy.readsNull() + ", " + policy.readsEmpty()
+                + ", " + policy.readsSpaces() + ", " + policy.canonicalJava(owner.getField(path)) + ")";
+    }
+
+    private String blankKeyArgument(com.servpp.lang.models.app.RepositoryHydrationRule.KeyTarget target) {
+        String literal = blankKeyLiteral(com.servpp.lang.models.app.RepositoryHydrationRule.objectType(
+                target.repositoryObjectPath()), target.getRepositoryObjectIdPath());
+        return literal == null ? "" : ", " + literal;
+    }
+
     private void appendRepositoryHydrationRule(StringBuilder method,
                                                com.servpp.lang.models.app.RepositoryHydrationRule rule) {
         if (rule.keyTargets().size() <= 1) {
             com.servpp.lang.models.app.RepositoryHydrationRule.KeyTarget target = rule.firstKey();
-            if (target.objectPath().equals(target.repositoryObjectPath())) {
+            if (target.objectPath().equals(target.repositoryObjectPath()) && blankKeyArgument(target).isEmpty()) {
                 method.append("new HydrationRule(\"")
                         .append(getFuncName())
                         .append("\", ")
@@ -2178,7 +2204,7 @@ public class SppService extends SppClass{
                     .append(target.getObjectIdPath())
                     .append("\", \"")
                     .append(target.getRepositoryObjectIdPath())
-                    .append("\")), \"")
+                    .append("\"").append(blankKeyArgument(target)).append(")), \"")
                     .append(repositoryParticipantTarget(rule))
                     .append("\", ")
                     .append(rule.repositoryName() == null ? "null" : "\"" + rule.repositoryName() + "\"")
@@ -2204,7 +2230,7 @@ public class SppService extends SppClass{
                     .append(target.getObjectIdPath())
                     .append("\", \"")
                     .append(target.getRepositoryObjectIdPath())
-                    .append("\")");
+                    .append("\"").append(blankKeyArgument(target)).append(")");
             if (i < rule.keyTargets().size() - 1) {
                 method.append(", ");
             }

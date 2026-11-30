@@ -371,6 +371,19 @@ one or more ASCII spaces (U+0020). Tabs, mixed text and other whitespace keep
 their original meaning. Assigning `BLANK` with `write: spaces` requires a
 declared width such as `String(30)` and writes exactly that many spaces.
 
+Mark a key part blankable when a blank value is a legitimate key. The `key` marker is allowed
+only on a primary key or index field of a mapped table and needs a non-null `write:` form.
+
+```app
+blank Rate.quoteType { read: null, "", spaces; write: ""; key; }
+```
+
+A blank value of that part is then a valid key for find and for insert, update and delete, whether it
+is written as `""`, assigned `BLANK`, copied from an input or stored in the database. Reads and
+writes use the canonical `write:` form. A part without `key` keeps a blank as a missing key, and
+`find ... by Rate.quoteType = BLANK` still works for it. See
+[Blankable key parts](../../docs/blankable-key-parts.md).
+
 ### APP collation
 
 Place the collation declaration alongside the APP blank policy at module

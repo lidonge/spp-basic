@@ -1,0 +1,146 @@
+domain ledger;
+
+// Blankable key parts: the same rule on an entity, a role and a role with several takes.
+Entity Quote short quote {
+    String(2) quoteType;
+    String(2) currency;
+    BigDecimal(8,5) rate;
+}
+Contract QuoteQuestion short quoteQuestion {
+    String(2) quoteType;
+    String(2) currency;
+}
+Contract QuoteInput short quoteInput {
+    String(2) quoteType;
+    String(2) currency;
+    BigDecimal(8,5) rate;
+}
+Contract QuoteAnswer short quoteAnswer { BigDecimal(8,5) rate; }
+Contract CurrencyKey short currencyKey { String(2) currency; }
+
+atomic calculate publishQuote(Quote, QuoteAnswer) { quoteAnswer.rate = quote.rate; }
+atomic calculate keyQuote(QuoteQuestion, Quote) {
+    quote.quoteType = quoteQuestion.quoteType;
+    quote.currency = quoteQuestion.currency;
+}
+atomic calculate applyQuote(QuoteInput, Quote) {
+    quote.quoteType = quoteInput.quoteType;
+    quote.currency = quoteInput.currency;
+    quote.rate = quoteInput.rate;
+}
+
+// entity participant
+Scenario serial quoteByEntity(QuoteQuestion, Quote, QuoteAnswer) {
+    keyQuote(quoteQuestion, quote);
+    findQuote(quote);
+    publishQuote(quote, quoteAnswer);
+}
+Scenario serial storeQuoteByEntity(QuoteInput, Quote) {
+    applyQuote(quoteInput, quote);
+    transaction { insertQuote(quote); }
+}
+
+Scenario serial reviseQuoteByEntity(QuoteInput, Quote) {
+    keyInputQuote(quoteInput, quote);
+    findQuote(quote);
+    applyQuote(quoteInput, quote);
+    transaction { updateQuote(quote); }
+}
+atomic calculate keyInputQuote(QuoteInput, Quote) {
+    quote.quoteType = quoteInput.quoteType;
+    quote.currency = quoteInput.currency;
+}
+
+// role with one take
+Role QuoteSlot short slot;
+take Quote as QuoteSlot;
+atomic calculate keySlot(QuoteQuestion, QuoteSlot) {
+    slot.quoteType = quoteQuestion.quoteType;
+    slot.currency = quoteQuestion.currency;
+}
+atomic calculate applySlot(QuoteInput, QuoteSlot) {
+    slot.quoteType = quoteInput.quoteType;
+    slot.currency = quoteInput.currency;
+    slot.rate = quoteInput.rate;
+}
+atomic calculate publishSlot(QuoteSlot, QuoteAnswer) { quoteAnswer.rate = slot.rate; }
+Scenario serial quoteByRole(QuoteQuestion, QuoteSlot, QuoteAnswer) {
+    keySlot(quoteQuestion, slot);
+    findQuote(slot);
+    publishSlot(slot, quoteAnswer);
+}
+Scenario serial storeQuoteByRole(QuoteInput, QuoteSlot) {
+    applySlot(quoteInput, slot);
+    transaction { insertQuote(slot); }
+}
+
+// role with several takes (A-032)
+Role QuoteChoice short choice;
+take Quote as QuoteChoice;
+take CurrencyKey as QuoteChoice { mapsame; }
+atomic calculate keyChoice(QuoteQuestion, QuoteChoice) {
+    choice.quoteType = quoteQuestion.quoteType;
+    choice.currency = quoteQuestion.currency;
+}
+atomic calculate publishChoice(QuoteChoice, QuoteAnswer) { quoteAnswer.rate = choice.rate; }
+Scenario serial quoteByMultiTakeRole(QuoteQuestion, QuoteChoice, QuoteAnswer) {
+    keyChoice(quoteQuestion, choice);
+    findQuote(choice);
+    publishChoice(choice, quoteAnswer);
+}
+
+// explicit BLANK override on a declared part
+Scenario serial quoteByExplicitBlank(CurrencyKey, Quote, QuoteAnswer) {
+    findQuote(quote) by currencyKey, quote.quoteType = BLANK;
+    publishQuote(quote, quoteAnswer);
+}
+take CurrencyKey as Quote { mapsame; }
+
+// a blank part bound by name from another participant
+take QuoteQuestion as Quote { mapsame; }
+Scenario serial quoteByBinding(QuoteQuestion, Quote, QuoteAnswer) {
+    findQuote(quote) by quoteQuestion;
+    publishQuote(quote, quoteAnswer);
+}
+
+// a single-part key declared blankable
+Entity Fee short fee { String(2) tier; BigDecimal(8,5) amount; }
+Contract FeeQuestion short feeQuestion { String(2) tier; }
+Contract FeeAnswer short feeAnswer { BigDecimal(8,5) amount; }
+atomic calculate keyFee(FeeQuestion, Fee) { fee.tier = feeQuestion.tier; }
+atomic calculate publishFee(Fee, FeeAnswer) { feeAnswer.amount = fee.amount; }
+Scenario serial feeByEntity(FeeQuestion, Fee, FeeAnswer) {
+    keyFee(feeQuestion, fee);
+    findFee(fee);
+    publishFee(fee, feeAnswer);
+}
+Contract FeeInput short feeInput { String(2) tier; BigDecimal(8,5) amount; }
+atomic calculate applyFee(FeeInput, Fee) { fee.tier = feeInput.tier; fee.amount = feeInput.amount; }
+Scenario serial storeFee(FeeInput, Fee) {
+    applyFee(feeInput, fee);
+    transaction { insertFee(fee); }
+}
+
+// undeclared part: the blank policy is only a physical form, a blank part is a missing key
+Entity Levy short levy {
+    String(2) tier;
+    String(2) region;
+    BigDecimal(8,5) factor;
+}
+Contract LevyQuestion short levyQuestion { String(2) tier; String(2) region; }
+Contract LevyInput short levyInput { String(2) tier; String(2) region; BigDecimal(8,5) factor; }
+Contract LevyAnswer short levyAnswer { BigDecimal(8,5) factor; }
+atomic calculate keyLevy(LevyQuestion, Levy) { levy.tier = levyQuestion.tier; levy.region = levyQuestion.region; }
+atomic calculate applyLevy(LevyInput, Levy) {
+    levy.tier = levyInput.tier; levy.region = levyInput.region; levy.factor = levyInput.factor;
+}
+atomic calculate publishLevy(Levy, LevyAnswer) { levyAnswer.factor = levy.factor; }
+Scenario serial levyByEntity(LevyQuestion, Levy, LevyAnswer) {
+    keyLevy(levyQuestion, levy);
+    findLevy(levy);
+    publishLevy(levy, levyAnswer);
+}
+Scenario serial storeLevy(LevyInput, Levy) {
+    applyLevy(levyInput, levy);
+    transaction { insertLevy(levy); }
+}

@@ -9,10 +9,12 @@ import java.util.Set;
 import java.util.function.BiFunction;
 
 /** Physical forms of the SPP BLANK literal, selected at application generation. */
-public record BlankPolicy(Set<String> reads, String write) {
+public record BlankPolicy(Set<String> reads, String write, boolean key) {
     private static final String EMPTY = "\"\"";
     private static final Set<String> FORMS = Set.of("null", EMPTY, "spaces");
     private static final BlankPolicy DEFAULT = new BlankPolicy(Set.of("null", EMPTY), EMPTY);
+
+    public BlankPolicy(Set<String> reads, String write) { this(reads, write, false); }
 
     public BlankPolicy {
         reads = Set.copyOf(reads);
@@ -34,6 +36,32 @@ public record BlankPolicy(Set<String> reads, String write) {
         var table = domain.resolveAppTable(owner);
         if (table == null) return null;
         return policies.getOrDefault(table.getName() + "." + field.getName(), policies.get(table.getName()));
+    }
+
+    /** The policy of an entity key part declared blankable with the {@code key} marker, or null. */
+    public static BlankPolicy declaredKey(SppDomain domain, String type, String field) {
+        var policies = domain.getRuleBlock().getBlankPolicies();
+        var direct = policies.get(type + "." + field);
+        if (direct != null) return direct.key() ? direct : null;
+        var table = domain.resolveAppTable(type);
+        var viaTable = table == null ? null : policies.get(table.getName() + "." + field);
+        return viaTable != null && viaTable.key() ? viaTable : null;
+    }
+
+    public boolean readsNull() { return reads.contains("null"); }
+    public boolean readsEmpty() { return reads.contains(EMPTY); }
+    public boolean readsSpaces() { return reads.contains("spaces"); }
+
+    /** Java expression of the canonical write value of a key field; spaces need the declared width. */
+    public String canonicalJava(SppField field) { return canonicalValue(field); }
+
+    private static boolean keyPart(AppTable table, String field) {
+        boolean[] found = {false};
+        java.util.function.Predicate<String> same = path -> path.equals(field) || path.endsWith("." + field);
+        table.getPrimaryKeys().forEach(key -> found[0] |= same.test(key.getObjectPath()));
+        table.getIndexes().forEach(path -> found[0] |= same.test(path));
+        table.getAppIndexes().forEach(index -> index.getPaths().forEach(path -> found[0] |= same.test(path)));
+        return found[0];
     }
 
     public static String readJava(SppDomain domain, SppLocalVar target, String receiver, String value) {
@@ -112,9 +140,14 @@ public record BlankPolicy(Set<String> reads, String write) {
     public static void validate(SppDomain domain, List<String> errors) {
         var rules = domain.getRuleBlock();
         for (String target : rules.getBlankPolicies().keySet()) {
-            if (target.isEmpty()) continue;
+            if (target.isEmpty()) {
+                if (rules.getBlankPolicies().get(target).key())
+                    errors.add("Blank policy key marker requires an Entity.field target, not the deployment default");
+                continue;
+            }
             String[] parts = target.split("\\.", 2);
             var table = rules.getAllTables().get(parts[0]);
+            if (rules.getBlankPolicies().get(target).key()) validateKey(domain, rules, target, parts, errors);
             if (parts.length == 1 && table != null) continue;
             var owner = table == null ? domain.getSppClass(parts[0]) : table.getEntity();
             var field = parts.length == 2 && owner instanceof SppClass type ? type.getField(parts[1]) : null;
@@ -128,6 +161,25 @@ public record BlankPolicy(Set<String> reads, String write) {
                     .filter(member -> member.getRuleBlock().getBlankPolicies().containsKey("")).count();
             if (defaults > 1) errors.add("Duplicate deployment blank default");
         }
+    }
+
+    private static void validateKey(SppDomain domain, com.servpp.lang.models.app.RuleBlock rules, String target,
+                                    String[] parts, List<String> errors) {
+        String label = "Blank policy key marker for " + target;
+        if (parts.length != 2) { errors.add(label + " requires an Entity.field target"); return; }
+        var table = rules.getAllTables().get(parts[0]);
+        if (table == null) table = domain.resolveAppTable(parts[0]);
+        if (table == null) { errors.add(label + " requires a field of a mapped table entity"); return; }
+        if (!keyPart(table, parts[1])) {
+            errors.add(label + " requires a primary key or index field of table " + table.getName());
+            return;
+        }
+        var policy = rules.getBlankPolicies().get(target);
+        if ("null".equals(policy.write()))
+            errors.add(label + " requires a non-null canonical form (write: \"\" or spaces), because a key part and its object id cannot hold null");
+        var field = table.getEntity() == null ? null : table.getEntity().getField(parts[1]);
+        if ("spaces".equals(policy.write()) && field != null && field.getDefaultStringLength() == null)
+            errors.add(label + " writes spaces and requires a declared String width");
     }
 
     private String canonicalValue(SppLocalVar target) {
