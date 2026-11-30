@@ -156,6 +156,66 @@ public class SourceTransactionQuantumServiceTest {
         assertEquals(List.of("-2", "2"), reversed.get(0).mutations().stream().map(m -> m.delta()).toList());
     }
 
+    /** The executor the generator emits for an if-block of ordinary updates inside the boundary: no service of its own. */
+    private ITransactionGroup groupWithConditionalBlock(boolean taken, boolean blockFails) {
+        Stock stock = new Stock();
+        IExecutor quantum = new IExecutor() {
+            final StageService service = new StageService("reserveStock", TransactionMode.QUANTUM);
+            public Service getService() { return service; }
+            public Object[] getArguments() { return new Object[] {stock}; }
+            public boolean isQuantumUpdate() { return true; }
+            public void execute() { stock.available -= 2; stock.reserved += 2; }
+        };
+        IExecutor ordinary = new IExecutor() {
+            final StageService service = new StageService("saveReservation", TransactionMode.AT);
+            public Service getService() { return service; }
+            public boolean isPreparedOrdinaryUpdate() { return true; }
+            public void execute() { events.add("ordinary"); }
+        };
+        IExecutor conditional = new IExecutor() {
+            public Service getService() { return null; }
+            public void execute() {
+                if (!taken) return;
+                events.add("conditional");
+                if (blockFails) throw new IllegalStateException("CONDITIONAL_WRITE_FAILED");
+            }
+        };
+        return new ITransactionGroup() {
+            public boolean usesSourceTransactionPlan() { return true; }
+            public TransactionMode getDeclaredTransactionMode() { return TransactionMode.SAGA; }
+            public IExecutor[] getServices() { return new IExecutor[] {ordinary, quantum, conditional}; }
+        };
+    }
+
+    @Test
+    public void aConditionalBlockOfTheBoundaryRunsAfterTheQuantumSettlementAndTheOrdinaryWrites() {
+        BusinessTraceContext.execute("TRACE-QS-4", () -> {
+            groupWithConditionalBlock(true, false).execute();
+            return null;
+        });
+        assertEquals(List.of("settle", "ordinary", "conditional"), events);
+    }
+
+    @Test
+    public void aConditionalBlockThatIsNotTakenWritesNothing() {
+        BusinessTraceContext.execute("TRACE-QS-5", () -> {
+            groupWithConditionalBlock(false, false).execute();
+            return null;
+        });
+        assertEquals(List.of("settle", "ordinary"), events);
+    }
+
+    @Test
+    public void aFailingConditionalBlockReversesTheSettledBoundary() {
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> BusinessTraceContext.execute("TRACE-QS-6", () -> {
+                    groupWithConditionalBlock(true, true).execute();
+                    return null;
+                }));
+        assertEquals("CONDITIONAL_WRITE_FAILED", failure.getMessage());
+        assertEquals(List.of("settle", "ordinary", "conditional", "reverse"), events);
+    }
+
     @Test
     public void aBoundRejectionFromTheServicePrecedesTheOrdinaryWrites() {
         settleOutcome = Outcome.BUSINESS_FAILED;
