@@ -104,6 +104,11 @@ public class TransactionContext {
     }
 
     @SuppressWarnings("unchecked")
+    public synchronized <T> T getAttribute(String name) {
+        return (T) attributes.get(name);
+    }
+
+    @SuppressWarnings("unchecked")
     public synchronized <T> T getOrCreateAttribute(String name, Supplier<T> factory) {
         return (T) attributes.computeIfAbsent(name, ignored -> factory.get());
     }

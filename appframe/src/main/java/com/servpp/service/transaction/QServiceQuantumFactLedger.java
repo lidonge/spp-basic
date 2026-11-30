@@ -22,7 +22,9 @@ public final class QServiceQuantumFactLedger implements QuantumFactLedger {
 
     @Override
     public Optional<BigDecimal> findCurrentValue(String attributeId, String objectId) {
-        return adapter.readCommitted(attributeId, objectId);
+        // A position this transaction just settled is served from the settle reply, without a read.
+        Optional<BigDecimal> settled = adapter.settledValue(attributeId, objectId);
+        return settled.isPresent() ? settled : adapter.readCommitted(attributeId, objectId);
     }
 
     @Override

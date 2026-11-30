@@ -237,6 +237,8 @@ public class DefaultTransactionManager {
             }
             throw e;
         } finally {
+            SettledBalances settled = context.getAttribute(SettledBalances.ATTRIBUTE);
+            if (settled != null) settled.close();
             if (parentExecution == null) activeExecution.remove(); else activeExecution.set(parentExecution);
             if (parentRollback == null) nestedRollback.remove(); else nestedRollback.set(parentRollback);
             if (parentMode == null) nestedMode.remove(); else nestedMode.set(parentMode);

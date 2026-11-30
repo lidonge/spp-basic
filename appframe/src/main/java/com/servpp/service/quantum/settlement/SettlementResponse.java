@@ -1,12 +1,15 @@
 package com.servpp.service.quantum.settlement;
 
+import java.math.BigDecimal;
+import java.util.Map;
 import java.util.Optional;
 
 /** One of four outcomes, never collapsed; the caller verifies that the identity echoes the request. */
 public record SettlementResponse(SettlementKey key, Optional<String> originalRequestKey,
                                  Operation operation, Outcome outcome,
                                  Optional<String> receipt,
-                                 Optional<FailureReason> failureReason) {
+                                 Optional<FailureReason> failureReason,
+                                 Map<LogicalQuantumKey, BigDecimal> balances) {
     public enum Operation { SETTLE, REVERSE, RESERVE, CONFIRM, CANCEL, QUERY }
 
     /**
@@ -33,7 +36,15 @@ public record SettlementResponse(SettlementKey key, Optional<String> originalReq
         }
     }
 
+    /** No balances: the service returns none (no capability, a query, or a failed command). */
+    public SettlementResponse(SettlementKey key, Optional<String> originalRequestKey,
+                              Operation operation, Outcome outcome, Optional<String> receipt,
+                              Optional<FailureReason> failureReason) {
+        this(key, originalRequestKey, operation, outcome, receipt, failureReason, Map.of());
+    }
+
     public SettlementResponse {
+        balances = balances == null ? Map.of() : Map.copyOf(balances);
         key = Values.required(key, "key");
         originalRequestKey = Values.required(originalRequestKey, "originalRequestKey");
         operation = Values.required(operation, "operation");

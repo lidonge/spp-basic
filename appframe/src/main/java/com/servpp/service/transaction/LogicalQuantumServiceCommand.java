@@ -1,5 +1,6 @@
 package com.servpp.service.transaction;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
 
 public record LogicalQuantumServiceCommand(
@@ -9,7 +10,15 @@ public record LogicalQuantumServiceCommand(
         String requestKey,
         String originalRequestKey,
         AtomicGroupShape atomicGroupShape,
-        List<Mutation> mutations) {
+        List<Mutation> mutations,
+        /** Asks for the post-settlement balances; sent only to a service that advertises SETTLE_RETURNS_BALANCES. */
+        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean returnBalances) {
+
+    public LogicalQuantumServiceCommand(Operation operation, String namespace, String resourceName,
+            String requestKey, String originalRequestKey, AtomicGroupShape atomicGroupShape,
+            List<Mutation> mutations) {
+        this(operation, namespace, resourceName, requestKey, originalRequestKey, atomicGroupShape, mutations, null);
+    }
 
     public enum Operation {
         ENTANGLE,
@@ -67,6 +76,7 @@ public record LogicalQuantumServiceCommand(
             throw new IllegalArgumentException("logical quantum command requires at least two mutations");
         }
         mutations = List.copyOf(mutations);
+        if (returnBalances != null && !returnBalances) returnBalances = null;
     }
 
     private static String requireText(String value, String fieldName) {

@@ -50,5 +50,7 @@ public interface QuantumSettlementService {
                 "Quantum settlement service " + name() + " does not support " + operation + ".");
     }
 
-    enum Capability { ONE_PHASE, TWO_PHASE, INVOCATION_BOUNDS, PROVISIONING, SHARED_LOCAL_TRANSACTION, COMMITTED_READ }
+    enum Capability { ONE_PHASE, TWO_PHASE, INVOCATION_BOUNDS, PROVISIONING, SHARED_LOCAL_TRANSACTION, COMMITTED_READ,
+        /** The settle reply carries the post-settlement balance of every position the command touched. */
+        SETTLE_RETURNS_BALANCES }
 }

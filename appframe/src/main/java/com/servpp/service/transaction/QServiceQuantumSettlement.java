@@ -70,7 +70,8 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
             Set<String> names = answer.capabilities() == null ? Set.of() : new java.util.HashSet<>(answer.capabilities());
             for (String capability : names) {
                 if (!capability.equals("ONE_PHASE") && !capability.equals("PROVISIONING")
-                        && !capability.equals("INVOCATION_BOUNDS") && !capability.equals("COMMITTED_READ")) {
+                        && !capability.equals("INVOCATION_BOUNDS") && !capability.equals("COMMITTED_READ")
+                        && !capability.equals("SETTLE_RETURNS_BALANCES")) {
                     throw new IllegalStateException("Quantum service " + name
                             + " advertises unsupported capability " + capability + ".");
                 }
@@ -86,6 +87,9 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
             }
             if (names.contains("COMMITTED_READ")) {
                 capabilities.add(Capability.COMMITTED_READ);
+            }
+            if (names.contains("SETTLE_RETURNS_BALANCES")) {
+                capabilities.add(Capability.SETTLE_RETURNS_BALANCES);
             }
         } else if (provisioningClient != null) {
             capabilities.add(Capability.PROVISIONING);
@@ -153,12 +157,23 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
                 value.spaces().size() + "/" + value.replicas() + " " + String.join(",", value.spaces())));
     }
 
+    /**
+     * Whether the service is already known to return balances. Only the cached discovery is consulted: a
+     * command never triggers {@code GET /capabilities} itself (the fact ledger and the bounds check discover
+     * it before the first command), and without a known capability the reply is simply read as before.
+     */
+    private boolean returnsBalances() {
+        Set<Capability> known = advertised;
+        return known != null && known.contains(Capability.SETTLE_RETURNS_BALANCES);
+    }
+
     private SettlementResponse execute(LogicalQuantumServiceCommand.Operation operation,
                                        SettlementCommand command) {
         LogicalQuantumServiceCommand wire = new LogicalQuantumServiceCommand(
                 operation, command.key().namespace(), command.resourceName(), command.key().requestKey(),
                 command.originalRequestKey().orElse(null), wire(command.shape()),
-                command.mutations().stream().map(QServiceQuantumSettlement::wire).toList());
+                command.mutations().stream().map(QServiceQuantumSettlement::wire).toList(),
+                returnsBalances() ? Boolean.TRUE : null);
         LogicalQuantumServiceResponse response;
         try {
             response = client.execute(wire);
@@ -174,7 +189,16 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
                 new SettlementKey(response.namespace(), response.requestKey()),
                 Optional.ofNullable(response.originalRequestKey()), operation(boundary.operation()),
                 Outcome.valueOf(boundary.status().name()),
-                Optional.ofNullable(response.receipt()), reason(response));
+                Optional.ofNullable(response.receipt()), reason(response), balances(response));
+    }
+
+    private static java.util.Map<LogicalQuantumKey, java.math.BigDecimal> balances(LogicalQuantumServiceResponse response) {
+        if (response.balances() == null) return java.util.Map.of();
+        java.util.Map<LogicalQuantumKey, java.math.BigDecimal> result = new java.util.LinkedHashMap<>();
+        for (var balance : response.balances())
+            result.put(new LogicalQuantumKey(balance.logicalKey().namespace(), balance.logicalKey().attributeId(),
+                    balance.logicalKey().objectId()), new java.math.BigDecimal(balance.value()));
+        return result;
     }
 
     private static SettlementResponse.FailureReason transportFailure(RuntimeException failure) {

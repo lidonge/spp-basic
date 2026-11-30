@@ -5,7 +5,9 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.IOException;
+import java.util.List;
 
 /**
  * Strict mirror of QService's logical envelope (contract {@code spp-qservice-logical/1}).
@@ -20,7 +22,17 @@ public record LogicalQuantumServiceResponse(
         String originalRequestKey,
         BoundaryResponse boundaryResponse,
         @JsonDeserialize(using = StrictString.class) String receipt,
-        FailureReason failureReason) {
+        FailureReason failureReason,
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<Balance> balances) {
+
+    public LogicalQuantumServiceResponse(String namespace, String requestKey, String originalRequestKey,
+            BoundaryResponse boundaryResponse, String receipt, FailureReason failureReason) {
+        this(namespace, requestKey, originalRequestKey, boundaryResponse, receipt, failureReason, null);
+    }
+
+    /** The business value of one quantum right after this command was applied. */
+    public record Balance(LogicalQuantumServiceCommand.LogicalKey logicalKey, String value) {
+    }
 
     public enum Outcome {
         SUCCESS,
@@ -70,6 +82,7 @@ public record LogicalQuantumServiceResponse(
     }
 
     public LogicalQuantumServiceResponse {
+        if (balances != null) balances = List.copyOf(balances);
         if (boundaryResponse == null) {
             if (receipt != null || failureReason != null) {
                 throw new IllegalArgumentException("a response without boundaryResponse carries no receipt or failureReason");

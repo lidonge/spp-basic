@@ -80,6 +80,28 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         return service.capabilities().contains(QuantumSettlementService.Capability.COMMITTED_READ);
     }
 
+    /** Whether the settle reply carries the post-settlement balance of each touched position. */
+    public boolean supportsSettleBalances() {
+        return service.capabilities().contains(QuantumSettlementService.Capability.SETTLE_RETURNS_BALANCES);
+    }
+
+    /**
+     * The post-settlement balance of a position the running transaction settled, from the reply of
+     * that settlement (no read); empty when this transaction did not settle it, or the reply did not carry it.
+     */
+    public Optional<BigDecimal> settledValue(String attributeId, String objectId) {
+        SettledBalances settled = SettledBalances.ofLastTransaction();
+        return settled == null ? Optional.empty()
+                : settled.after(new LogicalQuantumKey(namespace, attributeId, objectId));
+    }
+
+    /** The pre-settlement balance of a settled position: the post-settlement balance minus the command's net delta. */
+    public Optional<BigDecimal> settledValueBefore(String attributeId, String objectId) {
+        SettledBalances settled = SettledBalances.ofLastTransaction();
+        return settled == null ? Optional.empty()
+                : settled.before(new LogicalQuantumKey(namespace, attributeId, objectId));
+    }
+
     /** The committed value of one quantum of this namespace; empty when it is not provisioned. */
     public Optional<BigDecimal> readCommitted(String attributeId, String objectId) {
         requireNamespace();
@@ -195,6 +217,12 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 LogicalQuantumServiceResponse.Outcome.valueOf(response.outcome().name());
         boundary.recordQuantumServiceOutcome(outcome);
         if (response.outcome() == Outcome.SUCCESS) {
+            if (!response.balances().isEmpty() || context.getAttribute(SettledBalances.ATTRIBUTE) != null) {
+                // The reply's balances are this command's post-settlement values; a position it does not
+                // carry drops out of the store and is read.
+                context.getOrCreateAttribute(SettledBalances.ATTRIBUTE, SettledBalances::new)
+                        .record(command.mutations(), response.balances(), operation == Operation.SETTLE ? 1 : -1);
+            }
             mark(operation, boundary);
             return;
         }
