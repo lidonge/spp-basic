@@ -28,6 +28,6 @@ recovery recording; `TransactionEngineProvider` / `TransactionEngines` are the p
 
 ## Open
 
-`SeataAtTransactionEngine` is still a skeleton: it only opens, commits and rolls back a global transaction and is
-tested against a stand-in class. Resource enlistment (Seata-wrapped DataSource, xid carried on the remote atomic
-call) and a real transaction coordinator are not implemented or exercised.
+`SeataAtTransactionEngine` is a skeleton, not yet production-capable: it needs DataSource proxying, xid propagation on
+remote atomic calls, and a real TC. It only opens, commits and rolls back a global transaction and is tested against
+a stand-in class. This stays a follow-up.
