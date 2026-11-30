@@ -148,6 +148,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         playedAttributes.forEach((index, played) -> selectPerformer(index, played, performers));
         QuantumTransferExecution.bind(this);
         syncCurrentValuesFromStore(context);
+        zeroUnsetQuantumProperties();
         super.beforeExecute(context);
         beforeValues = readValues();
     }
@@ -350,6 +351,26 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Cannot read quantum property " + propertyName
                     + " on " + argument.getClass().getName(), e);
+        }
+    }
+
+    /**
+     * A participant created by the scenario carries no value for a quantum it does not set; every store mode reads
+     * that as zero (the service body adds to and subtracts from the value, which must exist).
+     */
+    private void zeroUnsetQuantumProperties() {
+        for (QuantumAttribute attribute : attributes) {
+            Object participant = attribute.collectionMember() != null ? attribute.collectionMember()
+                    : attribute.isArgumentProperty() && attribute.argumentIndex() < arguments.length
+                    ? arguments[attribute.argumentIndex()] : null;
+            if (participant == null) continue;
+            String property = actualProperty(attribute.argumentIndex(), attribute.propertyName());
+            try {
+                if (readProperty(participant, property) == null) writeNumberProperty(participant, property, BigDecimal.ZERO);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot read quantum property " + property
+                        + " on " + participant.getClass().getName(), e);
+            }
         }
     }
 

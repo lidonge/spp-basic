@@ -80,11 +80,11 @@ public class QuantumLoopTransferTest {
         }
     }
 
-    private static IExecutor executor(MoveLines service, Object... arguments) {
+    private static IExecutor executor(AtomicService service, Object... arguments) {
         return executor(service, List.of(), arguments);
     }
 
-    private static IExecutor executor(MoveLines service, List<QuantumInvocationBounds.Bound> bounds, Object... arguments) {
+    private static IExecutor executor(AtomicService service, List<QuantumInvocationBounds.Bound> bounds, Object... arguments) {
         return new IExecutor() {
             @Override public List<QuantumInvocationBounds.Bound> getQuantumBounds() { return bounds; }
             @Override public AtomicService getService() { return service; }
@@ -92,6 +92,61 @@ public class QuantumLoopTransferTest {
             @Override public boolean isQuantumUpdate() { return true; }
             @Override public void execute() { service.execute(arguments); }
         };
+    }
+
+    /** The quantum update the generator emits for one transfer between two single participants. */
+    private static final class MoveOne implements AtomicService, com.servpp.service.runtime.QuantumServiceMetadataProvider {
+        @Override
+        public Object execute(Object... arguments) {
+            Position source = (Position) arguments[0];
+            Position target = (Position) arguments[1];
+            QuantumTransferExecution.requireDistinct(source, "pieces", target, "pieces");
+            source.pieces = source.pieces.subtract(new BigDecimal("4"));
+            target.pieces = target.pieces.add(new BigDecimal("4"));
+            QuantumTransferExecution.applied();
+            return null;
+        }
+
+        @Override public List<String> getQuantumAttributeIds() { return List.of("Position.pieces"); }
+        @Override public boolean hasQuantumTransfers() { return true; }
+        @Override public String getName() { return "moveOne"; }
+        @Override public String getTransactionResourceId() { return "ledger"; }
+        @Override public TransactionMode getTransactionMode() { return TransactionMode.QUANTUM; }
+
+        @Override
+        public TransactionParticipant getTransactionParticipant() {
+            return new QuantumConservationParticipant("ledger")
+                    .conserveArgument(0, "g", "Position.pieces", "pieces")
+                    .conserveArgument(1, "g", "Position.pieces", "pieces")
+                    .resolveObjectIdentities((type, arguments) -> {
+                        for (Object argument : arguments)
+                            if (argument instanceof Position position) return Optional.of(position.id);
+                        return Optional.empty();
+                    });
+        }
+    }
+
+    private static Position unset(String id) {
+        Position position = new Position();
+        position.id = id;
+        return position;
+    }
+
+    @Test
+    public void anUnsetQuantumOfANewParticipantIsZeroForASingleArgument() {
+        Position giver = new Position("A", "10");
+        Position created = unset("B");
+        new DefaultTransactionManager().execute(List.of(executor(new MoveOne(), giver, created)));
+        assertEquals(0, created.pieces.compareTo(new BigDecimal("4")));
+        assertEquals(0, giver.pieces.compareTo(new BigDecimal("6")));
+    }
+
+    @Test
+    public void anUnsetQuantumOfANewMemberOfACollectionIsZero() {
+        List<Position> givers = positions("A", "10");
+        List<Position> takers = new java.util.ArrayList<>(List.of(unset("B")));
+        run(new MoveLines(List.of(new Line(0, 0, "4")), false), givers, takers);
+        assertEquals(0, takers.get(0).pieces.compareTo(new BigDecimal("4")));
     }
 
     private static List<Position> positions(String... idsAndPieces) {
