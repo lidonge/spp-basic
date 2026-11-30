@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.beans.IntrospectionException;
-import java.beans.Introspector;
 import java.beans.PropertyDescriptor;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
@@ -112,7 +111,7 @@ public final class InterfaceDispatcher {
     /** Output participants are filled by the scenario, so every participant of the request starts as an empty instance. */
     private static void instantiateParticipants(Object request) throws ReflectiveOperationException {
         try {
-            for (PropertyDescriptor property : Introspector.getBeanInfo(request.getClass(), Object.class).getPropertyDescriptors()) {
+            for (PropertyDescriptor property : com.servpp.service.runtime.BeanProperties.of(request.getClass())) {
                 Class<?> type = property.getPropertyType();
                 if (property.getWriteMethod() == null || type.isPrimitive() || type.isEnum() || type.isInterface()
                         || type.getName().startsWith("java.")) continue;

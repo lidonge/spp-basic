@@ -55,7 +55,7 @@ public final class MaterializedRolePerformers {
     private static boolean isBlankUnidentified(Object role) {
         if (ParticipantIdentity.isIdentified(role)) return false;
         try {
-            for (var property : Introspector.getBeanInfo(role.getClass(),Object.class).getPropertyDescriptors()) {
+            for (var property : BeanProperties.of(role.getClass())) {
                 var getter = property.getReadMethod(); if (getter == null) continue;
                 Object value = getter.invoke(role);
                 if (value != null && !(value instanceof Iterable<?> items && !items.iterator().hasNext())) return false;

@@ -135,7 +135,7 @@ public final class QServiceClientSecurity {
 
     /** The client for this configuration, restricted to TLSv1.3 and TLSv1.2. */
     public HttpClient newHttpClient() {
-        HttpClient.Builder builder = HttpClient.newBuilder();
+        HttpClient.Builder builder = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1);
         if (insecure) return builder.build();
         try {
             SSLContext context = SSLContext.getInstance("TLS");
