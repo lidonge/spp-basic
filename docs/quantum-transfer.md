@@ -9,7 +9,9 @@ quantum update receiveCash(CashHandover, TellerDrawer, CashReceipt) {
 }
 ```
 
-The compiler evaluates the amount once, before either movement. It subtracts
+The compiler evaluates the amount once, before either movement. (An amount that reads a quantum field, such as
+half of a balance, is not evaluated by the scenario: the store that holds the positions evaluates it in its locked
+step, in every deployment mode; see [server-side-amount.md](server-side-amount.md).) It subtracts
 the amount from the source and adds the same amount to the destination. A
 negative or null amount is rejected. Zero has zero effect. Endpoint conversions
 use the existing exact numeric rules. Bounds and runtime conservation checks

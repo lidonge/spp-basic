@@ -12,12 +12,26 @@ public record LogicalQuantumServiceCommand(
         AtomicGroupShape atomicGroupShape,
         List<Mutation> mutations,
         /** Asks for the post-settlement balances; sent only to a service that advertises SETTLE_RETURNS_BALANCES. */
-        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean returnBalances) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean returnBalances,
+        /** Amount transfers the service evaluates itself (SERVER_SIDE_AMOUNT); absent from the wire when empty. */
+        @JsonInclude(JsonInclude.Include.NON_EMPTY) List<AmountTransfer> transfers) {
+
+    public LogicalQuantumServiceCommand(Operation operation, String namespace, String resourceName,
+            String requestKey, String originalRequestKey, AtomicGroupShape atomicGroupShape,
+            List<Mutation> mutations, Boolean returnBalances) {
+        this(operation, namespace, resourceName, requestKey, originalRequestKey, atomicGroupShape, mutations,
+                returnBalances, null);
+    }
 
     public LogicalQuantumServiceCommand(Operation operation, String namespace, String resourceName,
             String requestKey, String originalRequestKey, AtomicGroupShape atomicGroupShape,
             List<Mutation> mutations) {
-        this(operation, namespace, resourceName, requestKey, originalRequestKey, atomicGroupShape, mutations, null);
+        this(operation, namespace, resourceName, requestKey, originalRequestKey, atomicGroupShape, mutations, null, null);
+    }
+
+    /** {@code from -> to : expr}; {@code $name} reads the start balance of an operand, {@code @name} a decimal. */
+    public record AmountTransfer(LogicalKey from, LogicalKey to, String expr,
+                                 java.util.Map<String, LogicalKey> operands, java.util.Map<String, String> params) {
     }
 
     public enum Operation {
@@ -76,6 +90,7 @@ public record LogicalQuantumServiceCommand(
             throw new IllegalArgumentException("logical quantum command requires at least two mutations");
         }
         mutations = List.copyOf(mutations);
+        transfers = transfers == null || transfers.isEmpty() ? null : List.copyOf(transfers);
         if (returnBalances != null && !returnBalances) returnBalances = null;
     }
 

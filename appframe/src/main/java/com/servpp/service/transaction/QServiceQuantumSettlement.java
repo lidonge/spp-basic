@@ -24,7 +24,7 @@ import java.util.Set;
 public class QServiceQuantumSettlement implements QuantumSettlementService {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(QServiceQuantumSettlement.class);
     private static final Set<String> KNOWN = Set.of("ONE_PHASE", "PROVISIONING", "INVOCATION_BOUNDS",
-            "COMMITTED_READ", "SETTLE_RETURNS_BALANCES");
+            "COMMITTED_READ", "SETTLE_RETURNS_BALANCES", "SERVER_SIDE_AMOUNT");
     private final String name;
     private final LogicalQuantumServiceClient client;
     private final LogicalQuantumProvisioningClient provisioningClient;
@@ -90,6 +90,9 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
             }
             if (names.contains("SETTLE_RETURNS_BALANCES")) {
                 capabilities.add(Capability.SETTLE_RETURNS_BALANCES);
+            }
+            if (names.contains("SERVER_SIDE_AMOUNT")) {
+                capabilities.add(Capability.SERVER_SIDE_AMOUNT);
             }
         } else if (provisioningClient != null) {
             capabilities.add(Capability.PROVISIONING);
@@ -169,11 +172,16 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
 
     private SettlementResponse execute(LogicalQuantumServiceCommand.Operation operation,
                                        SettlementCommand command) {
+        if (!command.transfers().isEmpty() && !capabilities().contains(Capability.SERVER_SIDE_AMOUNT)) {
+            // Never a silent client-side fallback: a balance-dependent amount evaluated here would race.
+            throw new IllegalStateException("QUANTUM_SERVER_SIDE_AMOUNT_UNSUPPORTED");
+        }
         LogicalQuantumServiceCommand wire = new LogicalQuantumServiceCommand(
                 operation, command.key().namespace(), command.resourceName(), command.key().requestKey(),
                 command.originalRequestKey().orElse(null), wire(command.shape()),
                 command.mutations().stream().map(QServiceQuantumSettlement::wire).toList(),
-                returnsBalances() ? Boolean.TRUE : null);
+                returnsBalances() || !command.transfers().isEmpty() ? Boolean.TRUE : null,
+                command.transfers().stream().map(QServiceQuantumSettlement::wire).toList());
         LogicalQuantumServiceResponse response;
         try {
             response = client.execute(wire);
@@ -189,7 +197,25 @@ public class QServiceQuantumSettlement implements QuantumSettlementService {
                 new SettlementKey(response.namespace(), response.requestKey()),
                 Optional.ofNullable(response.originalRequestKey()), operation(boundary.operation()),
                 Outcome.valueOf(boundary.status().name()),
-                Optional.ofNullable(response.receipt()), reason(response), balances(response));
+                Optional.ofNullable(response.receipt()), reason(response), balances(response),
+                keyed(response.appliedDeltas()));
+    }
+
+    private static java.util.Map<LogicalQuantumKey, java.math.BigDecimal> keyed(
+            java.util.List<LogicalQuantumServiceResponse.Balance> values) {
+        if (values == null) return java.util.Map.of();
+        java.util.Map<LogicalQuantumKey, java.math.BigDecimal> result = new java.util.LinkedHashMap<>();
+        for (var value : values)
+            result.put(new LogicalQuantumKey(value.logicalKey().namespace(), value.logicalKey().attributeId(),
+                    value.logicalKey().objectId()), new java.math.BigDecimal(value.value()));
+        return result;
+    }
+
+    private static LogicalQuantumServiceCommand.AmountTransfer wire(com.servpp.service.quantum.settlement.AmountTransfer transfer) {
+        java.util.Map<String, LogicalQuantumServiceCommand.LogicalKey> operands = new java.util.LinkedHashMap<>();
+        transfer.operands().forEach((name, key) -> operands.put(name, wire(key)));
+        return new LogicalQuantumServiceCommand.AmountTransfer(wire(transfer.from()), wire(transfer.to()),
+                transfer.expr(), operands, transfer.params());
     }
 
     private static java.util.Map<LogicalQuantumKey, java.math.BigDecimal> balances(LogicalQuantumServiceResponse response) {

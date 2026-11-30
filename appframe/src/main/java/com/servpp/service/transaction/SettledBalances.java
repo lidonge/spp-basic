@@ -35,13 +35,21 @@ public final class SettledBalances {
      * (which carries the forward deltas and applies their negation); a position the reply does not carry is left to the committed read.
      */
     synchronized void record(List<QuantumMutation> mutations, Map<LogicalQuantumKey, BigDecimal> post, int sign) {
+        record(mutations, post, Map.of(), sign);
+    }
+
+    /** {@code applied} is the net delta the service reports per position when it evaluated amounts; it replaces the fixed one. */
+    synchronized void record(List<QuantumMutation> mutations, Map<LogicalQuantumKey, BigDecimal> post,
+                             Map<LogicalQuantumKey, BigDecimal> applied, int sign) {
         for (QuantumMutation mutation : mutations) {
             BigDecimal after = post.get(mutation.key());
             if (after == null) {
                 entries.remove(mutation.key());
                 continue;
             }
-            BigDecimal before = after.subtract(new BigDecimal(mutation.delta()).multiply(BigDecimal.valueOf(sign)));
+            BigDecimal delta = applied.containsKey(mutation.key()) ? applied.get(mutation.key())
+                    : applied.isEmpty() ? new BigDecimal(mutation.delta()) : BigDecimal.ZERO;
+            BigDecimal before = after.subtract(delta.multiply(BigDecimal.valueOf(sign)));
             Entry earlier = entries.get(mutation.key());
             entries.put(mutation.key(), new Entry(earlier == null ? before : earlier.before(), after));
         }

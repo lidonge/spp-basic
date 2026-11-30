@@ -55,7 +55,8 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
 
     @Override
     public Set<Capability> capabilities() {
-        Set<Capability> capabilities = EnumSet.of(Capability.ONE_PHASE, Capability.SHARED_LOCAL_TRANSACTION);
+        Set<Capability> capabilities = EnumSet.of(Capability.ONE_PHASE, Capability.SHARED_LOCAL_TRANSACTION,
+                Capability.SERVER_SIDE_AMOUNT);
         if (journalStore.supportsInvocationBounds()) capabilities.add(Capability.INVOCATION_BOUNDS);
         if (journalStore instanceof JdbcQuantumJournalStore) capabilities.add(Capability.PROVISIONING);
         return capabilities;
@@ -107,11 +108,32 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         SettlementResponse.FailureReason[] failure = new SettlementResponse.FailureReason[1];
         try {
             jdbc.executeInTransaction(() -> {
+                Map<LogicalQuantumKey, BigDecimal> start = new LinkedHashMap<>();
                 for (QuantumMutation mutation : command.mutations()) {
                     LogicalQuantumKey key = mutation.key();
-                    BigDecimal before = jdbc.findCurrentValueForUpdate(key.attributeId(), key.objectId())
-                            .orElseThrow(() -> new NotProvisioned(key));
-                    BigDecimal delta = mutation.deltaValue();
+                    start.put(key, jdbc.findCurrentValueForUpdate(key.attributeId(), key.objectId())
+                            .orElseThrow(() -> new NotProvisioned(key)));
+                }
+                // The store evaluates the amount transfers itself, with the evaluator QService uses, on the locked balances.
+                Map<String, BigDecimal> evaluated = new HashMap<>();
+                if (!command.transfers().isEmpty()) {
+                    Map<String, LogicalQuantumKey> byText = new HashMap<>();
+                    List<com.servpp.amount.AmountResolver.Transfer> transfers = new java.util.ArrayList<>();
+                    for (var transfer : command.transfers()) {
+                        Map<String, String> operands = new HashMap<>();
+                        transfer.operands().forEach((name, operand) -> { byText.put(operand.toString(), operand); operands.put(name, operand.toString()); });
+                        byText.put(transfer.from().toString(), transfer.from());
+                        byText.put(transfer.to().toString(), transfer.to());
+                        transfers.add(new com.servpp.amount.AmountResolver.Transfer(transfer.from().toString(),
+                                transfer.to().toString(), transfer.expression(), operands, transfer.decimalParams()));
+                    }
+                    evaluated.putAll(com.servpp.amount.AmountResolver.resolve(transfers, text -> start.get(byText.get(text)),
+                            null, jdbc.amountScale()).deltas());
+                }
+                for (QuantumMutation mutation : command.mutations()) {
+                    LogicalQuantumKey key = mutation.key();
+                    BigDecimal before = start.get(key);
+                    BigDecimal delta = mutation.deltaValue().add(evaluated.getOrDefault(key.toString(), BigDecimal.ZERO));
                     boundary.addRecord(new QuantumConservationRecord(GROUP, key.attributeId(), key.objectId(),
                             before, delta, before.add(delta),
                             mutation.invocationBounds().map(i -> i.min() == null ? null : new BigDecimal(i.min()))
@@ -125,6 +147,8 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
             });
         } catch (QuantumBoundRejection rejected) {
             failure[0] = SettlementResponse.FailureReason.of("QUANTUM_BOUND_REJECTED", rejected.getFailureReason());
+        } catch (com.servpp.amount.AmountException rejected) {
+            failure[0] = SettlementResponse.FailureReason.of("AMOUNT_REJECTED", rejected.getMessage());
         } catch (NotProvisioned missing) {
             failure[0] = new SettlementResponse.FailureReason("QUANTUM_NOT_PROVISIONED",
                     Optional.of(missing.key), "Quantum is not provisioned: " + missing.key);

@@ -157,11 +157,16 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         super.afterExecute(context);
         ConservationLedger ledger = context.getOrCreateAttribute(LEDGER_ATTRIBUTE, ConservationLedger::new);
         List<QuantumValue> afterValues = readValues();
+        Map<Integer, BigDecimal> evaluated = evaluateAmounts(context, QuantumTransferExecution.takeAmounts(), afterValues);
         java.util.Set<String> sharedGroups = wholeGroups();
         for (int i : lockOrder()) {
             QuantumAttribute attribute = attributes.get(i);
             BigDecimal before = beforeValues.get(i).value();
-            BigDecimal after = afterValues.get(i).value();
+            BigDecimal after = evaluated.getOrDefault(i, afterValues.get(i).value());
+            if (evaluated.containsKey(i) && after.compareTo(afterValues.get(i).value()) != 0) {
+                // the store's evaluation is authoritative: the participant holds what the store applied
+                writeNumberProperty(participant(attribute), actualProperty(attribute.argumentIndex(), attribute.propertyName()), after);
+            }
             Object participant = attribute.collectionMember() != null ? attribute.collectionMember()
                     : attribute.isArgumentProperty() ? arguments[attribute.argumentIndex()] : null;
             String actualProperty = actualProperty(attribute.argumentIndex(), attribute.propertyName());
@@ -178,6 +183,80 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
                 boundary.addRecord(record);
             }
         }
+    }
+
+    /** The position a transfer endpoint or operand selects: attribute and the identity this transaction books it under. */
+    AmountTransferSpec.Position positionOf(Object participant, String property) {
+        QuantumAttribute attribute = endpoint(participant, property);
+        return new AmountTransferSpec.Position(attribute.attributeId(), objectId(attribute));
+    }
+
+    /** The balance a position held when the entanglement was locked, before any leg of the body. */
+    BigDecimal startValue(Object participant, String property) {
+        QuantumAttribute attribute = endpoint(participant, property);
+        for (int i = 0; i < attributes.size(); i++)
+            if (attributes.get(i) == attribute) return beforeValues.get(i).value();
+        throw new IllegalStateException("QUANTUM_TRANSFER_ENDPOINT_UNBOUND: " + property);
+    }
+
+    /**
+     * Transfers whose amount depends on balances. QService evaluates them itself, so they travel with the boundary
+     * and the records stay provisional until the reply. For a LOCAL journal the store evaluates them here, in its
+     * locked step: the positions were locked in sorted order before the body ran, the shared evaluator reads the
+     * balances they held then, and the records and the participants take the evaluated result.
+     *
+     * @return position index to the value it holds after the evaluated amounts, empty when the service evaluates
+     */
+    private Map<Integer, BigDecimal> evaluateAmounts(TransactionContext context, List<AmountTransferSpec> specs,
+                                                      List<QuantumValue> afterValues) {
+        if (specs.isEmpty()) return Map.of();
+        if (QuantumTransferExecution.storeEvaluatesAmounts()) {
+            QuantumEntanglementBoundary boundary = context.getQuantumEntanglementBoundary();
+            if (boundary == null) throw new IllegalStateException("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
+            specs.forEach(boundary::addAmountTransfer);
+            return Map.of();
+        }
+        Map<String, Integer> index = new LinkedHashMap<>();
+        for (int i = 0; i < attributes.size(); i++) {
+            QuantumAttribute attribute = attributes.get(i);
+            if (attribute.isArgumentProperty())
+                index.putIfAbsent(new AmountTransferSpec.Position(attribute.attributeId(), objectId(attribute)).key(), i);
+        }
+        List<com.servpp.amount.AmountResolver.Transfer> transfers = new ArrayList<>();
+        for (AmountTransferSpec spec : specs) {
+            Map<String, String> operands = new LinkedHashMap<>();
+            spec.operands().forEach((name, position) -> operands.put(name, position.key()));
+            transfers.add(new com.servpp.amount.AmountResolver.Transfer(spec.from().key(), spec.to().key(),
+                    com.servpp.amount.AmountExpr.parse(spec.expr()), operands, spec.params()));
+        }
+        java.util.function.Function<String, BigDecimal> start = key -> {
+            Integer position = index.get(key);
+            return position == null ? null : beforeValues.get(position).value();
+        };
+        com.servpp.amount.AmountResolver.Resolution resolution;
+        try {
+            resolution = context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore store
+                    ? store.evaluateAmounts(context, transfers, start)
+                    : com.servpp.amount.AmountResolver.resolve(transfers, start, null, -1);
+        } catch (com.servpp.amount.AmountException rejected) {
+            var rejection = QuantumAmountRejection.of(rejected);
+            SourceTransactionBoundary.markRollbackOnly(rejection);
+            throw rejection;
+        }
+        // fixed part of a position = what the body moved in total minus what its provisional amounts moved
+        Map<String, BigDecimal> provisional = new LinkedHashMap<>();
+        for (AmountTransferSpec spec : specs) {
+            provisional.merge(spec.from().key(), spec.provisional().negate(), BigDecimal::add);
+            provisional.merge(spec.to().key(), spec.provisional(), BigDecimal::add);
+        }
+        Map<Integer, BigDecimal> result = new LinkedHashMap<>();
+        for (Map.Entry<String, BigDecimal> touched : provisional.entrySet()) {
+            int position = index.get(touched.getKey());
+            BigDecimal before = beforeValues.get(position).value();
+            BigDecimal fixed = afterValues.get(position).value().subtract(before).subtract(touched.getValue());
+            result.put(position, before.add(fixed).add(resolution.deltas().getOrDefault(touched.getKey(), BigDecimal.ZERO)));
+        }
+        return result;
     }
 
     @Override

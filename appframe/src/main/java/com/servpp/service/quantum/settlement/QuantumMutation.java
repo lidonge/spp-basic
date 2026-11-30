@@ -23,9 +23,8 @@ public record QuantumMutation(LogicalQuantumKey key, QuantumDefinition definitio
     public QuantumMutation {
         key = Values.required(key, "key");
         definition = Values.required(definition, "definition");
-        if (Values.number(delta, "delta").signum() == 0) {
-            throw new IllegalArgumentException("delta must not be zero; zero-net quantities drop out");
-        }
+        // Zero is a position that only takes part in an amount transfer; SettlementCommand rejects it elsewhere.
+        Values.number(delta, "delta");
         delta = delta.trim();
         invocationBounds = Values.required(invocationBounds, "invocationBounds");
     }

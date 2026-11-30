@@ -11,6 +11,8 @@ public final class QuantumTransferExecution {
         QuantumConservationParticipant conservation;
         String service = "";
         String resources = "";
+        QuantumAccessAdapter adapter;
+        final java.util.List<AmountTransferSpec> amounts = new java.util.ArrayList<>();
     }
 
     private QuantumTransferExecution() { }
@@ -27,13 +29,83 @@ public final class QuantumTransferExecution {
             throw rejection("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
     }
 
+    private static final java.util.Map<String, com.servpp.amount.AmountExpr> PARSED = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * The amount of a transfer that reads balances, lowered by the compiler to its wire expression. The body runs the
+     * same expression, with the shared evaluator, on the balances its participants held when the transfer began, so
+     * it can go on; that value is provisional. The store that holds the positions evaluates the expression itself, in
+     * its locked step, and its result is what is applied: a LOCAL journal in the participant's after-execute (rows
+     * already locked), QService in its command. A balance that cannot be evaluated (negative amount, division by zero)
+     * leaves a provisional zero here and is rejected by the store with its stable code.
+     *
+     * @param operands {@code name, participant, field} triples for the {@code $name}s of the expression
+     * @param params   {@code name, BigDecimal} pairs for its {@code @name}s
+     */
+    public static java.math.BigDecimal amount(String expr, Object source, String sourceField, Object destination,
+                                              String destinationField, Object[] operands, Object[] params) {
+        Invocation invocation = CURRENT.get();
+        if (invocation == null || invocation.conservation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
+        if (invocation.adapter != null && !invocation.adapter.supportsServerSideAmount())
+            throw rejection("QUANTUM_SERVER_SIDE_AMOUNT_UNSUPPORTED");
+        com.servpp.amount.AmountExpr parsed = PARSED.computeIfAbsent(expr, com.servpp.amount.AmountExpr::parse);
+        var conservation = invocation.conservation;
+        var from = conservation.positionOf(source, sourceField);
+        var to = conservation.positionOf(destination, destinationField);
+        java.util.Map<String, AmountTransferSpec.Position> bound = new java.util.LinkedHashMap<>();
+        java.util.Map<String, java.math.BigDecimal> start = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < operands.length; i += 3) {
+            String name = (String) operands[i];
+            bound.put(name, conservation.positionOf(operands[i + 1], (String) operands[i + 2]));
+            start.put(name, conservation.startValue(operands[i + 1], (String) operands[i + 2]));
+        }
+        java.util.Map<String, java.math.BigDecimal> values = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < params.length; i += 2) {
+            if (params[i + 1] == null) throw new QuantumAmountRejection(com.servpp.amount.AmountException.INVALID_AMOUNT,
+                    "parameter " + params[i] + " is null");
+            values.put((String) params[i], (java.math.BigDecimal) params[i + 1]);
+        }
+        java.math.BigDecimal provisional;
+        try {
+            provisional = com.servpp.amount.AmountResolver.resolve(java.util.List.of(new com.servpp.amount.AmountResolver.Transfer(
+                    "from", "to", parsed, java.util.Map.copyOf(names(bound)), values)), key -> start.get(key.substring(1)), null, -1)
+                    .amounts().get(0);
+        } catch (com.servpp.amount.AmountException unevaluable) {
+            provisional = java.math.BigDecimal.ZERO;
+        }
+        invocation.amounts.add(new AmountTransferSpec(from, to, parsed.canonical(), bound, values, provisional));
+        return provisional;
+    }
+
+    private static java.util.Map<String, String> names(java.util.Map<String, AmountTransferSpec.Position> bound) {
+        java.util.Map<String, String> result = new java.util.LinkedHashMap<>();
+        bound.keySet().forEach(name -> result.put(name, "$" + name));
+        return result;
+    }
+
+    /** The transfers of the running invocation whose amounts the store has yet to evaluate; consumed once. */
+    static java.util.List<AmountTransferSpec> takeAmounts() {
+        Invocation invocation = CURRENT.get();
+        if (invocation == null || invocation.amounts.isEmpty()) return java.util.List.of();
+        var taken = java.util.List.copyOf(invocation.amounts);
+        invocation.amounts.clear();
+        return taken;
+    }
+
+    /** True when the settlement store evaluates the amounts after the body (QService); LOCAL evaluates them in the participant. */
+    static boolean storeEvaluatesAmounts() {
+        Invocation invocation = CURRENT.get();
+        return invocation != null && invocation.adapter instanceof SettlementQuantumAccessAdapter settlement
+                && settlement.getService() instanceof QServiceQuantumSettlement;
+    }
+
     public static void applied() {
         Invocation invocation = CURRENT.get();
         if (invocation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
         invocation.applied = true;
     }
 
-    static void execute(Service service, TransactionContext context, Runnable action) {
+    static void execute(Service service, TransactionContext context, QuantumAccessAdapter adapter, Runnable action) {
         if (!(service instanceof QuantumServiceMetadataProvider metadata) || !metadata.hasQuantumTransfers()) {
             action.run();
             return;
@@ -44,6 +116,7 @@ public final class QuantumTransferExecution {
         Invocation previous = CURRENT.get();
         var invocation = new Invocation();
         invocation.service = service.getName();
+        invocation.adapter = adapter;
         invocation.resources = String.join(",", boundary.getResourceIds());
         CURRENT.set(invocation);
         try {

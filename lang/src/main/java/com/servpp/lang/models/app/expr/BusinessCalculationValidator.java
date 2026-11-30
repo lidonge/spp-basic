@@ -164,6 +164,11 @@ public final class BusinessCalculationValidator {
         type(transfer.destination());
         if (type(transfer.amount()) != Kind.NUMBER) {
             error("A quantum transfer amount must be numeric.");
+        } else {
+            String unsupported = new NumericJavaRenderer(service).amountUnsupported(transfer.amount());
+            if (unsupported != null) rule("SPP_QUANTUM_AMOUNT_UNSUPPORTED", transfer.sourceLocation(),
+                    unsupported.replaceFirst("^SPP_QUANTUM_AMOUNT_UNSUPPORTED: ", "")
+                    + ". A transfer amount that reads a balance is evaluated by the store that holds the positions.");
         }
         String source = transferAttribute(transfer.source());
         String destination = transferAttribute(transfer.destination());

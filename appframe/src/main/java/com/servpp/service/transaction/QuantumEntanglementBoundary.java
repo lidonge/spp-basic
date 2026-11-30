@@ -34,6 +34,24 @@ public class QuantumEntanglementBoundary {
         records.add(record);
     }
 
+    private final List<AmountTransferSpec> amountTransfers = new ArrayList<>();
+
+    /** A transfer whose amount the settlement store evaluates itself (SERVER_SIDE_AMOUNT). */
+    public void addAmountTransfer(AmountTransferSpec transfer) {
+        amountTransfers.add(transfer);
+    }
+
+    public List<AmountTransferSpec> getAmountTransfers() {
+        return List.copyOf(amountTransfers);
+    }
+
+    /** The store evaluated the transfers: the records now carry the applied values and nothing is left to evaluate. */
+    void adoptEvaluatedRecords(List<QuantumConservationRecord> evaluated) {
+        records.clear();
+        records.addAll(evaluated);
+        amountTransfers.clear();
+    }
+
     public List<QuantumConservationRecord> getRecords() {
         return List.copyOf(records);
     }
