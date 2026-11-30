@@ -159,5 +159,12 @@ unknown function or a mismatched hash.
 
 ## Status
 
-See the commit log of branch `feat/server-side-amount` in both repositories; the pull request text lists what is
-implemented and what remains.
+Implemented: the grammar and evaluator (`amount-expr`), the lowering of `A -> B : expr` when the amount reads a quantum
+field, the LOCAL JDBC evaluation, the QService evaluation under the position gate, the capability and its refusal,
+the stable codes, `appliedDeltas`, prefab artifacts (declaration as data, hash, registry, deploy by `POST /prefab`,
+call by `name#hash`, refusal when unknown or mismatched).
+
+Not yet: the APP `prefab` declaration syntax and its compiler checks (the artifact is built from the expression
+grammar by `PrefabArtifact.of`), bounded loops in prefab bodies, the `spp-basic prefab deploy` command, durable
+(file-mode) storage of deployed prefabs, LOCAL registration of prefabs from the generated application, evaluation in
+each replica's own quantum lock, and a settled-amount readback for the scenario.
