@@ -6300,15 +6300,23 @@ public class LocalGeneratedServiceRuntime {
 
     private void applyCatalogSagaCoordinator(PhysicalRuntimeCatalog catalog) {
         SagaTransactionGroupManager.resetCoordinator();
-        List<PhysicalRuntimeCatalog.PhysicalBackend> dtmBackends = catalog.backends().stream()
-                .filter(backend -> "dtm".equalsIgnoreCase(backend.configuration().getOrDefault("coordinator", "")))
+        // One engine-selection path: a backend's `coordinator <name>` resolves through the TransactionEngines registry.
+        List<PhysicalRuntimeCatalog.PhysicalBackend> selecting = catalog.backends().stream()
+                .filter(backend -> !backend.configuration().getOrDefault("coordinator", "").isBlank()
+                        && !"native".equalsIgnoreCase(backend.configuration().get("coordinator")))
                 .toList();
-        if (dtmBackends.size() > 1) {
-            throw new IllegalStateException("Only one physical backend can select coordinator dtm");
+        if (selecting.size() > 1) {
+            throw new IllegalStateException("Only one physical backend can select a transaction coordinator");
         }
-        if (dtmBackends.size() == 1) {
-            SagaTransactionGroupManager.useCoordinator(new com.servpp.service.transaction.dtm.DtmSagaTransactionGroupCoordinator(
-                    Map.copyOf(dtmBackends.get(0).configuration())));
+        if (selecting.size() == 1) {
+            var backend = selecting.get(0);
+            String name = backend.configuration().get("coordinator").trim();
+            var engine = com.servpp.service.transaction.distributed.TransactionEngines.find(name)
+                    .orElseThrow(() -> new IllegalStateException("Physical backend " + backend.name()
+                            + " selects unknown transaction engine " + name));
+            var coordinator = engine.sagaCoordinator(Map.copyOf(backend.configuration()))
+                    .orElseThrow(() -> new IllegalStateException("Transaction engine " + name + " offers no saga coordinator"));
+            SagaTransactionGroupManager.useCoordinator(coordinator);
             return;
         }
         List<PhysicalRuntimeCatalog.PhysicalBackend> nativeSagaBackends = catalog.backends().stream()

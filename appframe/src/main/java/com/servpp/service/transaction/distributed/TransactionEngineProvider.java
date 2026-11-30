@@ -1,5 +1,8 @@
 package com.servpp.service.transaction.distributed;
 
+import com.servpp.service.transaction.SagaTransactionGroupCoordinator;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -14,6 +17,16 @@ public interface TransactionEngineProvider {
     String name();
 
     Set<Capability> capabilities();
+
+    /**
+     * The saga stage coordinator this engine offers (capability SAGA), built from the PHY backend configuration. The
+     * runtime selects it through {@link TransactionEngines} by the backend's {@code coordinator} name; empty when the
+     * engine has no saga.
+     */
+    default Optional<SagaTransactionGroupCoordinator> sagaCoordinator(Map<String, String> config) { return Optional.empty(); }
+
+    /** Whether a remote (external) update may be a branch of this engine's saga. */
+    default boolean supportsRemoteBranches() { return false; }
 
     /** Begin an AT global transaction for the ordinary writes of one scenario transaction. */
     GlobalTransaction beginAt(String businessKey, long timeoutMillis);
