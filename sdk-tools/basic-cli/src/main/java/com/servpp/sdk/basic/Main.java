@@ -57,7 +57,7 @@ public final class Main {
         if(arguments.length==0 || Arrays.equals(arguments,new String[]{"--help"})) {
             var info=new LinkedHashMap<>(version());
             info.put("usage", "spp test [--unit|--functional] [--file FILE] [--name NAME] [--java-frames]"
-                    + " | spp trace diff A B | spp-basic explain CODE"
+                    + " | spp trace diff A B | spp-basic explain CODE | i18n extract --locale TAG [--source DIR]"
                     + " | prefab deploy --url URL [--token-file FILE] [--insecure]"
                     + " | migrate-app-syntax DIR [--dry-run] | fix (--code CODE|--all-safe)"
                     + " | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR]"
@@ -70,6 +70,7 @@ public final class Main {
             return Map.of("page", com.servpp.lang.lint.DiagnosticPages.explain(arguments[1])
                     .orElseThrow(() -> invalid("Unknown diagnostic code.")));
         }
+        if (arguments[0].equals("i18n")) return I18nExtract.run(arguments);
         if (arguments[0].equals("prefab")) return PrefabDeploy.run(arguments);
         if (arguments[0].equals("migrate-app-syntax")) {
             if (arguments.length < 2 || arguments.length > 3

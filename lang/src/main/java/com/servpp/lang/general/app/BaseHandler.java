@@ -120,6 +120,51 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     @Override public void exitPhyTechnicalService(AppParser.PhyTechnicalServiceContext ctx) { }
     @Override public void enterPhyTechnicalImplementation(AppParser.PhyTechnicalImplementationContext ctx) { }
     @Override public void exitPhyTechnicalImplementation(AppParser.PhyTechnicalImplementationContext ctx) { }
+    @Override public void enterReplyTemplate(AppParser.ReplyTemplateContext ctx) {
+        var templates = getCurrentRuleBlock().getReplyFormats().templates();
+        if (templates.putIfAbsent(ctx.key.getText(), ctx.StringLiteral().getText()) != null)
+            logSppError(ctx, "[APP_I18N_DUPLICATE_TEMPLATE] " + ctx.key.getText());
+    }
+    @Override public void exitReplyTemplate(AppParser.ReplyTemplateContext ctx) { }
+
+    @Override public void enterReplyFormat(AppParser.ReplyFormatContext ctx) {
+        var arguments = new java.util.LinkedHashMap<String, String>();
+        for (var arg : ctx.replyArgument())
+            if (arguments.putIfAbsent(arg.name.getText(), arg.replyField().getText()) != null)
+                logSppError(arg, "[APP_I18N_DUPLICATE_ARGUMENT] " + arg.name.getText());
+        var services = ctx.getParent() instanceof AppParser.AnnotateBodyContext body
+                ? body.annotateBodyIdentifier().stream().map(node -> node.getText()).toList()
+                : java.util.List.<String>of();
+        getCurrentRuleBlock().getReplyFormats().formats().add(new com.servpp.lang.models.app.ReplyFormats.Format(
+                services, ctx.target.getText(), ctx.key == null ? null : ctx.key.getText(),
+                ctx.source == null ? null : ctx.source.getText(), arguments));
+    }
+    @Override public void exitReplyFormat(AppParser.ReplyFormatContext ctx) { }
+    @Override public void enterReplyField(AppParser.ReplyFieldContext ctx) { }
+    @Override public void exitReplyField(AppParser.ReplyFieldContext ctx) { }
+    @Override public void enterReplyArgument(AppParser.ReplyArgumentContext ctx) { }
+    @Override public void exitReplyArgument(AppParser.ReplyArgumentContext ctx) { }
+    @Override public void enterReplyIdentifier(AppParser.ReplyIdentifierContext ctx) { }
+    @Override public void exitReplyIdentifier(AppParser.ReplyIdentifierContext ctx) { }
+
+    @Override public void enterLocalePresentation(AppParser.LocalePresentationContext ctx) {
+        String locale = normalizeConfigValue(ctx.locale.getText());
+        var settings = getCurrentRuleBlock().getReplyFormats().presentation()
+                .computeIfAbsent(locale, unused -> new java.util.LinkedHashMap<>());
+        for (int i = 0; i < ctx.kind.size(); i++) {
+            String kind = ctx.kind.get(i).getText();
+            String pattern = normalizeConfigValue(ctx.pattern.get(i).getText());
+            try {
+                if (kind.equals("number"))
+                    new java.text.DecimalFormat(pattern, java.text.DecimalFormatSymbols.getInstance(java.util.Locale.forLanguageTag(locale)));
+                else java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.forLanguageTag(locale));
+                settings.put(kind, pattern);
+            } catch (IllegalArgumentException failure) {
+                logSppError(ctx, "[APP_I18N_INVALID_PATTERN] " + locale + " " + kind + " " + failure.getMessage());
+            }
+        }
+    }
+    @Override public void exitLocalePresentation(AppParser.LocalePresentationContext ctx) { }
     @Override public void enterInternationalization(AppParser.InternationalizationContext ctx) {
         var locales = ctx.StringLiteral().stream().map(node -> normalizeConfigValue(node.getText())).toList();
         if (getCurrentRuleBlock().getDefaultLocale() != null) logSppError(ctx.getStart().getLine(), ctx.getStart().getCharPositionInLine(), "Duplicate i18n declaration");
@@ -142,12 +187,12 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         String location = normalizeConfigValue(ctx.StringLiteral(0).getText());
         try {
             var directory = com.servpp.lang.CompilationResources.resolve(getAntlrFile(),location);
-            if (!java.nio.file.Files.isDirectory(directory)) throw new IllegalArgumentException("Language resource directory does not exist: " + location);
+            getCurrentRuleBlock().getReplyFormats().setResourceDirectory(directory);
+            if (java.nio.file.Files.notExists(directory)) return;
             java.util.List<java.nio.file.Path> files;
             try (var paths = java.nio.file.Files.list(directory)) {
                 files = paths.filter(path -> path.getFileName().toString().endsWith(".properties")).sorted().toList();
             }
-            if (files.isEmpty()) throw new IllegalArgumentException("Language resource directory is empty: " + location);
             var locales = new java.util.ArrayList<String>();
             for (var file : files) {
                 String filename = file.getFileName().toString();

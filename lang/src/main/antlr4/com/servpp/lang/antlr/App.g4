@@ -17,6 +17,8 @@ ruleBlock
     | annotate
     | legacyForm
     | formHeader
+    | replyTemplate
+    | replyFormat
     ;
 
 annotatableRule
@@ -137,8 +139,32 @@ requestPolicy
 
 requestDuration : StringLiteral | IntegerLiteral Identifier;
 
+replyTemplate
+    : {"template".equals(getCurrentToken().getText())}? Identifier key=replyIdentifier '=' StringLiteral ';'
+    ;
+
+replyFormat
+    : {"format".equals(getCurrentToken().getText())}? Identifier target=replyField '='
+      (key=replyIdentifier '(' (replyArgument (',' replyArgument)*)? ')' | source=replyField) ';'
+    ;
+
+replyField : replyIdentifier '.' replyIdentifier ('.' replyIdentifier)*;
+replyArgument : name=replyIdentifier ':' replyField;
+// APP keywords can still name SPP fields and template placeholders in a reply declaration.
+replyIdentifier
+    : Identifier
+    | {getCurrentToken().getType() != Identifier
+        && Character.isJavaIdentifierStart(getCurrentToken().getText().codePointAt(0))
+        && getCurrentToken().getText().codePoints().allMatch(Character::isJavaIdentifierPart)}? .
+    ;
+localePresentation
+    : {"presentation".equals(getCurrentToken().getText())}? Identifier locale=StringLiteral '{'
+      (kind+='number' ':' pattern+=StringLiteral ';'
+      | {"date".equals(getCurrentToken().getText())}? kind+=Identifier ':' pattern+=StringLiteral ';')+ '}'
+    ;
+
 internationalization
-    : 'i18n' '{' 'defaultLocale' StringLiteral ';' 'supportedLocales' StringLiteral (',' StringLiteral)* ';' '}'
+    : 'i18n' '{' 'defaultLocale' StringLiteral ';' 'supportedLocales' StringLiteral (',' StringLiteral)* ';' localePresentation* '}'
     ;
 
 applicationDeployment
@@ -330,7 +356,7 @@ annotateParameter
     ;
 
 annotateBody
-    : (annotateBodyIdentifier ';')* annotate*
+    : (annotateBodyIdentifier ';' | replyFormat)* annotate*
     ;
 
 annotateBodyIdentifier
@@ -785,7 +811,7 @@ phyNumericRule
     ;
 numericTypeName : numberType | qualifiedName | Identifier ('.' Identifier)* '.' numberType;
 numericSpecification : numericTypeName ('(' IntegerLiteral ',' IntegerLiteral ')')?;
-phyI18nResources : 'i18n' '{' 'resources' ':' StringLiteral ';' ('defaultLocale' ':' StringLiteral ';')? '}';
+phyI18nResources : 'i18n' '{' 'resources' ':' StringLiteral ';' ('defaultLocale' ':' StringLiteral ';')? localePresentation* '}';
 
 transactionMode : Identifier | StringLiteral | 'at' | 'saga';
 deployDomain : 'deploy' Identifier ';';

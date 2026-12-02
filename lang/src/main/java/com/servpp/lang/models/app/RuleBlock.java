@@ -93,6 +93,9 @@ public class RuleBlock {
     }
     private final Map<String,String> requestPolicies = new java.util.LinkedHashMap<>();
     public Map<String,String> getRequestPolicies() { return requestPolicies; }
+    private final ReplyFormats replyFormats = new ReplyFormats();
+    public ReplyFormats getReplyFormats() { return replyFormats; }
+
     private String defaultLocale;
     private List<String> supportedLocales = List.of();
     private final Map<String, Map<String,String>> constantTranslations = new java.util.LinkedHashMap<>();
