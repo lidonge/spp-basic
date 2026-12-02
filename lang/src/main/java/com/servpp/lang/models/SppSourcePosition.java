@@ -58,7 +58,17 @@ public record SppSourcePosition(String file, int line, int column) {
     }
 
     public static String condition(SppSourcePosition position, String expression) {
-        return position == null ? expression : "com.servpp.service.test.SppCoverage.condition("
-                + expression + ", " + BRANCH + ")";
+        return condition(position, expression, "branch", "");
+    }
+
+    public static String condition(SppSourcePosition position, String expression, String type, String text) {
+        return position == null ? expression : "com.servpp.service.trace.ExecutionTrace.decision("
+                + "com.servpp.service.test.SppCoverage.condition(" + expression + ", " + BRANCH + "), \""
+                + position.id() + "\", \"" + type + "\", \"" + escapeJava(text) + "\")";
+    }
+
+    public static String escapeJava(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t");
     }
 }

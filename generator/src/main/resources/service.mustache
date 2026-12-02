@@ -23,7 +23,8 @@ import {{basePackage}}.{{domainName}}.model.{{type.name}};{{/type.type}}
 {{#defaultPersistenceClass}}import {{basePackage}}.{{domainName}}.mapper.{{defaultPersistenceClass.name}}Mapper;{{/defaultPersistenceClass}}
 {{#defaultPersistenceClass}}import org.springframework.beans.factory.annotation.Autowired;{{/defaultPersistenceClass}}
 
-public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{tccLifecycleInterface}}{{compensationInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}} {
+public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{tccLifecycleInterface}}{{compensationInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}, com.servpp.service.trace.TraceSite.Provider {
+{{traceMetadataJava}}
 {{playCodeTables}}
     {{#requestSuffix}}//private {{name}}{{requestSuffix}} arg;{{/requestSuffix}}
     {{^requestSuffix}}{{#serviceBody.sppLocalVarList}}private {{javaType}}{{toArrayString}} arg;{{/serviceBody.sppLocalVarList}}{{/requestSuffix}}
@@ -63,6 +64,9 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
     @Override
 	public void {{funcName}}({{#serviceBody.sppLocalVarList}}{{^-first}},{{/-first}}{{serviceJavaType}} {{name}}{{/serviceBody.sppLocalVarList}}){
         com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
+        try (var $sppTrace = com.servpp.service.trace.ExecutionTrace.enter(sppTraceSite(),
+                new Object[]{ {{#serviceBody.sppLocalVarList}}{{^-first}}, {{/-first}}{{name}}{{/serviceBody.sppLocalVarList}} })) {
+        try {
 {{quantumExecutionRequirementStatement}}
 {{businessNumberAssignmentStatement}}
 {{persistencePreparationStatement}}
@@ -74,6 +78,11 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 {{roleHydrationStatement}}
 {{roleBindingCompletionStatement}}
 {{persistenceCompletionStatement}}
+        } catch (RuntimeException | Error $sppFailure) {
+            $sppTrace.failed($sppFailure);
+            throw $sppFailure;
+        }
+        }
 	}
 
     @Override

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import com.servpp.service.Service;
+import com.servpp.service.trace.ExecutionTrace;
+import com.servpp.service.trace.TraceSite;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.server.DefaultServiceContainer;
 import java.io.IOException;
@@ -57,16 +59,39 @@ public final class GeneratedWebServer implements AutoCloseable {
             if (body.length>1024*1024) { json(exchange,413,Map.of("error","REQUEST_TOO_LARGE")); return; }
             var call=mapper.readValue(body,DomainServiceProtocol.Call.class);
             String blankKeys = exchange.getRequestHeaders().getFirst("X-SPP-Blank-Keys");
-            var result=DomainServiceProtocol.execute(call,exchange.getRequestHeaders().getFirst("X-SPP-Caller"),
-                    exchange.getRequestHeaders().getFirst("X-SPP-Request-Serial"), blankKeys == null ? null
-                            : mapper.readValue(java.util.Base64.getUrlDecoder().decode(blankKeys),
-                                    com.servpp.service.repository.BlankReadKeys.Intent.class));
-            json(exchange,200,result);
+            var keys = blankKeys == null ? null : mapper.readValue(
+                    java.util.Base64.getUrlDecoder().decode(blankKeys),
+                    com.servpp.service.repository.BlankReadKeys.Intent.class);
+            String traceId = exchange.getRequestHeaders().getFirst(ExecutionTrace.HEADER);
+            var provider = traceId == null || call.service() == null ? null
+                    : TraceSite.provider(DefaultServiceContainer.getInstance().getService(call.service()));
+            var level = provider == null ? ExecutionTrace.Level.OFF : ExecutionTrace.Level.configured(provider.sppTraceLevel());
+            try (var trace = ExecutionTrace.receive(traceId, level)) {
+                int status;
+                com.fasterxml.jackson.databind.node.ObjectNode response;
+                try {
+                    var result = DomainServiceProtocol.execute(call, exchange.getRequestHeaders().getFirst("X-SPP-Caller"),
+                            exchange.getRequestHeaders().getFirst("X-SPP-Request-Serial"), keys);
+                    response = mapper.valueToTree(result);
+                    status = 200;
+                } catch (Exception failure) {
+                    response = mapper.valueToTree(atomicError(failure));
+                    status = 400;
+                }
+                if (trace != null && level == ExecutionTrace.Level.FULL
+                        && "true".equals(exchange.getRequestHeaders().getFirst("X-SPP-Trace-Collect")))
+                    response.set("sppTrace", mapper.valueToTree(trace.trace()));
+                json(exchange, status, response);
+            }
         } catch (Exception failure) {
-            json(exchange,400,Map.of("error",failure.getMessage()==null?failure.getClass().getSimpleName():failure.getMessage(),
-                    "outcome",com.servpp.service.transaction.TransactionOutcomes.outcome(failure).name()));
+            json(exchange, 400, atomicError(failure));
         }
     }
+    private static Map<String, String> atomicError(Exception failure) {
+        return Map.of("error", failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage(),
+                "outcome", com.servpp.service.transaction.TransactionOutcomes.outcome(failure).name());
+    }
+
     private void execute(HttpExchange exchange) throws IOException {
         if (!DomainServiceRouter.isReady()) { json(exchange,503,Map.of("error","APP_DEPLOYMENT_NOT_READY")); return; }
         if (!"POST".equals(exchange.getRequestMethod())) { json(exchange, 405, Map.of("error", "POST_REQUIRED")); return; }

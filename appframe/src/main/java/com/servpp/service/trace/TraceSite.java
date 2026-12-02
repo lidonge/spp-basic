@@ -1,0 +1,35 @@
+package com.servpp.service.trace;
+
+import com.servpp.service.DelegatingService;
+import com.servpp.service.Service;
+import com.servpp.service.runtime.GeneratedServiceKind;
+import java.util.Base64;
+import java.util.List;
+import java.nio.charset.StandardCharsets;
+
+/** Explicit S++ identity retained by generated service implementations. */
+public record TraceSite(String name, GeneratedServiceKind kind, String source, List<String> participants, boolean requestEnvelope) {
+    public TraceSite {
+        participants = List.copyOf(participants);
+    }
+
+    public interface Provider {
+        TraceSite sppTraceSite();
+        default String sppTraceLevel() { return "off"; }
+    }
+
+    public static Provider provider(Service service) {
+        while (service instanceof DelegatingService wrapper) {
+            Service next = wrapper.getDelegateService();
+            if (next == null || next == service) break;
+            service = next;
+        }
+        return service instanceof Provider value ? value : null;
+    }
+
+    public static String location(String marker) {
+        if (marker.isEmpty()) return "";
+        String[] fields = marker.split(" ", 3);
+        return new String(Base64.getUrlDecoder().decode(fields[0]), StandardCharsets.UTF_8) + ":" + fields[1];
+    }
+}

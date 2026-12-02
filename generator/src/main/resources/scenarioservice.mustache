@@ -27,7 +27,8 @@ import {{basePackage}}.{{domainName}}.handler.{{name}};
 {{#type.type}}import {{basePackage}}.{{domainName}}.handler.{{type.name}};{{/type.type}}
 {{/sppFieldList}}
 
-public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}{
+public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.servpp.service.trace.TraceSite.Provider {
+{{traceMetadataJava}}
     {{#responseSuffix}}private {{name}}{{responseSuffix}} ret;{{/responseSuffix}}
     {{^responseSuffix}}{{#returns.sppLocalVarList}}private {{javaType}}{{toArrayString}} ret;{{/returns.sppLocalVarList}}{{/responseSuffix}}
     public Simple{{name}}() {
@@ -64,7 +65,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}{
     @Override
     public Object execute(Object... params) {
         com.servpp.service.runtime.GeneratedServiceEntry.enterScenario(this);
-        return executeWithTechnicalInterceptors(params, () -> {
+        return com.servpp.service.trace.ExecutionTrace.scenario(this, params, () -> executeWithTechnicalInterceptors(params, () -> {
         {{#requestSuffix}}{{name}}{{requestSuffix}} arg = ({{name}}{{requestSuffix}}) params[params.length -1];
         GeneratedRoleIdentityContextBinder.attach(arg);
         return com.servpp.service.runtime.BusinessChecks.executeScenario(() -> {
@@ -100,7 +101,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}{
             SagaExecutionContext.execute(getName(), () -> { {{funcName}}({{directArgumentCallJava}}); return null; });
             return null;
         }, () -> null);{{/requestSuffix}}
-        });
+        }));
     }
 
 

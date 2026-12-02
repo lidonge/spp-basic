@@ -14,7 +14,8 @@
   ],
   "main": "./src/extension.js",
   "activationEvents": [
-    "onLanguage:spp"
+    "onLanguage:spp",
+    "onLanguage:spp-trace"
   ],
   "extensionKind": [
     "workspace"
@@ -45,6 +46,11 @@
           ".rdb"
         ],
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "spp-trace",
+        "aliases": ["S++ Trace"],
+        "extensions": [".spptrace.json"]
       }
     ],
     "grammars": [
@@ -174,7 +180,7 @@
   "scripts": {
     "test": "node tools/build-client.js && node --test test/*.test.js",
     "build:client": "node tools/build-client.js",
-    "check": "node --check src/extension.js && node --check src/runner.js && node --check src/cobol.js && node --check src/language-client.js && node --check tools/build-client.js && node --check tools/package-vsix.js && node --check tools/test-host.js && node --check test/host-suite.js"
+    "check": "node --check src/extension.js && node --check src/runner.js && node --check src/cobol.js && node --check src/language-client.js && node --check src/trace-links.js && node --check tools/build-client.js && node --check tools/package-vsix.js && node --check tools/test-host.js && node --check test/host-suite.js"
   },
   "files": [
     "src/",

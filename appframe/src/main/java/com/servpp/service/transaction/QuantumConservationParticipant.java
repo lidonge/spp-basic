@@ -300,6 +300,11 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         return from.attributeId().equals(to.attributeId()) && objectId(from).equals(objectId(to));
     }
 
+    String traceEndpoint(Object participant, String field) {
+        var position = endpoint(participant, field);
+        return position.attributeId() + "[" + objectId(position) + "]";
+    }
+
     private QuantumAttribute endpoint(Object instance, String property) {
         // A role passed where its player is expected reaches the body as a projected copy of the tracked participant.
         Object tracked = com.servpp.service.runtime.RoleArgumentAliases.original(instance);

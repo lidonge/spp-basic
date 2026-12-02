@@ -12,6 +12,7 @@ public interface IAtomicServiceHandler extends IServiceDefinitionHandler {
     default void enterAtomicservice(SppParser.AtomicserviceContext ctx) {
         SppService currentClass = new SppService("");
         currentClass.setType(CompilationUnitType.atomicservice);
+        getSppDomain().recordSource(currentClass, ctx.getStart());
         boolean quantumService = ctx.quantumService() != null;
         currentClass.setQuantumService(quantumService);
         currentClass.setDeclaredQuantumService(quantumService);

@@ -27,6 +27,12 @@ public final class QuantumTransferExecution {
             throw rejection("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
     }
 
+    public static String traceEndpoint(Object participant, String field) {
+        Invocation invocation = CURRENT.get();
+        if (invocation == null || invocation.conservation == null) return field;
+        return invocation.conservation.traceEndpoint(participant, field);
+    }
+
     public static void applied() {
         Invocation invocation = CURRENT.get();
         if (invocation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");

@@ -51,6 +51,19 @@ public class SppService extends SppClass{
     public void setDeclaringDomain(SppDomain domain) { declaringDomain = domain; }
     public SppDomain getDeclaringDomain() { return declaringDomain; }
 
+    public String getTraceMetadataJava() {
+        var source = sourceOf(this);
+        String position = source == null ? "" : source.id();
+        String level = declaringDomain == null ? "off"
+                : declaringDomain.getRuleBlock().getPhysicalConfiguration().getOrDefault("executionTrace", "off");
+        return "private final com.servpp.service.trace.TraceSite $sppTraceSite = new com.servpp.service.trace.TraceSite("
+                + "\"" + getDomainName() + "." + getFuncName() + "\", GeneratedServiceKind." + getGeneratedServiceKindLiteral()
+                + ", \"" + position + "\", " + getServiceParameterNamesLiteral() + ", "
+                + (getRequestSuffix() != null && !getRequestSuffix().isEmpty()) + ");\n"
+                + "@Override public com.servpp.service.trace.TraceSite sppTraceSite() { return $sppTraceSite; }\n"
+                + "@Override public String sppTraceLevel() { return \"" + SppSourcePosition.escapeJava(level) + "\"; }\n";
+    }
+
     public SppSourcePosition sourceOf(Object statement) {
         return declaringDomain == null || !SppSourcePosition.capturing() ? null : declaringDomain.sourceOf(statement);
     }
@@ -683,7 +696,8 @@ public class SppService extends SppClass{
         String condition = call.getIdentityTarget() != null
                 ? "com.servpp.service.runtime.BusinessChecks.identify(" + NameUtil.getNameCall(call.getIdentityTarget()) + ")"
                 : "com.servpp.service.runtime.BusinessChecks.evaluate(() -> " + scenarioInvocation(call) + ").passed()";
-        condition = SppSourcePosition.condition(sourceOf(call), condition);
+        condition = SppSourcePosition.condition(sourceOf(call), condition, "check",
+                call.getIdentityTarget() == null ? call.getCallee().getFuncName() : "identify(" + call.getIdentityTarget() + ")");
         SppSourcePosition position = sourceOf(call);
         if (position != null) java.append(position.start());
         if (call.getGuardStatements() != null) {
@@ -804,6 +818,10 @@ public class SppService extends SppClass{
         var keys = call.getBoundReadKeys();
         var invocation = new StringBuilder("com.servpp.service.runtime.DomainServiceRouter.atCallSite(\"")
                 .append(site).append("\", () -> { ");
+        var position = sourceOf(call);
+        if (position != null) invocation.append("com.servpp.service.trace.ExecutionTrace.at(\"")
+                .append(position.id()).append("\", () -> { ");
+
         for (int index = 0; index < keys.size(); index++) {
             invocation.append("var $sppReadKey").append(index).append(" = ")
                     .append(keys.get(index).javaValue()).append("; ");
@@ -832,6 +850,7 @@ public class SppService extends SppClass{
         }
         invocation.append(value).append("; ");
         appendReadKeys(invocation, keys, true);
+        if (position != null) invocation.append("}); ");
         return invocation.append("})").toString();
     }
 

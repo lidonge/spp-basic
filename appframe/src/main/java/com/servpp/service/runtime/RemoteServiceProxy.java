@@ -122,7 +122,7 @@ public final class RemoteServiceProxy {
 
         private boolean isLocalMetadataMethod(Method method) {
             return switch (method.getName()) {
-                case "getName", "copyFrom", "getTransactionMode", "getTransactionResourceId",
+                case "sppTraceSite", "sppTraceLevel", "getName", "copyFrom", "getTransactionMode", "getTransactionResourceId",
                         "getTransactionParticipant", "startTransaction", "endTransaction",
                         "getRepositoryHydrationRules", "getObjectSnapshotRules", "getCompensationServiceNames",
                         "getRemoteCompensationServiceNames",

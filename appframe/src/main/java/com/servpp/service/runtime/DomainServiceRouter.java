@@ -2,6 +2,8 @@ package com.servpp.service.runtime;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Service;
+import com.servpp.service.trace.ExecutionTrace;
+import com.servpp.service.trace.SppTrace;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
@@ -124,12 +126,26 @@ public final class DomainServiceRouter {
                     .timeout(Duration.ofMillis(route.timeoutMillis())).header("Content-Type","application/json")
                     .header("X-SPP-Domain-Token",rpcToken)
                     .header("X-SPP-Caller",callerIdentity).header("X-SPP-Request-Serial",serial);
+            String traceId = ExecutionTrace.id();
+            if (traceId != null) builder.header(ExecutionTrace.HEADER, traceId);
+            boolean collectTrace = ExecutionTrace.enabled();
+            if (collectTrace) builder.header("X-SPP-Trace-Collect", "true");
             if (blankKeys != null) builder.header("X-SPP-Blank-Keys",
                     Base64.getUrlEncoder().withoutPadding().encodeToString(MAPPER.writeValueAsBytes(blankKeys)));
             HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofByteArray(MAPPER.writeValueAsBytes(call))).build();
             HttpResponse<String> response=CLIENT.send(request,HttpResponse.BodyHandlers.ofString());
+            if (!collectTrace && response.statusCode() == 200)
+                return restoreResult(MAPPER.readValue(response.body(), DomainServiceProtocol.Result.class), types);
+            var body = collectTrace ? MAPPER.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .readTree(response.body()) : MAPPER.readTree(response.body());
+            if (collectTrace && body instanceof com.fasterxml.jackson.databind.node.ObjectNode envelope) {
+                var peer = envelope.remove("sppTrace");
+                if (peer != null) {
+                    try { ExecutionTrace.append(MAPPER.treeToValue(peer, SppTrace.class)); }
+                    catch (com.fasterxml.jackson.core.JsonProcessingException ignored) { /* Peer diagnostics are optional. */ }
+                }
+            }
             if (response.statusCode()!=200) {
-                var body=MAPPER.readTree(response.body());
                 var failure=new IllegalStateException(body.path("error").asText("REMOTE_DOMAIN_SERVICE_FAILED"));
                 var outcome=com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN;
                 try { outcome=com.servpp.service.transaction.TransactionOutcomes.Outcome.valueOf(body.path("outcome").asText("UNKNOWN")); }
@@ -139,16 +155,7 @@ public final class DomainServiceRouter {
                 com.servpp.service.transaction.TransactionOutcomes.record(failure,outcome);
                 throw failure;
             }
-            var result=MAPPER.readValue(response.body(),DomainServiceProtocol.Result.class);
-            if (result.participants().size()!=types.length || result.state().size()!=types.length)
-                throw new IllegalStateException("REMOTE_DOMAIN_PARTICIPANT_ARITY_MISMATCH");
-            Object[] returned=new Object[types.length];
-            for (int index=0;index<types.length;index++) {
-                returned[index]=MAPPER.convertValue(result.participants().get(index),MAPPER.getTypeFactory().constructType(types[index]));
-                ParticipantWireState.restore(returned[index],result.state().get(index));
-            }
-            if (result.check()!=null && !result.check().passed()) BusinessChecks.fail(result.check().code());
-            return returned;
+            return restoreResult(MAPPER.treeToValue(body, DomainServiceProtocol.Result.class), types);
         } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();
             var unknown=new IllegalStateException("REMOTE_DOMAIN_CALL_INTERRUPTED",failure);
@@ -161,6 +168,18 @@ public final class DomainServiceRouter {
             throw unknown;
         }
     }
+    private static Object[] restoreResult(DomainServiceProtocol.Result result, java.lang.reflect.Type[] types) {
+        if (result.participants().size() != types.length || result.state().size() != types.length)
+            throw new IllegalStateException("REMOTE_DOMAIN_PARTICIPANT_ARITY_MISMATCH");
+        Object[] returned = new Object[types.length];
+        for (int index = 0; index < types.length; index++) {
+            returned[index] = MAPPER.convertValue(result.participants().get(index), MAPPER.getTypeFactory().constructType(types[index]));
+            ParticipantWireState.restore(returned[index], result.state().get(index));
+        }
+        if (result.check() != null && !result.check().passed()) BusinessChecks.fail(result.check().code());
+        return returned;
+    }
+
     private static URI uri(Route route,String path) { return URI.create(route.endpoint().toString().replaceAll("/$","")+path); }
     /** Generated lexical call sites separate parallel occurrences of the same atomic service. */
     public static void atCallSite(String site, Runnable action) {

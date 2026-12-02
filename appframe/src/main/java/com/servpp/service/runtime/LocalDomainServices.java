@@ -301,7 +301,13 @@ public final class LocalDomainServices {
             if (fake != null) {
                 var names = service instanceof ScopeMetadataProvider metadata
                         ? metadata.getServiceParameterNames() : java.util.List.<String>of();
-                fake.call(qualifiedService, projected, query, types, names);
+                var provider = com.servpp.service.trace.TraceSite.provider(service);
+                if (provider == null) {
+                    fake.call(qualifiedService, projected, query, types, names);
+                } else try (var trace = com.servpp.service.trace.ExecutionTrace.enter(provider.sppTraceSite(), projected)) {
+                    try { fake.call(qualifiedService, projected, query, types, names); }
+                    catch (RuntimeException | Error failure) { trace.failed(failure); throw failure; }
+                }
                 return;
             }
             try (var ignored = GeneratedServiceEntry.hydration(query)) { method.invoke(service, projected); }

@@ -6,10 +6,12 @@ const path = require('node:path');
 const { runCli } = require('./runner');
 const { createLanguageController } = require('./language-client');
 const { registerCobolCommands } = require('./cobol');
+const { registerTraceLinks } = require('./trace-links');
 const { setTimeout: delay } = require('node:timers/promises');
 const { performance } = require('node:perf_hooks');
 
 function activate(context) {
+  registerTraceLinks(vscode, context);
   const output = vscode.window.createOutputChannel('S++');
   context.subscriptions.push(output);
   const language = createLanguageController(context, output);

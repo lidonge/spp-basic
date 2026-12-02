@@ -14,6 +14,7 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
 //        push(ScenarioType.parallel);
         SppScenario currentClass = new SppScenario("");
         currentClass.setType(CompilationUnitType.scenario);
+        getSppDomain().recordSource(currentClass, ctx.getStart());
         currentClass.setScenarioType(ScenarioType.parallel);
         currentClass.setReadonly(ctx.readonlyModifier() != null);
         getSppDomain().setCurrentClass(currentClass);

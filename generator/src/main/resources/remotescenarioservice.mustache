@@ -11,7 +11,8 @@ import {{basePackage}}.{{domainName}}.handler.{{name}};
 {{#type.type}}import {{type.packageName}}.{{type.name}};{{/type.type}}
 {{/serviceBody.sppLocalVarList}}
 
-public class Simple{{name}} extends {{name}} implements RemoteGeneratedService, ScopeMetadataProvider, GeneratedServiceKindProvider{{remoteCompensationInterface}} {
+public class Simple{{name}} extends {{name}} implements RemoteGeneratedService, ScopeMetadataProvider, GeneratedServiceKindProvider{{remoteCompensationInterface}}, com.servpp.service.trace.TraceSite.Provider {
+{{traceMetadataJava}}
     @Override
     public String getName() {
         return "{{funcName}}";

@@ -54,9 +54,11 @@ public final class NumericJavaRenderer {
             return result;
         }
         if (statement instanceof RequireStatement require) {
+            String result = SppSourcePosition.condition(service.sourceOf(require), condition(require.getCondition()),
+                    require.isQuantumConstraint() ? "check" : "require", require.sourceText);
             if (service.isDeclaredQuantumService()) return "com.servpp.service.transaction.QuantumConstraintProvider.check("
-                    + decision(require, require.getCondition()) + ", " + require.getMessage() + ");";
-            return "if (!(" + decision(require, require.getCondition()) + ")) { com.servpp.service.runtime.BusinessChecks.fail("
+                    + result + ", " + require.getMessage() + ");";
+            return "if (!(" + result + ")) { com.servpp.service.runtime.BusinessChecks.fail("
                     + require.renderMessage(this::expression) + "); return; }";
         }
         if (statement instanceof IOperationExpression operation) { return expression(operation) + ";"; }
@@ -69,13 +71,27 @@ public final class NumericJavaRenderer {
         target.setValue(name);
         target.field = new SppLocalVar(new SppClass("decimal"), name);
         target.field.setPhysicalJavaType("java.math.BigDecimal");
+        var position = service.sourceOf(transfer);
+        String observation = "", record = "";
+        if (position != null) {
+            String tracing = "com.servpp.service.trace.ExecutionTrace";
+            String from = decimal(transfer.source()), to = decimal(transfer.destination());
+            observation = "boolean $sppTraceTransfer = " + tracing + ".enabled();\n"
+                    + "var $sppFromBefore = $sppTraceTransfer ? " + from + " : null;\n"
+                    + "var $sppToBefore = $sppTraceTransfer ? " + to + " : null;\n";
+            String runtime = "com.servpp.service.transaction.QuantumTransferExecution";
+            record = "\nif ($sppTraceTransfer) " + tracing + ".transfer(\"" + position.id() + "\", "
+                    + runtime + ".traceEndpoint(" + endpointArguments(transfer.source()) + "), "
+                    + runtime + ".traceEndpoint(" + endpointArguments(transfer.destination()) + "), " + name
+                    + ", $sppFromBefore, " + from + ", $sppToBefore, " + to + ");";
+        }
         return "{\njava.math.BigDecimal " + name + " = " + decimal(transfer.amount()) + ";\n"
                 + "com.servpp.service.transaction.QuantumConstraintProvider.check("
                 + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
                 + "com.servpp.service.transaction.QuantumTransferExecution.requireDistinct("
                 + endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination()) + ");\n"
-                + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
-                + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();\n}";
+                + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
+                + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();" + record + "\n}";
     }
 
     private String endpointArguments(Reference reference) {

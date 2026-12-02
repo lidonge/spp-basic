@@ -494,3 +494,33 @@ instruction to clear the receipt and resubmit the business operation.
 The [validation note](tutorial-validation.md) distinguishes the examples executed
 for this manual from capabilities checked against implementation and existing
 tests. No production distributed deployment is certified by this documentation.
+
+## Structured S++ execution traces
+
+Appframe writes structured execution traces to the `spp.invocations` logger
+when a domain opts in through PHY:
+
+```phy
+phy {
+    config executionTrace = "full";
+}
+```
+
+The default `off` collects no execution events. A native `.spptest` request
+always captures a trace and writes a `*.spptrace.json` file under
+`target/spp-traces`. Failed assertions include the most recent request's
+trace. Open a trace file in S++ Tools for VS Code and follow a step's source
+link. Paths resolve from the module's S++ source root, normally `src/main/spp`.
+
+Events carry S++ service names, source locations, participant values at
+entry and exit, branch and check outcomes, repository keys and row counts,
+and quantum transfer amounts and balance changes. A transfer event
+describes execution inside the transaction. The scenario outcome indicates
+whether the request completed. Existing transaction records remain the
+source of commit evidence. Parallel steps appear in submission order.
+
+Cross-domain calls through the generated domain HTTP transport propagate a
+single trace ID. For a full trace across separate apps, enable `full` in both
+the caller and provider PHY files. The authenticated provider returns its
+steps as invocation diagnostics and they appear under the originating trace.
+These records can contain business facts. Route and retain them accordingly.

@@ -480,6 +480,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             out.println("physicalProfileExplicit=" + (!normalizedProfile.isBlank()));
             out.println("physicalSourceFiles=" + String.join(",", sourceFiles));
             for (Map.Entry<String, String> entry : sppDomain.getRuleBlock().getPhysicalConfiguration().entrySet()) {
+                // Each generated service owns its trace level, independently of shared physical resources.
+                if ("executionTrace".equals(entry.getKey())) continue;
                 String configured = "requestIdempotencyAdapter".equals(entry.getKey())
                         ? optionalEnhancements.requestAdapter(entry.getValue()) : entry.getValue();
                 out.println("config." + entry.getKey() + "=" + escapePhysicalPropertyValue(configured));

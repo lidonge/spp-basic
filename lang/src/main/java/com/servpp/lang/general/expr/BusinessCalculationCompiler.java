@@ -68,11 +68,14 @@ public final class BusinessCalculationCompiler {
             }
             var require = new RequireStatement(condition, code);
             require.sourceLocation = location;
+            require.sourceText = conditionText(ctx, "require");
             return require;
         }
         if (keyword.equals("check")) {
-            return new RequireStatement(expression(ctx.expression(), domain), "\"QUANTUM_CONSTRAINT_REJECTED\"")
+            var check = new RequireStatement(expression(ctx.expression(), domain), "\"QUANTUM_CONSTRAINT_REJECTED\"")
                     .quantumConstraint(true);
+            check.sourceText = conditionText(ctx, "check");
+            return check;
         }
         if (keyword.equals("while") || keyword.equals("for") || keyword.equals("switch")) {
             boolean each = keyword.equals("for") && ctx.calculationLocal() != null
@@ -187,6 +190,13 @@ public final class BusinessCalculationCompiler {
         else { Literal one = new Literal(); one.setValue("1"); result.setRight(one); }
         return result;
     }
+    private static String conditionText(com.servpp.lang.antlr.SppParser.CalculationStatementContext context, String keyword) {
+        var expression = context.expression();
+        var first = expression.getStart();
+        return keyword + "(" + first.getInputStream().getText(org.antlr.v4.runtime.misc.Interval.of(
+                first.getStartIndex(), expression.getStop().getStopIndex())).strip() + ")";
+    }
+
     public static String sourceLocation(Token token) {
         return token.getInputStream().getSourceName() + ":" + token.getLine() + ":" + (token.getCharPositionInLine() + 1);
     }

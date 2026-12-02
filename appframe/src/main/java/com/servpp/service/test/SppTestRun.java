@@ -3,6 +3,11 @@ package com.servpp.service.test;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.servpp.service.Service;
+import com.servpp.service.trace.ExecutionTrace;
+import com.servpp.service.trace.SppTrace;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import com.servpp.service.repository.JdbcObjectRepository;
 import com.servpp.service.repository.RepositoryWriteRule;
 import com.servpp.service.repository.RepositoryWriteRuleProvider;
@@ -54,6 +59,8 @@ public final class SppTestRun implements AutoCloseable {
     private boolean lastAccepted;
     private String lastCode = "";
     private Throwable lastFailure;
+    private SppTrace lastTrace;
+    private Path lastTracePath;
     private JsonNode reply;
     private List<QuantumJournalEntry> lastJournal = List.of();
     private final Map<String, Map<String, Object>> unitParticipants = new LinkedHashMap<>();
@@ -101,7 +108,7 @@ public final class SppTestRun implements AutoCloseable {
     public SppTestRun at(int sourceLine) { this.line = sourceLine; return this; }
 
     private SppTestFailure fail(String statement, String expected, String actual) {
-        return new SppTestFailure(file, line, testName + ": " + statement, expected, actual);
+        return new SppTestFailure(file, line, testName + ": " + statement, expected, actual, traceReport());
     }
 
     // ------------------------------------------------------------------ data builders for the lowered code
@@ -424,6 +431,35 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private void execute(String qualified, Object request, boolean atomic) {
+        lastTrace = null;
+        lastTracePath = null;
+        try (var capture = ExecutionTrace.capture()) {
+            try { executeRequest(qualified, request, atomic); }
+            finally {
+                lastTrace = capture.trace();
+                saveTrace();
+            }
+        }
+    }
+
+    private void saveTrace() {
+        try {
+            Path directory = Path.of(System.getProperty("spp.test.trace.directory", "target/spp-traces"));
+            Files.createDirectories(directory);
+            Path path = directory.resolve(lastTrace.id() + ".spptrace.json");
+            lastTrace.write(path);
+            lastTracePath = path;
+        } catch (IOException failure) {
+            java.util.logging.Logger.getLogger("spp.test").warning("Could not save S++ trace: " + failure.getMessage());
+        }
+    }
+
+    private String traceReport() {
+        if (lastTrace == null) return "";
+        return "\n" + lastTrace.format() + (lastTracePath == null ? "" : "\n  Trace file " + lastTracePath);
+    }
+
+    private void executeRequest(String qualified, Object request, boolean atomic) {
         lastAccepted = true; lastCode = ""; lastFailure = null; reply = null;
         BusinessChecks.restoreScenarioResult(null);
         Object result = null;

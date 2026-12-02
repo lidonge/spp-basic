@@ -11,7 +11,8 @@ import {{basePackage}}.{{domainName}}.handler.{{name}};
 {{#type.type}}import {{basePackage}}.{{domainName}}.model.{{type.name}};{{/type.type}}
 {{/serviceBody.sppLocalVarList}}
 
-public class Simple{{name}} implements {{name}}, RemoteGeneratedService, ScopeMetadataProvider, GeneratedServiceKindProvider{{remoteCompensationInterface}} {
+public class Simple{{name}} implements {{name}}, RemoteGeneratedService, ScopeMetadataProvider, GeneratedServiceKindProvider{{remoteCompensationInterface}}, com.servpp.service.trace.TraceSite.Provider {
+{{traceMetadataJava}}
 {{scopeMetadataMethods}}
 {{generatedServiceKindMethods}}
 {{remoteCompensationServiceNamesMethod}}

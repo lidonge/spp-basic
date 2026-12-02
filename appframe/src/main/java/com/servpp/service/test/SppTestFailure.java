@@ -11,9 +11,13 @@ public final class SppTestFailure extends AssertionError {
     private final String actual;
 
     public SppTestFailure(String file, int line, String statement, String expected, String actual) {
+        this(file, line, statement, expected, actual, "");
+    }
+
+    public SppTestFailure(String file, int line, String statement, String expected, String actual, String diagnostics) {
         super(file + ":" + line + ": " + statement
                 + (expected == null ? "" : "\n  expected: " + expected)
-                + (actual == null ? "" : "\n  actual:   " + actual));
+                + (actual == null ? "" : "\n  actual:   " + actual) + diagnostics);
         this.file = file; this.line = line; this.expected = expected; this.actual = actual;
         setStackTrace(new StackTraceElement[] {new StackTraceElement("spptest", "test", baseName(file), line)});
     }

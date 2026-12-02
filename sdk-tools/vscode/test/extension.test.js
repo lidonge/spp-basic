@@ -16,6 +16,7 @@ function harness({ basic = false, currentAccount = false, trusted = true, fail =
   const settingsCalls = [];
   const fresh = {accessToken:"a".repeat(43),refreshToken:"r_"+"b".repeat(43),expiresAt:Math.floor(Date.now()/1000)+3600,installation:"11111111-2222-3333-4444-555555555555",receipt:"CLIENT1"};
   const vscode = {
+    languages: { registerDocumentLinkProvider: () => ({ dispose() {} }) },
     workspace: {
       isTrusted: trusted,
       workspaceFolders:[{uri:{scheme:'file',fsPath:'/workspace'}}],saveAll:async()=>true,
@@ -64,6 +65,7 @@ function harness({ basic = false, currentAccount = false, trusted = true, fail =
         return { expiresAt: 1800000000 };
       } };
       if (name === './cobol') return require('../src/cobol');
+      if (name === './trace-links') return require('../src/trace-links');
       if (name === './language-client') return { createLanguageController: () => ({
         refresh: async () => { languageCalls.push('refresh'); }, stop() { languageCalls.push('stop'); }
       }) };

@@ -1358,6 +1358,14 @@ public class SppDomain {
                 if (adapter.isPresent() && adapter.get().isBlank()) errors.add("PHY requestIdempotencyAdapter must not be blank.");
                 continue;
             }
+            if ("executionTrace".equals(key)) {
+                Optional<String> level = configValueForStaticValidation(value);
+                if (level.isPresent() && !Set.of("off", "failures", "full")
+                        .contains(level.get().strip().toLowerCase(java.util.Locale.ROOT))) {
+                    errors.add("PHY config executionTrace must be off, failures or full.");
+                }
+                continue;
+            }
             if (!strictAppDeclarationConfigKeys().contains(key)) {
                 errors.add("Unsupported PHY config " + key + ".");
                 continue;

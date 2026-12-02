@@ -1,5 +1,8 @@
 package com.servpp.service.repository;
 
+import com.servpp.service.trace.ExecutionTrace;
+import com.servpp.service.trace.TraceSite;
+
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
@@ -245,6 +248,20 @@ public final class RepositoryHydratingServiceProxy {
             if ("getDelegateService".equals(method.getName()) && method.getParameterCount() == 0) {
                 return delegate;
             }
+            var provider = ExecutionTrace.active() ? TraceSite.provider(delegate) : null;
+            if (provider != null && (method.getName().equals("execute") || ruleFor(method) != null)) {
+                var site = provider.sppTraceSite();
+                Object[] participants = method.getName().equals("execute")
+                        ? ExecutionTrace.unwrap(site, (Object[]) args[0]) : args;
+                try (var trace = ExecutionTrace.enter(site, participants)) {
+                    try { return invokeBusiness(method, args); }
+                    catch (Throwable failure) { trace.failed(failure); throw failure; }
+                }
+            }
+            return invokeBusiness(method, args);
+        }
+
+        private Object invokeBusiness(Method method, Object[] args) throws Throwable {
             if ("execute".equals(method.getName()) && method.getParameterCount() == 1) {
                 return invokeExecuteEnvelope(method, args);
             }
@@ -462,6 +479,7 @@ public final class RepositoryHydratingServiceProxy {
                 var repository = repositorySupplier.get();
                 var found = repository.findUniqueBy(rule.objectType(), unique.paths, unique.values,
                         rule.readType(target.getClass()), unique.rejectionCode, rule.readLocked());
+                ExecutionTrace.query(rule.objectType(), unique.values, found.isPresent() ? 1 : 0);
                 com.servpp.service.runtime.ParticipantIdentity.confirm(target, found.isPresent());
                 unique.recordMatch(found.isPresent());
                 if (found.isEmpty()) repository.prepareUnidentifiedParticipant(rule.objectType(), target);
@@ -472,6 +490,7 @@ public final class RepositoryHydratingServiceProxy {
                 return;
             }
             if (missingDefaultKey(rule,args)) {
+                observeQuery(rule, args, 0);
                 if (unique != null) unique.recordMatch(false);
                 com.servpp.service.runtime.ParticipantIdentity.confirm(target,false);
                 return;
@@ -518,6 +537,7 @@ public final class RepositoryHydratingServiceProxy {
                 found = (rule.readLocked() ? repositorySupplier.get().findForUpdate(rule.objectType(), id, valueType)
                         : repositorySupplier.get().find(rule.objectType(), id, valueType))
                         .map(row -> rule.projectRow(row, targetType));
+                observeQuery(rule, args, found.isPresent() ? 1 : 0);
             }
             if (unique != null) {
                 found = found.filter(unique::matches);
@@ -554,27 +574,38 @@ public final class RepositoryHydratingServiceProxy {
 
         private Object hydrateArgument(HydrationRule rule, Object[] args) {
             Object value = argument(args, rule.argumentIndex());
-            if (missingDefaultKey(rule,args)) return null;
+            if (missingDefaultKey(rule,args)) {
+                observeQuery(rule, args, 0);
+                return null;
+            }
             requireAllKeyValues(rule, args);
             String objectId = hydrationObjectId(rule, args);
             try {
                 if (rule.readLocked()) {
                     Optional<?> found = repositorySupplier.get().findForUpdate(rule.objectType(), objectId, value.getClass());
+                    observeQuery(rule, args, found.isPresent() ? 1 : 0);
                     if (found.isEmpty() && !rule.optional()) {
                         throw new IllegalStateException("REPOSITORY_LOCKED_OBJECT_NOT_FOUND");
                     }
                     return found.orElse(null);
                 }
                 if (rule.optional()) {
-                    if (repositorySupplier.get().hydrateIfPresent(rule.objectType(),objectId,value)) { return value; }
+                    if (repositorySupplier.get().hydrateIfPresent(rule.objectType(),objectId,value)) {
+                        observeQuery(rule, args, 1);
+                        return value;
+                    }
                     // An explicit scalar query can select one member of a composite stored key.
                     // Role/DDL identities continue to use their declared complete object identity.
-                    if (rule.appDdlInferred() || rule.responseMethodName() == null || usesRoleParticipantIdentity(rule)) { return null; }
+                    if (rule.appDdlInferred() || rule.responseMethodName() == null || usesRoleParticipantIdentity(rule)) {
+                        observeQuery(rule, args, 0);
+                        return null;
+                    }
                     List<?> matches = queryCollectionValues(rule, keyValues(rule, args).get(0), args, value.getClass());
                     if (matches.size() > 1) { throw new IllegalStateException("REPOSITORY_SCALAR_QUERY_AMBIGUOUS"); }
                     return matches.isEmpty() ? null : matches.get(0);
                 }
                 repositorySupplier.get().hydrate(rule.objectType(), objectId, value);
+                observeQuery(rule, args, 1);
             } catch (IllegalStateException e) {
                 throw new IllegalStateException("Repository query " + rule.methodName()
                         + " cannot hydrate " + rule.objectType() + ":" + objectId, e);
@@ -764,6 +795,7 @@ public final class RepositoryHydratingServiceProxy {
                 var rows = rule.readLocked()
                         ? repositorySupplier.get().findByForUpdate(rule.objectType(), List.of(firstKey.repositoryObjectIdPath()), List.of(keyValue), readType)
                         : repositorySupplier.get().findBy(rule.objectType(), firstKey.repositoryObjectIdPath(), keyValue, readType);
+                ExecutionTrace.query(rule.objectType(), List.of(keyValue), rows.size());
                 return projectRows(rule, rows, valueType);
             }
             List<String> repositoryPaths = new ArrayList<>();
@@ -775,7 +807,16 @@ public final class RepositoryHydratingServiceProxy {
             }
             var rows = rule.readLocked() ? repositorySupplier.get().findByForUpdate(rule.objectType(), repositoryPaths, keyValues, readType)
                     : repositorySupplier.get().findBy(rule.objectType(), repositoryPaths, keyValues, readType);
+            ExecutionTrace.query(rule.objectType(), keyValues, rows.size());
             return projectRows(rule, rows, valueType);
+        }
+
+        private void observeQuery(HydrationRule rule, Object[] args, int rows) {
+            if (!ExecutionTrace.enabled()) return;
+            List<Object> keys;
+            try { keys = keyValues(rule, args); }
+            catch (RuntimeException missing) { keys = List.of(); }
+            ExecutionTrace.query(rule.objectType(), keys, rows);
         }
 
         private List<?> projectRows(HydrationRule rule, List<?> rows, Class<?> valueType) {

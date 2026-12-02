@@ -6,6 +6,7 @@ import java.util.function.Function;
 
 public class RequireStatement implements IJavaStatement, IContainer {
     public String sourceLocation;
+    public String sourceText = "";
     private boolean quantumConstraint;
     public boolean isQuantumConstraint() { return quantumConstraint; }
     public RequireStatement quantumConstraint(boolean value) { quantumConstraint = value; return this; }
