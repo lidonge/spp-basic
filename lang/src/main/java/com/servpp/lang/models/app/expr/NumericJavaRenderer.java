@@ -62,7 +62,7 @@ public final class NumericJavaRenderer {
         target.field.setPhysicalJavaType("java.math.BigDecimal");
         var host = amountHost();
         String amount;
-        if (QuantumAmountWire.readsQuantum(transfer.amount(), host)) {
+        if (QuantumAmountWire.needsStore(transfer.amount(), host)) {
             // The amount reads a balance: the store that holds the positions evaluates it in its locked step.
             var lowered = QuantumAmountWire.lower(transfer.amount(), host);
             amount = "com.servpp.service.transaction.QuantumTransferExecution.amount(\"" + lowered.expression() + "\", "
@@ -91,6 +91,12 @@ public final class NumericJavaRenderer {
             @Override public String decimalJava(IExpression expression) { return decimal(expression); }
             @Override public String endpoint(Reference reference) { return endpointArguments(reference); }
             @Override public String literal(Literal literal) { return normalizeLiteral(literal.getValue()); }
+            @Override public String prefabReference(String name) {
+                var domain = service.getDeclaringDomain();
+                var prefab = domain == null ? null : domain.findPrefab(name);
+                var artifact = prefab == null ? null : prefab.artifact();
+                return artifact == null ? null : artifact.reference();
+            }
         };
     }
 
@@ -98,7 +104,7 @@ public final class NumericJavaRenderer {
     public String amountUnsupported(IExpression amount) {
         var host = amountHost();
         try {
-            return QuantumAmountWire.readsQuantum(amount, host) ? QuantumAmountWire.unsupported(amount, host) : null;
+            return QuantumAmountWire.needsStore(amount, host) ? QuantumAmountWire.unsupported(amount, host) : null;
         } catch (RuntimeException failure) {
             return "SPP_QUANTUM_AMOUNT_UNSUPPORTED: " + failure.getMessage();
         }

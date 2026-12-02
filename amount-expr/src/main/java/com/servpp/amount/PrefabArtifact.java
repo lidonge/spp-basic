@@ -45,6 +45,32 @@ public final class PrefabArtifact {
         return new PrefabArtifact(name, version, declared, body);
     }
 
+    /**
+     * Reads the canonical text back ({@code <name>.prefab}), re-verifies it and recomputes the hash. A text that is
+     * not the canonical form of the artifact it describes (a body that is not normalized, a foreign format) is
+     * refused, so a deployed file can never name a hash other than its content's.
+     */
+    public static PrefabArtifact parse(String text) {
+        String[] lines = text == null ? new String[0] : text.split("\n", -1);
+        if (lines.length != 5 || !FORMAT.equals(lines[0])) throw AmountExpr.invalid("not a " + FORMAT + " artifact");
+        int version;
+        try { version = Integer.parseInt(lines[2]); }
+        catch (NumberFormatException bad) { throw AmountExpr.invalid("bad prefab version " + lines[2]); }
+        List<String> parameters = lines[3].isEmpty() ? List.of() : List.of(lines[3].split(",", -1));
+        PrefabArtifact artifact = of(lines[1], version, parameters, lines[4]);
+        if (!artifact.canonicalText().equals(text)) throw AmountExpr.invalid("prefab text is not in canonical form");
+        return artifact;
+    }
+
+    /** The JSON body {@code POST /prefab} takes (the service re-parses it and recomputes the hash). */
+    public String deploymentJson() {
+        StringBuilder json = new StringBuilder("{\"name\":\"").append(name).append("\",\"version\":").append(version)
+                .append(",\"parameters\":[");
+        for (int i = 0; i < parameters.size(); i++) json.append(i == 0 ? "" : ",").append('"').append(parameters.get(i)).append('"');
+        return json.append("],\"body\":\"").append(body.canonical().replace("\\", "\\\\").replace("\"", "\\\""))
+                .append("\",\"hash\":\"").append(hash).append("\"}").toString();
+    }
+
     public String name() { return name; }
 
     public int version() { return version; }

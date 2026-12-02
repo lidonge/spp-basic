@@ -24,6 +24,8 @@ final class QuantumAmountWire {
         /** {@code participant, "field"} as the generated code passes an endpoint. */
         String endpoint(Reference reference);
         String literal(Literal literal);
+        /** {@code name#hash} of the declared, verified prefab with that name, or null when there is none. */
+        default String prefabReference(String name) { return null; }
     }
 
     /** {@code operands} is {@code name, participant, "field"} triples and {@code params} {@code name, value} pairs, as Java source. */
@@ -33,7 +35,7 @@ final class QuantumAmountWire {
         Unsupported(String detail) { super("SPP_QUANTUM_AMOUNT_UNSUPPORTED: " + detail); }
     }
 
-    private static final Set<String> FUNCTIONS = Set.of("abs", "min", "max", "floor", "ceil",
+    static final Set<String> FUNCTIONS = Set.of("abs", "min", "max", "floor", "ceil",
             "roundHalfUp", "roundHalfEven", "roundDown", "roundUp");
     private static final Set<String> BINARY = Set.of("+", "-", "*", "/", "%", "<", "<=", ">", ">=", "==", "!=", "&&", "||");
 
@@ -43,6 +45,25 @@ final class QuantumAmountWire {
     private final List<String> params = new ArrayList<>();
 
     private QuantumAmountWire(Host host) { this.host = host; }
+
+    /** True when the amount calls a prefab: such an amount is always evaluated by the store, never in the body. */
+    static boolean callsPrefab(IExpression expression, Host host) {
+        if (expression == null) return false;
+        if (expression instanceof CalculationFunction function)
+            return host.prefabReference(function.getName()) != null
+                    || function.getArguments().stream().anyMatch(argument -> callsPrefab(argument, host));
+        if (expression instanceof ConditionalExpression choice)
+            return callsPrefab(choice.getCondition(), host) || callsPrefab(choice.getWhenTrue(), host)
+                    || callsPrefab(choice.getWhenFalse(), host);
+        if (expression instanceof IOperationExpression operation)
+            return callsPrefab(operation.getLeft(), host) || callsPrefab(operation.getRight(), host);
+        return false;
+    }
+
+    /** True when the amount must be lowered to the wire expression: it reads a quantum field or calls a prefab. */
+    static boolean needsStore(IExpression expression, Host host) {
+        return readsQuantum(expression, host) || callsPrefab(expression, host);
+    }
 
     static boolean readsQuantum(IExpression expression, Host host) {
         if (expression == null) return false;
@@ -80,7 +101,7 @@ final class QuantumAmountWire {
     }
 
     private String node(IExpression expression) {
-        if (!readsQuantum(expression, host)) {
+        if (!needsStore(expression, host)) {
             if (expression instanceof Literal literal && host.numeric(literal)) return host.literal(literal);
             if (host.numeric(expression)) {
                 String name = "p" + params.size() / 2;
@@ -97,6 +118,9 @@ final class QuantumAmountWire {
         if (expression instanceof ConditionalExpression choice)
             return "(" + node(choice.getCondition()) + " ? " + node(choice.getWhenTrue()) + " : " + node(choice.getWhenFalse()) + ")";
         if (expression instanceof CalculationFunction function) {
+            String prefab = host.prefabReference(function.getName());
+            if (prefab != null)
+                return prefab + "(" + String.join(", ", function.getArguments().stream().map(this::node).toList()) + ")";
             if (!FUNCTIONS.contains(function.getName()))
                 throw new Unsupported("function " + function.getName() + " is not part of the amount expression");
             return function.getName() + "(" + String.join(", ", function.getArguments().stream().map(this::node).toList()) + ")";

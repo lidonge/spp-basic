@@ -5,6 +5,20 @@ import com.servpp.lang.antlr.SppParser;
 
 /** Calculations are built as a subtree when exiting the atomic service. */
 public interface ICalculationListener extends SppListener {
+    @Override default void enterPrefabDeclaration(SppParser.PrefabDeclarationContext ctx) { }
+    @Override default void exitPrefabDeclaration(SppParser.PrefabDeclarationContext ctx) { }
+    @Override default void enterPrefabWord(SppParser.PrefabWordContext ctx) { }
+    @Override default void exitPrefabWord(SppParser.PrefabWordContext ctx) { }
+    @Override default void enterPrefabResultType(SppParser.PrefabResultTypeContext ctx) { }
+    @Override default void exitPrefabResultType(SppParser.PrefabResultTypeContext ctx) { }
+    @Override default void enterPrefabParameter(SppParser.PrefabParameterContext ctx) { }
+    @Override default void exitPrefabParameter(SppParser.PrefabParameterContext ctx) { }
+    @Override default void enterPrefabBody(SppParser.PrefabBodyContext ctx) { }
+    @Override default void exitPrefabBody(SppParser.PrefabBodyContext ctx) { }
+    @Override default void enterPrefabStatement(SppParser.PrefabStatementContext ctx) { }
+    @Override default void exitPrefabStatement(SppParser.PrefabStatementContext ctx) { }
+    @Override default void enterPrefabReturn(SppParser.PrefabReturnContext ctx) { }
+    @Override default void exitPrefabReturn(SppParser.PrefabReturnContext ctx) { }
     @Override default void enterRejectionCode(SppParser.RejectionCodeContext ctx) { }
     @Override default void exitRejectionCode(SppParser.RejectionCodeContext ctx) { }
     @Override default void enterCalculationCase(SppParser.CalculationCaseContext ctx) { }

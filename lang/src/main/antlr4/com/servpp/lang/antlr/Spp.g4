@@ -26,7 +26,37 @@ compilationUnit
     | atomicservice
     | scenario
     | constantDeclaration
+    | prefabDeclaration
     ;
+
+// A prefab function: a pure, hashed calculation function of the business layer, usable only in a transfer amount
+// (docs/server-side-amount.md). prefab and return are contextual words, so they stay usable as names. The body
+// accepts any statement so that a body of the wrong shape is a stable compile error, not a syntax error.
+prefabDeclaration
+    : prefabWord prefabResultType Identifier '(' (prefabParameter (',' prefabParameter)*)? ')' prefabBody
+    ;
+
+prefabWord : {getCurrentToken().getText().equals("prefab")}? Identifier;
+
+prefabResultType
+    : primitiveType numericPrecision?
+    ;
+
+prefabParameter
+    : primitiveType numericPrecision? Identifier
+    ;
+
+prefabBody
+    : '{' prefabStatement* '}'
+    ;
+
+prefabStatement
+    : prefabReturn expression ';'
+    | calculationStatement
+    ;
+
+prefabReturn : {getCurrentToken().getText().equals("return")}? Identifier;
+
 constantDeclaration
     : 'const' primitiveType Identifier '=' literal ';'
     ;
