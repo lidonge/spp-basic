@@ -31,11 +31,20 @@ public final class LocalDomainServices {
         return () -> { var previous = PROJECTIONS.get(); PROJECTIONS.set(shared); try { DomainServiceRouter.executeScope(action); } finally { PROJECTIONS.set(previous); } };
     }
     /** A call-site view of a participant with a compiler-validated target-to-source fact map. */
-    public record RoleArgument(Class<?> type, Class<?> sourceType, Map<String, String> fields, boolean player) {
+    public record RoleArgument(Class<?> type, Class<?> sourceType, Map<String, String> fields, boolean player,
+                               java.util.function.Function<Object, Object> projector) {
         public RoleArgument(Class<?> type, Class<?> sourceType, Map<String, String> fields) { this(type, sourceType, fields, false); }
+        public RoleArgument(Class<?> type, Class<?> sourceType, Map<String, String> fields, boolean player) {
+            this(type, sourceType, fields, player, null);
+        }
     }
 
     public static void withRoleArguments(Object[] arguments, RoleArgument[] roles, java.util.function.Consumer<Object[]> call) {
+        withRoleArguments(arguments, roles, false, call);
+    }
+
+    public static void withRoleArguments(Object[] arguments, RoleArgument[] roles, boolean query,
+                                         java.util.function.Consumer<Object[]> call) {
         Object[] actual = arguments.clone();
         var original = new java.util.IdentityHashMap<Object, Object>();
         for (int index = 0; index < actual.length; index++) {
@@ -54,16 +63,20 @@ public final class LocalDomainServices {
             var role = roles[index];
             if (role == null || actual[index] == null) continue;
             if (arguments[index] instanceof List<?> list && actual[index] instanceof List<?> members) {
-                mergeRoleArgumentList(list, members, role, original);
+                mergeRoleArgumentList(list, members, role, original, query);
             } else {
-                mergeRoleArgument(arguments[index], actual[index], role);
+                mergeRoleArgument(arguments[index], actual[index], role, query);
             }
         }
     }
 
     private static Object projectArgument(Object source, RoleArgument role, Map<Object, Object> originals) {
         if (source == null) return null;
-        Object target = projectRole(source, role.type(), role.fields());
+        Object target = role.projector() == null ? projectRole(source, role.type(), role.fields()) : role.projector().apply(source);
+        if (role.projector() != null) {
+            projectMetadata(source, target);
+            com.servpp.service.repository.RepositoryParticipantSnapshots.transfer(source, target, role.projector()::apply);
+        }
         originals.put(target, source);
         return target;
     }
@@ -90,6 +103,10 @@ public final class LocalDomainServices {
 
     /** The facts of a role as an instance of its player type, without call-site bookkeeping. */
     public static <T> T roleFacts(Object source, RoleArgument role) {
+        if (role.projector() != null) {
+            @SuppressWarnings("unchecked") T value = (T) role.projector().apply(source);
+            return value;
+        }
         @SuppressWarnings("unchecked") Class<T> type = (Class<T>) role.type();
         return projectRoleFacts(source, type, role.fields());
     }
@@ -117,9 +134,16 @@ public final class LocalDomainServices {
         return projected;
     }
 
+    public static <S, T> List<T> projectTakeCollection(Object source, java.util.function.Function<S, T> projection) {
+        if (source == null) return null;
+        List<T> result = new ArrayList<>();
+        for (S item : ParticipantCollections.<S>list(source)) result.add(projection.apply(item));
+        return result;
+    }
+
     @SuppressWarnings("unchecked")
     private static void mergeRoleArgumentList(List<?> original, List<?> members, RoleArgument role,
-                                              Map<Object, Object> originals) {
+                                              Map<Object, Object> originals, boolean query) {
         var target = (List<Object>) original;
         var output = new ArrayList<>();
         for (Object member : members) {
@@ -129,7 +153,7 @@ public final class LocalDomainServices {
                 destination = MAPPER.convertValue(Map.of(), role.sourceType());
                 originals.put(member, destination);
             }
-            mergeRoleArgument(destination, member, role);
+            mergeRoleArgument(destination, member, role, query);
             output.add(destination);
         }
         if (target.size() != output.size() || java.util.stream.IntStream.range(0, target.size())
@@ -139,8 +163,12 @@ public final class LocalDomainServices {
         }
     }
 
-    private static void mergeRoleArgument(Object target, Object source, RoleArgument role) {
+    private static void mergeRoleArgument(Object target, Object source, RoleArgument role, boolean query) {
         mergeRole(target, source, role.fields());
+        if (query && target != null && source != null) {
+            carryRoleRead(target, source, role.fields());
+            ParticipantIdentity.restore(target, ParticipantIdentity.snapshot(source));
+        }
         if (role.player() && target != null && source != null) bindPerformer(target, source, role.sourceType());
     }
 
@@ -162,11 +190,13 @@ public final class LocalDomainServices {
         });
         if (!changed.isEmpty())
             copyFacts(target, changed, target.getClass(), changed.keySet().toArray(String[]::new), new String[0], false, false);
+    }
+
+    private static void carryRoleRead(Object target, Object source, Map<String, String> fields) {
         var reverse = new LinkedHashMap<String, String>();
         fields.forEach((field, original) -> reverse.put(original, field));
-        com.servpp.service.repository.RepositoryParticipantSnapshots.transfer(source, target,
+        com.servpp.service.repository.RepositoryParticipantSnapshots.adoptRoleRead(source, target,
                 baseline -> projectRoleFacts(baseline, target.getClass(), reverse));
-        ParticipantIdentity.restore(target, ParticipantIdentity.snapshot(source));
     }
 
     static Object roleView(Object participant, Class<?> type) {

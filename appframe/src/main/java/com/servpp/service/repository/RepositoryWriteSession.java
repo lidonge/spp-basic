@@ -102,6 +102,7 @@ public final class RepositoryWriteSession {
             Object player = LocalDomainServices.projectRole(value, projection.rowType(), projection.fields());
             writeRow(rule, player, expectedVersion, expectedId);
             LocalDomainServices.mergeRole(value, player, projection.fields());
+            RepositoryParticipantSnapshots.transfer(player, value);
         } else writeRow(rule, value, expectedVersion, expectedId);
     }
 

@@ -1,6 +1,7 @@
 package com.servpp.service.runtime;
 
 import com.servpp.service.Service;
+import com.servpp.service.repository.ObjectSnapshot;
 import com.servpp.service.repository.RepositoryParticipantSnapshots;
 import com.servpp.service.server.DefaultServiceContainer;
 import java.util.*;
@@ -91,6 +92,33 @@ public class RolePerformerArgumentsTest {
             Object copy=RoleIdentityContext.performers(assigned,"Holder").orElseThrow().get(0);
             assertNotSame(actor,copy);
             assertEquals("private-person",RepositoryParticipantSnapshots.objectIdentity(copy,"Person").orElseThrow());
+        });
+    }
+
+    @Test public void roleWriteBackKeepsThePlayersRepositoryBaselineAndUnmappedFacts() {
+        ParticipantIdentity.execute(() -> {
+            var player = new Owner.Holder();
+            player.setEmail("before@example.test");
+            player.setActive(true);
+            ParticipantIdentity.confirm(player, true);
+            RepositoryParticipantSnapshots.loaded(player, null, new ObjectSnapshot("Holder", "own-key", "{}", null, "original"));
+            var role = new LocalDomainServices.RoleArgument(Person.class, Owner.Holder.class, Map.of("email", "email"));
+
+            LocalDomainServices.withRoleArguments(new Object[]{player}, new LocalDomainServices.RoleArgument[]{role}, views -> {
+                var view = (Person) views[0];
+                assertEquals("original", RepositoryParticipantSnapshots.requireRevision(view, null, "Holder", "own-key"));
+                view.setEmail("after@example.test");
+                ParticipantIdentity.confirm(view, false);
+                RepositoryParticipantSnapshots.loaded(view, null, new ObjectSnapshot("Holder", "own-key", "{}", null, "different"));
+                RepositoryParticipantSnapshots.loaded(view, null, new ObjectSnapshot("Person", "view-key", "{}", null, "view"));
+            });
+
+            assertEquals("after@example.test", player.getEmail());
+            assertTrue(player.isActive());
+            assertTrue(ParticipantIdentity.isIdentified(player));
+            assertEquals("original", RepositoryParticipantSnapshots.requireRevision(player, null, "Holder", "own-key"));
+            assertEquals("own-key", RepositoryParticipantSnapshots.objectIdentity(player, "Holder").orElseThrow());
+            assertTrue(RepositoryParticipantSnapshots.objectIdentity(player, "Person").isEmpty());
         });
     }
 }

@@ -2,7 +2,14 @@ package com.servpp.lang.models;
 
 import com.servpp.lang.general.IConstance;
 import com.servpp.lang.models.app.RolePlay;
+import com.servpp.lang.antlr.SppParser;
+import com.servpp.lang.general.expr.BusinessCalculationCompiler;
+import com.servpp.lang.models.app.expr.BusinessCalculationValidator;
+import com.servpp.lang.models.app.expr.IExpression;
+import com.servpp.lang.models.app.expr.NumericJavaRenderer;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -18,6 +25,143 @@ public class SppRoleMapper extends SppService{
     List<SppClass> entities;
     private final List<SppClass> declaredPerformers = new ArrayList<>();
     List<SppClass> getDeclaredPerformers() { return declaredPerformers; }
+    private final Map<String, SppParser.ExpressionContext> expressions = new LinkedHashMap<>();
+    private final Map<String, IExpression> compiledExpressions = new LinkedHashMap<>();
+
+    public void addExpression(String target, SppParser.ExpressionContext expression, SppDomain domain) {
+        if (expressions.putIfAbsent(target, expression) != null)
+            domain.addAppParseError("Duplicate take expression for " + role.getName() + "." + target + ".");
+    }
+
+    public boolean hasExpression(String target) { return expressions.containsKey(target); }
+    SppClass valueSource() { return declaredPerformers.size() == 1 ? declaredPerformers.getFirst() : null; }
+
+    public static SppRoleMapper valueMapping(SppDomain domain, SppCompilationUnit source, SppCompilationUnit target) {
+        if (domain == null || source == target) return null;
+        return domain.getMapsOfClass().values().stream().filter(SppRoleMapper.class::isInstance)
+                .map(SppRoleMapper.class::cast).filter(mapper -> mapper.role == target && mapper.valueSource() == source
+                        && mapper.getValueProjection()).findFirst().orElse(null);
+    }
+
+    Map<SppField, SppField> valueFields() {
+        Map<SppField, SppField> result = new LinkedHashMap<>();
+        SppClass source = valueSource();
+        if (source == null) return result;
+        for (SppField target : role.getSppFieldList()) {
+            if (target.isQuantum() || target.isSyntheticRolePerformer() || hasExpression(target.getName())) continue;
+            var mapping = getField(target.getName());
+            String sourceName = mapping instanceof SppRoleField renamed ? renamed.getEntityName()
+                    : isMapSame() || isTakeAll() ? target.getName() : null;
+            SppField origin = sourceName == null ? null : source.getField(sourceName);
+            if (origin != null && !origin.isQuantum() && target.getType().getName().equals(origin.getType().getName())
+                    && target.getArrayDimension() == origin.getArrayDimension()) result.put(target, origin);
+        }
+        return result;
+    }
+
+    Map<String, SppParser.ExpressionContext> providerExpressions() { return java.util.Collections.unmodifiableMap(expressions); }
+
+    IExpression compileExpression(SppParser.ExpressionContext expression, SppDomain domain, String sourceName) {
+        return BusinessCalculationCompiler.pureExpression(expression, domain, reference -> {
+            String root = reference.split("\\.", 2)[0];
+            return valueSource().getField(root) == null ? reference : sourceName + "." + reference;
+        });
+    }
+
+    public boolean getValueProjection() {
+        return !isAppPlay() && valueSource() != null && valueSource() != role
+                && (isMapSame() || isTakeAll() || !expressions.isEmpty())
+                && (!expressions.isEmpty() || !valueFields().isEmpty());
+    }
+    public String getValueSourceName() { return valueSource().getName(); }
+    public boolean needsValueProjector() { return !expressions.isEmpty() || !unmappedValueFields().isEmpty(); }
+    public List<String> unmappedValueFields() {
+        var mapped = valueFields().keySet();
+        return role.getSppFieldList().stream().filter(field -> !field.isSyntheticRolePerformer() && !field.isQuantum()
+                && !mapped.contains(field) && !hasExpression(field.getName())).map(SppField::getName).toList();
+    }
+
+    List<String> validateExpressions(SppDomain domain) {
+        setDeclaringDomain(domain);
+        if (expressions.isEmpty()) return List.of();
+        if (valueSource() == null) return List.of("Take expressions require exactly one source participant: " + getName() + ".");
+        var errors = new ArrayList<String>();
+        var context = expressionContext(domain);
+        compiledExpressions.clear();
+        expressions.forEach((name, expression) -> {
+            var location = expression.getStart().getInputStream().getSourceName() + ":" + expression.getStart().getLine();
+            var target = role.getField(name);
+            if (target == null || target.isQuantum() || getField(name) != null) {
+                errors.add(location + " Invalid take expression target " + role.getName() + "." + name + ".");
+                return;
+            }
+            try {
+                IExpression value = compileExpression(expression, domain, "$sppTakeSource");
+                errors.addAll(new BusinessCalculationValidator(context).validateTakeValue(target, value).stream()
+                        .map(error -> location + " " + error).toList());
+                compiledExpressions.put(name, value);
+            } catch (IllegalArgumentException failure) {
+                errors.add(location + " " + failure.getMessage());
+            }
+        });
+        return errors;
+    }
+
+    private SppService expressionContext(SppDomain domain) {
+        var service = new SppService(getName());
+        service.setFuncName(getName());
+        service.setBusinessImplementation(List.of());
+        service.setDeclaringDomain(domain);
+        service.setBusinessConstants(domain.getConstants());
+        service.addLocalVar(new SppLocalVar(valueSource(), "$sppTakeSource"));
+        service.addLocalVar(new SppLocalVar(role, "$sppTakeTarget"));
+        return service;
+    }
+
+    public String getExpressionMappings() {
+        if (compiledExpressions.isEmpty()) return "";
+        var renderer = new NumericJavaRenderer(expressionContext(getDeclaringDomain()));
+        var result = new StringBuilder();
+        compiledExpressions.forEach((name, expression) -> result.append(renderer.takeAssignment(role.getField(name), expression)).append('\n'));
+        return result.toString();
+    }
+
+    public String getEntityExpressionMappings() {
+        if (compiledExpressions.isEmpty()) return "";
+        String source = getValueSourceName();
+        return "var $sppTakeSource = (" + source + ") entities.get(\"" + source + "\");\n"
+                + "var $sppTakeTarget = role;\n" + getExpressionMappings();
+    }
+
+    public String getValueProjector() {
+        if (!getValueProjection()) return "";
+        return """
+                public %1$s project(%2$s source) {
+                    return source == null ? null : projectInto(source, new %1$s());
+                }
+                public %1$s projectInto(%2$s $sppTakeSource, %1$s $sppTakeTarget) {
+                    if ($sppTakeSource == null) return $sppTakeTarget;
+                    if ($sppTakeTarget == null) $sppTakeTarget = new %1$s();
+                    %3$s
+                    return $sppTakeTarget;
+                }
+                """.formatted(role.getName(), getValueSourceName(), getValueMappings());
+    }
+
+    public String getValueMappings() {
+        var result = new StringBuilder();
+        valueFields().forEach((target, source) -> {
+            String value = "$sppTakeSource.get" + source.getUpperName() + "()";
+            if (!target.getJavaType().equals(source.getJavaType()) || !java.util.Objects.equals(target.getNumericAdapter(), source.getNumericAdapter()))
+                value = NumericJavaRenderer.convertNumber(value, source, target);
+            if (target.getArrayDimension() != 0 || target.getType() instanceof SppClass && target.getType().getType() != null)
+                value = "com.servpp.service.runtime.ParticipantCopies.copyFacts(" + value + ")";
+            result.append("$sppTakeTarget.set").append(target.getUpperName()).append('(').append(value).append(");\n");
+        });
+        return result.append(getExpressionMappings()).toString();
+    }
+
+    public String javaMapper() { return "new " + role.getBasePackage() + "." + role.getDomainName() + ".model." + getName() + "()"; }
     private List<List<SppClass>> alternatives = List.of();
     public List<List<SppClass>> getAlternatives() { return alternatives; }
     public void setAlternatives(List<List<SppClass>> value) { alternatives = value; }

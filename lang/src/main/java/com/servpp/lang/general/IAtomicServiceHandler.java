@@ -23,8 +23,10 @@ public interface IAtomicServiceHandler extends IServiceDefinitionHandler {
 
     @Override
     default void exitAtomicservice(SppParser.AtomicserviceContext ctx) {
+        SppService service = (SppService) getSppDomain().getCurrentClass();
+        if (ctx.roleProviders() != null)
+            service.setRoleProviderUpdate(new com.servpp.lang.models.RoleProviderUpdate(ctx.roleProviders()));
         if (ctx.calculationBody() != null) {
-            SppService service = (SppService) getSppDomain().getCurrentClass();
             try {
                 service.setBusinessImplementation(com.servpp.lang.general.expr.BusinessCalculationCompiler.body(ctx.calculationBody(), getSppDomain()));
             } catch (IllegalArgumentException e) {
@@ -51,5 +53,10 @@ public interface IAtomicServiceHandler extends IServiceDefinitionHandler {
     default void exitServicetype(SppParser.ServicetypeContext ctx){
 //        push(ServiceType.valueOf(stype));
     }
+
+    @Override default void enterRoleProviders(SppParser.RoleProvidersContext ctx) { }
+    @Override default void exitRoleProviders(SppParser.RoleProvidersContext ctx) { }
+    @Override default void enterRoleProvider(SppParser.RoleProviderContext ctx) { }
+    @Override default void exitRoleProvider(SppParser.RoleProviderContext ctx) { }
 
 }

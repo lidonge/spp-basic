@@ -275,6 +275,81 @@ For a declared list query such as
 `atomic query listCopies(key Book book, Copy[] matches);`, the values bind to
 `book`'s APP primary key. The query still fills `matches`.
 
+### Project facts with `take`
+
+Use a typed local to project a source into a new participant. `mapsame`
+matches compatible facts by name. A take expression assigns a declared
+target fact from source facts, named constants, and pure operators.
+
+```spp
+const String DEBIT_MARK = "D";
+const String POSTED = "POSTED";
+Entity Entry short entry { String id; String direction; BigDecimal amount; }
+Role Line { String id; BigDecimal debitAmount; String status; }
+Contract Page short page { Line[] lines; }
+take Entry as Line {
+    mapsame;
+    debitAmount = direction == DEBIT_MARK ? amount : 0.00;
+}
+
+atomic calculate addLine(Entry, Page) {
+    Line line = entry;
+    line.status = POSTED;
+    page.lines = append(page.lines, line);
+}
+```
+
+The new `Line` starts with its type defaults, then receives the declared
+mappings. The compiler warns with `SPP_TAKE_DEFAULT` for a local projection
+whose unmapped facts lack a follow-up assignment in the same block. Take
+expressions can read source facts and cannot call services or functions.
+An expression mapping takes precedence over `mapsame` for the same target
+fact and applies only in the declared direction.
+
+A calculation can assign through a directional take into an existing scalar
+participant. For example, declare `take Account as AccountImage { mapsame; }`
+and `take AccountImage as Account { mapsame; }`, then use `image = account;`
+to capture and `account = image;` to restore. Both preserve the target
+instance, its unmapped facts and its repository identity and read revision.
+Stamp operation-specific facts after the assignment. APP configures the
+image's own key and when its row is written. A business version can be part
+of that key and is mapped like any other fact.
+
+For a subset update, declare a role with just the facts the calculation can
+change. Pass the existing performer to the calculation that accepts the role.
+After the call, the runtime writes the mapped role facts back to that
+performer while retaining its repository baseline.
+
+A bodyless `by` service fills a role from other participants in the calling
+service. Declare a take for the performer and one for each source type. Only
+the performer appears in the call. Each source type must identify exactly one
+scalar participant in the caller's entrance.
+
+```spp
+Role AccountMaintenance {
+    String operatorNumber;
+    int businessDate;
+    String channel;
+}
+
+take Account as AccountMaintenance { mapsame; }
+take PostingRequest as AccountMaintenance { operatorNumber = tellerNumber; }
+take BusinessCalendar as AccountMaintenance { mapsame; }
+
+atomic calculate stampAccount(AccountMaintenance)
+    by PostingRequest, BusinessCalendar, self(channel);
+
+Scenario serial preparePosting(PostingRequest, BusinessCalendar, Account) {
+    stampAccount(account);
+}
+```
+
+Each role fact must have one source. `self(channel)` explicitly retains the
+performer's channel. If both a provider and `self` supply the same fact, or if
+a fact has no provider, compilation fails. A bodyless `atomic update` can use
+the same syntax with an APP persistence binding. Keep adjustments that depend
+on the current value, such as accumulating a charge, in a calculation.
+
 A failing plain check or `identify` ends its enclosing bare block. Only an
 explicit `serial { }`/`parallel { }` block, a `transaction { }` block or a
 failure handler is a bare block; the bodies of `if`/`else` and of a guarded

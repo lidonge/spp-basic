@@ -61,6 +61,7 @@ public class SppServiceCall extends ServiceBaseBody implements IServiceBodyState
     private final List<QuantumCallBound> quantumBounds = new ArrayList<>();
     public List<QuantumCallBound> getQuantumBounds() { return quantumBounds; }
     private boolean implicitArguments;
+    boolean providerInputsBound;
     private int invocationOrdinal = -1;
     public int getInvocationOrdinal() { return invocationOrdinal; }
     public void setInvocationOrdinal(int value) { invocationOrdinal=value; }

@@ -81,6 +81,16 @@ public interface IActasHandler extends ICompilationUnitHandler {
     }
 
     @Override
+    default void enterMapExpression(SppParser.MapExpressionContext ctx) {
+        var mapper = (SppRoleMapper) getSppDomain().getCurrentClass();
+        mapper.addExpression(ctx.Identifier().getText(), ctx.expression(), getSppDomain());
+    }
+
+    @Override
+    default void exitMapExpression(SppParser.MapExpressionContext ctx) {
+    }
+
+    @Override
     default void enterTakeall(SppParser.TakeallContext ctx) {
         SppRoleMapper sppRoleMapper = (SppRoleMapper) getSppDomain().getCurrentClass();
         sppRoleMapper.setTakeAll(true);

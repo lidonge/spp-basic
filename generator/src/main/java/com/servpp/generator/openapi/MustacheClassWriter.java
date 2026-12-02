@@ -105,7 +105,8 @@ public class MustacheClassWriter extends ClassWriterConfig {
                 for (SppField var : sppClass.getSppFieldList()) {
                     SppField entVar = nameToEntitys.get(var.getName());
                     SppField roleField = sppRoleMapper.getRole().getField(var.getName());
-                    if (entVar == null && roleField != null
+                    if (entVar == null && roleField != null && sppRoleMapper.getField(roleField.getName()) == null
+                            && !sppRoleMapper.hasExpression(roleField.getName())
                             && (!sppRoleMapper.getRole().isStorageOwnershipResolved()
                                 || roleField.isBorrowedStorageFact())) {
                         SppRoleField sppRoleField = new SppRoleField(var.getType(), var.getName());

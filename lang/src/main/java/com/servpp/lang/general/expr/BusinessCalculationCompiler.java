@@ -208,6 +208,19 @@ public final class BusinessCalculationCompiler {
         Reference result = new CalculationReference(); result.setValue(name); return result;
     }
 
+    public static AssignExpression mappedAssignment(String target, IExpression value, String location) {
+        var result = new AssignExpression();
+        var operator = new AssignOperation();
+        operator.setType(IOperation.Opers_Type.Double);
+        result.setOperation(operator);
+        result.sourceLocation = location;
+        result.setLeft(reference(target));
+        result.setRight(value);
+        return result;
+    }
+
+    public static IExpression factReference(String name) { return reference(name); }
+
     public static IExpression expression(SppParser.ExpressionContext ctx) { return expression(ctx, null); }
 
     private static EnumValue enumMember(SppEnum enumeration, String memberName) {
@@ -226,15 +239,26 @@ public final class BusinessCalculationCompiler {
     }
 
     public static IExpression expression(SppParser.ExpressionContext ctx, SppDomain domain) {
+        return expression(ctx, domain, java.util.function.UnaryOperator.identity(), false);
+    }
+
+    public static IExpression pureExpression(SppParser.ExpressionContext ctx, SppDomain domain,
+                                             java.util.function.UnaryOperator<String> referenceName) {
+        return expression(ctx, domain, referenceName, true);
+    }
+
+    private static IExpression expression(SppParser.ExpressionContext ctx, SppDomain domain,
+                                          java.util.function.UnaryOperator<String> referenceName, boolean pure) {
         if (ctx instanceof SppParser.PrimExprContext primary) {
             var p = primary.primaryExpr();
             if (p.primaryExprQualified() != null) {
                 if (p.getText().equals("BLANK")) return new BlankLiteral(domain);
-                return enumOrReference(p.getText(), domain);
+                return enumOrReference(referenceName.apply(p.getText()), domain);
             }
             if (p.primaryExprLiteral() != null) {
                 Literal result = new Literal(); result.setValue(p.getText()); return result;
             }
+            if (pure) throw new IllegalArgumentException("Take expressions cannot use calls or participant construction.");
             if (p.participantConstruction() != null) {
                 if (domain == null) { throw new IllegalArgumentException("Participant construction is only allowed in calculation bodies."); }
                 String name = p.participantConstruction().Identifier().getText();
@@ -265,8 +289,9 @@ public final class BusinessCalculationCompiler {
             return call;
         }
         if (ctx instanceof SppParser.QuestionExprContext conditional) {
-            return new ConditionalExpression(expression(conditional.expression(0), domain),
-                    expression(conditional.expression(1), domain), expression(conditional.expression(2), domain));
+            return new ConditionalExpression(expression(conditional.expression(0), domain, referenceName, pure),
+                    expression(conditional.expression(1), domain, referenceName, pure),
+                    expression(conditional.expression(2), domain, referenceName, pure));
         }
         if (ctx instanceof SppParser.AssignExprContext || ctx instanceof SppParser.ArrayExprContext
                 || ctx instanceof SppParser.RightIncDecExprContext || ctx instanceof SppParser.ShiftExprContext
@@ -296,8 +321,8 @@ public final class BusinessCalculationCompiler {
             Token token = ((org.antlr.v4.runtime.tree.TerminalNode) ctx.getChild(1)).getSymbol();
             result.setOperatorLocation(token.getInputStream().getSourceName(), token.getLine(), token.getCharPositionInLine() + 1);
         }
-        if (operands.size() == 2) { result.setLeft(expression(operands.get(0), domain)); }
-        result.setRight(expression(operands.get(operands.size() - 1), domain));
+        if (operands.size() == 2) { result.setLeft(expression(operands.get(0), domain, referenceName, pure)); }
+        result.setRight(expression(operands.get(operands.size() - 1), domain, referenceName, pure));
         return result;
     }
 }

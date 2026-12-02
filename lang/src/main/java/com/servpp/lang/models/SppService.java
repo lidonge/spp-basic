@@ -234,6 +234,9 @@ public class SppService extends SppClass{
     private List<IJavaStatement> javaStatements;
     private boolean numericGeneration;
     private boolean businessImplementation;
+    private RoleProviderUpdate roleProviderUpdate;
+    public RoleProviderUpdate getRoleProviderUpdate() { return roleProviderUpdate; }
+    public void setRoleProviderUpdate(RoleProviderUpdate update) { roleProviderUpdate = update; }
     public boolean hasBusinessImplementation() { return businessImplementation; }
     private List<IJavaStatement> declaredBusinessStatements;
     public List<IJavaStatement> getDeclaredJavaStatements() { return declaredBusinessStatements == null ? javaStatements : declaredBusinessStatements; }
@@ -799,7 +802,7 @@ public class SppService extends SppClass{
         var callee = call.getCallee();
         String value = SharedPlayerBinding.invocation(callee.getFuncName() + "." + callee.getFuncName(),
                 call.getSppParameterList().stream().map(SppParameter::getNameCall).toList(),
-                callee.getServiceBody().getSppLocalVarList(), call.getSharedPlayerBindings());
+                callee.getServiceBody().getSppLocalVarList(), call.getSharedPlayerBindings(), callee.getServiceType() == IConstance.ServiceType.query);
         value = transactionQueryInvocation(call, value);
         if (call.getResultTarget()!=null) {
             SppLocalVar result=call.getCallee().getReturns().getSppLocalVarList().get(0);

@@ -12,6 +12,8 @@ public final class BusinessCalculationValidator {
     private List<String> roundingWarnings;
     private List<String> migrationWarnings;
     private final Deque<Map<String, SppLocalVar>> scopes = new ArrayDeque<>();
+    private final Map<SppLocalVar, ProjectionDefaults> projectionDefaults = new LinkedHashMap<>();
+    private record ProjectionDefaults(int depth, String location, Set<String> fields) { }
     private int loops, switches;
     /** For-each elements that range over a top-level participant collection of the service, by element name. */
     private final Map<String, SppLocalVar> elementCollections = new HashMap<>();
@@ -20,6 +22,20 @@ public final class BusinessCalculationValidator {
     private boolean reportOrderingInfo = true;
     private enum Kind { NUMBER, BOOLEAN, STRING, CHAR, ENUM, OBJECT, NULL, UNKNOWN }
     public BusinessCalculationValidator(SppService service) { this.service = service; }
+    public List<String> validateTakeValue(SppField target, IExpression value) {
+        scopes.push(new HashMap<>());
+        var destination = new CalculationReference();
+        destination.setValue("$sppTakeTarget." + target.getName());
+        Kind expected = type(destination);
+        Kind actual = assignmentType(value, target);
+        validateEnumLiteral(destination, value);
+        if (!compatible(expected, actual) || actual != Kind.NULL && target.getArrayDimension() != dimensions(value)
+                || expected == Kind.OBJECT && actual == Kind.OBJECT && target.getType() != value.getReturnType()) {
+            error("Take expression must match the declared fact type of " + target.getName() + ".");
+        }
+        scopes.pop();
+        return errors;
+    }
     public List<String> validateCondition(IExpression condition) {
         scopes.push(new HashMap<>());
         bool(condition);
@@ -36,13 +52,19 @@ public final class BusinessCalculationValidator {
 
     public List<String> validate(boolean reportOrderingInfo) {
         this.reportOrderingInfo = reportOrderingInfo;
-        if (service.getServiceType() != IConstance.ServiceType.calculate && service.getServiceType() != IConstance.ServiceType.check && !service.isDeclaredQuantumService()) {
+        if (service.getServiceType() != IConstance.ServiceType.calculate && service.getServiceType() != IConstance.ServiceType.check
+                && !service.isDeclaredQuantumService() && service.getRoleProviderUpdate() == null) {
             error("Business implementation bodies are only allowed for calculate/check services.");
         }
 
         scopes.push(new HashMap<>());
         statements(service.getDeclaredJavaStatements());
         scopes.pop();
+        if (migrationWarnings != null) projectionDefaults.forEach((local, projection) -> {
+            if (!projection.fields().isEmpty()) migrationWarnings.add(projection.location()
+                    + " [SPP_TAKE_DEFAULT] " + service.getFuncName() + " leaves " + local.getName() + ".{"
+                    + String.join(", ", projection.fields()) + "} at their type defaults.");
+        });
         return errors;
     }
     public List<String> collectRoundingWarnings() {
@@ -113,11 +135,20 @@ public final class BusinessCalculationValidator {
                 if (service.getServiceType() == IConstance.ServiceType.check && !local) { error("Check services cannot assign business attributes."); }
                 Kind left = type(assignment.getLeft());
                 Kind right = assignmentType(assignment.getRight(), assignment.getLeft() instanceof CalculationReference ref ? ref.field : null);
+                if (migrationWarnings != null && assignment.getLeft() instanceof CalculationReference ref
+                        && ref.root != null && operator.getAssocOperation() == null) {
+                    var pending = projectionDefaults.get(ref.root);
+                    String[] path = ref.getValue().split("\\.", 3);
+                    if (pending != null && pending.depth() == scopes.size() && path.length == 2) pending.fields().remove(path[1]);
+                }
                 validateEnumLiteral(assignment.getLeft(), assignment.getRight());
                 boolean entranceCollection = assignment.getLeft() instanceof Reference ref
                         && service.getServiceBody().getSppLocalVarList().stream().anyMatch(parameter ->
                             parameter.getName().equals(ref.getValue()) && parameter.isParticipantCollection());
-                if (!(assignment.getLeft() instanceof Reference reference) || !reference.getValue().contains(".") && !local && !entranceCollection) {
+                var take = takeMapping(assignment.getRight(), assignment.getLeft().getReturnType());
+                boolean mappedScalar = take != null && right == Kind.OBJECT && dimensions(assignment.getRight()) == 0
+                        && dimensions(assignment.getLeft()) == 0 && operator.getAssocOperation() == null;
+                if (!(assignment.getLeft() instanceof Reference reference) || !reference.getValue().contains(".") && !local && !entranceCollection && !mappedScalar) {
                     error("Assign a participant attribute or collection contents, not a scalar entrance participant.");
                 }
                 boolean absentNumericFact = left == Kind.NUMBER && right == Kind.NULL
@@ -220,23 +251,34 @@ public final class BusinessCalculationValidator {
             rejectCall(call, target.getServiceType() == IConstance.ServiceType.query);
             return;
         }
-        if (call.implicit && call.arguments.isEmpty()) {
-            for (var parameter : target.getServiceBody().getSppLocalVarList()) {
+        var providerUpdate = target.getRoleProviderUpdate();
+        var formals = target.getServiceBody().getSppLocalVarList();
+        int explicitCount = formals.size() - (providerUpdate == null ? 0 : providerUpdate.parameters().size());
+        var arguments = new ArrayList<>(call.arguments);
+        if (call.implicit && arguments.isEmpty()) {
+            for (var parameter : formals.subList(0, explicitCount)) {
                 var matches = SharedPlayerBinding.candidates(call.domain,
                         service.getServiceBody().getSppLocalVarList(), parameter);
                 if (matches.size() != 1) { error("Calculation participant binding missing or ambiguous: " + parameter.getType().getName()); return; }
-                call.arguments.add(matches.get(0).getName());
+                arguments.add(matches.getFirst().getName());
             }
         }
-        if (call.arguments.size() != target.getServiceBody().getSppLocalVarList().size()) { error("Calculation participant count mismatch: " + call.name); return; }
+        if (arguments.size() != explicitCount) { error("Calculation participant count mismatch: " + call.name); return; }
+        if (providerUpdate != null) {
+            var inputs = providerUpdate.bindInputs(service, target, errors);
+            if (inputs.size() != providerUpdate.parameters().size()) return;
+            inputs.forEach(input -> arguments.add(input.getName()));
+        }
         call.resolvedArguments.clear();
         call.roleBindings.clear();
-        for (int i=0; i<call.arguments.size(); i++) {
-            String path = call.arguments.get(i);
-            var actual = resolve(path); var expected = target.getServiceBody().getSppLocalVarList().get(i);
+        for (int i=0; i<arguments.size(); i++) {
+            String path = arguments.get(i);
+            var actual = resolve(path); var expected = formals.get(i);
             if (!SharedPlayerBinding.exact(actual, expected)) {
                 var binding = SharedPlayerBinding.resolve(call.domain, actual, expected);
                 if (binding == null) error("Calculation participant mismatch: " + path);
+                else if (i == 0 && providerUpdate != null && !providerUpdate.canWriteBack(binding))
+                    error("Provider-filled role cannot write every fact back to " + path + ".");
                 else call.roleBindings.put(i, binding);
             }
             var reference = new CalculationReference(); reference.setValue(path); reference.field = actual;
@@ -376,6 +418,13 @@ public final class BusinessCalculationValidator {
                     if (expected == Kind.OBJECT && actual == Kind.OBJECT
                             && control.local.getArrayDimension() != dimensions(control.condition)) {
                         error("Local initializer requires the same collection dimension.");
+                    }
+                    if (migrationWarnings != null && expected == Kind.OBJECT && actual == Kind.OBJECT) {
+                        var take = takeMapping(control.condition, control.local.getType());
+                        if (take != null && !take.unmappedValueFields().isEmpty()) {
+                            projectionDefaults.put(control.local, new ProjectionDefaults(scopes.size(), control.sourceLocation,
+                                    new LinkedHashSet<>(take.unmappedValueFields())));
+                        }
                     }
                 }
                 declare(control.local); statements(control.body);
@@ -737,7 +786,12 @@ public final class BusinessCalculationValidator {
     }
     private boolean compatibleParticipants(SppCompilationUnit source, SppCompilationUnit target) {
         return source.getName().equals(target.getName()) || source instanceof SppClass from && target instanceof SppClass to
-                && SharedPlayerBinding.resolve(service.getDeclaringDomain(), from, to) != null;
+                && (SharedPlayerBinding.resolve(service.getDeclaringDomain(), from, to) != null
+                    || SppRoleMapper.valueMapping(service.getDeclaringDomain(), from, to) != null);
+    }
+
+    private SppRoleMapper takeMapping(IExpression source, SppCompilationUnit target) {
+        return SppRoleMapper.valueMapping(service.getDeclaringDomain(), source.getReturnType(), target);
     }
 
     private void validateEnumLiteral(IExpression reference, IExpression value) {
