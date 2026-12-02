@@ -68,7 +68,7 @@ public final class QuantumTransferExecution {
         java.math.BigDecimal provisional;
         try {
             provisional = com.servpp.amount.AmountResolver.resolve(java.util.List.of(new com.servpp.amount.AmountResolver.Transfer(
-                    "from", "to", parsed, java.util.Map.copyOf(names(bound)), values)), key -> start.get(key.substring(1)), null, -1)
+                    "from", "to", parsed, java.util.Map.copyOf(names(bound)), values)), key -> start.get(key.substring(1)), QuantumPrefabs.local(), -1)
                     .amounts().get(0);
         } catch (com.servpp.amount.AmountException unevaluable) {
             provisional = java.math.BigDecimal.ZERO;

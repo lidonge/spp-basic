@@ -110,6 +110,7 @@ public class ServerSideAmountTest {
         final List<String> capabilities;
         final Map<String, BigDecimal> values = new LinkedHashMap<>();
         final AtomicInteger commands = new AtomicInteger();
+        final com.servpp.amount.PrefabRegistry prefabs = new com.servpp.amount.PrefabRegistry();
 
         Service(String... capabilities) { this.capabilities = List.of(capabilities); }
 
@@ -130,7 +131,7 @@ public class ServerSideAmountTest {
                             AmountExpr.parse(transfer.expr()), operands, params));
                 }
                 try {
-                    AmountResolver.resolve(transfers, values::get, null, 2).deltas()
+                    AmountResolver.resolve(transfers, values::get, prefabs, 2).deltas()
                             .forEach((position, delta) -> net.merge(position, delta, BigDecimal::add));
                 } catch (AmountException rejected) {
                     return new LogicalQuantumServiceResponse(command.namespace(), command.requestKey(), null,
@@ -403,4 +404,62 @@ public class ServerSideAmountTest {
             + "\"receipt\":\"9000\",\"failureReason\":null,"
             + "\"balances\":[{\"logicalKey\":{\"namespace\":\"orders\",\"attributeId\":\"available\",\"objectId\":\"a\"},\"value\":\"50\"}],"
             + "\"appliedDeltas\":[{\"logicalKey\":{\"namespace\":\"orders\",\"attributeId\":\"available\",\"objectId\":\"a\"},\"value\":\"-50\"}]}";
+
+    // ------------------------------------------------------------------ prefab functions
+
+    /** The canonical text the SPP compiler builds from {@code prefab decimal(18,2) feeByTier(decimal amount, decimal rate,
+     *  decimal minimum) { return max(roundHalfUp(amount * rate, 2), minimum); }} (asserted in the lang module). */
+    private static final String FEE_TEXT = "spp-prefab/1\nfeeByTier\n1\namount,rate,minimum\n"
+            + "max(roundHalfUp((@amount * @rate), 2), @minimum)";
+
+    private static com.servpp.amount.PrefabArtifact fee() {
+        var artifact = com.servpp.amount.PrefabArtifact.parse(FEE_TEXT);
+        QuantumPrefabs.register(FEE_TEXT, artifact.hash());
+        return artifact;
+    }
+
+    @Test public void aFeeTierPrefabWithAMinimumGivesTheSameResultInBothModes() {
+        var fee = fee();
+        record Case(String rate, String minimum, String expectedA, String expectedB) { }
+        for (Case c : List.of(new Case("0.0175", "1", "98.25", "1.75"), new Case("0.0175", "5", "95", "5"),
+                new Case("0.5", "1", "50", "50"))) {
+            String expression = fee.reference() + "($q0, @rate, @minimum)";
+            Object[] params = {"rate", new BigDecimal(c.rate()), "minimum", new BigDecimal(c.minimum())};
+            Service service = service(new BigDecimal("100"), BigDecimal.ZERO, FULL);
+            service.prefabs.register(fee);
+            Outcome viaService = outcome(qservice(service), new Withdraw(expression, params), "FEE-S-" + c.rate() + c.minimum(), "100");
+            Outcome viaStore = outcome(local(store("100", "0")), new Withdraw(expression, params), "FEE-L-" + c.rate() + c.minimum(), "100");
+            assertEquals(new Outcome(c.expectedA(), c.expectedB(), null), viaService);
+            assertEquals(viaService, viaStore);
+        }
+    }
+
+    @Test public void anUnknownOrMismatchedPrefabHashIsRefusedInBothModes() {
+        var fee = fee();
+        String other = "0".repeat(64);
+        String unknown = "nosuch#" + fee.hash() + "($q0, @rate, @minimum)";
+        String mismatched = "feeByTier#" + other + "($q0, @rate, @minimum)";
+        Object[] params = {"rate", new BigDecimal("0.5"), "minimum", BigDecimal.ONE};
+        for (String[] c : new String[][] {{unknown, "QUANTUM_FUNCTION_UNKNOWN"}, {mismatched, "QUANTUM_FUNCTION_HASH_MISMATCH"}}) {
+            Service service = service(new BigDecimal("100"), BigDecimal.ZERO, FULL);
+            service.prefabs.register(fee);
+            Outcome viaService = outcome(qservice(service), new Withdraw(c[0], params), "BAD-S-" + c[1], "100");
+            Outcome viaStore = outcome(local(store("100", "0")), new Withdraw(c[0], params), "BAD-L-" + c[1], "100");
+            assertEquals(new Outcome("100", "0", c[1]), viaService);
+            assertEquals(viaService, viaStore);
+        }
+    }
+
+    @Test public void theGeneratedApplicationRegistersItsPrefabsAtStartupAndRefusesAForgedHash() {
+        var fee = com.servpp.amount.PrefabArtifact.parse(FEE_TEXT);
+        var index = new java.util.Properties();
+        index.setProperty("prefab.count", "1");
+        index.setProperty("prefab.0.name", "feeByTier");
+        index.setProperty("prefab.0.hash", fee.hash());
+        index.setProperty("prefab.0.text", FEE_TEXT);
+        com.servpp.service.runtime.GeneratedApplicationDeployment.registerPrefabs(index);
+        assertEquals(fee.hash(), QuantumPrefabs.local().find("feeByTier", fee.hash()).hash());
+        index.setProperty("prefab.0.hash", "0".repeat(64));
+        assertThrows(IllegalStateException.class, () -> com.servpp.service.runtime.GeneratedApplicationDeployment.registerPrefabs(index));
+    }
 }

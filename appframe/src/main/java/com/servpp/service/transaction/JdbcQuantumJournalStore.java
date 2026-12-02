@@ -151,7 +151,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             Optional<BigDecimal> value = QuantumConservationParticipant.pendingValue(context, attribute, object);
             if (value.isEmpty()) value = findCurrentValueForUpdate(attribute, object);
             return value.orElseGet(() -> fallback.apply(key));
-        }, null, amountScale());
+        }, QuantumPrefabs.local(), amountScale());
     }
 
     @Override

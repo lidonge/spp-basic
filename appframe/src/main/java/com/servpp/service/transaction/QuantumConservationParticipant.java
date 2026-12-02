@@ -237,7 +237,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         try {
             resolution = context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore store
                     ? store.evaluateAmounts(context, transfers, start)
-                    : com.servpp.amount.AmountResolver.resolve(transfers, start, null, -1);
+                    : com.servpp.amount.AmountResolver.resolve(transfers, start, QuantumPrefabs.local(), -1);
         } catch (com.servpp.amount.AmountException rejected) {
             var rejection = QuantumAmountRejection.of(rejected);
             SourceTransactionBoundary.markRollbackOnly(rejection);

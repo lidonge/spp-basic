@@ -128,7 +128,7 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
                                 transfer.to().toString(), transfer.expression(), operands, transfer.decimalParams()));
                     }
                     evaluated.putAll(com.servpp.amount.AmountResolver.resolve(transfers, text -> start.get(byText.get(text)),
-                            null, jdbc.amountScale()).deltas());
+                            QuantumPrefabs.local(), jdbc.amountScale()).deltas());
                 }
                 for (QuantumMutation mutation : command.mutations()) {
                     LogicalQuantumKey key = mutation.key();
