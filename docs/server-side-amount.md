@@ -126,29 +126,52 @@ Rules that do not fit a small expression (fee tiers, cap tables) are written onc
 functions, verified by the compiler and deployed in advance to the QService parallel space, where they run as local
 calculation functions.
 
-**Declaration (proposal, APP layer):**
+**Declaration (SPP business layer, top-level keyword `prefab`):**
 
 ```spp
-prefab fee_by_tier(decimal amount, decimal rate, decimal minimum) : decimal(18,2) {
+prefab decimal(18,2) feeByTier(decimal amount, decimal rate, decimal minimum) {
     return max(roundHalfUp(amount * rate, 2), minimum);
 }
 ```
 
-A scenario uses it in an amount: `acct.balance -> bank.balance : fee_by_tier(acct.balance, req.rate, contract.minFee)`.
-Reference data (tier tables) is passed in as parameters by the scenario; a prefab reads nothing else.
+A service uses it only in a transfer amount: `Account.balance -> Bank.balance : feeByTier(Account.balance, Ask.rate, Ask.minimum)`.
+Reference data (tier tables) is passed in as arguments; a prefab reads nothing else. `prefab` and `return` are
+contextual words (they stay usable as names). A call needs at least one argument (the call syntax of the language).
 
-**Compiler checks:** the body uses only its parameters and the amount grammar (so it is pure, deterministic, free of
-I/O, DB and external calls); arithmetic is exact decimal; there are no loops in v1 (bounded `for` over a fixed-size
-array parameter is the planned extension, with a static trip count); parameter and result types are declared;
-no recursion and no calls to other prefabs. The compiler embeds `name#hash` in the lowered expression.
+**Compiler checks** (stable rule ids, each reported with `file:line:column`):
+
+| Rule | Meaning |
+|---|---|
+| `SPP_PREFAB_IMPURE_REFERENCE` | the body reads anything but its parameters (a field, a constant, a local name, another prefab, itself, a foreign function) |
+| `SPP_PREFAB_BODY_SHAPE` | the body is not exactly one `return` (empty, several statements, loops, local variables, assignments, `if`) |
+| `SPP_PREFAB_PARAMETER_TYPE` | a parameter is not a numeric/decimal value type |
+| `SPP_PREFAB_TYPE_MISMATCH` | the result type is not numeric, the returned expression is not numeric (comparison, string), a result scale is invalid, or a call passes a non-numeric argument |
+| `SPP_PREFAB_DUPLICATE` | the name is declared twice, is an amount built-in, or a parameter name repeats |
+| `SPP_PREFAB_MISUSED` | a call outside a transfer amount (condition, local variable, check, other expression) |
+| `SPP_PREFAB_UNKNOWN` | a transfer amount names a function that is neither an amount built-in nor a declared prefab |
+| `SPP_PREFAB_ARGUMENTS` | the call passes a wrong number of arguments |
+
+Arithmetic is exact decimal; there are no loops in v1 (a bounded `for` over a fixed-size array parameter is the planned
+extension). The compiler lowers a call to `name#hash(...)` in the wire form, even when the amount reads no balance
+(the store evaluates every prefab call).
 
 **Artifact** (`<name>.prefab`): canonical text `spp-prefab/1 \n name \n version \n params \n canonical body`, content
 hash = SHA-256 of that text (64 hex digits). Versions coexist; a call names one by hash.
 
-**Deployment:** `spp-basic prefab deploy` (planned) sends the artifact to QService `PUT /prefab`; the service re-parses
-and re-verifies it (never trusts the compiler), recomputes the hash and registers it; the same hash is idempotent.
-LOCAL registers the artifacts in-process from the generated application. QService refuses a command naming an
-unknown function or a mismatched hash.
+The generator writes the verified artifacts as `META-INF/spp/[domains/<domain>/]prefabs/<name>.prefab` (canonical
+text) and `prefabs.properties` (`prefab.N.name/hash/text`). The hash covers name, version, parameter names and body;
+the declared types are checked by the compiler but are not part of the artifact (the wire carries no types), and the
+declared result scale is not enforced at run time (the store scale rule applies: round explicitly).
+
+**Deployment:** `spp-basic prefab deploy --url URL [--token-file FILE] [--insecure] [--source/--output/... as generate]`
+compiles the sources, re-verifies each generated artifact (a tampered file is refused before anything is posted) and
+posts `{name, version, parameters, body, hash}` to QService `POST /prefab`; the service re-parses and re-verifies it
+(never trusts the compiler), recomputes the hash and registers it. The same hash is idempotent (200); a declared hash
+that is not the content hash is 409, an invalid artifact 400; any non-200 fails the command with a per-artifact report.
+https is required unless `--insecure` (development, excludes a token). LOCAL registers the artifacts in-process at
+startup from `prefabs.properties` of the generated application (`QuantumPrefabs`; a hash that does not match the text
+fails the startup). Both modes refuse a command naming an unknown function or a mismatched hash
+(`QUANTUM_FUNCTION_UNKNOWN`, `QUANTUM_FUNCTION_HASH_MISMATCH`).
 
 ## Limits and non-goals
 
@@ -161,13 +184,19 @@ unknown function or a mismatched hash.
 
 Implemented: the grammar and evaluator (`amount-expr`), the lowering of `A -> B : expr` when the amount reads a quantum
 field, the LOCAL JDBC evaluation, the QService evaluation under the position gate, the capability and its refusal,
-the stable codes, `appliedDeltas`, prefab artifacts (declaration as data, hash, registry, deploy by `POST /prefab`,
-call by `name#hash`, refusal when unknown or mismatched).
+the stable codes, `appliedDeltas`, prefab artifacts (hash, registry, deploy by `POST /prefab`, call by `name#hash`,
+refusal when unknown or mismatched), the SPP `prefab` declaration with its compiler checks and rule ids, artifact files
+in the generated resources, LOCAL registration at startup, and `spp-basic prefab deploy`.
 
-Not yet: the APP `prefab` declaration syntax and its compiler checks (the artifact is built from the expression
-grammar by `PrefabArtifact.of`), bounded loops in prefab bodies, the `spp-basic prefab deploy` command, durable
-(file-mode) storage of deployed prefabs, LOCAL registration of prefabs from the generated application, evaluation in
-each replica's own quantum lock, and a settled-amount readback for the scenario.
+Tests: `PrefabDeclarationTest` (lang: lowering, hash stability, every compile error), `ServerSideAmountTest`
+(fee tier with a minimum gives the same result in LOCAL and QService mode; unknown and mismatched hashes refused in
+both; startup registration refuses a forged hash), `PrefabDeployCliTest` (deploy twice is idempotent, a new body is a
+new version, tampered file, 409/400 from the service, token and https rules, unreachable service).
+
+Not yet: bounded loops in prefab bodies, a parameterless prefab call (the call syntax needs one argument), durable
+(file-mode) storage of deployed prefabs in QService, types in the artifact hash (needs a wire change), evaluation in
+each replica's own quantum lock, and a settled-amount readback for the scenario. A call of an invalid prefab also
+yields a `SPP_QUANTUM_AMOUNT_UNSUPPORTED` follow-up error; impure-reference errors point at the `return` statement.
 
 ## Decisions (maintainer, 2026-12-02)
 
