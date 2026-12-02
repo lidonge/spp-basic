@@ -53,13 +53,14 @@ public class SppService extends SppClass{
 
     public String getTraceMetadataJava() {
         var source = sourceOf(this);
+        if (source == null && implicitCrudTarget != null) source = sourceOf(implicitCrudTarget);
         String position = source == null ? "" : source.id();
         String level = declaringDomain == null ? "off"
                 : declaringDomain.getRuleBlock().getPhysicalConfiguration().getOrDefault("executionTrace", "off");
         return "private final com.servpp.service.trace.TraceSite $sppTraceSite = new com.servpp.service.trace.TraceSite("
                 + "\"" + getDomainName() + "." + getFuncName() + "\", GeneratedServiceKind." + getGeneratedServiceKindLiteral()
                 + ", \"" + position + "\", " + getServiceParameterNamesLiteral() + ", "
-                + (getRequestSuffix() != null && !getRequestSuffix().isEmpty()) + ");\n"
+                + (getRequestSuffix() != null && !getRequestSuffix().isEmpty()) + ", Simple" + getName() + ".class);\n"
                 + "@Override public com.servpp.service.trace.TraceSite sppTraceSite() { return $sppTraceSite; }\n"
                 + "@Override public String sppTraceLevel() { return \"" + SppSourcePosition.escapeJava(level) + "\"; }\n";
     }

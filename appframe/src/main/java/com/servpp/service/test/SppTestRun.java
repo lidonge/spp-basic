@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.servpp.service.Service;
 import com.servpp.service.trace.ExecutionTrace;
 import com.servpp.service.trace.SppTrace;
+import com.servpp.service.trace.SppFailure;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -61,6 +62,9 @@ public final class SppTestRun implements AutoCloseable {
     private Throwable lastFailure;
     private SppTrace lastTrace;
     private Path lastTracePath;
+    private SppFailure lastSppFailure;
+    private final List<SppTrace> requestTraces = new ArrayList<>();
+    private SppTestTraceBaseline traceBaseline;
     private JsonNode reply;
     private List<QuantumJournalEntry> lastJournal = List.of();
     private final Map<String, Map<String, Object>> unitParticipants = new LinkedHashMap<>();
@@ -72,6 +76,7 @@ public final class SppTestRun implements AutoCloseable {
         this.testName = testName;
         this.unit = unit;
         this.unitService = unitService;
+        traceCase(testName, 0);
         CrossDomainHook.install(new Faker());
         SppCoverage.begin();
     }
@@ -106,6 +111,16 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     public SppTestRun at(int sourceLine) { this.line = sourceLine; return this; }
+
+    /** Stable baseline identity for a generated data row. */
+    public void traceCase(String name, int row) {
+        traceBaseline = new SppTestTraceBaseline(traceDirectory(), app.mapper,
+                app.domain, file, unit ? "unit" : "functional", name, Integer.toString(row));
+    }
+
+    private static Path traceDirectory() {
+        return Path.of(System.getProperty("spp.test.trace.directory", "target/spp-traces"));
+    }
 
     private SppTestFailure fail(String statement, String expected, String actual) {
         return new SppTestFailure(file, line, testName + ": " + statement, expected, actual, traceReport());
@@ -433,18 +448,26 @@ public final class SppTestRun implements AutoCloseable {
     private void execute(String qualified, Object request, boolean atomic) {
         lastTrace = null;
         lastTracePath = null;
+        lastSppFailure = null;
         try (var capture = ExecutionTrace.capture()) {
-            try { executeRequest(qualified, request, atomic); }
-            finally {
+            try {
+                executeRequest(qualified, request, atomic);
+                capture.complete(lastFailure, lastAccepted ? null : lastCode);
+            } finally {
+                lastSppFailure = capture.failure();
                 lastTrace = capture.trace();
+                requestTraces.add(lastTrace);
                 saveTrace();
             }
+        } catch (SppTestFailure failure) {
+            failure.appendDiagnostics(traceReport());
+            throw failure;
         }
     }
 
     private void saveTrace() {
         try {
-            Path directory = Path.of(System.getProperty("spp.test.trace.directory", "target/spp-traces"));
+            Path directory = traceDirectory();
             Files.createDirectories(directory);
             Path path = directory.resolve(lastTrace.id() + ".spptrace.json");
             lastTrace.write(path);
@@ -456,7 +479,9 @@ public final class SppTestRun implements AutoCloseable {
 
     private String traceReport() {
         if (lastTrace == null) return "";
-        return "\n" + lastTrace.format() + (lastTracePath == null ? "" : "\n  Trace file " + lastTracePath);
+        String stack = lastSppFailure == null ? "" : "\n" + lastSppFailure.format(Boolean.getBoolean("spp.test.javaFrames"));
+        return stack + "\n" + traceBaseline.compare(requestTraces) + "\n" + lastTrace.format()
+                + (lastTracePath == null ? "" : "\n  Trace file " + lastTracePath);
     }
 
     private void executeRequest(String qualified, Object request, boolean atomic) {
@@ -550,9 +575,7 @@ public final class SppTestRun implements AutoCloseable {
     public void expectAccepted() {
         run();
         if (!lastAccepted) {
-            var failure = fail("expect accepted", "accepted", "rejected " + lastCode);
-            if (lastFailure != null) failure.initCause(lastFailure);
-            throw failure;
+            throw fail("expect accepted", "accepted", "rejected " + lastCode);
         }
     }
 
@@ -775,8 +798,9 @@ public final class SppTestRun implements AutoCloseable {
                     && !baselineJournal.contains(entry.getTransactionId() + "#" + entry.getSequence()))
                 perGroup.merge(entry.getTransactionId() + " group " + entry.getGroupId(), entry.getDeltaValue(), BigDecimal::add);
         for (var net : perGroup.entrySet())
-            if (net.getValue().signum() != 0) throw new SppTestFailure(file, line,
-                    "quantum conservation violated at the end of the test", "net 0 in " + net.getKey(), "net " + net.getValue().toPlainString());
+            if (net.getValue().signum() != 0) throw fail("quantum conservation violated at the end of the test",
+                    "net 0 in " + net.getKey(), "net " + net.getValue().toPlainString());
+        traceBaseline.save(requestTraces);
     }
 
     @Override public void close() {

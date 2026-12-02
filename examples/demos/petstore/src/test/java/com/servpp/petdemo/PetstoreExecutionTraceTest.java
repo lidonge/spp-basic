@@ -2,6 +2,18 @@ package com.servpp.petdemo;
 
 import com.servpp.service.trace.ExecutionTrace;
 import com.servpp.service.trace.SppTrace;
+import com.servpp.service.trace.TraceDiff;
+import com.servpp.service.runtime.DomainServiceRouter;
+import com.servpp.service.runtime.GeneratedWebServer;
+import com.servpp.petdemo.generated.petshop.model.ReceiveShopStockRequest;
+import com.servpp.service.test.SppTestFailure;
+import com.servpp.service.test.SppTestRun;
+import java.net.InetSocketAddress;
+import java.nio.file.Path;
+import org.junit.jupiter.api.io.TempDir;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
@@ -54,6 +66,109 @@ class PetstoreExecutionTraceTest {
             assertEquals("require(stockReceiptAgreement.quantity > 0)", requirement.facts().path("expression").asText());
             assertEquals("INVALID_QUANTITY", step(trace, "outcome", "petshop.receiveShopStock").facts().path("code").asText());
             assertTrue(trace.steps().stream().noneMatch(step -> step.type().equals("transfer")));
+        }
+    }
+
+    @Test void formatsRejectedAndExceptionalSppStacks() {
+        try (var shop = openShop(); var capture = ExecutionTrace.capture()) {
+            assertThrows(IllegalStateException.class, () -> shop.receive("CAT-001", 0));
+            var failure = capture.failure();
+            assertNotNull(failure);
+            assertTrue(failure.rejected());
+            assertEquals(capture.trace().id(), failure.traceId());
+            var stack = failure.format(false);
+            assertTrue(stack.contains("at petshop.receiveShopStock  scenario  petshop/catalogue/petshop-scene-receiveShopStock.spp:19"), stack);
+            assertTrue(stack.contains("at petshop.checkStockReceiptQuantity  atomic check  petshop/catalogue/petshop-scene-receiveShopStock.spp:4"), stack);
+            assertTrue(stack.contains("require(stockReceiptAgreement.quantity > 0)"), stack);
+            assertTrue(stack.contains("quantity=0"), stack);
+        }
+
+        try (var shop = openShop(); var capture = ExecutionTrace.capture()) {
+            var request = (ReceiveShopStockRequest) shop.request("receiveShopStock", Map.of("goods", Map.of("sku", "CAT-001")));
+            request.setStockReceiptAgreement(null);
+            assertThrows(RuntimeException.class, () -> shop.execute("receiveShopStock", request));
+            var failure = capture.failure();
+            assertNotNull(failure);
+            assertFalse(failure.rejected());
+            var stack = failure.format(false);
+            assertTrue(stack.contains("petshop/catalogue/petshop-scene-receiveShopStock.spp:4"), stack);
+            assertFalse(stack.contains("SimpleCheckStockReceiptQuantity.java"), stack);
+            assertTrue(failure.format(true).contains("SimpleCheckStockReceiptQuantity.java"), failure.format(true));
+        }
+    }
+
+    @Test void aFailedNativeAssertionComparesWithTheLastPassingTrace(@TempDir Path directory) {
+        String property = "spp.test.trace.directory";
+        String previous = System.getProperty(property);
+        System.setProperty(property, directory.toString());
+        try {
+            stockCheckTest(1);
+            for (int run = 0; run < 2; run++) {
+                var failure = assertThrows(SppTestFailure.class, () -> stockCheckTest(0));
+                String report = failure.getMessage();
+                assertTrue(report.contains("fixture.spptest:8"), report);
+                assertTrue(report.contains("S++ failure: rejected INVALID_QUANTITY"), report);
+                assertTrue(report.contains("First divergence at step 1"), report);
+                assertTrue(report.contains("stockReceiptAgreement.quantity"), report);
+                assertTrue(report.contains("expected: 1") && report.contains("actual:   0"), report);
+                assertTrue(report.contains(".spptrace.json"), report);
+            }
+        } finally {
+            if (previous == null) System.clearProperty(property);
+            else System.setProperty(property, previous);
+        }
+    }
+
+    private void stockCheckTest(int quantity) {
+        try (var test = SppTestRun.unit("fixture.spptest", "Stock check", "petshop", "petstore",
+                "spp.petstore.datasource-url", "checkStockReceiptQuantity")) {
+            test.givenParticipant("stockReceiptAgreement", Map.of("quantity", quantity));
+            test.at(8).expectAccepted();
+            test.finish();
+        }
+    }
+
+    @Test void comparesLocalAndAuthenticatedHttpCatalogueCalls() throws Exception {
+        String property = "spp.petstore.trace";
+        String previous = System.getProperty(property);
+        try (var shop = openShop();
+             var provider = new GeneratedWebServer(new Properties(), shop.mapper, new InetSocketAddress("127.0.0.1", 0))) {
+            shop.openStore("TRACE-CATALOGUE", false);
+            provider.start();
+            System.setProperty(property, "full");
+
+            Map<String, Map<String, String>> request = Map.of("goods", Map.of("category", "Cats"));
+            var comparison = TraceDiff.compareDeployments(request,
+                    new TraceDiff.Deployment<>("LOCAL", facts -> catalogue(shop, facts)),
+                    new TraceDiff.Deployment<>("domain HTTP", facts -> {
+                        var physical = new Properties();
+                        physical.setProperty("config.domainRpcToken", UUID.randomUUID().toString());
+                        physical.setProperty("domainRoutes", "product");
+                        physical.setProperty("domainRoute.product.endpoint", "http://127.0.0.1:" + provider.port());
+                        var application = new Properties();
+                        application.setProperty("name", "traceTest");
+                        DomainServiceRouter.configure(application, "", List.of("petshop"), Map.of("petshop", physical));
+                        DomainServiceRouter.markReady();
+                        assertTrue(DomainServiceRouter.isRemote("product.localizeProductLabels"));
+                        return catalogue(shop, facts);
+                    }));
+
+            assertNotEquals(comparison.expected().id(), comparison.actual().id());
+            step(comparison.expected(), "enter", "product.localizeProductLabels");
+            step(comparison.actual(), "enter", "product.localizeProductLabels");
+            assertEquals("product/product.spp:8", step(comparison.actual(), "query", "product.findProduct").location());
+            comparison.requireSame();
+        } finally {
+            if (previous == null) System.clearProperty(property);
+            else System.setProperty(property, previous);
+        }
+    }
+
+    private static SppTrace catalogue(PetstoreTestSupport shop, Map<String, ?> request) {
+        try (var capture = ExecutionTrace.capture()) {
+            var result = shop.call("browseShopProducts", request);
+            assertTrue(result.toString().contains("CAT-001"), result::toString);
+            return capture.trace();
         }
     }
 

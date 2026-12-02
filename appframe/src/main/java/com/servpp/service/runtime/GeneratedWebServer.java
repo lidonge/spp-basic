@@ -68,19 +68,28 @@ public final class GeneratedWebServer implements AutoCloseable {
             var level = provider == null ? ExecutionTrace.Level.OFF : ExecutionTrace.Level.configured(provider.sppTraceLevel());
             try (var trace = ExecutionTrace.receive(traceId, level)) {
                 int status;
-                com.fasterxml.jackson.databind.node.ObjectNode response;
+                Object response;
                 try {
                     var result = DomainServiceProtocol.execute(call, exchange.getRequestHeaders().getFirst("X-SPP-Caller"),
                             exchange.getRequestHeaders().getFirst("X-SPP-Request-Serial"), keys);
-                    response = mapper.valueToTree(result);
+                    if (trace != null && result.check() != null && !result.check().passed())
+                        trace.complete(null, result.check().code());
+                    response = result;
                     status = 200;
                 } catch (Exception failure) {
-                    response = mapper.valueToTree(atomicError(failure));
+                    if (trace != null) trace.complete(failure, null);
+                    response = atomicError(failure);
                     status = 400;
                 }
-                if (trace != null && level == ExecutionTrace.Level.FULL
-                        && "true".equals(exchange.getRequestHeaders().getFirst("X-SPP-Trace-Collect")))
-                    response.set("sppTrace", mapper.valueToTree(trace.trace()));
+                if (trace != null) {
+                    trace.publish();
+                    if (level == ExecutionTrace.Level.FULL
+                            && "true".equals(exchange.getRequestHeaders().getFirst(ExecutionTrace.COLLECT_HEADER))) {
+                        com.fasterxml.jackson.databind.node.ObjectNode envelope = mapper.valueToTree(response);
+                        envelope.set("sppTrace", mapper.valueToTree(trace.trace()));
+                        response = envelope;
+                    }
+                }
                 json(exchange, status, response);
             }
         } catch (Exception failure) {

@@ -104,6 +104,7 @@ public final class BusinessCalculationCompiler {
             for (var group : ctx.calculationCase()) {
                 CalculationControl entry = new CalculationControl(CalculationControl.Kind.CASE);
                 entry.condition = group.expression() == null ? null : expression(group.expression(), domain);
+                entry.sourceText = group.expression() == null ? "default" : sourceText(group.expression());
                 for (var child : group.calculationStatement()) { entry.body.add(statement(child, domain)); }
                 domain.recordSource(entry, group.getStart());
                 control.body.add(entry);
@@ -191,10 +192,13 @@ public final class BusinessCalculationCompiler {
         return result;
     }
     private static String conditionText(com.servpp.lang.antlr.SppParser.CalculationStatementContext context, String keyword) {
-        var expression = context.expression();
+        return keyword + "(" + sourceText(context.expression()) + ")";
+    }
+
+    private static String sourceText(org.antlr.v4.runtime.ParserRuleContext expression) {
         var first = expression.getStart();
-        return keyword + "(" + first.getInputStream().getText(org.antlr.v4.runtime.misc.Interval.of(
-                first.getStartIndex(), expression.getStop().getStopIndex())).strip() + ")";
+        return first.getInputStream().getText(org.antlr.v4.runtime.misc.Interval.of(
+                first.getStartIndex(), expression.getStop().getStopIndex())).strip();
     }
 
     public static String sourceLocation(Token token) {

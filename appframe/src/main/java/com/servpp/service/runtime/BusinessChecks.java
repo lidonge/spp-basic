@@ -14,6 +14,7 @@ public final class BusinessChecks {
         var frames=FRAMES.get();
         if (frames.isEmpty()) throw new IllegalStateException("CHECK_REQUIRES_EXECUTION_SCOPE");
         frames.pop(); frames.push(new Result(false,code));
+        com.servpp.service.trace.ExecutionTrace.rejected(code);
     }
     public static Result evaluate(Runnable check) {
         var frames=FRAMES.get(); frames.push(new Result(true,""));

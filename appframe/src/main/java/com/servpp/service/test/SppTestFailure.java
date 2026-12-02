@@ -2,13 +2,14 @@ package com.servpp.service.test;
 
 /**
  * A failed S++ test statement. The message and the single synthetic stack frame point at the .spptest source line, so
- * surefire, IDEs and the {@code spp test} report show S++ locations, never generated Java.
+ * Surefire, IDEs and {@code spp test} identify the test source location.
  */
 public final class SppTestFailure extends AssertionError {
     private final String file;
     private final int line;
     private final String expected;
     private final String actual;
+    private String addedDiagnostics = "";
 
     public SppTestFailure(String file, int line, String statement, String expected, String actual) {
         this(file, line, statement, expected, actual, "");
@@ -27,6 +28,10 @@ public final class SppTestFailure extends AssertionError {
         this.file = file; this.line = line; this.expected = null; this.actual = null;
         setStackTrace(new StackTraceElement[] {new StackTraceElement("spptest", "test", baseName(file), line)});
     }
+
+    void appendDiagnostics(String text) { addedDiagnostics = text; }
+
+    @Override public String getMessage() { return super.getMessage() + addedDiagnostics; }
 
     private static String baseName(String path) { return path.substring(path.lastIndexOf('/') + 1); }
 

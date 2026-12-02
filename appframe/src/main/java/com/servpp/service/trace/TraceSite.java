@@ -8,7 +8,7 @@ import java.util.List;
 import java.nio.charset.StandardCharsets;
 
 /** Explicit S++ identity retained by generated service implementations. */
-public record TraceSite(String name, GeneratedServiceKind kind, String source, List<String> participants, boolean requestEnvelope) {
+public record TraceSite(String name, GeneratedServiceKind kind, String source, List<String> participants, boolean requestEnvelope, Class<?> implementation) {
     public TraceSite {
         participants = List.copyOf(participants);
     }

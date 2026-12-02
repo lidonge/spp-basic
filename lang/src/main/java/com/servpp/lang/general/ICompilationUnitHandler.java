@@ -60,6 +60,7 @@ public interface ICompilationUnitHandler extends SppListener, IConstance, ISppEr
         SppClass cls = genObjectDecl(type, objName);
         cls.setType(type);
         cls = (SppClass) glbChecker.addClass(cls);
+        glbChecker.recordSource(cls, ctx.getStart());
         return cls;
     }
     default SppDomain checkClass(ParserRuleContext ctx, String type) {

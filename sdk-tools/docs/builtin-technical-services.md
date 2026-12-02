@@ -498,7 +498,7 @@ tests. No production distributed deployment is certified by this documentation.
 ## Structured S++ execution traces
 
 Appframe writes structured execution traces to the `spp.invocations` logger
-when a domain opts in through PHY:
+when a domain opts in through PHY.
 
 ```phy
 phy {
@@ -506,7 +506,14 @@ phy {
 }
 ```
 
-The default `off` collects no execution events. A native `.spptest` request
+The default `off` collects no execution events. It logs a one-line business
+rejection and a full S++ stack for an exception. Use `failures` for full
+rejection stacks, or `full` for stacks and execution events. Full stacks use
+the generated JSR-45 maps and include the failing condition and participant
+values when available. Set `-Dspp.trace.javaFrames=true` to include Java
+frames in runtime logs.
+
+A native `.spptest` request
 always captures a trace and writes a `*.spptrace.json` file under
 `target/spp-traces`. Failed assertions include the most recent request's
 trace. Open a trace file in S++ Tools for VS Code and follow a step's source
@@ -524,3 +531,28 @@ single trace ID. For a full trace across separate apps, enable `full` in both
 the caller and provider PHY files. The authenticated provider returns its
 steps as invocation diagnostics and they appear under the originating trace.
 These records can contain business facts. Route and retain them accordingly.
+
+Petstore lets the shop and product domains choose their levels independently.
+The shop reads `spp.petstore.entry-trace`, and the product domain reads
+`spp.petstore.trace`. Both default to `off`.
+
+### Compare two traces
+
+Run `spp trace diff EXPECTED ACTUAL` with two exported trace files. It
+reports the first difference in logical step order, including the
+participant field or other value that differed. Trace IDs, source-line
+movement and decimal scale are ignored. The command exits with 0 on a
+match, 1 on a divergence and 2 for an invalid invocation or trace file.
+
+A passing native test saves the expected trace for each request in
+`target/spp-traces/expected`. When that test case fails later, the assertion
+report compares its actual requests with that passing run. Keep the
+directory between runs to retain the baselines, or use Maven property
+`spp.test.trace.directory` to choose another location. Add
+`--java-frames` to `spp test` when the generated Java stack is needed.
+
+Java integration tests can pass the same request to `TraceDiff.compareDeployments`
+with a callback for each deployment. Each callback should construct fresh
+participants against equivalent data, and return a trace via
+`ExecutionTrace.capture()` or an exported trace. Petstore runs a catalogue
+request against H2 with local calls and over authenticated domain HTTP.

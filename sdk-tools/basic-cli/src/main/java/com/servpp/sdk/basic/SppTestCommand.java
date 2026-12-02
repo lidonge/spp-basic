@@ -83,6 +83,11 @@ final class SppTestCommand {
         var result = new java.util.LinkedHashMap<String, String>();
         for (int index = 1; index < arguments.length; index++) {
             String option = arguments[index];
+            if (option.equals("--java-frames")) {
+                if (result.putIfAbsent("javaFrames", "true") != null)
+                    throw new CompilationException("INVALID_ARGUMENT", "Duplicate option " + option);
+                continue;
+            }
             if (option.equals("--unit") || option.equals("--functional")) {
                 if (result.putIfAbsent("kind", option.substring(2)) != null)
                     throw new CompilationException("INVALID_ARGUMENT", "Choose at most one of --unit and --functional.");
@@ -90,7 +95,7 @@ final class SppTestCommand {
             }
             if (!option.equals("--file") && !option.equals("--name") || index + 1 == arguments.length
                     || arguments[index + 1].startsWith("--") || arguments[index + 1].isBlank())
-                throw new CompilationException("INVALID_ARGUMENT", "Use spp test [--unit|--functional] [--file FILE] [--name NAME].");
+                throw new CompilationException("INVALID_ARGUMENT", "Use spp test [--unit|--functional] [--file FILE] [--name NAME] [--java-frames].");
             String value = arguments[++index];
             if (result.putIfAbsent(option.substring(2), value) != null)
                 throw new CompilationException("INVALID_ARGUMENT", "Duplicate option " + option);

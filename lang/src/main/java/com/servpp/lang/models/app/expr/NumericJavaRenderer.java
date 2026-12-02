@@ -287,7 +287,8 @@ public final class NumericJavaRenderer {
         if (defaultIndex >= 0) { result.append("if (").append(caseName).append(" == -1) ").append(caseName).append(" = ").append(defaultIndex).append(";\n"); }
         result.append("switch (").append(caseName).append(") {\n"); index = 0;
         for (IJavaStatement item : control.body) {
-            result.append("case ").append(index++).append(":\n").append(statements(((CalculationControl)item).body));
+            var entry = (CalculationControl) item;
+            result.append("case ").append(index++).append(":\n").append(traceCase(entry)).append(statements(entry.body));
         }
         return result.append("}\n}").toString();
     }
@@ -309,9 +310,16 @@ public final class NumericJavaRenderer {
                                 .collect(java.util.stream.Collectors.joining(", "));
                 result.append("case ").append(labels).append(":\n");
             }
-            result.append(statements(entry.body));
+            result.append(traceCase(entry)).append(statements(entry.body));
         }
         return result.append("}").toString();
+    }
+
+    private String traceCase(CalculationControl entry) {
+        var position = service.sourceOf(entry);
+        if (position == null) return "";
+        return SppSourcePosition.wrap(position, "com.servpp.service.trace.ExecutionTrace.choice(\"" + position.id()
+                + "\", \"" + SppSourcePosition.escapeJava(entry.sourceText) + "\");");
     }
 
     private SppEnumItem enumCaseMember(SppEnum enumeration, IExpression condition) {

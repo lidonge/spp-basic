@@ -89,7 +89,7 @@ public final class SppTestCompiler {
         CasesContext cases = test.cases();
         if (cases == null) {
             startMethod(method, 0, kind, name, name);
-            body(test, unit, name, service, statements, Map.of());
+            body(test, unit, name, name, 0, service, statements, Map.of());
             return;
         }
         var columns = cases.ID().stream().map(node -> node.getText()).toList();
@@ -103,7 +103,7 @@ public final class SppTestCompiler {
             ++index;
             String display = name + " + " + quote(" [case " + index + ", line " + row.getStart().getLine() + "]");
             startMethod(method, index, kind, name, display);
-            body(test, true, display, service, statements, parameters);
+            body(test, true, display, name, index, service, statements, parameters);
         }
     }
 
@@ -115,12 +115,13 @@ public final class SppTestCompiler {
                 .append(quote(file)).append(", ").append(name).append("));\n");
     }
 
-    private void body(TestContext test, boolean unit, String name, String service, List<StatementContext> statements,
-                      Map<String, String> parameters) {
+    private void body(TestContext test, boolean unit, String display, String name, int row, String service,
+                      List<StatementContext> statements, Map<String, String> parameters) {
         java.append("        try (var t = SppTestRun.").append(unit ? "unit" : "functional")
-                .append('(').append(quote(file)).append(", ").append(name).append(", ").append(domain)
+                .append('(').append(quote(file)).append(", ").append(display).append(", ").append(domain)
                 .append(", ").append(application).append(", ").append(datasource)
                 .append(unit ? ", " + service : "").append(", ").append(test.getStart().getLine()).append(")) {\n");
+        if (row > 0) java.append("            t.traceCase(").append(name).append(", ").append(row).append(");\n");
         if (!unit) java.append("            t.scenario(").append(service).append(");\n");
         for (var statement : statements) {
             java.append("            t.at(").append(statement.getStart().getLine()).append(").")

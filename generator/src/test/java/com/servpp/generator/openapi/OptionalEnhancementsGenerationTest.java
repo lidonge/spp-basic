@@ -88,6 +88,13 @@ public class OptionalEnhancementsGenerationTest {
         assertEquals("example.RequiredRequestStore", new OptionalEnhancements().requestAdapter("example.RequiredRequestStore"));
     }
 
+    @Test public void executionTraceLevelBelongsToTheDomainService() throws Exception {
+        var generated = generate("", "config executionTrace = \"full\";");
+        assertNull(catalog(generated, "physical.properties").getProperty("config.executionTrace"));
+        var scenario = generated.root().resolve("java/generated/demo/service/SimplePreview.java");
+        assertTrue(Files.readString(scenario).contains("sppTraceLevel() { return \"full\"; }"));
+    }
+
     @Test public void installedObserverIsRetainedWithoutAnAbsenceWarning() throws Exception {
         Path root = Files.createTempDirectory("optional-observer-provider");
         Path source = root.resolve("InvocationTraceService.java");

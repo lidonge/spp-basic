@@ -1,6 +1,8 @@
 domain product;
 
 phy {
+    config executionTrace = "${spp.petstore.trace:off}";
+
     numeric {
         replace BigDecimal(9, 2) with BigDecimal(18, 2);
     }

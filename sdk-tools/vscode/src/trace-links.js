@@ -10,7 +10,9 @@ function locations(text) {
   for (let index = 0; index < lines.length; index++) {
     const property = /^ {4}"location"\s*:\s*("(?:[^"\\]|\\.)*")/.exec(lines[index]);
     if (!property) continue;
-    const value = /^(.*\.spp):([1-9]\d*)$/.exec(JSON.parse(property[1]));
+    let source;
+    try { source = JSON.parse(property[1]); } catch { continue; }
+    const value = /^(.*\.spp):([1-9]\d*)$/.exec(source);
     if (!value || path.isAbsolute(value[1]) || value[1].split(/[\\/]/).includes('..')) continue;
     const sourceLine = Number(value[2]);
     if (!Number.isSafeInteger(sourceLine)) continue;

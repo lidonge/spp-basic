@@ -7,6 +7,9 @@ import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.runtime.GeneratedServiceKind;
 import com.servpp.service.runtime.PhysicalRuntimeCatalog;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -16,6 +19,7 @@ import java.util.logging.Logger;
 /** Appframe observers for generated S++ and repository execution. */
 public final class ExecutionTrace {
     public static final String HEADER = "X-SPP-Trace-Id";
+    public static final String COLLECT_HEADER = "X-SPP-Trace-Collect";
     private static final Logger LOG = Logger.getLogger("spp.invocations");
     private static final ThreadLocal<Cursor> CURRENT = new ThreadLocal<>();
 
@@ -26,7 +30,8 @@ public final class ExecutionTrace {
         }
     }
 
-    private record Cursor(Run run, Node node, Frame frame, String callSite) { }
+    private record Cursor(Run run, Node node, Frame frame, String callSite, Decision decision) { }
+    private record Decision(String location, String condition) { }
     record Frame(TraceSite site, String location, Object[] arguments, Frame parent, String parentLocation) { }
 
     private static final class Node {
@@ -51,7 +56,38 @@ public final class ExecutionTrace {
         final String id;
         final Level level;
         final Node root = new Node(null);
+        final Map<Throwable, SppFailure> failures = new IdentityHashMap<>();
+        final Map<String, SppFailure> rejections = new HashMap<>();
+        volatile SppFailure reported;
+
         Run(String id, Level level) { this.id = id; this.level = level; }
+
+        synchronized SppFailure failure(Throwable failure, Cursor cursor) {
+            var seen = java.util.Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+            for (Throwable cause = failure; cause != null && seen.add(cause); cause = cause.getCause()) {
+                var details = failures.get(cause);
+                if (details != null) return details;
+            }
+            var details = detail(cursor, message(failure), failure);
+            failures.put(failure, details);
+            return details;
+        }
+
+        synchronized SppFailure rejection(String code, Cursor cursor, boolean remember) {
+            var previous = rejections.get(code);
+            if (previous != null && (!remember || cursor.decision() == null)) return previous;
+            var details = level == Level.OFF ? new SppFailure(id, true, code, List.of(),
+                    SppTrace.JSON.createObjectNode(), null) : detail(cursor, code, null);
+            if (remember) rejections.put(code, details);
+            return details;
+        }
+
+        private SppFailure detail(Cursor cursor, String code, Throwable failure) {
+            var decision = cursor.decision();
+            return SppFailure.from(id, cursor.frame(), code, failure,
+                    decision == null ? cursor.callSite() : decision.location(),
+                    decision == null ? "" : decision.condition());
+        }
     }
 
     public static final class Capture implements AutoCloseable {
@@ -61,13 +97,37 @@ public final class ExecutionTrace {
 
         private Capture(String id, Level level) {
             run = new Run(id, level);
-            CURRENT.set(new Cursor(run, run.root, null, ""));
+            CURRENT.set(new Cursor(run, run.root, null, "", null));
         }
 
         public SppTrace trace() {
             var steps = new ArrayList<SppTrace.Step>();
             run.root.collect(steps);
             return new SppTrace(1, run.id, steps);
+        }
+
+        public SppFailure failure() { return run.reported; }
+
+        /** Finish a directly captured atomic test or authenticated remote invocation. */
+        public void complete(Throwable failure, String rejection) {
+            if (run.reported != null) return;
+            var cursor = CURRENT.get();
+            if (failure instanceof com.servpp.service.transaction.BusinessTransactionRejection && rejection != null)
+                run.reported = run.rejection(rejection, cursor, false);
+            else if (failure != null) run.reported = run.failure(failure, cursor);
+            else if (rejection != null) run.reported = run.rejection(rejection, cursor, false);
+        }
+
+        public void publish() {
+            var failure = run.reported;
+            try {
+                if (failure != null) {
+                    String output = run.level == Level.OFF && failure.rejected() ? failure.summary()
+                            : failure.format(Boolean.getBoolean("spp.trace.javaFrames"));
+                    if (failure.rejected()) LOG.info(output); else LOG.warning(output);
+                }
+                if (run.level == Level.FULL) LOG.info(() -> SppTrace.JSON.valueToTree(trace()).toString());
+            } catch (RuntimeException ignored) { /* Diagnostics cannot change a completed invocation. */ }
         }
 
         @Override public void close() {
@@ -104,8 +164,8 @@ public final class ExecutionTrace {
         if (enabled() && peer != null && cursor.run().id.equals(peer.id())) {
             Node child = cursor.node().add(null);
             for (var step : peer.steps()) {
-                if (step.location().isEmpty() && !cursor.callSite().isEmpty())
-                    step = new SppTrace.Step(step.type(), step.service(), step.kind(), cursor.callSite(), step.facts());
+                if (step.location().isEmpty() && !location(cursor).isEmpty())
+                    step = new SppTrace.Step(step.type(), step.service(), step.kind(), location(cursor), step.facts());
                 child.add(step);
             }
         }
@@ -115,9 +175,7 @@ public final class ExecutionTrace {
         if (CURRENT.get() != null) return runScenario(service, arguments, action);
         try (var capture = new Capture(UUID.randomUUID().toString(), Level.configured(service.sppTraceLevel()))) {
             try { return runScenario(service, arguments, action); }
-            finally {
-                if (enabled()) LOG.info(() -> SppTrace.JSON.valueToTree(capture.trace()).toString());
-            }
+            finally { capture.publish(); }
         }
     }
 
@@ -127,10 +185,14 @@ public final class ExecutionTrace {
             try {
                 Object result = action.get();
                 var business = BusinessChecks.scenarioResult();
+                var cursor = CURRENT.get();
+                if (!business.passed()) cursor.run().reported = cursor.run().rejection(business.code(), cursor, false);
                 if (enabled()) event("outcome", "", facts("accepted", business.passed(), "code", business.code()));
                 return result;
             } catch (RuntimeException | Error failure) {
                 scope.failed(failure);
+                var cursor = CURRENT.get();
+                cursor.run().reported = cursor.run().failure(failure, cursor);
                 throw failure;
             }
         }
@@ -154,10 +216,10 @@ public final class ExecutionTrace {
     public static Scope enter(TraceSite site, Object[] arguments) {
         var cursor = CURRENT.get();
         if (cursor == null || (cursor.frame() != null && cursor.frame().site() == site)) return Scope.INACTIVE;
-        String location = site.source().isEmpty() ? cursor.callSite() : TraceSite.location(site.source());
-        var frame = new Frame(site, location, arguments, cursor.frame(), cursor.callSite());
+        String location = site.source().isEmpty() ? location(cursor) : TraceSite.location(site.source());
+        var frame = new Frame(site, location, arguments == null ? new Object[0] : arguments, cursor.frame(), cursor.callSite());
         Node node = enabled() ? cursor.node().add(step(frame, "enter", location, participants(frame))) : cursor.node();
-        CURRENT.set(new Cursor(cursor.run(), node, frame, ""));
+        CURRENT.set(new Cursor(cursor.run(), node, frame, "", null));
         return new Scope(cursor, frame, node);
     }
 
@@ -174,8 +236,17 @@ public final class ExecutionTrace {
         }
 
         public void failed(Throwable failure) {
-            if (frame != null && enabled() && !(failure instanceof com.servpp.service.transaction.BusinessTransactionRejection))
-                node.add(step(frame, "error", frame.location(), facts("message", message(failure))));
+            if (frame == null) return;
+            if (failure instanceof com.servpp.service.transaction.BusinessTransactionRejection) {
+                rejected(message(failure));
+            } else {
+                var cursor = CURRENT.get();
+                var details = cursor.run().failure(failure, cursor);
+                if (enabled()) {
+                    String location = details.frames().isEmpty() ? frame.location() : details.frames().getLast().location();
+                    node.add(step(frame, "error", location, facts("message", message(failure))));
+                }
+            }
         }
 
         @Override public void close() {
@@ -189,7 +260,7 @@ public final class ExecutionTrace {
     public static void at(String source, Runnable action) {
         var cursor = CURRENT.get();
         if (cursor == null || source.isEmpty()) { action.run(); return; }
-        CURRENT.set(new Cursor(cursor.run(), cursor.node(), cursor.frame(), TraceSite.location(source)));
+        CURRENT.set(new Cursor(cursor.run(), cursor.node(), cursor.frame(), TraceSite.location(source), null));
         try { action.run(); }
         finally { restore(cursor); }
     }
@@ -199,7 +270,7 @@ public final class ExecutionTrace {
         var cursor = CURRENT.get();
         if (cursor == null) return action;
         var branch = new Cursor(cursor.run(), enabled() ? cursor.node().add(null) : cursor.node(),
-                cursor.frame(), cursor.callSite());
+                cursor.frame(), cursor.callSite(), cursor.decision());
         return () -> {
             var previous = CURRENT.get();
             CURRENT.set(branch);
@@ -209,9 +280,27 @@ public final class ExecutionTrace {
     }
 
     public static boolean decision(boolean result, String source, String type, String text) {
-        if (enabled())
-            event(type, TraceSite.location(source), facts("passed", result, "expression", text));
+        var cursor = CURRENT.get();
+        if (cursor == null || cursor.run().level == Level.OFF) return result;
+        String location = TraceSite.location(source);
+        if (enabled()) event(type, location, facts("passed", result, "expression", text));
+        if (type.equals("require") || type.equals("check")) {
+            var decision = result ? null : new Decision(location, text);
+            CURRENT.set(new Cursor(cursor.run(), cursor.node(), cursor.frame(), cursor.callSite(), decision));
+            if (!result && type.equals("check") && text.startsWith("identify("))
+                rejected(BusinessChecks.lastResult().code());
+        }
         return result;
+    }
+
+    public static void rejected(String code) {
+        var cursor = CURRENT.get();
+        if (cursor != null && cursor.run().level != Level.OFF && cursor.frame() != null)
+            cursor.run().rejection(code, cursor, true);
+    }
+
+    public static void choice(String source, String label) {
+        if (enabled()) event("branch", TraceSite.location(source), facts("case", label));
     }
 
     public static void query(String target, Object keys, int rowCount) {
@@ -225,6 +314,11 @@ public final class ExecutionTrace {
                                 Object fromBefore, Object fromAfter, Object toBefore, Object toAfter) {
         if (enabled()) event("transfer", TraceSite.location(source), facts("from", from, "to", to, "amount", amount,
                 "fromBefore", fromBefore, "fromAfter", fromAfter, "toBefore", toBefore, "toAfter", toAfter));
+    }
+
+    private static String location(Cursor cursor) {
+        if (!cursor.callSite().isEmpty()) return cursor.callSite();
+        return cursor.frame() == null ? "" : cursor.frame().location();
     }
 
     private static void event(String type, String location, JsonNode facts) {

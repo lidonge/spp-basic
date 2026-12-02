@@ -16,6 +16,7 @@ public final class CalculationControl implements IJavaStatement {
     public IExpression condition;
     public SppLocalVar local;
     public String sourceLocation;
+    public String sourceText = "";
     public final List<IJavaStatement> body = new ArrayList<>();
     public final List<IJavaStatement> init = new ArrayList<>();
     public final List<IJavaStatement> update = new ArrayList<>();

@@ -1,6 +1,8 @@
 domain petshop;
 
 phy {
+    config executionTrace = "${spp.petstore.entry-trace:off}";
+
     numeric {
         replace BigDecimal(9, 2) with BigDecimal(18, 2);
         override Buyer.wallet with BigDecimal(25, 2);

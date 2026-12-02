@@ -129,21 +129,22 @@ public final class DomainServiceRouter {
             String traceId = ExecutionTrace.id();
             if (traceId != null) builder.header(ExecutionTrace.HEADER, traceId);
             boolean collectTrace = ExecutionTrace.enabled();
-            if (collectTrace) builder.header("X-SPP-Trace-Collect", "true");
+            if (collectTrace) builder.header(ExecutionTrace.COLLECT_HEADER, "true");
             if (blankKeys != null) builder.header("X-SPP-Blank-Keys",
                     Base64.getUrlEncoder().withoutPadding().encodeToString(MAPPER.writeValueAsBytes(blankKeys)));
             HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofByteArray(MAPPER.writeValueAsBytes(call))).build();
             HttpResponse<String> response=CLIENT.send(request,HttpResponse.BodyHandlers.ofString());
             if (!collectTrace && response.statusCode() == 200)
                 return restoreResult(MAPPER.readValue(response.body(), DomainServiceProtocol.Result.class), types);
-            var body = collectTrace ? MAPPER.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
-                    .readTree(response.body()) : MAPPER.readTree(response.body());
-            if (collectTrace && body instanceof com.fasterxml.jackson.databind.node.ObjectNode envelope) {
-                var peer = envelope.remove("sppTrace");
-                if (peer != null) {
-                    try { ExecutionTrace.append(MAPPER.treeToValue(peer, SppTrace.class)); }
-                    catch (com.fasterxml.jackson.core.JsonProcessingException ignored) { /* Peer diagnostics are optional. */ }
-                }
+            var body = MAPPER.readTree(response.body());
+            if (collectTrace && body instanceof com.fasterxml.jackson.databind.node.ObjectNode envelope
+                    && envelope.remove("sppTrace") != null) {
+                try {
+                    var diagnostic = MAPPER.reader()
+                            .with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                            .readTree(response.body()).get("sppTrace");
+                    ExecutionTrace.append(MAPPER.treeToValue(diagnostic, SppTrace.class));
+                } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) { /* Peer diagnostics are optional. */ }
             }
             if (response.statusCode()!=200) {
                 var failure=new IllegalStateException(body.path("error").asText("REMOTE_DOMAIN_SERVICE_FAILED"));
