@@ -297,6 +297,7 @@ public final class LocalDomainServices {
         }
         var blankKeys = BlankReadKeys.capture(participants);
         Runnable action = () -> BlankReadKeys.project(blankKeys, projected, () -> {
+            if (CrossDomainHook.intercepts(qualifiedService)) { CrossDomainHook.call(qualifiedService, projected, query); return; }
             try (var ignored = GeneratedServiceEntry.hydration(query)) { method.invoke(service, projected); }
             catch (InvocationTargetException failure) {
                 Throwable cause = failure.getCause();

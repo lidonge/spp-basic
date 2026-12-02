@@ -52,6 +52,9 @@ public final class GeneratedServiceEntry {
             throw new IllegalStateException("P0-b: call the atomic service from its scenario.");
     }
 
+    /** S++ tests: run an atomic service directly, as its scenario would (white-box unit test of one atomic service). */
+    public static <T> T inTestScenario(Supplier<T> action) { return inService(action); }
+
     /** Closeable marker with no checked exception, for try-with-resources. */
     interface Scope extends AutoCloseable { @Override void close(); }
 
