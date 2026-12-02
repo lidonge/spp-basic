@@ -17,6 +17,53 @@ import java.util.stream.Collectors;
 public class SppDomain {
     private final Map<String, SppConstant> constants = new java.util.LinkedHashMap<>();
     public Map<String, SppConstant> getConstants() { return constants; }
+    private final List<SppPrefab> prefabs = new ArrayList<>();
+    public void addPrefab(SppPrefab prefab) { prefabs.add(prefab); }
+    /** Every prefab declaration in source order, duplicates included. */
+    public List<SppPrefab> getPrefabs() { return prefabs; }
+    /** The first declaration of that name, or null. */
+    public SppPrefab findPrefab(String name) {
+        for (SppPrefab prefab : prefabs) if (prefab.getName().equals(name)) return prefab;
+        return null;
+    }
+    /** The verified artifacts, one per declared name (a duplicate or invalid declaration has none), in source order. */
+    public List<com.servpp.amount.PrefabArtifact> getPrefabArtifacts() {
+        List<com.servpp.amount.PrefabArtifact> artifacts = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Set<String> names = prefabNames();
+        for (SppPrefab prefab : prefabs) {
+            if (!seen.add(prefab.getName())) continue;
+            prefab.compile(names);
+            if (prefab.artifact() != null) artifacts.add(prefab.artifact());
+        }
+        return artifacts;
+    }
+    private Set<String> prefabNames() {
+        Set<String> names = new LinkedHashSet<>();
+        for (SppPrefab prefab : prefabs) names.add(prefab.getName());
+        return names;
+    }
+    /** The declaration-level checks of every prefab: duplicate names, body shape, purity, types. */
+    public List<String> validatePrefabs() {
+        List<String> errors = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Set<String> names = prefabNames();
+        for (SppPrefab prefab : prefabs) {
+            if (!seen.add(prefab.getName())) {
+                errors.add("Prefab " + prefab.getName() + ": " + prefab.getLocation() + " [" + SppPrefab.DUPLICATE
+                        + "] a prefab named " + prefab.getName() + " is already declared in domain " + getName());
+                continue;
+            }
+            if (com.servpp.lang.models.app.expr.PrefabLowering.isBuiltin(prefab.getName())) {
+                errors.add("Prefab " + prefab.getName() + ": " + prefab.getLocation() + " [" + SppPrefab.DUPLICATE
+                        + "] " + prefab.getName() + " is an amount built-in and cannot name a prefab");
+                continue;
+            }
+            prefab.compile(names);
+            errors.addAll(prefab.diagnostics());
+        }
+        return errors;
+    }
     private static final String DEFAULT_TRANSACTION_MANAGER =
             "com.servpp.service.transaction.DefaultTransactionManager";
     private static final String JDBC_BUSINESS_IDEMPOTENCY_STORE =
@@ -399,6 +446,7 @@ public class SppDomain {
 
     public List<String> validateBusinessCalculations() {
         List<String> errors = new ArrayList<>();
+        errors.addAll(validatePrefabs());
         for (SppCompilationUnit unit : mapsOfClass.values()) {
             if (unit instanceof SppService service && !(service instanceof SppScenario)
                     && service.getServiceBody() != null && service.getServiceBody().getSppServiceCallList() != null

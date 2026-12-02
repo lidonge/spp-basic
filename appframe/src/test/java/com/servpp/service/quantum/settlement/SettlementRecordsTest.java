@@ -56,7 +56,11 @@ public class SettlementRecordsTest {
         LogicalQuantumKey key = new LogicalQuantumKey("ns", "A.b", "o");
         assertThrows(IllegalArgumentException.class, () -> new QuantumMutation(key, LONG_DEFINITION, "NaN"));
         assertThrows(IllegalArgumentException.class, () -> new QuantumMutation(key, LONG_DEFINITION, "1e999999999999"));
-        assertThrows(IllegalArgumentException.class, () -> new QuantumMutation(key, LONG_DEFINITION, "0.00"));
+        // zero is a position that only takes part in an amount transfer; a command without a transfer on it refuses it
+        LogicalQuantumKey other = new LogicalQuantumKey("ns", "A.b", "p");
+        assertThrows(IllegalArgumentException.class, () -> new SettlementCommand(new SettlementKey("ns", "r"), Optional.empty(), "res",
+                SettlementCommand.AtomicGroupShape.NONE, java.util.List.of(new QuantumMutation(key, LONG_DEFINITION, "0.00"),
+                        new QuantumMutation(other, LONG_DEFINITION, "0"))));
         assertThrows(IllegalArgumentException.class, () -> new QuantumMutation(key, LONG_DEFINITION, null));
         assertThrows(IllegalArgumentException.class, () ->
                 new QuantumMutation(key, LONG_DEFINITION, "1", Optional.of(new QuantumMutation.Interval("5", "1"))));

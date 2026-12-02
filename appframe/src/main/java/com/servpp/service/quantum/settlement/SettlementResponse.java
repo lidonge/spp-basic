@@ -9,7 +9,8 @@ public record SettlementResponse(SettlementKey key, Optional<String> originalReq
                                  Operation operation, Outcome outcome,
                                  Optional<String> receipt,
                                  Optional<FailureReason> failureReason,
-                                 Map<LogicalQuantumKey, BigDecimal> balances) {
+                                 Map<LogicalQuantumKey, BigDecimal> balances,
+                                 Map<LogicalQuantumKey, BigDecimal> appliedDeltas) {
     public enum Operation { SETTLE, REVERSE, RESERVE, CONFIRM, CANCEL, QUERY }
 
     /**
@@ -36,15 +37,25 @@ public record SettlementResponse(SettlementKey key, Optional<String> originalReq
         }
     }
 
-    /** No balances: the service returns none (no capability, a query, or a failed command). */
+    /**
+     * No balances: the service returns none (no capability, a query, or a failed command). {@code appliedDeltas} is
+     * the net delta the service applied to each touched position, present only for a command that carried transfers.
+     */
     public SettlementResponse(SettlementKey key, Optional<String> originalRequestKey,
                               Operation operation, Outcome outcome, Optional<String> receipt,
                               Optional<FailureReason> failureReason) {
-        this(key, originalRequestKey, operation, outcome, receipt, failureReason, Map.of());
+        this(key, originalRequestKey, operation, outcome, receipt, failureReason, Map.of(), Map.of());
+    }
+
+    public SettlementResponse(SettlementKey key, Optional<String> originalRequestKey,
+                              Operation operation, Outcome outcome, Optional<String> receipt,
+                              Optional<FailureReason> failureReason, Map<LogicalQuantumKey, BigDecimal> balances) {
+        this(key, originalRequestKey, operation, outcome, receipt, failureReason, balances, Map.of());
     }
 
     public SettlementResponse {
         balances = balances == null ? Map.of() : Map.copyOf(balances);
+        appliedDeltas = appliedDeltas == null ? Map.of() : Map.copyOf(appliedDeltas);
         key = Values.required(key, "key");
         originalRequestKey = Values.required(originalRequestKey, "originalRequestKey");
         operation = Values.required(operation, "operation");

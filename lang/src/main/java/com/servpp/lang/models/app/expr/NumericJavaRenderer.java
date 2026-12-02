@@ -60,13 +60,54 @@ public final class NumericJavaRenderer {
         target.setValue(name);
         target.field = new SppLocalVar(new SppClass("decimal"), name);
         target.field.setPhysicalJavaType("java.math.BigDecimal");
-        return "{\njava.math.BigDecimal " + name + " = " + decimal(transfer.amount()) + ";\n"
+        var host = amountHost();
+        String amount;
+        if (QuantumAmountWire.needsStore(transfer.amount(), host)) {
+            // The amount reads a balance: the store that holds the positions evaluates it in its locked step.
+            var lowered = QuantumAmountWire.lower(transfer.amount(), host);
+            amount = "com.servpp.service.transaction.QuantumTransferExecution.amount(\"" + lowered.expression() + "\", "
+                    + endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination())
+                    + ", new Object[] {" + String.join(", ", lowered.operands()) + "}, new Object[] {"
+                    + String.join(", ", lowered.params()) + "})";
+        } else amount = decimal(transfer.amount());
+        return "{\njava.math.BigDecimal " + name + " = " + amount + ";\n"
                 + "com.servpp.service.transaction.QuantumConstraintProvider.check("
                 + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
                 + "com.servpp.service.transaction.QuantumTransferExecution.requireDistinct("
                 + endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination()) + ");\n"
                 + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
                 + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();\n}";
+    }
+
+    private QuantumAmountWire.Host amountHost() {
+        return new QuantumAmountWire.Host() {
+            @Override public boolean isQuantum(Reference reference) {
+                return resolve(reference) instanceof SppField field && field.isQuantum();
+            }
+            @Override public boolean hasNumericAdapter(Reference reference) {
+                return resolve(reference) != null && resolve(reference).getNumericAdapter() != null;
+            }
+            @Override public boolean numeric(IExpression expression) { return NumericJavaRenderer.this.numeric(expression); }
+            @Override public String decimalJava(IExpression expression) { return decimal(expression); }
+            @Override public String endpoint(Reference reference) { return endpointArguments(reference); }
+            @Override public String literal(Literal literal) { return normalizeLiteral(literal.getValue()); }
+            @Override public String prefabReference(String name) {
+                var domain = service.getDeclaringDomain();
+                var prefab = domain == null ? null : domain.findPrefab(name);
+                var artifact = prefab == null ? null : prefab.artifact();
+                return artifact == null ? null : artifact.reference();
+            }
+        };
+    }
+
+    /** Why the amount of a transfer that reads a balance cannot be lowered to the server-side expression, or null. */
+    public String amountUnsupported(IExpression amount) {
+        var host = amountHost();
+        try {
+            return QuantumAmountWire.needsStore(amount, host) ? QuantumAmountWire.unsupported(amount, host) : null;
+        } catch (RuntimeException failure) {
+            return "SPP_QUANTUM_AMOUNT_UNSUPPORTED: " + failure.getMessage();
+        }
     }
 
     private String endpointArguments(Reference reference) {

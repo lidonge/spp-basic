@@ -23,11 +23,18 @@ public record LogicalQuantumServiceResponse(
         BoundaryResponse boundaryResponse,
         @JsonDeserialize(using = StrictString.class) String receipt,
         FailureReason failureReason,
-        @JsonInclude(JsonInclude.Include.NON_NULL) List<Balance> balances) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<Balance> balances,
+        /** For a command that carried amount transfers: the net delta applied to each touched quantum (value = delta). */
+        @JsonInclude(JsonInclude.Include.NON_NULL) List<Balance> appliedDeltas) {
 
     public LogicalQuantumServiceResponse(String namespace, String requestKey, String originalRequestKey,
             BoundaryResponse boundaryResponse, String receipt, FailureReason failureReason) {
-        this(namespace, requestKey, originalRequestKey, boundaryResponse, receipt, failureReason, null);
+        this(namespace, requestKey, originalRequestKey, boundaryResponse, receipt, failureReason, null, null);
+    }
+
+    public LogicalQuantumServiceResponse(String namespace, String requestKey, String originalRequestKey,
+            BoundaryResponse boundaryResponse, String receipt, FailureReason failureReason, List<Balance> balances) {
+        this(namespace, requestKey, originalRequestKey, boundaryResponse, receipt, failureReason, balances, null);
     }
 
     /** The business value of one quantum right after this command was applied. */
@@ -59,6 +66,8 @@ public record LogicalQuantumServiceResponse(
         NON_FINITE,
         PRECISION,
         ORIGINAL_NOT_APPLIED,
+        /** The service evaluated an amount expression and rejected it; the message starts with the stable amount code. */
+        AMOUNT_REJECTED,
         UNDETERMINED
     }
 
@@ -83,6 +92,7 @@ public record LogicalQuantumServiceResponse(
 
     public LogicalQuantumServiceResponse {
         if (balances != null) balances = List.copyOf(balances);
+        if (appliedDeltas != null) appliedDeltas = List.copyOf(appliedDeltas);
         if (boundaryResponse == null) {
             if (receipt != null || failureReason != null) {
                 throw new IllegalArgumentException("a response without boundaryResponse carries no receipt or failureReason");

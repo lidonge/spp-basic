@@ -466,6 +466,7 @@ public class GeneratorUtil {
         openApiGenerator.createJavaSpringMustache(yamlOutPath);
         openApiGenerator.createServicesProperties(javaGenRoot);
         openApiGenerator.createConstantProperties(sppDomain, javaGenRoot);
+        openApiGenerator.createPrefabArtifacts(sppDomain, javaGenRoot);
         openApiGenerator.createPhysicalRuntimeProperties(sppDomain, javaGenRoot,
                 physicalProfile, physicalSourceFileNames);
         openApiGenerator.createAppDdlProperties(ddlGenerator, javaGenRoot);
