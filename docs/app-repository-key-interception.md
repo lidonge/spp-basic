@@ -6,8 +6,8 @@ Requirement APP-KEY-1, revision 1. Applies the ownership boundary in
 Use a key interceptor on an explicit repository query when the physical key
 has a different format from the input supplied by the business service.
 
-```spp
-repository(argument(0, CatalogRecord.classification), argument(0, CatalogRecord.code), phases)
+```app
+repository phases where (classification == catalogRecord.classification and code == catalogRecord.code)
     using parameterRecords intercept key {
         classification = "PHS";
         code = "00000000" + classification;

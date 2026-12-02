@@ -50,6 +50,9 @@ deployment-topology license limit. Generated business code does not acquire a
 license merely because this compiler produced it. Application authors choose
 their own distribution terms and dependencies.
 
+The [APP repository guide](docs/app-query-and-persist.md) covers named query
+predicates, explicit write keys and the syntax migration command.
+
 The [custom services example](sdk-tools/samples/custom-services/README.md)
 demonstrates generated persistence, complete-field updates, optimistic version
 conflict protection and an explicitly configured technical service. Official

@@ -74,7 +74,7 @@ every field that identifies one position (the table primary key, or the play key
 of a role), or the compiler reports `PICK_KEY_INCOMPLETE`. Fields that every
 element of the collection shares need not be keyed: when the scenario finds the
 collection with a query keyed by them through a scalar argument of its APP
-repository declaration (`repository(argument(0, Slot.owner), held) findHeld;`,
+repository declaration (`repository held where (owner == key.owner) findHeld;`,
 `findHeld(Slot key, Slot[] held)`), `pick givings by kind = line.kind` is enough.
 If the compiler cannot see that, the fields must be keyed; the pick of a
 collection that is not a parameter is refused by `SPP_QUANTUM_LOOP_ENDPOINT`.

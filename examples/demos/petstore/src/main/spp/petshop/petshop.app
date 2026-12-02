@@ -99,6 +99,7 @@ tables roles {
     }
     table SHOP_GOODS(Goods) {
         primarykey(Goods.sku);
+        index byActive(Goods.active);
         current(Goods.name);
     }
     table SHOP_BUYERS(Buyer) {
@@ -127,7 +128,7 @@ tables contracts {
 
 scope {
     local(in requestContext, out responseContext) {
-        repository(argument(0, Goods.active), Goods[]) using shopRecords listProducts;
+        repository goodsArray where (active == goods.active) using shopRecords listProducts;
         duplicate key(
             Buyer.membershipNumber,
             Goods.sku
