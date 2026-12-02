@@ -140,19 +140,27 @@ requestPolicy
 requestDuration : StringLiteral | IntegerLiteral Identifier;
 
 replyTemplate
-    : {"template".equals(getCurrentToken().getText())}? Identifier key=Identifier '=' StringLiteral ';'
+    : {"template".equals(getCurrentToken().getText())}? Identifier key=replyIdentifier '=' StringLiteral ';'
     ;
 
 replyFormat
     : {"format".equals(getCurrentToken().getText())}? Identifier target=replyField '='
-      (key=Identifier '(' (replyArgument (',' replyArgument)*)? ')' | source=replyField) ';'
+      (key=replyIdentifier '(' (replyArgument (',' replyArgument)*)? ')' | source=replyField) ';'
     ;
 
-replyField : Identifier '.' Identifier ('.' Identifier)*;
-replyArgument : Identifier ':' replyField;
+replyField : replyIdentifier '.' replyIdentifier ('.' replyIdentifier)*;
+replyArgument : name=replyIdentifier ':' replyField;
+// APP keywords can still name SPP fields and template placeholders in a reply declaration.
+replyIdentifier
+    : Identifier
+    | {getCurrentToken().getType() != Identifier
+        && Character.isJavaIdentifierStart(getCurrentToken().getText().codePointAt(0))
+        && getCurrentToken().getText().codePoints().allMatch(Character::isJavaIdentifierPart)}? .
+    ;
 localePresentation
     : {"presentation".equals(getCurrentToken().getText())}? Identifier locale=StringLiteral '{'
-      ({java.util.Set.of("number", "date").contains(getCurrentToken().getText())}? Identifier ':' StringLiteral ';')+ '}'
+      (kind+='number' ':' pattern+=StringLiteral ';'
+      | {"date".equals(getCurrentToken().getText())}? kind+=Identifier ':' pattern+=StringLiteral ';')+ '}'
     ;
 
 internationalization

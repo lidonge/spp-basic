@@ -130,8 +130,8 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     @Override public void enterReplyFormat(AppParser.ReplyFormatContext ctx) {
         var arguments = new java.util.LinkedHashMap<String, String>();
         for (var arg : ctx.replyArgument())
-            if (arguments.putIfAbsent(arg.Identifier().getText(), arg.replyField().getText()) != null)
-                logSppError(arg, "[APP_I18N_DUPLICATE_ARGUMENT] " + arg.Identifier().getText());
+            if (arguments.putIfAbsent(arg.name.getText(), arg.replyField().getText()) != null)
+                logSppError(arg, "[APP_I18N_DUPLICATE_ARGUMENT] " + arg.name.getText());
         var services = ctx.getParent() instanceof AppParser.AnnotateBodyContext body
                 ? body.annotateBodyIdentifier().stream().map(node -> node.getText()).toList()
                 : java.util.List.<String>of();
@@ -144,14 +144,16 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     @Override public void exitReplyField(AppParser.ReplyFieldContext ctx) { }
     @Override public void enterReplyArgument(AppParser.ReplyArgumentContext ctx) { }
     @Override public void exitReplyArgument(AppParser.ReplyArgumentContext ctx) { }
+    @Override public void enterReplyIdentifier(AppParser.ReplyIdentifierContext ctx) { }
+    @Override public void exitReplyIdentifier(AppParser.ReplyIdentifierContext ctx) { }
 
     @Override public void enterLocalePresentation(AppParser.LocalePresentationContext ctx) {
         String locale = normalizeConfigValue(ctx.locale.getText());
         var settings = getCurrentRuleBlock().getReplyFormats().presentation()
                 .computeIfAbsent(locale, unused -> new java.util.LinkedHashMap<>());
-        for (int i = 1; i < ctx.Identifier().size(); i++) {
-            String kind = ctx.Identifier(i).getText();
-            String pattern = normalizeConfigValue(ctx.StringLiteral(i).getText());
+        for (int i = 0; i < ctx.kind.size(); i++) {
+            String kind = ctx.kind.get(i).getText();
+            String pattern = normalizeConfigValue(ctx.pattern.get(i).getText());
             try {
                 if (kind.equals("number"))
                     new java.text.DecimalFormat(pattern, java.text.DecimalFormatSymbols.getInstance(java.util.Locale.forLanguageTag(locale)));
