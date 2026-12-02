@@ -33,6 +33,17 @@ public final class CompilerDiagnostics {
         }
     }
 
+    public static void warning(String code, File file, int line, int column, String message) {
+        var receiver = observer.get();
+        if (receiver != null) {
+            receiver.accept(new RepairDiagnostic(code, "warning", file.toString(), line, column, message,
+                    DiagnosticPages.rule(code, message), message, java.util.List.of(), java.util.List.of(), false));
+        } else {
+            org.slf4j.LoggerFactory.getLogger(CompilerDiagnostics.class).warn("{}:{}:{} [{}] {}",
+                    file, line, column, code, message);
+        }
+    }
+
     public static void error(String code, File file, int line, int column, String message, String hint) {
         var receiver = observer.get();
         if (receiver != null && file != null && message != null)

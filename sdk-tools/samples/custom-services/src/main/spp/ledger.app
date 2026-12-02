@@ -24,7 +24,7 @@ transactions {
 
 scope {
     local {
-        repository(argument(0, Entry.code), Entry) using records findEntry;
+        repository entry where (code == entry.code) using records findEntry;
         moveFunds;
         settleFunds;
         movePosition;

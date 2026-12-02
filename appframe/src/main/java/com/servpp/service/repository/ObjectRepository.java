@@ -117,6 +117,33 @@ public interface ObjectRepository {
         return List.copyOf(filtered);
     }
 
+    /** Read matching rows in ascending range-column order, with repository key order as the tie breaker. */
+    default <T> List<T> findWhere(String objectType, List<RepositoryPredicate> predicates, int limit,
+                                  boolean locked, Class<T> type) {
+        if (predicates.stream().anyMatch(predicate -> predicate.values().isEmpty())) return List.of();
+        boolean equality = predicates.stream().allMatch(predicate -> predicate.condition() == RepositoryPredicate.Condition.EQ);
+        if (equality) {
+            var paths = predicates.stream().map(predicate -> predicate.paths().getFirst()).toList();
+            var values = predicates.stream().map(predicate -> predicate.values().getFirst()).toList();
+            if (locked && limit > 0) throw new UnsupportedOperationException("Repository does not support limited locked reads");
+            var rows = locked ? findByForUpdate(objectType, paths, values, type)
+                    : findBy(objectType, paths, values, type);
+            return limit > 0 && rows.size() > limit ? List.copyOf(rows.subList(0, limit)) : rows;
+        }
+        if (locked) throw new UnsupportedOperationException("Repository does not support locked range or membership reads");
+        var stream = findAll(objectType, type).stream()
+                .filter(row -> predicates.stream().allMatch(predicate -> predicate.matches(path -> readPath(row, path))));
+        var order = RepositoryPredicate.rangeOrder(predicates);
+        if (!order.isEmpty()) stream = stream.sorted((left, right) -> {
+            for (String path : order) {
+                int comparison = RepositoryPredicate.compare(readPath(left, path), readPath(right, path));
+                if (comparison != 0) return comparison;
+            }
+            return 0;
+        });
+        return (limit > 0 ? stream.limit(limit) : stream).toList();
+    }
+
     /** Explicit null match in a bounded lookup, distinct from a missing input. */
     enum NullPredicate { IS_NULL }
 

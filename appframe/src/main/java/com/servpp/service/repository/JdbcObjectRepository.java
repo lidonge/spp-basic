@@ -438,6 +438,16 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     @Override
+    public <T> List<T> findWhere(String objectType, List<RepositoryPredicate> predicates, int limit,
+                                 boolean locked, Class<T> type) {
+        if (!mapped(objectType)) return ObjectRepository.super.findWhere(objectType, predicates, limit, locked, type);
+        if (locked) verifyWriteTransaction();
+        var table = appDdlCatalog.tableForBusinessType(objectType).orElseThrow();
+        return appDdlObjectTableReader.rowsWhere(table, store.getTableName(), predicates, limit, locked)
+                .stream().map(row -> materialize(objectType, row, type)).toList();
+    }
+
+    @Override
     public <T> Optional<T> findUniqueBy(String objectType, List<String> paths, List<?> values, Class<T> type,
                                         String rejectionCode, boolean locked) {
         if (appDdlObjectTableReader == null) throw new IllegalStateException("Unique reads require mapped APP columns");

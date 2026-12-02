@@ -377,6 +377,10 @@ public class SppDomain {
                         || service.getServiceType() != IConstance.ServiceType.query || parameter.getArrayDimension() != 0))
                     errors.add("key marks a scalar condition participant on an atomic query: " + service.getFuncName());
                 if (internalDefault) continue;
+                if (service.getScopeItem() != null && service.getScopeItem().getRepositoryHydrationRules().stream()
+                        .filter(RepositoryHydrationRule::queryForm).flatMap(rule -> rule.keyTargets().stream())
+                        .anyMatch(key -> key.getObjectIdPath().equals("@value") && service.getServiceBody()
+                                .getLocalVar(key.argumentIndex()) == parameter)) continue;
                 var type=parameter.getType();
                 if ("ResultInfo".equals(parameter.getName()))
                     errors.add("ResultInfo is an implicit scenario system participant; do not declare its instance name in the entrance.");
@@ -8874,6 +8878,7 @@ public class SppDomain {
             }
             for (RepositoryHydrationRule rule : service.getScopeItem().getRepositoryHydrationRules()) {
                 validateRepositoryTargetOwnership(service, rule, errors);
+                if (rule.queryForm()) continue;
                 for (RepositoryHydrationRule.KeyTarget target : rule.keyTargets()) {
                     validateArgumentObjectRule("Repository", service,
                             target.argumentIndex(), target.objectPath(), errors);
@@ -9970,11 +9975,11 @@ public class SppDomain {
                 return index >= 0 && index < service.getServiceBody().getSppLocalVarList().size()
                         && service.getServiceBody().getLocalVar(index).getArrayDimension() != 0;
             });
-            if (collectionKey && !isIdentityBatchQuery(service, rule, target))
+            if (!rule.queryForm() && collectionKey && !isIdentityBatchQuery(service, rule, target))
                 errors.add("Repository query " + service.getFuncName()
                         + " collection keys must hydrate the same participant collection.");
             if ((service.getScopeItem().isRepositoryReadLocked() || service.getScopeItem().isOptionalRepository())
-                    && target.getArrayDimension() != 0 && !isIdentityBatchQuery(service, rule, target))
+                    && target.getArrayDimension() != 0 && !rule.queryForm() && !isIdentityBatchQuery(service, rule, target))
                 errors.add("Locked/optional repository query " + service.getFuncName() + " requires a scalar participant; collection queries accept empty results.");
         }
     }
