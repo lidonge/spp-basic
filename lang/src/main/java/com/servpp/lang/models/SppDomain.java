@@ -15,6 +15,21 @@ import java.util.stream.Collectors;
  * @author lidong@date 2023-11-01@version 1.0
  */
 public class SppDomain {
+    private java.nio.file.Path sourceRoot;
+    private final Map<Object, SppSourcePosition> sourcePositions = new java.util.IdentityHashMap<>();
+
+    public void setSourceRoot(java.nio.file.Path root) {
+        sourceRoot = root.toAbsolutePath().normalize();
+    }
+
+    public void recordSource(Object statement, org.antlr.v4.runtime.Token token) {
+        sourcePositions.put(statement, SppSourcePosition.of(sourceRoot, token));
+    }
+
+    public SppSourcePosition sourceOf(Object statement) {
+        return sourcePositions.get(statement);
+    }
+
     private final Map<String, SppConstant> constants = new java.util.LinkedHashMap<>();
     public Map<String, SppConstant> getConstants() { return constants; }
     private static final String DEFAULT_TRANSACTION_MANAGER =

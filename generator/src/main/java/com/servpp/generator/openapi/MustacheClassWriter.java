@@ -128,10 +128,12 @@ public class MustacheClassWriter extends ClassWriterConfig {
         }
         File objPath = new File(clsPath, fileName + IConstance.SUFFIX);
 
-        try (PrintWriter out = new PrintWriter(new FileOutputStream(objPath))) {
+        try (var mappings = SppSourcePosition.capture();
+             PrintWriter out = new PrintWriter(new FileOutputStream(objPath))) {
             String text = renderTemplate(mustacheUrl, cls, null);
 //            out = new PrintWriter(System.out);
-            out.println(CodeFormator.formatCode(text));
+            String formatted = CodeFormator.formatCode(text);
+            out.print(GeneratedSourceMap.extract(formatted, objPath.toPath()));
         }
     }
 

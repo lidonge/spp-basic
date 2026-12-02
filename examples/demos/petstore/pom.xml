@@ -32,7 +32,7 @@
           <javaOutputDirectory>${project.build.directory}/generated-sources/openapi/src/main/java</javaOutputDirectory>
           <basePackage>com.servpp.petdemo.generated</basePackage>
         </configuration>
-        <executions><execution><goals><goal>sppcompile</goal><goal>spptestcompile</goal></goals></execution></executions>
+        <executions><execution><goals><goal>sppcompile</goal><goal>spptestcompile</goal><goal>sppdebug</goal><goal>sppcoverage</goal></goals></execution></executions>
       </plugin>
       <plugin>
         <groupId>org.openapitools</groupId><artifactId>openapi-generator-maven-plugin</artifactId><version>7.1.0</version>

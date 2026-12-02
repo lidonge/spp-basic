@@ -165,6 +165,84 @@ A signed lease determines offline validity; network failure does not extend its
 hard deadline. A source build lacking production trust material is expected to
 refuse authorization.
 
+## Native S++ tests
+
+Add `.spptest` files under `src/test/spp`. The file declares a domain and can
+declare an APP deployment with `application name;`. Each unit data row and
+functional test starts a generated application with a private H2 database.
+
+```spp
+domain petshop;
+application petstore;
+
+unit test "Stock receipt requires a positive quantity" for checkStockReceiptQuantity {
+    cases (quantity, expected) { (2, 2); (10, 10) }
+    given stockReceiptAgreement { quantity = quantity }
+    expect accepted;
+    expect stockReceiptAgreement.quantity == expected;
+}
+
+test "A blank buyer credential is rejected" scenario placeShopOrder {
+    request { buyer = { membershipNumber = "" } }
+    expect rejected MEMBERSHIP_NUMBER_REQUIRED;
+}
+```
+
+A unit test starts its atomic service when it reaches the first expectation.
+A functional test can send multiple scenario requests, using `request Scenario
+{ ... }` for subsequent scenarios. Use the S++ participant name to group
+request facts. Unqualified fields work when exactly one participant has that
+field. `reply.path` reads the latest reply in expectations and can provide the
+input to a later request. Use `reply.orders[0].status` to index a collection and
+`reply.orders.size` to count its rows.
+
+`given Entity key { ... }` seeds an APP-mapped type with a generated insert
+rule. The key can be quoted for values containing punctuation. Use
+`expect Entity key.field == value` to read its stored state. A named
+`fixture` can hold shared statements, and `use name;` inserts them into the
+test. Expectations include acceptance, rejection codes, equality, ordered
+comparisons, committed transfers, and the number of committed quantum
+transactions in the most recent request. The runner checks quantum conservation
+automatically after each invocation.
+
+Use `fake domain.service returns { ... }` for cross-domain calls. Name returned
+fields or wrap them in a provider participant name. Supply collections as
+`participant = [{field = value}]`, or use `rows` for a single output
+collection. A quantum provider fake can declare the effects to apply through
+the existing settlement with `transfers = [{ from = "source.balance";
+to = "destination.balance"; amount = 5 }]`. An indexed participant such as
+`stockLines[0].available` selects a collection row. The runner fails the test
+at the request line when a call lacks a fake.
+
+For Maven, bind the generator's `spptestcompile` goal to
+`generate-test-sources` and include JUnit Jupiter and H2 in test scope.
+Petstore also uses Vintage to run its existing JUnit 4 tests on the same
+platform. From the Maven module containing the tests, run:
+
+```sh
+spp test
+spp test --unit
+spp test --functional --file checkout.spptest --name "Empty cart"
+```
+
+In a source checkout, the launcher is `sdk-tools/basic-cli/spp`. The shaded
+basic CLI JAR also accepts `test` as its first argument. The command reports
+S++ file and line, expected and actual values, and returns a nonzero status
+for a failure or an empty selection.
+
+Bind `sppdebug` to `process-classes` and `sppcoverage` to `test` for source
+maps and coverage. The report is `target/spp-coverage/coverage.tsv` and records
+the tests selected in the current run. It gives executable source lines and
+both outcomes of mapped conditions, including S++ `if`, `require` and
+scenario checks. A transfer's executable body counts toward line coverage.
+Class files expose `SPP` through JSR-45, and Java remains the default
+stratum. The JDK debugger interface can resolve S++ lines explicitly.
+Debugger for Java 0.60.0 still needs S++ editor-side breakpoint translation.
+[Debugger for Java breakpoint handler](https://github.com/microsoft/java-debug/blob/0.53.2/com.microsoft.java.debug.core/src/main/java/com/microsoft/java/debug/core/adapter/handler/SetBreakpointsRequestHandler.java#L285-L317)
+
+See the [Petstore test suite](../../examples/demos/petstore/src/test/spp/checkout.spptest)
+and [Maven configuration](../../examples/demos/petstore/pom.xml).
+
 ## VS Code
 
 Install a verified `.vsix` using **Extensions → … → Install from VSIX…**, or:

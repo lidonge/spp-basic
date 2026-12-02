@@ -66,6 +66,7 @@ public final class SppTestRun implements AutoCloseable {
         this.unit = unit;
         this.unitService = unitService;
         CrossDomainHook.install(new Faker());
+        SppCoverage.begin();
     }
 
     public static SppTestRun functional(String file, String testName, String domain, String application, String urlProperty) {
@@ -745,7 +746,8 @@ public final class SppTestRun implements AutoCloseable {
     @Override public void close() {
         if (closed) return;
         closed = true;
-        app.close();
+        try { SppCoverage.end(); }
+        finally { app.close(); }
     }
 
     private static String rootMessage(Throwable failure) {

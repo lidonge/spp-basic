@@ -51,6 +51,10 @@ public class SppService extends SppClass{
     public void setDeclaringDomain(SppDomain domain) { declaringDomain = domain; }
     public SppDomain getDeclaringDomain() { return declaringDomain; }
 
+    public SppSourcePosition sourceOf(Object statement) {
+        return declaringDomain == null || !SppSourcePosition.capturing() ? null : declaringDomain.sourceOf(statement);
+    }
+
     private boolean domainQualifiedDeployment;
     public void setDomainQualifiedDeployment(boolean qualified) { domainQualifiedDeployment = qualified; }
     public String getDeploymentServiceName() { return domainQualifiedDeployment ? getDomainName() + "." + getFuncName() : getFuncName(); }
@@ -679,6 +683,9 @@ public class SppService extends SppClass{
         String condition = call.getIdentityTarget() != null
                 ? "com.servpp.service.runtime.BusinessChecks.identify(" + NameUtil.getNameCall(call.getIdentityTarget()) + ")"
                 : "com.servpp.service.runtime.BusinessChecks.evaluate(() -> " + scenarioInvocation(call) + ").passed()";
+        condition = SppSourcePosition.condition(sourceOf(call), condition);
+        SppSourcePosition position = sourceOf(call);
+        if (position != null) java.append(position.start());
         if (call.getGuardStatements() != null) {
             indent(java, indent).append("if (").append(condition).append(") {\n");
             appendTransparentBody(java, call.getGuardStatements(), indent);
@@ -691,6 +698,7 @@ public class SppService extends SppClass{
             indent(java, indent + 4).append("break ").append(scenarioBlocks.element()).append(";\n");
             indent(java, indent).append("}\n");
         }
+        if (position != null) java.append(SppSourcePosition.END).append('\n');
     }
 
     /**
@@ -1152,6 +1160,13 @@ public class SppService extends SppClass{
     }
 
     private void appendScenarioStatement(StringBuilder java, IServiceBodyStatement statement, int indent) {
+        SppSourcePosition position = sourceOf(statement);
+        if (position != null) java.append(position.start());
+        renderScenarioStatement(java, statement, indent);
+        if (position != null) java.append(SppSourcePosition.END).append('\n');
+    }
+
+    private void renderScenarioStatement(StringBuilder java, IServiceBodyStatement statement, int indent) {
         if (statement instanceof TransactionFailureBlock failureBlock) {
             indent(java, indent).append("com.servpp.service.transaction.TransactionFailureHandling.execute(ResultInfo, ")
                     .append(NameUtil.getNameCall(failureBlock.getContractTarget())).append(", () -> {\n");
@@ -1242,7 +1257,8 @@ public class SppService extends SppClass{
                 indent(java, indent + 4).append("@Override\n");
             }
             indent(java, indent + 4).append("public void execute() {\n");
-            indent(java, indent + 8).append(scenarioInvocation(serviceCall)).append(";\n");
+            indent(java, indent + 8).append(SppSourcePosition.wrap(sourceOf(serviceCall),
+                    scenarioInvocation(serviceCall) + ";"));
             indent(java, indent + 4).append("}\n");
             indent(java, indent).append("}");
         } else if (statement instanceof ConditionalBlock conditional) {
@@ -1281,7 +1297,7 @@ public class SppService extends SppClass{
     private void appendConditional(StringBuilder java, ConditionalBlock block, int indent) {
         String condition = new com.servpp.lang.models.app.expr.NumericJavaRenderer(this)
                 .condition(block.getCondition());
-        indent(java, indent).append("if (").append(condition).append(") {\n");
+        indent(java, indent).append("if (").append(SppSourcePosition.condition(sourceOf(block), condition)).append(") {\n");
         appendTransparentBody(java, block.getThenStatements(), indent);
         indent(java, indent).append("}");
         if (!block.getElseStatements().isEmpty()) {

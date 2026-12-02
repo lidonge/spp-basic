@@ -9,6 +9,7 @@ import com.servpp.lang.models.SppField;
 import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.SppParameter;
 import com.servpp.lang.models.SppService;
+import com.servpp.lang.models.SppSourcePosition;
 import com.servpp.lang.models.app.NumericBinding;
 
 /** Lowers the original mathematical AST using the selected physical field types. */
@@ -20,6 +21,14 @@ public final class NumericJavaRenderer {
     public NumericJavaRenderer(SppService service) { this.service = service; }
 
     public String statement(IJavaStatement statement) {
+        return SppSourcePosition.wrap(service.sourceOf(statement), renderStatement(statement));
+    }
+
+    private String decision(IJavaStatement statement, IExpression expression) {
+        return SppSourcePosition.condition(service.sourceOf(statement), condition(expression));
+    }
+
+    private String renderStatement(IJavaStatement statement) {
         if (statement instanceof QuantumTransferStatement transfer) { return transfer(transfer); }
         if (statement instanceof CalculationServiceCall call) {
             String type = call.callee.getBasePackage() + "." + call.callee.getDomainName() + ".handler." + call.callee.getName();
@@ -40,14 +49,14 @@ public final class NumericJavaRenderer {
         }
         if (statement instanceof CalculationControl control) { return control(control); }
         if (statement instanceof CalculationRule rule) {
-            String result = "if (" + condition(rule.getCondition()) + ") {\n" + statements(rule.getWhenTrue()) + "}";
+            String result = "if (" + decision(rule, rule.getCondition()) + ") {\n" + statements(rule.getWhenTrue()) + "}";
             if (!rule.getWhenFalse().isEmpty()) { result += " else {\n" + statements(rule.getWhenFalse()) + "}"; }
             return result;
         }
         if (statement instanceof RequireStatement require) {
             if (service.isDeclaredQuantumService()) return "com.servpp.service.transaction.QuantumConstraintProvider.check("
-                    + condition(require.getCondition()) + ", " + require.getMessage() + ");";
-            return "if (!(" + condition(require.getCondition()) + ")) { com.servpp.service.runtime.BusinessChecks.fail("
+                    + decision(require, require.getCondition()) + ", " + require.getMessage() + ");";
+            return "if (!(" + decision(require, require.getCondition()) + ")) { com.servpp.service.runtime.BusinessChecks.fail("
                     + require.renderMessage(this::expression) + "); return; }";
         }
         if (statement instanceof IOperationExpression operation) { return expression(operation) + ";"; }
@@ -151,9 +160,9 @@ public final class NumericJavaRenderer {
         return switch (control.kind) {
             case BLOCK -> "{\n" + statements(control.body) + "}";
             case LOCAL -> declaration(control) + ";\n" + statements(control.body);
-            case WHILE -> "while (" + expression(control.condition) + ") {\n" + statements(control.body) + "}";
+            case WHILE -> "while (" + decision(control, control.condition) + ") {\n" + statements(control.body) + "}";
             case FOR -> "{ for (" + header(control.init) + "; "
-                    + (control.condition == null ? "true" : expression(control.condition)) + "; "
+                    + (control.condition == null ? "true" : decision(control, control.condition)) + "; "
                     + header(control.update) + ") {\n" + statements(control.body) + "} }";
             case EACH -> each(control);
             case PICK -> pick(control);

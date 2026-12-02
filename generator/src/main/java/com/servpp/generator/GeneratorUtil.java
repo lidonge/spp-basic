@@ -81,6 +81,7 @@ public class GeneratorUtil {
             }
         }
         for (var source : sppFiles) source.compiler().declareParticipantTypes(source.tree());
+        project.getSppDomainMap().values().forEach(domain -> domain.setSourceRoot(sppSourceDirectory.toPath()));
         java.util.Map<SppDomain, SppGeneralHandler> sppHandlers = new java.util.LinkedHashMap<>();
         for (var source : sppFiles) {
             var handler = source.compiler().compile(source.tree(), names);

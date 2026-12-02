@@ -34,7 +34,20 @@ Version 5.1.0 is the latest CosId release; it is built for Java 21 and later, an
 `org.jspecify:jspecify` (Apache-2.0) and `org.slf4j:slf4j-api` (MIT). The module is not part of `appframe`:
 applications that do not use it do not receive CosId.
 
-## Test-only dependency
+## Native testing and source maps
+
+The Maven class-file step uses OW2 ASM (`org.ow2.asm:asm` and `asm-tree`,
+version 9.10.1) under the BSD 3-Clause License. Both are resolved from Maven
+Central. The source distribution contains no ASM implementation files.
+The generator JAR includes the upstream notice under
+`META-INF/licenses/OW2-ASM.txt`.
+[ASM 9.10.1 source distribution](https://repo.maven.apache.org/maven2/org/ow2/asm/asm/9.10.1/asm-9.10.1-sources.jar)
+
+Petstore uses the JUnit Jupiter and Vintage engines (5.10.2) in test scope.
+JUnit 5 is distributed under the Eclipse Public License 2.0.
+[JUnit 5 license](https://github.com/junit-team/junit5/blob/r5.10.2/LICENSE.md)
+
+## Other test-only dependencies
 
 `appframe` tests generate certificates with BouncyCastle (`org.bouncycastle:bcpkix-jdk18on`, version 1.77),
 Copyright The Legion of the Bouncy Castle Inc., under the Bouncy Castle License (MIT-style). It has test scope, is

@@ -19,7 +19,13 @@ public final class BusinessCalculationCompiler {
         for (var child : ctx.calculationStatement()) { statements.add(statement(child, domain)); }
         return statements;
     }
-    private static IJavaStatement statement(SppParser.CalculationStatementContext ctx, com.servpp.lang.models.SppDomain domain) {
+    private static IJavaStatement statement(SppParser.CalculationStatementContext ctx, SppDomain domain) {
+        IJavaStatement result = parseStatement(ctx, domain);
+        domain.recordSource(result, ctx.getStart());
+        return result;
+    }
+
+    private static IJavaStatement parseStatement(SppParser.CalculationStatementContext ctx, SppDomain domain) {
         if (ctx.pickLocal() != null) { return pick(ctx.pickLocal(), domain); }
         String keyword = ctx.getChild(0).getText();
         if (ctx.quantumTransfer() != null) {
@@ -96,6 +102,7 @@ public final class BusinessCalculationCompiler {
                 CalculationControl entry = new CalculationControl(CalculationControl.Kind.CASE);
                 entry.condition = group.expression() == null ? null : expression(group.expression(), domain);
                 for (var child : group.calculationStatement()) { entry.body.add(statement(child, domain)); }
+                domain.recordSource(entry, group.getStart());
                 control.body.add(entry);
             }
             return control;

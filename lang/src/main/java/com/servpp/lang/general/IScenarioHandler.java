@@ -44,6 +44,7 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
             SystemResultModels.enable(sppScenario, getSppDomain());
         ExecuteBlock executeBlock = createExecuteBlock(sppScenario.getScenarioType());
 
+        getSppDomain().recordSource(executeBlock, ctx.getStart());
         push(executeBlock);
     }
 
@@ -66,6 +67,7 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
     default void enterSerialgroup(@NotNull SppParser.SerialgroupContext ctx){
         ExecuteBlock executeBlock = createExecuteBlock(ScenarioType.serial);
 
+        getSppDomain().recordSource(executeBlock, ctx.getStart());
         push(executeBlock);
     }
 
@@ -78,6 +80,7 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
     default void enterParallelgroup(@NotNull SppParser.ParallelgroupContext ctx){
         ExecuteBlock executeBlock = createExecuteBlock(ScenarioType.parallel);
 
+        getSppDomain().recordSource(executeBlock, ctx.getStart());
         push(executeBlock);
     }
     @Override
@@ -98,6 +101,7 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
             condition = invalid;
         }
         ConditionalBlock block = new ConditionalBlock(condition);
+        getSppDomain().recordSource(block, ctx.getStart());
         getCurrentServiceBaseBody().addServiceCall(block);
         push(block);
     }
@@ -118,6 +122,7 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
         ServiceBaseBody serviceBaseBody = getCurrentServiceBaseBody();
         if (ctx.transactionFailure() != null) {
             var failureBlock = new com.servpp.lang.models.TransactionFailureBlock();
+            getSppDomain().recordSource(failureBlock, ctx.getStart());
             if (ctx.transactionFailure().qualifiedName() != null)
                 failureBlock.setContractTarget(ctx.transactionFailure().qualifiedName().getText());
             serviceBaseBody.addServiceCall(failureBlock);
@@ -125,6 +130,7 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
             serviceBaseBody = failureBlock;
         }
         TransactionBlock transactionBlock = new TransactionBlock();
+        getSppDomain().recordSource(transactionBlock, ctx.getStart());
         if (ctx.transactionPropagation() != null) {
             transactionBlock.setPropagation(ctx.transactionPropagation().getText());
         }
@@ -162,6 +168,7 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
         if (!(getSppDomain().getCurrentClass() instanceof SppScenario)) return;
         if (ctx.Identifier() == null) {
             SppServiceCall call = new SppServiceCall();
+            getSppDomain().recordSource(call, ctx.getStart());
             call.setIdentityTarget(NameUtil.normalizeParticipantReference(ctx.qualifiedName().getText()));
             call.setBreaksTransaction(ctx.transactionBreak() != null);
             getCurrentServiceBaseBody().addServiceCall(call);
@@ -173,6 +180,7 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
         SppDomain checker = checkClass(ctx,serviceClassName);
         SppService currentCLass = (SppService) checker.getCurrentClass();
         SppServiceCall sppServiceCall = new SppServiceCall();
+        checker.recordSource(sppServiceCall, ctx.getStart());
         sppServiceCall.sourceLocation = com.servpp.lang.general.expr.BusinessCalculationCompiler.sourceLocation(ctx.getStart());
         sppServiceCall.setUniqueRead(ctx.uniqueModifier() != null);
         if (ctx.rejection != null) sppServiceCall.setUniqueCodeName(ctx.rejection.getText());
