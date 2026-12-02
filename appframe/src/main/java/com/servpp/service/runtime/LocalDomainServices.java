@@ -296,8 +296,14 @@ public final class LocalDomainServices {
             projected[index] = fresh;
         }
         var blankKeys = BlankReadKeys.capture(participants);
+        var fake = CrossDomainHook.handlerFor(qualifiedService);
         Runnable action = () -> BlankReadKeys.project(blankKeys, projected, () -> {
-            if (CrossDomainHook.intercepts(qualifiedService)) { CrossDomainHook.call(qualifiedService, projected, query); return; }
+            if (fake != null) {
+                var names = service instanceof ScopeMetadataProvider metadata
+                        ? metadata.getServiceParameterNames() : java.util.List.<String>of();
+                fake.call(qualifiedService, projected, query, types, names);
+                return;
+            }
             try (var ignored = GeneratedServiceEntry.hydration(query)) { method.invoke(service, projected); }
             catch (InvocationTargetException failure) {
                 Throwable cause = failure.getCause();
@@ -308,7 +314,7 @@ public final class LocalDomainServices {
         });
         var bounds = com.servpp.service.transaction.QuantumInvocationBounds.project(participants, projected);
         var manager = DefaultTransactionManager.getInstance();
-        if (remote) {
+        if (remote && fake == null) {
             Object[] returned = DomainServiceRouter.invoke(qualifiedService,service,projected,types,blankKeys);
             for (int index = 0; index < projected.length; index++) {
                 projected[index] = returned[index];

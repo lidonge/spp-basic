@@ -1,0 +1,498 @@
+domain petshop;
+application petstore;
+
+fixture openShop {
+    fake product.listCatalogue returns {
+        rows = [
+            { sku = "CAT-001"; active = true; name = "British Shorthair"; category = "Cats"; cost = 800 },
+            { sku = "FOOD-001"; active = true; name = "Everyday cat food"; category = "Food"; cost = 20 },
+            { sku = "TOY-001"; active = true; name = "Cat teaser wand"; category = "Accessories"; cost = 6 },
+            { sku = "DOG-001"; active = true; name = "Corgi puppy"; category = "Dogs"; cost = 1900 }
+        ]
+    }
+    fake product.findProduct returns {}
+    fake customer.findPerson returns { name = "Alex Taylor"; email = "pet@example.test"; address = "123 Main Street" }
+    fake customer.insertPerson returns {}
+    fake inventory.insertStockLine returns {}
+    fake inventory.insertStockSupply returns {}
+    fake inventory.initializeInventory returns {
+        stockLines = [
+            { goods = { sku = "CAT-001" } }, { goods = { sku = "FOOD-001" } },
+            { goods = { sku = "TOY-001" } }, { goods = { sku = "DOG-001" } }
+        ];
+        stockSupplys = [
+            { goods = { sku = "CAT-001" } }, { goods = { sku = "FOOD-001" } },
+            { goods = { sku = "TOY-001" } }, { goods = { sku = "DOG-001" } }
+        ]
+    }
+    request initializeStore {
+        storeOpeningAgreement = { tradingName = "Test merchant"; shopName = "Test pet shop" }
+    }
+    expect accepted;
+}
+
+fixture registerBuyer {
+    request registerShopCustomer {
+        buyer = {
+            membershipNumber = "TEST-BUYER";
+            name = "Alex Taylor";
+            email = "pet@example.test";
+            address = "123 Main Street";
+            tier = NORMAL
+        }
+    }
+    expect accepted;
+}
+
+fixture fundedStock {
+    fake inventory.findStockLineCollection returns {
+        stockLines = [{ goods = { sku = "FOOD-001" }; available = 10; reserved = 0; sold = 0 }]
+    }
+    fake inventory.reserveInventory returns {
+        transfers = [{ from = "stockLines[0].available"; to = "stockLines[0].reserved"; amount = 2 }]
+    }
+    fake inventory.shipInventory returns {
+        transfers = [{ from = "stockLines[0].reserved"; to = "stockLines[0].sold"; amount = 2 }]
+    }
+    given StockLine "CAT-001" { goods = { sku = "CAT-001" }; available = 10 }
+    given StockLine "FOOD-001" { goods = { sku = "FOOD-001" }; available = 10 }
+    given StockLine "TOY-001" { goods = { sku = "TOY-001" }; available = 10 }
+    given StockLine "DOG-001" { goods = { sku = "DOG-001" }; available = 10 }
+
+    request fundShopWallet { buyer = { membershipNumber = "TEST-BUYER" }; walletFundingAgreement = { amount = 5000 } }
+    expect accepted;
+}
+
+fixture twoFoodItems {
+    request setCartQuantity {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        goods = { sku = "FOOD-001" };
+        cartQuantityAgreement = { quantity = 2 }
+    }
+    expect accepted;
+}
+
+test "Happy path places, pays, ships and delivers the order" scenario placeShopOrder {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    use twoFoodItems;
+    request { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.shopOrder.status == UNPAID;
+    expect reply.shopOrder.total == 67.80;
+    expect transfer StockLine "FOOD-001".available -> StockLine "FOOD-001".reserved : 2;
+    request payShopOrder {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber }
+    }
+    expect accepted;
+    expect transfer Buyer "TEST-BUYER".wallet -> Merchant "MERCHANT-001".cash : 67.80;
+    expect journal count 1;
+    expect Buyer "TEST-BUYER".wallet == 4932.20;
+    expect Merchant "MERCHANT-001".cash == 67.80;
+    fake inventory.findStockLineCollection returns {
+        stockLines = [{ goods = { sku = "FOOD-001" }; available = 8; reserved = 2; sold = 0 }]
+    }
+    request shipShopOrder {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber };
+        shipmentAgreement = { tracking = "TRACK-SPP-001" }
+    }
+    expect accepted;
+    request deliverShopOrder {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber }
+    }
+    expect accepted;
+    expect reply.shopOrder.status == DELIVERED;
+    expect StockLine "FOOD-001".available == 8;
+    expect StockLine "FOOD-001".reserved == 0;
+    expect StockLine "FOOD-001".sold == 2;
+}
+
+test "Empty cart is rejected without creating an order" scenario placeShopOrder {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    request { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect rejected EMPTY_CART;
+    expect journal count 0;
+    request readShopOrders { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect reply.shopOrders.size == 0;
+}
+
+test "Oversell is rejected without reserving stock" scenario placeShopOrder {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    request setCartQuantity {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        goods = { sku = "FOOD-001" };
+        cartQuantityAgreement = { quantity = 11 }
+    }
+    expect accepted;
+    request { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect rejected INSUFFICIENT_STOCK;
+    expect journal count 0;
+    expect StockLine "FOOD-001".available == 10;
+    expect StockLine "FOOD-001".reserved == 0;
+    request readShopOrders { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect reply.shopOrders.size == 0;
+}
+
+test "Duplicate registration preserves customer profile and wallet" scenario registerShopCustomer {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    request {
+        buyer = {
+            membershipNumber = "TEST-BUYER"; name = "Duplicate buyer";
+            email = "duplicate@example.test"; address = "456 Main Street"; tier = NORMAL
+        }
+    }
+    expect rejected CUSTOMER_EXISTS;
+    expect journal count 0;
+    expect Buyer "TEST-BUYER".wallet == 5000;
+    request readShopCustomer { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.buyer.name == "Alex Taylor";
+}
+
+test "A preview quotes the cart without creating an order" scenario previewShopOrder {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    use twoFoodItems;
+    request { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.shopOrder.total == 67.80;
+    expect journal count 0;
+    expect StockLine "FOOD-001".available == 10;
+    request readShopOrders { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.shopOrders.size == 0;
+    request readShopCart { cart = { buyer = { membershipNumber = "TEST-BUYER" } } }
+    expect accepted;
+    expect reply.cart.lines.size == 1;
+    expect reply.cart.lines[0].quantity == 2;
+}
+
+test "An unpaid cancellation releases the reservation without moving money" scenario cancelUnpaidShopOrder {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    use twoFoodItems;
+    request placeShopOrder { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    fake inventory.findStockLineCollection returns {
+        stockLines = [{ goods = { sku = "FOOD-001" }; available = 8; reserved = 2; sold = 0 }]
+    }
+    fake inventory.releaseUnpaidInventory returns {
+        transfers = [{ from = "stockLines[0].reserved"; to = "stockLines[0].available"; amount = 2 }]
+    }
+    request {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber };
+        unpaidCancellationAgreement = { reason = "Changed mind" }
+    }
+    expect accepted;
+    expect reply.shopOrder.status == CANCELLED;
+    expect transfer StockLine "FOOD-001".reserved -> StockLine "FOOD-001".available : 2;
+    expect StockLine "FOOD-001".available == 10;
+    expect StockLine "FOOD-001".reserved == 0;
+    expect Buyer "TEST-BUYER".wallet == 5000;
+    expect Merchant "MERCHANT-001".cash == 0;
+}
+
+test "VIP checkout applies its discount before payment" scenario placeShopOrder {
+    use openShop;
+    request registerShopCustomer {
+        buyer = {
+            membershipNumber = "TEST-BUYER"; name = "Alex Taylor";
+            email = "pet@example.test"; address = "123 Main Street"; tier = VIP
+        }
+    }
+    expect accepted;
+    use fundedStock;
+    fake inventory.reserveInventory returns {
+        transfers = [{ from = "stockLines[0].available"; to = "stockLines[0].reserved"; amount = 4 }]
+    }
+    request setCartQuantity {
+        buyer = { membershipNumber = "TEST-BUYER" }; goods = { sku = "FOOD-001" };
+        cartQuantityAgreement = { quantity = 4 }
+    }
+    expect accepted;
+    request { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.shopOrder.discount == 11.96;
+    expect reply.shopOrder.total == 107.64;
+    request payShopOrder {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber }
+    }
+    expect accepted;
+    expect Buyer "TEST-BUYER".wallet == 4892.36;
+    expect Merchant "MERCHANT-001".cash == 107.64;
+}
+
+fixture placedFoodOrder {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    use twoFoodItems;
+    request placeShopOrder { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+}
+
+fixture paidFoodOrder {
+    use placedFoodOrder;
+    request payShopOrder {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber }
+    }
+    expect accepted;
+}
+
+fixture shippedFoodOrder {
+    use paidFoodOrder;
+    fake inventory.findStockLineCollection returns {
+        stockLines = [{ goods = { sku = "FOOD-001" }; available = 8; reserved = 2; sold = 0 }]
+    }
+    request shipShopOrder {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber };
+        shipmentAgreement = { tracking = "TRACK-SPP-001" }
+    }
+    expect accepted;
+}
+
+test "A paid cancellation refunds the wallet and releases the stock" scenario cancelPaidShopOrder {
+    use paidFoodOrder;
+    fake inventory.findStockLineCollection returns {
+        stockLines = [{ goods = { sku = "FOOD-001" }; available = 8; reserved = 2; sold = 0 }]
+    }
+    fake inventory.releasePaidInventory returns {
+        transfers = [{ from = "stockLines[0].reserved"; to = "stockLines[0].available"; amount = 2 }]
+    }
+    request {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber };
+        paidCancellationAgreement = { reason = "Changed mind" }
+    }
+    expect accepted;
+    expect reply.shopOrder.status == CANCELLED;
+    expect transfer Merchant "MERCHANT-001".cash -> Buyer "TEST-BUYER".wallet : 67.80;
+    expect Buyer "TEST-BUYER".wallet == 5000;
+    expect Merchant "MERCHANT-001".cash == 0;
+    expect StockLine "FOOD-001".available == 10;
+    expect StockLine "FOOD-001".reserved == 0;
+}
+
+test "A shipped order rejects cancellation and preserves settlement" scenario cancelPaidShopOrder {
+    use shippedFoodOrder;
+    request {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber };
+        paidCancellationAgreement = { reason = "Changed mind" }
+    }
+    expect rejected ORDER_NOT_CANCELLABLE;
+    expect journal count 0;
+    expect Buyer "TEST-BUYER".wallet == 4932.20;
+    expect Merchant "MERCHANT-001".cash == 67.80;
+    expect StockLine "FOOD-001".available == 8;
+    expect StockLine "FOOD-001".reserved == 0;
+    expect StockLine "FOOD-001".sold == 2;
+}
+
+test "Approving a return refunds the payment and restores stock" scenario approveShopReturn {
+    use shippedFoodOrder;
+    request deliverShopOrder {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber }
+    }
+    expect accepted;
+    request requestShopReturn {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber };
+        returnRequestAgreement = { reason = "Changed mind" }
+    }
+    expect accepted;
+    expect reply.shopOrder.status == RETURN_REQUESTED;
+    fake inventory.findStockLineCollection returns {
+        stockLines = [{ goods = { sku = "FOOD-001" }; available = 8; reserved = 0; sold = 2 }]
+    }
+    fake inventory.returnInventory returns {
+        transfers = [{ from = "stockLines[0].sold"; to = "stockLines[0].available"; amount = 2 }]
+    }
+    request {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber }
+    }
+    expect accepted;
+    expect reply.shopOrder.status == RETURNED;
+    expect Buyer "TEST-BUYER".wallet == 5000;
+    expect Merchant "MERCHANT-001".cash == 0;
+    expect StockLine "FOOD-001".available == 10;
+    expect StockLine "FOOD-001".reserved == 0;
+    expect StockLine "FOOD-001".sold == 0;
+}
+
+test "Insufficient funds leave the order unpaid and its stock reserved" scenario payShopOrder {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    fake inventory.findStockLineCollection returns {
+        stockLines = [{ goods = { sku = "DOG-001" }; available = 10; reserved = 0; sold = 0 }]
+    }
+    fake inventory.reserveInventory returns {
+        transfers = [{ from = "stockLines[0].available"; to = "stockLines[0].reserved"; amount = 3 }]
+    }
+    request setCartQuantity {
+        buyer = { membershipNumber = "TEST-BUYER" }; goods = { sku = "DOG-001" };
+        cartQuantityAgreement = { quantity = 3 }
+    }
+    expect accepted;
+    request placeShopOrder { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    request {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber }
+    }
+    expect rejected INSUFFICIENT_FUNDS;
+    expect journal count 0;
+    expect Buyer "TEST-BUYER".wallet == 5000;
+    expect Merchant "MERCHANT-001".cash == 0;
+    expect StockLine "DOG-001".available == 7;
+    expect StockLine "DOG-001".reserved == 3;
+    request readShopOrders { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.shopOrders.size == 1;
+    expect reply.shopOrders[0].status == UNPAID;
+}
+
+test "Removing and clearing cart items preserves stock" scenario removeCartItem {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    use twoFoodItems;
+    request { buyer = { membershipNumber = "TEST-BUYER" }; goods = { sku = "FOOD-001" } }
+    expect accepted;
+    request readShopCart { cart = { buyer = { membershipNumber = "TEST-BUYER" } } }
+    expect accepted;
+    expect reply.cart.lines.size == 0;
+    use twoFoodItems;
+    request clearShopCart { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    request readShopCart { cart = { buyer = { membershipNumber = "TEST-BUYER" } } }
+    expect accepted;
+    expect reply.cart.lines.size == 0;
+    expect StockLine "FOOD-001".available == 10;
+}
+
+test "Adding to an existing cart line increases its quantity" scenario addCartItem {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    use twoFoodItems;
+    request {
+        buyer = { membershipNumber = "TEST-BUYER" }; goods = { sku = "FOOD-001" };
+        cartAdditionAgreement = { quantity = 3 }
+    }
+    expect accepted;
+    request readShopCart { cart = { buyer = { membershipNumber = "TEST-BUYER" } } }
+    expect accepted;
+    expect reply.cart.lines.size == 1;
+    expect reply.cart.lines[0].quantity == 5;
+    fake inventory.reserveInventory returns {
+        transfers = [{ from = "stockLines[0].available"; to = "stockLines[0].reserved"; amount = 5 }]
+    }
+    request placeShopOrder { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.shopOrder.total == 149.50;
+}
+
+test "Two distinct products are priced and reserved separately" scenario placeShopOrder {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    use twoFoodItems;
+    request setCartQuantity {
+        buyer = { membershipNumber = "TEST-BUYER" }; goods = { sku = "TOY-001" };
+        cartQuantityAgreement = { quantity = 1 }
+    }
+    expect accepted;
+    fake inventory.findStockLineCollection returns {
+        stockLines = [
+            { goods = { sku = "FOOD-001" }; available = 10; reserved = 0; sold = 0 },
+            { goods = { sku = "TOY-001" }; available = 10; reserved = 0; sold = 0 }
+        ]
+    }
+    fake inventory.reserveInventory returns {
+        transfers = [
+            { from = "stockLines[0].available"; to = "stockLines[0].reserved"; amount = 2 },
+            { from = "stockLines[1].available"; to = "stockLines[1].reserved"; amount = 1 }
+        ]
+    }
+    request { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.shopOrder.lines.size == 2;
+    expect reply.shopOrder.subtotal == 72.15;
+    expect reply.shopOrder.total == 80.15;
+    expect StockLine "FOOD-001".available == 8;
+    expect StockLine "TOY-001".available == 9;
+    expect StockLine "FOOD-001".reserved == 2;
+    expect StockLine "TOY-001".reserved == 1;
+}
+
+test "One oversold item prevents the whole multi-item order" scenario placeShopOrder {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    use twoFoodItems;
+    request setCartQuantity {
+        buyer = { membershipNumber = "TEST-BUYER" }; goods = { sku = "TOY-001" };
+        cartQuantityAgreement = { quantity = 11 }
+    }
+    expect accepted;
+    fake inventory.findStockLineCollection returns {
+        stockLines = [
+            { goods = { sku = "FOOD-001" }; available = 10; reserved = 0; sold = 0 },
+            { goods = { sku = "TOY-001" }; available = 10; reserved = 0; sold = 0 }
+        ]
+    }
+    request { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect rejected INSUFFICIENT_STOCK;
+    expect journal count 0;
+    expect StockLine "FOOD-001".available == 10;
+    expect StockLine "TOY-001".available == 10;
+    expect StockLine "FOOD-001".reserved == 0;
+    expect StockLine "TOY-001".reserved == 0;
+    request readShopOrders { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.shopOrders.size == 0;
+}
+
+test "Invalid profile update preserves the stored customer name" scenario updateShopCustomer {
+    use openShop;
+    use registerBuyer;
+    request {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        profileAgreement = { newName = ""; newEmail = "pet@example.test"; newAddress = "123 Main Street"; newTier = NORMAL }
+    }
+    expect rejected NAME_REQUIRED;
+    request readShopCustomer { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.buyer.name == "Alex Taylor";
+}
+
+test "Wallet funding produces a conserved committed transfer" scenario fundShopWallet {
+    use openShop;
+    use registerBuyer;
+    request { buyer = { membershipNumber = "TEST-BUYER" }; walletFundingAgreement = { amount = 5000 } }
+    expect accepted;
+    expect transfer SettlementAccount "EXTERNAL-SETTLEMENT".balance -> Buyer "TEST-BUYER".wallet : 5000;
+    expect journal count 1;
+    expect SettlementAccount "EXTERNAL-SETTLEMENT".balance == -5000;
+    expect Buyer "TEST-BUYER".wallet == 5000;
+}

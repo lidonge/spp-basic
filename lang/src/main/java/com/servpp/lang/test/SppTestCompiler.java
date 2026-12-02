@@ -120,8 +120,7 @@ public final class SppTestCompiler {
         java.append("        try (var t = SppTestRun.").append(unit ? "unit" : "functional")
                 .append('(').append(quote(file)).append(", ").append(name).append(", ").append(domain)
                 .append(", ").append(application).append(", ").append(datasource)
-                .append(unit ? ", " + service : "").append(")) {\n")
-                .append("            t.at(").append(test.getStart().getLine()).append(");\n");
+                .append(unit ? ", " + service : "").append(", ").append(test.getStart().getLine()).append(")) {\n");
         if (!unit) java.append("            t.scenario(").append(service).append(");\n");
         for (var statement : statements) {
             java.append("            t.at(").append(statement.getStart().getLine()).append(").")
@@ -209,7 +208,14 @@ public final class SppTestCompiler {
                 quote(path(reference.path())));
     }
 
-    private static String path(PathContext path) {
+    private String path(PathContext path) {
+        for (var index : path.NUMBER()) {
+            try {
+                if (Integer.parseInt(index.getText()) < 0) throw new NumberFormatException();
+            } catch (NumberFormatException failure) {
+                throw error(path, "Expected a non-negative collection index");
+            }
+        }
         return path.getText().replace('[', '.').replace("]", "");
     }
 
@@ -242,7 +248,7 @@ public final class SppTestCompiler {
             return "list(" + value.array().value().stream().map(item -> value(item, parameters))
                     .collect(Collectors.joining(", ")) + ")";
         if (value.identifier() != null) return parameters.getOrDefault(text, quote(text));
-        return text;
+        return text.equals("null") ? "(Object) null" : text;
     }
 
     private IllegalArgumentException error(ParserRuleContext node, String message) {

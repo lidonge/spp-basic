@@ -8,7 +8,8 @@ public final class CrossDomainHook {
     /** Decides per qualified service name ("domain.service") whether it is served by the test. */
     public interface Handler {
         boolean intercepts(String qualifiedService);
-        void call(String qualifiedService, Object[] participants, boolean query);
+        void call(String qualifiedService, Object[] participants, boolean query,
+                  java.lang.reflect.Type[] parameterTypes, java.util.List<String> parameterNames);
     }
 
     private static volatile Handler handler;
@@ -16,6 +17,8 @@ public final class CrossDomainHook {
 
     public static void install(Handler value) { handler = value; }
     public static void clear() { handler = null; }
-    static boolean intercepts(String qualifiedService) { var h = handler; return h != null && h.intercepts(qualifiedService); }
-    static void call(String qualifiedService, Object[] participants, boolean query) { handler.call(qualifiedService, participants, query); }
+    static Handler handlerFor(String qualifiedService) {
+        var current = handler;
+        return current != null && current.intercepts(qualifiedService) ? current : null;
+    }
 }

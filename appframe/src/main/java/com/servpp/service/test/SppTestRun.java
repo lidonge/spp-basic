@@ -10,6 +10,8 @@ import com.servpp.service.repository.RepositoryWriteSession;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.runtime.CrossDomainHook;
 import com.servpp.service.runtime.GeneratedServiceEntry;
+import com.servpp.service.runtime.GeneratedServiceKind;
+import com.servpp.service.runtime.GeneratedServiceKindProvider;
 import com.servpp.service.runtime.ParticipantIdentity;
 import com.servpp.service.runtime.ScopeMetadataProvider;
 import com.servpp.service.server.DefaultServiceContainer;
@@ -48,7 +50,6 @@ public final class SppTestRun implements AutoCloseable {
     private boolean closed;
 
     // outcome of the most recent request / unit execution
-    private String lastScenario;
     private int lastRequestLine;
     private boolean lastAccepted;
     private String lastCode = "";
@@ -56,27 +57,50 @@ public final class SppTestRun implements AutoCloseable {
     private JsonNode reply;
     private List<QuantumJournalEntry> lastJournal = List.of();
     private final Map<String, Map<String, Object>> unitParticipants = new LinkedHashMap<>();
-    private Object unitRequest;
     private boolean unitExecuted;
 
     private SppTestRun(SppTestApp app, String file, String testName, boolean unit, String unitService) {
-        this.app = app; this.file = file; this.testName = testName; this.unit = unit; this.unitService = unitService;
+        this.app = app;
+        this.file = file;
+        this.testName = testName;
+        this.unit = unit;
+        this.unitService = unitService;
         CrossDomainHook.install(new Faker());
     }
 
     public static SppTestRun functional(String file, String testName, String domain, String application, String urlProperty) {
-        return new SppTestRun(SppTestApp.start(domain, application, urlProperty), file, testName, false, null);
+        return open(file, testName, domain, application, urlProperty, null, 1);
+    }
+
+    public static SppTestRun functional(String file, String testName, String domain, String application,
+                                        String urlProperty, int line) {
+        return open(file, testName, domain, application, urlProperty, null, line);
     }
 
     public static SppTestRun unit(String file, String testName, String domain, String application, String urlProperty,
                                   String atomicService) {
-        return new SppTestRun(SppTestApp.start(domain, application, urlProperty), file, testName, true, atomicService);
+        return open(file, testName, domain, application, urlProperty, atomicService, 1);
+    }
+
+    public static SppTestRun unit(String file, String testName, String domain, String application, String urlProperty,
+                                  String atomicService, int line) {
+        return open(file, testName, domain, application, urlProperty, atomicService, line);
+    }
+
+    private static SppTestRun open(String file, String testName, String domain, String application,
+                                   String urlProperty, String atomicService, int line) {
+        try {
+            return new SppTestRun(SppTestApp.start(domain, application, urlProperty), file, testName,
+                    atomicService != null, atomicService).at(line);
+        } catch (RuntimeException failure) {
+            throw new SppTestFailure(file, line, testName + ": application startup failed: " + rootMessage(failure), failure);
+        }
     }
 
     public SppTestRun at(int sourceLine) { this.line = sourceLine; return this; }
 
     private SppTestFailure fail(String statement, String expected, String actual) {
-        return new SppTestFailure(file, line, statement, expected, actual);
+        return new SppTestFailure(file, line, testName + ": " + statement, expected, actual);
     }
 
     // ------------------------------------------------------------------ data builders for the lowered code
@@ -86,18 +110,36 @@ public final class SppTestRun implements AutoCloseable {
         return map;
     }
 
-    public static List<Object> list(Object... values) { return new ArrayList<>(List.of(values)); }
+    public static List<Object> list(Object... values) { return new ArrayList<>(java.util.Arrays.asList(values)); }
 
     // ------------------------------------------------------------------ given / fake
     /** Seed a stored entity through the same repository write rule the generated insert service uses. */
     public void given(String entity, String key, Map<String, Object> values) {
         if (unit) throw fail("given " + entity + " <key> is a stored fixture; a unit test only sets participant fields "
                 + "(use: given <participant> { ... })", null, null);
-        var found = insertRule(entity);
+        var found = findInsertRule(entity);
+        if (found == null)
+            throw fail("No generated insert rule for " + entity, "an APP-mapped stored type", entity);
         Map<String, Object> facts = new LinkedHashMap<>(values);
         if (key != null && !found.rule.keyPaths().isEmpty() && found.rule.keyPaths().size() == 1) {
             String path = found.rule.keyPaths().get(0);
-            if (!path.startsWith("@") && !path.contains(".")) facts.putIfAbsent(path, key);
+            if (!path.startsWith("@")) {
+                Map<String, Object> fields = facts;
+                String[] parts = path.split("\\.");
+                for (int index = 0; index < parts.length - 1; index++) {
+                    Object field = fields.get(parts[index]);
+                    Map<String, Object> nested = new LinkedHashMap<>();
+                    if (field instanceof Map<?, ?> object) object.forEach((name, item) -> nested.put(String.valueOf(name), item));
+                    else if (field != null) throw fail("Invalid fixture key path " + path, "an object at " + parts[index], display(field));
+                    fields.put(parts[index], nested);
+                    fields = nested;
+                }
+                String leaf = parts[parts.length - 1];
+                Object existing = fields.get(leaf);
+                if (existing != null && !key.equals(String.valueOf(existing)))
+                    throw fail("Fixture key does not match " + path, key, display(existing));
+                fields.putIfAbsent(leaf, key);
+            }
         }
         Object value;
         try { value = app.mapper.convertValue(facts, found.type); }
@@ -113,7 +155,8 @@ public final class SppTestRun implements AutoCloseable {
                     return com.servpp.service.jdbc.JdbcTransactionScope.execute(
                             ((JdbcObjectRepository) repository).getStore().getDataSource(), connection -> {
                                 DeclaredTransactionContext.execute(TransactionMode.AT, () ->
-                                        RepositoryWriteSession.prepare(() -> repository, List.of(rule), new Object[] {value}).persist());
+                                        com.servpp.service.runtime.DatabaseInitializationContext.execute(() ->
+                                                RepositoryWriteSession.prepare(() -> repository, List.of(rule), new Object[] {value}).persist()));
                                 return null;
                             });
                 } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
@@ -125,8 +168,12 @@ public final class SppTestRun implements AutoCloseable {
 
     private record InsertRule(RepositoryWriteRule rule, Class<?> type) { }
 
-    private InsertRule insertRule(String entity) {
-        for (Service service : app.runtime.getRegisteredGeneratedServices()) {
+    private InsertRule findInsertRule(String entity) {
+        for (Service registered : app.runtime.getRegisteredGeneratedServices()) {
+            Service service = registered;
+            while (service instanceof com.servpp.service.DelegatingService wrapper
+                    && wrapper.getDelegateService() != null && wrapper.getDelegateService() != service)
+                service = wrapper.getDelegateService();
             if (!(service instanceof RepositoryWriteRuleProvider provider)) continue;
             for (var rule : provider.getRepositoryWriteRules()) {
                 if (rule.argumentIndex() != 0 || rule.projection() != null || rule.versionCheck() != null) continue;
@@ -136,12 +183,12 @@ public final class SppTestRun implements AutoCloseable {
                 String serviceClass = service.getClass().getName();
                 int cut = serviceClass.lastIndexOf(".service.");
                 try {
-                    return new InsertRule(rule, Class.forName(serviceClass.substring(0, cut) + ".model." + rule.objectType()));
+                    if (cut >= 0)
+                        return new InsertRule(rule, Class.forName(serviceClass.substring(0, cut) + ".model." + rule.objectType()));
                 } catch (ClassNotFoundException missing) { /* try the next provider */ }
             }
         }
-        throw fail("given " + entity + ": no insert service persists entity '" + entity + "' in this application",
-                "an entity with an insert service", "none; prepare this data with a request step instead");
+        return null;
     }
 
     /** {@code fake domain.service returns {...}}: serves calls into another domain (E5). */
@@ -160,70 +207,130 @@ public final class SppTestRun implements AutoCloseable {
             return !qualifiedService.startsWith(app.domain + ".");
         }
 
-        @Override public void call(String qualifiedService, Object[] participants, boolean query) {
+        @Override public void call(String qualifiedService, Object[] participants, boolean query,
+                                   java.lang.reflect.Type[] parameterTypes, List<String> names) {
             var returns = fakes.get(qualifiedService);
             if (returns == null) throw new SppTestFailure(file, lastRequestLine > 0 ? lastRequestLine : line,
                     "unfaked cross-domain call " + qualifiedService + " from domain " + app.domain,
                     "a `fake " + qualifiedService + " returns { ... }` in this test",
                     "the scenario called " + qualifiedService + " (functional tests run one domain; "
                             + "add the fake, or move this test to an integration test)");
-            var method = providerMethod(qualifiedService, participants.length);
+            var used = new HashSet<String>();
             for (int index = 0; index < participants.length; index++) {
                 Object participant = participants[index];
+                String name = index < names.size() ? names.get(index) : "";
                 if (participant instanceof Collection<?>) {
-                    fillRows(qualifiedService, returns, participant, method == null ? null : method.getGenericParameterTypes()[index]);
+                    String key = returns.containsKey(name) ? name : "rows";
+                    if (returns.containsKey(key)) {
+                        fillRows(qualifiedService, returns.get(key), participant,
+                                parameterTypes[index]);
+                        used.add(key);
+                    }
+                    if (query) {
+                        ParticipantIdentity.confirmFacts(participant);
+                        ((Collection<?>) participant).forEach(SppTestRun.this::attachFakeIdentity);
+                    }
                     continue;
                 }
                 if (participant == null) continue;
                 Map<String, Object> mine = new LinkedHashMap<>();
                 String simple = participant.getClass().getSimpleName();
                 for (var entry : returns.entrySet()) {
-                    if (entry.getKey().equalsIgnoreCase(simple) && entry.getValue() instanceof Map<?, ?> nested) {
+                    if ((entry.getKey().equalsIgnoreCase(simple) || entry.getKey().equalsIgnoreCase(name))
+                            && entry.getValue() instanceof Map<?, ?> nested) {
                         nested.forEach((k, v) -> mine.put(String.valueOf(k), v));
-                    } else if (!(entry.getValue() instanceof Map<?, ?>) && hasProperty(participant, entry.getKey())) {
+                        used.add(entry.getKey());
+                    } else if (hasProperty(participant, entry.getKey())) {
                         mine.put(entry.getKey(), entry.getValue());
+                        used.add(entry.getKey());
                     }
                 }
                 if (!mine.isEmpty()) {
                     try { app.mapper.updateValue(participant, mine); }
-                    catch (Exception bad) { throw new IllegalStateException("fake " + qualifiedService + ": " + rootMessage(bad), bad); }
+                    catch (Exception bad) {
+                        throw fail("Invalid fake result for " + qualifiedService, "fields of " + simple, rootMessage(bad));
+                    }
                 }
-                if (query) ParticipantIdentity.confirm(participant, true);
+                if (query) {
+                    ParticipantIdentity.confirm(participant, true);
+                    attachFakeIdentity(participant);
+                }
             }
+            if (returns.containsKey("transfers")) {
+                try { SppTestTransferFake.apply(returns.get("transfers"), names, participants, app.mapper); }
+                catch (RuntimeException bad) {
+                    throw fail("Invalid transfer fixture for " + qualifiedService, "a transfer inside the provider settlement", rootMessage(bad));
+                }
+                used.add("transfers");
+            }
+            var unmatched = returns.keySet().stream().filter(key -> !used.contains(key)).toList();
+            if (!unmatched.isEmpty())
+                throw fail("Invalid fake result for " + qualifiedService, "fields or participants of the provider", unmatched.toString());
         }
     }
 
-    private java.lang.reflect.Method providerMethod(String qualified, int count) {
-        var service = DefaultServiceContainer.getInstance().getService(qualified);
-        if (service == null) return null;
-        String name = qualified.substring(qualified.indexOf('.') + 1);
-        for (var method : service.getClass().getDeclaredMethods())
-            if (method.getName().equals(name) && method.getParameterCount() == count) return method;
-        return null;
+    private void attachFakeIdentity(Object participant) {
+        String type = participant.getClass().getSimpleName();
+        var insert = findInsertRule(type);
+        if (insert == null || insert.rule().keyPaths().isEmpty()
+                || insert.rule().keyPaths().stream().anyMatch(path -> path.startsWith("@"))) return;
+        var keys = insert.rule().keyPaths().stream()
+                .map(path -> com.servpp.service.repository.ObjectPropertyAccess.read(participant, path)).toList();
+        if (keys.stream().anyMatch(java.util.Objects::isNull)) return;
+        String objectId = keys.size() == 1 ? keys.getFirst().toString()
+                : com.servpp.service.repository.CompositeObjectId.encode(keys);
+        var repository = (JdbcObjectRepository) app.runtime.objectRepository();
+        repository.getStore().find(type, objectId).ifPresent(snapshot ->
+                com.servpp.service.repository.RepositoryParticipantSnapshots.loaded(participant, repository, snapshot));
     }
 
     /** A collection participant is filled from {@code rows = [ {...}, ... ]} of the fake. */
     @SuppressWarnings("unchecked")
-    private void fillRows(String qualified, Map<String, Object> returns, Object participant, java.lang.reflect.Type type) {
-        Object rows = returns.get("rows");
-        if (rows == null) return;
-        if (!(rows instanceof List<?> list)) throw new IllegalStateException("fake " + qualified + ": rows must be a list");
-        var element = type == null ? Object.class : app.mapper.getTypeFactory().constructType(type).getContentType().getRawClass();
-        for (Object row : list) ((Collection<Object>) participant).add(app.mapper.convertValue(row, element));
+    private void fillRows(String qualified, Object rows, Object participant, java.lang.reflect.Type type) {
+        if (!(rows instanceof List<?> list) || type == null)
+            throw fail("Invalid fake result for " + qualified, "a list of typed rows", display(rows));
+        var element = app.mapper.getTypeFactory().constructType(type).getContentType();
+        try {
+            var converted = list.stream().map(row -> app.mapper.convertValue(row, element)).toList();
+            var target = (Collection<Object>) participant;
+            target.clear();
+            target.addAll(converted);
+        } catch (IllegalArgumentException bad) {
+            throw fail("Invalid fake result for " + qualified, "rows of " + element, rootMessage(bad));
+        }
     }
 
     private static boolean hasProperty(Object bean, String name) {
+        if (name.isEmpty()) return false;
+        String suffix = Character.toUpperCase(name.charAt(0)) + name.substring(1);
         for (var method : bean.getClass().getMethods())
-            if (method.getName().equals("get" + Character.toUpperCase(name.charAt(0)) + name.substring(1))) return true;
+            if (method.getName().equals("get" + suffix) || method.getName().equals("is" + suffix)) return true;
         return false;
     }
 
     // ------------------------------------------------------------------ request
     private String resolveService(String name) {
         String qualified = name.contains(".") ? name : app.domain + "." + name;
+        if (!qualified.startsWith(app.domain + "."))
+            throw fail("Service " + qualified + " is outside the test domain", app.domain, qualified);
         if (!SppTestApp.catalogue(qualified.substring(0, qualified.indexOf('.'))).containsKey(qualified))
             throw fail("unknown service " + qualified, "a service declared in the S++ sources", "not found");
         return qualified;
+    }
+
+    public void scenario(String name) {
+        String qualified = resolveService(name);
+        var kind = serviceKind(qualified);
+        if (kind != GeneratedServiceKind.SCENARIO)
+            throw fail("Functional tests can only invoke scenarios", "scenario " + qualified, kind.toString());
+        if (DefaultServiceContainer.getInstance().getService(qualified) instanceof com.servpp.service.runtime.RemoteGeneratedService)
+            throw fail("Functional tests require a locally generated scenario", "local scenario " + qualified, "remote scenario");
+    }
+
+    private GeneratedServiceKind serviceKind(String qualified) {
+        var service = DefaultServiceContainer.getInstance().getService(qualified);
+        if (service instanceof GeneratedServiceKindProvider kind) return kind.getGeneratedServiceKind();
+        throw fail("Service " + qualified + " is not deployed with generated service metadata", null, null);
     }
 
     private Object buildRequest(String qualified, Map<String, Object> participants) {
@@ -241,27 +348,69 @@ public final class SppTestRun implements AutoCloseable {
         for (var entry : participants.entrySet()) {
             String property = declared.stream().filter(d -> d.equalsIgnoreCase(entry.getKey())).findFirst()
                     .orElse(entry.getKey().equalsIgnoreCase("appHeader") ? "AppHeader" : null);
-            if (property == null)
-                throw fail("unknown participant '" + entry.getKey() + "' for " + qualified, "one of " + declared, entry.getKey());
-            arguments.put(property, entry.getValue());
+            if (property != null) {
+                arguments.put(property, entry.getValue());
+                continue;
+            }
+            String field = entry.getKey();
+            var candidates = declared.stream().filter(participant -> java.util.Arrays.stream(type.getMethods())
+                    .filter(method -> method.getName().equalsIgnoreCase("get" + participant) && method.getParameterCount() == 0)
+                    .map(java.lang.reflect.Method::getReturnType)
+                    .anyMatch(participantType -> app.mapper.getDeserializationConfig()
+                            .introspect(app.mapper.constructType(participantType)).findProperties().stream()
+                            .anyMatch(candidate -> candidate.getName().equals(field)))).toList();
+            if (candidates.size() != 1)
+                throw fail("Cannot bind request field " + field + " for " + qualified,
+                        "a unique field or an explicit participant from " + declared, candidates.toString());
+            String owner = candidates.getFirst();
+            var fields = new LinkedHashMap<String, Object>();
+            if (arguments.get(owner) instanceof Map<?, ?> existing)
+                existing.forEach((key, value) -> fields.put(String.valueOf(key), value));
+            fields.put(field, entry.getValue());
+            arguments.put(owner, fields);
         }
         arguments.putIfAbsent("AppHeader", Map.of("globalSerialNumber", UUID.randomUUID().toString()));
         for (String declaredName : declared) {
             boolean collection = java.util.Arrays.stream(type.getMethods()).anyMatch(m -> m.getName().equalsIgnoreCase("get" + declaredName)
                     && List.class.isAssignableFrom(m.getReturnType()));
             arguments.putIfAbsent(declaredName, collection ? List.of() : Map.of());
+            if (unit && arguments.get(declaredName) instanceof Map<?, ?> fields) {
+                var participantType = java.util.Arrays.stream(type.getMethods())
+                        .filter(method -> method.getName().equalsIgnoreCase("get" + declaredName)
+                                && method.getParameterCount() == 0)
+                        .map(java.lang.reflect.Method::getReturnType).findFirst();
+                participantType.ifPresent(participant -> arguments.put(declaredName, unitDefaults(participant, fields)));
+            }
         }
         try { return app.mapper.convertValue(arguments, type); }
         catch (IllegalArgumentException bad) { throw fail("bad request for " + qualified, "values matching the participant fields", rootMessage(bad)); }
     }
 
+    private Map<String, Object> unitDefaults(Class<?> participant, Map<?, ?> fields) {
+        var defaults = new LinkedHashMap<String, Object>();
+        for (var property : app.mapper.getDeserializationConfig().introspect(app.mapper.constructType(participant)).findProperties()) {
+            if (!property.couldDeserialize()) continue;
+            Class<?> field = property.getRawPrimaryType();
+            Object defaultValue = null;
+            if (Number.class.isAssignableFrom(field) || field == int.class || field == long.class
+                    || field == double.class || field == float.class || field == short.class || field == byte.class)
+                defaultValue = BigDecimal.ZERO;
+            else if (field == Boolean.class || field == boolean.class) defaultValue = false;
+            else if (field == String.class) defaultValue = "";
+            if (defaultValue != null) defaults.put(property.getName(), defaultValue);
+        }
+        fields.forEach((key, value) -> defaults.put(String.valueOf(key), value));
+        return defaults;
+    }
+
     /** {@code request <scenario> { participants }}; the outcome is checked by the following expect statements. */
     public void request(String scenario, Map<String, Object> participants) {
         if (unit) throw fail("request is for functional tests; a unit test runs its atomic service directly", null, null);
+        scenario(scenario);
         String qualified = resolveService(scenario);
         Object request = buildRequest(qualified, participants);
-        lastScenario = qualified; lastRequestLine = line;
-        var before = totalsByGroup();
+        lastRequestLine = line;
+        var before = quantumValues();
         markJournalSeen();
         if (!requested) baselineJournal = new HashSet<>(seenJournal);
         requested = true;
@@ -276,14 +425,33 @@ public final class SppTestRun implements AutoCloseable {
     private void execute(String qualified, Object request, boolean atomic) {
         lastAccepted = true; lastCode = ""; lastFailure = null; reply = null;
         BusinessChecks.restoreScenarioResult(null);
+        Object result = null;
         try {
             var service = DefaultServiceContainer.getInstance().getService(qualified);
             app.runtime.install();
             if (atomic) {
-                GeneratedServiceEntry.inTestScenario(() -> service.execute(request));
+                if (serviceKind(qualified) == GeneratedServiceKind.ATOMIC_UPDATE) {
+                    GeneratedServiceEntry.inTestScenario(() -> {
+                        var scope = (ScopeMetadataProvider) service;
+                        Object[] participants = scope.getServiceParameterNames().stream()
+                                .map(name -> com.servpp.service.repository.ObjectPropertyAccess.read(request, name)).toArray();
+                        com.servpp.service.transaction.SourceTransactionBoundary.execute(
+                                com.servpp.service.transaction.TransactionPropagation.REQUIRED,
+                                ((com.servpp.service.transaction.TransactionalService) service).getTransactionMode(),
+                                () -> com.servpp.service.transaction.SourceTransactionUpdates.execute(
+                                        new com.servpp.service.scenario.IExecutor() {
+                                            @Override public Service getService() { return service; }
+                                            @Override public Object[] getArguments() { return participants; }
+                                            @Override public void execute() { service.execute(request); }
+                                        }));
+                        return null;
+                    });
+                } else {
+                    result = GeneratedServiceEntry.inTestScenario(() -> service.execute(request));
+                }
             } else {
                 String serial = com.servpp.service.idempotency.BusinessIdempotencyManager.businessTraceId(request).orElse("");
-                com.servpp.service.runtime.RemoteServiceIngress.execute(service, request, "spp-test", serial);
+                result = com.servpp.service.runtime.RemoteServiceIngress.execute(service, request, "spp-test", serial);
             }
             var checked = BusinessChecks.scenarioResult();
             if (!checked.passed()) { lastAccepted = false; lastCode = checked.code(); }
@@ -291,7 +459,12 @@ public final class SppTestRun implements AutoCloseable {
             for (Throwable t = failure; t != null; t = t.getCause()) if (t instanceof SppTestFailure known) throw known;
             lastAccepted = false; lastFailure = failure; lastCode = codeOf(failure);
         } finally {
-            reply = app.mapper.valueToTree(request);
+            ObjectNode facts = app.mapper.valueToTree(request);
+            if (!atomic && app.mapper.valueToTree(result) instanceof ObjectNode response)
+                response.fields().forEachRemaining(field -> {
+                    if (!field.getValue().isNull()) facts.set(field.getKey(), field.getValue());
+                });
+            reply = facts;
             var all = app.runtime.findQuantumJournalEntries();
             var fresh = new ArrayList<QuantumJournalEntry>();
             for (var entry : all) if (!seenJournal.contains(entry.getTransactionId() + "#" + entry.getSequence())
@@ -323,22 +496,27 @@ public final class SppTestRun implements AutoCloseable {
         if (!unit || unitExecuted) return;
         unitExecuted = true;
         String qualified = resolveService(unitService);
-        var service = DefaultServiceContainer.getInstance().getService(qualified);
-        if (service instanceof com.servpp.service.runtime.GeneratedServiceKindProvider kind) {
-            String k = String.valueOf(kind.getGeneratedServiceKind());
-            if (service instanceof RepositoryWriteRuleProvider || k.contains("UPDATE") || k.contains("QUANTUM"))
-                throw fail("unit test of " + unitService + " (" + k + "): update services write the store; test the scenario that "
-                        + "uses it with a functional test", "an atomic check/calculate service", k);
-        }
-        unitRequest = buildRequest(qualified, new LinkedHashMap<String, Object>(unitParticipants));
+        var kind = serviceKind(qualified);
+        if (kind == GeneratedServiceKind.SCENARIO || kind == GeneratedServiceKind.UNKNOWN)
+            throw fail("Unit tests invoke an atomic service", "atomic service " + qualified, kind.toString());
+        Object request = buildRequest(qualified, new LinkedHashMap<String, Object>(unitParticipants));
         lastRequestLine = line;
-        execute(qualified, unitRequest, true);
+        var before = quantumValues();
+        markJournalSeen();
+        baselineJournal = new HashSet<>(seenJournal);
+        requested = true;
+        execute(qualified, request, true);
+        checkConservation(before, "after unit service " + unitService);
     }
 
     // ------------------------------------------------------------------ expectations
     public void expectAccepted() {
         run();
-        if (!lastAccepted) throw fail("expect accepted", "accepted", "rejected " + lastCode);
+        if (!lastAccepted) {
+            var failure = fail("expect accepted", "accepted", "rejected " + lastCode);
+            if (lastFailure != null) failure.initCause(lastFailure);
+            throw failure;
+        }
     }
 
     public void expectRejected(String code) {
@@ -363,9 +541,16 @@ public final class SppTestRun implements AutoCloseable {
             throw fail("expect " + subject + " " + op + " " + display(expected), op + " " + display(expected), describe(actual));
     }
 
+    public Object replyValue(String path) {
+        JsonNode value = lookup("reply", null, path);
+        if (value == null || value.isMissingNode())
+            throw fail("No previous reply value at " + path, "reply." + path, "<absent>");
+        return app.mapper.convertValue(value, Object.class);
+    }
+
     private JsonNode lookup(String root, String key, String path) {
         JsonNode base;
-        if (unit) {
+        if (unit && key == null) {
             base = reply == null ? null : participantNode(reply, root);
             if (base == null || base.isMissingNode()) throw fail("expect " + root + "." + path, "participant " + root + " of " + unitService,
                     "no such participant; have " + unitParticipants.keySet());
@@ -376,7 +561,12 @@ public final class SppTestRun implements AutoCloseable {
         JsonNode node = base;
         for (String part : path.split("\\.")) {
             if (node == null || node.isMissingNode() || node.isNull()) return node;
-            node = part.matches("\\d+") ? node.path(Integer.parseInt(part)) : node.path(part);
+            if (part.equals("size") && node.isArray()) node = app.mapper.getNodeFactory().numberNode(node.size());
+            else if (part.matches("\\d+")) node = node.path(Integer.parseInt(part));
+            else if (node.isObject()) {
+                JsonNode value = participantNode(node, part);
+                node = value == null ? app.mapper.getNodeFactory().missingNode() : value;
+            } else node = node.path(part);
         }
         return node;
     }
@@ -396,7 +586,7 @@ public final class SppTestRun implements AutoCloseable {
         for (var snapshot : snapshots) {
             try {
                 JsonNode payload = app.mapper.readTree(snapshot.payloadJson());
-                if (key == null || snapshot.objectId().equals(key) || containsValue(payload, key)) {
+                if (key == null || snapshot.objectId().equals(key)) {
                     if (chosen == null) { chosen = payload; objectId = snapshot.objectId(); }
                     matches++;
                 }
@@ -424,15 +614,9 @@ public final class SppTestRun implements AutoCloseable {
         return entity;
     }
 
-    private static boolean containsValue(JsonNode payload, String key) {
-        var it = payload.elements();
-        while (it.hasNext()) { JsonNode v = it.next(); if (v.isValueNode() && v.asText().equals(key)) return true; }
-        return false;
-    }
-
     private static boolean compare(JsonNode actual, String op, Object expected) {
         boolean missing = actual == null || actual.isMissingNode() || actual.isNull();
-        if (expected == null) return op.equals("==") ? missing : !missing;
+        if (expected == null) return op.equals("==") ? missing : op.equals("!=") && !missing;
         if (missing) return op.equals("!=");
         int cmp;
         if (expected instanceof BigDecimal number) {
@@ -464,23 +648,29 @@ public final class SppTestRun implements AutoCloseable {
 
     /** {@code expect transfer E1 k1.attr -> E2 k2.attr : amount}, from the quantum journal of the last request. */
     public void expectTransfer(String fromEntity, String fromKey, String fromAttr, String toEntity, String toKey,
-                               String toAttr, BigDecimal amount) {
+                               String toAttr, Object quantity) {
         run();
+        if (!(quantity instanceof BigDecimal amount) || amount.signum() < 0)
+            throw fail("Invalid transfer amount", "a non-negative decimal", display(quantity));
         String statement = "expect transfer " + fromEntity + " " + fromKey + "." + fromAttr + " -> "
                 + toEntity + " " + toKey + "." + toAttr + " : " + amount.toPlainString();
-        boolean debit = false, credit = false;
+        record Settlement(String transaction, String group) { }
+        var debits = new HashSet<Settlement>();
+        var credits = new HashSet<Settlement>();
         for (var entry : lastJournal) {
-            if (matchesAttribute(entry, fromEntity, fromKey, fromAttr) && entry.getDeltaValue().compareTo(amount.negate()) == 0) debit = true;
-            if (matchesAttribute(entry, toEntity, toKey, toAttr) && entry.getDeltaValue().compareTo(amount) == 0) credit = true;
+            var settlement = new Settlement(entry.getTransactionId(), String.valueOf(entry.getGroupId()));
+            if (matchesAttribute(entry, fromEntity, fromKey, fromAttr) && entry.getDeltaValue().compareTo(amount.negate()) == 0)
+                debits.add(settlement);
+            if (matchesAttribute(entry, toEntity, toKey, toAttr) && entry.getDeltaValue().compareTo(amount) == 0)
+                credits.add(settlement);
         }
-        if (!(debit && credit)) throw fail(statement, "journal: " + fromEntity + " " + fromKey + "." + fromAttr + " -" + amount.toPlainString()
+        if (java.util.Collections.disjoint(debits, credits)) throw fail(statement, "journal: " + fromEntity + " " + fromKey + "." + fromAttr + " -" + amount.toPlainString()
                 + ", " + toEntity + " " + toKey + "." + toAttr + " +" + amount.toPlainString(), "journal of the last request: " + journalText());
     }
 
     private boolean matchesAttribute(QuantumJournalEntry entry, String entity, String key, String attr) {
         return entry.getAttributeId().equalsIgnoreCase(entity + "." + attr)
-                && (entry.getObjectId() == null || entry.getObjectId().equals(key) || entry.getObjectId().endsWith(key)
-                || entry.getObjectId().contains(key));
+                && java.util.Objects.equals(entry.getObjectId(), key);
     }
 
     private String journalText() {
@@ -501,27 +691,41 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     // ------------------------------------------------------------------ quantum conservation (E4)
-    private Map<String, BigDecimal> totalsByGroup() {
-        Map<String, BigDecimal> totals = new HashMap<>();
+    private record Position(String attribute, String objectId) { }
+
+    private Map<Position, BigDecimal> quantumValues() {
+        var values = new HashMap<Position, BigDecimal>();
         for (var value : app.runtime.findCurrentQuantumValues())
-            if (value.currentValue() != null) totals.merge(String.valueOf(value.groupId()), value.currentValue(), BigDecimal::add);
-        return totals;
+            if (value.currentValue() != null)
+                values.put(new Position(value.attributeId(), value.objectId()), value.currentValue());
+        return values;
     }
 
-    private void checkConservation(Map<String, BigDecimal> before, String when) {
-        // 1. every committed quantum transaction nets to zero per group
-        Map<String, BigDecimal> perGroup = new LinkedHashMap<>();
-        for (var entry : lastJournal) perGroup.merge(entry.getTransactionId() + " group " + entry.getGroupId(), entry.getDeltaValue(), BigDecimal::add);
+    private void checkConservation(Map<Position, BigDecimal> before, String when) {
+        var perGroup = new LinkedHashMap<String, BigDecimal>();
+        var journalDeltas = new HashMap<Position, BigDecimal>();
+        for (var entry : lastJournal) {
+            perGroup.merge(entry.getTransactionId() + " group " + entry.getGroupId(), entry.getDeltaValue(), BigDecimal::add);
+            var position = new Position(entry.getAttributeId(), entry.getObjectId());
+            journalDeltas.merge(position, entry.getDeltaValue(), BigDecimal::add);
+        }
         for (var net : perGroup.entrySet())
             if (net.getValue().signum() != 0) throw new SppTestFailure(file, lastRequestLine,
                     "quantum conservation violated " + when, "net 0 in " + net.getKey(), "net " + net.getValue().toPlainString());
-        // 2. the total of each quantum group is the same before and after the request
-        var after = totalsByGroup();
-        for (var group : after.entrySet()) {
-            BigDecimal was = before.getOrDefault(group.getKey(), group.getValue());
-            if (before.containsKey(group.getKey()) && was.compareTo(group.getValue()) != 0) throw new SppTestFailure(file, lastRequestLine,
-                    "quantum conservation violated " + when, "total of group " + group.getKey() + " unchanged at " + was.toPlainString(),
-                    "total " + group.getValue().toPlainString());
+
+        // A value can take part in different conservation groups in consecutive transactions.
+        // Compare stable positions to the journal rather than grouping values by their last settlement.
+        var after = quantumValues();
+        var positions = new HashSet<>(before.keySet());
+        positions.addAll(after.keySet());
+        positions.addAll(journalDeltas.keySet());
+        for (var position : positions) {
+            BigDecimal was = before.getOrDefault(position, BigDecimal.ZERO);
+            BigDecimal expected = was.add(journalDeltas.getOrDefault(position, BigDecimal.ZERO));
+            BigDecimal actual = after.getOrDefault(position, BigDecimal.ZERO);
+            if (expected.compareTo(actual) != 0) throw new SppTestFailure(file, lastRequestLine,
+                    "quantum conservation violated " + when + " at " + position.attribute() + "[" + position.objectId() + "]",
+                    expected.toPlainString() + " (opening value plus committed movements)", actual.toPlainString());
         }
     }
 

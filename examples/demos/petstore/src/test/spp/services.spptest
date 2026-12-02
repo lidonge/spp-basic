@@ -1,0 +1,24 @@
+domain petshop;
+application petstore;
+
+unit test "Receiving stock requires a positive quantity" for checkStockReceiptQuantity {
+    cases (quantity) { (1); (10) }
+    given stockReceiptAgreement { quantity = quantity }
+    expect accepted;
+}
+
+unit test "Zero stock receipt is rejected" for checkStockReceiptQuantity {
+    given stockReceiptAgreement { quantity = 0 }
+    expect rejected INVALID_QUANTITY;
+}
+
+unit test "An ordinary atomic insert persists the settlement account" for insertSettlementAccount {
+    given settlementAccount { accountNumber = "UNIT-ACCOUNT" }
+    expect accepted;
+    expect SettlementAccount "UNIT-ACCOUNT".accountNumber == "UNIT-ACCOUNT";
+}
+
+unit test "Omitted numeric fields use the S++ default" for checkStockReceiptQuantity {
+    given stockReceiptAgreement {}
+    expect rejected INVALID_QUANTITY;
+}

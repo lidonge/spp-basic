@@ -99,6 +99,7 @@ public class LocalGeneratedServiceRuntime {
     private final List<PhysicalBackendAdapter> physicalBackendAdapters = new ArrayList<>();
     private final List<RemoteServiceAdapter> remoteServiceAdapters = new ArrayList<>();
     private final Map<String, DataSource> physicalDataSources = new LinkedHashMap<>();
+    private DataSource localTestDataSource;
     private AppDdlCatalog appDdlCatalog = AppDdlCatalog.empty();
     private List<RoleParticipantPlan> generatedRoleParticipantPlans = List.of();
     private boolean roleParticipantCatalogLoaded;
@@ -143,6 +144,13 @@ public class LocalGeneratedServiceRuntime {
                 LocalPhysicalRuntime.jdbc(dataSource),
                 GeneratedServiceRuntime.jsonSnapshots(dataSource, objectMapper, currentObjectResolver),
                 objectMapper);
+    }
+
+    /** Redirect all configured JDBC resources to the same private test connection provider. */
+    public static LocalGeneratedServiceRuntime forLocalTests(DataSource dataSource, ObjectMapper mapper) {
+        var runtime = jsonSnapshots(dataSource, mapper, ignored -> null);
+        runtime.localTestDataSource = java.util.Objects.requireNonNull(dataSource);
+        return runtime;
     }
 
     public void enableExampleFaults() { generatedServiceRuntime.enableExampleFaults(); }
@@ -6258,22 +6266,18 @@ public class LocalGeneratedServiceRuntime {
     }
 
     public PhysicalRuntimeCatalog loadPhysicalRuntimeCatalog(String resourceName) {
-        physicalRuntimeCatalog = PhysicalRuntimeCatalog.fromResource(resourceName);
-        com.servpp.service.idempotency.RequestPolicy.configure(physicalRuntimeCatalog.configuration());
-        physicalDataSources.clear();
-        physicalBackendRegistry = createPhysicalBackendRegistry(physicalRuntimeCatalog);
-        applyCatalogSagaCoordinator(physicalRuntimeCatalog);
-        applyCatalogFrameworkBackend(physicalRuntimeCatalog);
-        applyCatalogQuantumStore(physicalRuntimeCatalog);
-        applyCatalogRepositoryAdapters(physicalRuntimeCatalog);
-        applyRequestIdempotencyAdapter(physicalRuntimeCatalog.configuration());
-        applyCatalogAppDdlSchemas();
-        refreshFrameworkIdempotencyBypassServices();
-        return physicalRuntimeCatalog;
+        return loadPhysicalRuntimeCatalog(PhysicalRuntimeCatalog.fromResource(resourceName));
     }
 
     public PhysicalRuntimeCatalog loadPhysicalRuntimeCatalog(InputStream stream) {
-        physicalRuntimeCatalog = PhysicalRuntimeCatalog.fromProperties(stream);
+        return loadPhysicalRuntimeCatalog(PhysicalRuntimeCatalog.fromProperties(stream));
+    }
+
+    private PhysicalRuntimeCatalog loadPhysicalRuntimeCatalog(PhysicalRuntimeCatalog catalog) {
+        if (localTestDataSource != null && catalog.quantumStores().stream().anyMatch(store ->
+                !Set.of("jdbcQuantum", "jdbc-quantum").contains(store.adapterName())))
+            throw new IllegalArgumentException("S++ tests require a local JDBC quantum store. Select a local PHY profile.");
+        physicalRuntimeCatalog = catalog;
         com.servpp.service.idempotency.RequestPolicy.configure(physicalRuntimeCatalog.configuration());
         physicalDataSources.clear();
         physicalBackendRegistry = createPhysicalBackendRegistry(physicalRuntimeCatalog);
@@ -9233,6 +9237,7 @@ public class LocalGeneratedServiceRuntime {
     private DataSource physicalDataSource(String resourceKind, String resourceName,
                                           Map<String, String> configuration,
                                           Optional<PhysicalRuntimeCatalog.PhysicalBackend> backend) {
+        if (localTestDataSource != null) return localTestDataSource;
         String backendName = backend.map(PhysicalRuntimeCatalog.PhysicalBackend::name).orElse("");
         String cacheKey = resourceKind + ":" + resourceName + ":" + backendName + ":"
                 + configuration.getOrDefault("datasourceUrl", "")+":"+configuration.getOrDefault("schema", "");

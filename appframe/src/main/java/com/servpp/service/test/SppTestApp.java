@@ -10,45 +10,94 @@ import java.util.Properties;
 import java.util.UUID;
 
 /**
- * The generated application booted in-process on a private in-memory H2 store, as S++ tests run it. One instance per
- * test (functional) or per test class (unit). Needs H2 on the test classpath, like the generated demos.
+ * The generated application booted in-process on a private in-memory H2 store for each test case.
+ * H2 must be available on the test classpath.
  */
 public final class SppTestApp implements AutoCloseable {
-    public final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
+    private static final java.util.concurrent.locks.ReentrantLock RUNTIME = new java.util.concurrent.locks.ReentrantLock();
+    public final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
     public final String domain;
     public final String jdbcUrl;
     public final LocalGeneratedServiceRuntime runtime;
     private final String urlProperty;
     private final String previousUrl;
+    private boolean closed;
 
     private SppTestApp(String domain, String application, String urlProperty) {
         this.domain = domain;
-        this.urlProperty = urlProperty == null || urlProperty.isBlank() ? "spp." + application + ".datasource-url" : urlProperty;
+        String selected = application == null ? defaultApplication(domain) : application;
+        this.urlProperty = urlProperty == null || urlProperty.isBlank()
+                ? "spp." + (selected == null ? domain : selected) + ".datasource-url" : urlProperty;
         this.jdbcUrl = "jdbc:h2:mem:spptest_" + UUID.randomUUID().toString().replace('-', '_') + ";DB_CLOSE_DELAY=-1";
         this.previousUrl = System.getProperty(this.urlProperty);
         System.setProperty(this.urlProperty, jdbcUrl);
         DefaultServiceContainer.getInstance().clear();
-        runtime = LocalGeneratedServiceRuntime.jsonSnapshots(
-                new DriverManagerJdbcDataSource("org.h2.Driver", jdbcUrl, null, null), mapper, ignored -> null);
-        GeneratedApplicationDeployment.install(runtime, application);
+        runtime = LocalGeneratedServiceRuntime.forLocalTests(
+                new DriverManagerJdbcDataSource("org.h2.Driver", jdbcUrl, null, null), mapper);
+        try {
+            if (GeneratedApplicationDeployment.isPresent()) {
+                var deployment = GeneratedApplicationDeployment.install(runtime, selected);
+                if (!java.util.List.of(deployment.getProperty("domains").split(",")).contains(domain))
+                    throw new IllegalArgumentException("Domain " + domain + " is not deployed in application " + selected);
+            } else {
+                runtime.loadPhysicalRuntimeCatalog("/META-INF/spp/physical.properties");
+                runtime.registerGeneratedServices("/META-INF/spp/services.properties");
+            }
+        } catch (RuntimeException | Error failure) {
+            cleanup();
+            throw failure;
+        }
     }
 
     public static SppTestApp start(String domain, String application, String urlProperty) {
-        return new SppTestApp(domain, application, urlProperty);
+        RUNTIME.lock();
+        try {
+            return new SppTestApp(domain, application, urlProperty);
+        } catch (RuntimeException | Error failure) {
+            RUNTIME.unlock();
+            throw failure;
+        }
+    }
+
+    private static String defaultApplication(String domain) {
+        if (!GeneratedApplicationDeployment.isPresent()) return null;
+        var applications = properties("/META-INF/spp/applications.properties");
+        String name = null;
+        for (int index = 0; index < Integer.parseInt(applications.getProperty("application.count", "0")); index++) {
+            String prefix = "application." + index + ".";
+            if (!java.util.List.of(applications.getProperty(prefix + "domains").split(",")).contains(domain)) continue;
+            if (name != null) throw new IllegalArgumentException(
+                    "Domain " + domain + " has multiple deployments. Declare application <name> in the test file.");
+            name = applications.getProperty(prefix + "name");
+        }
+        if (name == null) throw new IllegalArgumentException("No application deploys domain " + domain);
+        return name;
     }
 
     /** Service catalogue of one domain: qualified name to implementing class name. */
     public static Properties catalogue(String domain) {
-        Properties values = new Properties();
-        try (var input = SppTestApp.class.getResourceAsStream("/META-INF/spp/domains/" + domain + "/services.properties")) {
-            if (input == null) throw new IllegalStateException("S++ test: domain '" + domain
-                    + "' has no generated service catalogue; is the domain name right and the project compiled?");
+        return properties(GeneratedApplicationDeployment.isPresent()
+                ? "/META-INF/spp/domains/" + domain + "/services.properties" : "/META-INF/spp/services.properties");
+    }
+
+    private static Properties properties(String resource) {
+        var values = new Properties();
+        try (var input = SppTestApp.class.getResourceAsStream(resource)) {
+            if (input == null) throw new IllegalArgumentException("Missing generated catalogue " + resource);
             values.load(input);
         } catch (IOException failure) { throw new IllegalStateException(failure); }
         return values;
     }
 
     @Override public void close() {
+        if (closed) return;
+        closed = true;
+        try { cleanup(); }
+        finally { RUNTIME.unlock(); }
+    }
+
+    private void cleanup() {
         com.servpp.service.transaction.DefaultTransactionManager.clearLastContext();
         DefaultServiceContainer.getInstance().clear();
         com.servpp.service.runtime.CrossDomainHook.clear();
