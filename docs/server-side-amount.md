@@ -173,3 +173,7 @@ each replica's own quantum lock, and a settled-amount readback for the scenario.
 
 - Snapshot rule, provisional derived facts, and the QService position gate (sections above): accepted as written.
 - Prefab functions: **not in the APP layer**. Maintainer: "A2 预制函数不要放在APP层，APP层不承载业务逻辑" (prefab functions must not live in the APP layer; APP carries no business logic). They are declared in the SPP business layer as pure calculation functions (same purity rules: parameters only, exact decimal, no I/O, no loops in v1, no recursion). The compiler verifies them and builds the hashed artifact; APP/PHY only register and transport the artifact to QService. The proposed APP `prefab` declaration above is withdrawn; the SPP declaration form is next work.
+- Prefab declaration syntax (maintainer, 2026-12-02, option 1): a top-level SPP keyword `prefab` in function form,
+  `prefab decimal(18,2) feeByTier(decimal amount, decimal rate, decimal minimum) { return max(roundHalfUp(amount * rate, 2), minimum); }`.
+  Value parameters and a declared result type; the body is one `return` of an amount-grammar expression; usable only in
+  transfer amount expressions. Distinct from `atomic calculate` services (participants, field updates, control flow).
