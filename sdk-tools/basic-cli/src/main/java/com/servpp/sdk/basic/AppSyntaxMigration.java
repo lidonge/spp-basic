@@ -473,38 +473,12 @@ final class AppSyntaxMigration {
             var file = candidates.stream().filter(candidate -> declaresType(candidate, type)
                     && proximity(source.file(), candidate.file()) == proximity(source.file(), candidates.getFirst().file()))
                     .findFirst().orElse(candidates.getFirst());
-            var actual = operation.equals("create") ? standardParameter(participantNames(file), file.domain(),
-                    new ParticipantNames.Shape(type, 0, false)) : standardCrudParameter(source, service, type, candidates);
-            return actual == null ? null : new Signature(file, null, List.of(actual));
+            // APP binds the scalar CRUD entrance. Collection call sites receive a separate generated variant.
+            var parameter = standardParameter(participantNames(file), file.domain(),
+                    new ParticipantNames.Shape(type, 0, false));
+            return new Signature(file, null, List.of(parameter));
         }
         return null;
-    }
-
-    private Parameter standardCrudParameter(AppSource source, String service, String type, List<SppSource> files) {
-        var shapes = new HashSet<ParticipantNames.Shape>();
-        int nearest = proximity(source.file(), files.getFirst().file());
-        for (var file : files) {
-            if (proximity(source.file(), file.file()) != nearest) break;
-            var names = participantNames(file);
-            for (var scenario : descendants(file.program(), SppParser.ScenarioContext.class)) {
-                var parameters = ParticipantNames.parameters(scenario.serviceDefinition()).stream()
-                        .map(param -> parameter(names, file.domain(), param)).toList();
-                for (var call : descendants(scenario.scenarioDeclaration(), SppParser.AtomiccallContext.class)) {
-                    if (call.Identifier() == null || !call.Identifier().getText().equals(service)) continue;
-                    String argument = call.parameters() == null ? null
-                            : NameUtil.normalizeParticipantReference(call.parameters().getText());
-                    var matches = parameters.stream().filter(param -> argument == null
-                            ? param.type().equals(type) : param.aliases().contains(argument)).toList();
-                    if (matches.size() == 1) {
-                        var actual = matches.getFirst();
-                        shapes.add(new ParticipantNames.Shape(actual.type(), actual.dimension(), false));
-                    }
-                }
-            }
-        }
-        if (shapes.size() > 1) return null;
-        var shape = shapes.isEmpty() ? new ParticipantNames.Shape(type, 0, false) : shapes.iterator().next();
-        return standardParameter(participantNames(files.getFirst()), source.domain(), shape);
     }
 
     private static Parameter standardParameter(ParticipantNames names, String domain, ParticipantNames.Shape shape) {

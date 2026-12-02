@@ -23,6 +23,7 @@ public class AppSyntaxMigrationTest {
                 atomic query scan(Entry, Entry[]);
                 atomic update add(Entry rowToAdd);
                 atomic update change(Entry);
+                Scenario serial insertReceipts(Receipt[]) { transaction { insertReceipt(receipts); } }
                 """);
         String old = """
                 domain entries;
@@ -34,6 +35,7 @@ public class AppSyntaxMigrationTest {
                     at persist(insert, argument(0, Entry.id)) number(argument(0, Entry.id), "E") add;
                     at persist(update, argument(0, Entry.id)) compareVersion(argument(0, Entry.version)) change;
                     at persist(insert, argument(0, Receipt.id)) createReceipt;
+                    at persist(insert, argument(0, Receipt.id)) insertReceipt;
                 } }
                 """;
         var app = Files.writeString(root.resolve("entries.app"), old);
@@ -41,7 +43,7 @@ public class AppSyntaxMigrationTest {
         var dryRun = Main.run(new String[]{"migrate-app-syntax", root.toString(), "--dry-run"});
         assertEquals(Boolean.TRUE, dryRun.get("dryRun"));
         assertEquals(List.of(), dryRun.get("failures"));
-        assertEquals(Map.of("repository", 2, "persist", 3, "number", 1, "compareVersion", 1), dryRun.get("converted"));
+        assertEquals(Map.of("repository", 2, "persist", 4, "number", 1, "compareVersion", 1), dryRun.get("converted"));
         assertEquals(old, Files.readString(app));
         assertEquals(source, Files.readString(spp));
 
@@ -52,6 +54,7 @@ public class AppSyntaxMigrationTest {
         assertTrue(updated, updated.contains("persist rowToAdd insert keys (id) number(rowToAdd.id, \"E\")"));
         assertTrue(updated, updated.contains("persist entry update keys (id) compareVersion(entry.version)"));
         assertTrue(updated, updated.contains("persist receipt insert keys (id) createReceipt;"));
+        assertTrue(updated, updated.contains("persist receipt insert keys (id) insertReceipt;"));
         assertEquals(0, Main.run(new String[]{"migrate-app-syntax", root.toString()}).get("declarations"));
     }
 
