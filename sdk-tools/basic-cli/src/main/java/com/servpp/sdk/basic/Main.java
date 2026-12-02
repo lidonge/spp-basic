@@ -107,7 +107,7 @@ public final class Main {
         SafeFix.Check check = () -> compiler.execute(fix ? "check" : arguments[0], source,
                 Path.of(options.getOrDefault("--output","target/spp-basic")),options.getOrDefault("--package","com.servpp.generated"),
                 options.get("--profile"),options.getOrDefault("--environment",System.getProperty("spp.environment","develop")),
-                Map.of("releaseVersion","1.0-SNAPSHOT","strict",options.containsKey("--strict"),
+                Map.of("releaseVersion","1.0-SNAPSHOT","strict",options.containsKey("--strict") || Boolean.getBoolean("spp.lint.strict"),
                         "diagnostics",fix || format.equals("json")));
         var report = new LinkedHashMap<>(fix ? SafeFix.apply(source.toRealPath(), options.get("--code"), check) : check.run());
         report.put("edition","basic");return report;

@@ -17,11 +17,76 @@ import static org.junit.Assert.*;
 
 public class ServiceRedundancyTest {
     @Test public void recommendsTakeForPureParticipantFieldCopy() {
-        var source = spp("domain ledger; Entity Source { String name; int amount; } Role Target { String name; int amount; } "
-                + "atomic calculate project(Source source, Target target) { target.name = source.name; target.amount = source.amount; }");
+        var source = spp("""
+                domain ledger;
+                Entity Source { int a; int b; int c; int d; int e; }
+                Role Target { int a; int b; int c; int d; int e; }
+                atomic calculate project(Source source, Target target) {
+                    target.a = source.a;
+                    target.b = source.b;
+                    target.c = source.c;
+                    target.d = source.d;
+                    target.e = source.e;
+                }
+                """);
         var findings = analyze(source);
         var finding = findings.stream().filter(item -> item.code().equals("SPP_REDUNDANT_FIELD_COPY")).findFirst().orElseThrow();
         assertTrue(finding.message(), finding.message().contains("take Source as Target { mapsame; }"));
+    }
+
+    @Test public void reportsMaximalRunsInMixedAndNestedBodies() {
+        var source = spp("""
+                domain ledger;
+                Entity Row { int a; int b; int c; int d; int e; int f; }
+                atomic calculate project(Row source, Row target, Row spare) {
+                    target.a = 1;
+                    target.a = source.a;
+                    target.b = source.b;
+                    // Comments are not statements.
+                    target.c = (source.c);
+                    target.d = source.d;
+                    target.e = source.e;
+                    target.f = source.f;
+                    target.a = spare.a;
+                    target.b = spare.b;
+                    target.c = spare.c;
+                    target.d = spare.d;
+                    if (true) {
+                        spare.a = source.a;
+                        spare.b = source.b;
+                        spare.c = source.c;
+                        spare.d = source.d;
+                        spare.e = source.e;
+                    }
+                }
+                """);
+        var findings = analyze(source).stream().filter(f -> f.code().equals("SPP_REDUNDANT_FIELD_COPY")).toList();
+        assertEquals(2, findings.size());
+        assertEquals(5, findings.get(0).token().getLine());
+        assertTrue(findings.get(0).message(), findings.get(0).message().contains("6 consecutive"));
+        assertEquals(17, findings.get(1).token().getLine());
+        assertTrue(findings.get(1).message(), findings.get(1).message().contains("from 'source' to 'spare'"));
+        assertFalse(RepairDiagnostic.warning(List.of(source), findings.get(0), false).safe());
+    }
+
+    @Test public void breaksRunsAtRenamesCompoundAssignmentsAndCaseBoundaries() {
+        var source = spp("""
+                domain ledger;
+                Entity Row { int a; int b; int c; int d; int e; }
+                atomic calculate project(Row source, Row target) {
+                    target.a = source.a;
+                    target.b = source.b;
+                    target.c = source.c;
+                    target.d = source.d;
+                    target.e = source.d;
+                    target.e += source.e;
+                    switch (source.a) {
+                        case 1: target.a = source.a; target.b = source.b; target.c = source.c;
+                        default: target.d = source.d; target.e = source.e;
+                    }
+                }
+                """);
+        assertFalse(codes(analyze(source)).contains("SPP_REDUNDANT_FIELD_COPY"));
     }
 
     @Test public void keepsCalculationsThatTransformValuesOrContainOtherLogic() {
