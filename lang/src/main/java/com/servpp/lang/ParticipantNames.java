@@ -91,17 +91,24 @@ public final class ParticipantNames {
     }
 
     public void check(ProgramContext tree, Consumer<Problem> reporter) {
+        check(tree, service -> false, reporter);
+    }
+
+    public void check(ProgramContext tree, java.util.function.Predicate<String> allowsExplicitNames,
+                      Consumer<Problem> reporter) {
         String domain = domain(tree);
         for (var unit : tree.compilationUnits().compilationUnit()) {
             var service = definition(unit);
             if (service == null) continue;
             Set<String> names = new HashSet<>();
+            boolean explicitAllowed = allowsExplicitNames.test(service.Identifier().getText());
             for (var parameter : parameters(service)) {
-                var shape = shape(parameter);
-                String name = name(domain, shape);
-                if (parameter.Identifier() != null)
-                    reporter.accept(new Problem(parameter.Identifier().getSymbol(), EXPLICIT,
+                String name = name(domain, shape(parameter));
+                if (parameter.Identifier() != null) {
+                    if (explicitAllowed) name = parameter.Identifier().getText();
+                    else reporter.accept(new Problem(parameter.Identifier().getSymbol(), EXPLICIT,
                             "Declare only the parameter type. Its short name is '" + name + "'."));
+                }
                 if (!names.add(name))
                     reporter.accept(new Problem(parameter.getStart(), COLLISION,
                             "Service " + service.Identifier().getText() + " has more than one parameter named '" + name + "'."));

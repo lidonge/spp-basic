@@ -14286,7 +14286,76 @@ public class AppSemanticsTest {
         String java = service.getPhysicalJavaStatements().get(0).getJavaStatement();
         assertTrue(java, java.contains(".subtract(($sppTransferAmount0))"));
         assertTrue(java, java.contains(".add(($sppTransferAmount0))"));
-        assertEquals(java, 1, java.split("\\.divide\\(", -1).length - 1);
+        // The amount reads a balance: it is lowered to the expression the store evaluates, not divided here.
+        assertTrue(java, java.contains("QuantumTransferExecution.amount(\"($q0 / 2)\", CashSource, \"balance\", CashTarget, \"balance\","
+                + " new Object[] {\"q0\", CashSource, \"balance\"}, new Object[] {})"));
+        assertFalse(java, java.contains(".divide("));
+    }
+
+    @Test
+    public void aBalanceDependentAmountIsLoweredWithParametersConditionalsAndFunctions() throws Exception {
+        var domain = compileDomain("""
+                domain cashflow;
+                Role Payer { quantum BigDecimal(15,2) balance; BigDecimal(15,2) cap; }
+                Role Payee { quantum BigDecimal(15,2) balance; }
+                quantum update pay(Payer, Payee) {
+                    Payer.balance -> Payee.balance : min(roundHalfUp(Payer.balance * 3 / 10, 2), Payer.cap + 1);
+                }
+                """, """
+                domain cashflow;
+                quantumStore ledger { attribute Payer.balance; attribute Payee.balance; }
+                scope { local { quantum resource(funds, Payer.balance, Payee.balance) pay; } }
+                """);
+        var errors = domain.validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.isEmpty());
+        var service = (SppService) domain.getSppClass("Pay");
+        domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Payer")).getField("balance"));
+        domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Payee")).getField("balance"));
+        String java = service.getPhysicalJavaStatements().get(0).getJavaStatement();
+        assertTrue(java, java.contains("QuantumTransferExecution.amount(\"min(roundHalfUp((($q0 * 3) / 10), 2), @p0)\""));
+        assertTrue(java, java.contains("new Object[] {\"q0\", Payer, \"balance\"}"));
+        assertTrue(java, java.contains("new Object[] {\"p0\", "));
+    }
+
+    @Test
+    public void aTransferWhoseAmountReadsNoBalanceKeepsTheClientSideLowering() throws Exception {
+        var domain = compileDomain("""
+                domain cashflow;
+                Role Payer { quantum BigDecimal(15,2) balance; }
+                Role Payee { quantum BigDecimal(15,2) balance; }
+                Role Ask { BigDecimal(15,2) amount; }
+                quantum update pay(Payer, Payee, Ask) {
+                    Payer.balance -> Payee.balance : Ask.amount;
+                }
+                """, """
+                domain cashflow;
+                quantumStore ledger { attribute Payer.balance; attribute Payee.balance; }
+                scope { local { quantum resource(funds, Payer.balance, Payee.balance) pay; } }
+                """);
+        assertTrue(domain.validateBusinessCalculations().toString(), domain.validateBusinessCalculations().isEmpty());
+        var service = (SppService) domain.getSppClass("Pay");
+        domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Payer")).getField("balance"));
+        domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Payee")).getField("balance"));
+        String java = service.getPhysicalJavaStatements().get(0).getJavaStatement();
+        assertFalse(java, java.contains("QuantumTransferExecution.amount("));
+    }
+
+    @Test
+    public void aBalanceDependentAmountOutsideTheExpressionGrammarIsACompileError() throws Exception {
+        var domain = compileDomain("""
+                domain cashflow;
+                Role Payer { quantum BigDecimal(15,2) balance; String tag; }
+                Role Payee { quantum BigDecimal(15,2) balance; }
+                quantum update pay(Payer, Payee) {
+                    Payer.balance -> Payee.balance : Payer.tag == "A" ? Payer.balance : 0;
+                }
+                """, """
+                domain cashflow;
+                quantumStore ledger { attribute Payer.balance; attribute Payee.balance; }
+                scope { local { quantum resource(funds, Payer.balance, Payee.balance) pay; } }
+                """);
+        var errors = domain.validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("SPP_QUANTUM_AMOUNT_UNSUPPORTED")));
     }
 
     @Test

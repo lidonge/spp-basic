@@ -2211,7 +2211,7 @@ public class SppService extends SppClass{
 
     private void appendRepositoryHydrationRule(StringBuilder method,
                                                com.servpp.lang.models.app.RepositoryHydrationRule rule) {
-        if (rule.keyTargets().size() <= 1) {
+        if (!rule.queryForm() && rule.keyTargets().size() == 1) {
             com.servpp.lang.models.app.RepositoryHydrationRule.KeyTarget target = rule.firstKey();
             if (target.objectPath().equals(target.repositoryObjectPath()) && blankKeyArgument(target).isEmpty()) {
                 method.append("new HydrationRule(\"")
@@ -2272,6 +2272,9 @@ public class SppService extends SppClass{
                     .append("\", \"")
                     .append(target.getRepositoryObjectIdPath())
                     .append("\"").append(blankKeyArgument(target)).append(")");
+            if (target.op() != com.servpp.lang.models.app.RepositoryHydrationRule.Op.EQ) {
+                method.append(".condition(\"").append(target.op()).append("\", ").append(target.tuple()).append(")");
+            }
             if (i < rule.keyTargets().size() - 1) {
                 method.append(", ");
             }
@@ -2285,6 +2288,7 @@ public class SppService extends SppClass{
                 .append(", ")
                 .append(rule.sourceHint() == null ? "null" : "\"" + rule.sourceHint() + "\"")
                 .append(")");
+        if (rule.queryForm()) method.append(".query(").append(rule.limit()).append(")");
     }
 
     private void appendObjectSnapshotTiming(StringBuilder method,

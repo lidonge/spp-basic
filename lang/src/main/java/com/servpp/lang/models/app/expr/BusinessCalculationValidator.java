@@ -162,8 +162,16 @@ public final class BusinessCalculationValidator {
         currentTransfer = transfer;
         type(transfer.source());
         type(transfer.destination());
-        if (type(transfer.amount()) != Kind.NUMBER) {
+        inTransferAmount = true;
+        Kind amountKind;
+        try { amountKind = type(transfer.amount()); } finally { inTransferAmount = false; }
+        if (amountKind != Kind.NUMBER) {
             error("A quantum transfer amount must be numeric.");
+        } else {
+            String unsupported = new NumericJavaRenderer(service).amountUnsupported(transfer.amount());
+            if (unsupported != null) rule("SPP_QUANTUM_AMOUNT_UNSUPPORTED", transfer.sourceLocation(),
+                    unsupported.replaceFirst("^SPP_QUANTUM_AMOUNT_UNSUPPORTED: ", "")
+                    + ". A transfer amount that reads a balance is evaluated by the store that holds the positions.");
         }
         String source = transferAttribute(transfer.source());
         String destination = transferAttribute(transfer.destination());
@@ -536,6 +544,8 @@ public final class BusinessCalculationValidator {
             if (service instanceof SppScenario && Set.of("copy", "append").contains(function.getName())) {
                 error("Scenario cannot construct participant facts using " + function.getName() + "; use an atomic service.");
             }
+            var prefab = declaredPrefab(function.getName());
+            if (prefab != null) return prefabCall(function, prefab);
             if (function.getName().equals("append")) {
                 if (function.getArguments().size() != 2) { error("append requires a collection and one participant."); return Kind.UNKNOWN; }
                 IExpression collection = function.getArguments().get(0), element = function.getArguments().get(1);
@@ -595,7 +605,11 @@ public final class BusinessCalculationValidator {
                 return function.getName().equals("isGregorianDate") ? Kind.BOOLEAN : Kind.NUMBER;
             }
             if (!Set.of("abs", "min", "max", "roundHalfUp", "roundHalfEven", "roundDown", "roundUp", "floor", "ceil")
-                    .contains(function.getName())) { error("Unknown business function " + function.getName()); }
+                    .contains(function.getName())) {
+                if (inTransferAmount) rule(com.servpp.lang.models.SppPrefab.UNKNOWN, function.sourceLocation == null ? "" : function.sourceLocation,
+                        function.getName() + " is neither an amount built-in nor a declared prefab");
+                else error("Unknown business function " + function.getName());
+            }
             int expected = Set.of("abs", "floor", "ceil").contains(function.getName()) ? 1 : 2;
             if (function.getArguments().size() != expected) { error(function.getName() + " requires " + expected + " arguments."); }
             for (IExpression argument : function.getArguments()) {
@@ -748,6 +762,32 @@ public final class BusinessCalculationValidator {
         return currentTransfer == null || currentTransfer.sourceLocation() == null ? "" : currentTransfer.sourceLocation();
     }
     private QuantumTransferStatement currentTransfer;
+    /** True while the amount of a transfer is typed: the only place a prefab may be called. */
+    private boolean inTransferAmount;
+
+    private com.servpp.lang.models.SppPrefab declaredPrefab(String name) {
+        var domain = service.getDeclaringDomain();
+        return domain == null ? null : domain.findPrefab(name);
+    }
+
+    private Kind prefabCall(CalculationFunction function, com.servpp.lang.models.SppPrefab prefab) {
+        String where = function.sourceLocation == null ? "" : function.sourceLocation;
+        if (!inTransferAmount) {
+            rule(com.servpp.lang.models.SppPrefab.MISUSED, where, "prefab " + function.getName() + " can be called only in the amount "
+                    + "of a transfer (A -> B : " + function.getName() + "(...)); it is not a general function");
+            for (IExpression argument : function.getArguments()) type(argument);
+            return Kind.NUMBER;
+        }
+        int expected = prefab.getParameters().size();
+        if (function.getArguments().size() != expected)
+            rule(com.servpp.lang.models.SppPrefab.ARGUMENTS, where, "prefab " + function.getName() + " takes " + expected
+                    + " arguments, not " + function.getArguments().size());
+        for (IExpression argument : function.getArguments()) {
+            if (type(argument) != Kind.NUMBER)
+                rule(PrefabLowering.TYPE_MISMATCH, where, "prefab " + function.getName() + " takes numeric arguments");
+        }
+        return Kind.NUMBER;
+    }
     private void rule(String rule, String location, String message) {
         String diagnostic = location + " [" + rule + "] " + message;
         if ((rule.equals("require-enum") || rule.equals("P0-a"))

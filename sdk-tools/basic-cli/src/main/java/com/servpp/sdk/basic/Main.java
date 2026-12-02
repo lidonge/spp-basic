@@ -34,6 +34,7 @@ public final class Main {
                 protocol.print(result.get("page"));
             } else {
                 protocol.println(json.writeValueAsString(Map.of("ok", true, "result", result)));
+                if (result.get("failures") instanceof List<?> failures && !failures.isEmpty()) status = 2;
             }
         } catch (Exception failure) {
             String code = failure instanceof CompilationException known ? known.code() : "COMPILATION_FAILED";
@@ -55,13 +56,28 @@ public final class Main {
     static Map<String,Object> run(String[] arguments)throws Exception {
         if(arguments.length==0 || Arrays.equals(arguments,new String[]{"--help"})) {
             var info=new LinkedHashMap<>(version());
-            info.put("usage","spp test [--unit|--functional] [--file FILE] [--name NAME] [--java-frames] | spp trace diff A B | spp-basic explain CODE | fix (--code CODE|--all-safe) | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR] [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");return info;
+            info.put("usage", "spp test [--unit|--functional] [--file FILE] [--name NAME] [--java-frames]"
+                    + " | spp trace diff A B | spp-basic explain CODE"
+                    + " | prefab deploy --url URL [--token-file FILE] [--insecure]"
+                    + " | migrate-app-syntax DIR [--dry-run] | fix (--code CODE|--all-safe)"
+                    + " | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR]"
+                    + " [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");
+            return info;
         }
         if(Arrays.equals(arguments,new String[]{"--version"}))return version();
         if(arguments[0].equals("status") && arguments.length==1)return version();
         if (arguments[0].equals("explain") && arguments.length == 2) {
             return Map.of("page", com.servpp.lang.lint.DiagnosticPages.explain(arguments[1])
                     .orElseThrow(() -> invalid("Unknown diagnostic code.")));
+        }
+        if (arguments[0].equals("prefab")) return PrefabDeploy.run(arguments);
+        if (arguments[0].equals("migrate-app-syntax")) {
+            if (arguments.length < 2 || arguments.length > 3
+                    || arguments.length == 3 && !arguments[2].equals("--dry-run"))
+                throw invalid("Use migrate-app-syntax DIR [--dry-run].");
+            Path source = Path.of(arguments[1]);
+            if (!java.nio.file.Files.isDirectory(source)) throw invalid("Choose an existing source directory.");
+            return AppSyntaxMigration.run(source, arguments.length == 3);
         }
         boolean fix = arguments[0].equals("fix");
         if(!Set.of("check","generate","fix").contains(arguments[0]))throw invalid("Unknown command; use --help.");

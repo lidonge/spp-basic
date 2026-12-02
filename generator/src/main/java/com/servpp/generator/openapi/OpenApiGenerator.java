@@ -409,6 +409,32 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         }
     }
 
+    /**
+     * The verified prefab artifacts of the domain: {@code prefabs/<name>.prefab} (the canonical text, the file
+     * {@code spp-basic prefab deploy} posts to QService) and {@code prefabs.properties} (the index a LOCAL runtime
+     * registers at startup). Nothing is written for a domain without prefabs.
+     */
+    public void createPrefabArtifacts(SppDomain domain, File genRoot) throws IOException {
+        var artifacts = domain.getPrefabArtifacts();
+        if (artifacts.isEmpty()) return;
+        File resources = new File(genRoot.getParent(), "resources");
+        var index = new java.util.Properties();
+        index.setProperty("domain", domain.getName());
+        index.setProperty("prefab.count", Integer.toString(artifacts.size()));
+        int position = 0;
+        for (var artifact : artifacts) {
+            String prefix = "prefab." + position++ + ".";
+            index.setProperty(prefix + "name", artifact.name());
+            index.setProperty(prefix + "hash", artifact.hash());
+            index.setProperty(prefix + "text", artifact.canonicalText());
+            java.nio.file.Files.writeString(catalogFile(resources, "prefabs/" + artifact.name() + ".prefab").toPath(),
+                    artifact.canonicalText(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        try (var output = new FileOutputStream(catalogFile(resources, "prefabs.properties"))) {
+            com.servpp.generator.GeneratorUtil.storeStable(index, output, "Generated SPP prefab artifacts for " + domain.getName());
+        }
+    }
+
     public void createConstantProperties(SppDomain domain, File genRoot) throws IOException {
         var properties = new java.util.Properties();
         properties.setProperty("domain", domain.getName());

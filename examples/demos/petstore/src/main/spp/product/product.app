@@ -40,12 +40,13 @@ map PRODUCT_FACTS {
 tables roles {
     table PRODUCT_CATALOGUE(CatalogProduct) {
         primarykey(CatalogProduct.sku);
+        index byActive(CatalogProduct.active);
     }
 }
 
 scope {
     local(in requestContext, out responseContext) {
-        repository(argument(0, CatalogProduct.active), CatalogProduct[]) using shopRecords listCatalogue;
+        repository catalogProductArray where (active == catalogProduct.active) using shopRecords listCatalogue;
     }
 }
 

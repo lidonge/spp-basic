@@ -639,6 +639,8 @@ scopeModifier
     | 'reservation' '(' qualifiedName '->' qualifiedName ')' # tccReservationModifier
     | 'snapshot' '(' (snapshotTiming ',')? snapshotTarget (',' snapshotTarget)* ')' snapshotUsing? # snapshotModifier
     | 'repository' '(' repositoryTarget (',' repositoryTarget)* ',' qualifiedName ')' repositoryUsing? ('for' 'update')? repositoryKeyInterception? # repositoryModifier
+    | 'repository' resultName=qualifiedName repositoryWhere? repositoryFirst? repositoryUsing? ('for' 'update')? optionalWord='optional'? repositoryKeyInterception? # repositoryQueryModifier
+    | 'persist' persistTarget=qualifiedName persistenceOperation persistKeysWord '(' keyColumns+=Identifier (',' keyColumns+=Identifier)* ')' # persistWriteModifier
     | 'repository' '(' Identifier 'by' 'index' Identifier ')' repositoryUsing? # repositoryByIndexModifier
     | 'repository' '(' Identifier 'by' Identifier ')' repositoryUsing? # repositoryByForeignTypeModifier
     | 'repository' '(' Identifier ')' repositoryUsing? # repositoryByTypeModifier
@@ -649,8 +651,31 @@ scopeModifier
     | ('idempotency' | 'duplicate') 'key' '(' keyPaths+=qualifiedName (',' keyPaths+=qualifiedName)* ')' 'facts' '(' factPaths+=qualifiedName (',' factPaths+=qualifiedName)* ')' ('window' requestDuration)? # declaredIdempotencyModifier
     | 'optional' # optionalRepositoryModifier
     | 'persist' '(' persistenceOperation ',' repositoryTarget (',' repositoryTarget)* ')' # persistenceModifier
-    | 'number' '(' repositoryTarget ',' StringLiteral ')' # businessNumberModifier
-    | 'compareVersion' '(' repositoryTarget (',' repositoryTarget)? ')' advance='advanceVersion'? # persistenceVersionModifier
+    | 'number' '(' keyTarget ',' StringLiteral ')' # businessNumberModifier
+    | 'compareVersion' '(' keyTarget (',' keyTarget)? ')' advance='advanceVersion'? # persistenceVersionModifier
+    ;
+
+repositoryWhere
+    : {getCurrentToken().getText().equals("where")}? Identifier '(' queryTerm (queryAnd queryTerm)* ')'
+    ;
+
+repositoryFirst
+    : {getCurrentToken().getText().equals("first")}? Identifier IntegerLiteral
+    ;
+
+queryAnd
+    : {getCurrentToken().getText().equals("and")}? Identifier
+    ;
+
+persistKeysWord
+    : {getCurrentToken().getText().equals("keys")}? Identifier
+    ;
+
+queryTerm
+    : column=qualifiedName op=('==' | '>' | '>=' | '<' | '<=') value=qualifiedName # queryComparison
+    | column=qualifiedName 'in' value=qualifiedName # queryIn
+    | '(' leftColumns+=qualifiedName (',' leftColumns+=qualifiedName)+ ')' op=('>' | '>=' | '<' | '<=')
+        '(' rightValues+=qualifiedName (',' rightValues+=qualifiedName)+ ')' # queryTuple
     ;
 
 persistenceOperation
@@ -674,6 +699,7 @@ tccResourceBlockItem
 
 snapshotTarget
     : 'argument' '(' IntegerLiteral ',' qualifiedName ')' # argumentSnapshotTarget
+    | Identifier '.' qualifiedName # namedSnapshotTarget
     | 'current' '(' qualifiedName ')' # currentSnapshotTarget
     | 'transaction' # transactionSnapshotTarget
     | Identifier 'by' 'index' Identifier # inferredSnapshotByIndexTarget
@@ -695,6 +721,11 @@ repositoryTarget
     : 'argument' '(' IntegerLiteral ',' qualifiedName ')' # argumentRepositoryTarget
     | 'platform' '(' IntegerLiteral ',' qualifiedName ')' # platformRepositoryTarget
     | 'singleton' '(' IntegerLiteral ',' Identifier ')' # singletonRepositoryTarget
+    ;
+
+keyTarget
+    : repositoryTarget # legacyKeyTarget
+    | qualifiedName # namedKeyTarget
     ;
 
 repositoryUsing

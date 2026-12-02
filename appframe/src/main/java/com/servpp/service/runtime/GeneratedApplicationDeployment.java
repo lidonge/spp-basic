@@ -43,6 +43,7 @@ public final class GeneratedApplicationDeployment {
             appendIndexed(roles, read(root + "role-participants.properties", true), "roleParticipant");
             Properties entries = read(root + "web.properties", true);
             appendIndexed(web, entries, "expose"); appendIndexed(web, entries, "start");
+            registerPrefabs(read(root + "prefabs.properties", false));
             InternationalizedConstants.configure(domain, read(root + "constants.properties", true));
         }
         runtime.loadAppDdlCatalog(stream(ddl));
@@ -54,6 +55,13 @@ public final class GeneratedApplicationDeployment {
         web.setProperty("entryDomain", applications.getProperty(prefix + "entryDomain"));
         web.setProperty("domains", String.join(",", domains));
         return web;
+    }
+    /** The prefab functions the generated domain declares (prefab.N.name/hash/text); LOCAL evaluates them itself. */
+    public static void registerPrefabs(Properties prefabs) {
+        for (int index = 0; index < Integer.parseInt(prefabs.getProperty("prefab.count", "0").trim()); index++) {
+            String root = "prefab." + index + ".";
+            com.servpp.service.transaction.QuantumPrefabs.register(prefabs.getProperty(root + "text"), prefabs.getProperty(root + "hash"));
+        }
     }
     public static boolean isPresent() { return GeneratedApplicationDeployment.class.getResource("/META-INF/spp/applications.properties") != null; }
     private static Properties read(String resource, boolean required) {

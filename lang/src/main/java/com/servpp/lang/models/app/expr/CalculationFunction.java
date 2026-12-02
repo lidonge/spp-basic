@@ -7,6 +7,8 @@ import java.util.List;
 public final class CalculationFunction extends Expression {
     private final String name;
     private final List<IExpression> arguments;
+    /** {@code file:line:column} of the call, when it was written in source. */
+    public String sourceLocation;
 
     public CalculationFunction(String name, List<IExpression> arguments) {
         this.name = name;

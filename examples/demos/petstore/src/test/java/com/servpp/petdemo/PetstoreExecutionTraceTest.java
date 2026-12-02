@@ -154,6 +154,9 @@ class PetstoreExecutionTraceTest {
                     }));
 
             assertNotEquals(comparison.expected().id(), comparison.actual().id());
+            var read = step(comparison.expected(), "query", "petshop.listProducts");
+            assertTrue(read.facts().path("keys").path(0).asBoolean());
+            assertTrue(read.facts().path("rows").asInt() > 0);
             step(comparison.expected(), "enter", "product.localizeProductLabels");
             step(comparison.actual(), "enter", "product.localizeProductLabels");
             assertEquals("product/product.spp:8", step(comparison.actual(), "query", "product.findProduct").location());

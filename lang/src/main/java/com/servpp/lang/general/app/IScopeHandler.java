@@ -6,6 +6,9 @@ import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppCompilationUnit;
 import com.servpp.lang.models.SppField;
 import com.servpp.lang.models.SppLocalVar;
+import com.servpp.lang.models.SppParameter;
+import com.servpp.lang.models.SharedPlayerBinding;
+import com.servpp.lang.lint.CompilerDiagnostics;
 import com.servpp.lang.models.SppRoleMapper;
 import com.servpp.lang.models.SppService;
 import com.servpp.lang.models.app.AppColumn;
@@ -22,6 +25,9 @@ import com.servpp.lang.models.app.ObjectSnapshotRule;
 import com.servpp.lang.models.app.RepositoryHydrationRule;
 import com.servpp.lang.models.app.RepositoryHydrationRule.KeyTarget;
 import com.servpp.lang.models.app.RepositoryHydrationRule.KeyTerm;
+import com.servpp.lang.models.app.RepositoryHydrationRule.Op;
+import com.servpp.lang.models.app.PersistenceRule;
+import com.servpp.lang.models.app.PersistenceVersion;
 import com.servpp.lang.models.app.RuleBlock;
 import com.servpp.lang.models.app.SppFieldReference;
 import com.servpp.lang.models.app.TccReservationRule;
@@ -366,12 +372,22 @@ public interface IScopeHandler extends IApplicationHandler {
         RuleBlock ruleBlock = getCurrentRuleBlock();
         ScopeDefine scopeDefine = getLastElement(ruleBlock.getAppScope().getScopelist());
         ScopeItem scopeItem = getLastElement(scopeDefine.getScopeItems());
+        warnIndexedArgument(ctx);
         ObjectSnapshotRule rule = new ObjectSnapshotRule(ObjectSnapshotRule.Source.argument,
                 Integer.parseInt(ctx.IntegerLiteral().getText()), ctx.qualifiedName().getText(),
                 snapshotTiming(ctx), snapshotRepositoryName(ctx));
         scopeItem.addObjectSnapshotRule(rule);
         validateSnapshotObjectPath(ctx, rule);
     }
+
+    @Override
+    default void enterNamedSnapshotTarget(AppParser.NamedSnapshotTargetContext ctx) {
+        ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
+        item.addObjectSnapshotRule(new ObjectSnapshotRule(ObjectSnapshotRule.Source.argument, -1,
+                ctx.getText(), snapshotTiming(ctx), snapshotRepositoryName(ctx)));
+    }
+
+    @Override default void exitNamedSnapshotTarget(AppParser.NamedSnapshotTargetContext ctx) { }
 
     @Override
     default void enterCurrentSnapshotTarget(AppParser.CurrentSnapshotTargetContext ctx) {
@@ -513,6 +529,281 @@ public interface IScopeHandler extends IApplicationHandler {
     default void exitRepositoryModifier(AppParser.RepositoryModifierContext ctx) {
     }
 
+    @Override
+    default void enterRepositoryQueryModifier(AppParser.RepositoryQueryModifierContext ctx) {
+        ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
+        item.getPendingRepositoryQueries().add(ctx);
+        if (ctx.children.stream().anyMatch(child -> "for".equals(child.getText()))) item.declareRepositoryReadLock();
+        if (ctx.optionalWord != null) item.declareOptionalRepository();
+    }
+
+    @Override default void exitRepositoryQueryModifier(AppParser.RepositoryQueryModifierContext ctx) { }
+    @Override default void enterRepositoryWhere(AppParser.RepositoryWhereContext ctx) { }
+    @Override default void exitRepositoryWhere(AppParser.RepositoryWhereContext ctx) { }
+    @Override default void enterRepositoryFirst(AppParser.RepositoryFirstContext ctx) { }
+    @Override default void exitRepositoryFirst(AppParser.RepositoryFirstContext ctx) { }
+    @Override default void enterQueryAnd(AppParser.QueryAndContext ctx) { }
+    @Override default void exitQueryAnd(AppParser.QueryAndContext ctx) { }
+    @Override default void enterQueryComparison(AppParser.QueryComparisonContext ctx) { }
+    @Override default void exitQueryComparison(AppParser.QueryComparisonContext ctx) { }
+    @Override default void enterQueryIn(AppParser.QueryInContext ctx) { }
+    @Override default void exitQueryIn(AppParser.QueryInContext ctx) { }
+    @Override default void enterQueryTuple(AppParser.QueryTupleContext ctx) { }
+    @Override default void exitQueryTuple(AppParser.QueryTupleContext ctx) { }
+
+    private void resolveNamedTargets(ParserRuleContext ctx, ScopeItem item) {
+        SppService service = item.getService();
+        item.getPersistenceRules().replaceAll(rule -> {
+            if (rule.keys().stream().noneMatch(KeyTarget::isUnresolved)) return rule;
+            var keys = rule.keys().stream().map(key -> resolveNamedKey(ctx, service, key, true)).toList();
+            return new PersistenceRule(rule.operation(), keys);
+        });
+        item.getPersistenceVersions().replaceAll(version -> new PersistenceVersion(
+                resolveNamedKey(ctx, service, version.expected()), resolveNamedKey(ctx, service, version.proposed()),
+                version.advanceVersion()));
+        item.getBusinessNumbers().replaceAll(number ->
+                new ScopeItem.BusinessNumber(resolveNamedKey(ctx, service, number.target()), number.prefix()));
+        item.getObjectSnapshotRules().replaceAll(rule -> {
+            if (rule.source() != ObjectSnapshotRule.Source.argument || rule.argumentIndex() >= 0) return rule;
+            var target = resolveNamedKey(ctx, service, new KeyTarget(-1, rule.objectPath()));
+            return new ObjectSnapshotRule(rule.source(), target.argumentIndex(), target.objectPath(),
+                    rule.timing(), rule.repositoryName());
+        });
+        for (var query : item.getPendingRepositoryQueries()) {
+            var rule = repositoryQuery(query, service);
+            if (rule != null) item.addRepositoryHydrationRule(rule);
+        }
+        item.getPendingRepositoryQueries().clear();
+    }
+
+    private KeyTarget resolveNamedKey(ParserRuleContext ctx, SppService service, KeyTarget key) {
+        return resolveNamedKey(ctx, service, key, false);
+    }
+
+    private KeyTarget resolveNamedKey(ParserRuleContext ctx, SppService service, KeyTarget key, boolean write) {
+        if (!key.isUnresolved()) return key;
+        String parameter = key.getObjectType();
+        String path = key.getObjectIdPath();
+        var argument = namedParameter(service, parameter);
+        if (argument == null || argument.getType() == null) {
+            queryError(ctx, "APP_PARAMETER_UNKNOWN", "Unknown signature parameter " + parameter + ".");
+            return key;
+        }
+        String type = argument.getType().getName();
+        if (write && argument.getType() instanceof SppClass role && findAppTableByBusinessType(type) == null) {
+            var player = SharedPlayerBinding.player(getSppDomian(), role);
+            if (player != null && player != role && findAppTableByBusinessType(player.getName()) != null
+                    && SharedPlayerBinding.resolve(getSppDomian(), role, player) != null) type = player.getName();
+        }
+        var resolved = new KeyTarget(service.getServiceBody().getSppLocalVarList().indexOf(argument), type + "." + path);
+        validateRepositoryObjectPath(ctx, resolved);
+        return resolved;
+    }
+
+    private static SppLocalVar namedParameter(SppService service, String name) {
+        String normalized = NameUtil.normalizeParticipantReference(name);
+        var arguments = service.getServiceBody().getSppLocalVarList();
+        for (var arg : arguments) if (arg.getName().equals(normalized)) return arg;
+        for (var arg : arguments) if (arg.getParticipantWireName().equals(normalized)) return arg;
+        var typeNames = arguments.stream().filter(arg -> arg.getType() != null
+                && NameUtil.firstToLowerCase(NameUtil.participantName(arg.getType().getName(), arg.getArrayDimension()), true)
+                .equals(normalized)).toList();
+        return typeNames.size() == 1 ? typeNames.getFirst() : null;
+    }
+
+    private RepositoryHydrationRule repositoryQuery(AppParser.RepositoryQueryModifierContext ctx, SppService service) {
+        String result = NameUtil.normalizeParticipantReference(ctx.resultName.getText());
+        String[] resultPath = result.split("\\.", 2);
+        SppLocalVar parameter = namedParameter(service, resultPath[0]);
+        SppParameter destination = parameter == null ? null : resultPath.length == 1 ? parameter
+                : parameter.getArrayDimension() == 0 ? queryField(parameter.getType(), resultPath[1]) : null;
+        if (destination == null || !(destination.getType() instanceof SppClass resultClass)
+                || resultClass.getType() == IConstance.CompilationUnitType.Enum
+                || destination.getArrayDimension() > 1) {
+            queryError(ctx, "QUERY_RESULT", "Repository result must name a participant or a participant collection.");
+            return null;
+        }
+
+        AppTable table = findAppTableByBusinessType(resultClass.getName());
+        SppClass stored = resultClass;
+        if (table == null && SharedPlayerBinding.player(getSppDomian(), resultClass) instanceof SppClass player
+                && SharedPlayerBinding.resolve(getSppDomian(), player, resultClass) != null) {
+            stored = player;
+            table = findAppTableByBusinessType(stored.getName());
+        }
+
+        var where = ctx.repositoryWhere();
+        int limit = 0;
+        if (ctx.repositoryFirst() != null) {
+            String literal = ctx.repositoryFirst().IntegerLiteral().getText();
+            if (literal.matches("[0-9]+")) {
+                try { limit = Integer.parseInt(literal); }
+                catch (NumberFormatException ignored) { }
+            }
+            if (limit < 1 || destination.getArrayDimension() == 0 && limit != 1) {
+                queryError(ctx.repositoryFirst(), "QUERY_LIMIT", "Use a positive decimal row limit, or first 1 for a scalar result.");
+                return null;
+            }
+        }
+        if (where == null && (limit != 0 || ctx.optionalWord != null
+                || ctx.children.stream().anyMatch(child -> "for".equals(child.getText()))
+                || destination.getArrayDimension() != 1)) {
+            queryError(ctx, "QUERY_UNFILTERED", "An unfiltered repository read must target a reference-data collection.");
+            return null;
+        }
+
+        List<KeyTarget> targets = new ArrayList<>();
+        int equalityCount = 0;
+        Op tail = null;
+        if (where != null) for (var term : where.queryTerm()) {
+            List<String> columns;
+            List<String> values;
+            Op op;
+            boolean tuple = term instanceof AppParser.QueryTupleContext;
+            if (term instanceof AppParser.QueryComparisonContext comparison) {
+                columns = List.of(comparison.column.getText());
+                values = List.of(comparison.value.getText());
+                op = queryOperator(comparison.op.getText());
+            } else if (term instanceof AppParser.QueryInContext membership) {
+                columns = List.of(membership.column.getText());
+                values = List.of(membership.value.getText());
+                op = Op.IN;
+            } else {
+                var range = (AppParser.QueryTupleContext) term;
+                columns = range.leftColumns.stream().map(ParserRuleContext::getText).toList();
+                values = range.rightValues.stream().map(ParserRuleContext::getText).toList();
+                op = queryOperator(range.op.getText());
+                if (columns.size() != values.size()) {
+                    queryError(term, "QUERY_RANGE_ORDER", "Both sides of a tuple comparison must have the same arity.");
+                    return null;
+                }
+            }
+            if (tail != null) {
+                String code = op == Op.EQ ? "QUERY_RANGE_ORDER" : op == Op.IN && tail == Op.IN ? "QUERY_IN_MULTIPLE"
+                        : op != Op.IN && tail != Op.IN ? "QUERY_RANGE_MULTIPLE" : "QUERY_IN_RANGE_MIX";
+                queryError(term, code, "Write equality conditions first, followed by at most one range or in condition.");
+                return null;
+            }
+            if (op == Op.EQ) equalityCount++;
+            else tail = op;
+            for (int i = 0; i < columns.size(); i++) {
+                KeyTarget target = repositoryQueryKey(term, service, stored, columns.get(i), values.get(i), op, tuple);
+                if (target == null) return null;
+                targets.add(target);
+            }
+        }
+        if (where != null && !hasQueryIndex(ctx, stored.getName(), table, targets, equalityCount)) return null;
+
+        String response = parameter.getName() + (resultPath.length == 1 ? "" : "." + resultPath[1]);
+        String store = ctx.repositoryUsing() == null ? null : ctx.repositoryUsing().Identifier().getText();
+        var rule = new RepositoryHydrationRule(stored.getName(), targets, response, store, false,
+                null, Map.of(), limit, true);
+        if (ctx.repositoryKeyInterception() != null)
+            rule = rule.withKeyRewrites(repositoryKeyRewrites(ctx.repositoryKeyInterception(), rule));
+        return rule;
+    }
+
+    private KeyTarget repositoryQueryKey(ParserRuleContext ctx, SppService service, SppClass stored,
+                                        String column, String value, Op op, boolean tuple) {
+        SppField field = column.contains(".") ? null : stored.getField(column);
+        if (field == null) {
+            queryError(ctx, "QUERY_COLUMN_UNKNOWN", "Unknown result column " + column + " on " + stored.getName() + ".");
+            return null;
+        }
+        if (field.getArrayDimension() != 0 || !scalarQueryType(field.getType())
+                || op != Op.EQ && op != Op.IN && "boolean".equals(field.getType().getName())) {
+            queryError(ctx, "QUERY_RANGE_TYPE", "Column " + column + " does not support " + op + ".");
+            return null;
+        }
+        String[] reference = value.split("\\.", 2);
+        if (op != Op.IN && reference.length == 1) {
+            queryError(ctx, "QUERY_PARAMETER_TYPE", "Qualify the compared field with its signature parameter name: " + value + ".");
+            return null;
+        }
+        var parameter = namedParameter(service, reference[0]);
+        if (parameter == null) {
+            queryError(ctx, "QUERY_PARAMETER_UNKNOWN", "Unknown signature parameter " + reference[0] + ".");
+            return null;
+        }
+        SppParameter input = reference.length == 1 ? parameter : parameter.getArrayDimension() == 0
+                ? queryField(parameter.getType(), reference[1]) : null;
+        if (input == null || input.getArrayDimension() != (op == Op.IN ? 1 : 0)
+                || !scalarQueryType(input.getType()) || !input.getType().getName().equals(field.getType().getName())) {
+            queryError(ctx, op == Op.IN ? "QUERY_IN_ARGUMENT" : "QUERY_PARAMETER_TYPE",
+                    "Expected " + field.getType().getName() + (op == Op.IN ? "[]" : "") + " for " + value + ".");
+            return null;
+        }
+        String source = parameter.getType().getName() + "." + (reference.length == 1 ? "@value" : reference[1]);
+        return new KeyTarget(service.getServiceBody().getSppLocalVarList().indexOf(parameter), source,
+                stored.getName() + "." + column, op, tuple);
+    }
+
+    private static boolean scalarQueryType(SppCompilationUnit type) {
+        return type != null && (java.util.Arrays.asList(IConstance.primaryTypes).contains(type.getName())
+                || type.getType() == IConstance.CompilationUnitType.Enum);
+    }
+
+    private static SppField queryField(SppCompilationUnit type, String path) {
+        if (!(type instanceof SppClass object)) return null;
+        String[] parts = path.split("\\.", 2);
+        SppField field = object.getField(parts[0]);
+        if (parts.length == 1 || field == null) return field;
+        return field.getArrayDimension() == 0 ? queryField(field.getType(), parts[1]) : null;
+    }
+
+    private boolean hasQueryIndex(ParserRuleContext ctx, String type, AppTable table, List<KeyTarget> targets,
+                                  int equalities) {
+        List<List<String>> indexes = new ArrayList<>();
+        if (table != null) {
+            var primary = new ArrayList<String>();
+            table.getPrimaryKeys().stream().map(this::primaryKeyObjectPath).forEach(primary::add);
+            table.getAppColumns().stream().filter(AppColumn::isPrimaryKey).map(AppColumn::getName).forEach(primary::add);
+            indexes.add(primary);
+            for (var index : table.getAppIndexes()) indexes.add(index.getPaths().stream()
+                    .map(path -> appDdlIndexObjectPath(table, type, path))
+                    .map(path -> path.startsWith(type + ".") ? RepositoryHydrationRule.objectIdPath(path) : path)
+                    .toList());
+        }
+        var columns = targets.stream().map(KeyTarget::getRepositoryObjectIdPath).toList();
+        var distinct = new HashSet<>(columns);
+        var equalityColumns = new HashSet<>(columns.subList(0, equalities));
+        if (distinct.size() == columns.size() && indexes.stream().anyMatch(index -> index.size() >= columns.size()
+                && equalityColumns.equals(new HashSet<>(index.subList(0, equalities)))
+                && index.subList(equalities, columns.size()).equals(columns.subList(equalities, columns.size())))) {
+            return true;
+        }
+        boolean indexed = columns.stream().allMatch(column -> indexes.stream().anyMatch(index -> index.contains(column)));
+        queryError(ctx, indexed ? "QUERY_RANGE_ORDER" : "QUERY_NOT_INDEXED",
+                "Query columns must cover a leading key or index prefix with consecutive range or in columns: " + columns + ".");
+        return false;
+    }
+
+    private static Op queryOperator(String operator) {
+        return switch (operator) {
+            case "==" -> Op.EQ;
+            case ">" -> Op.GT;
+            case ">=" -> Op.GE;
+            case "<" -> Op.LT;
+            case "<=" -> Op.LE;
+            default -> throw new IllegalArgumentException(operator);
+        };
+    }
+
+    private void queryError(ParserRuleContext ctx, String code, String message) {
+        int line = ctx.getStart().getLine();
+        int column = ctx.getStart().getCharPositionInLine() + 1;
+        CompilerDiagnostics.error(code, getAntlrFile(), line, column, message, "Check the APP declaration and SPP signature.");
+        String diagnostic = getAntlrFile() + ":" + line + ":" + column + " [" + code + "] " + message;
+        getSppDomian().addAppParseError(diagnostic);
+        getLogger().error(diagnostic);
+    }
+
+    private void warnIndexedArgument(ParserRuleContext ctx) {
+        CompilerDiagnostics.warning("APP_INDEXED_ARGUMENT_DEPRECATED", getAntlrFile(),
+                ctx.getStart().getLine(), ctx.getStart().getCharPositionInLine() + 1,
+                "Indexed argument(...) targets are deprecated. Use signature parameter names.");
+    }
+
     @Override default void enterRepositoryKeyInterception(AppParser.RepositoryKeyInterceptionContext ctx) { }
     @Override default void exitRepositoryKeyInterception(AppParser.RepositoryKeyInterceptionContext ctx) { }
     @Override default void enterRepositoryKeyRewrite(AppParser.RepositoryKeyRewriteContext ctx) { }
@@ -548,8 +839,8 @@ public interface IScopeHandler extends IApplicationHandler {
         }
         KeyTarget key = keys.get(0);
         var object = getSppDomian().getSppClass(key.getObjectType());
-        if (key.isPlatform() || key.isSingleton() || !(object instanceof SppClass objectClass)
-                || !isTextRepositoryField(objectClass, key.getObjectIdPath())) {
+        if (key.isPlatform() || key.isSingleton() || key.op() != Op.EQ
+                || !(object instanceof SppClass objectClass) || !isTextRepositoryField(objectClass, key.getObjectIdPath())) {
             logSppError(ctx, "Repository key interception requires a String key: " + path + ".");
         }
     }
@@ -585,6 +876,22 @@ public interface IScopeHandler extends IApplicationHandler {
         }
     }
 
+    @Override
+    default void enterPersistWriteModifier(AppParser.PersistWriteModifierContext ctx) {
+        ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
+        List<KeyTarget> keys = new ArrayList<>();
+        for (var column : ctx.keyColumns) keys.add(new KeyTarget(-1, ctx.persistTarget.getText() + "." + column.getText()));
+        item.getPersistenceRules().add(new com.servpp.lang.models.app.PersistenceRule(
+                ctx.persistenceOperation().getText(), keys));
+    }
+    @Override default void exitPersistWriteModifier(AppParser.PersistWriteModifierContext ctx) { }
+    @Override default void enterPersistKeysWord(AppParser.PersistKeysWordContext ctx) { }
+    @Override default void exitPersistKeysWord(AppParser.PersistKeysWordContext ctx) { }
+    @Override default void enterLegacyKeyTarget(AppParser.LegacyKeyTargetContext ctx) { }
+    @Override default void exitLegacyKeyTarget(AppParser.LegacyKeyTargetContext ctx) { }
+    @Override default void enterNamedKeyTarget(AppParser.NamedKeyTargetContext ctx) { }
+    @Override default void exitNamedKeyTarget(AppParser.NamedKeyTargetContext ctx) { }
+
     @Override default void exitPersistenceModifier(AppParser.PersistenceModifierContext ctx) { }
     @Override default void enterPersistenceOperation(AppParser.PersistenceOperationContext ctx) { }
     @Override default void exitPersistenceOperation(AppParser.PersistenceOperationContext ctx) { }
@@ -605,11 +912,14 @@ public interface IScopeHandler extends IApplicationHandler {
     @Override
     default void enterPersistenceVersionModifier(AppParser.PersistenceVersionModifierContext ctx) {
         ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
-        KeyTarget expected = persistenceTarget(ctx.repositoryTarget(0));
-        KeyTarget proposed = ctx.repositoryTarget().size() == 1 ? expected : persistenceTarget(ctx.repositoryTarget(1));
+        KeyTarget expected = persistenceTarget(ctx.keyTarget(0));
+        KeyTarget proposed = ctx.keyTarget().size() == 1 ? expected : persistenceTarget(ctx.keyTarget(1));
         item.getPersistenceVersions().add(new com.servpp.lang.models.app.PersistenceVersion(expected, proposed, ctx.advance != null));
-        if (!expected.isPlatform()) validateRepositoryObjectPath(ctx.repositoryTarget(0), expected);
-        if (ctx.repositoryTarget().size() > 1 && !proposed.isPlatform()) validateRepositoryObjectPath(ctx.repositoryTarget(1), proposed);
+        if (!expected.isUnresolved() && !expected.isPlatform() && ctx.keyTarget(0) instanceof AppParser.LegacyKeyTargetContext legacy)
+            validateRepositoryObjectPath(legacy.repositoryTarget(), expected);
+        if (ctx.keyTarget().size() > 1 && !proposed.isUnresolved() && !proposed.isPlatform()
+                && ctx.keyTarget(1) instanceof AppParser.LegacyKeyTargetContext legacy)
+            validateRepositoryObjectPath(legacy.repositoryTarget(), proposed);
     }
 
     @Override default void exitPersistenceVersionModifier(AppParser.PersistenceVersionModifierContext ctx) { }
@@ -618,7 +928,12 @@ public interface IScopeHandler extends IApplicationHandler {
     default void enterBusinessNumberModifier(AppParser.BusinessNumberModifierContext ctx) {
         ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
         String literal = ctx.StringLiteral().getText();
-        item.getBusinessNumbers().add(new ScopeItem.BusinessNumber(persistenceTarget(ctx.repositoryTarget()), literal.substring(1,literal.length()-1)));
+        item.getBusinessNumbers().add(new ScopeItem.BusinessNumber(persistenceTarget(ctx.keyTarget()), literal.substring(1,literal.length()-1)));
+    }
+
+    private KeyTarget persistenceTarget(AppParser.KeyTargetContext context) {
+        if (context instanceof AppParser.NamedKeyTargetContext named) return new KeyTarget(-1, named.qualifiedName().getText());
+        return persistenceTarget(((AppParser.LegacyKeyTargetContext) context).repositoryTarget());
     }
 
     private KeyTarget persistenceTarget(AppParser.RepositoryTargetContext context) {
@@ -630,6 +945,7 @@ public interface IScopeHandler extends IApplicationHandler {
         if (context instanceof AppParser.SingletonRepositoryTargetContext target)
             return new KeyTarget(Integer.parseInt(target.IntegerLiteral().getText()), target.Identifier().getText()+".@singleton");
         AppParser.ArgumentRepositoryTargetContext target = (AppParser.ArgumentRepositoryTargetContext) context;
+        warnIndexedArgument(target);
         return new KeyTarget(Integer.parseInt(target.IntegerLiteral().getText()), target.qualifiedName().getText());
     }
 
@@ -776,6 +1092,7 @@ public interface IScopeHandler extends IApplicationHandler {
                 if (scopeItem.getTransactionType() == IConstance.TransactionType.quantum) {
                     ((SppService) sppClass).setQuantumService(true);
                 }
+                resolveNamedTargets(ctx, scopeItem);
                 expandInferredSnapshotRules(ctx, scopeItem);
                 validateArgumentSnapshotRules(ctx, scopeItem);
                 normalizeRepositoryArgumentRules(ctx, scopeItem);
@@ -925,6 +1242,7 @@ public interface IScopeHandler extends IApplicationHandler {
         List<RepositoryHydrationRule> rules = scopeItem.getRepositoryHydrationRules();
         for (int i = 0; i < rules.size(); i++) {
             RepositoryHydrationRule rule = rules.get(i);
+            if (rule.queryForm()) continue;
             String responseMethodName = inferRepositoryResponseMethodName(ctx, scopeItem.getService(), rule);
             List<KeyTarget> normalizedTargets = new ArrayList<>();
             boolean changed = false;
@@ -1158,6 +1476,7 @@ public interface IScopeHandler extends IApplicationHandler {
             return;
         }
         for (RepositoryHydrationRule rule : scopeItem.getRepositoryHydrationRules()) {
+            if (rule.queryForm()) continue;
             for (KeyTarget target : rule.keyTargets()) {
                 int argumentIndex = target.argumentIndex();
                 SppService service = scopeItem.getService();

@@ -2,6 +2,7 @@ package com.servpp.lang.lint;
 
 import com.servpp.lang.ParticipantNames;
 import com.servpp.lang.antlr.AppParser;
+import com.servpp.lang.antlr.AppBaseListener;
 import com.servpp.lang.antlr.SppParser;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
@@ -76,13 +77,36 @@ public final class RedundancyLint {
             ReviewLint.check(domain, reporter);
             ParticipantTypeLint.check(domain, reporter);
             var names = new ParticipantNames();
+            var namedBindings = new java.util.HashSet<String>();
+            var declarations = new AppBaseListener() {
+                @Override public void enterScopeItem(AppParser.ScopeItemContext item) {
+                    if (item.scopeModifier().stream().anyMatch(RedundancyLint::usesNamedArguments))
+                        namedBindings.add(item.scopeItemIdentifier().getText());
+                }
+            };
+            for (var source : domain) {
+                if (source.tree() instanceof AppParser.ProgramContext app)
+                    org.antlr.v4.runtime.tree.ParseTreeWalker.DEFAULT.walk(declarations, app);
+            }
             for (var source : domain)
                 if (source.tree() instanceof SppParser.ProgramContext tree) names.add(tree);
             for (var source : domain)
                 if (source.tree() instanceof SppParser.ProgramContext tree)
-                    names.check(tree, problem -> reporter.warn(source, problem.token(), problem.code(), problem.message()));
+                    names.check(tree, namedBindings::contains,
+                            problem -> reporter.warn(source, problem.token(), problem.code(), problem.message()));
         }
         findings.sort(Comparator.comparing(Finding::code).thenComparing(Finding::path).thenComparingInt(f -> f.token().getTokenIndex()));
         return List.copyOf(findings);
+    }
+
+    private static boolean usesNamedArguments(AppParser.ScopeModifierContext modifier) {
+        return modifier instanceof AppParser.RepositoryQueryModifierContext
+                || modifier instanceof AppParser.PersistWriteModifierContext
+                || modifier instanceof AppParser.BusinessNumberModifierContext number
+                && number.keyTarget() instanceof AppParser.NamedKeyTargetContext
+                || modifier instanceof AppParser.PersistenceVersionModifierContext version
+                && version.keyTarget().stream().anyMatch(AppParser.NamedKeyTargetContext.class::isInstance)
+                || modifier instanceof AppParser.SnapshotModifierContext snapshot
+                && snapshot.snapshotTarget().stream().anyMatch(AppParser.NamedSnapshotTargetContext.class::isInstance);
     }
 }

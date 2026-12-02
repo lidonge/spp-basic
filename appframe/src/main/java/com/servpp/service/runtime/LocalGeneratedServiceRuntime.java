@@ -4909,8 +4909,8 @@ public class LocalGeneratedServiceRuntime {
                     .map(HydrationRule.KeyTarget::repositoryObjectIdPath)
                     .toList();
             List<String> repositoryColumns = repositoryColumns(table, repositoryPaths);
-            RepositoryPlanSource source = repositoryPlanSource(table, argumentPaths, repositoryPaths,
-                    rule.appDdlInferred(), rule.sourceHint());
+            RepositoryPlanSource source = rule.queryForm() ? predicateQueryPlanSource(table, rule, repositoryColumns)
+                    : repositoryPlanSource(table, argumentPaths, repositoryPaths, rule.appDdlInferred(), rule.sourceHint());
             Optional<PhysicalRuntimeCatalog.RepositoryAdapter> repositoryAdapter = repositoryAdapterFor(rule);
             boolean repositoryAppDdlTables = repositoryAdapter.map(this::isAppDdlTablesEnabled).orElse(false);
             boolean appDdlColumnPushdown = source.appDdlDerived()
@@ -5050,7 +5050,7 @@ public class LocalGeneratedServiceRuntime {
                     repositoryRuntimeIdentityPath(target.repositoryObjectIdPath(), target.objectIdPath(), source),
                     repositoryColumn, repositoryCrossAggregateKey(target.repositoryObjectIdPath(),
                     target.objectIdPath(), source, argumentTypeName, target.objectType(), rule.objectType()),
-                    appDdlColumnPushdown && repositoryColumn != null && !repositoryColumn.isBlank()));
+                    appDdlColumnPushdown && repositoryColumn != null && !repositoryColumn.isBlank(), target.condition(), target.tuple()));
         }
         return List.copyOf(keyPlans);
     }
@@ -6117,6 +6117,30 @@ public class LocalGeneratedServiceRuntime {
         return java.util.Arrays.stream(path.split("\\."))
                 .map(this::canonicalRepositoryPath)
                 .toList();
+    }
+
+    private RepositoryPlanSource predicateQueryPlanSource(AppDdlCatalog.Table table, HydrationRule rule,
+                                                            List<String> columns) {
+        if (table == null) return new RepositoryPlanSource("APP_REPOSITORY_QUERY", null, List.of());
+        if (columns.isEmpty()) return new RepositoryPlanSource("APP_DDL_UNFILTERED", null, List.of());
+        int equalities = (int) rule.keyTargets().stream()
+                .filter(key -> key.condition() == com.servpp.service.repository.RepositoryPredicate.Condition.EQ)
+                .count();
+        if (queryIndexPrefix(columns, table.primaryKeys(), equalities))
+            return new RepositoryPlanSource("APP_DDL_PRIMARY_KEY", null, table.primaryKeys());
+        for (var index : table.indexPathsByName().entrySet()) {
+            var indexColumns = repositoryColumns(table, index.getValue());
+            if (queryIndexPrefix(columns, indexColumns, equalities))
+                return new RepositoryPlanSource("APP_DDL_NAMED_INDEX", index.getKey(), index.getValue());
+        }
+        return new RepositoryPlanSource("APP_DDL_QUERY", null, List.of());
+    }
+
+    private boolean queryIndexPrefix(List<String> columns, List<String> index, int equalities) {
+        if (index.size() < columns.size() || equalities > columns.size()) return false;
+        return samePaths(columns.subList(0, equalities), index.subList(0, equalities))
+                && columns.subList(equalities, columns.size()).stream().map(this::canonicalRepositoryPath).toList()
+                .equals(index.subList(equalities, columns.size()).stream().map(this::canonicalRepositoryPath).toList());
     }
 
     private RepositoryPlanSource repositoryPlanSource(AppDdlCatalog.Table table, List<String> argumentPaths,

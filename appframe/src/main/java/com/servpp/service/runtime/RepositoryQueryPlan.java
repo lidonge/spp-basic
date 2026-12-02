@@ -57,6 +57,11 @@ public record RepositoryQueryPlan(String serviceName,
         rules = rules == null ? List.of() : List.copyOf(rules);
     }
 
+    @JsonProperty(value = "limit", access = JsonProperty.Access.READ_ONLY)
+    public int limit() {
+        return rules.isEmpty() ? 0 : rules.getFirst().limit();
+    }
+
     @JsonProperty(value = "executable", access = JsonProperty.Access.READ_ONLY)
     public boolean executable() {
         if (isBlank(serviceName) || isBlank(methodName) || isBlank(objectType)

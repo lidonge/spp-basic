@@ -20,6 +20,36 @@ public abstract class BaseHandler implements
     }
     @Override public void exitConstantDeclaration(SppParser.ConstantDeclarationContext ctx) { }
 
+    /** Records a prefab declaration; the compiler checks it with the rest of the domain (SppDomain.validatePrefabs). */
+    @Override public void enterPrefabDeclaration(SppParser.PrefabDeclarationContext ctx) {
+        var domain = getSppDomain();
+        var parameters = new java.util.ArrayList<com.servpp.lang.models.SppPrefab.Parameter>();
+        for (var parameter : ctx.prefabParameter())
+            parameters.add(new com.servpp.lang.models.SppPrefab.Parameter(parameter.primitiveType().getText(),
+                    parameter.numericPrecision() == null ? null : parameter.numericPrecision().getText(),
+                    parameter.Identifier().getText(),
+                    com.servpp.lang.general.expr.BusinessCalculationCompiler.sourceLocation(parameter.getStart())));
+        var statements = new java.util.ArrayList<com.servpp.lang.models.SppPrefab.Statement>();
+        for (var statement : ctx.prefabBody().prefabStatement()) {
+            String where = com.servpp.lang.general.expr.BusinessCalculationCompiler.sourceLocation(statement.getStart());
+            if (statement.prefabReturn() == null) {
+                statements.add(new com.servpp.lang.models.SppPrefab.Statement(false, statement.getStart().getText(), null, where, null));
+                continue;
+            }
+            try {
+                statements.add(new com.servpp.lang.models.SppPrefab.Statement(true, "return",
+                        com.servpp.lang.general.expr.BusinessCalculationCompiler.expression(statement.expression(), domain), where, null));
+            } catch (IllegalArgumentException unsupported) {
+                statements.add(new com.servpp.lang.models.SppPrefab.Statement(true, "return", null, where, unsupported.getMessage()));
+            }
+        }
+        var result = ctx.prefabResultType();
+        domain.addPrefab(new com.servpp.lang.models.SppPrefab(ctx.Identifier().getText(), result.primitiveType().getText(),
+                result.numericPrecision() == null ? null : result.numericPrecision().getText(),
+                com.servpp.lang.general.expr.BusinessCalculationCompiler.sourceLocation(ctx.getStart()), parameters, statements));
+    }
+    @Override public void exitPrefabDeclaration(SppParser.PrefabDeclarationContext ctx) { }
+
     @Override
     public void exitRole(SppParser.RoleContext ctx) {
 

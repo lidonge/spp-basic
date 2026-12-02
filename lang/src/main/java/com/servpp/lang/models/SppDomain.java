@@ -32,6 +32,53 @@ public class SppDomain {
 
     private final Map<String, SppConstant> constants = new java.util.LinkedHashMap<>();
     public Map<String, SppConstant> getConstants() { return constants; }
+    private final List<SppPrefab> prefabs = new ArrayList<>();
+    public void addPrefab(SppPrefab prefab) { prefabs.add(prefab); }
+    /** Every prefab declaration in source order, duplicates included. */
+    public List<SppPrefab> getPrefabs() { return prefabs; }
+    /** The first declaration of that name, or null. */
+    public SppPrefab findPrefab(String name) {
+        for (SppPrefab prefab : prefabs) if (prefab.getName().equals(name)) return prefab;
+        return null;
+    }
+    /** The verified artifacts, one per declared name (a duplicate or invalid declaration has none), in source order. */
+    public List<com.servpp.amount.PrefabArtifact> getPrefabArtifacts() {
+        List<com.servpp.amount.PrefabArtifact> artifacts = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Set<String> names = prefabNames();
+        for (SppPrefab prefab : prefabs) {
+            if (!seen.add(prefab.getName())) continue;
+            prefab.compile(names);
+            if (prefab.artifact() != null) artifacts.add(prefab.artifact());
+        }
+        return artifacts;
+    }
+    private Set<String> prefabNames() {
+        Set<String> names = new LinkedHashSet<>();
+        for (SppPrefab prefab : prefabs) names.add(prefab.getName());
+        return names;
+    }
+    /** The declaration-level checks of every prefab: duplicate names, body shape, purity, types. */
+    public List<String> validatePrefabs() {
+        List<String> errors = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        Set<String> names = prefabNames();
+        for (SppPrefab prefab : prefabs) {
+            if (!seen.add(prefab.getName())) {
+                errors.add("Prefab " + prefab.getName() + ": " + prefab.getLocation() + " [" + SppPrefab.DUPLICATE
+                        + "] a prefab named " + prefab.getName() + " is already declared in domain " + getName());
+                continue;
+            }
+            if (com.servpp.lang.models.app.expr.PrefabLowering.isBuiltin(prefab.getName())) {
+                errors.add("Prefab " + prefab.getName() + ": " + prefab.getLocation() + " [" + SppPrefab.DUPLICATE
+                        + "] " + prefab.getName() + " is an amount built-in and cannot name a prefab");
+                continue;
+            }
+            prefab.compile(names);
+            errors.addAll(prefab.diagnostics());
+        }
+        return errors;
+    }
     private static final String DEFAULT_TRANSACTION_MANAGER =
             "com.servpp.service.transaction.DefaultTransactionManager";
     private static final String JDBC_BUSINESS_IDEMPOTENCY_STORE =
@@ -345,6 +392,10 @@ public class SppDomain {
                         || service.getServiceType() != IConstance.ServiceType.query || parameter.getArrayDimension() != 0))
                     errors.add("key marks a scalar condition participant on an atomic query: " + service.getFuncName());
                 if (internalDefault) continue;
+                if (service.getScopeItem() != null && service.getScopeItem().getRepositoryHydrationRules().stream()
+                        .filter(RepositoryHydrationRule::queryForm).flatMap(rule -> rule.keyTargets().stream())
+                        .anyMatch(key -> key.getObjectIdPath().equals("@value") && service.getServiceBody()
+                                .getLocalVar(key.argumentIndex()) == parameter)) continue;
                 var type=parameter.getType();
                 if ("ResultInfo".equals(parameter.getName()))
                     errors.add("ResultInfo is an implicit scenario system participant; do not declare its instance name in the entrance.");
@@ -414,6 +465,7 @@ public class SppDomain {
 
     public List<String> validateBusinessCalculations() {
         List<String> errors = new ArrayList<>();
+        errors.addAll(validatePrefabs());
         for (SppCompilationUnit unit : mapsOfClass.values()) {
             if (unit instanceof SppService service && !(service instanceof SppScenario)
                     && service.getServiceBody() != null && service.getServiceBody().getSppServiceCallList() != null
@@ -8849,6 +8901,7 @@ public class SppDomain {
             }
             for (RepositoryHydrationRule rule : service.getScopeItem().getRepositoryHydrationRules()) {
                 validateRepositoryTargetOwnership(service, rule, errors);
+                if (rule.queryForm()) continue;
                 for (RepositoryHydrationRule.KeyTarget target : rule.keyTargets()) {
                     validateArgumentObjectRule("Repository", service,
                             target.argumentIndex(), target.objectPath(), errors);
@@ -9945,11 +9998,11 @@ public class SppDomain {
                 return index >= 0 && index < service.getServiceBody().getSppLocalVarList().size()
                         && service.getServiceBody().getLocalVar(index).getArrayDimension() != 0;
             });
-            if (collectionKey && !isIdentityBatchQuery(service, rule, target))
+            if (!rule.queryForm() && collectionKey && !isIdentityBatchQuery(service, rule, target))
                 errors.add("Repository query " + service.getFuncName()
                         + " collection keys must hydrate the same participant collection.");
             if ((service.getScopeItem().isRepositoryReadLocked() || service.getScopeItem().isOptionalRepository())
-                    && target.getArrayDimension() != 0 && !isIdentityBatchQuery(service, rule, target))
+                    && target.getArrayDimension() != 0 && !rule.queryForm() && !isIdentityBatchQuery(service, rule, target))
                 errors.add("Locked/optional repository query " + service.getFuncName() + " requires a scalar participant; collection queries accept empty results.");
         }
     }

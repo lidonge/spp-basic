@@ -40,6 +40,9 @@ public class ScopeItem {
     private final List<String> compensationServiceNames = new ArrayList<>();
     private final List<String> remoteCompensationServiceNames = new ArrayList<>();
     private final List<PersistenceRule> persistenceRules = new ArrayList<>();
+    /** Repository queries written with parameter names; resolved when the service signature is known. */
+    private final List<com.servpp.lang.antlr.AppParser.RepositoryQueryModifierContext> pendingRepositoryQueries = new ArrayList<>();
+    public List<com.servpp.lang.antlr.AppParser.RepositoryQueryModifierContext> getPendingRepositoryQueries() { return pendingRepositoryQueries; }
     private final List<PersistenceVersion> persistenceVersions = new ArrayList<>();
 
     private int businessIdempotencyModifiers;
@@ -363,6 +366,7 @@ public class ScopeItem {
         copy.remoteCompensationServiceNames.addAll(remoteCompensationServiceNames);
         copy.irreversible = irreversible;
         copy.persistenceRules.addAll(persistenceRules);
+        copy.pendingRepositoryQueries.addAll(pendingRepositoryQueries);
         copy.persistenceVersions.addAll(persistenceVersions);
         copy.setService(service);
         return copy;

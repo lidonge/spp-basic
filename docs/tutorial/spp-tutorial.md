@@ -219,16 +219,15 @@ The important query binding in this example is:
 ```app
 scope {
     local {
-        repository(argument(0, Entry.code), Entry) using records findEntry;
+        repository entry where (code == entry.code) using records findEntry;
     }
 }
 ```
 
-The first participant argument supplies `Entry.code`; APP maps that property to
-the table primary key. The query populates that participant from `records`.
-It does not infer a SQL predicate from the function's spelling. A grouped or
-non-primary-key query needs its own explicit APP binding and criteria; copying
-this single-record binding does not turn it into a list query.
+The `entry` parameter supplies the value of `entry.code`. APP compares it with
+the table's `code` column and populates the same participant from `records`.
+A list query names a collection result and can use a leading index prefix,
+an ascending range, or scalar membership. See the [APP repository guide](../app-query-and-persist.md).
 
 The example verifies both an explicit-null full update and a real version
 conflict: two updates based on the same read version cannot silently overwrite
@@ -405,11 +404,13 @@ quantum update moveSlip(Slip, Giving[], Receiving[]) {
 }
 ```
 
-The scenario keys the positions once per kind, finds them with a plural find
-keyed by the player (`repository(argument(0, Slot.owner), argument(0, Slot.kind),
-givings) using records findGivings;`; keying the role collection by the role is
-refused, because the rows belong to the player) and calls `moveSlip(slip, givings, receivings)` in a transaction. The two
-collections may be roles of one player, or one collection of the player
+The scenario reads each owner's positions into a collection and calls
+`moveSlip(slip, givings, receivings)` in a transaction. A query
+`findGivings(Slot, Giving[])` can use
+`repository givings where (owner == slot.owner) using records findGivings;`.
+APP compares the stored player field `Slot.owner` and projects the rows into
+the `Giving` role. The two collections may be roles of one player, or one
+collection of the player
 (`for (Slot source : slots) { for (Slot target : slots) { ... } }`). Both are
 resolved as positions of the player's conserved attribute, so the transfers move
 one attribute between distinct positions. APP declares the attribute once,

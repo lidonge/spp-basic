@@ -86,7 +86,21 @@ public final class RepositoryHydratingServiceProxy {
     public record HydrationRule(String methodName, String objectType, List<KeyTarget> keyTargets,
                                 String responseMethodName, String repositoryName, boolean appDdlInferred,
                                 String sourceHint, boolean optional, boolean readLocked, Boolean ordinaryRead,
-                                Map<String, KeyExpression> keyRewrites, ResultProjection resultProjection) {
+                                Map<String, KeyExpression> keyRewrites, ResultProjection resultProjection,
+                                int limit, boolean queryForm) {
+        public HydrationRule(String methodName, String objectType, List<KeyTarget> keyTargets,
+                             String responseMethodName, String repositoryName, boolean appDdlInferred,
+                             String sourceHint, boolean optional, boolean readLocked, Boolean ordinaryRead,
+                             Map<String, KeyExpression> keyRewrites, ResultProjection resultProjection) {
+            this(methodName, objectType, keyTargets, responseMethodName, repositoryName, appDdlInferred,
+                    sourceHint, optional, readLocked, ordinaryRead, keyRewrites, resultProjection, 0, false);
+        }
+
+        public HydrationRule query(int rowLimit) {
+            return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
+                    appDdlInferred, sourceHint, optional, readLocked, ordinaryRead, keyRewrites, resultProjection,
+                    rowLimit, true);
+        }
         public HydrationRule(String methodName, String objectType, List<KeyTarget> keyTargets,
                              String responseMethodName, String repositoryName, boolean appDdlInferred,
                              String sourceHint, boolean optional, boolean readLocked, Boolean ordinaryRead) {
@@ -100,7 +114,7 @@ public final class RepositoryHydratingServiceProxy {
         }
         public HydrationRule transactionRead(boolean ordinaryParticipant) {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
-                    appDdlInferred, sourceHint, optional, readLocked, ordinaryParticipant, keyRewrites, resultProjection);
+                    appDdlInferred, sourceHint, optional, readLocked, ordinaryParticipant, keyRewrites, resultProjection, limit, queryForm);
         }
         public HydrationRule(String methodName, String objectType, List<KeyTarget> keyTargets,
                              String responseMethodName, String repositoryName, boolean appDdlInferred,
@@ -113,20 +127,20 @@ public final class RepositoryHydratingServiceProxy {
         }
         public HydrationRule asOptional() {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
-                    appDdlInferred, sourceHint, true, readLocked, ordinaryRead, keyRewrites, resultProjection);
+                    appDdlInferred, sourceHint, true, readLocked, ordinaryRead, keyRewrites, resultProjection, limit, queryForm);
         }
         public HydrationRule forUpdate() {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
-                    appDdlInferred, sourceHint, optional, true, ordinaryRead, keyRewrites, resultProjection);
+                    appDdlInferred, sourceHint, optional, true, ordinaryRead, keyRewrites, resultProjection, limit, queryForm);
         }
         public HydrationRule interceptKeys(Map<String, KeyExpression> rewrites) {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
-                    appDdlInferred, sourceHint, optional, readLocked, ordinaryRead, rewrites, resultProjection);
+                    appDdlInferred, sourceHint, optional, readLocked, ordinaryRead, rewrites, resultProjection, limit, queryForm);
         }
         public HydrationRule projectResult(Class<?> rowType, Map<String, String> fields) {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
                     appDdlInferred, sourceHint, optional, readLocked, ordinaryRead, keyRewrites,
-                    new ResultProjection(rowType, fields));
+                    new ResultProjection(rowType, fields), limit, queryForm);
         }
 
         private Class<?> readType(Class<?> targetType) {
@@ -206,7 +220,23 @@ public final class RepositoryHydratingServiceProxy {
         }
 
         public record KeyTarget(int argumentIndex, String objectType, String objectIdPath,
-                                String repositoryObjectIdPath, BlankKey blankKey) {
+                                String repositoryObjectIdPath, BlankKey blankKey,
+                                RepositoryPredicate.Condition condition, boolean tuple) {
+            public KeyTarget {
+                if (condition == null) condition = RepositoryPredicate.Condition.EQ;
+            }
+
+            public KeyTarget(int argumentIndex, String objectType, String objectIdPath,
+                             String repositoryObjectIdPath, BlankKey blankKey) {
+                this(argumentIndex, objectType, objectIdPath, repositoryObjectIdPath, blankKey,
+                        RepositoryPredicate.Condition.EQ, false);
+            }
+
+            public KeyTarget condition(String name, boolean tupleMember) {
+                return new KeyTarget(argumentIndex, objectType, objectIdPath, repositoryObjectIdPath, blankKey,
+                        RepositoryPredicate.Condition.valueOf(name), tupleMember);
+            }
+
             public KeyTarget(int argumentIndex, String objectType, String objectIdPath,
                              String repositoryObjectIdPath) {
                 this(argumentIndex, objectType, objectIdPath, repositoryObjectIdPath, null);
@@ -283,8 +313,7 @@ public final class RepositoryHydratingServiceProxy {
                     collectionQuery = responseWriter != null && isCollectionWriter(responseWriter);
                 }
                 if (collectionQuery) {
-                    queryKey = keyValues(rule, args).get(0);
-                    requireAllKeyValues(rule, args);
+                    if (!rule.queryForm()) queryKey = keyValues(rule, args).getFirst();
                 } else {
                     hydratedArgument = hydrateArgument(rule, args);
                 }
@@ -330,8 +359,8 @@ public final class RepositoryHydratingServiceProxy {
                     }
                 }
                 if (collectionQuery) {
-                    List<Object> keyValues = keyValues(rule, businessArgs);
-                    responseWrites.add(new ResponseWrite(rule, responseWriter, keyValues.get(0), null, true));
+                    Object key = rule.queryForm() ? null : keyValues(rule, businessArgs).getFirst();
+                    responseWrites.add(new ResponseWrite(rule, responseWriter, key, null, true));
                 } else {
                     Object hydratedArgument = hydrateArgument(rule, businessArgs);
                     responseWrites.add(new ResponseWrite(rule, responseWriter, null, hydratedArgument, false));
@@ -453,6 +482,10 @@ public final class RepositoryHydratingServiceProxy {
                 writer=findResponseWriter(owner.getClass(),property).orElseThrow(() -> new IllegalStateException("QUERY_PARTICIPANT_TARGET_UNWRITABLE"));
                 target=ObjectPropertyAccess.read(owner,property);
             }
+            if (rule.queryForm()) {
+                hydrateQueryParticipant(rule, args, Integer.parseInt(path[0]), owner, target, writer);
+                return;
+            }
             if (member.isEmpty() && target instanceof List<?> collection && rule.objectIdPath() != null
                     && rule.keyTargets().stream().allMatch(key -> key.argumentIndex() == Integer.parseInt(path[0]))) {
                 int index = Integer.parseInt(path[0]);
@@ -549,6 +582,51 @@ public final class RepositoryHydratingServiceProxy {
             if (found.isPresent()) applyParticipant(rule, target, found.get(), id);
         }
 
+        private void hydrateQueryParticipant(HydrationRule rule, Object[] args, int resultIndex,
+                                             Object owner, Object target, Method writer) {
+            if (writer == null && target instanceof List<?> collection) {
+                var rows = queryCollectionValues(rule, null, args, entranceCollectionElementType(rule, resultIndex));
+                hydrateQueryCollection(collection, rows);
+                return;
+            }
+            if (writer != null && isCollectionWriter(writer)) {
+                if (List.class.isAssignableFrom(writer.getParameterTypes()[0])) {
+                    var rows = queryCollectionValues(rule, null, args, collectionElementType(writer));
+                    if (target == null) {
+                        target = new ArrayList<>();
+                        writeResponse(owner, writer, target);
+                    }
+                    hydrateQueryCollection((List<?>) target, rows);
+                } else {
+                    var array = queryCollection(rule, null, writer, args);
+                    writeResponse(owner, writer, array);
+                    com.servpp.service.runtime.ParticipantIdentity.confirmFacts(array);
+                    for (int i = 0; i < Array.getLength(array); i++) RepositoryParticipantSnapshots.remember(Array.get(array, i));
+                }
+                com.servpp.service.runtime.ParticipantIdentity.confirm(owner, true);
+                return;
+            }
+            if (target == null) throw new IllegalStateException("QUERY_PARTICIPANT_INSTANCE_REQUIRED");
+            UniqueRead unique = UniqueRead.forTarget(target);
+            var predicates = queryPredicates(rule, args);
+            var rows = queryRows(rule, predicates, target.getClass());
+            if (rows.size() > 1) throw new IllegalStateException("REPOSITORY_SCALAR_QUERY_AMBIGUOUS");
+            Object row = rows.isEmpty() ? null : rows.getFirst();
+            if (unique != null) {
+                if (row != null && !unique.matches(row)) row = null;
+                unique.recordMatch(row != null);
+            }
+            com.servpp.service.runtime.ParticipantIdentity.confirm(target, row != null);
+            if (row != null) applyParticipant(rule, target, row, null);
+            else if (predicates.isPresent()) repositorySupplier.get().prepareUnidentifiedParticipant(rule.objectType(), target);
+        }
+
+        private static void hydrateQueryCollection(List<?> collection, List<?> rows) {
+            com.servpp.service.runtime.ParticipantFacts.hydrateCollection(collection, rows);
+            com.servpp.service.runtime.ParticipantIdentity.confirmFacts(collection);
+            collection.forEach(RepositoryParticipantSnapshots::remember);
+        }
+
         private void applyParticipant(HydrationRule rule, Object target, Object row, String id) {
             com.servpp.service.runtime.ParticipantFacts.hydrate(target, row);
             RepositoryParticipantSnapshots.transfer(row, target);
@@ -557,7 +635,7 @@ public final class RepositoryHydratingServiceProxy {
             var repository = repositorySupplier.get();
             if (repository instanceof JdbcObjectRepository jdbc && jdbc.mapped(rule.objectType()))
                 RepositoryParticipantSnapshots.remember(target);
-            else RepositoryParticipantSnapshots.remember(target, repository, rule.objectType(), readId);
+            else if (readId != null) RepositoryParticipantSnapshots.remember(target, repository, rule.objectType(), readId);
         }
 
         private Class<?> entranceCollectionElementType(HydrationRule rule, int index) {
@@ -575,6 +653,11 @@ public final class RepositoryHydratingServiceProxy {
 
         private Object hydrateArgument(HydrationRule rule, Object[] args) {
             Object value = argument(args, rule.argumentIndex());
+            if (rule.queryForm()) {
+                var matches = queryCollectionValues(rule, null, args, value.getClass());
+                if (matches.size() > 1) throw new IllegalStateException("REPOSITORY_SCALAR_QUERY_AMBIGUOUS");
+                return matches.isEmpty() ? null : matches.getFirst();
+            }
             if (missingDefaultKey(rule,args)) {
                 ExecutionTrace.query(rule.objectType(), List.of(), 0);
                 return null;
@@ -791,6 +874,9 @@ public final class RepositoryHydratingServiceProxy {
         }
 
         private List<?> queryCollectionValues(HydrationRule rule, Object keyValue, Object[] args, Class<?> valueType) {
+            if (rule.queryForm()) {
+                return queryRows(rule, queryPredicates(rule, args), valueType);
+            }
             Class<?> readType = rule.readType(valueType);
             if (rule.keyTargets().size() == 1) {
                 HydrationRule.KeyTarget firstKey = rule.firstKey();
@@ -811,6 +897,105 @@ public final class RepositoryHydratingServiceProxy {
                     : repositorySupplier.get().findBy(rule.objectType(), repositoryPaths, keyValues, readType);
             ExecutionTrace.query(rule.objectType(), keyValues, rows.size());
             return projectRows(rule, rows, valueType);
+        }
+
+        private List<?> queryRows(HydrationRule rule, Optional<List<RepositoryPredicate>> bound, Class<?> valueType) {
+            if (bound.isEmpty()) {
+                ExecutionTrace.query(rule.objectType(), List.of(), 0);
+                return List.of();
+            }
+            var predicates = bound.orElseThrow();
+            var rows = repositorySupplier.get().findWhere(rule.objectType(), predicates, rule.limit(),
+                    rule.readLocked(), rule.readType(valueType));
+            if (ExecutionTrace.enabled()) {
+                var keys = predicates.stream().flatMap(predicate -> predicate.values().stream()).toList();
+                ExecutionTrace.query(rule.objectType(), keys, rows.size());
+            }
+            return projectRows(rule, rows, valueType);
+        }
+
+        private static Optional<List<RepositoryPredicate>> queryPredicates(HydrationRule rule, Object[] args) {
+            List<RepositoryPredicate> result = new ArrayList<>();
+            List<String> tuplePaths = new ArrayList<>();
+            List<Object> tupleValues = new ArrayList<>();
+            RepositoryPredicate.Condition tupleCondition = null;
+            for (var target : rule.keyTargets()) {
+                var condition = target.condition();
+                String column = target.repositoryObjectIdPath();
+                if (condition == RepositoryPredicate.Condition.IN) {
+                    var values = membershipValues(queryArgument(args, target), target.blankKey());
+                    if (values.isEmpty()) return Optional.empty();
+                    result.add(new RepositoryPredicate(condition, List.of(column), values));
+                    continue;
+                }
+                Object value;
+                var rewrite = rule.keyRewrites().get(column);
+                if (rewrite == null) {
+                    value = boundQueryValue(args, target);
+                } else {
+                    try {
+                        value = rewrite.resolve(path -> {
+                            var original = rule.keyTargets().stream()
+                                    .filter(key -> path.equals(key.repositoryObjectIdPath())).findFirst().orElseThrow();
+                            Object resolved = boundQueryValue(args, original);
+                            if (resolved == null) throw new MissingQueryValue();
+                            return (String) resolved;
+                        });
+                    } catch (MissingQueryValue missing) {
+                        return Optional.empty();
+                    }
+                    if (value instanceof String text && text.isBlank()) return Optional.empty();
+                }
+                if (value == null) return Optional.empty();
+                if (target.tuple()) {
+                    tuplePaths.add(column);
+                    tupleValues.add(value);
+                    tupleCondition = condition;
+                } else {
+                    result.add(new RepositoryPredicate(condition, List.of(column), List.of(value)));
+                }
+            }
+            if (tupleCondition != null) result.add(new RepositoryPredicate(tupleCondition, tuplePaths, tupleValues));
+            return Optional.of(result);
+        }
+
+        private static final class MissingQueryValue extends RuntimeException { }
+
+        private static Object boundQueryValue(Object[] args, HydrationRule.KeyTarget target) {
+            Object source = querySource(args, target);
+            if (source == null) return null;
+            String path = target.objectIdPath();
+            Object value = "@value".equals(path) ? source : readPath(source, path);
+            return queryValue(value, target.blankKey(), BlankReadKeys.contains(source, path));
+        }
+
+        private static Object queryArgument(Object[] args, HydrationRule.KeyTarget target) {
+            Object source = querySource(args, target);
+            return source == null || "@value".equals(target.objectIdPath()) ? source : readPath(source, target.objectIdPath());
+        }
+
+        private static Object querySource(Object[] args, HydrationRule.KeyTarget target) {
+            int index = target.argumentIndex();
+            return args == null || index < 0 || index >= args.length ? null : args[index];
+        }
+
+        private static List<Object> membershipValues(Object source, BlankKey blankKey) {
+            if (source == null) return List.of();
+            var values = new java.util.LinkedHashSet<Object>();
+            if (source instanceof Iterable<?> collection) {
+                for (Object value : collection) values.add(queryValue(value, blankKey, false));
+            } else if (source.getClass().isArray()) {
+                for (int i = 0; i < Array.getLength(source); i++) values.add(queryValue(Array.get(source, i), blankKey, false));
+            } else {
+                throw new IllegalArgumentException("QUERY_IN_ARGUMENT");
+            }
+            values.remove(null);
+            return List.copyOf(values);
+        }
+
+        private static Object queryValue(Object value, BlankKey blankKey, boolean explicitBlank) {
+            if (blankKey != null && blankKey.matches(value)) return blankKey.canonical();
+            return value instanceof CharSequence text && text.toString().isBlank() && !explicitBlank ? null : value;
         }
 
         private List<?> projectRows(HydrationRule rule, List<?> rows, Class<?> valueType) {

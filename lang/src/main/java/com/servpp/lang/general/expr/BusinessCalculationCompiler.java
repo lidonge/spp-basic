@@ -260,7 +260,9 @@ public final class BusinessCalculationCompiler {
                 }
                 return new EnumConstruction(enumeration, arguments.get(0));
             }
-            return new CalculationFunction(name, arguments);
+            var call = new CalculationFunction(name, arguments);
+            call.sourceLocation = sourceLocation(function.getStart());
+            return call;
         }
         if (ctx instanceof SppParser.QuestionExprContext conditional) {
             return new ConditionalExpression(expression(conditional.expression(0), domain),
