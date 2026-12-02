@@ -246,7 +246,8 @@ public final class DeploymentEnvironmentPlanner {
         for (var rule : callee.getScopeItem().getRepositoryHydrationRules()) {
             if (!rule.responseMethodName().equals(formals.get(destination).getName())) continue;
             for (var target : rule.keyTargets())
-                if (target.argumentIndex() >= 0 && target.argumentIndex() < formals.size()
+                if (target.op() == com.servpp.lang.models.app.RepositoryHydrationRule.Op.EQ
+                        && target.argumentIndex() >= 0 && target.argumentIndex() < formals.size()
                         && formals.get(target.argumentIndex()).getArrayDimension() == 0)
                     keys.add(target.getRepositoryObjectIdPath());
         }

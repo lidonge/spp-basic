@@ -8,7 +8,18 @@ public record RepositoryHydrationRule(String objectType,
                                       String responseMethodName, String repositoryName,
                                       boolean appDdlInferred,
                                       String sourceHint,
-                                      Map<String, List<KeyTerm>> keyRewrites) {
+                                      Map<String, List<KeyTerm>> keyRewrites,
+                                      int limit, boolean queryForm) {
+    /** Condition of one key target: equality (default), a range bound or a value-set membership. */
+    public enum Op { EQ, IN, GT, GE, LT, LE }
+
+    public RepositoryHydrationRule(String objectType, List<KeyTarget> keyTargets,
+                                   String responseMethodName, String repositoryName,
+                                   boolean appDdlInferred, String sourceHint,
+                                   Map<String, List<KeyTerm>> keyRewrites) {
+        this(objectType, keyTargets, responseMethodName, repositoryName, appDdlInferred, sourceHint, keyRewrites, 0, false);
+    }
+
     public RepositoryHydrationRule {
         if ((objectType == null || objectType.isBlank()) && keyTargets != null && !keyTargets.isEmpty()) {
             objectType = keyTargets.get(0).getObjectType();
@@ -26,7 +37,7 @@ public record RepositoryHydrationRule(String objectType,
 
     public RepositoryHydrationRule withKeyRewrites(Map<String, List<KeyTerm>> rewrites) {
         return new RepositoryHydrationRule(objectType, keyTargets, responseMethodName, repositoryName,
-                appDdlInferred, sourceHint, rewrites);
+                appDdlInferred, sourceHint, rewrites, limit, queryForm);
     }
 
     public RepositoryHydrationRule(List<KeyTarget> keyTargets,
@@ -91,10 +102,15 @@ public record RepositoryHydrationRule(String objectType,
 
     public record KeyTerm(String text, boolean literal) { }
 
-    public record KeyTarget(int argumentIndex, String objectPath, String repositoryObjectPath) {
+    public record KeyTarget(int argumentIndex, String objectPath, String repositoryObjectPath, Op op, boolean tuple) {
+        public KeyTarget(int argumentIndex, String objectPath, String repositoryObjectPath) {
+            this(argumentIndex, objectPath, repositoryObjectPath, Op.EQ, false);
+        }
         public KeyTarget(int argumentIndex, String objectPath) {
             this(argumentIndex, objectPath, objectPath);
         }
+        /** A target written by parameter name; the signature index is not resolved yet. */
+        public boolean isUnresolved() { return argumentIndex < 0; }
 
         public boolean isPlatform() { return getObjectIdPath().startsWith("@platform:"); }
         public boolean isSingleton() { return "@singleton".equals(getObjectIdPath()); }

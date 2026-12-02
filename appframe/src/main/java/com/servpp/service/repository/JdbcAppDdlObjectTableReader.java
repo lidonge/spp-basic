@@ -8,6 +8,10 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -253,9 +257,147 @@ public class JdbcAppDdlObjectTableReader {
 
     record PhysicalRow(String id, String revision, java.util.Map<String,Object> columns) { }
 
+    private static final int MAX_IN_VALUES = 1000;
+
     List<PhysicalRow> rows(AppDdlCatalog.Table table, String snapshotTable, List<String> paths,
                            List<?> values, boolean locked, String uniqueRejection) {
-        var predicates = new ArrayList<String>();
+        var conditions = new ArrayList<String>();
+        var parameters = new ArrayList<Object>();
+        for (int i = 0; i < paths.size(); i++) {
+            String column = predicateColumn(table, paths.get(i));
+            if (values.get(i) == ObjectRepository.NullPredicate.IS_NULL) conditions.add(column + " is null");
+            else {
+                conditions.add(column + " = ?");
+                parameters.add(queryValue(values.get(i)));
+            }
+        }
+        try {
+            return read(connection -> selectRows(connection, table, snapshotTable, conditions, parameters,
+                    table.primaryKeys(), 0, locked, uniqueRejection));
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Cannot query APP DDL table " + table.name(), failure);
+        }
+    }
+
+    List<PhysicalRow> rowsWhere(AppDdlCatalog.Table table, String snapshotTable,
+                                List<RepositoryPredicate> predicates, int limit, boolean locked) {
+        if (predicates.stream().anyMatch(predicate -> predicate.values().isEmpty())) return List.of();
+        var order = new LinkedHashSet<String>();
+        RepositoryPredicate.rangeOrder(predicates).forEach(path -> order.add(columnForPath(table, path).orElseThrow()));
+        order.addAll(table.primaryKeys());
+        var batches = predicateBatches(predicates);
+        try {
+            return read(connection -> {
+                if (batches.size() == 1 && (!locked || limit == 0)) {
+                    return selectWhere(connection, table, snapshotTable, batches.getFirst(), List.copyOf(order),
+                            limit, locked, null);
+                }
+                // A split or limited locked read selects candidates first. Recheck each row under its lock.
+                var candidates = new LinkedHashMap<String, Candidate>();
+                var comparator = physicalRowOrder(order);
+                for (var batch : batches) {
+                    var selected = selectWhere(connection, table, snapshotTable, batch, List.copyOf(order),
+                            limit, false, null);
+                    for (var row : selected) candidates.putIfAbsent(row.id(), new Candidate(row, batch));
+                }
+                var selected = candidates.values().stream().sorted(Comparator.comparing(Candidate::row, comparator));
+                var limited = (limit > 0 ? selected.limit(limit) : selected).toList();
+                if (!locked) return limited.stream().map(Candidate::row).toList();
+                var result = new ArrayList<PhysicalRow>();
+                for (var candidate : limited) {
+                    result.addAll(selectWhere(connection, table, snapshotTable, candidate.predicates(),
+                            List.copyOf(order), 0, true, candidate.row()));
+                }
+                result.sort(comparator);
+                return List.copyOf(result);
+            });
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Cannot query APP DDL table " + table.name(), failure);
+        }
+    }
+
+    private record Candidate(PhysicalRow row, List<RepositoryPredicate> predicates) { }
+
+    private static List<List<RepositoryPredicate>> predicateBatches(List<RepositoryPredicate> predicates) {
+        for (int index = 0; index < predicates.size(); index++) {
+            var predicate = predicates.get(index);
+            if (predicate.condition() != RepositoryPredicate.Condition.IN || predicate.values().size() <= MAX_IN_VALUES) continue;
+            var batches = new ArrayList<List<RepositoryPredicate>>();
+            for (int start = 0; start < predicate.values().size();) {
+                int end = start + Math.min(MAX_IN_VALUES, predicate.values().size() - start);
+                var batch = new ArrayList<>(predicates);
+                batch.set(index, new RepositoryPredicate(predicate.condition(), predicate.paths(),
+                        predicate.values().subList(start, end)));
+                batches.add(batch);
+                start = end;
+            }
+            return batches;
+        }
+        return List.of(predicates);
+    }
+
+    private static Comparator<PhysicalRow> physicalRowOrder(Iterable<String> columns) {
+        return (left, right) -> {
+            for (String column : columns) {
+                int comparison = RepositoryPredicate.compare(left.columns().get(column), right.columns().get(column));
+                if (comparison != 0) return comparison;
+            }
+            return 0;
+        };
+    }
+
+    private List<PhysicalRow> selectWhere(Connection connection, AppDdlCatalog.Table table, String snapshotTable,
+                                          List<RepositoryPredicate> predicates, List<String> order,
+                                          int limit, boolean locked, PhysicalRow candidate) throws SQLException {
+        var conditions = new ArrayList<String>();
+        var parameters = new ArrayList<Object>();
+        for (var predicate : predicates) {
+            var columns = predicate.paths().stream().map(path -> predicateColumn(table, path)).toList();
+            var values = predicate.values().stream().map(this::queryValue).toList();
+            String first = columns.getFirst();
+            switch (predicate.condition()) {
+                case EQ -> {
+                    conditions.add(first + " = ?");
+                    parameters.add(values.getFirst());
+                }
+                case IN -> {
+                    conditions.add(first + " in (" + String.join(", ", Collections.nCopies(values.size(), "?")) + ")");
+                    parameters.addAll(values);
+                }
+                case GT, GE, LT, LE -> conditions.add(rangeSql(columns, values, predicate.condition(), 0, parameters));
+            }
+        }
+        if (candidate != null) {
+            for (String key : table.primaryKeys()) {
+                conditions.add("p." + safeIdentifier(key, "primary key") + " = ?");
+                parameters.add(candidate.columns().get(key));
+            }
+        }
+        return selectRows(connection, table, snapshotTable, conditions, parameters, order, limit, locked, null);
+    }
+
+    private static String rangeSql(List<String> columns, List<?> values, RepositoryPredicate.Condition condition,
+                                   int index, List<Object> parameters) {
+        String column = columns.get(index);
+        Object value = values.get(index);
+        String strict = condition == RepositoryPredicate.Condition.GT || condition == RepositoryPredicate.Condition.GE ? ">" : "<";
+        parameters.add(value);
+        if (index == columns.size() - 1) {
+            String inclusive = condition == RepositoryPredicate.Condition.GE || condition == RepositoryPredicate.Condition.LE ? "=" : "";
+            return column + " " + strict + inclusive + " ?";
+        }
+        parameters.add(value);
+        return "(" + column + " " + strict + " ? or (" + column + " = ? and "
+                + rangeSql(columns, values, condition, index + 1, parameters) + "))";
+    }
+
+    private String predicateColumn(AppDdlCatalog.Table table, String path) {
+        return "p." + safeIdentifier(columnForPath(table, path).orElseThrow(), "APP DDL column");
+    }
+
+    private List<PhysicalRow> selectRows(Connection connection, AppDdlCatalog.Table table, String snapshotTable,
+                                          List<String> conditions, List<Object> predicateValues, List<String> order,
+                                          int limit, boolean locked, String uniqueRejection) throws SQLException {
         var parameters = new ArrayList<Object>();
         var role = catalog.roleStorage().get(table.businessType());
         var projections = new ArrayList<String>();
@@ -270,57 +412,47 @@ public class JdbcAppDdlObjectTableReader {
             }
         }
         parameters.add(table.businessType());
-        for (int i = 0; i < paths.size(); i++) {
-            String column = columnForPath(table, paths.get(i)).orElseThrow();
-            String name = "p." + safeIdentifier(column, "APP DDL column");
-            if (values.get(i) == ObjectRepository.NullPredicate.IS_NULL) predicates.add(name + " is null");
-            else {
-                predicates.add(name + " = ?");
-                parameters.add(queryValue(values.get(i)));
-            }
-        }
+        parameters.addAll(predicateValues);
         var keys = table.primaryKeys().stream().map(key -> "cast(p." + safeIdentifier(key, "primary key")
                 + " as varchar)").toList();
         String match = keys.isEmpty() ? "1 = 0" : keys.size() == 1 ? "s.object_id = " + keys.get(0)
                 : "s.composite_key = " + keys.stream().map(key -> "replace(replace(" + key
                 + ",'%','%25'),'|','%7C')").collect(java.util.stream.Collectors.joining(" || '|' || "));
+        String orderSql = order.isEmpty() ? "" : " order by " + order.stream()
+                .map(column -> "p." + safeIdentifier(column, "order column"))
+                .collect(java.util.stream.Collectors.joining(", "));
         // The scalar projection cannot add, remove or lock a physical candidate.
         String sql = "select p.*, " + (projections.isEmpty() ? "" : String.join(", ", projections) + ", ")
                 + "(select s.revision_token from " + snapshotTable
                 + " s where s.object_type = ? and " + match + ") from "
                 + safeIdentifier(table.name(), "APP DDL table") + " p"
-                + (predicates.isEmpty() ? "" : " where " + String.join(" and ", predicates))
-                + orderBySql(table) + (locked ? " for update" : "");
-        try {
-            return read(connection -> {
-                try (var statement = connection.prepareStatement(sql)) {
-                    if (uniqueRejection != null) statement.setMaxRows(2);
-                    bind(statement, parameters);
-                    var result = new ArrayList<PhysicalRow>();
-                    try (var rows = statement.executeQuery()) {
-                        while (rows.next()) {
-                            if (uniqueRejection != null && !result.isEmpty())
-                                throw new NonUniqueReadRejection(uniqueRejection);
-                            var identity = new ArrayList<Object>();
-                            for (String key : table.primaryKeys()) identity.add(rows.getObject(key));
-                            var columns = new java.util.LinkedHashMap<String,Object>();
-                            for (var column : table.columns())
-                                columns.put(column.name(), "CLOB".equalsIgnoreCase(column.type())
-                                        ? rows.getString(column.name()) : rows.getObject(column.name()));
-                            if (role != null) for (var performer : role.performers()) {
-                                String column = JdbcRoleRelationshipStore.column(performer.slot());
-                                columns.put(column, rows.getString(role.performerTable().isBlank() ? column : "link_" + performer.slot()));
-                            }
-                            String revision = rows.getString(rows.getMetaData().getColumnCount());
-                            result.add(new PhysicalRow(identity.isEmpty() ? null : objectId(identity),
-                                    revision == null ? "0" : revision, columns));
-                        }
+                + (conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions))
+                + orderSql + (limit > 0 ? " fetch first " + limit + " rows only" : "")
+                + (locked ? " for update" : "");
+        try (var statement = connection.prepareStatement(sql)) {
+            if (uniqueRejection != null) statement.setMaxRows(2);
+            else if (limit > 0) statement.setMaxRows(limit);
+            bind(statement, parameters);
+            var result = new ArrayList<PhysicalRow>();
+            try (var rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    if (uniqueRejection != null && !result.isEmpty()) throw new NonUniqueReadRejection(uniqueRejection);
+                    var identity = new ArrayList<Object>();
+                    for (String key : table.primaryKeys()) identity.add(rows.getObject(key));
+                    var columns = new LinkedHashMap<String, Object>();
+                    for (var column : table.columns())
+                        columns.put(column.name(), "CLOB".equalsIgnoreCase(column.type())
+                                ? rows.getString(column.name()) : rows.getObject(column.name()));
+                    if (role != null) for (var performer : role.performers()) {
+                        String column = JdbcRoleRelationshipStore.column(performer.slot());
+                        columns.put(column, rows.getString(role.performerTable().isBlank() ? column : "link_" + performer.slot()));
                     }
-                    return result;
+                    String revision = rows.getString(rows.getMetaData().getColumnCount());
+                    result.add(new PhysicalRow(identity.isEmpty() ? null : objectId(identity),
+                            revision == null ? "0" : revision, columns));
                 }
-            });
-        } catch (SQLException failure) {
-            throw new IllegalStateException("Cannot query APP DDL table " + table.name(), failure);
+            }
+            return result;
         }
     }
 
