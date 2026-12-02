@@ -219,7 +219,7 @@ public class GeneratorUtil {
         return new ParsedProject(project, sources, sppHandlers);
     }
 
-    private static final java.util.regex.Pattern MODEL_CODE = java.util.regex.Pattern.compile("^\\[((?:SPP|APP)_[A-Z_]+)\\] (.*)$");
+    private static final java.util.regex.Pattern MODEL_CODE = java.util.regex.Pattern.compile("^\\[((?:SPP|APP)_[A-Z_0-9]+)\\] (.*)$");
 
     private static void modelWarning(List<RedundancyLint.Source> sources, String domain, String warning, String code) {
         var matcher = MODEL_CODE.matcher(warning);

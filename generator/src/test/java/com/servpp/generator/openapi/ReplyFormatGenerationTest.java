@@ -60,7 +60,13 @@ public class ReplyFormatGenerationTest {
                 LoanStatus.DECLINED=已拒绝
                 """);
         Files.writeString(source.resolve("resources/en-US.properties"), "LOAN=Obsolete {account} {status}\n");
-        var catalog = generate(source);
+        var findings = new java.util.ArrayList<com.servpp.lang.lint.RepairDiagnostic>();
+        Properties catalog;
+        try (var diagnostics = com.servpp.lang.lint.CompilerDiagnostics.observe(findings::add)) {
+            catalog = generate(source);
+        }
+        assertTrue(findings.stream().anyMatch(diagnostic -> diagnostic.code().equals("APP_I18N_DUPLICATE_DEFAULT")
+                && diagnostic.severity().equals("warning")));
         assertEquals("Loan {account}: {status}", catalog.getProperty("default.LOAN"));
         assertEquals("Issued", catalog.getProperty("default.LoanStatus.ISSUED"));
         assertEquals("贷款 {account}：{status}", catalog.getProperty("locale.zh-CN.LOAN"));
