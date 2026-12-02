@@ -168,3 +168,8 @@ Not yet: the APP `prefab` declaration syntax and its compiler checks (the artifa
 grammar by `PrefabArtifact.of`), bounded loops in prefab bodies, the `spp-basic prefab deploy` command, durable
 (file-mode) storage of deployed prefabs, LOCAL registration of prefabs from the generated application, evaluation in
 each replica's own quantum lock, and a settled-amount readback for the scenario.
+
+## Decisions (maintainer, 2026-12-02)
+
+- Snapshot rule, provisional derived facts, and the QService position gate (sections above): accepted as written.
+- Prefab functions: **not in the APP layer**. Maintainer: "A2 预制函数不要放在APP层，APP层不承载业务逻辑" (prefab functions must not live in the APP layer; APP carries no business logic). They are declared in the SPP business layer as pure calculation functions (same purity rules: parameters only, exact decimal, no I/O, no loops in v1, no recursion). The compiler verifies them and builds the hashed artifact; APP/PHY only register and transport the artifact to QService. The proposed APP `prefab` declaration above is withdrawn; the SPP declaration form is next work.
