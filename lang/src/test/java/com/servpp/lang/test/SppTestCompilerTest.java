@@ -18,7 +18,8 @@ public class SppTestCompilerTest {
                 """);
 
         String java = suite.javaSource();
-        assertTrue(java.contains("@Tag(" + "\"unit\"" + ")"));
+        assertTrue(suite.className().endsWith("Test"));
+        assertTrue(java.contains("@Tag(\"unit\")"));
         assertTrue(java.contains("void test1_1()"));
         assertTrue(java.contains("void test1_2()"));
         assertTrue(java.contains("t.at(7).givenParticipant(\"account\", obj(\"balance\", new java.math.BigDecimal(\"100.00\")))"));

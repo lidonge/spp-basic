@@ -64,7 +64,7 @@ public final class SppTestCompiler {
                 throw error(fixture, "Duplicate fixture " + fixture.ID().getText());
         }
         if (suite.test().isEmpty()) throw error(suite, "Expected at least one test");
-        String className = "SppTest_" + digest(file);
+        String className = "SppTest_" + digest(file) + "Test";
         java.append("package ").append(PACKAGE).append(";\n")
                 .append("import org.junit.jupiter.api.*;\n")
                 .append("import com.servpp.service.test.*;\n")

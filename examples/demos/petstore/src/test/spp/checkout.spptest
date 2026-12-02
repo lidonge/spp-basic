@@ -496,3 +496,106 @@ test "Wallet funding produces a conserved committed transfer" scenario fundShopW
     expect SettlementAccount "EXTERNAL-SETTLEMENT".balance == -5000;
     expect Buyer "TEST-BUYER".wallet == 5000;
 }
+
+test "Client-supplied total and tier do not determine checkout price" scenario placeShopOrder {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    use twoFoodItems;
+    request {
+        buyer = { membershipNumber = "TEST-BUYER"; tier = VIP };
+        shopOrder = { total = 0 }
+    }
+    expect accepted;
+    expect reply.shopOrder.total == 67.80;
+    request payShopOrder {
+        buyer = { membershipNumber = "TEST-BUYER" };
+        shopOrder = { orderNumber = reply.shopOrder.orderNumber }
+    }
+    expect accepted;
+    expect Buyer "TEST-BUYER".wallet == 4932.20;
+    expect Merchant "MERCHANT-001".cash == 67.80;
+}
+
+test "The free-shipping threshold applies to the accepted subtotal" scenario previewShopOrder {
+    use openShop;
+    use registerBuyer;
+    request setCartQuantity {
+        buyer = { membershipNumber = "TEST-BUYER" }; goods = { sku = "FOOD-001" };
+        cartQuantityAgreement = { quantity = 1 }
+    }
+    expect accepted;
+    request reviseShopGoodsPrice {
+        goods = { sku = "FOOD-001" }; goodsPriceRevisionAgreement = { unitPrice = 100 }
+    }
+    expect accepted;
+    request { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.shopOrder.total == 100;
+    expect reply.shopOrder.shipping == 0;
+    request reviseShopGoodsPrice {
+        goods = { sku = "FOOD-001" }; goodsPriceRevisionAgreement = { unitPrice = 99.99 }
+    }
+    expect accepted;
+    request { buyer = { membershipNumber = "TEST-BUYER" } }
+    expect accepted;
+    expect reply.shopOrder.total == 107.99;
+    expect reply.shopOrder.shipping == 8;
+}
+
+test "Stock settlement confirms the accepted pet reservation" scenario reserveShopPet {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    fake inventory.reserveRequestedInventory returns {
+        transfers = [{ from = "stockLines[0].available"; to = "stockLines[0].reserved"; amount = 2 }]
+    }
+    request {
+        buyer = { membershipNumber = "TEST-BUYER" }; goods = { sku = "FOOD-001" };
+        petReservationAgreement = { quantity = 2 }
+    }
+    expect accepted;
+    expect reply.petReservationAgreement.status == RESERVED;
+    expect reply.petReservationAgreement.resultInfo.status == SUCCEEDED;
+    expect reply.petReservationAgreement.resultInfo.failure == null;
+    expect transfer StockLine "FOOD-001".available -> StockLine "FOOD-001".reserved : 2;
+    expect StockLine "FOOD-001".available == 8;
+    expect StockLine "FOOD-001".reserved == 2;
+    request readShopReservation {
+        petReservationAgreement = { reservationNumber = reply.petReservationAgreement.reservationNumber }
+    }
+    expect accepted;
+    expect reply.petReservationAgreement.status == RESERVED;
+}
+
+test "A rejected settlement records the reservation outcome and rolls back inventory" scenario reserveShopPet {
+    use openShop;
+    use registerBuyer;
+    use fundedStock;
+    fake inventory.reserveRequestedInventory returns {
+        transfers = [{ from = "stockLines[0].available"; to = "stockLines[0].reserved"; amount = 11 }]
+    }
+    request {
+        buyer = { membershipNumber = "TEST-BUYER" }; goods = { sku = "FOOD-001" };
+        petReservationAgreement = { quantity = 11 }
+    }
+    expect accepted;
+    expect reply.petReservationAgreement.status == REJECTED;
+    expect reply.petReservationAgreement.rejectionReason == INSUFFICIENT_STOCK;
+    expect reply.petReservationAgreement.resultInfo.status == FAILED;
+    expect reply.petReservationAgreement.resultInfo.handled == true;
+    expect reply.petReservationAgreement.resultInfo.failure.code == QUANTUM_BOUND_REJECTED;
+    expect reply.petReservationAgreement.resultInfo.failure.phase == QUANTUM_SETTLEMENT;
+    expect reply.petReservationAgreement.resultInfo.failure.actualValue == -1;
+    expect reply.petReservationAgreement.resultInfo.failure.minimum == 0;
+    expect reply.petReservationAgreement.resultInfo.failure.recoveryStatus == ROLLED_BACK;
+    expect journal count 0;
+    expect StockLine "FOOD-001".available == 10;
+    expect StockLine "FOOD-001".reserved == 0;
+    request readShopReservation {
+        petReservationAgreement = { reservationNumber = reply.petReservationAgreement.reservationNumber }
+    }
+    expect accepted;
+    expect reply.petReservationAgreement.status == REJECTED;
+    expect reply.petReservationAgreement.quantity == 11;
+}
