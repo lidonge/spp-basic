@@ -51,7 +51,7 @@ public final class Main {
     static Map<String,Object> run(String[] arguments)throws Exception {
         if(arguments.length==0 || Arrays.equals(arguments,new String[]{"--help"})) {
             var info=new LinkedHashMap<>(version());
-            info.put("usage","spp-basic explain CODE | fix (--code CODE|--all-safe) | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR] [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");return info;
+            info.put("usage","spp-basic explain CODE | prefab deploy --url URL [--token-file FILE] [--insecure] | fix (--code CODE|--all-safe) | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR] [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");return info;
         }
         if(Arrays.equals(arguments,new String[]{"--version"}))return version();
         if(arguments[0].equals("status") && arguments.length==1)return version();
@@ -59,6 +59,7 @@ public final class Main {
             return Map.of("page", com.servpp.lang.lint.DiagnosticPages.explain(arguments[1])
                     .orElseThrow(() -> invalid("Unknown diagnostic code.")));
         }
+        if (arguments[0].equals("prefab")) return PrefabDeploy.run(arguments);
         boolean fix = arguments[0].equals("fix");
         if(!Set.of("check","generate","fix").contains(arguments[0]))throw invalid("Unknown command; use --help.");
         var options=new LinkedHashMap<String,String>();
