@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+launcher_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+java_command=java
+if [ -n "${JAVA_HOME:-}" ]; then
+    java_command="$JAVA_HOME/bin/java"
+fi
+exec "$java_command" -jar "$launcher_dir/target/spp-basic-cli-1.0-SNAPSHOT.jar" "$@"

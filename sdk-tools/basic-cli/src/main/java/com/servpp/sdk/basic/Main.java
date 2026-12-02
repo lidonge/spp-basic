@@ -16,6 +16,8 @@ public final class Main {
         boolean lines = arguments.length > 0 && arguments[0].equals("check")
                 && containsPair(arguments, "--format", "json");
         try {
+            if (arguments.length > 0 && arguments[0].equals("test"))
+                System.exit(SppTestCommand.run(arguments, protocol));
             var result = run(arguments);
             if (lines) {
                 var diagnostics = (com.fasterxml.jackson.databind.JsonNode) result.get("diagnostics");
@@ -51,7 +53,7 @@ public final class Main {
     static Map<String,Object> run(String[] arguments)throws Exception {
         if(arguments.length==0 || Arrays.equals(arguments,new String[]{"--help"})) {
             var info=new LinkedHashMap<>(version());
-            info.put("usage","spp-basic explain CODE | fix (--code CODE|--all-safe) | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR] [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");return info;
+            info.put("usage","spp test [--unit|--functional] [--file FILE] [--name NAME] | spp-basic explain CODE | fix (--code CODE|--all-safe) | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR] [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");return info;
         }
         if(Arrays.equals(arguments,new String[]{"--version"}))return version();
         if(arguments[0].equals("status") && arguments.length==1)return version();
