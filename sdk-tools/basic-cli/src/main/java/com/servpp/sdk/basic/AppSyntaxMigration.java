@@ -163,14 +163,9 @@ final class AppSyntaxMigration {
     private static Parameter parameter(ParticipantNames names, String domain,
                                        SppParser.ParameterDeclarationContext declaration) {
         var shape = ParticipantNames.shape(declaration);
-        String name = declaration.Identifier() == null ? names.name(domain, shape) : declaration.Identifier().getText();
-        Set<String> aliases = new HashSet<>();
-        aliases.add(name);
-        if (declaration.Identifier() == null) {
-            aliases.add(shape.legacy());
-            aliases.add(NameUtil.firstToLowerCase(shape.legacy(), true));
-        }
-        return new Parameter(shape.type(), shape.dimensions(), name, aliases);
+        if (declaration.Identifier() == null) return standardParameter(names, domain, shape);
+        String name = declaration.Identifier().getText();
+        return new Parameter(shape.type(), shape.dimensions(), name, Set.of(name));
     }
 
     private static List<String> relativePaths(String type, AppParser.QualifiedItemListContext paths) {
@@ -373,7 +368,7 @@ final class AppSyntaxMigration {
             if (fields.size() != columns.size() || mapping.Identifier().size() != 2) continue;
             String type = mapping.Identifier(0).getText();
             if (type.equals(resultType)) continue;
-            var provider = new Provider(type, names.name(signature.source().domain(), new ParticipantNames.Shape(type, 0, false)), fields);
+            var provider = new Provider(type, NameUtil.firstToLowerCase(type, true), fields);
             if (!candidates.contains(provider)) candidates.add(provider);
         }
         boolean hasCallers = false;
@@ -513,8 +508,9 @@ final class AppSyntaxMigration {
     }
 
     private static Parameter standardParameter(ParticipantNames names, String domain, ParticipantNames.Shape shape) {
-        String name = names.name(domain, shape);
-        var aliases = new HashSet<>(List.of(name, shape.legacy(), NameUtil.firstToLowerCase(shape.legacy(), true)));
+        // A staged domain may bring a different short name for a shared type. The type spelling is stable.
+        String name = NameUtil.firstToLowerCase(shape.legacy(), true);
+        var aliases = new HashSet<>(List.of(name, shape.legacy(), names.name(domain, shape)));
         return new Parameter(shape.type(), shape.dimensions(), name, aliases);
     }
 

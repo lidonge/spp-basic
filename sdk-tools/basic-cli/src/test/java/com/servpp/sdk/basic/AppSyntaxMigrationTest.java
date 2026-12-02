@@ -47,10 +47,10 @@ public class AppSyntaxMigrationTest {
 
         Main.run(new String[]{"migrate-app-syntax", root.toString()});
         String updated = Files.readString(app);
-        assertTrue(updated, updated.contains("repository row where (id == row.id) findEntry;"));
-        assertTrue(updated, updated.contains("repository rows where (id == row.id) scan;"));
+        assertTrue(updated, updated.contains("repository entry where (id == entry.id) findEntry;"));
+        assertTrue(updated, updated.contains("repository entryArray where (id == entry.id) scan;"));
         assertTrue(updated, updated.contains("persist rowToAdd insert keys (id) number(rowToAdd.id, \"E\")"));
-        assertTrue(updated, updated.contains("persist row update keys (id) compareVersion(row.version)"));
+        assertTrue(updated, updated.contains("persist entry update keys (id) compareVersion(entry.version)"));
         assertTrue(updated, updated.contains("persist receipt insert keys (id) createReceipt;"));
         assertEquals(0, Main.run(new String[]{"migrate-app-syntax", root.toString()}).get("declarations"));
     }
