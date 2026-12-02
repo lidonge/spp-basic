@@ -3,6 +3,9 @@ package com.servpp.sdk.basic;
 import com.servpp.generator.GeneratorUtil;
 
 import java.io.IOException;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -53,22 +56,33 @@ final class I18nExtract {
     }
 
     private static int append(Path file, Map<String, String> defaults) throws IOException {
-        var existing = new Properties();
-        boolean present = Files.exists(file);
-        if (present) try (var reader = Files.newBufferedReader(file)) { existing.load(reader); }
-        StringBuilder additions = new StringBuilder();
-        int count = 0;
-        for (var entry : defaults.entrySet()) {
-            if (existing.containsKey(entry.getKey())) continue;
-            if (additions.isEmpty() && present && Files.size(file) > 0) additions.append('\n');
-            String comment = entry.getValue().replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n");
-            additions.append("# ").append(comment).append('\n').append(entry.getKey()).append("=\n");
-            count++;
+        Files.createDirectories(file.getParent());
+        try (var channel = FileChannel.open(file, StandardOpenOption.CREATE, StandardOpenOption.READ, StandardOpenOption.WRITE);
+             var lock = channel.lock()) {
+            var existing = new Properties();
+            existing.load(Channels.newReader(channel, StandardCharsets.UTF_8));
+            long originalSize = channel.size();
+            StringBuilder additions = new StringBuilder();
+            int count = 0;
+            for (var entry : defaults.entrySet()) {
+                if (existing.containsKey(entry.getKey())) continue;
+                if (additions.isEmpty() && originalSize > 0) additions.append('\n');
+                String comment = entry.getValue().replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n");
+                additions.append("# ").append(comment).append('\n').append(entry.getKey()).append("=\n");
+                count++;
+            }
+            if (count > 0) {
+                var bytes = StandardCharsets.UTF_8.encode(additions.toString());
+                channel.position(originalSize);
+                try {
+                    while (bytes.hasRemaining()) channel.write(bytes);
+                } catch (IOException failure) {
+                    try { channel.truncate(originalSize); }
+                    catch (IOException rollback) { failure.addSuppressed(rollback); }
+                    throw failure;
+                }
+            }
+            return count;
         }
-        if (!present || count > 0) {
-            Files.createDirectories(file.getParent());
-            Files.writeString(file, additions, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-        }
-        return count;
     }
 }
