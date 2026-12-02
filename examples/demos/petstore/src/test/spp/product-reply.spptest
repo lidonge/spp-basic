@@ -1,0 +1,27 @@
+domain product;
+application petstore;
+
+fixture reviseCatalogueProduct {
+    given Product "FOOD-001" { name = "Cat food"; category = "Food"; cost = 20.00 }
+    request {
+        product = { productCode = "FOOD-001" };
+        productRevisionAgreement = {
+            name = "Cat food";
+            category = "Food";
+            description = "Everyday cat food";
+            cost = 29.90
+        }
+    }
+    expect accepted;
+}
+
+test "Product revision confirmation uses the application default" scenario reviseProduct {
+    use reviseCatalogueProduct;
+    expect reply.text == "Updated Cat food. Price: USD 29.90.";
+}
+
+test "Product revision confirmation uses the requested locale" scenario reviseProduct {
+    locale "zh-CN";
+    use reviseCatalogueProduct;
+    expect reply.text == "已更新Cat food，价格为 29.90 美元。";
+}

@@ -56,52 +56,10 @@ public class GeneratorUtil {
                                String basePackage, String physicalProfile, java.util.function.Consumer<SppProject> inspection,
                                java.util.function.BiConsumer<List<RedundancyLint.Source>, RedundancyLint.Finding> diagnostics)
             throws MojoExecutionException, MojoFailureException {
-        SppProject project = new SppProject();
-        List<RedundancyLint.Source> sources = new ArrayList<>();
-        SppPlugin.IAntlrCompiler parse = (file, model) -> {
-            String name = file.getName();
-            com.servpp.lang.AntlrCompiler compiler = name.endsWith(".spp") || name.endsWith(".enum")
-                    ? new SppCompiler(file, model) : new AppCompiler(file, model);
-            String path = sppSourceDirectory.toPath().relativize(file.toPath()).toString();
-            return compiler.compile(tree -> sources.add(new RedundancyLint.Source(path, tree)));
-        };
-        var names = new com.servpp.lang.ParticipantNames();
-        record SourceFile(File file, SppCompiler compiler, com.servpp.lang.antlr.SppParser.ProgramContext tree) { }
-        List<SourceFile> sppFiles = new ArrayList<>();
-        for (String suffix : List.of(".enum", ".spp")) {
-            for (File file : sourceFiles(sppSourceDirectory, suffix, ignored -> true, Comparator.comparing(File::getName))) {
-                var compiler = new SppCompiler(file, project);
-                try {
-                    var tree = compiler.parse();
-                    names.add(tree);
-                    sppFiles.add(new SourceFile(file, compiler, tree));
-                } catch (IOException failure) {
-                    throw new MojoExecutionException("Failed to compile S++ source file " + file + ".", failure);
-                }
-            }
-        }
-        for (var source : sppFiles) source.compiler().declareParticipantTypes(source.tree());
-        project.getSppDomainMap().values().forEach(domain -> domain.setSourceRoot(sppSourceDirectory.toPath()));
-        java.util.Map<SppDomain, SppGeneralHandler> sppHandlers = new java.util.LinkedHashMap<>();
-        for (var source : sppFiles) {
-            var handler = source.compiler().compile(source.tree(), names);
-            sources.add(new RedundancyLint.Source(sppSourceDirectory.toPath().relativize(source.file().toPath()).toString(),
-                    source.tree()));
-            if (source.file().getName().endsWith(".spp")) {
-                sppHandlers.put(handler.getSppDomain(), handler);
-            }
-        }
-        sppHandlers.forEach((domain, handler) -> {
-            domain.dealEntityToRoleMaps();
-            domain.generateDefaultServices(handler);
-        });
-        //parse app file
-        compileAppSources(sppSourceDirectory, project, sources);
-        List<ParseTreeListener> appTreeListeners;
-        //parse rdb file
-        appTreeListeners = compileAntlr(sppSourceDirectory, project, ".rdb", parse);
-        //parse phy file
-        appTreeListeners = compilePhysicalAntlr(sppSourceDirectory, project, physicalProfile, parse);
+        var parsed = parseProject(sppSourceDirectory, physicalProfile);
+        var project = parsed.project();
+        var sources = parsed.sources();
+        var sppHandlers = parsed.handlers();
         var findings = RedundancyLint.analyze(sources, diagnostics);
         var log = new org.apache.maven.plugin.logging.SystemStreamLog();
         boolean strict = Boolean.getBoolean("spp.lint.strict");
@@ -196,7 +154,72 @@ public class GeneratorUtil {
         }
     }
 
-    private static final java.util.regex.Pattern MODEL_CODE = java.util.regex.Pattern.compile("^\\[(SPP_[A-Z_]+)\\] (.*)$");
+    private record ParsedProject(SppProject project, List<RedundancyLint.Source> sources,
+                                 java.util.Map<SppDomain, SppGeneralHandler> handlers) { }
+
+    /** Reads the same sources as generation, including incomplete translation bundles. */
+    public static SppProject readTranslationProject(File source, String physicalProfile)
+            throws MojoExecutionException, MojoFailureException {
+        var project = parseProject(source, physicalProfile).project();
+        for (var domain : project.getSppDomainMap().values()) {
+            domain.dealAnnotations(domain.getRuleBlock().getAppAnnotationList());
+            if (!domain.getAppParseErrors().isEmpty())
+                throw new MojoFailureException(String.join("\n", domain.getAppParseErrors()));
+        }
+        return project;
+    }
+
+    private static ParsedProject parseProject(File sppSourceDirectory, String physicalProfile)
+            throws MojoExecutionException, MojoFailureException {
+        SppProject project = new SppProject();
+        List<RedundancyLint.Source> sources = new ArrayList<>();
+        SppPlugin.IAntlrCompiler parse = (file, model) -> {
+            String name = file.getName();
+            com.servpp.lang.AntlrCompiler compiler = name.endsWith(".spp") || name.endsWith(".enum")
+                    ? new SppCompiler(file, model) : new AppCompiler(file, model);
+            String path = sppSourceDirectory.toPath().relativize(file.toPath()).toString();
+            return compiler.compile(tree -> sources.add(new RedundancyLint.Source(path, tree)));
+        };
+        var names = new com.servpp.lang.ParticipantNames();
+        record SourceFile(File file, SppCompiler compiler, com.servpp.lang.antlr.SppParser.ProgramContext tree) { }
+        List<SourceFile> sppFiles = new ArrayList<>();
+        for (String suffix : List.of(".enum", ".spp")) {
+            for (File file : sourceFiles(sppSourceDirectory, suffix, ignored -> true, Comparator.comparing(File::getName))) {
+                var compiler = new SppCompiler(file, project);
+                try {
+                    var tree = compiler.parse();
+                    names.add(tree);
+                    sppFiles.add(new SourceFile(file, compiler, tree));
+                } catch (IOException failure) {
+                    throw new MojoExecutionException("Failed to compile S++ source file " + file + ".", failure);
+                }
+            }
+        }
+        for (var source : sppFiles) source.compiler().declareParticipantTypes(source.tree());
+        project.getSppDomainMap().values().forEach(domain -> domain.setSourceRoot(sppSourceDirectory.toPath()));
+        java.util.Map<SppDomain, SppGeneralHandler> sppHandlers = new java.util.LinkedHashMap<>();
+        for (var source : sppFiles) {
+            var handler = source.compiler().compile(source.tree(), names);
+            sources.add(new RedundancyLint.Source(sppSourceDirectory.toPath().relativize(source.file().toPath()).toString(),
+                    source.tree()));
+            if (source.file().getName().endsWith(".spp")) {
+                sppHandlers.put(handler.getSppDomain(), handler);
+            }
+        }
+        sppHandlers.forEach((domain, handler) -> {
+            domain.dealEntityToRoleMaps();
+            domain.generateDefaultServices(handler);
+        });
+        //parse app file
+        compileAppSources(sppSourceDirectory, project, sources);
+        //parse rdb file
+        compileAntlr(sppSourceDirectory, project, ".rdb", parse);
+        //parse phy file
+        compilePhysicalAntlr(sppSourceDirectory, project, physicalProfile, parse);
+        return new ParsedProject(project, sources, sppHandlers);
+    }
+
+    private static final java.util.regex.Pattern MODEL_CODE = java.util.regex.Pattern.compile("^\\[((?:SPP|APP)_[A-Z_]+)\\] (.*)$");
 
     private static void modelWarning(List<RedundancyLint.Source> sources, String domain, String warning, String code) {
         var matcher = MODEL_CODE.matcher(warning);

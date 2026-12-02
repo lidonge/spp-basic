@@ -10,6 +10,7 @@ statement
     : 'given' identifier key? object ';'?                           # Given
     | 'fake' qualified 'returns' object ';'?                        # Fake
     | 'request' qualified? object ';'?                              # Request
+    | 'locale' STRING ';'?                                         # Locale
     | 'use' ID ';'?                                                 # Use
     | 'expect' 'accepted' ';'?                                      # Accepted
     | 'expect' 'rejected' ID? ';'?                           # Rejected
@@ -30,7 +31,7 @@ array : '[' (value (',' value)* ','?)? ']';
 identifier : ID | 'domain' | 'application' | 'datasource' | 'fixture' | 'unit' | 'test'
              | 'for' | 'scenario' | 'cases' | 'given' | 'fake' | 'returns'
              | 'request' | 'reply' | 'use' | 'expect' | 'accepted' | 'rejected' | 'transfer'
-             | 'journal' | 'count';
+             | 'journal' | 'count' | 'locale';
 OP : '==' | '!=' | '<' | '<=' | '>' | '>=';
 NUMBER : '-'? [0-9]+ ('.' [0-9]+)? ([eE] [+-]? [0-9]+)?;
 STRING : '"' (~["\\\r\n] | '\\' (["\\/bfnrt] | 'u' HEX HEX HEX HEX))* '"';

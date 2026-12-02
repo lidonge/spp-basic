@@ -273,7 +273,7 @@ public final class LocalRedundancy {
         return null;
     }
 
-    private static boolean isStringType(String type) {
+    static boolean isStringType(String type) {
         return !type.contains("[") && (type.equals("String") || type.startsWith("String("));
     }
 

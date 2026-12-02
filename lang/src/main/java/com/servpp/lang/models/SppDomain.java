@@ -322,6 +322,7 @@ public class SppDomain {
         errors.addAll(validateScenarioFailures());
         errors.addAll(validatePhysicalRuntimeDeclarations());
         errors.addAll(com.servpp.lang.models.app.InterfaceDeclarations.validate(this));
+        errors.addAll(ruleBlock.getReplyFormats().validate(this));
         BlankPolicy.validate(this, errors);
         AppForm.validate(this, errors);
         errors.addAll(validateAppTableDeclarations());
@@ -724,10 +725,9 @@ public class SppDomain {
                     externalOrderingWarnings(scene,scene.getServiceBody().getSppServiceCallList(),warnings);
             }
         }
-        for (String locale : ruleBlock.getSupportedLocales()) for (var constant : constants.values())
-            if ("String".equals(constant.getType().getName())
-                    && !ruleBlock.getConstantTranslations().getOrDefault(locale, Map.of()).containsKey(constant.getName()))
-                warnings.add("Missing translation " + getName() + "." + locale + "." + constant.getName() + "; using SPP default.");
+        var duplicateDefaults = ruleBlock.getConstantTranslations().get(ruleBlock.getDefaultLocale());
+        if (duplicateDefaults != null) for (String key : duplicateDefaults.keySet())
+            warnings.add("[APP_I18N_DUPLICATE_DEFAULT] " + getName() + " " + ruleBlock.getDefaultLocale() + " " + key);
         return warnings.stream().sorted().toList();
     }
 

@@ -17,6 +17,8 @@ ruleBlock
     | annotate
     | legacyForm
     | formHeader
+    | replyTemplate
+    | replyFormat
     ;
 
 annotatableRule
@@ -137,8 +139,24 @@ requestPolicy
 
 requestDuration : StringLiteral | IntegerLiteral Identifier;
 
+replyTemplate
+    : {"template".equals(getCurrentToken().getText())}? Identifier key=Identifier '=' StringLiteral ';'
+    ;
+
+replyFormat
+    : {"format".equals(getCurrentToken().getText())}? Identifier target=replyField '='
+      (key=Identifier '(' (replyArgument (',' replyArgument)*)? ')' | source=replyField) ';'
+    ;
+
+replyField : Identifier '.' Identifier ('.' Identifier)*;
+replyArgument : Identifier ':' replyField;
+localePresentation
+    : {"presentation".equals(getCurrentToken().getText())}? Identifier locale=StringLiteral '{'
+      ({java.util.Set.of("number", "date").contains(getCurrentToken().getText())}? Identifier ':' StringLiteral ';')+ '}'
+    ;
+
 internationalization
-    : 'i18n' '{' 'defaultLocale' StringLiteral ';' 'supportedLocales' StringLiteral (',' StringLiteral)* ';' '}'
+    : 'i18n' '{' 'defaultLocale' StringLiteral ';' 'supportedLocales' StringLiteral (',' StringLiteral)* ';' localePresentation* '}'
     ;
 
 applicationDeployment
@@ -330,7 +348,7 @@ annotateParameter
     ;
 
 annotateBody
-    : (annotateBodyIdentifier ';')* annotate*
+    : (annotateBodyIdentifier ';' | replyFormat)* annotate*
     ;
 
 annotateBodyIdentifier
@@ -785,7 +803,7 @@ phyNumericRule
     ;
 numericTypeName : numberType | qualifiedName | Identifier ('.' Identifier)* '.' numberType;
 numericSpecification : numericTypeName ('(' IntegerLiteral ',' IntegerLiteral ')')?;
-phyI18nResources : 'i18n' '{' 'resources' ':' StringLiteral ';' ('defaultLocale' ':' StringLiteral ';')? '}';
+phyI18nResources : 'i18n' '{' 'resources' ':' StringLiteral ';' ('defaultLocale' ':' StringLiteral ';')? localePresentation* '}';
 
 transactionMode : Identifier | StringLiteral | 'at' | 'saga';
 deployDomain : 'deploy' Identifier ';';

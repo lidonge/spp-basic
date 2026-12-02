@@ -149,6 +149,7 @@ public final class SppTestCompiler {
         boolean expect = false;
         for (var statement : statements) {
             switch (statement) {
+                case LocaleContext ignored -> { }
                 case GivenContext given -> {
                     if (unit && (given.key() != null || expect))
                         throw error(given, "Unit tests set participants before expectations using given <participant> { ... }");
@@ -173,6 +174,7 @@ public final class SppTestCompiler {
 
     private String statement(StatementContext statement, String service, Map<String, String> parameters) {
         return switch (statement) {
+            case LocaleContext locale -> call("locale", literal(locale.STRING().getText()));
             case GivenContext given -> given.key() == null
                     ? call("givenParticipant", quote(given.identifier().getText()), object(given.object(), parameters))
                     : call("given", quote(given.identifier().getText()), key(given.key()), object(given.object(), parameters));

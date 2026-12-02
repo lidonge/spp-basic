@@ -561,3 +561,75 @@ explains their prerequisites, independent APP switches and transaction boundarie
 The [SDK user guide](../../sdk-tools/docs/user-guide.md) covers CLI automation,
 editor configuration, Java integration and troubleshooting. Reading those manuals
 does not require installing the paid implementations.
+
+## 9. Localize a reply in APP
+
+Select business identifiers and produce facts in SPP. APP turns those facts
+into display text once the scenario completes. In the scenario's interface
+declaration, bind each named placeholder to a participant field.
+
+```spp
+i18n {
+    defaultLocale "en-US";
+    supportedLocales "en-US", "zh-CN";
+    presentation "zh-CN" {
+        number: "0.00";
+        date: "yyyyMMdd";
+    }
+}
+
+template LOAN_ISSUED = "Loan {account} disbursed: {amount}";
+
+@parameter(path="loans", method="POST")
+@payload(response="text=receipt.text")
+{
+    issueLoan;
+    format receipt.text = LOAN_ISSUED(account: receipt.accountNumber, amount: receipt.amount);
+}
+```
+
+In PHY, point to the directory of UTF-8 resource files.
+
+```spp
+phy {
+    i18n { resources: "i18n"; }
+}
+```
+
+`zh-CN.properties` contains the non-default translations.
+
+```properties
+LOAN_ISSUED=贷款 {account} 已发放 {amount} 元
+TransactionName.ADD_TERMINAL=新增终端
+```
+
+The SPP declaration `Enum TransactionName { ADD_TERMINAL: "Add terminal" }`
+supplies the default label. Use `format receipt.text = receipt.transactionName;`
+to render the label into a text field. APP also localizes enum fields mapped by
+`@payload(response=...)` in an i18n-enabled domain. A String const can be used
+as a zero-argument format, for example `format receipt.text = FORM_TITLE();`.
+Its declared value supplies the default text.
+
+Each non-default supported locale needs all of the display keys and the same
+named placeholders. A default-locale entry emits a duplicate warning. Generate
+missing entries with `spp-basic i18n extract --locale zh-CN --source src/main/spp`.
+The command appends keys with the default text as a comment and keeps existing
+translations. Fill in the generated values before building.
+
+Without a presentation pattern, numbers keep their scale with no grouping and
+dates use ISO year-month-day. Set `presentation` under APP `i18n` or under PHY's
+`i18n` resource block to select patterns per locale. HTTP uses the request's
+`Accept-Language` header. In a `.spptest`, use an explicit locale before the
+request and assert the rendered output.
+
+```spp
+test "Loan receipt in Chinese" scenario issueLoan {
+    locale "zh-CN";
+    request { receipt = { accountNumber = "A-42"; amount = 1250.00 } }
+    expect accepted;
+    expect reply.text == "贷款 A-42 已发放 1250.00 元";
+}
+```
+
+Run `spp-basic explain SPP_INLINE_STRING_LITERAL` and
+`spp-basic explain SPP_DISPLAY_CONCAT` for the calculation lint rules.

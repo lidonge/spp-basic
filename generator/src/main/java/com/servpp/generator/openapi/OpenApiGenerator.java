@@ -443,12 +443,38 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             properties.setProperty("defaultLocale", rules.getDefaultLocale());
             properties.setProperty("supportedLocales", String.join(",", rules.getSupportedLocales()));
         }
-        var json = new com.fasterxml.jackson.databind.ObjectMapper();
-        for (var locale : rules.getConstantTranslations().entrySet()) for (var translation : locale.getValue().entrySet())
-            properties.setProperty("locale." + locale.getKey() + "." + translation.getKey(), json.readValue(translation.getValue(), String.class));
+        for (var locale : rules.getConstantTranslations().entrySet()) {
+            if (locale.getKey().equals(rules.getDefaultLocale())) continue;
+            for (var translation : locale.getValue().entrySet())
+                properties.setProperty("locale." + locale.getKey() + "." + translation.getKey(), com.servpp.lang.models.app.ReplyFormats.text(translation.getValue()));
+        }
+        var replies = rules.getReplyFormats();
+        replies.defaults(domain).forEach((key, text) -> properties.setProperty("default." + key, text));
+        replies.presentation().forEach((locale, settings) -> settings.forEach((kind, pattern) ->
+                properties.setProperty("presentation." + locale + "." + kind, pattern)));
+        for (SppService scenario : scenarios) {
+            int index = 0;
+            for (var binding : replies.bindings(domain, scenario)) {
+                String prefix = "reply." + scenario.getFuncName() + "." + index++ + ".";
+                properties.setProperty(prefix + "target", binding.target());
+                if (binding.key() != null) properties.setProperty(prefix + "key", binding.key());
+                if (binding.source() != null) replyFact(properties, prefix + "source.", binding.source());
+                binding.arguments().forEach((name, fact) -> replyFact(properties, prefix + "arg." + name + ".", fact));
+            }
+        }
         try (var output = new FileOutputStream(catalogFile(new File(genRoot.getParent(), "resources"), "constants.properties"))) {
             com.servpp.generator.GeneratorUtil.storeStable(properties, output, "Generated APP/PHY constant localization for " + domain.getName());
         }
+    }
+
+    private static void replyFact(java.util.Properties properties, String prefix,
+                                  com.servpp.lang.models.app.ReplyFormats.Fact fact) {
+        properties.setProperty(prefix + "path", fact.path());
+        if (fact.date()) properties.setProperty(prefix + "type", "date");
+        if (fact.label() == null) return;
+        properties.setProperty(prefix + "enum", fact.label().getName());
+        for (var item : fact.label().getItems()) for (String wire : item.getWireValues())
+            properties.putIfAbsent("enum." + fact.label().getName() + "." + wire, item.getName());
     }
 
     public void createPhysicalRuntimeProperties(SppDomain sppDomain, File genRoot) throws IOException {

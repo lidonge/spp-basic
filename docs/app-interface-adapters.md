@@ -48,6 +48,17 @@ calls other REST services, and the design (not yet built) for publishing events.
   Codes without an entry take `fallback`, or 400 when there is none. Technical failures are always 500.
 * The distinct statuses are also listed as responses of each exposed operation in the generated OpenAPI.
 
+### Reply presentation
+
+A `template KEY = "Default text {name}";` declares a domain display key.
+Inside the scenario's adapter block, `format receipt.text = KEY(name: receipt.name);`
+renders that key into the reply before response mapping. This leaves the stored
+and in-process business facts available in their original representation.
+The format can also be declared at domain scope, where it applies to scenarios
+that declare the target participant and field. For locale bundles, enum labels,
+date and number patterns, and fixture syntax, see the
+[tutorial](tutorial/spp-tutorial.md#9-localize-a-reply-in-app).
+
 ### Generated artifacts
 
 * The OpenAPI document carries the declared method, the query parameters and the rejection statuses.
