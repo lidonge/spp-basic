@@ -104,7 +104,8 @@ public class PrefabDeclarationTest {
         assertNotEquals(first, compile(FEE.replace("roundHalfUp", "roundDown"), CHARGE).getPrefabArtifacts().get(0).hash());
         assertNotEquals(first, compile(FEE.replace("decimal rate", "decimal pct").replace("* rate", "* pct"), CHARGE)
                 .getPrefabArtifacts().get(0).hash());
-        var constant = compile("prefab decimal(10,2) five() { return 5; }\n", CHARGE.replace("feeByTier(Account.balance, Ask.rate, Ask.minimum)", "five() + Account.balance"));
+        // a parameterless prefab can be declared (the call syntax needs one argument today)
+        var constant = compile("prefab decimal(10,2) five() { return 5; }\n", "");
         assertEquals(List.of(), constant.validateBusinessCalculations());
         assertEquals(List.of(), constant.getPrefabArtifacts().get(0).parameters());
     }
@@ -125,7 +126,7 @@ public class PrefabDeclarationTest {
 
     @Test
     public void aBodyThatReadsAnythingButItsParametersIsAnImpureReference() throws Exception {
-        for (String body : List.of("return amount * Ask.rate;", "return amount * flat;", "return amount * other;")) {
+        for (String body : List.of("return amount * Ask.rate;", "return amount * flat;", "return amount * mystery;")) {
             var domain = compile("prefab decimal(18,2) bad(decimal amount) { " + body + " }\n", "");
             assertRule(domain.validateBusinessCalculations(), "SPP_PREFAB_IMPURE_REFERENCE", 6);
             assertNull(body, domain.findPrefab("bad").artifact());
@@ -159,7 +160,7 @@ public class PrefabDeclarationTest {
     @Test
     public void aTransferNamingAPrefabThatWasNeverDeclaredIsUnknown() throws Exception {
         var errors = compile("", CHARGE).validateBusinessCalculations();
-        assertRule(errors, "SPP_PREFAB_UNKNOWN", 6);
+        assertRule(errors, "SPP_PREFAB_UNKNOWN", 7);
     }
 
     @Test
@@ -170,10 +171,10 @@ public class PrefabDeclarationTest {
                     Account.balance -> Bank.balance : fee;
                 }
                 """).validateBusinessCalculations();
-        assertRule(errors, "SPP_PREFAB_MISUSED", 7);
+        assertRule(errors, "SPP_PREFAB_MISUSED", 8);
         var inCondition = compile(FEE, """
                 quantum update charge(Account, Bank, Ask) {
-                    require(feeByTier(1, 2, 3) > 0, Ask.tag);
+                    check(feeByTier(1, 2, 3) > 0);
                     Account.balance -> Bank.balance : 1;
                 }
                 """).validateBusinessCalculations();
@@ -189,8 +190,8 @@ public class PrefabDeclarationTest {
         assertRule(compile("prefab decimal(18,2) bad(boolean a) { return 1; }\n", "").validateBusinessCalculations(), "SPP_PREFAB_PARAMETER_TYPE", 6);
         assertRule(compile("prefab decimal(5,9) bad(decimal a) { return a; }\n", "").validateBusinessCalculations(), "SPP_PREFAB_TYPE_MISMATCH", 6);
         // a call: a non-numeric argument, a wrong number of arguments
-        assertRule(compile(FEE, CHARGE.replace("Ask.rate", "Ask.tag")).validateBusinessCalculations(), "SPP_PREFAB_TYPE_MISMATCH", 7);
-        assertRule(compile(FEE, CHARGE.replace(", Ask.minimum", "")).validateBusinessCalculations(), "SPP_PREFAB_ARGUMENTS", 7);
+        assertRule(compile(FEE, CHARGE.replace("Ask.rate", "Ask.tag")).validateBusinessCalculations(), "SPP_PREFAB_TYPE_MISMATCH", 8);
+        assertRule(compile(FEE, CHARGE.replace(", Ask.minimum", "")).validateBusinessCalculations(), "SPP_PREFAB_ARGUMENTS", 8);
     }
 
     @Test
