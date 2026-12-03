@@ -2288,7 +2288,11 @@ public class SppService extends SppClass{
                 .append(", ")
                 .append(rule.sourceHint() == null ? "null" : "\"" + rule.sourceHint() + "\"")
                 .append(")");
-        if (rule.queryForm()) method.append(".query(").append(rule.limit()).append(")");
+        if (rule.queryForm()) {
+            method.append(".query(").append(rule.limit());
+            if (rule.descending()) method.append(", true");
+            method.append(")");
+        }
     }
 
     private void appendObjectSnapshotTiming(StringBuilder method,

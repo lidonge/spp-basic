@@ -273,7 +273,8 @@ public class JdbcAppDdlObjectTableReader {
         }
         try {
             return read(connection -> selectRows(connection, table, snapshotTable, conditions, parameters,
-                    table.primaryKeys(), 0, locked, uniqueRejection));
+                    table.primaryKeys().stream().map(key -> new RepositoryPredicate.Order(key, false)).toList(),
+                    0, locked, uniqueRejection));
         } catch (SQLException failure) {
             throw new IllegalStateException("Cannot query APP DDL table " + table.name(), failure);
         }
@@ -282,21 +283,27 @@ public class JdbcAppDdlObjectTableReader {
     List<PhysicalRow> rowsWhere(AppDdlCatalog.Table table, String snapshotTable,
                                 List<RepositoryPredicate> predicates, int limit, boolean locked) {
         if (predicates.stream().anyMatch(predicate -> predicate.values().isEmpty())) return List.of();
-        var order = new LinkedHashSet<String>();
-        RepositoryPredicate.rangeOrder(predicates).forEach(path -> order.add(columnForPath(table, path).orElseThrow()));
-        order.addAll(table.primaryKeys());
+        var orderByColumn = new LinkedHashMap<String, RepositoryPredicate.Order>();
+        for (var term : RepositoryPredicate.rangeOrder(predicates)) {
+            String column = columnForPath(table, term.path()).orElseThrow();
+            orderByColumn.put(column, new RepositoryPredicate.Order(column, term.descending()));
+        }
+        for (String key : table.primaryKeys()) {
+            orderByColumn.putIfAbsent(key, new RepositoryPredicate.Order(key, false));
+        }
+        var order = List.copyOf(orderByColumn.values());
         var batches = predicateBatches(predicates);
         try {
             return read(connection -> {
                 if (batches.size() == 1 && (!locked || limit == 0)) {
-                    return selectWhere(connection, table, snapshotTable, batches.getFirst(), List.copyOf(order),
+                    return selectWhere(connection, table, snapshotTable, batches.getFirst(), order,
                             limit, locked, null);
                 }
                 // A split or limited locked read selects candidates first. Recheck each row under its lock.
                 var candidates = new LinkedHashMap<String, Candidate>();
                 var comparator = physicalRowOrder(order);
                 for (var batch : batches) {
-                    var selected = selectWhere(connection, table, snapshotTable, batch, List.copyOf(order),
+                    var selected = selectWhere(connection, table, snapshotTable, batch, order,
                             limit, false, null);
                     for (var row : selected) candidates.putIfAbsent(row.id(), new Candidate(row, batch));
                 }
@@ -306,7 +313,7 @@ public class JdbcAppDdlObjectTableReader {
                 var result = new ArrayList<PhysicalRow>();
                 for (var candidate : limited) {
                     result.addAll(selectWhere(connection, table, snapshotTable, candidate.predicates(),
-                            List.copyOf(order), 0, true, candidate.row()));
+                            order, 0, true, candidate.row()));
                 }
                 result.sort(comparator);
                 return List.copyOf(result);
@@ -336,10 +343,10 @@ public class JdbcAppDdlObjectTableReader {
         return List.of(predicates);
     }
 
-    private static Comparator<PhysicalRow> physicalRowOrder(Iterable<String> columns) {
+    private static Comparator<PhysicalRow> physicalRowOrder(List<RepositoryPredicate.Order> columns) {
         return (left, right) -> {
-            for (String column : columns) {
-                int comparison = RepositoryPredicate.compare(left.columns().get(column), right.columns().get(column));
+            for (var column : columns) {
+                int comparison = column.compareValues(left.columns().get(column.path()), right.columns().get(column.path()));
                 if (comparison != 0) return comparison;
             }
             return 0;
@@ -347,7 +354,7 @@ public class JdbcAppDdlObjectTableReader {
     }
 
     private List<PhysicalRow> selectWhere(Connection connection, AppDdlCatalog.Table table, String snapshotTable,
-                                          List<RepositoryPredicate> predicates, List<String> order,
+                                          List<RepositoryPredicate> predicates, List<RepositoryPredicate.Order> order,
                                           int limit, boolean locked, PhysicalRow candidate) throws SQLException {
         var conditions = new ArrayList<String>();
         var parameters = new ArrayList<Object>();
@@ -396,7 +403,7 @@ public class JdbcAppDdlObjectTableReader {
     }
 
     private List<PhysicalRow> selectRows(Connection connection, AppDdlCatalog.Table table, String snapshotTable,
-                                          List<String> conditions, List<Object> predicateValues, List<String> order,
+                                          List<String> conditions, List<Object> predicateValues, List<RepositoryPredicate.Order> order,
                                           int limit, boolean locked, String uniqueRejection) throws SQLException {
         var parameters = new ArrayList<Object>();
         var role = catalog.roleStorage().get(table.businessType());
@@ -419,7 +426,7 @@ public class JdbcAppDdlObjectTableReader {
                 : "s.composite_key = " + keys.stream().map(key -> "replace(replace(" + key
                 + ",'%','%25'),'|','%7C')").collect(java.util.stream.Collectors.joining(" || '|' || "));
         String orderSql = order.isEmpty() ? "" : " order by " + order.stream()
-                .map(column -> "p." + safeIdentifier(column, "order column"))
+                .map(column -> "p." + safeIdentifier(column.path(), "order column") + (column.descending() ? " desc" : ""))
                 .collect(java.util.stream.Collectors.joining(", "));
         // The scalar projection cannot add, remove or lock a physical candidate.
         String sql = "select p.*, " + (projections.isEmpty() ? "" : String.join(", ", projections) + ", ")

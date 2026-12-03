@@ -31,6 +31,9 @@ repository accounts where ((branch, accountNumber) > (cursor.branch, cursor.acco
 
 repository items where (office in offices) first 250 using stock itemsForOffices;
 
+repository bids where (market == order.market and price >= order.limit)
+    first 256 descending using orderBook for update findBids;
+
 repository codes using referenceData listCodes;
 ```
 
@@ -38,10 +41,12 @@ repository codes using referenceData listCodes;
   one range comparison or one `in` predicate. A range can compare a single
   column or a tuple of consecutive columns. The columns must cover a leading
   prefix of a primary key or declared index.
-- `>`, `>=`, `<`, and `<=` all return ascending results. A range orders by
+- `>`, `>=`, `<`, and `<=` return ascending results by default. A range orders by
   its range columns and then by the primary key. Other queries return primary
-  key order. `first N` takes a positive integer literal and applies to the
-  ordered result.
+  key order. Add `descending` after `first N` to reverse the range columns.
+  The primary-key tie breaker remains ascending. Descending reads use the same index
+  prefix validation and range diagnostics. `first N` takes a positive integer
+  literal and applies to the ordered result.
 - Supply one-dimensional scalar values to `in`, such as `String[]` for an office
   code. Blank and duplicate entries are handled before binding. JDBC splits
   large sets into batches of up to 1000 values and applies the limit after

@@ -692,12 +692,18 @@ public interface IScopeHandler extends IApplicationHandler {
                 targets.add(target);
             }
         }
+        boolean descending = ctx.repositoryFirst() != null && ctx.repositoryFirst().descendingWord != null;
+        if (descending && (tail == null || tail == Op.IN)) {
+            queryError(ctx.repositoryFirst(), "QUERY_RANGE_ORDER",
+                    "Descending order requires a range comparison.");
+            return null;
+        }
         if (where != null && !hasQueryIndex(ctx, stored.getName(), table, targets, equalityCount)) return null;
 
         String response = parameter.getName() + (resultPath.length == 1 ? "" : "." + resultPath[1]);
         String store = ctx.repositoryUsing() == null ? null : ctx.repositoryUsing().Identifier().getText();
         var rule = new RepositoryHydrationRule(stored.getName(), targets, response, store, false,
-                null, Map.of(), limit, true);
+                null, Map.of(), limit, true, descending);
         if (ctx.repositoryKeyInterception() != null)
             rule = rule.withKeyRewrites(repositoryKeyRewrites(ctx.repositoryKeyInterception(), rule));
         return rule;

@@ -91,6 +91,22 @@ public class RepositoryPredicateQueryTest {
                 labels(repository.findWhere("Row", List.of(), 0, false, Row.class)));
     }
 
+    @Test public void descendingRangeKeepsAscendingPrimaryKeyTiesInLockedReads() throws Exception {
+        var repository = repository();
+        var range = new RepositoryPredicate(Condition.GE, List.of("priority"), List.of(2), true);
+        assertEquals(List.of("blank", "b1", "a2"),
+                labels(repository.findWhere("Row", List.of(range), 3, false, Row.class)));
+        DeclaredTransactionContext.execute(TransactionMode.LOCAL, () -> {
+            try {
+                JdbcTransactionScope.execute(source, connection -> {
+                    assertEquals(List.of("blank", "b1", "a2"),
+                            labels(repository.findWhere("Row", List.of(range), 3, true, Row.class)));
+                    return null;
+                });
+            } catch (SQLException failure) { throw new IllegalStateException(failure); }
+        });
+    }
+
     @Test public void splitsMembershipAndAppliesTheLimitToTheMergedResult() throws Exception {
         var repository = repository();
         var values = new ArrayList<>(IntStream.range(0, 1000).mapToObj(i -> "unused" + i).toList());

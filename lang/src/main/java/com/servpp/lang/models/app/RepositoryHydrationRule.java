@@ -9,7 +9,7 @@ public record RepositoryHydrationRule(String objectType,
                                       boolean appDdlInferred,
                                       String sourceHint,
                                       Map<String, List<KeyTerm>> keyRewrites,
-                                      int limit, boolean queryForm) {
+                                      int limit, boolean queryForm, boolean descending) {
     /** Condition of one key target: equality (default), a range bound or a value-set membership. */
     public enum Op { EQ, IN, GT, GE, LT, LE }
 
@@ -17,7 +17,15 @@ public record RepositoryHydrationRule(String objectType,
                                    String responseMethodName, String repositoryName,
                                    boolean appDdlInferred, String sourceHint,
                                    Map<String, List<KeyTerm>> keyRewrites) {
-        this(objectType, keyTargets, responseMethodName, repositoryName, appDdlInferred, sourceHint, keyRewrites, 0, false);
+        this(objectType, keyTargets, responseMethodName, repositoryName, appDdlInferred, sourceHint, keyRewrites, 0, false, false);
+    }
+
+    public RepositoryHydrationRule(String objectType, List<KeyTarget> keyTargets,
+                                   String responseMethodName, String repositoryName,
+                                   boolean appDdlInferred, String sourceHint,
+                                   Map<String, List<KeyTerm>> keyRewrites, int limit, boolean queryForm) {
+        this(objectType, keyTargets, responseMethodName, repositoryName, appDdlInferred,
+                sourceHint, keyRewrites, limit, queryForm, false);
     }
 
     public RepositoryHydrationRule {
@@ -37,7 +45,7 @@ public record RepositoryHydrationRule(String objectType,
 
     public RepositoryHydrationRule withKeyRewrites(Map<String, List<KeyTerm>> rewrites) {
         return new RepositoryHydrationRule(objectType, keyTargets, responseMethodName, repositoryName,
-                appDdlInferred, sourceHint, rewrites, limit, queryForm);
+                appDdlInferred, sourceHint, rewrites, limit, queryForm, descending);
     }
 
     public RepositoryHydrationRule(List<KeyTarget> keyTargets,

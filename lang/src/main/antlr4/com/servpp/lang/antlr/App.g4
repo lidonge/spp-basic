@@ -686,7 +686,7 @@ repositoryWhere
     ;
 
 repositoryFirst
-    : {getCurrentToken().getText().equals("first")}? Identifier IntegerLiteral
+    : {getCurrentToken().getText().equals("first")}? Identifier IntegerLiteral ({getCurrentToken().getText().equals("descending")}? descendingWord=Identifier)?
     ;
 
 queryAnd

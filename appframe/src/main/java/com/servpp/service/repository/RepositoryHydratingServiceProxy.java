@@ -87,19 +87,32 @@ public final class RepositoryHydratingServiceProxy {
                                 String responseMethodName, String repositoryName, boolean appDdlInferred,
                                 String sourceHint, boolean optional, boolean readLocked, Boolean ordinaryRead,
                                 Map<String, KeyExpression> keyRewrites, ResultProjection resultProjection,
-                                int limit, boolean queryForm) {
+                                int limit, boolean queryForm, boolean descending) {
         public HydrationRule(String methodName, String objectType, List<KeyTarget> keyTargets,
                              String responseMethodName, String repositoryName, boolean appDdlInferred,
                              String sourceHint, boolean optional, boolean readLocked, Boolean ordinaryRead,
                              Map<String, KeyExpression> keyRewrites, ResultProjection resultProjection) {
             this(methodName, objectType, keyTargets, responseMethodName, repositoryName, appDdlInferred,
-                    sourceHint, optional, readLocked, ordinaryRead, keyRewrites, resultProjection, 0, false);
+                    sourceHint, optional, readLocked, ordinaryRead, keyRewrites, resultProjection, 0, false, false);
+        }
+
+        public HydrationRule(String methodName, String objectType, List<KeyTarget> keyTargets,
+                             String responseMethodName, String repositoryName, boolean appDdlInferred,
+                             String sourceHint, boolean optional, boolean readLocked, Boolean ordinaryRead,
+                             Map<String, KeyExpression> keyRewrites, ResultProjection resultProjection,
+                             int limit, boolean queryForm) {
+            this(methodName, objectType, keyTargets, responseMethodName, repositoryName, appDdlInferred,
+                    sourceHint, optional, readLocked, ordinaryRead, keyRewrites, resultProjection, limit, queryForm, false);
         }
 
         public HydrationRule query(int rowLimit) {
+            return query(rowLimit, false);
+        }
+
+        public HydrationRule query(int rowLimit, boolean descending) {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
                     appDdlInferred, sourceHint, optional, readLocked, ordinaryRead, keyRewrites, resultProjection,
-                    rowLimit, true);
+                    rowLimit, true, descending);
         }
         public HydrationRule(String methodName, String objectType, List<KeyTarget> keyTargets,
                              String responseMethodName, String repositoryName, boolean appDdlInferred,
@@ -114,7 +127,7 @@ public final class RepositoryHydratingServiceProxy {
         }
         public HydrationRule transactionRead(boolean ordinaryParticipant) {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
-                    appDdlInferred, sourceHint, optional, readLocked, ordinaryParticipant, keyRewrites, resultProjection, limit, queryForm);
+                    appDdlInferred, sourceHint, optional, readLocked, ordinaryParticipant, keyRewrites, resultProjection, limit, queryForm, descending);
         }
         public HydrationRule(String methodName, String objectType, List<KeyTarget> keyTargets,
                              String responseMethodName, String repositoryName, boolean appDdlInferred,
@@ -127,20 +140,20 @@ public final class RepositoryHydratingServiceProxy {
         }
         public HydrationRule asOptional() {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
-                    appDdlInferred, sourceHint, true, readLocked, ordinaryRead, keyRewrites, resultProjection, limit, queryForm);
+                    appDdlInferred, sourceHint, true, readLocked, ordinaryRead, keyRewrites, resultProjection, limit, queryForm, descending);
         }
         public HydrationRule forUpdate() {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
-                    appDdlInferred, sourceHint, optional, true, ordinaryRead, keyRewrites, resultProjection, limit, queryForm);
+                    appDdlInferred, sourceHint, optional, true, ordinaryRead, keyRewrites, resultProjection, limit, queryForm, descending);
         }
         public HydrationRule interceptKeys(Map<String, KeyExpression> rewrites) {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
-                    appDdlInferred, sourceHint, optional, readLocked, ordinaryRead, rewrites, resultProjection, limit, queryForm);
+                    appDdlInferred, sourceHint, optional, readLocked, ordinaryRead, rewrites, resultProjection, limit, queryForm, descending);
         }
         public HydrationRule projectResult(Class<?> rowType, Map<String, String> fields) {
             return new HydrationRule(methodName, objectType, keyTargets, responseMethodName, repositoryName,
                     appDdlInferred, sourceHint, optional, readLocked, ordinaryRead, keyRewrites,
-                    new ResultProjection(rowType, fields), limit, queryForm);
+                    new ResultProjection(rowType, fields), limit, queryForm, descending);
         }
 
         private Class<?> readType(Class<?> targetType) {
@@ -952,10 +965,10 @@ public final class RepositoryHydratingServiceProxy {
                     tupleValues.add(value);
                     tupleCondition = condition;
                 } else {
-                    result.add(new RepositoryPredicate(condition, List.of(column), List.of(value)));
+                    result.add(new RepositoryPredicate(condition, List.of(column), List.of(value), rule.descending() && condition.range()));
                 }
             }
-            if (tupleCondition != null) result.add(new RepositoryPredicate(tupleCondition, tuplePaths, tupleValues));
+            if (tupleCondition != null) result.add(new RepositoryPredicate(tupleCondition, tuplePaths, tupleValues, rule.descending()));
             return Optional.of(result);
         }
 

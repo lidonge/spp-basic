@@ -28,22 +28,29 @@ public class GeneratedAppRepositoryQueryTest {
         var input = temporary.newFolder().toPath();
         Files.writeString(input.resolve("records.spp"), """
                 domain records;
-                Role Entry short entry, rows { String groupCode; int sequence; String label; }
+                Role Entry short entry, rows { String groupCode; int sequence; int price; String label; }
                 Role Cursor short start { String groupCode; int sequence; }
                 atomic query page(Cursor, Entry[]);
                 Role Selection short selection { String[] groups; }
                 atomic query membership(String[] groups, Entry[]);
+                atomic query bestBids(Cursor, Entry[]);
+                readonly Scenario serial readBids(Cursor, Entry[]) { bestBids; }
                 readonly Scenario serial readPage(Cursor, Entry[]) { page; }
                 readonly Scenario serial readMembership(Selection, Entry[]) { membership(selection.groups, rows); }
                 """);
         Files.writeString(input.resolve("records.app"), """
                 domain records;
                 tables roles {
-                    table ENTRIES(Entry) { primarykey(Entry.groupCode, Entry.sequence); }
+                    table ENTRIES(Entry) {
+                        primarykey(Entry.groupCode, Entry.sequence);
+                        index byPrice(Entry.groupCode, Entry.price);
+                    }
                 }
                 scope { local {
                     repository rows where (groupCode == start.groupCode and sequence > start.sequence)
                         first 2 using records page;
+                    repository rows where (groupCode == start.groupCode and price >= start.sequence)
+                        first 2 descending using records bestBids;
                     repository rows where (groupCode in groups) first 3 using records membership;
                 } }
                 """);
@@ -85,16 +92,22 @@ public class GeneratedAppRepositoryQueryTest {
                 runtime.loadPhysicalRuntimeCatalog(physical);
             }
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
-                statement.executeUpdate("insert into ENTRIES (groupCode, sequence, label) values "
-                        + "('A', 4, 'fourth'), ('B', 2, 'other group'), ('A', 2, 'second'), ('A', 3, 'third')");
+                statement.executeUpdate("insert into ENTRIES (groupCode, sequence, price, label) values "
+                        + "('A', 4, 9, 'fourth'), ('B', 2, 10, 'other group'), ('A', 2, 9, 'second'), ('A', 3, 7, 'third')");
             }
             var plan = runtime.catalogGeneratedServices(List.of(raw)).repositoryQueryPlans().getFirst();
             assertEquals(2, plan.limit());
             assertEquals(List.of(Condition.EQ, Condition.GT), plan.keyPlans().stream().map(key -> key.condition()).toList());
             assertTrue(plan.appDdlColumnPushdown());
+            var bids = service(loader, "BestBids");
+            var bidPlan = runtime.catalogGeneratedServices(List.of(bids)).repositoryQueryPlans().getFirst();
+            assertTrue(bidPlan.descending());
+            assertEquals("byPrice", bidPlan.appDdlIndexName());
             var services = DefaultServiceContainer.getInstance();
             var generated = runtime.getGeneratedServiceRuntime();
             generated.register(services, raw);
+            generated.register(services, bids);
+            generated.register(services, service(loader, "ReadBids"));
             generated.register(services, service(loader, "ReadPage"));
             generated.register(services, service(loader, "Membership"));
             generated.register(services, service(loader, "ReadMembership"));
@@ -109,6 +122,15 @@ public class GeneratedAppRepositoryQueryTest {
             var label = rows.getFirst().getClass().getMethod("getLabel");
             assertEquals("second", label.invoke(rows.getFirst()));
             assertEquals("third", label.invoke(rows.getLast()));
+            var bidsType = loader.loadClass("com.servpp.generated.records.model.ReadBidsRequest");
+            var bidRequest = bidsType.getConstructor().newInstance();
+            bidsType.getMethod("setStart", cursorClass).invoke(bidRequest, cursor);
+            bidsType.getMethod("setRows", List.class).invoke(bidRequest, new ArrayList<>());
+            runtime.executeGeneratedService("readBids", bidRequest);
+            var bidRows = (List<?>) bidsType.getMethod("getRows").invoke(bidRequest);
+            assertEquals(2, bidRows.size());
+            assertEquals("second", label.invoke(bidRows.getFirst()));
+            assertEquals("fourth", label.invoke(bidRows.getLast()));
             cursorClass.getMethod("setGroupCode", String.class).invoke(cursor, "  ");
             runtime.executeGeneratedService("readPage", request);
             assertTrue(rows.isEmpty());

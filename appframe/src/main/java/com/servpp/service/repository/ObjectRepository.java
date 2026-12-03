@@ -117,7 +117,7 @@ public interface ObjectRepository {
         return List.copyOf(filtered);
     }
 
-    /** Read matching rows in ascending range-column order, with repository key order as the tie breaker. */
+    /** Read matching rows in range-column order, with repository key order as the tie breaker. */
     default <T> List<T> findWhere(String objectType, List<RepositoryPredicate> predicates, int limit,
                                   boolean locked, Class<T> type) {
         if (predicates.stream().anyMatch(predicate -> predicate.values().isEmpty())) return List.of();
@@ -135,8 +135,8 @@ public interface ObjectRepository {
                 .filter(row -> predicates.stream().allMatch(predicate -> predicate.matches(path -> readPath(row, path))));
         var order = RepositoryPredicate.rangeOrder(predicates);
         if (!order.isEmpty()) stream = stream.sorted((left, right) -> {
-            for (String path : order) {
-                int comparison = RepositoryPredicate.compare(readPath(left, path), readPath(right, path));
+            for (var column : order) {
+                int comparison = column.compareValues(readPath(left, column.path()), readPath(right, column.path()));
                 if (comparison != 0) return comparison;
             }
             return 0;
