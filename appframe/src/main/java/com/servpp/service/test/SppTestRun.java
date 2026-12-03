@@ -66,6 +66,9 @@ public final class SppTestRun implements AutoCloseable {
     private final List<SppTrace> requestTraces = new ArrayList<>();
     private SppTestTraceBaseline traceBaseline;
     private JsonNode reply;
+    private String locale;
+
+    public void locale(String locale) { this.locale = locale; }
     private List<QuantumJournalEntry> lastJournal = List.of();
     private final Map<String, Map<String, Object>> unitParticipants = new LinkedHashMap<>();
     private boolean unitExecuted;
@@ -527,6 +530,17 @@ public final class SppTestRun implements AutoCloseable {
                     if (!field.getValue().isNull()) facts.set(field.getKey(), field.getValue());
                 });
             reply = facts;
+            if (!atomic && lastAccepted) {
+                var type = request.getClass();
+                var rendered = com.servpp.service.interfaces.ReplyPresentation.apply(type, qualified, locale, facts);
+                var outputs = com.servpp.service.interfaces.ReplyPresentation.outputs(type, qualified);
+                if (!outputs.isEmpty()) {
+                    ObjectNode combined = rendered.deepCopy();
+                    combined.setAll(com.servpp.service.interfaces.ReplyPresentation.shape(rendered, outputs));
+                    rendered = combined;
+                }
+                reply = rendered;
+            }
             var all = app.runtime.findQuantumJournalEntries();
             var fresh = new ArrayList<QuantumJournalEntry>();
             for (var entry : all) if (!seenJournal.contains(entry.getTransactionId() + "#" + entry.getSequence())

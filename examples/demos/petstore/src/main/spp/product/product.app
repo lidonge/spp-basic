@@ -27,6 +27,16 @@ i18n {
     supportedLocales "en-US", "zh-CN";
 }
 
+template PRODUCT_REVISED = "Updated {name}. Price: USD {price}.";
+
+@parameter(path="products/{code}", method="PUT")
+@payload(request="Product.productCode=path.code, ProductRevisionAgreement.name=body.name, ProductRevisionAgreement.category=body.category, ProductRevisionAgreement.description=body.description, ProductRevisionAgreement.cost=body.cost",
+         response="text=ProductRevisionAgreement.confirmationText")
+{
+    reviseProduct;
+    format ProductRevisionAgreement.confirmationText = PRODUCT_REVISED(name: Product.name, price: Product.cost);
+}
+
 tables entities {
     table PRODUCT_FACTS(Product) {
         primarykey(Product.productCode);

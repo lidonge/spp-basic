@@ -19,6 +19,7 @@ final class ReviewValues {
 
     private final Map<String, Map<String, String>> fields;
     private final Map<String, Map<String, Member>> members = new HashMap<>();
+    private final Map<String, String> constants = new HashMap<>();
     private final Map<String, Integer> occurrences = new HashMap<>();
     private final RedundancyLint.Reporter reporter;
 
@@ -29,6 +30,8 @@ final class ReviewValues {
         for (var source : sources) {
             if (!(source.tree() instanceof ProgramContext program)) continue;
             for (var unit : program.compilationUnits().compilationUnit()) {
+                var constant = unit.constantDeclaration();
+                if (constant != null) constants.put(constant.Identifier().getText(), constant.primitiveType().getText());
                 var enumeration = unit.enumeration();
                 if (enumeration == null) continue;
                 String type = enumeration.Identifier().getText();
@@ -63,17 +66,19 @@ final class ReviewValues {
         Map<String, String> variables = new HashMap<>();
         if (definition.parameterDeclarations() != null) {
             for (var parameter : definition.parameterDeclarations().parameterDeclaration()) {
-                if (parameter.roletype() == null) continue;
-                String type = parameter.roletype().getText();
+                String type = parameter.roletype() == null
+                        ? parameter.type() == null ? null : parameter.type().getText()
+                        : parameter.roletype().getText();
+                if (type == null) continue;
                 String name = com.servpp.lang.ParticipantNames.bindingName(parameter);
                 variables.put(name, type);
             }
         }
-        checkNode(source, body, variables);
+        checkNode(source, body, variables, body instanceof CalculationBodyContext);
     }
 
-    private void checkNode(RedundancyLint.Source source, ParserRuleContext node, Map<String, String> variables) {
-        if (node instanceof RejectionCodeContext) return; // require expects a scalar enum, not a primitive constant.
+    private void checkNode(RedundancyLint.Source source, ParserRuleContext node, Map<String, String> variables, boolean calculation) {
+        if (node instanceof RejectionCodeContext && !calculation) return;
         if (node instanceof CalculationBodyContext || node instanceof CalculationCaseContext
                 || node instanceof CalculationStatementContext && node.getStart().getText().equals("for"))
             variables = new HashMap<>(variables);
@@ -82,6 +87,15 @@ final class ReviewValues {
             if (local.children.stream().anyMatch(c -> c.getText().equals("["))) type += "[]";
             for (var id : local.Identifier())
                 if (id != local.getChild(0)) variables.put(id.getText(), type);
+        } else if (node instanceof PlusMinusExprContext sum && sum.getChild(1).getText().equals("+")
+                && "String".equals(expressionType(sum, variables))) {
+            reporter.warn(source, ((org.antlr.v4.runtime.tree.TerminalNode) sum.getChild(1)).getSymbol(),
+                    "SPP_DISPLAY_CONCAT", "Move String concatenation to an APP format template with named arguments.");
+        } else if (node instanceof CalculationAssignmentContext assignment && assignment.getChild(1).getText().equals("+=")
+                && ("String".equals(pathType(assignment.qualifiedName().getText(), variables))
+                    || "String".equals(expressionType(assignment.expression(), variables)))) {
+            reporter.warn(source, ((org.antlr.v4.runtime.tree.TerminalNode) assignment.getChild(1)).getSymbol(),
+                    "SPP_DISPLAY_CONCAT", "Move String concatenation to an APP format template with named arguments.");
         } else if (node instanceof LogicEqualsExprContext equals) {
             compare(source, equals.expression(0), equals.expression(1), variables);
             compare(source, equals.expression(1), equals.expression(0), variables);
@@ -90,6 +104,9 @@ final class ReviewValues {
             compare(source, choice.expression(), arm.expression(), variables);
         } else if (node instanceof PrimExprContext primary && primary.primaryExpr().primaryExprLiteral() != null) {
             Token token = primary.getStart();
+            if (calculation && token.getType() == SppParser.StringLiteral && !blank(token.getText()))
+                reporter.warn(source, token, "SPP_INLINE_STRING_LITERAL",
+                        "Use an Enum member or a named const for codes and flags. Declare display text in APP.");
             // A unary sign is outside the literal rule in calculations.
             ParserRuleContext operand = primary;
             while (operand.getParent() instanceof ParenthesesExprContext) operand = operand.getParent();
@@ -100,7 +117,51 @@ final class ReviewValues {
             count(source, literal, value.getText());
         }
         for (int i = 0; i < node.getChildCount(); i++)
-            if (node.getChild(i) instanceof ParserRuleContext child) checkNode(source, child, variables);
+            if (node.getChild(i) instanceof ParserRuleContext child) checkNode(source, child, variables, calculation);
+    }
+
+    private String expressionType(ExpressionContext expression, Map<String, String> variables) {
+        return switch (expression) {
+            case PrimExprContext primary -> {
+                var value = primary.primaryExpr();
+                if (value.primaryExprQualified() != null)
+                    yield pathType(value.primaryExprQualified().qualifiedName().getText(), variables);
+                if (value.primaryExprLiteral() != null && value.primaryExprLiteral().literal().StringLiteral() != null)
+                    yield "String";
+                yield "";
+            }
+            case ParenthesesExprContext parens -> expressionType(parens.expression(), variables);
+            case PlusMinusExprContext sum -> sum.getChild(1).getText().equals("+")
+                    && sum.expression().stream().anyMatch(operand -> expressionType(operand, variables).equals("String"))
+                    ? "String" : "";
+            case QuestionExprContext choice -> choice.expression().subList(1, 3).stream()
+                    .anyMatch(operand -> expressionType(operand, variables).equals("String")) ? "String" : "";
+            case ArrayExprContext array -> expressionType(array.expression(0), variables).replaceFirst("\\[\\]$", "");
+            case null, default -> "";
+        };
+    }
+
+    private String pathType(String reference, Map<String, String> variables) {
+        String[] path = reference.split("\\.");
+        String type = variables.get(path[0]);
+        if (type == null && path.length == 1) {
+            if (constants.containsKey(reference)) return constants.get(reference);
+            var candidates = variables.values().stream().map(owner -> fields.getOrDefault(owner, Map.of()).get(reference))
+                    .filter(java.util.Objects::nonNull).toList();
+            if (candidates.size() == 1) return normalizedType(candidates.getFirst());
+        }
+        for (int i = 1; i < path.length && type != null; i++)
+            type = fields.getOrDefault(type, Map.of()).get(path[i]);
+        return type == null ? "" : normalizedType(type);
+    }
+
+    private static String normalizedType(String type) {
+        return LocalRedundancy.isStringType(type) ? "String" : type;
+    }
+
+    private static boolean blank(String literal) {
+        String value = literal.substring(1, literal.length() - 1);
+        return org.apache.commons.lang3.StringEscapeUtils.unescapeJava(value).isBlank();
     }
 
     private void compare(RedundancyLint.Source source, ExpressionContext field, ExpressionContext raw,

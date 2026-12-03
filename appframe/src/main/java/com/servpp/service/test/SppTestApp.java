@@ -15,8 +15,8 @@ import java.util.UUID;
  */
 public final class SppTestApp implements AutoCloseable {
     private static final java.util.concurrent.locks.ReentrantLock RUNTIME = new java.util.concurrent.locks.ReentrantLock();
-    public final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
-            .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+    public final ObjectMapper mapper = com.servpp.service.interfaces.DecimalJson.configure(
+            new ObjectMapper().findAndRegisterModules());
     public final String domain;
     public final String jdbcUrl;
     public final LocalGeneratedServiceRuntime runtime;

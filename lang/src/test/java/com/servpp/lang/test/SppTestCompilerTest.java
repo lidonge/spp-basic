@@ -50,6 +50,20 @@ public class SppTestCompilerTest {
         assertTrue(java.contains("\"Account\", \"A1\", \"balance\", \"Till\", \"T1\", \"cash\""));
     }
 
+    @Test public void localeStatementKeepsLocaleAvailableAsAName() {
+        var suite = SppTestCompiler.compile("receipt.spptest", """
+                domain locale;
+                fixture locale { locale "zh-CN"; }
+                test "localized receipt" scenario show {
+                    use locale;
+                    request {};
+                    expect reply.text == "完成";
+                }
+                """);
+        assertTrue(suite.javaSource().contains("t.at(2).locale(\"zh-CN\")"));
+        assertTrue(suite.javaSource().contains("expectValue(\"reply\", null, \"text\""));
+    }
+
     @Test public void reportsMalformedCaseAndScenarioSetupAtOriginalLines() {
         var width = assertThrows(IllegalArgumentException.class, () -> SppTestCompiler.compile("bad.spptest", """
                 domain banking;

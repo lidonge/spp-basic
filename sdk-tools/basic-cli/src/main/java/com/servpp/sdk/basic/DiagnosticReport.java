@@ -7,6 +7,9 @@ import java.nio.file.Path;
 import java.util.*;
 
 final class DiagnosticReport {
+    private static final java.util.regex.Pattern APP_CODE = java.util.regex.Pattern.compile(
+            "^\\[(APP_I18N_[A-Z_]+)\\] (.*)$");
+
     private final Path snapshot;
     private final List<RepairDiagnostic> diagnostics = new ArrayList<>();
     private boolean failed;
@@ -40,8 +43,8 @@ final class DiagnosticReport {
                 if (diagnostics.stream().anyMatch(d -> d.severity().equals("error")
                         && d.file().equals(match.group(1)) && d.line() == Integer.parseInt(match.group(2))
                         && d.message().equals(cause))) continue;
-                add(RepairDiagnostic.error("SPP_SEMANTIC_ERROR", match.group(1), Integer.parseInt(match.group(2)),
-                        Integer.parseInt(match.group(3)), cause, "Correct the declaration or expression at this location."));
+                addError("SPP_SEMANTIC_ERROR", match.group(1), Integer.parseInt(match.group(2)),
+                        Integer.parseInt(match.group(3)), cause, "Correct the declaration or expression at this location.");
             } else if (!entry.isBlank() && !entry.endsWith(":")) {
                 unlocated.add(entry);
             }
@@ -50,10 +53,16 @@ final class DiagnosticReport {
         // failure can contain independent unlocated errors alongside located ones.
         if (!message.contains("\n") && diagnostics.stream().anyMatch(d -> d.severity().equals("error"))) return;
         for (String entry : unlocated)
-            add(RepairDiagnostic.error("SPP_COMPILATION_FAILED", "", 0, 0, entry,
-                    "Correct the reported compiler validation failure and run check again."));
+            addError("SPP_COMPILATION_FAILED", "", 0, 0, entry,
+                    "Correct the reported compiler validation failure and run check again.");
         if (diagnostics.stream().noneMatch(d -> d.severity().equals("error")))
             add(RepairDiagnostic.error("SPP_COMPILATION_FAILED", "", 0, 0, message, "Review the compiler validation failure."));
+    }
+
+    private void addError(String fallback, String file, int line, int column, String detail, String hint) {
+        var code = APP_CODE.matcher(detail);
+        if (code.matches()) add(RepairDiagnostic.error(code.group(1), file, line, column, code.group(2), hint));
+        else add(RepairDiagnostic.error(fallback, file, line, column, detail, hint));
     }
 
     void write(Path destination) throws Exception {

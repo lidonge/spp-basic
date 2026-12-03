@@ -122,13 +122,16 @@ public final class GeneratedWebServer implements AutoCloseable {
             BusinessChecks.restoreScenarioResult(null);
             com.servpp.service.idempotency.BusinessIdempotencyManager.resetReplay();
             String requestedLocale = exchange.getRequestHeaders().getFirst("Accept-Language");
-            if (requestedLocale != null) requestedLocale = requestedLocale.split("[,;]", 2)[0].trim();
-            Object result = InternationalizedConstants.withLocale(requestedLocale,
+            String legacyLocale = requestedLocale == null ? null : requestedLocale.split("[,;]", 2)[0].trim();
+            Object result = InternationalizedConstants.withLocale(legacyLocale,
                     () -> InvocationContext.with(invocation, () -> GeneratedServiceEntry.dispatch(service, () -> service.execute(request))));
             Map<String, Object> response = new LinkedHashMap<>();
-            response.put("participants", request); response.put("result", result);
-            response.put("replayed", com.servpp.service.idempotency.BusinessIdempotencyManager.wasReplay());
             BusinessChecks.Result checked = BusinessChecks.scenarioResult();
+            Object participants = request;
+            if (checked.passed() && com.servpp.service.interfaces.ReplyPresentation.hasFormats(request.getClass(), name))
+                participants = com.servpp.service.interfaces.ReplyPresentation.apply(request, name, requestedLocale);
+            response.put("participants", participants); response.put("result", result);
+            response.put("replayed", com.servpp.service.idempotency.BusinessIdempotencyManager.wasReplay());
             if (!checked.passed()) response.put("error", checked.code());
             json(exchange, checked.passed() ? 200 : 400, response);
         } catch (Exception failure) {

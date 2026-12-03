@@ -9,6 +9,13 @@ import java.util.Map;
 /** Validates the complete project, after all provider and consumer sources are parsed. */
 public final class DomainDeploymentValidator {
     private DomainDeploymentValidator() { }
+    private static boolean isReplyTranslation(SppDomain domain, String key) {
+        if (domain.getRuleBlock().getReplyFormats().templates().containsKey(key)) return true;
+        int separator = key.indexOf('.');
+        return separator > 0 && domain.getSppClass(key.substring(0, separator)) instanceof SppEnum type
+                && type.getItems().stream().anyMatch(item -> item.getName().equals(key.substring(separator + 1)));
+    }
+
     public static List<String> validate(SppProject project) {
         List<String> errors = new ArrayList<>(DeploymentEnvironmentPlanner.prepare(project));
         var applications = new HashSet<String>();
@@ -48,8 +55,9 @@ public final class DomainDeploymentValidator {
                 if (!locales.contains(locale.getKey())) errors.add(domain.getName() + ": unsupported translation locale " + locale.getKey());
                 for (var translation : locale.getValue().entrySet()) {
                     var constant = domain.getConstants().get(translation.getKey());
-                    if (constant == null) errors.add(domain.getName() + ": undefined translation constant " + translation.getKey());
-                    else if (!"String".equals(constant.getType().getName()) || !translation.getValue().startsWith("\""))
+                    if (constant == null && !isReplyTranslation(domain, translation.getKey()))
+                        errors.add(domain.getName() + ": undefined translation key " + translation.getKey());
+                    else if ((constant != null && !"String".equals(constant.getType().getName())) || !translation.getValue().startsWith("\""))
                         errors.add(domain.getName() + ": localized values must be String constants; numeric business constants retain their value");
                 }
             }

@@ -29,6 +29,7 @@ Contract ProductCatalogueOpeningAgreement {
 
 Contract ProductRevisionAgreement {
     Product product;
+    String confirmationText;
     String name;
     String category;
     String description;

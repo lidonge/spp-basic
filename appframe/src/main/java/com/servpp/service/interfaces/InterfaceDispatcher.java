@@ -45,6 +45,10 @@ public final class InterfaceDispatcher {
     }
 
     public Reply handle(String method, String path, Map<String, String> query, JsonNode body) {
+        return handle(method, path, query, body, null);
+    }
+
+    public Reply handle(String method, String path, Map<String, String> query, JsonNode body, String locale) {
         boolean pathMatched = false;
         for (Route route : routes) {
             var matcher = route.pattern().matcher(path);
@@ -56,7 +60,7 @@ public final class InterfaceDispatcher {
                 pathValues.put(route.names().get(i), URLDecoder.decode(matcher.group(i + 1), StandardCharsets.UTF_8));
             try {
                 return run(route.operation(), pathValues, query == null ? Map.of() : query,
-                        body == null ? json.createObjectNode() : body);
+                        body == null ? json.createObjectNode() : body, locale);
             } catch (MalformedRequest failure) {
                 return error(400, "MALFORMED_REQUEST", failure.getMessage());
             } catch (RuntimeException failure) {
@@ -72,12 +76,12 @@ public final class InterfaceDispatcher {
     }
 
     private Reply run(InterfaceCatalog.Operation operation, Map<String, String> path, Map<String, String> query,
-                      JsonNode body) {
+                      JsonNode body, String locale) {
         Object request = request(operation, path, query, body);
         var outcome = executor.execute(operation.service(), request);
         if (!outcome.passed()) return error(catalog.statusOf(outcome.code()), outcome.code(), "Business rejection " + outcome.code());
-        JsonNode tree = json.valueToTree(request);
-        return new Reply(200, operation.outputs().isEmpty() ? tree : shape(operation, tree));
+        ObjectNode tree = ReplyPresentation.apply(request.getClass(), operation.service(), locale, json.valueToTree(request));
+        return new Reply(200, operation.outputs().isEmpty() ? tree : ReplyPresentation.shape(tree, operation.outputs()));
     }
 
     private Object request(InterfaceCatalog.Operation operation, Map<String, String> path, Map<String, String> query,
@@ -97,7 +101,7 @@ public final class InterfaceDispatcher {
                     case "generate" -> json.getNodeFactory().textNode(java.util.UUID.randomUUID().toString());
                     default -> wire(body, input.name());
                 };
-                if (value != null && !value.isNull()) set(patch, property(known, input.participant()) + "." + input.field(), value);
+                if (value != null && !value.isNull()) set(patch, ReplyPresentation.property(known, input.participant()) + "." + input.field(), value);
             }
             try {
                 return json.readerForUpdating(request).readValue(patch);
@@ -125,33 +129,6 @@ public final class InterfaceDispatcher {
         } catch (IntrospectionException failure) {
             throw new IllegalStateException(failure);
         }
-    }
-
-    private JsonNode shape(InterfaceCatalog.Operation operation, JsonNode tree) {
-        ObjectNode shaped = json.createObjectNode();
-        for (var output : operation.outputs()) {
-            JsonNode value = wire(tree.path(property(tree, output.participant())), output.field());
-            if (value != null && !value.isNull() && !value.isMissingNode()) set(shaped, output.wireName(), value);
-        }
-        return shaped;
-    }
-
-    /**
-     * The request property of a participant. The compiler addresses a participant by its short name, or by its type
-     * name when it has none; the request property is the same name in lower camel case. An exact match wins, else the
-     * one property that differs only in the case of its first letter.
-     */
-    private static String property(JsonNode request, String participant) {
-        if (request.has(participant)) return participant;
-        String found = null;
-        for (var names = request.fieldNames(); names.hasNext(); ) {
-            String name = names.next();
-            if (name.equalsIgnoreCase(participant)) {
-                if (found != null) return participant;
-                found = name;
-            }
-        }
-        return found == null ? participant : found;
     }
 
     /** Reads a dotted wire path out of a JSON tree; null when absent. */

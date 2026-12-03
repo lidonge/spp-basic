@@ -48,7 +48,8 @@ public final class JdkInterfaceHost implements AutoCloseable {
         InterfaceDispatcher.Reply reply;
         try {
             JsonNode body = in.length == 0 ? null : json.readTree(in);
-            reply = dispatcher.handle(exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(), query, body);
+            reply = dispatcher.handle(exchange.getRequestMethod(), exchange.getRequestURI().getRawPath(), query, body,
+                    exchange.getRequestHeaders().getFirst("Accept-Language"));
         } catch (IOException malformed) {
             reply = new InterfaceDispatcher.Reply(400, json.createObjectNode().put("code", "MALFORMED_REQUEST")
                     .put("message", "Body is not JSON"));

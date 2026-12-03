@@ -10,6 +10,7 @@ statement
     : 'given' identifier key? object ';'?                           # Given
     | 'fake' qualified 'returns' object ';'?                        # Fake
     | 'request' qualified? object ';'?                              # Request
+    | {"locale".equals(getCurrentToken().getText())}? ID STRING ';'? # Locale
     | 'use' ID ';'?                                                 # Use
     | 'expect' 'accepted' ';'?                                      # Accepted
     | 'expect' 'rejected' ID? ';'?                           # Rejected
