@@ -122,9 +122,8 @@ locks (so replicas evaluate independently) is a later optimization; the semantic
 
 ## Prefab functions (complex rules)
 
-Rules that do not fit a small expression (fee tiers, cap tables) are written once in the APP layer as prefab
-functions, verified by the compiler and deployed in advance to the QService parallel space, where they run as local
-calculation functions.
+Declare reusable amount expressions in SPP as prefab functions. The compiler verifies the body, and the
+runtime evaluates the compiled artifact. QService needs the artifact deployed in its parallel space.
 
 **Declaration (SPP business layer, top-level keyword `prefab`):**
 
@@ -134,7 +133,13 @@ prefab decimal(18,2) feeByTier(decimal amount, decimal rate, decimal minimum) {
 }
 ```
 
-A service uses it only in a transfer amount: `Account.balance -> Bank.balance : feeByTier(Account.balance, Ask.rate, Ask.minimum)`.
+A service can use it in a transfer amount or to initialize a numeric local. A local initializer runs on
+the application JVM against the same name and hash. The resulting value can be reused for a business
+fact and a transfer amount.
+
+```spp
+decimal(18,2) fee = feeByTier(Ask.amount, Ask.rate, Ask.minimum);
+```
 Reference data (tier tables) is passed in as arguments; a prefab reads nothing else. `prefab` and `return` are
 contextual words (they stay usable as names). A call needs at least one argument (the call syntax of the language).
 
@@ -147,7 +152,7 @@ contextual words (they stay usable as names). A call needs at least one argument
 | `SPP_PREFAB_PARAMETER_TYPE` | a parameter is not a numeric/decimal value type |
 | `SPP_PREFAB_TYPE_MISMATCH` | the result type is not numeric, the returned expression is not numeric (comparison, string), a result scale is invalid, or a call passes a non-numeric argument |
 | `SPP_PREFAB_DUPLICATE` | the name is declared twice, is an amount built-in, or a parameter name repeats |
-| `SPP_PREFAB_MISUSED` | a call outside a transfer amount (condition, local variable, check, other expression) |
+| `SPP_PREFAB_MISUSED` | a call outside a local initializer or transfer amount, including conditions and checks |
 | `SPP_PREFAB_UNKNOWN` | a transfer amount names a function that is neither an amount built-in nor a declared prefab |
 | `SPP_PREFAB_ARGUMENTS` | the call passes a wrong number of arguments |
 

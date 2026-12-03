@@ -164,21 +164,31 @@ public class PrefabDeclarationTest {
     }
 
     @Test
-    public void aPrefabIsUsableOnlyInATransferAmount() throws Exception {
-        var errors = compile(FEE, """
+    public void aPrefabCanInitializeALocalButCannotBeUsedInConditionsOrAssignments() throws Exception {
+        var domain = compile(FEE, """
                 quantum update charge(Account, Bank, Ask) {
-                    decimal(15,2) fee = feeByTier(Account.balance, Ask.rate, Ask.minimum);
+                    decimal(15,2) fee = feeByTier(100, Ask.rate, Ask.minimum);
                     Account.balance -> Bank.balance : fee;
                 }
-                """).validateBusinessCalculations();
-        assertRule(errors, "SPP_PREFAB_MISUSED", 8);
-        var inCondition = compile(FEE, """
-                quantum update charge(Account, Bank, Ask) {
-                    check(feeByTier(1, 2, 3) > 0);
-                    Account.balance -> Bank.balance : 1;
+                """);
+        assertEquals(List.of(), domain.validateBusinessCalculations());
+        var charge = (SppService) domain.getSppClass("Charge");
+        assertTrue(charge.getPhysicalJavaStatements().getFirst().getJavaStatement()
+                .contains("QuantumPrefabs.evaluate(\"feeByTier\", \"" + domain.getPrefabArtifacts().getFirst().hash()));
+        for (String invalid : List.of(
+                "decimal(15,2) fee = 0; fee = feeByTier(1, 2, 3);",
+                "if (feeByTier(1, 2, 3) > 0) { Ask.rate = 0; }",
+                "decimal(15,2) fee = feeByTier(1, 2, 3) > 0 ? 1 : 0;",
+                "Ask.rate = feeByTier(1, 2, 3);")) {
+            var errors = compile(FEE, "atomic calculate calculateFee(Ask) { " + invalid + " }").validateBusinessCalculations();
+            assertRule(errors, "SPP_PREFAB_MISUSED", 7);
+        }
+        var check = compile(FEE, """
+                atomic check checkFee(Ask) {
+                    decimal(15,2) fee = feeByTier(1, 2, 3);
                 }
                 """).validateBusinessCalculations();
-        assertTrue(inCondition.toString(), inCondition.stream().anyMatch(error -> error.contains("[SPP_PREFAB_MISUSED]")));
+        assertRule(check, "SPP_PREFAB_MISUSED", 8);
     }
 
     @Test

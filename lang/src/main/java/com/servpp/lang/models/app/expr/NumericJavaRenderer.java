@@ -778,6 +778,14 @@ public final class NumericJavaRenderer {
     private String function(CalculationFunction function, String adapter) {
         var args = function.getArguments();
         String name = function.getName();
+        var domain = service.getDeclaringDomain();
+        var prefab = domain == null ? null : domain.findPrefab(name);
+        if (prefab != null && prefab.artifact() != null) {
+            String parameters = args.stream().map(this::decimal).collect(java.util.stream.Collectors.joining(", "));
+            String value = "com.servpp.service.transaction.QuantumPrefabs.evaluate(\"" + name + "\", \""
+                    + prefab.artifact().hash() + "\"" + (parameters.isEmpty() ? "" : ", " + parameters) + ")";
+            return adapter == null ? value : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
+        }
         if (java.util.Set.of("isAsciiDigits", "parseUnsignedInteger").contains(name)) {
             if (args.size() != 1) { throw new IllegalArgumentException(name + " requires one String argument."); }
             String value = "com.servpp.service.numeric.AsciiIntegerText." + name + "(" + expression(args.get(0)) + ")";

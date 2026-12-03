@@ -358,7 +358,13 @@ public final class BusinessCalculationValidator {
             case BLOCK -> scoped(control.body);
             case LOCAL -> {
                 if (control.condition != null) {
-                    Kind actual = assignmentType(control.condition, control.local);
+                    Kind actual;
+                    inLocalInitializer = service.getServiceType() != IConstance.ServiceType.check;
+                    try {
+                        actual = assignmentType(control.condition, control.local);
+                    } finally {
+                        inLocalInitializer = false;
+                    }
                     CalculationReference target = new CalculationReference(); target.setReturnType(control.local.getType());
                     validateEnumLiteral(target, control.condition);
                     String name = control.local.getType().getName();
@@ -454,7 +460,14 @@ public final class BusinessCalculationValidator {
         }
     }
     private void bool(IExpression value) {
-        Kind kind = type(value);
+        boolean insideInitializer = inLocalInitializer;
+        inLocalInitializer = false;
+        Kind kind;
+        try {
+            kind = type(value);
+        } finally {
+            inLocalInitializer = insideInitializer;
+        }
         if (kind == Kind.OBJECT && value instanceof CalculationReference ref
                 && ref.field != null && ref.field.getArrayDimension() == 0) return;
         if (kind != Kind.BOOLEAN) error("Rule/require condition must be boolean or an identified scalar scenario participant.");
@@ -762,8 +775,8 @@ public final class BusinessCalculationValidator {
         return currentTransfer == null || currentTransfer.sourceLocation() == null ? "" : currentTransfer.sourceLocation();
     }
     private QuantumTransferStatement currentTransfer;
-    /** True while the amount of a transfer is typed: the only place a prefab may be called. */
     private boolean inTransferAmount;
+    private boolean inLocalInitializer;
 
     private com.servpp.lang.models.SppPrefab declaredPrefab(String name) {
         var domain = service.getDeclaringDomain();
@@ -772,9 +785,9 @@ public final class BusinessCalculationValidator {
 
     private Kind prefabCall(CalculationFunction function, com.servpp.lang.models.SppPrefab prefab) {
         String where = function.sourceLocation == null ? "" : function.sourceLocation;
-        if (!inTransferAmount) {
-            rule(com.servpp.lang.models.SppPrefab.MISUSED, where, "prefab " + function.getName() + " can be called only in the amount "
-                    + "of a transfer (A -> B : " + function.getName() + "(...)); it is not a general function");
+        if (!inTransferAmount && !inLocalInitializer) {
+            rule(com.servpp.lang.models.SppPrefab.MISUSED, where, "prefab " + function.getName()
+                    + " can be called only in a local initializer or a transfer amount outside of checks");
             for (IExpression argument : function.getArguments()) type(argument);
             return Kind.NUMBER;
         }
