@@ -120,6 +120,18 @@ balances still run concurrently with each other. A retry of a request key whose 
 returns the stored result (balances, deltas) and is never re-evaluated. Evaluation inside the spaces' own quantum
 locks (so replicas evaluate independently) is a later optimization; the semantics above do not depend on it.
 
+## Transfers in a calculation
+
+An `atomic calculate` may issue transfers in a declared source transaction. An endpoint can be a
+scalar parameter, a member of a parameter collection, or a quantum field reached through an
+association on either. The calculation settles its executed legs as one conserved group. A physical
+position reached by several paths contributes its net change once, including when both sides of a
+transfer resolve to the same position. A call-site bound applies to the net result. A loop that
+executes no transfers can still return calculated ordinary facts.
+
+The custom-services example generates and runs `distributeHolds` against JDBC with repeated
+recipient identities, a self-transfer and a skipped collection member.
+
 ## Prefab functions (complex rules)
 
 Declare reusable amount expressions in SPP as prefab functions. The compiler verifies the body, and the

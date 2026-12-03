@@ -12,6 +12,7 @@ phy {
         }
         backend ledgerDatabase {
             adapter localJdbc;
+            at ledgerResource;
             repository records;
             quantumStore providerPositions;
             config datasourceUrl = "${spp.basic-ledger.datasource-url:jdbc:h2:mem:basic_ledger;DB_CLOSE_DELAY=-1}";

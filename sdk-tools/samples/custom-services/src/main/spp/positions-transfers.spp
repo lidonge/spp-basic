@@ -1,0 +1,39 @@
+domain positions;
+
+Entity Hold {
+    String code;
+    Position receive;
+    decimal amount;
+    quantum decimal reserved;
+}
+
+atomic calculate distribute(Position, Hold[]) {
+    for (Hold hold : holds) {
+        if (hold.amount > 0) {
+            position.outstanding -> hold.receive.outstanding : hold.amount;
+            hold.reserved -> position.outstanding : hold.amount;
+        }
+    }
+}
+
+quantum update fundHolds(Position, Hold[]) {
+    for (Hold hold : holds) {
+        position.outstanding -> hold.reserved : hold.amount;
+    }
+}
+
+Contract HoldPayout {
+    decimal minimumAvailable;
+}
+
+Scenario serial fundExistingHolds(Position, HoldPayout, Hold[]) {
+    transaction {
+        fundHolds(position, holds) bounds { position.outstanding: [holdPayout.minimumAvailable, null]; };
+    }
+}
+
+Scenario serial distributeHolds(Position, Hold[]) {
+    transaction {
+        distribute(position, holds) bounds { position.outstanding: [2, null]; };
+    }
+}

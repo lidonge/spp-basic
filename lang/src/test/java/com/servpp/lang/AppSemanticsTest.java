@@ -14474,7 +14474,8 @@ public class AppSemanticsTest {
                 domain cashflow;
                 Role CashSource { quantum BigDecimal(15,2) balance; }
                 Role CashTarget { quantum BigDecimal(15,2) balance; BigDecimal(15,2) ordinary; }
-                atomic calculate ordinaryMove(CashSource, CashTarget) { CashSource.balance -> CashTarget.balance : 1; }
+                atomic calculate calculateMove(CashSource, CashTarget) { CashSource.balance -> CashTarget.balance : 1; }
+                atomic check invalidMove(CashSource, CashTarget) { CashSource.balance -> CashTarget.balance : 1; }
                 quantum update badEndpoint(CashSource, CashTarget) { CashSource.balance -> CashTarget.ordinary : 1; }
                 quantum update stateMove(CashSource, CashTarget) { CashSource.balance -> CashTarget.balance : 1; }
                 quantum update sameAttribute(CashSource) { CashSource.balance -> CashSource.balance : 1; }
@@ -14483,7 +14484,9 @@ public class AppSemanticsTest {
                 scope { local { quantum resource($state) stateMove; } }
                 """);
         var errors = domain.validateBusinessCalculations();
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("belongs to a quantum update")));
+        assertTrue(errors.toString(), errors.stream().noneMatch(error -> error.contains("CalculateMove")));
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("InvalidMove")
+                && error.contains("belongs to a quantum update or an atomic calculate")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("scalar quantum parameter attribute")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("endpoints must belong")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("two distinct quantum attributes")));

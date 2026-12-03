@@ -10,5 +10,16 @@ tables entities {
     table ADMISSIONS(Admission) { primarykey(Admission.account); }
 }
 
+scope { local { fundHolds; fundExistingHolds; } }
+
 blank ADMISSIONS.returnCode { read: null, "", spaces; write: spaces; }
 blank ADMISSIONS.account { read: spaces; write: spaces; }
+
+tables entities {
+    table HOLDS(Hold) {
+        primarykey(Hold.code);
+        foreignkey(Hold.receive) references Position;
+    }
+}
+
+scope { local { distribute; distributeHolds; } }

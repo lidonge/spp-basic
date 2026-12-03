@@ -155,8 +155,9 @@ public final class BusinessCalculationValidator {
     }
 
     private void validateTransfer(QuantumTransferStatement transfer) {
-        if (!service.isDeclaredQuantumService() || service.getServiceType() != IConstance.ServiceType.update) {
-            error("A transfer belongs to a quantum update service.");
+        if (!service.isTransferCalculation()
+                && (!service.isDeclaredQuantumService() || service.getServiceType() != IConstance.ServiceType.update)) {
+            error("A transfer belongs to a quantum update or an atomic calculate.");
             return;
         }
         currentTransfer = transfer;
@@ -189,7 +190,6 @@ public final class BusinessCalculationValidator {
 
     private String transferAttribute(Reference reference) {
         String[] path = reference.getValue().split("\\.");
-        var participant = resolve(path[0]);
         // A loop transfer keeps its lock set known: the only locals an endpoint may name are the elements of a
         // for-each over a participant collection parameter, whose positions the transaction locks up front.
         if (lookupLocal(path[0]) != null && !elementCollections.containsKey(path[0])) {
@@ -198,10 +198,14 @@ public final class BusinessCalculationValidator {
                     + " parameter or an element of a for-each over a participant collection parameter. Run spp-basic explain SPP_QUANTUM_LOOP_ENDPOINT.");
             return null;
         }
-        if (path.length == 2 && participant != null && participant.getArrayDimension() == 0
+        int property = reference.getValue().lastIndexOf('.');
+        var owner = property < 0 ? null : resolve(reference.getValue().substring(0, property));
+        if (property > 0 && (path.length == 2 || service.isTransferCalculation())
+                && owner != null
+                && owner.getArrayDimension() == 0
                 && resolve(reference.getValue()) instanceof SppField field && field.isQuantum()
                 && field.getArrayDimension() == 0 && NumericBinding.isNumeric(field.getType().getName())) {
-            return participant.getType().getName() + "." + path[1];
+            return owner.getType().getName() + "." + path[path.length - 1];
         }
         error("A quantum transfer endpoint must be a scalar quantum parameter attribute: " + reference.getValue());
         return null;

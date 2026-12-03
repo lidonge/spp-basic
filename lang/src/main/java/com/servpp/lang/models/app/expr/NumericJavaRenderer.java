@@ -81,6 +81,7 @@ public final class NumericJavaRenderer {
                     + ", new Object[] {" + String.join(", ", lowered.operands()) + "}, new Object[] {"
                     + String.join(", ", lowered.params()) + "})";
         } else amount = decimal(transfer.amount());
+        String endpoints = endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination());
         var position = service.sourceOf(transfer);
         String observation = "", record = "";
         if (position != null) {
@@ -98,10 +99,13 @@ public final class NumericJavaRenderer {
         return "{\njava.math.BigDecimal " + name + " = " + amount + ";\n"
                 + "com.servpp.service.transaction.QuantumConstraintProvider.check("
                 + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
-                + "com.servpp.service.transaction.QuantumTransferExecution.requireDistinct("
-                + endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination()) + ");\n"
+                + (service.isTransferCalculation()
+                        ? "if (" + name + ".signum() != 0 && com.servpp.service.transaction.QuantumTransferExecution.distinct("
+                                + endpoints + ")) {\n"
+                        : "com.servpp.service.transaction.QuantumTransferExecution.requireDistinct(" + endpoints + ");\n")
                 + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
-                + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();" + record + "\n}";
+                + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();" + record
+                + (service.isTransferCalculation() ? "\n}" : "") + "\n}";
     }
 
     private QuantumAmountWire.Host amountHost() {
@@ -136,10 +140,9 @@ public final class NumericJavaRenderer {
     }
 
     private String endpointArguments(Reference reference) {
-        String[] path = reference.getValue().split("\\.");
-        String participant = reference instanceof CalculationReference resolved && resolved.local
-                ? "$sppLocal_" + path[0] : path[0];
-        return participant + ", \"" + path[1] + "\"";
+        String path = reference.getValue();
+        int property = path.lastIndexOf('.');
+        return receiver(reference) + ", \"" + path.substring(property + 1) + "\"";
     }
 
     public String boundEndpoint(IExpression expression, SppLocalVar field) {

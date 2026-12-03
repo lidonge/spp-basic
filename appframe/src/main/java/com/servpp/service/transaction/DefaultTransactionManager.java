@@ -435,6 +435,7 @@ public class DefaultTransactionManager {
         Map<String, TransactionMode> resourceModes = new LinkedHashMap<>();
         for (TransactionEntry entry : entries) {
             if (executionMode == TransactionMode.LOCAL
+                    && !entry.executor().isQuantumUpdate()
                     && entry.executor().getService() instanceof GeneratedServiceKindProvider generated
                     && switch (generated.getGeneratedServiceKind()) {
                         case ATOMIC_QUERY, ATOMIC_CALCULATE, ATOMIC_CHECK -> true;

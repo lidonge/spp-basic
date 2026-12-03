@@ -23,10 +23,14 @@ public final class QuantumTransferExecution {
     }
 
     public static void requireDistinct(Object source, String sourceField, Object destination, String destinationField) {
+        if (!distinct(source, sourceField, destination, destinationField))
+            throw rejection("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
+    }
+
+    public static boolean distinct(Object source, String sourceField, Object destination, String destinationField) {
         Invocation invocation = CURRENT.get();
         if (invocation == null || invocation.conservation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
-        if (invocation.conservation.samePosition(source, sourceField, destination, destinationField))
-            throw rejection("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
+        return !invocation.conservation.samePosition(source, sourceField, destination, destinationField);
     }
 
     public static String traceEndpoint(Object participant, String field) {
@@ -71,15 +75,17 @@ public final class QuantumTransferExecution {
                     "parameter " + params[i] + " is null");
             values.put((String) params[i], (java.math.BigDecimal) params[i + 1]);
         }
+        boolean self = conservation.aggregatesTransfers() && from.equals(to);
         java.math.BigDecimal provisional;
         try {
             provisional = com.servpp.amount.AmountResolver.resolve(java.util.List.of(new com.servpp.amount.AmountResolver.Transfer(
                     "from", "to", parsed, java.util.Map.copyOf(names(bound)), values)), key -> start.get(key.substring(1)), QuantumPrefabs.local(), -1)
                     .amounts().get(0);
         } catch (com.servpp.amount.AmountException unevaluable) {
+            if (self) throw QuantumAmountRejection.of(unevaluable);
             provisional = java.math.BigDecimal.ZERO;
         }
-        invocation.amounts.add(new AmountTransferSpec(from, to, parsed.canonical(), bound, values, provisional));
+        if (!self) invocation.amounts.add(new AmountTransferSpec(from, to, parsed.canonical(), bound, values, provisional));
         return provisional;
     }
 
@@ -127,7 +133,8 @@ public final class QuantumTransferExecution {
         CURRENT.set(invocation);
         try {
             action.run();
-            if (!invocation.applied || boundary.recordCount() == previousRecords)
+            if ((invocation.conservation == null || !invocation.conservation.aggregatesTransfers())
+                    && (!invocation.applied || boundary.recordCount() == previousRecords))
                 throw rejection("QUANTUM_TRANSFER_NOT_APPLIED");
         } finally {
             if (previous == null) CURRENT.remove(); else CURRENT.set(previous);
