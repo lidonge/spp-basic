@@ -347,8 +347,10 @@ Scenario serial preparePosting(PostingRequest, BusinessCalendar, Account) {
 Each role fact must have one source. `self(channel)` explicitly retains the
 performer's channel. If both a provider and `self` supply the same fact, or if
 a fact has no provider, compilation fails. A bodyless `atomic update` can use
-the same syntax with an APP persistence binding. Keep adjustments that depend
-on the current value, such as accumulating a charge, in a calculation.
+the same syntax with an APP persistence binding. When the binding writes the
+performer's row, pass the loaded performer to apply the role facts and advance
+that row's repository revision. Keep adjustments that depend on the current
+value, such as accumulating a charge, in a calculation.
 
 A failing plain check or `identify` ends its enclosing bare block. Only an
 explicit `serial { }`/`parallel { }` block, a `transaction { }` block or a

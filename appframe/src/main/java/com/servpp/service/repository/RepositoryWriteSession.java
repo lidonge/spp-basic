@@ -1,10 +1,13 @@
 package com.servpp.service.repository;
 
 import com.servpp.service.runtime.LocalDomainServices;
+import com.servpp.service.runtime.ParticipantCopies;
+import com.servpp.service.runtime.RoleArgumentAliases;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Supplier;
 
@@ -99,10 +102,28 @@ public final class RepositoryWriteSession {
         if (value == null) { throw new IllegalStateException("PERSISTENCE_MISSING_TARGET"); }
         var projection = rule.projection();
         if (projection != null) {
-            Object player = LocalDomainServices.projectRole(value, projection.rowType(), projection.fields());
+            Object performer = RoleArgumentAliases.original(value);
+            boolean updatesPerformer = rule.operation() == RepositoryWriteRule.Operation.UPDATE
+                    && projection.rowType().isInstance(performer);
+            if (projection.requiresPerformer() && !updatesPerformer) {
+                throw new IllegalStateException("PERSISTENCE_UPDATE_PERFORMER_REQUIRED");
+            }
+            Object player;
+            if (updatesPerformer) {
+                player = ParticipantCopies.copy(performer);
+                var playerFields = new LinkedHashMap<String, String>();
+                projection.fields().forEach((field, roleField) -> playerFields.put(roleField, field));
+                LocalDomainServices.mergeRole(player, value, playerFields);
+            } else {
+                player = LocalDomainServices.projectRole(value, projection.rowType(), projection.fields());
+            }
             writeRow(rule, player, expectedVersion, expectedId);
             LocalDomainServices.mergeRole(value, player, projection.fields());
             RepositoryParticipantSnapshots.transfer(player, value);
+            if (updatesPerformer) {
+                // A successful write to the performer's row advances its own revision.
+                RepositoryParticipantSnapshots.transfer(player, performer);
+            }
         } else writeRow(rule, value, expectedVersion, expectedId);
     }
 

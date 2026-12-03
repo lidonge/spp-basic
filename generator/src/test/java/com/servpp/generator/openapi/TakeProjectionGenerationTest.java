@@ -24,7 +24,7 @@ public class TakeProjectionGenerationTest {
         Files.writeString(source.resolve("takes.spp"), """
                 domain takes;
                 const String DEBIT_MARK = "D";
-                Entity Account short account { String accountNumber; int businessVersion; BigDecimal balance; String direction; }
+                Entity Account short account { String accountNumber; int businessVersion; BigDecimal balance; String direction; String office; }
                 Entity Image short image { String accountNumber; int businessVersion; BigDecimal balance; }
                 take Account as Image { mapsame; }
                 take Image as Account { mapsame; }
@@ -39,6 +39,7 @@ public class TakeProjectionGenerationTest {
                 Contract Page short page { Line[] lines; }
                 atomic calculate capture(Account, Image) { image = account; }
                 atomic calculate stampVersion(Stamp) by Change, Posting, self(balance);
+                atomic update updateStamp(Stamp) by Change, Posting, self(balance);
                 atomic calculate applyStamp(Account, Change, Posting) { stampVersion(account); }
                 atomic calculate changeBalance(Account) { account.balance = 15.00; }
                 atomic calculate restoreFacts(Account, Image) { account = image; }
@@ -65,6 +66,10 @@ public class TakeProjectionGenerationTest {
                     findImage(image);
                     transaction { restoreFacts(account, image); updateAccount(account); deleteImage(image); }
                 }
+                Scenario serial restamp(Account, Change, Posting) {
+                    findAccount(account);
+                    transaction { updateStamp(account); updateStamp(account); }
+                }
                 """);
         Files.writeString(source.resolve("takes.app"), """
                 domain takes;
@@ -79,6 +84,7 @@ public class TakeProjectionGenerationTest {
                     repository(argument(0, Image.accountNumber), argument(0, Image.businessVersion), image) using records findImage;
                     persist(insert, argument(0, Image.accountNumber), argument(0, Image.businessVersion)) insertImage;
                     persist(update, argument(0, Account.accountNumber)) updateAccount;
+                    persist(update, argument(0, Account.accountNumber)) updateStamp;
                     persist(delete, argument(0, Image.accountNumber), argument(0, Image.businessVersion)) deleteImage;
                 } }
                 phy { repository records {
@@ -137,7 +143,7 @@ public class TakeProjectionGenerationTest {
             var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, mapper, ignored -> null);
             GeneratedApplicationDeployment.install(runtime, "takeProjection");
             try (var connection = dataSource.getConnection(); var sql = connection.createStatement()) {
-                assertEquals(1, sql.executeUpdate("INSERT INTO ACCOUNTS (accountNumber,businessVersion,balance,direction) VALUES ('A',7,10,'C')"));
+                assertEquals(1, sql.executeUpdate("INSERT INTO ACCOUNTS (accountNumber,businessVersion,balance,direction,office) VALUES ('A',7,10,'C','HQ')"));
                 var account = Map.of("accountNumber", "A");
                 var save = mapper.convertValue(Map.of("account", account, "image", Map.of(), "page", Map.of(),
                                 "change", Map.of("nextVersion", 8), "posting", Map.of("direction", "D")),
@@ -163,6 +169,17 @@ public class TakeProjectionGenerationTest {
                 }
                 try (var rows = sql.executeQuery("SELECT accountNumber FROM IMAGES")) {
                     assertFalse(rows.next());
+                }
+
+                var restamp = mapper.convertValue(Map.of("account", account, "change", Map.of("nextVersion", 9),
+                                "posting", Map.of("direction", "C")), Class.forName("generated.takes.model.RestampRequest"));
+                runtime.executeGeneratedService("takes.restamp", restamp);
+                assertTrue(com.servpp.service.runtime.BusinessChecks.scenarioResult().passed());
+                assertRow(sql, "ACCOUNTS", 9, 10);
+                try (var rows = sql.executeQuery("SELECT direction,office FROM ACCOUNTS")) {
+                    assertTrue(rows.next());
+                    assertEquals("C", rows.getString(1));
+                    assertEquals("HQ", rows.getString(2));
                 }
             }
         }

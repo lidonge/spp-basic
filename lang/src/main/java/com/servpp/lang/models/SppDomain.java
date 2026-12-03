@@ -8657,8 +8657,10 @@ public class SppDomain {
                         && getSppClass(rule.objectType()) instanceof SppClass player
                         && SharedPlayerBinding.player(this, role) == player) {
                     var projection = SharedPlayerBinding.resolve(this, role, player);
+                    boolean requiresPerformer = projection == null && service.getRoleProviderUpdate() != null && "update".equals(rule.operation());
+                    if (requiresPerformer) projection = SharedPlayerBinding.resolvePlayerPatch(this, role, player);
                     if (projection != null) {
-                        service.setPersistenceProjection(rule.argumentIndex(), player, projection);
+                        service.setPersistenceProjection(rule.argumentIndex(), player, projection, requiresPerformer);
                         if (scope.getPersistenceVersions().stream().anyMatch(version ->
                                 version.proposed().argumentIndex() == rule.argumentIndex()))
                             errors.add(label + " requires a player-typed target for compareVersion.");
@@ -8737,7 +8739,8 @@ public class SppDomain {
         if (parameter.getType() == null || !key.getObjectType().equals(parameter.getType().getName())
                 && !(parameter.getType() instanceof SppClass role && targetType instanceof SppClass player
                 && SharedPlayerBinding.player(this, role) == player
-                && SharedPlayerBinding.resolve(this, role, player) != null)) {
+                && (SharedPlayerBinding.resolve(this, role, player) != null
+                    || service.hasPersistenceProjection(key.argumentIndex(), player)))) {
             errors.add(label + " target object type must match service parameter type or its player."); return;
         }
         if (parameter.getArrayDimension() > (collectionAllowed ? 1 : 0)) {

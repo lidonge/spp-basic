@@ -1939,11 +1939,16 @@ public class SppService extends SppClass{
         return hasPersistenceRules() ? ", com.servpp.service.repository.RepositoryWriteRuleProvider" : "";
     }
 
-    private record PersistenceProjection(SppClass player, SharedPlayerBinding binding) { }
+    private record PersistenceProjection(SppClass player, SharedPlayerBinding binding, boolean requiresPerformer) { }
     private final Map<Integer, PersistenceProjection> persistenceProjections = new LinkedHashMap<>();
 
-    void setPersistenceProjection(int argument, SppClass player, SharedPlayerBinding binding) {
-        persistenceProjections.put(argument, new PersistenceProjection(player, binding));
+    void setPersistenceProjection(int argument, SppClass player, SharedPlayerBinding binding, boolean requiresPerformer) {
+        persistenceProjections.put(argument, new PersistenceProjection(player, binding, requiresPerformer));
+    }
+
+    boolean hasPersistenceProjection(int argument, SppClass player) {
+        var projection = persistenceProjections.get(argument);
+        return projection != null && projection.player() == player;
     }
 
     public String getPersistenceRuleMethods() {
@@ -1961,7 +1966,8 @@ public class SppService extends SppClass{
             var projection = persistenceProjections.get(rule.argumentIndex());
             String projectionArgument = projection == null ? "" : ", new " + prefix
                     + "RepositoryWriteRule.ArgumentProjection(" + getBasePackage() + "." + getDomainName()
-                    + ".model." + projection.player().getName() + ".class, " + projection.binding().javaFields() + ")";
+                    + ".model." + projection.player().getName() + ".class, " + projection.binding().javaFields() + ", "
+                    + projection.requiresPerformer() + ")";
             var blankKeys = new java.util.ArrayList<String>();
             String keyOwner = projection == null ? rule.objectType() : projection.player().getName();
             for (var key : rule.keys()) {

@@ -21,6 +21,10 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
     }
 
     public static SharedPlayerBinding resolve(SppDomain domain, SppParameter actual, SppParameter formal) {
+        return resolve(domain, actual, formal, false);
+    }
+
+    private static SharedPlayerBinding resolve(SppDomain domain, SppParameter actual, SppParameter formal, boolean patchPlayer) {
         if (domain == null || actual == null || actual.getArrayDimension() != formal.getArrayDimension()
                 || actual.getArrayDimension() > 1 || !(actual.getType() instanceof SppClass from)
                 || !(formal.getType() instanceof SppClass to) || from == to) return null;
@@ -38,6 +42,7 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
         for (var field : to.getSppFieldList()) {
             String original = byPlayer.get(target.fields.get(field.getName()));
             var available = original == null ? null : from.getField(original);
+            if (patchPlayer && toPlayer && original == null) continue;
             if (direct != null && (original == null || direct.hasExpression(field.getName()))) continue;
             if (available == null || !available.getType().getName().equals(field.getType().getName())
                     || available.getArrayDimension() != field.getArrayDimension()
@@ -62,6 +67,10 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
 
     public static SharedPlayerBinding resolve(SppDomain domain, SppClass from, SppClass to) {
         return resolve(domain, new SppParameter(from, from.getName()), new SppParameter(to, to.getName()));
+    }
+
+    static SharedPlayerBinding resolvePlayerPatch(SppDomain domain, SppClass role, SppClass player) {
+        return resolve(domain, new SppParameter(role, role.getName()), new SppParameter(player, player.getName()), true);
     }
 
     private static View view(SppDomain domain, SppClass role) {
