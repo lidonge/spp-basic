@@ -96,7 +96,8 @@ public final class NumericJavaRenderer {
                     + runtime + ".traceEndpoint(" + endpointArguments(transfer.destination()) + "), " + name
                     + ", $sppFromBefore, " + from + ", $sppToBefore, " + to + ");";
         }
-        return "{\njava.math.BigDecimal " + name + " = " + amount + ";\n"
+        return "{\n" + openCreatedEndpoint(transfer.source()) + openCreatedEndpoint(transfer.destination())
+                + "java.math.BigDecimal " + name + " = " + amount + ";\n"
                 + "com.servpp.service.transaction.QuantumConstraintProvider.check("
                 + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
                 + (service.isTransferCalculation()
@@ -106,6 +107,13 @@ public final class NumericJavaRenderer {
                 + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
                 + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();" + record
                 + (service.isTransferCalculation() ? "\n}" : "") + "\n}";
+    }
+
+    private String openCreatedEndpoint(Reference endpoint) {
+        var local = service.createdTransferLocal(endpoint);
+        if (local == null) return "";
+        return "com.servpp.service.transaction.QuantumTransferExecution.openCreated(" + endpointArguments(endpoint)
+                + ", \"" + local.getType().getName() + "\", \"" + service.transferGroupId() + "\");\n";
     }
 
     private QuantumAmountWire.Host amountHost() {
@@ -203,6 +211,10 @@ public final class NumericJavaRenderer {
         AssignExpression assignment = new AssignExpression(); AssignOperation operator = new AssignOperation();
         operator.setType(IOperation.Opers_Type.Double); assignment.setOperation(operator);
         assignment.setLeft(target); assignment.setRight(control.condition);
+        if (service.createsTransferPosition(control.local)) {
+            return result + " = com.servpp.service.transaction.QuantumTransferExecution.created("
+                    + expression(control.condition) + ")";
+        }
         return localType(control.local) + " " + expression(assignment);
     }
     private String header(java.util.List<IJavaStatement> statements) {

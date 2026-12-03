@@ -48,6 +48,11 @@ public class DefaultTransactionManager {
         return INSTANCE;
     }
 
+    TransactionContext activeContext() {
+        ActiveExecution execution = activeExecution.get();
+        return execution == null ? null : execution.context();
+    }
+
     public static TransactionContext getLastContext() {
         return LAST_CONTEXT.get();
     }
@@ -260,7 +265,8 @@ public class DefaultTransactionManager {
         for (int index = 0; index < entries.size();) {
             var entry = entries.get(index);
             if (ordinaryUpdate(entry.executor())) settleLocalQuantum(context, executed);
-            if (!parallelUpdates || context.settledQuantumRecords() != 0 || !UpdateScheduling.isAvailable() || !entry.executor().isPreparedOrdinaryUpdate()) {
+            if (!parallelUpdates || context.settledQuantumRecords() != 0 || CreatedQuantumPositions.hasPending(context)
+                    || !UpdateScheduling.isAvailable() || !entry.executor().isPreparedOrdinaryUpdate()) {
                 executeEntry(entry, context, executed); index++; continue;
             }
             var batch = new ArrayList<UpdateSchedulingProvider.Work>();
@@ -469,6 +475,7 @@ public class DefaultTransactionManager {
     }
 
     private void validateQuantumBoundary(TransactionContext context) {
+        CreatedQuantumPositions.requireInserted(context);
         QuantumEntanglementBoundary boundary = context.getQuantumEntanglementBoundary();
         if (boundary != null) {
             boundary.validateConservation();
@@ -484,6 +491,7 @@ public class DefaultTransactionManager {
     }
 
     private void settleLocalQuantum(TransactionContext context, List<TransactionEntry> executed) {
+        if (CreatedQuantumPositions.hasPending(context)) return;
         if (DeclaredTransactionContext.currentMode() != TransactionMode.LOCAL
                 || !(context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore jdbc)
                 || quantumAccessAdapter.getClass() != SettlementQuantumAccessAdapter.class

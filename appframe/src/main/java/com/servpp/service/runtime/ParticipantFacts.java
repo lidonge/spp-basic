@@ -108,7 +108,10 @@ public final class ParticipantFacts {
         List<Object> output = new ArrayList<>(source.size());
         for (int index=0;index<source.size();index++) {
             Object incoming=source.get(index), existing=index<target.size()?target.get(index):null;
-            if (incoming!=null && existing!=null && existing.getClass()==incoming.getClass() && bean(existing.getClass())) {
+            if (!assignment && com.servpp.service.transaction.QuantumTransferExecution.isCreated(incoming)) {
+                // The ledger must resolve the inserted key against the entity that received the staged credit.
+                output.add(incoming);
+            } else if (incoming!=null && existing!=null && existing.getClass()==incoming.getClass() && bean(existing.getClass())) {
                 merge(existing,incoming,visited,assignment); output.add(existing);
             } else {
                 Object created=ParticipantCopies.copy(incoming);

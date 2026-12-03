@@ -1,7 +1,7 @@
 domain positions;
 
 Entity Hold {
-    String code;
+    business("Hold reference") String code;
     Position receive;
     decimal amount;
     quantum decimal reserved;
@@ -35,5 +35,26 @@ Scenario serial fundExistingHolds(Position, HoldPayout, Hold[]) {
 Scenario serial distributeHolds(Position, Hold[]) {
     transaction {
         distribute(position, holds) bounds { position.outstanding: [2, null]; };
+    }
+}
+
+Contract HoldFunding {
+    decimal amount;
+}
+
+atomic calculate prepareFundedHold(Position, HoldFunding, Hold[]) {
+    Hold row = new Hold();
+    row.receive = position;
+    row.amount = holdFunding.amount;
+    position.outstanding -> row.reserved : holdFunding.amount;
+    holds = append(holds, row);
+}
+
+atomic update insertFundedHolds(Hold[]);
+
+Scenario serial fundNewHold(Position, HoldFunding, Hold[]) {
+    transaction {
+        prepareFundedHold(position, holdFunding, holds) bounds { position.outstanding: [0, null]; };
+        insertFundedHolds(holds);
     }
 }

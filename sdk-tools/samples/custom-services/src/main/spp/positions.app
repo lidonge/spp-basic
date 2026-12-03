@@ -22,4 +22,12 @@ tables entities {
     }
 }
 
-scope { local { distribute; distributeHolds; } }
+scope {
+    local {
+        distribute;
+        distributeHolds;
+        prepareFundedHold;
+        fundNewHold;
+        persist holds insert keys (code) number(holds.code, "HOLD") insertFundedHolds;
+    }
+}

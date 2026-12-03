@@ -132,6 +132,17 @@ executes no transfers can still return calculated ordinary facts.
 The custom-services example generates and runs `distributeHolds` against JDBC with repeated
 recipient identities, a self-transfer and a skipped collection member.
 
+A calculation can also credit a quantum field on an entity it created with `new`. Pass the entity
+to an APP `persist insert` in the same LOCAL transaction. When the insert assigns the durable key,
+the JDBC repository creates the position at zero and binds the pending credit to that key. The row,
+the initial position and the conserved transfer share one commit. A rejected transfer rolls all three
+back. If a funded row never reaches an insert, the transaction fails with
+`QUANTUM_CREATED_ROW_NOT_INSERTED`. This path uses a shared JDBC transaction for the repository and
+quantum ledger.
+
+The custom-services example `fundNewHold` uses an APP-assigned key and verifies both the committed
+values and rollback when the payer bound fails.
+
 ## Prefab functions (complex rules)
 
 Declare reusable amount expressions in SPP as prefab functions. The compiler verifies the body, and the

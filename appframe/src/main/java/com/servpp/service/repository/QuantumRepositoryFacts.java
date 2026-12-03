@@ -67,6 +67,8 @@ final class QuantumRepositoryFacts {
 
     void initialize(String type, String id, Object value) {
         for (String property : attributes.getOrDefault(type, Set.of())) {
+            if (com.servpp.service.transaction.CreatedQuantumPositions.initialize(ledger, type + "." + property, id, value))
+                continue;
             Object number = ObjectPropertyAccess.read(value, property);
             // Ordinary insert establishes a zero ledger fact when the entrance omits it.
             if (number == null) number = BigDecimal.ZERO;

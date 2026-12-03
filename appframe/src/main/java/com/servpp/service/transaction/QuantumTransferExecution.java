@@ -12,6 +12,7 @@ public final class QuantumTransferExecution {
         String service = "";
         String resources = "";
         QuantumAccessAdapter adapter;
+        final java.util.Set<Object> created = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         final java.util.List<AmountTransferSpec> amounts = new java.util.ArrayList<>();
     }
 
@@ -109,6 +110,29 @@ public final class QuantumTransferExecution {
         Invocation invocation = CURRENT.get();
         return invocation != null && invocation.adapter instanceof SettlementQuantumAccessAdapter settlement
                 && settlement.getService() instanceof QServiceQuantumSettlement;
+    }
+
+    public static <T> T created(T owner) {
+        Invocation invocation = CURRENT.get();
+        if (invocation == null || invocation.conservation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
+        invocation.created.add(owner);
+        return owner;
+    }
+
+    public static boolean isCreated(Object owner) {
+        Invocation invocation = CURRENT.get();
+        return invocation != null && invocation.created.contains(owner);
+    }
+
+    public static void openCreated(Object owner, String property, String type, String group) {
+        Invocation invocation = CURRENT.get();
+        if (invocation == null || invocation.conservation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
+        if (!isCreated(owner)) throw rejection("QUANTUM_TRANSFER_CREATED_OWNER_REQUIRED");
+        if (DeclaredTransactionContext.currentMode() != TransactionMode.LOCAL
+                || !(invocation.adapter instanceof SettlementQuantumAccessAdapter settlement)
+                || !(settlement.getService() instanceof JournalQuantumSettlement))
+            throw rejection("QUANTUM_TRANSFER_CREATED_REQUIRES_LOCAL_JDBC");
+        invocation.conservation.openCreated(owner, type, property, group);
     }
 
     public static void applied() {

@@ -192,7 +192,9 @@ public final class BusinessCalculationValidator {
         String[] path = reference.getValue().split("\\.");
         // A loop transfer keeps its lock set known: the only locals an endpoint may name are the elements of a
         // for-each over a participant collection parameter, whose positions the transaction locks up front.
-        if (lookupLocal(path[0]) != null && !elementCollections.containsKey(path[0])) {
+        var createdLocal = service.createdTransferLocal(reference);
+        boolean created = path.length == 2 && createdLocal != null && createdLocal == lookupLocal(path[0]);
+        if (lookupLocal(path[0]) != null && !elementCollections.containsKey(path[0]) && !created) {
             rule("SPP_QUANTUM_LOOP_ENDPOINT", locationOf(reference), "Transfer endpoint " + reference.getValue()
                     + " is a local value, so the positions the transaction must lock cannot be known up front. Name a participant"
                     + " parameter or an element of a for-each over a participant collection parameter. Run spp-basic explain SPP_QUANTUM_LOOP_ENDPOINT.");

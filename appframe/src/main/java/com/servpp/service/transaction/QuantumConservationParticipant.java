@@ -30,6 +30,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     private final java.util.Set<QuantumAttribute> unsetAtStart = new java.util.LinkedHashSet<>();
     private java.util.function.BiPredicate<String, String> mappedPerformerExists;
     private boolean aggregateTransfers;
+    private final Map<QuantumAttribute, String> createdIds = new LinkedHashMap<>();
     private int scalarAttributeCount;
     private List<QuantumValue> beforeValues = List.of();
     private Object[] arguments = new Object[0];
@@ -157,6 +158,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     @Override
     public void beforeExecute(TransactionContext context) {
         bookedObjectIds.clear();
+        createdIds.clear();
         Map<PerformerKey, Boolean> performers = new LinkedHashMap<>();
         lockPerformers(performers);
         expandCollectionAttributes(performers);
@@ -165,7 +167,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         syncCurrentValuesFromStore(context);
         zeroUnsetQuantumProperties();
         super.beforeExecute(context);
-        beforeValues = readValues();
+        beforeValues = new ArrayList<>(readValues());
     }
 
     @Override
@@ -205,6 +207,17 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
                 boundary.addRecord(record);
             }
         }
+    }
+
+    void openCreated(Object owner, String type, String property, String group) {
+        if (createdIds.keySet().stream().anyMatch(attribute ->
+                participant(attribute) == owner && attribute.propertyName().equals(property))) return;
+        var attribute = new QuantumAttribute(group, type + "." + property,
+                () -> readNumberProperty(owner, property), -1, property, owner);
+        attributes.add(attribute);
+        createdIds.put(attribute, "@created:" + createdIds.size());
+        writeNumberProperty(owner, property, BigDecimal.ZERO);
+        beforeValues.add(new QuantumValue(BigDecimal.ZERO));
     }
 
     private void bookAggregate(TransactionContext context, ConservationLedger ledger,
@@ -256,14 +269,24 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
                 }
                 if (after.compareTo(afterValues.get(index).value()) != 0)
                     writeNumberProperty(instance, property, after);
-                QuantumParticipantResults.register(context, instance, property, key.attributeId(), key.objectId(),
-                        value -> writeNumberProperty(instance, property, value));
+                if (!createdIds.containsKey(attribute))
+                    QuantumParticipantResults.register(context, instance, property, key.attributeId(), key.objectId(),
+                            value -> writeNumberProperty(instance, property, value));
             }
             var attribute = attributes.get(first);
             if (after.compareTo(before) == 0 && amounts.isEmpty()) {
                 if (minimum != null && after.compareTo(minimum) < 0 || maximum != null && after.compareTo(maximum) > 0)
                     throw new QuantumBoundRejection(new QuantumConservationRecord(attribute.groupId(), key.attributeId(),
                             key.objectId(), before, BigDecimal.ZERO, after, minimum, maximum));
+                continue;
+            }
+            if (createdIds.containsKey(attribute)) {
+                var owner = participant(attribute);
+                CreatedQuantumPositions.add(context, owner, key.attributeId(), id -> {
+                    var record = ledger.add(attribute.groupId(), key.attributeId(), id, BigDecimal.ZERO, after,
+                            false, null, null);
+                    boundary.addRecord(record);
+                });
                 continue;
             }
             var record = ledger.add(attribute.groupId(), key.attributeId(), key.objectId(), before, after,
@@ -326,9 +349,12 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         };
         com.servpp.amount.AmountResolver.Resolution resolution;
         try {
-            resolution = context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore store
-                    ? store.evaluateAmounts(context, transfers, start)
-                    : com.servpp.amount.AmountResolver.resolve(transfers, start, QuantumPrefabs.local(), -1);
+            if (context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore store) {
+                resolution = createdIds.isEmpty() ? store.evaluateAmounts(context, transfers, start)
+                        : com.servpp.amount.AmountResolver.resolve(transfers, start, QuantumPrefabs.local(), store.amountScale());
+            } else {
+                resolution = com.servpp.amount.AmountResolver.resolve(transfers, start, QuantumPrefabs.local(), -1);
+            }
         } catch (com.servpp.amount.AmountException rejected) {
             var rejection = QuantumAmountRejection.of(rejected);
             SourceTransactionBoundary.markRollbackOnly(rejection);
@@ -618,6 +644,8 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     }
 
     private String objectId(QuantumAttribute attribute) {
+        String temporary = createdIds.get(attribute);
+        if (temporary != null) return temporary;
         String booked = bookedObjectIds.get(attribute);
         if (booked != null) return booked;
         String objectType = objectType(attribute.attributeId());
@@ -743,7 +771,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         }
 
         private boolean isArgumentProperty() {
-            return argumentIndex >= 0 && propertyName != null;
+            return propertyName != null && (argumentIndex >= 0 || collectionMember != null);
         }
 
         /** An attribute is a position in this transaction; the member it wraps is mutable and may hash by value. */
