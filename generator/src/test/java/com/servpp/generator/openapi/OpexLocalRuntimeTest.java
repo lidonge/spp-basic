@@ -28,7 +28,6 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 import static java.math.BigDecimal.ZERO;
 import static org.junit.Assert.*;
-import static org.junit.Assume.assumeNotNull;
 
 public class OpexLocalRuntimeTest {
     private static final String JDBC = "jdbc:h2:mem:opex_local;DB_CLOSE_DELAY=-1";
@@ -37,7 +36,6 @@ public class OpexLocalRuntimeTest {
 
     @Test public void replaySliceCasesThroughGeneratedJdbcScenarios() throws Exception {
         String caseDirectory = System.getProperty("opex.replay.cases");
-        assumeNotNull(caseDirectory);
         Path root = temporary.newFolder().toPath();
         Path source = Files.createDirectory(root.resolve("source"));
         for (String name : List.of("opex.spp", "opex.app", "opex.phy")) {
@@ -46,7 +44,36 @@ public class OpexLocalRuntimeTest {
                         .replace("${JDBC}", JDBC));
             }
         }
-        GeneratedDatabaseFixture.run(root, source, "opex", Fixture.class, caseDirectory);
+        Path cases = caseDirectory == null ? writeBidSweep(root) : Path.of(caseDirectory);
+        GeneratedDatabaseFixture.run(root, source, "opex", Fixture.class, cases.toString());
+        if (caseDirectory == null) {
+            var lines = Files.readAllLines(root.resolve("traces/bid-sweep.oqe.trace"));
+            var last = new ObjectMapper().readTree(lines.getLast());
+            assertEquals("ACCEPT", last.path("result").asText());
+            assertEquals(3, last.path("fills").size());
+            assertEquals("sell first 110 1", last.path("fills").get(0).asText());
+            assertEquals("sell second 110 1", last.path("fills").get(1).asText());
+            assertEquals("sell low 100 0.5", last.path("fills").get(2).asText());
+            assertEquals("BID 100 low:0.5", last.path("depth").get(0).asText());
+        }
+    }
+
+    private static Path writeBidSweep(Path root) throws Exception {
+        Path cases = Files.createDirectory(root.resolve("cases"));
+        Files.writeString(cases.resolve("index.txt"), "bid-sweep\n");
+        Files.writeString(cases.resolve("bid-sweep.json"), """
+                {
+                  "pairs": [{"pair": "BTC_USDT"}],
+                  "users": {"alice": {"balances": {"BTC": "3", "USDT": "400"}}},
+                  "commands": [
+                    {"op":"new","ref":"low","user":"alice","side":"BID","qty":"1","price":"100"},
+                    {"op":"new","ref":"first","user":"alice","side":"BID","qty":"1","price":"110"},
+                    {"op":"new","ref":"second","user":"alice","side":"BID","qty":"1","price":"110"},
+                    {"op":"new","ref":"sell","user":"alice","side":"ASK","qty":"2.5","price":"100","tif":"IOC"}
+                  ]
+                }
+                """);
+        return cases;
     }
 
     public static class Fixture {
