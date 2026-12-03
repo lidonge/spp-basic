@@ -120,11 +120,33 @@ balances still run concurrently with each other. A retry of a request key whose 
 returns the stored result (balances, deltas) and is never re-evaluated. Evaluation inside the spaces' own quantum
 locks (so replicas evaluate independently) is a later optimization; the semantics above do not depend on it.
 
+## Transfers in a calculation
+
+An `atomic calculate` may issue transfers in a declared source transaction. An endpoint can be a
+scalar parameter, a member of a parameter collection, or a quantum field reached through an
+association on either. The calculation settles its executed legs as one conserved group. A physical
+position reached by several paths contributes its net change once, including when both sides of a
+transfer resolve to the same position. A call-site bound applies to the net result. A loop that
+executes no transfers can still return calculated ordinary facts.
+
+The custom-services example generates and runs `distributeHolds` against JDBC with repeated
+recipient identities, a self-transfer and a skipped collection member.
+
+A calculation can also credit a quantum field on an entity it created with `new`. Pass the entity
+to an APP `persist insert` in the same LOCAL transaction. When the insert assigns the durable key,
+the JDBC repository creates the position at zero and binds the pending credit to that key. The row,
+the initial position and the conserved transfer share one commit. A rejected transfer rolls all three
+back. If a funded row never reaches an insert, the transaction fails with
+`QUANTUM_CREATED_ROW_NOT_INSERTED`. This path uses a shared JDBC transaction for the repository and
+quantum ledger.
+
+The custom-services example `fundNewHold` uses an APP-assigned key and verifies both the committed
+values and rollback when the payer bound fails.
+
 ## Prefab functions (complex rules)
 
-Rules that do not fit a small expression (fee tiers, cap tables) are written once in the APP layer as prefab
-functions, verified by the compiler and deployed in advance to the QService parallel space, where they run as local
-calculation functions.
+Declare reusable amount expressions in SPP as prefab functions. The compiler verifies the body, and the
+runtime evaluates the compiled artifact. QService needs the artifact deployed in its parallel space.
 
 **Declaration (SPP business layer, top-level keyword `prefab`):**
 
@@ -134,7 +156,13 @@ prefab decimal(18,2) feeByTier(decimal amount, decimal rate, decimal minimum) {
 }
 ```
 
-A service uses it only in a transfer amount: `Account.balance -> Bank.balance : feeByTier(Account.balance, Ask.rate, Ask.minimum)`.
+A service can use it in a transfer amount or to initialize a numeric local. A local initializer runs on
+the application JVM against the same name and hash. The resulting value can be reused for a business
+fact and a transfer amount.
+
+```spp
+decimal(18,2) fee = feeByTier(Ask.amount, Ask.rate, Ask.minimum);
+```
 Reference data (tier tables) is passed in as arguments; a prefab reads nothing else. `prefab` and `return` are
 contextual words (they stay usable as names). A call needs at least one argument (the call syntax of the language).
 
@@ -147,7 +175,7 @@ contextual words (they stay usable as names). A call needs at least one argument
 | `SPP_PREFAB_PARAMETER_TYPE` | a parameter is not a numeric/decimal value type |
 | `SPP_PREFAB_TYPE_MISMATCH` | the result type is not numeric, the returned expression is not numeric (comparison, string), a result scale is invalid, or a call passes a non-numeric argument |
 | `SPP_PREFAB_DUPLICATE` | the name is declared twice, is an amount built-in, or a parameter name repeats |
-| `SPP_PREFAB_MISUSED` | a call outside a transfer amount (condition, local variable, check, other expression) |
+| `SPP_PREFAB_MISUSED` | a call outside a local initializer or transfer amount, including conditions and checks |
 | `SPP_PREFAB_UNKNOWN` | a transfer amount names a function that is neither an amount built-in nor a declared prefab |
 | `SPP_PREFAB_ARGUMENTS` | the call passes a wrong number of arguments |
 

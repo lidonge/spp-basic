@@ -96,6 +96,7 @@ public final class NumericJavaRenderer {
                     + ", new Object[] {" + String.join(", ", lowered.operands()) + "}, new Object[] {"
                     + String.join(", ", lowered.params()) + "})";
         } else amount = decimal(transfer.amount());
+        String endpoints = endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination());
         var position = service.sourceOf(transfer);
         String observation = "", record = "";
         if (position != null) {
@@ -110,13 +111,24 @@ public final class NumericJavaRenderer {
                     + runtime + ".traceEndpoint(" + endpointArguments(transfer.destination()) + "), " + name
                     + ", $sppFromBefore, " + from + ", $sppToBefore, " + to + ");";
         }
-        return "{\njava.math.BigDecimal " + name + " = " + amount + ";\n"
+        return "{\n" + openCreatedEndpoint(transfer.source()) + openCreatedEndpoint(transfer.destination())
+                + "java.math.BigDecimal " + name + " = " + amount + ";\n"
                 + "com.servpp.service.transaction.QuantumConstraintProvider.check("
                 + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
-                + "com.servpp.service.transaction.QuantumTransferExecution.requireDistinct("
-                + endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination()) + ");\n"
+                + (service.isTransferCalculation()
+                        ? "if (" + name + ".signum() != 0 && com.servpp.service.transaction.QuantumTransferExecution.distinct("
+                                + endpoints + ")) {\n"
+                        : "com.servpp.service.transaction.QuantumTransferExecution.requireDistinct(" + endpoints + ");\n")
                 + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
-                + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();" + record + "\n}";
+                + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();" + record
+                + (service.isTransferCalculation() ? "\n}" : "") + "\n}";
+    }
+
+    private String openCreatedEndpoint(Reference endpoint) {
+        var local = service.createdTransferLocal(endpoint);
+        if (local == null) return "";
+        return "com.servpp.service.transaction.QuantumTransferExecution.openCreated(" + endpointArguments(endpoint)
+                + ", \"" + local.getType().getName() + "\", \"" + service.transferGroupId() + "\");\n";
     }
 
     private QuantumAmountWire.Host amountHost() {
@@ -151,10 +163,9 @@ public final class NumericJavaRenderer {
     }
 
     private String endpointArguments(Reference reference) {
-        String[] path = reference.getValue().split("\\.");
-        String participant = reference instanceof CalculationReference resolved && resolved.local
-                ? "$sppLocal_" + path[0] : path[0];
-        return participant + ", \"" + path[1] + "\"";
+        String path = reference.getValue();
+        int property = path.lastIndexOf('.');
+        return receiver(reference) + ", \"" + path.substring(property + 1) + "\"";
     }
 
     public String boundEndpoint(IExpression expression, SppLocalVar field) {
@@ -215,6 +226,10 @@ public final class NumericJavaRenderer {
         AssignExpression assignment = new AssignExpression(); AssignOperation operator = new AssignOperation();
         operator.setType(IOperation.Opers_Type.Double); assignment.setOperation(operator);
         assignment.setLeft(target); assignment.setRight(control.condition);
+        if (service.createsTransferPosition(control.local)) {
+            return result + " = com.servpp.service.transaction.QuantumTransferExecution.created("
+                    + expression(control.condition) + ")";
+        }
         return localType(control.local) + " " + expression(assignment);
     }
     private String header(java.util.List<IJavaStatement> statements) {
@@ -803,6 +818,14 @@ public final class NumericJavaRenderer {
     private String function(CalculationFunction function, String adapter) {
         var args = function.getArguments();
         String name = function.getName();
+        var domain = service.getDeclaringDomain();
+        var prefab = domain == null ? null : domain.findPrefab(name);
+        if (prefab != null && prefab.artifact() != null) {
+            String parameters = args.stream().map(this::decimal).collect(java.util.stream.Collectors.joining(", "));
+            String value = "com.servpp.service.transaction.QuantumPrefabs.evaluate(\"" + name + "\", \""
+                    + prefab.artifact().hash() + "\"" + (parameters.isEmpty() ? "" : ", " + parameters) + ")";
+            return adapter == null ? value : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
+        }
         if (java.util.Set.of("isAsciiDigits", "parseUnsignedInteger").contains(name)) {
             if (args.size() != 1) { throw new IllegalArgumentException(name + " requires one String argument."); }
             String value = "com.servpp.service.numeric.AsciiIntegerText." + name + "(" + expression(args.get(0)) + ")";

@@ -29,6 +29,8 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     private final Map<QuantumAttribute, String> bookedObjectIds = new LinkedHashMap<>();
     private final java.util.Set<QuantumAttribute> unsetAtStart = new java.util.LinkedHashSet<>();
     private java.util.function.BiPredicate<String, String> mappedPerformerExists;
+    private boolean aggregateTransfers;
+    private final Map<QuantumAttribute, String> createdIds = new LinkedHashMap<>();
     private int scalarAttributeCount;
     private List<QuantumValue> beforeValues = List.of();
     private Object[] arguments = new Object[0];
@@ -40,6 +42,15 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
 
     public QuantumConservationParticipant(String resourceId) {
         super(resourceId);
+    }
+
+    public QuantumConservationParticipant aggregateTransfers() {
+        aggregateTransfers = true;
+        return this;
+    }
+
+    boolean aggregatesTransfers() {
+        return aggregateTransfers;
     }
 
     public static List<QuantumConservationRecord> getRecords(TransactionContext context) {
@@ -64,7 +75,8 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     public QuantumConservationParticipant conserveArgument(int argumentIndex, String groupId, String attributeId,
                                                            String propertyName) {
         attributes.add(new QuantumAttribute(groupId, attributeId,
-                () -> readNumberProperty(argumentIndex, actualProperty(argumentIndex, propertyName)),
+                () -> readNumberProperty(propertyOwner(arguments[argumentIndex], propertyName),
+                        actualProperty(argumentIndex, propertyName)),
                 argumentIndex, propertyName, null));
         scalarAttributeCount++;
         return this;
@@ -135,6 +147,9 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     }
 
     private String actualProperty(int argumentIndex, String property) {
+        if (property == null) return null;
+        int separator = property.lastIndexOf('.');
+        if (separator >= 0) return property.substring(separator + 1);
         var binding = roleBinding(argumentIndex);
         String actual = binding == null ? null : binding.fields().get(property);
         return actual == null ? property : actual;
@@ -143,6 +158,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     @Override
     public void beforeExecute(TransactionContext context) {
         bookedObjectIds.clear();
+        createdIds.clear();
         Map<PerformerKey, Boolean> performers = new LinkedHashMap<>();
         lockPerformers(performers);
         expandCollectionAttributes(performers);
@@ -151,7 +167,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         syncCurrentValuesFromStore(context);
         zeroUnsetQuantumProperties();
         super.beforeExecute(context);
-        beforeValues = readValues();
+        beforeValues = new ArrayList<>(readValues());
     }
 
     @Override
@@ -159,7 +175,12 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         super.afterExecute(context);
         ConservationLedger ledger = context.getOrCreateAttribute(LEDGER_ATTRIBUTE, ConservationLedger::new);
         List<QuantumValue> afterValues = readValues();
-        Map<Integer, BigDecimal> evaluated = evaluateAmounts(context, QuantumTransferExecution.takeAmounts(), afterValues);
+        var amounts = QuantumTransferExecution.takeAmounts();
+        if (aggregateTransfers) {
+            bookAggregate(context, ledger, amounts, afterValues);
+            return;
+        }
+        Map<Integer, BigDecimal> evaluated = evaluateAmounts(context, amounts, afterValues);
         java.util.Set<String> sharedGroups = wholeGroups();
         for (int i : lockOrder()) {
             QuantumAttribute attribute = attributes.get(i);
@@ -183,6 +204,96 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
             QuantumEntanglementBoundary boundary = context.getQuantumEntanglementBoundary();
             if (boundary != null) {
                 if (unsetAtStart.contains(attribute)) boundary.addOpening(attribute.attributeId(), objectId(attribute));
+                boundary.addRecord(record);
+            }
+        }
+    }
+
+    void openCreated(Object owner, String type, String property, String group) {
+        if (createdIds.keySet().stream().anyMatch(attribute ->
+                participant(attribute) == owner && attribute.propertyName().equals(property))) return;
+        var attribute = new QuantumAttribute(group, type + "." + property,
+                () -> readNumberProperty(owner, property), -1, property, owner);
+        attributes.add(attribute);
+        createdIds.put(attribute, "@created:" + createdIds.size());
+        writeNumberProperty(owner, property, BigDecimal.ZERO);
+        beforeValues.add(new QuantumValue(BigDecimal.ZERO));
+    }
+
+    private void bookAggregate(TransactionContext context, ConservationLedger ledger,
+                               List<AmountTransferSpec> amounts, List<QuantumValue> afterValues) {
+        Map<AmountTransferSpec.Position, List<Integer>> positions = new LinkedHashMap<>();
+        for (int index : lockOrder()) {
+            var attribute = attributes.get(index);
+            if (participant(attribute) == null) continue;
+            var key = new AmountTransferSpec.Position(attribute.attributeId(), objectId(attribute));
+            positions.computeIfAbsent(key, ignored -> new ArrayList<>()).add(index);
+        }
+        // evaluateAmounts looks up the first registration for each logical position.
+        positions.values().forEach(aliases -> aliases.sort(Integer::compareTo));
+        var combined = new ArrayList<>(afterValues);
+        for (var aliases : positions.values()) {
+            int first = aliases.getFirst();
+            BigDecimal start = beforeValues.get(first).value();
+            BigDecimal delta = BigDecimal.ZERO;
+            var visited = new java.util.IdentityHashMap<Object, java.util.Set<String>>();
+            for (int index : aliases) {
+                var attribute = attributes.get(index);
+                var properties = visited.computeIfAbsent(participant(attribute), ignored -> new java.util.HashSet<>());
+                String property = actualProperty(attribute.argumentIndex(), attribute.propertyName());
+                if (beforeValues.get(index).value().compareTo(start) != 0)
+                    throw new IllegalStateException("QUANTUM_POSITION_SNAPSHOT_MISMATCH: " + attribute.attributeId());
+                if (properties.add(property)) delta = delta.add(afterValues.get(index).value().subtract(start));
+            }
+            combined.set(first, new QuantumValue(start.add(delta)));
+        }
+        Map<Integer, BigDecimal> evaluated = evaluateAmounts(context, amounts, combined);
+        var boundary = context.getQuantumEntanglementBoundary();
+        for (var entry : positions.entrySet()) {
+            var key = entry.getKey();
+            var aliases = entry.getValue();
+            int first = aliases.getFirst();
+            BigDecimal before = beforeValues.get(first).value();
+            BigDecimal after = evaluated.getOrDefault(first, combined.get(first).value());
+            BigDecimal minimum = null, maximum = null;
+            for (int index : aliases) {
+                var attribute = attributes.get(index);
+                Object instance = participant(attribute);
+                String property = actualProperty(attribute.argumentIndex(), attribute.propertyName());
+                var bound = QuantumInvocationBounds.find(instance, property);
+                if (bound != null) {
+                    BigDecimal lower = QuantumInvocationBounds.decimal(bound.minimum());
+                    BigDecimal upper = QuantumInvocationBounds.decimal(bound.maximum());
+                    if (lower != null) minimum = minimum == null ? lower : minimum.max(lower);
+                    if (upper != null) maximum = maximum == null ? upper : maximum.min(upper);
+                }
+                if (after.compareTo(afterValues.get(index).value()) != 0)
+                    writeNumberProperty(instance, property, after);
+                if (!createdIds.containsKey(attribute))
+                    QuantumParticipantResults.register(context, instance, property, key.attributeId(), key.objectId(),
+                            value -> writeNumberProperty(instance, property, value));
+            }
+            var attribute = attributes.get(first);
+            if (after.compareTo(before) == 0 && amounts.isEmpty()) {
+                if (minimum != null && after.compareTo(minimum) < 0 || maximum != null && after.compareTo(maximum) > 0)
+                    throw new QuantumBoundRejection(new QuantumConservationRecord(attribute.groupId(), key.attributeId(),
+                            key.objectId(), before, BigDecimal.ZERO, after, minimum, maximum));
+                continue;
+            }
+            if (createdIds.containsKey(attribute)) {
+                var owner = participant(attribute);
+                CreatedQuantumPositions.add(context, owner, key.attributeId(), id -> {
+                    var record = ledger.add(attribute.groupId(), key.attributeId(), id, BigDecimal.ZERO, after,
+                            false, null, null);
+                    boundary.addRecord(record);
+                });
+                continue;
+            }
+            var record = ledger.add(attribute.groupId(), key.attributeId(), key.objectId(), before, after,
+                    false, minimum, maximum);
+            if (boundary != null) {
+                if (aliases.stream().map(attributes::get).anyMatch(unsetAtStart::contains))
+                    boundary.addOpening(key.attributeId(), key.objectId());
                 boundary.addRecord(record);
             }
         }
@@ -238,9 +349,12 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         };
         com.servpp.amount.AmountResolver.Resolution resolution;
         try {
-            resolution = context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore store
-                    ? store.evaluateAmounts(context, transfers, start)
-                    : com.servpp.amount.AmountResolver.resolve(transfers, start, QuantumPrefabs.local(), -1);
+            if (context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore store) {
+                resolution = createdIds.isEmpty() ? store.evaluateAmounts(context, transfers, start)
+                        : com.servpp.amount.AmountResolver.resolve(transfers, start, QuantumPrefabs.local(), store.amountScale());
+            } else {
+                resolution = com.servpp.amount.AmountResolver.resolve(transfers, start, QuantumPrefabs.local(), -1);
+            }
         } catch (com.servpp.amount.AmountException rejected) {
             var rejection = QuantumAmountRejection.of(rejected);
             SourceTransactionBoundary.markRollbackOnly(rejection);
@@ -319,9 +433,11 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
             } else throw new IllegalStateException("QUANTUM_COLLECTION_REQUIRED");
             for (Object member : members) {
                 if (member == null) throw new IllegalStateException("QUANTUM_PARTICIPANT_REQUIRED");
+                Object owner = propertyOwner(member, definition.propertyName());
+                if (owner == null && aggregateTransfers) continue;
                 QuantumAttribute attribute = new QuantumAttribute(definition.groupId(), definition.attributeId(),
-                        () -> readNumberProperty(member, definition.propertyName()), definition.argumentIndex(),
-                        definition.propertyName(), member);
+                        () -> readNumberProperty(owner, actualProperty(definition.argumentIndex(), definition.propertyName())),
+                        definition.argumentIndex(), definition.propertyName(), member);
                 String identity;
                 if (definition.endpoints() != null) {
                     var chosen = choosePerformer(attribute, definition.endpoints(), performers);
@@ -331,7 +447,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
                 } else identity = objectId(attribute);
                 // One position is one object: a position reached twice would be two diverging copies.
                 if (JdbcQuantumJournalStore.DEFAULT_OBJECT_ID.equals(identity)
-                        || !identities.add(attribute.attributeId() + "\u0000" + identity))
+                        || !aggregateTransfers && !identities.add(attribute.attributeId() + "\u0000" + identity))
                     throw new IllegalStateException("QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED");
                 attributes.add(attribute);
             }
@@ -370,7 +486,14 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     }
 
     private Object participant(QuantumAttribute attribute) {
-        return attribute.collectionMember() != null ? attribute.collectionMember() : arguments[attribute.argumentIndex()];
+        Object root = attribute.collectionMember() != null ? attribute.collectionMember() : arguments[attribute.argumentIndex()];
+        return propertyOwner(root, attribute.propertyName());
+    }
+
+    private static Object propertyOwner(Object root, String path) {
+        int separator = path.lastIndexOf('.');
+        return root == null || separator < 0 ? root
+                : com.servpp.service.repository.ObjectPropertyAccess.read(root, path.substring(0, separator));
     }
 
     boolean samePosition(Object source, String sourceField, Object destination, String destinationField) {
@@ -389,7 +512,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         Object tracked = com.servpp.service.runtime.RoleArgumentAliases.original(instance);
         return attributes.stream().filter(attribute -> attribute.isArgumentProperty()
                 && (participant(attribute) == instance || participant(attribute) == tracked)
-                && attribute.propertyName().equals(property)).findFirst()
+                && attribute.propertyName().substring(attribute.propertyName().lastIndexOf('.') + 1).equals(property)).findFirst()
                 .orElseThrow(() -> new IllegalStateException("QUANTUM_TRANSFER_ENDPOINT_UNBOUND: " + property));
     }
 
@@ -417,14 +540,8 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         return BigDecimal.valueOf(value.doubleValue());
     }
 
-    private Number readNumberProperty(int argumentIndex, String propertyName) {
-        if (argumentIndex < 0 || argumentIndex >= arguments.length || arguments[argumentIndex] == null) {
-            return BigDecimal.ZERO;
-        }
-        return readNumberProperty(arguments[argumentIndex], propertyName);
-    }
-
     private Number readNumberProperty(Object argument, String propertyName) {
+        if (argument == null) return BigDecimal.ZERO;
         try {
             Object value = readProperty(argument, propertyName);
             if (value == null) {
@@ -447,9 +564,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     private void zeroUnsetQuantumProperties() {
         unsetAtStart.clear();
         for (QuantumAttribute attribute : attributes) {
-            Object participant = attribute.collectionMember() != null ? attribute.collectionMember()
-                    : attribute.isArgumentProperty() && attribute.argumentIndex() < arguments.length
-                    ? arguments[attribute.argumentIndex()] : null;
+            Object participant = attribute.isArgumentProperty() ? participant(attribute) : null;
             if (participant == null) continue;
             String property = actualProperty(attribute.argumentIndex(), attribute.propertyName());
             try {
@@ -470,9 +585,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         }
         for (int position : lockOrder()) {
             QuantumAttribute attribute = attributes.get(position);
-            if (!attribute.isArgumentProperty()) {
-                continue;
-            }
+            if (!attribute.isArgumentProperty() || participant(attribute) == null) continue;
             String identity = objectId(attribute);
             Optional<BigDecimal> currentValue = pendingValue(context, attribute.attributeId(), identity);
             if (currentValue.isEmpty()) currentValue = store.findCurrentValueForUpdate(attribute.attributeId(), identity);
@@ -531,6 +644,8 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     }
 
     private String objectId(QuantumAttribute attribute) {
+        String temporary = createdIds.get(attribute);
+        if (temporary != null) return temporary;
         String booked = bookedObjectIds.get(attribute);
         if (booked != null) return booked;
         String objectType = objectType(attribute.attributeId());
@@ -541,7 +656,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
             Object instance = participant(attribute);
             var binding = roleBinding(attribute.argumentIndex());
             // The identity is the player's: a role passed for its player is resolved as that player.
-            if (instance != null && binding != null)
+            if (instance != null && binding != null && !attribute.propertyName().contains("."))
                 instance = com.servpp.service.runtime.LocalDomainServices.roleFacts(instance, binding);
             identityArguments[attribute.argumentIndex()] = instance;
             for (int i = 0; i < identityArguments.length; i++) {
@@ -656,7 +771,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         }
 
         private boolean isArgumentProperty() {
-            return argumentIndex >= 0 && propertyName != null;
+            return propertyName != null && (argumentIndex >= 0 || collectionMember != null);
         }
 
         /** An attribute is a position in this transaction; the member it wraps is mutable and may hash by value. */

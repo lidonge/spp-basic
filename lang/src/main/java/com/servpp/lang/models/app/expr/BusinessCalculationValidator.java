@@ -186,8 +186,9 @@ public final class BusinessCalculationValidator {
     }
 
     private void validateTransfer(QuantumTransferStatement transfer) {
-        if (!service.isDeclaredQuantumService() || service.getServiceType() != IConstance.ServiceType.update) {
-            error("A transfer belongs to a quantum update service.");
+        if (!service.isTransferCalculation()
+                && (!service.isDeclaredQuantumService() || service.getServiceType() != IConstance.ServiceType.update)) {
+            error("A transfer belongs to a quantum update or an atomic calculate.");
             return;
         }
         currentTransfer = transfer;
@@ -220,19 +221,24 @@ public final class BusinessCalculationValidator {
 
     private String transferAttribute(Reference reference) {
         String[] path = reference.getValue().split("\\.");
-        var participant = resolve(path[0]);
         // A loop transfer keeps its lock set known: the only locals an endpoint may name are the elements of a
         // for-each over a participant collection parameter, whose positions the transaction locks up front.
-        if (lookupLocal(path[0]) != null && !elementCollections.containsKey(path[0])) {
+        var createdLocal = service.createdTransferLocal(reference);
+        boolean created = path.length == 2 && createdLocal != null && createdLocal == lookupLocal(path[0]);
+        if (lookupLocal(path[0]) != null && !elementCollections.containsKey(path[0]) && !created) {
             rule("SPP_QUANTUM_LOOP_ENDPOINT", locationOf(reference), "Transfer endpoint " + reference.getValue()
                     + " is a local value, so the positions the transaction must lock cannot be known up front. Name a participant"
                     + " parameter or an element of a for-each over a participant collection parameter. Run spp-basic explain SPP_QUANTUM_LOOP_ENDPOINT.");
             return null;
         }
-        if (path.length == 2 && participant != null && participant.getArrayDimension() == 0
+        int property = reference.getValue().lastIndexOf('.');
+        var owner = property < 0 ? null : resolve(reference.getValue().substring(0, property));
+        if (property > 0 && (path.length == 2 || service.isTransferCalculation())
+                && owner != null
+                && owner.getArrayDimension() == 0
                 && resolve(reference.getValue()) instanceof SppField field && field.isQuantum()
                 && field.getArrayDimension() == 0 && NumericBinding.isNumeric(field.getType().getName())) {
-            return participant.getType().getName() + "." + path[1];
+            return owner.getType().getName() + "." + path[path.length - 1];
         }
         error("A quantum transfer endpoint must be a scalar quantum parameter attribute: " + reference.getValue());
         return null;
@@ -400,7 +406,13 @@ public final class BusinessCalculationValidator {
             case BLOCK -> scoped(control.body);
             case LOCAL -> {
                 if (control.condition != null) {
-                    Kind actual = assignmentType(control.condition, control.local);
+                    Kind actual;
+                    inLocalInitializer = service.getServiceType() != IConstance.ServiceType.check;
+                    try {
+                        actual = assignmentType(control.condition, control.local);
+                    } finally {
+                        inLocalInitializer = false;
+                    }
                     CalculationReference target = new CalculationReference(); target.setReturnType(control.local.getType());
                     validateEnumLiteral(target, control.condition);
                     String name = control.local.getType().getName();
@@ -503,7 +515,14 @@ public final class BusinessCalculationValidator {
         }
     }
     private void bool(IExpression value) {
-        Kind kind = type(value);
+        boolean insideInitializer = inLocalInitializer;
+        inLocalInitializer = false;
+        Kind kind;
+        try {
+            kind = type(value);
+        } finally {
+            inLocalInitializer = insideInitializer;
+        }
         if (kind == Kind.OBJECT && value instanceof CalculationReference ref
                 && ref.field != null && ref.field.getArrayDimension() == 0) return;
         if (kind != Kind.BOOLEAN) error("Rule/require condition must be boolean or an identified scalar scenario participant.");
@@ -816,8 +835,8 @@ public final class BusinessCalculationValidator {
         return currentTransfer == null || currentTransfer.sourceLocation() == null ? "" : currentTransfer.sourceLocation();
     }
     private QuantumTransferStatement currentTransfer;
-    /** True while the amount of a transfer is typed: the only place a prefab may be called. */
     private boolean inTransferAmount;
+    private boolean inLocalInitializer;
 
     private com.servpp.lang.models.SppPrefab declaredPrefab(String name) {
         var domain = service.getDeclaringDomain();
@@ -826,9 +845,9 @@ public final class BusinessCalculationValidator {
 
     private Kind prefabCall(CalculationFunction function, com.servpp.lang.models.SppPrefab prefab) {
         String where = function.sourceLocation == null ? "" : function.sourceLocation;
-        if (!inTransferAmount) {
-            rule(com.servpp.lang.models.SppPrefab.MISUSED, where, "prefab " + function.getName() + " can be called only in the amount "
-                    + "of a transfer (A -> B : " + function.getName() + "(...)); it is not a general function");
+        if (!inTransferAmount && !inLocalInitializer) {
+            rule(com.servpp.lang.models.SppPrefab.MISUSED, where, "prefab " + function.getName()
+                    + " can be called only in a local initializer or a transfer amount outside of checks");
             for (IExpression argument : function.getArguments()) type(argument);
             return Kind.NUMBER;
         }

@@ -78,12 +78,14 @@ atomic check checkFeeRate(DepositFeePlan, DepositFeeRate) {
     );
 }
 
+prefab decimal(18,2) variableDepositFee(decimal amount, decimal rate, decimal discount) {
+    return roundHalfUp(amount * rate * discount, 2);
+}
+
 atomic calculate calculateDepositFee(DepositRequest, DepositFeeRate, DepositFeePlan) {
     if (depositFeePlan.applicable) {
-        depositFeePlan.variableAmount = roundHalfUp(
-            depositRequest.amount * depositFeeRate.rate * depositFeeRate.discount,
-            2
-        );
+        BigDecimal variableAmount = variableDepositFee(depositRequest.amount, depositFeeRate.rate, depositFeeRate.discount);
+        depositFeePlan.variableAmount = variableAmount;
         depositFeePlan.fee = depositFeePlan.variableAmount + depositFeeRate.fixedAmount;
         if (depositFeePlan.fee > depositFeeRate.maximum) {
             depositFeePlan.fee = depositFeeRate.maximum;

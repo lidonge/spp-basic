@@ -247,18 +247,52 @@ public class SppService extends SppClass{
         declaredBusinessStatements = statements;
         expressions = new java.util.ArrayList<>();
         transferPaths.clear();
-        collectBusinessAssignments(statements);
+        transferParameters.clear();
+        constructedTransferLocals.clear();
+        collectBusinessAssignments(statements, new LinkedHashMap<>(), new LinkedHashMap<>());
+        if (isTransferCalculation()) quantumService = true;
     }
     private final Set<String> transferPaths = new LinkedHashSet<>();
     Set<String> getTransferPaths() { return transferPaths; }
 
+    public boolean isTransferCalculation() {
+        return serviceType == IConstance.ServiceType.calculate && !transferPaths.isEmpty();
+    }
+
+    private final Map<Reference, SppLocalVar> transferParameters = new java.util.IdentityHashMap<>();
+    private final Map<Reference, SppLocalVar> constructedTransferLocals = new java.util.IdentityHashMap<>();
+
+    public SppLocalVar createdTransferLocal(Reference endpoint) {
+        return isTransferCalculation() ? constructedTransferLocals.get(endpoint) : null;
+    }
+
+    public boolean createsTransferPosition(SppLocalVar local) {
+        return isTransferCalculation() && constructedTransferLocals.containsValue(local);
+    }
+
+    public String transferGroupId() {
+        return getQuantumServiceAttributes().getFirst().getGroupId();
+    }
+
+    private static String quantumAttributeId(SppCompilationUnit type, String[] path) {
+        for (int i = 1; i < path.length; i++) {
+            if (!(type instanceof SppClass owner)) return null;
+            SppField field = owner.getField(path[i]);
+            if (field == null || field.getArrayDimension() != 0) return null;
+            if (i == path.length - 1) return field.isQuantum() ? owner.getName() + "." + path[i] : null;
+            type = field.getType();
+        }
+        return null;
+    }
+
     /** The attribute a transfer endpoint such as {@code source.pieces} names: its root is a parameter or a for-each element. */
     String transferAttributeId(String path) {
         String[] parts = path.split("\\.");
-        if (parts.length != 2) return null;
         var parameter = getLocalVar(parts[0]);
+        if (parameter == null) parameter = constructedTransferLocals.entrySet().stream()
+                .filter(entry -> entry.getKey().getValue().equals(path)).map(Map.Entry::getValue).findFirst().orElse(null);
         SppCompilationUnit type = parameter != null ? parameter.getType() : loopElementType(declaredBusinessStatements, parts[0]);
-        return type instanceof SppClass participant ? participant.getName() + "." + parts[1] : null;
+        return quantumAttributeId(type, parts);
     }
 
     /** Parameter index to the quantum properties that a transfer of this service debits (source endpoints, loop elements mapped to their collection parameter). */
@@ -356,19 +390,43 @@ public class SppService extends SppClass{
         return quantumEndpoints.containsKey(logicalAttribute);
     }
 
-    private void collectBusinessAssignments(List<IJavaStatement> statements) {
+    private void collectBusinessAssignments(List<IJavaStatement> statements, Map<String, SppLocalVar> loopParameters,
+                                            Map<String, SppLocalVar> freshLocals) {
         for (IJavaStatement statement : statements) {
             if (statement instanceof IOperationExpression expression) { expressions.add(expression); }
             if (statement instanceof com.servpp.lang.models.app.expr.QuantumTransferStatement transfer) {
                 transferPaths.add(transfer.source().getValue());
                 transferPaths.add(transfer.destination().getValue());
+                for (var endpoint : List.of(transfer.source(), transfer.destination())) {
+                    String root = endpoint.getValue().split("\\.", 2)[0];
+                    SppLocalVar parameter = getLocalVar(root);
+                    if (parameter == null) parameter = loopParameters.get(root);
+                    if (parameter != null) transferParameters.put(endpoint, parameter);
+                    else if (freshLocals.containsKey(root)) constructedTransferLocals.put(endpoint, freshLocals.get(root));
+                }
                 expressions.addAll(transfer.movements(transfer.amount()));
             }
             if (statement instanceof com.servpp.lang.models.app.expr.CalculationControl control) {
-                collectBusinessAssignments(control.children());
+                var nested = loopParameters;
+                if ((control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.EACH
+                        || control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.PICK)
+                        && control.local != null && control.condition instanceof Reference reference) {
+                    var parameter = getLocalVar(reference.getValue());
+                    if (parameter != null && parameter.isParticipantCollection()) {
+                        nested = new LinkedHashMap<>(loopParameters);
+                        nested.put(control.local.getName(), parameter);
+                    }
+                }
+                if (control.kind == com.servpp.lang.models.app.expr.CalculationControl.Kind.LOCAL && control.local != null
+                        && control.condition instanceof com.servpp.lang.models.app.expr.ParticipantConstruction construction
+                        && !construction.isCollection() && control.local.getType().getType() == IConstance.CompilationUnitType.entity) {
+                    freshLocals.put(control.local.getName(), control.local);
+                }
+                collectBusinessAssignments(control.children(), nested, new LinkedHashMap<>(freshLocals));
             }
             if (statement instanceof com.servpp.lang.models.app.expr.CalculationRule rule) {
-                collectBusinessAssignments(rule.getWhenTrue()); collectBusinessAssignments(rule.getWhenFalse());
+                collectBusinessAssignments(rule.getWhenTrue(), loopParameters, new LinkedHashMap<>(freshLocals));
+                collectBusinessAssignments(rule.getWhenFalse(), loopParameters, new LinkedHashMap<>(freshLocals));
             }
         }
     }
@@ -464,7 +522,7 @@ public class SppService extends SppClass{
     }
 
     public String getQuantumExecutionRequirementStatement() {
-        return declaredQuantumService
+        return declaredQuantumService || isTransferCalculation()
                 ? "        com.servpp.service.transaction.SourceTransactionBoundary.requireQuantumExecution();"
                 : "";
     }
@@ -485,7 +543,8 @@ public class SppService extends SppClass{
 
     public String getTransactionModeName() {
         if (localServiceProvider != null) return localServiceProvider.getTransactionModeName();
-        if (serviceType == IConstance.ServiceType.update && "LOCAL".equals(deploymentTransactionMode)) return "LOCAL";
+        if ((serviceType == IConstance.ServiceType.update || isTransferCalculation())
+                && "LOCAL".equals(deploymentTransactionMode)) return "LOCAL";
         if (!declaredQuantumService && serviceType == IConstance.ServiceType.update && "XA".equals(deploymentTransactionMode)) return "XA";
         if (scopeItem == null) {
             return quantumService ? "QUANTUM" : "AT";
@@ -581,8 +640,10 @@ public class SppService extends SppClass{
         method.append("    @Override\n");
         method.append("    public TransactionParticipant getTransactionParticipant() {\n");
         method.append("        return new QuantumConservationParticipant(getTransactionResourceId())\n");
+        if (isTransferCalculation()) method.append("                .aggregateTransfers()\n");
         for (QuantumServiceAttribute attribute : attributes) {
-            var endpoints = quantumEndpoints.get(attribute.getAttributeId());
+            if (attribute.getArgumentIndex() < 0) continue; // A new entity is registered when its transfer is executed.
+            var endpoints = attribute.getPropertyName().contains(".") ? null : quantumEndpoints.get(attribute.getAttributeId());
             if (endpoints != null) {
                 method.append(serviceBody.getSppLocalVarList().get(attribute.getArgumentIndex()).isParticipantCollection()
                                 ? "                .conservePlayedEachArgument(" : "                .conservePlayedArgument(")
@@ -1154,8 +1215,10 @@ public class SppService extends SppClass{
     }
     private boolean quantumUpdate(SppServiceCall call) {
         var callee = call.getCallee();
-        if (callee == null || callee.getServiceType() != IConstance.ServiceType.update) return false;
+        if (callee == null) return false;
         while (callee.getLocalServiceProvider() != null) callee = callee.getLocalServiceProvider();
+        if (callee.isTransferCalculation()) return true;
+        if (callee.getServiceType() != IConstance.ServiceType.update) return false;
         return callee.isDeclaredQuantumService() || !callee.getQuantumServiceAttributes().isEmpty();
     }
     private boolean preparedOrdinaryUpdate(SppServiceCall call) {
@@ -1204,7 +1267,7 @@ public class SppService extends SppClass{
         } else if (statement instanceof SppServiceCall serviceCall) {
             if (isCheckCall(serviceCall)) { appendCheck(java, serviceCall, indent, false); return; }
             if (serviceCall.getCallee().getType() == IConstance.CompilationUnitType.atomicservice
-                    && serviceCall.getCallee().getServiceType() == IConstance.ServiceType.update
+                    && (serviceCall.getCallee().getServiceType() == IConstance.ServiceType.update || quantumUpdate(serviceCall))
                     && insideDeclaredTransaction(statement)) {
                 indent(java, indent).append("com.servpp.service.transaction.SourceTransactionUpdates.execute(\n");
                 appendExecutor(java, serviceCall, indent + 4);
@@ -2297,7 +2360,11 @@ public class SppService extends SppClass{
                 .append(", ")
                 .append(rule.sourceHint() == null ? "null" : "\"" + rule.sourceHint() + "\"")
                 .append(")");
-        if (rule.queryForm()) method.append(".query(").append(rule.limit()).append(")");
+        if (rule.queryForm()) {
+            method.append(".query(").append(rule.limit());
+            if (rule.descending()) method.append(", true");
+            method.append(")");
+        }
     }
 
     private void appendObjectSnapshotTiming(StringBuilder method,
@@ -2627,7 +2694,8 @@ public class SppService extends SppClass{
         // Enlisted persistence stores a prepared record; value movement belongs to its conserved service.
         if (hasPersistenceRules() && !scopeItem.hasQuantumConservationAttributes()) { return; }
         List<QuantumServiceAttribute> assignedAttributes = collectAssignedQuantumServiceAttributes();
-        if (!assignedAttributes.isEmpty() && (scopeItem == null || !scopeItem.hasQuantumConservationAttributes())) {
+        if (isTransferCalculation()
+                || !assignedAttributes.isEmpty() && (scopeItem == null || !scopeItem.hasQuantumConservationAttributes())) {
             assignedAttributes.forEach(this::addQuantumServiceAttribute);
             return;
         }
@@ -2656,7 +2724,7 @@ public class SppService extends SppClass{
         }
     }
 
-    private record ArgumentAttribute(int index, String attributeId) { }
+    private record ArgumentAttribute(int index, String property) { }
 
     private List<QuantumServiceAttribute> collectAssignedQuantumServiceAttributes() {
         if (expressions == null || expressions.isEmpty()) {
@@ -2671,7 +2739,8 @@ public class SppService extends SppClass{
             if (left instanceof Reference reference) {
                 QuantumServiceAttribute attribute = toQuantumServiceAttribute(reference);
                 if (attribute != null) {
-                    attributes.put(new ArgumentAttribute(attribute.getArgumentIndex(), attribute.getAttributeId()), attribute);
+                    attributes.put(new ArgumentAttribute(attribute.getArgumentIndex(),
+                            attribute.getArgumentIndex() < 0 ? attribute.getAttributeId() : attribute.getPropertyName()), attribute);
                 }
             }
         }
@@ -2735,6 +2804,14 @@ public class SppService extends SppClass{
     }
 
     private QuantumServiceAttribute toQuantumServiceAttribute(Reference reference) {
+        var transferParameter = transferParameters.get(reference);
+        if (transferParameter == null) transferParameter = createdTransferLocal(reference);
+        if (transferParameter != null) {
+            String[] path = reference.getValue().split("\\.");
+            String id = quantumAttributeId(transferParameter.getType(), path);
+            if (id != null) return new QuantumServiceAttribute(serviceBody.getSppLocalVarList().indexOf(transferParameter),
+                    getFuncName(), id, reference.getValue().substring(path[0].length() + 1));
+        }
         if (reference instanceof com.servpp.lang.models.app.expr.CalculationReference resolved
                 && resolved.field instanceof SppField field && field.isQuantum() && resolved.root != null) {
             var parameters = serviceBody.getSppLocalVarList();

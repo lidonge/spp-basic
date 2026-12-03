@@ -15,6 +15,10 @@ public final class QuantumPrefabs {
 
     public static PrefabRegistry local() { return LOCAL; }
 
+    public static java.math.BigDecimal evaluate(String name, String hash, java.math.BigDecimal... arguments) {
+        return LOCAL.find(name, hash).apply(java.util.Arrays.asList(arguments));
+    }
+
     /** Registers a compiled artifact; the declared hash must be the hash of the text (idempotent per hash). */
     public static PrefabArtifact register(String canonicalText, String declaredHash) {
         PrefabArtifact artifact = PrefabArtifact.parse(canonicalText);

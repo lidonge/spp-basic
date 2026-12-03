@@ -62,6 +62,11 @@ public record RepositoryQueryPlan(String serviceName,
         return rules.isEmpty() ? 0 : rules.getFirst().limit();
     }
 
+    @JsonProperty(value = "descending", access = JsonProperty.Access.READ_ONLY)
+    public boolean descending() {
+        return !rules.isEmpty() && rules.getFirst().descending();
+    }
+
     @JsonProperty(value = "executable", access = JsonProperty.Access.READ_ONLY)
     public boolean executable() {
         if (isBlank(serviceName) || isBlank(methodName) || isBlank(objectType)

@@ -7,11 +7,15 @@ import java.util.function.Function;
 import com.servpp.service.runtime.WireMappedEnum;
 
 /** A bound repository condition. A range may compare several columns lexicographically. */
-public record RepositoryPredicate(Condition condition, List<String> paths, List<?> values) {
+public record RepositoryPredicate(Condition condition, List<String> paths, List<?> values, boolean descending) {
     public enum Condition {
         EQ, IN, GT, GE, LT, LE;
 
         public boolean range() { return this != EQ && this != IN; }
+    }
+
+    public RepositoryPredicate(Condition condition, List<String> paths, List<?> values) {
+        this(condition, paths, values, false);
     }
 
     public RepositoryPredicate {
@@ -41,9 +45,16 @@ public record RepositoryPredicate(Condition condition, List<String> paths, List<
         return condition == Condition.EQ || condition == Condition.GE || condition == Condition.LE;
     }
 
-    static List<String> rangeOrder(List<RepositoryPredicate> predicates) {
+    record Order(String path, boolean descending) {
+        int compareValues(Object left, Object right) {
+            return descending ? compare(right, left) : compare(left, right);
+        }
+    }
+
+    static List<Order> rangeOrder(List<RepositoryPredicate> predicates) {
         return predicates.stream().filter(predicate -> predicate.condition.range())
-                .flatMap(predicate -> predicate.paths.stream()).toList();
+                .flatMap(predicate -> predicate.paths.stream().map(path -> new Order(path, predicate.descending)))
+                .toList();
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})

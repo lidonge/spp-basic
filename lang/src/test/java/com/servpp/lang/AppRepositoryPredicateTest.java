@@ -59,7 +59,7 @@ public class AppRepositoryPredicateTest {
                 atomic query equality(Cursor start, Entry[] rows);
                 """, """
                 repository rows where (groupCode == start.groupCode and (itemCode, sequence) >= (start.itemCode, start.sequence))
-                    first 17 using records scan;
+                    first 17 descending using records scan;
                 repository selected where (groupCode < cursor.groupCode) first 1 for update optional scalar;
                 repository entryArray all;
                 repository rows where (groupCode in offices) first 5 membership;
@@ -71,13 +71,14 @@ public class AppRepositoryPredicateTest {
         var scan = (SppService) domain.getSppClass("Scan");
         var rule = scan.getScopeItem().getRepositoryHydrationRules().getFirst();
         assertEquals(17, rule.limit());
+        assertTrue(rule.descending());
         assertEquals("records", rule.repositoryName());
         assertEquals(List.of(Op.EQ, Op.GE, Op.GE), rule.keyTargets().stream().map(key -> key.op()).toList());
         assertEquals(List.of(false, true, true), rule.keyTargets().stream().map(key -> key.tuple()).toList());
         assertEquals(List.of("Cursor.groupCode", "Cursor.itemCode", "Cursor.sequence"),
                 rule.keyTargets().stream().map(key -> key.objectPath()).toList());
         assertTrue(scan.getObjectSnapshotRulesMethod().contains(".condition(\"GE\", true)"));
-        assertTrue(scan.getObjectSnapshotRulesMethod().contains(".query(17)"));
+        assertTrue(scan.getObjectSnapshotRulesMethod().contains(".query(17, true)"));
         assertTrue(((SppService) domain.getSppClass("Scalar")).getObjectSnapshotRulesMethod()
                 .contains(".query(1).asOptional().transactionRead(true).forUpdate()"));
         assertTrue(((SppService) domain.getSppClass("All")).getScopeItem()
@@ -121,6 +122,14 @@ public class AppRepositoryPredicateTest {
             assertTrue(diagnostics.toString(), diagnostics.stream().anyMatch(diagnostic ->
                     diagnostic.code().equals(item.getValue()) && diagnostic.file().endsWith("records.app")
                     && diagnostic.line() == 9 && diagnostic.column() > 0));
+        }
+        for (var bad : Map.of("itemCode > start.itemCode", "QUERY_RANGE_ORDER",
+                "active > start.sequence", "QUERY_RANGE_TYPE",
+                "groupCode == start.groupCode", "QUERY_RANGE_ORDER").entrySet()) {
+            var diagnostics = new ArrayList<RepairDiagnostic>();
+            compile(QUERY, "repository rows where (" + bad.getKey() + ") first 2 descending scan;", diagnostics);
+            assertEquals(bad.getValue(), diagnostics.getFirst().code());
+            assertEquals(9, diagnostics.getFirst().line());
         }
         for (String suffix : List.of("first 0", "first 2147483648", "first 0x10")) {
             var diagnostics = new ArrayList<RepairDiagnostic>();

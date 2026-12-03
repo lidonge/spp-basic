@@ -124,7 +124,7 @@ public final class SourceTransactionPlan {
         }
     }
     private static boolean isUpdate(IExecutor call) {
-        return !(call.getService() instanceof GeneratedServiceKindProvider kind)
+        return quantum(call) || !(call.getService() instanceof GeneratedServiceKindProvider kind)
                 || kind.getGeneratedServiceKind() == GeneratedServiceKind.ATOMIC_UPDATE;
     }
     private static TransactionMode mode(IExecutor call) {
@@ -134,7 +134,7 @@ public final class SourceTransactionPlan {
                 && !(call.getService() instanceof GeneratedServiceKindProvider kind
                     && kind.getGeneratedServiceKind() != GeneratedServiceKind.ATOMIC_UPDATE)) return TransactionMode.SAGA;
         if (call.getService() instanceof GeneratedServiceKindProvider kind
-                && kind.getGeneratedServiceKind() != GeneratedServiceKind.ATOMIC_UPDATE) return TransactionMode.AT;
+                && kind.getGeneratedServiceKind() != GeneratedServiceKind.ATOMIC_UPDATE && !quantum(call)) return TransactionMode.AT;
         return call.getService() instanceof TransactionalService service ? service.getTransactionMode() : TransactionMode.AT;
     }
     private static List<Stage> stages(List<IExecutor> calls) {
