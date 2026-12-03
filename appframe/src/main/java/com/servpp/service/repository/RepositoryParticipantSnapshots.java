@@ -71,6 +71,14 @@ public final class RepositoryParticipantSnapshots {
             CURRENT.get().put(target, new Baseline(data.facts() == null ? null : projectFacts.apply(data.facts()), platform, Map.copyOf(revisions)));
         }
     }
+
+    /** Initial hydration can establish a baseline. Write-back through a view keeps an established baseline. */
+    public static void adoptRoleRead(Object source, Object target, java.util.function.UnaryOperator<Object> projectFacts) {
+        var baselines = CURRENT.get();
+        synchronized (baselines) {
+            if (!baselines.containsKey(target)) transfer(source, target, projectFacts);
+        }
+    }
     public static String requireRevision(Object participant, ObjectRepository repository, String type, String id) {
         Object baseline = CURRENT.get().get(participant);
         if (!(baseline instanceof Baseline data)) throw new IllegalStateException("PERSISTENCE_READ_REVISION_REQUIRED");

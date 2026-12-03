@@ -16,7 +16,11 @@ public record RepositoryWriteRule(Operation operation, int argumentIndex, String
         this(operation, argumentIndex, objectType, keyPaths, versionCheck, null);
     }
 
-    public record ArgumentProjection(Class<?> rowType, Map<String, String> fields) {
+    public record ArgumentProjection(Class<?> rowType, Map<String, String> fields, boolean requiresPerformer) {
+        public ArgumentProjection(Class<?> rowType, Map<String, String> fields) {
+            this(rowType, fields, false);
+        }
+
         public ArgumentProjection {
             fields = Map.copyOf(fields);
         }

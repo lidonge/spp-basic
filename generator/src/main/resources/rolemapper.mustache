@@ -2,6 +2,7 @@ package {{packageName}};
 import java.util.Map;
 public class {{name}} {
 {{playCodeTables}}
+    {{valueProjector}}
 	public void roleToEntity({{role.name}} role, Map<String, Object> entities) {
     {{#hasPhysicalNumericMappings}}{{physicalRoleToEntity}}{{/hasPhysicalNumericMappings}}
     {{^hasPhysicalNumericMappings}}
@@ -23,6 +24,7 @@ public class {{name}} {
 		{{#entityName}}com.servpp.service.runtime.PropertyChanges.mapped(entities.get("{{entityName}}"), "{{entityName}}", role, "{{name}}", () -> role.set{{upperName}} ((({{entityName}})entities.get("{{entityName}}")).get{{upperEntityName}}()));{{/entityName}}
 	{{/sppFieldList}}
     {{/hasPhysicalNumericMappings}}
+        {{entityExpressionMappings}}
         com.servpp.service.runtime.RoleIdentityContext.attachPerformers(role, "{{role.name}}", entities.values().toArray());
     }
 }

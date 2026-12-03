@@ -310,6 +310,7 @@ public class SppDomain {
                     || (service instanceof SppScenario && hasUpdateCall(service.getServiceBody().getSppServiceCallList())));
         }
         errors.addAll(validateBusinessFieldMeanings());
+        prepareRoleProviderUpdates(); // Establish hidden inputs before scenario binding; validation reports errors below.
         errors.addAll(bindParticipantCalls());
         errors.addAll(validateServiceContextDeclarations());
         errors.addAll(validateBusinessCalculations());
@@ -420,8 +421,11 @@ public class SppDomain {
                     if(participant==null || participant.getArrayDimension()>1 || participant.getType().getType()==null)
                         errors.add("identify requires a declared participant or one-dimensional collection: " + call.getIdentityTarget());
                 } else if(call.getCallee()!=null) {
+                    var providerUpdate = call.getCallee().getRoleProviderUpdate();
+                    var formals = call.getCallee().getServiceBody().getSppLocalVarList();
+                    int explicitCount = formals.size() - (providerUpdate == null ? 0 : providerUpdate.parameters().size());
                     if(call.isImplicitArguments() && call.getSppParameterList().isEmpty()) {
-                        for(var parameter:call.getCallee().getServiceBody().getSppLocalVarList()) {
+                        for(var parameter:formals.subList(0, explicitCount)) {
                             var matches = SharedPlayerBinding.candidates(this,
                                     owner.getServiceBody().getSppLocalVarList(), parameter);
                             if(matches.size()!=1) errors.add("Participant binding missing or ambiguous in " + owner.getFuncName()
@@ -429,17 +433,28 @@ public class SppDomain {
                             else call.addParameter(new SppParameter(matches.get(0).getType(), matches.get(0).getName()).setArrayDimension(matches.get(0).getArrayDimension()));
                         }
                     }
-                    if(call.getSppParameterList().size()!=call.getCallee().getServiceBody().getSppLocalVarList().size())
+                    if (providerUpdate != null && !call.providerInputsBound && call.getSppParameterList().size() == explicitCount) {
+                        var inputs = providerUpdate.bindInputs(owner, call.getCallee(), errors);
+                        if (inputs.size() == providerUpdate.parameters().size()) {
+                            // A provider can also be the explicitly passed performer.
+                            inputs.forEach(input -> call.getSppParameterList().add(new SppParameter(input.getType(), input.getName())));
+                            call.providerInputsBound = true;
+                        }
+                    }
+                    if(call.getSppParameterList().size()!=formals.size()
+                            || providerUpdate != null && !call.providerInputsBound)
                         errors.add("Participant count mismatch in " + owner.getFuncName() + " calling " + call.getCallee().getFuncName());
                     else for (int index = 0; index < call.getSppParameterList().size(); index++) {
                         var actual = call.getSppParameterList().get(index);
                         if (actual.getType() instanceof SppClass model && model.isSystemBuiltin())
                             errors.add("System result participants cannot be passed to atomic services.");
-                        var formal = call.getCallee().getServiceBody().getSppLocalVarList().get(index);
+                        var formal = formals.get(index);
                         if (!SharedPlayerBinding.exact(actual, formal)) {
                             var binding = SharedPlayerBinding.resolve(this, actual, formal);
                             if (binding == null) errors.add("Participant type mismatch in " + owner.getFuncName()
                                     + " calling " + call.getCallee().getFuncName() + " at argument " + (index + 1));
+                            else if (index == 0 && providerUpdate != null && !providerUpdate.canWriteBack(binding))
+                                errors.add("Provider-filled role cannot write every fact back to " + actual.getName() + ".");
                             else call.getSharedPlayerBindings().put(index, binding);
                         }
                     }
@@ -467,6 +482,10 @@ public class SppDomain {
     public List<String> validateBusinessCalculations() {
         List<String> errors = new ArrayList<>();
         errors.addAll(validatePrefabs());
+        errors.addAll(prepareRoleProviderUpdates());
+        for (var unit : mapsOfClass.values()) {
+            if (unit instanceof SppRoleMapper mapper) errors.addAll(mapper.validateExpressions(this));
+        }
         for (SppCompilationUnit unit : mapsOfClass.values()) {
             if (unit instanceof SppService service && !(service instanceof SppScenario)
                     && service.getServiceBody() != null && service.getServiceBody().getSppServiceCallList() != null
@@ -478,6 +497,15 @@ public class SppDomain {
             }
         }
         validateCalculationCycles(errors);
+        return errors;
+    }
+
+    private List<String> prepareRoleProviderUpdates() {
+        var errors = new ArrayList<String>();
+        for (var unit : mapsOfClass.values()) {
+            if (unit instanceof SppService service && service.getRoleProviderUpdate() != null)
+                errors.addAll(service.getRoleProviderUpdate().prepare(this, service));
+        }
         return errors;
     }
 
@@ -3628,7 +3656,8 @@ public class SppDomain {
             if (!(unit instanceof SppRoleMapper mapper)) {
                 continue;
             }
-            if (mapper.getRole() == null || mapper.getRole().getType() != IConstance.CompilationUnitType.role) {
+            if (mapper.getRole() == null || mapper.getRole().getType() != IConstance.CompilationUnitType.role
+                    && !(mapper.getRole().getType() == IConstance.CompilationUnitType.entity && mapper.getValueProjection())) {
                 errors.add("Role take declaration " + mapper.getName()
                         + " must target a Role; take expresses runtime Role playing, not inheritance or"
                         + " Contract composition.");
@@ -8628,8 +8657,10 @@ public class SppDomain {
                         && getSppClass(rule.objectType()) instanceof SppClass player
                         && SharedPlayerBinding.player(this, role) == player) {
                     var projection = SharedPlayerBinding.resolve(this, role, player);
+                    boolean requiresPerformer = projection == null && service.getRoleProviderUpdate() != null && "update".equals(rule.operation());
+                    if (requiresPerformer) projection = SharedPlayerBinding.resolvePlayerPatch(this, role, player);
                     if (projection != null) {
-                        service.setPersistenceProjection(rule.argumentIndex(), player, projection);
+                        service.setPersistenceProjection(rule.argumentIndex(), player, projection, requiresPerformer);
                         if (scope.getPersistenceVersions().stream().anyMatch(version ->
                                 version.proposed().argumentIndex() == rule.argumentIndex()))
                             errors.add(label + " requires a player-typed target for compareVersion.");
@@ -8708,7 +8739,8 @@ public class SppDomain {
         if (parameter.getType() == null || !key.getObjectType().equals(parameter.getType().getName())
                 && !(parameter.getType() instanceof SppClass role && targetType instanceof SppClass player
                 && SharedPlayerBinding.player(this, role) == player
-                && SharedPlayerBinding.resolve(this, role, player) != null)) {
+                && (SharedPlayerBinding.resolve(this, role, player) != null
+                    || service.hasPersistenceProjection(key.argumentIndex(), player)))) {
             errors.add(label + " target object type must match service parameter type or its player."); return;
         }
         if (parameter.getArrayDimension() > (collectionAllowed ? 1 : 0)) {
@@ -10489,7 +10521,7 @@ public class SppDomain {
                     mapper.setFollower(true);
                     if (mapper.getSppFieldList().isEmpty() && !mapper.isTakeAll()) mapper.setMapSame(true);
                 }
-            } else if (role.isReal() && role.getSppFieldList().isEmpty()
+            } else if (role.isReal() && role.getType() == IConstance.CompilationUnitType.role && role.getSppFieldList().isEmpty()
                     && mapper.getDeclaredPerformers().size() == 1) {
                 fieldless.add(mapper);
                 inheriting.add(role);

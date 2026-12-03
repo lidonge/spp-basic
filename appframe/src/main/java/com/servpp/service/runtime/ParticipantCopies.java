@@ -14,36 +14,47 @@ public final class ParticipantCopies {
     private static final ObjectMapper MAPPER = new ObjectMapper().findAndRegisterModules();
     private ParticipantCopies() { }
 
-    @SuppressWarnings("unchecked")
     public static <T> T copy(T value) {
+        return copy(value, true);
+    }
+
+    /** Value projections detach nested facts while leaving storage identity with their owning participant. */
+    public static <T> T copyFacts(T value) {
+        return copy(value, false);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T copy(T value, boolean metadata) {
         if (value == null) { return null; }
         // A plain Object is a stateless identity token used by custom executors, not a bean.
         if (value.getClass() == Object.class) { return value; }
         if (value instanceof List<?> list) {
             List<Object> result = new ArrayList<>(list.size());
-            for (Object item : list) { result.add(copy(item)); }
+            for (Object item : list) { result.add(copy(item, metadata)); }
             return (T) result;
         }
         if (value instanceof Set<?> set) {
             Set<Object> result = new LinkedHashSet<>();
-            for (Object item : set) { result.add(copy(item)); }
+            for (Object item : set) { result.add(copy(item, metadata)); }
             return (T) result;
         }
         if (value instanceof Map<?, ?> map) {
             Map<Object, Object> result = new LinkedHashMap<>();
-            map.forEach((key, item) -> result.put(copy(key), copy(item)));
+            map.forEach((key, item) -> result.put(copy(key, metadata), copy(item, metadata)));
             return (T) result;
         }
         if (value.getClass().isArray()) {
             int size = Array.getLength(value);
             Object result = Array.newInstance(value.getClass().getComponentType(), size);
-            for (int i = 0; i < size; i++) { Array.set(result, i, copy(Array.get(value, i))); }
+            for (int i = 0; i < size; i++) { Array.set(result, i, copy(Array.get(value, i), metadata)); }
             return (T) result;
         }
         try {
             T result = (T) MAPPER.convertValue(value, value.getClass());
-            ParticipantIdentity.restore(result, ParticipantIdentity.snapshot(value));
-            copyMetadata(value,result,new java.util.IdentityHashMap<>());
+            if (metadata) {
+                ParticipantIdentity.restore(result, ParticipantIdentity.snapshot(value));
+                copyMetadata(value,result,new java.util.IdentityHashMap<>());
+            }
             return result;
         }
         catch (IllegalArgumentException failure) {

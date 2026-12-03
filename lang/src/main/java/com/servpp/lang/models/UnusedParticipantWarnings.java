@@ -74,7 +74,8 @@ final class UnusedParticipantWarnings {
         if (statements == null) return;
         for (IJavaStatement statement : statements) {
             if (statement instanceof CalculationServiceCall call) {
-                call.arguments.forEach(arg -> path(arg,used));
+                if (call.resolvedArguments.isEmpty()) call.arguments.forEach(arg -> path(arg, used));
+                else call.resolvedArguments.forEach(argument -> expression(argument, used));
             } else if (statement instanceof IExpression expression) {
                 expression(expression, used);
             } else if (statement instanceof RequireStatement require) {

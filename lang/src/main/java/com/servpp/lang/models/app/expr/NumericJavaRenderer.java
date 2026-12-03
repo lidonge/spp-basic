@@ -8,6 +8,7 @@ import com.servpp.lang.models.SppEnumItem;
 import com.servpp.lang.models.SppField;
 import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.SppParameter;
+import com.servpp.lang.models.SppRoleMapper;
 import com.servpp.lang.models.SppService;
 import com.servpp.lang.models.SppSourcePosition;
 import com.servpp.lang.models.app.NumericBinding;
@@ -19,6 +20,20 @@ public final class NumericJavaRenderer {
     private int temporary;
 
     public NumericJavaRenderer(SppService service) { this.service = service; }
+
+    public String takeAssignment(SppField field, IExpression value) {
+        var target = new CalculationReference();
+        target.setValue("$sppTakeTarget." + field.getName());
+        target.field = field;
+        target.setReturnType(field.getType());
+        var assignment = new AssignExpression();
+        var operator = new AssignOperation();
+        operator.setType(IOperation.Opers_Type.Double);
+        assignment.setOperation(operator);
+        assignment.setLeft(target);
+        assignment.setRight(value);
+        return expression(assignment) + ";";
+    }
 
     public String statement(IJavaStatement statement) {
         return SppSourcePosition.wrap(service.sourceOf(statement), renderStatement(statement));
@@ -288,6 +303,9 @@ public final class NumericJavaRenderer {
                 body = "var " + view + " = " + local + ";\ntry {\n" + body + "} finally {\n"
                         + "com.servpp.service.runtime.LocalDomainServices.mergeRole("
                         + element + ", " + view + ", " + binding.javaFields() + ");\n}\n";
+            } else {
+                var take = SppRoleMapper.valueMapping(service.getDeclaringDomain(), from, to);
+                if (take != null) value = take.javaMapper() + ".project(" + element + ")";
             }
         }
         return "for (var " + element + " : " + expression(control.condition) + ") {\n"
@@ -476,6 +494,11 @@ public final class NumericJavaRenderer {
                 if (entranceCollection(reference))
                     return "com.servpp.service.runtime.ParticipantFacts.hydrateCollection(" + expression(left)
                             + ", com.servpp.service.runtime.ParticipantCollections.list(" + roleValue(right, left.getReturnType(), 1) + "))";
+                var take = takeMapping(right, left.getReturnType());
+                if (take != null && !modelCollection(right)
+                        && reference instanceof CalculationReference target && !target.local && !reference.getValue().contains(".")) {
+                    return take.javaMapper() + ".projectInto(" + expression(right) + ", " + expression(left) + ")";
+                }
                 String value = BlankLiteral.unwrap(right) instanceof BlankLiteral blank ? blank.write(resolve(reference), receiver(reference))
                         : right instanceof Literal && left.getReturnType() instanceof com.servpp.lang.models.SppEnum
                         ? new AssignOperation().getRightExpr(left, right)
@@ -491,8 +514,10 @@ public final class NumericJavaRenderer {
                     value="(" + arrayType + ") com.servpp.service.runtime.ParticipantCollections.array(" + value + ", " + componentType + ".class)";
                 }
                 if (right instanceof Reference && reference.getValue().contains(".") && resolve(reference) != null && resolve(reference).getArrayDimension() == 0
-                        && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null)
-                    value = "com.servpp.service.runtime.ParticipantFacts.assign(" + expression(left) + ", " + value + ")";
+                        && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null) {
+                    value = take == null ? "com.servpp.service.runtime.ParticipantFacts.assign(" + expression(left) + ", " + value + ")"
+                            : take.javaMapper() + ".projectInto(" + expression(right) + ", " + expression(left) + ")";
+                }
                 if (operation.getOperation() instanceof IAssignOperation assignment
                         && assignment.getAssocOperation() != null && !assignment.getAssocOperation().isBlank()) {
                     value = "(" + expression(left) + " " + assignment.getAssocOperation() + " " + value + ")";
@@ -888,7 +913,17 @@ public final class NumericJavaRenderer {
 
     private String roleValue(IExpression value, com.servpp.lang.models.SppCompilationUnit target, int dimensions) {
         var binding = roleBinding(value, target);
+        var take = takeMapping(value, target);
+        if (take != null && (binding == null || binding.projection() != null || !take.unmappedValueFields().isEmpty())) {
+            String source = expression(value);
+            if (dimensions == 0) return take.javaMapper() + ".project(" + source + ")";
+            return "com.servpp.service.runtime.LocalDomainServices.projectTakeCollection(" + source + ", " + take.javaMapper() + "::project)";
+        }
         return binding == null ? expression(value) : binding.projectJava(expression(value), (SppClass) target, dimensions);
+    }
+
+    private SppRoleMapper takeMapping(IExpression source, com.servpp.lang.models.SppCompilationUnit target) {
+        return SppRoleMapper.valueMapping(service.getDeclaringDomain(), source.getReturnType(), target);
     }
 
     private boolean entranceCollection(Reference reference) {

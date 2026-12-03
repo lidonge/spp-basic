@@ -4,8 +4,8 @@ import java.util.*;
 import com.servpp.lang.general.IConstance.CompilationUnitType;
 
 /** Resolve compatible role views only through a single declared shared player. */
-public record SharedPlayerBinding(SppClass source, Map<String, String> fields, boolean toPlayer) {
-    public SharedPlayerBinding(SppClass source, Map<String, String> fields) { this(source, fields, false); }
+public record SharedPlayerBinding(SppClass source, Map<String, String> fields, boolean toPlayer, SppRoleMapper projection) {
+    public SharedPlayerBinding(SppClass source, Map<String, String> fields) { this(source, fields, false, null); }
     private record View(SppClass player, Map<String, String> fields) { }
 
     public static boolean exact(SppParameter actual, SppParameter formal) {
@@ -21,6 +21,10 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
     }
 
     public static SharedPlayerBinding resolve(SppDomain domain, SppParameter actual, SppParameter formal) {
+        return resolve(domain, actual, formal, false);
+    }
+
+    private static SharedPlayerBinding resolve(SppDomain domain, SppParameter actual, SppParameter formal, boolean patchPlayer) {
         if (domain == null || actual == null || actual.getArrayDimension() != formal.getArrayDimension()
                 || actual.getArrayDimension() > 1 || !(actual.getType() instanceof SppClass from)
                 || !(formal.getType() instanceof SppClass to) || from == to) return null;
@@ -31,18 +35,27 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
         if (source != null && source.player == to) target = new View(to, sameFields(to));
         else if (target != null && target.player == from) source = new View(from, sameFields(from));
         if (source == null || target == null || source.player != target.player) return null;
+        var direct = to.getType() == CompilationUnitType.role ? SppRoleMapper.valueMapping(domain, from, to) : null;
+        var directFacts = direct == null ? Map.<SppField, SppField>of() : direct.valueFields();
         Map<String, String> byPlayer = new HashMap<>();
         source.fields.forEach((field, playerField) -> byPlayer.put(playerField, field));
         Map<String, String> mapped = new LinkedHashMap<>();
         for (var field : to.getSppFieldList()) {
             String original = byPlayer.get(target.fields.get(field.getName()));
+            var directOrigin = directFacts.get(field);
+            // An explicitly mapped fact can belong to the source role itself.
+            if (original == null && directOrigin != null && !field.isSnapshotStorageFact())
+                original = directOrigin.getName();
             var available = original == null ? null : from.getField(original);
+            if (patchPlayer && toPlayer && original == null) continue;
+            if (direct != null && (original == null || direct.hasExpression(field.getName()))) continue;
             if (available == null || !available.getType().getName().equals(field.getType().getName())
                     || available.getArrayDimension() != field.getArrayDimension()
                     || available.isQuantum() != field.isQuantum()) return null;
             mapped.put(field.getName(), original);
         }
-        return new SharedPlayerBinding(from, Collections.unmodifiableMap(mapped), toPlayer);
+        if (direct != null && !direct.needsValueProjector()) direct = null;
+        return new SharedPlayerBinding(from, Collections.unmodifiableMap(mapped), toPlayer, direct);
     }
 
     public static SppClass player(SppDomain domain, SppClass role) {
@@ -59,6 +72,10 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
 
     public static SharedPlayerBinding resolve(SppDomain domain, SppClass from, SppClass to) {
         return resolve(domain, new SppParameter(from, from.getName()), new SppParameter(to, to.getName()));
+    }
+
+    static SharedPlayerBinding resolvePlayerPatch(SppDomain domain, SppClass role, SppClass player) {
+        return resolve(domain, new SppParameter(role, role.getName()), new SppParameter(player, player.getName()), true);
     }
 
     private static View view(SppDomain domain, SppClass role) {
@@ -91,7 +108,7 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
         var player = take.getDeclaredPerformers().get(0);
         Map<String, String> fields = new LinkedHashMap<>();
         for (var field : role.getSppFieldList())
-            if (player.getField(field.getName()) != null && !field.isSnapshotStorageFact())
+            if (player.getField(field.getName()) != null && !field.isSnapshotStorageFact() && !take.hasExpression(field.getName()))
                 fields.put(field.getName(), field.getName());
         for (var field : take.getSppFieldList())
             if (field instanceof SppRoleField mapping && player.getField(mapping.getEntityName()) != null)
@@ -124,6 +141,10 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
     }
 
     public String projectJava(String value, SppClass target, int dimensions) {
+        if (projection != null) {
+            if (dimensions == 0) return projection.javaMapper() + ".project(" + value + ")";
+            return "com.servpp.service.runtime.LocalDomainServices.projectTakeCollection(" + value + ", " + projection.javaMapper() + "::project)";
+        }
         String method = dimensions == 0 ? "projectRole" : "projectRoleCollection";
         return "com.servpp.service.runtime.LocalDomainServices." + method + "(" + value + ", "
                 + target.getPackageName() + "." + target.getName() + ".class, " + javaFields() + ")";
@@ -136,7 +157,8 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
     private String roleArgument(String type) {
         return "new com.servpp.service.runtime.LocalDomainServices.RoleArgument(" + type
                 + ".class, " + source.getPackageName() + "." + source.getName() + ".class, " + javaFields()
-                + (toPlayer ? ", true" : "") + ")";
+                + (projection != null ? ", " + toPlayer + ", $source -> " + projection.javaMapper() + ".project(("
+                    + source.getPackageName() + "." + source.getName() + ") $source)" : toPlayer ? ", true" : "") + ")";
     }
 
     /** The call-site view of each argument, for the participants that book the call; null where passed as is. */
@@ -151,6 +173,11 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
 
     public static String invocation(String receiver, List<String> values, List<SppLocalVar> formals,
                                     Map<Integer, SharedPlayerBinding> bindings) {
+        return invocation(receiver, values, formals, bindings, false);
+    }
+
+    public static String invocation(String receiver, List<String> values, List<SppLocalVar> formals,
+                                    Map<Integer, SharedPlayerBinding> bindings, boolean query) {
         if (bindings.isEmpty()) return receiver + "(" + String.join(",", values) + ")";
         var plans = new ArrayList<String>();
         var arguments = new ArrayList<String>();
@@ -164,6 +191,6 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
         }
         return "com.servpp.service.runtime.LocalDomainServices.withRoleArguments(new Object[]{"
                 + String.join(",", values) + "}, new com.servpp.service.runtime.LocalDomainServices.RoleArgument[]{"
-                + String.join(",", plans) + "}, $sppRoleArgs -> " + receiver + "(" + String.join(",", arguments) + "))";
+                + String.join(",", plans) + "}, " + query + ", $sppRoleArgs -> " + receiver + "(" + String.join(",", arguments) + "))";
     }
 }

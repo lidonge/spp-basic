@@ -80,19 +80,22 @@ public class MechanicalEditsTest {
     }
 
     @Test public void replacesIsolatedProjectionWithTypedTakeAndPreservesLiveCopies() {
-        String defs = "domain d; Entity Sender { int number; } Role Result { int id; } ";
-        String copy = "atomic calculate project(Sender s, Result r) { r.id=s.number; }";
+        String facts = "int a; int b; int c; int d; int e;";
+        String defs = "domain d; Entity Sender { " + facts + " } Role Result { " + facts + " } ";
+        String copy = "atomic calculate project(Sender s, Result r) { r.a=s.a; r.b=s.b; r.c=s.c; r.d=s.d; r.e=s.e; }";
         var result = apply(Map.of("x.spp", defs + copy), "FIELD_COPY");
-        assertEquals(defs + "take Sender as Result { int id = number; }", result.get("x.spp"));
+        assertEquals(defs + "take Sender as Result { mapsame; }", result.get("x.spp"));
         assertTrue(plan(Map.of("x.spp", defs + copy + " Scenario serial f(Sender s,Result r){project(s,r);}"),
                 "FIELD_COPY").isEmpty());
     }
 
     @Test public void movesLiveCopyToAnEquivalentTypedRead() {
-        String defs = "domain d; Entity Sender { int id; } Role Result { int id; } take Sender as Result { mapsame; } ";
-        String copy = "atomic calculate project(Sender s, Result r) { r.id=s.id; } ";
+        String facts = "int a; int b; int c; int d; int e;";
+        String defs = "domain d; Entity Sender { " + facts + " } Role Result { " + facts + " } take Sender as Result { mapsame; } ";
+        String copy = "atomic calculate project(Sender s, Result r) { r.a=s.a; r.b=s.b; r.c=s.c; r.d=s.d; r.e=s.e; } ";
         String call = "Scenario serial f(Sender s,Result r){project(s,r); findResult(r);}";
-        var files = Map.of("x.spp", defs + copy + call, "x.app", "domain d; tables t { table R(Result) { primarykey(Result.id); } }");
+        var files = Map.of("x.spp", defs + copy + call, "x.app",
+                "domain d; tables t { table R(Result) { primarykey(Result.a, Result.b, Result.c, Result.d, Result.e); } }");
         assertTrue(apply(files, "FIELD_COPY").get("x.spp").contains("{ findResult(r) by s;}"));
         assertTrue(plan(Map.of("x.spp", defs + copy + call.replace(" findResult", " change(s); findResult"),
                 "x.app", files.get("x.app")), "FIELD_COPY").isEmpty());

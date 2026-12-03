@@ -16,6 +16,27 @@ import static org.junit.Assert.*;
 public class RedundancyDiagnosticsTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void reportsFieldCopyAtTheFirstAssignment() {
+        var uri = temporary.getRoot().toPath().resolve("run.spp").toUri().toString();
+        var document = new SourceDocument(uri, 1, """
+                domain ledger;
+                Entity Source { int a; int b; int c; int d; int e; }
+                Entity Target { int a; int b; int c; int d; int e; int revision; }
+                atomic calculate project(Source, Target) {
+                    target.a = 2;
+                    target.a = source.a;
+                    target.b = source.b;
+                    target.c = source.c;
+                    target.d = source.d;
+                    target.e = source.e;
+                }
+                """);
+        var warning = new ProjectAnalysis(List.of(document)).diagnostics(uri).stream()
+                .filter(d -> "SPP_REDUNDANT_FIELD_COPY".equals(d.getCode().getLeft())).findFirst().orElseThrow();
+        assertEquals(DiagnosticSeverity.Warning, warning.getSeverity());
+        assertEquals(new Position(5, 4), warning.getRange().getStart());
+    }
+
     @Test public void publishesLocatedWarningsAndClearsThemWhenAnotherFileChanges() throws Exception {
         var root = temporary.getRoot().toPath();
         var dir = Files.createDirectories(root.resolve("src/main/spp"));

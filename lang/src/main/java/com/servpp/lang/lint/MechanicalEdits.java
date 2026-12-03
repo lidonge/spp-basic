@@ -68,7 +68,10 @@ final class MechanicalEdits {
             }
             case "SPP_REDUNDANT_FIELD_COPY" -> {
                 var atomic = ancestor(anchor, AtomicserviceContext.class);
-                if (atomic == null || atomic.serviceDefinition().Identifier().getSymbol() != f.token()) return List.of();
+                if (atomic == null || atomic.calculationBody() == null
+                        || atomic.calculationBody().calculationStatement().isEmpty()
+                        || atomic.calculationBody().calculationStatement(0).getStart() != f.token()
+                        || !ServiceRedundancy.isWholeFieldCopyRun(atomic.calculationBody().calculationStatement())) return List.of();
                 var projection = ServiceRedundancy.projection(domain, atomic);
                 if (projection == null || globallyIntercepted(domain) || boundByPolicy(domain, atomic)) return List.of();
                 // A take alone never executes the copy. Only replace an unreferenced, isolated projection

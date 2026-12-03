@@ -130,6 +130,7 @@ mapBody
 
 mapDeclaration
     : mapfield
+    | mapExpression
     | fieldDeclaration
     | takeall ';'
     | mapsame ';'
@@ -137,6 +138,10 @@ mapDeclaration
 
 mapfield
     : (primitiveType | entitytype) Identifier '=' Identifier ';'
+    ;
+
+mapExpression
+    : Identifier '=' expression ';'
     ;
 
 takeall
@@ -161,7 +166,16 @@ autosort
     ;
 
 atomicservice
-    : (quantumService 'atomic'? | 'atomic') servicetype serviceDefinition (';' | calculationBody)
+    : (quantumService 'atomic'? | 'atomic') servicetype serviceDefinition (';' | calculationBody | roleProviders ';')
+    ;
+
+roleProviders
+    : {getCurrentToken().getText().equals("by")}? Identifier roleProvider (',' roleProvider)*
+    ;
+
+roleProvider
+    : {getCurrentToken().getText().equals("self")}? Identifier '(' Identifier (',' Identifier)* ')'
+    | Identifier
     ;
 
 calculationBody

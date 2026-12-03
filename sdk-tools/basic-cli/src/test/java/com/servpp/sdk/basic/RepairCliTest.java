@@ -105,6 +105,33 @@ public class RepairCliTest {
         assertEquals("entry.spp", diagnostic.path("file").asText());
     }
 
+    @Test public void fieldCopyRunIsAWarningByDefaultAndAnErrorInStrictMode() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Files.writeString(root.resolve("entry.spp"), """
+                domain ledger;
+                Entity Source { int a; int b; int c; int d; int e; }
+                Entity Target { int a; int b; int c; int d; int e; int revision; }
+                atomic calculate project(Source, Target) {
+                    target.a = source.a;
+                    target.b = source.b;
+                    target.c = source.c;
+                    target.d = source.d;
+                    target.e = source.e;
+                }
+                readonly Scenario serial preview(Source, Target) { project(source, target); }
+                """);
+        String code = "SPP_REDUNDANT_FIELD_COPY";
+        var warning = cli("check", "--source", root.toString(), "--format", "json");
+        assertEquals(warning.stdout, 0, warning.status);
+        assertTrue(warning.stdout, warning.stdout.contains("\"code\":\"" + code + "\",\"severity\":\"warning\""));
+        var error = cli("check", "--strict", "--source", root.toString(), "--format", "json");
+        assertNotEquals(error.stdout, 0, error.status);
+        assertTrue(error.stdout, error.stdout.contains("\"code\":\"" + code + "\",\"severity\":\"error\""));
+        var page = cli("explain", code);
+        assertEquals(page.stdout, 0, page.status);
+        assertTrue(page.stdout, page.stdout.contains("mapsame") && page.stdout.contains("snapshot(before"));
+    }
+
     @Test public void validationReportPreservesLocatedAndUnlocatedErrors() throws Exception {
         Path root = temporary.newFolder().toPath();
         var report = new DiagnosticReport(root);

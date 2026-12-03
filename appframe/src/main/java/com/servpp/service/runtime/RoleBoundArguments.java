@@ -84,7 +84,8 @@ public final class RoleBoundArguments {
             return;
         }
         mapping(adapter, false, source, target);
-        RepositoryParticipantSnapshots.transfer(source, target);
+        if (query) RepositoryParticipantSnapshots.adoptRoleRead(source, target, ignored -> participantType.isInstance(ignored)
+                ? ignored : com.servpp.service.runtime.ParticipantCopies.copy(target));
         if (query) ParticipantIdentity.confirm(target, ParticipantIdentity.isIdentified(source));
     }
     private static List<Object> key(Object view, String[] paths) { return Arrays.stream(paths).map(path -> ObjectPropertyAccess.read(view,path)).toList(); }

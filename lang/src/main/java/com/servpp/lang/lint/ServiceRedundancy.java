@@ -10,12 +10,15 @@ import java.util.function.Consumer;
 
 /** Diagnose service declarations using the participant and primary-key facts in one domain. */
 final class ServiceRedundancy {
+    private static final int MIN_FIELD_COPY_RUN = 5;
+
     private record Service(RedundancyLint.Source source, AtomicserviceContext node) {
         ServiceDefinitionContext definition() { return node.serviceDefinition(); }
         String name() { return definition().Identifier().getText(); }
     }
     private record Field(String participant, String name) { }
     private record Assignment(Field target, ExpressionContext value) { }
+    private record CopyPair(String source, String target) { }
 
     private final Map<String, Map<String, String>> types;
     private final Set<String> contracts = new HashSet<>();
@@ -75,13 +78,65 @@ final class ServiceRedundancy {
         for (var service : domain.services.values()) {
             if (domain.implicitCrud(service)) domain.warn(service, "SPP_REDUNDANT_IMPLICIT_CRUD",
                     "Remove this declaration and use the built-in " + method(service.name()) + ".");
-            var copy = domain.fieldCopy(service);
-            if (copy != null) domain.warn(service, "SPP_REDUNDANT_FIELD_COPY",
-                    "Use " + copy.take() + " with a typed copy delegate.");
         }
-        for (var source : sources) if (source.tree() instanceof ProgramContext program)
+        for (var source : sources) if (source.tree() instanceof ProgramContext program) {
+            visit(program, CalculationBodyContext.class, body -> domain.fieldCopyRuns(source, body.calculationStatement()));
+            visit(program, CalculationCaseContext.class, branch -> domain.fieldCopyRuns(source, branch.calculationStatement()));
             for (var unit : program.compilationUnits().compilationUnit()) if (unit.scenario() != null)
                 domain.keySetters(source, unit.scenario());
+        }
+    }
+
+    private void fieldCopyRuns(RedundancyLint.Source source, List<CalculationStatementContext> statements) {
+        int start = 0;
+        CopyPair current = null;
+        for (int i = 0; i < statements.size(); i++) {
+            CopyPair next = copyPair(statements.get(i));
+            if (Objects.equals(current, next)) continue;
+            reportFieldCopyRun(source, statements, start, i, current);
+            start = i;
+            current = next;
+        }
+        reportFieldCopyRun(source, statements, start, statements.size(), current);
+    }
+
+    private void reportFieldCopyRun(RedundancyLint.Source source, List<CalculationStatementContext> statements,
+                                    int start, int end, CopyPair pair) {
+        if (pair == null || end - start < MIN_FIELD_COPY_RUN) return;
+        var first = statements.get(start);
+        var message = (end - start) + " consecutive same-name field copies from '" + pair.source() + "' to '"
+                + pair.target() + "'. Use a take mapping for a shared role or APP snapshot/persist for a stored image.";
+        if (start == 0 && end == statements.size() && first.getParent() instanceof CalculationBodyContext body
+                && body.getParent() instanceof AtomicserviceContext atomic) {
+            var service = new Service(source, atomic);
+            var projection = fieldCopy(service);
+            if (projection != null) message += " If these are shared facts, consider " + projection.take() + ".";
+        }
+        reporter.warn(source, first.getStart(), "SPP_REDUNDANT_FIELD_COPY", message);
+    }
+
+    private static CopyPair copyPair(CalculationStatementContext statement) {
+        var assignment = statement.calculationAssignment();
+        if (assignment == null || assignment.expression() == null || !assignment.getChild(1).getText().equals("=")) return null;
+        Field to = copyField(assignment.qualifiedName());
+        Field from = copyField(fieldPath(assignment.expression()));
+        if (from == null || to == null || !from.name().equals(to.name()) || from.participant().equals(to.participant())) return null;
+        return new CopyPair(from.participant(), to.participant());
+    }
+
+    static boolean isWholeFieldCopyRun(List<CalculationStatementContext> statements) {
+        if (statements.size() < MIN_FIELD_COPY_RUN) return false;
+        var pair = copyPair(statements.getFirst());
+        return pair != null && statements.stream().allMatch(statement -> pair.equals(copyPair(statement)));
+    }
+
+    private static Field copyField(QualifiedNameContext path) {
+        if (path == null || path.Identifier().size() < 2) return null;
+        int last = path.Identifier().size() - 1;
+        String name = path.Identifier(last).getText();
+        String text = path.getText();
+        if (!text.endsWith("." + name)) return null;
+        return new Field(text.substring(0, text.length() - name.length() - 1), name);
     }
 
     private void table(AppParser.TableDefineContext table) {
@@ -147,9 +202,13 @@ final class ServiceRedundancy {
     }
 
     private static Field field(ExpressionContext value) {
+        return field(fieldPath(value));
+    }
+
+    private static QualifiedNameContext fieldPath(ExpressionContext value) {
         while (value instanceof ParenthesesExprContext parens) value = parens.expression();
         if (value instanceof PrimExprContext p && p.primaryExpr().primaryExprQualified() != null)
-            return field(p.primaryExpr().primaryExprQualified().qualifiedName());
+            return p.primaryExpr().primaryExprQualified().qualifiedName();
         return null;
     }
 
