@@ -318,7 +318,8 @@ of that key and is mapped like any other fact.
 For a subset update, declare a role with just the facts the calculation can
 change. Pass the existing performer to the calculation that accepts the role.
 After the call, the runtime writes the mapped role facts back to that
-performer while retaining its repository baseline.
+performer while retaining its repository baseline. When a role plays another
+role, the direct take can include facts owned by the first role.
 
 A bodyless `by` service fills a role from other participants in the calling
 service. Declare a take for the performer and one for each source type. Only

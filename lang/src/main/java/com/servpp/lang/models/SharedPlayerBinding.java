@@ -36,11 +36,16 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
         else if (target != null && target.player == from) source = new View(from, sameFields(from));
         if (source == null || target == null || source.player != target.player) return null;
         var direct = to.getType() == CompilationUnitType.role ? SppRoleMapper.valueMapping(domain, from, to) : null;
+        var directFacts = direct == null ? Map.<SppField, SppField>of() : direct.valueFields();
         Map<String, String> byPlayer = new HashMap<>();
         source.fields.forEach((field, playerField) -> byPlayer.put(playerField, field));
         Map<String, String> mapped = new LinkedHashMap<>();
         for (var field : to.getSppFieldList()) {
             String original = byPlayer.get(target.fields.get(field.getName()));
+            var directOrigin = directFacts.get(field);
+            // An explicitly mapped fact can belong to the source role itself.
+            if (original == null && directOrigin != null && !field.isSnapshotStorageFact())
+                original = directOrigin.getName();
             var available = original == null ? null : from.getField(original);
             if (patchPlayer && toPlayer && original == null) continue;
             if (direct != null && (original == null || direct.hasExpression(field.getName()))) continue;

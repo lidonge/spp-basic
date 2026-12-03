@@ -34,6 +34,12 @@ public class TakeProjectionGenerationTest {
                 Contract Posting short posting { String direction; }
                 take Change as Stamp { businessVersion = nextVersion; }
                 take Posting as Stamp { mapsame; }
+                Role AccountView short accountView { String accountNumber; String banner; }
+                take Account as AccountView { mapsame; }
+                Role BannerPatch { String banner; }
+                take AccountView as BannerPatch { mapsame; }
+                take Posting as BannerPatch { banner = direction; }
+                atomic calculate applyBanner(BannerPatch) by Posting;
                 Role Line { String accountNumber; BigDecimal debitAmount; String label; int sequence; }
                 take Account as Line { mapsame; debitAmount = direction == DEBIT_MARK ? balance : 0.00; }
                 Contract Page short page { Line[] lines; }
@@ -69,6 +75,9 @@ public class TakeProjectionGenerationTest {
                 Scenario serial restamp(Account, Change, Posting) {
                     findAccount(account);
                     transaction { updateStamp(account); updateStamp(account); }
+                }
+                readonly Scenario serial stampView(AccountView, Posting) {
+                    applyBanner(accountView);
                 }
                 """);
         Files.writeString(source.resolve("takes.app"), """
@@ -181,6 +190,14 @@ public class TakeProjectionGenerationTest {
                     assertEquals("C", rows.getString(1));
                     assertEquals("HQ", rows.getString(2));
                 }
+
+                var view = mapper.convertValue(Map.of("accountView", account, "posting", Map.of("direction", "D")),
+                        Class.forName("generated.takes.model.StampViewRequest"));
+                runtime.executeGeneratedService("takes.stampView", view);
+                assertTrue(com.servpp.service.runtime.BusinessChecks.scenarioResult().passed());
+                var viewFacts = mapper.valueToTree(view).path("accountView");
+                assertEquals("A", viewFacts.path("accountNumber").asText());
+                assertEquals("D", viewFacts.path("banner").asText());
             }
         }
 
