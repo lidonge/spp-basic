@@ -22,6 +22,12 @@ public final class CalcInterpreter {
         BigDecimal evaluate(String name, String hash, List<BigDecimal> arguments);
     }
 
+    /** Relates a read-only input row to its private working copy during invocation setup. */
+    @FunctionalInterface
+    public interface RowCopies {
+        void copied(Map<String, Object> original, Map<String, Object> working);
+    }
+
     public record Endpoint(Map<String, Object> row, String field) { }
     public record Transfer(Endpoint from, Endpoint to, BigDecimal amount) { }
     public record NetChange(Endpoint endpoint, BigDecimal delta, BigDecimal value) { }
@@ -47,6 +53,11 @@ public final class CalcInterpreter {
 
     public static Result execute(Map<String, Object> calc, Map<String, Object> pool, String query,
                                  Map<String, Object> arguments, Prefabs prefabs, CalcBudget budget) {
+        return execute(calc, pool, query, arguments, prefabs, budget, (original, working) -> { });
+    }
+
+    public static Result execute(Map<String, Object> calc, Map<String, Object> pool, String query,
+                                 Map<String, Object> arguments, Prefabs prefabs, CalcBudget budget, RowCopies rowCopies) {
         var interpreter = new CalcInterpreter(calc, pool, prefabs, budget);
         var parameters = new LinkedHashMap<String, Object>();
         var parameterTypes = new LinkedHashMap<String, Map<String, Object>>();
@@ -61,7 +72,7 @@ public final class CalcInterpreter {
                 budget.pool(rows, rows.size(), integer(declaration, "first"));
             if (input == null && "out".equals(parameter.get("mode")))
                 input = interpreter.construct(object("type", type));
-            else input = interpreter.copy(input, type, copies);
+            else input = interpreter.copy(input, type, copies, rowCopies);
             parameters.put(name, input);
             parameterTypes.put(name, type);
         }
@@ -89,13 +100,13 @@ public final class CalcInterpreter {
         }
     }
 
-    private Object copy(Object value, Map<String, Object> type, IdentityHashMap<Object, Object> copies) {
+    private Object copy(Object value, Map<String, Object> type, IdentityHashMap<Object, Object> copies, RowCopies rowCopies) {
         if (value == null) return null;
         if (copies.containsKey(value)) return copies.get(value);
         if (value instanceof List<?> list) {
             var result = new ArrayList<>();
             copies.put(value, result);
-            for (Object item : list) result.add(copy(item, map(type, "element"), copies));
+            for (Object item : list) result.add(copy(item, map(type, "element"), copies, rowCopies));
             return result;
         }
         if (value instanceof Map<?, ?>) {
@@ -104,7 +115,9 @@ public final class CalcInterpreter {
             Map<String, Object> resolved = resolve(type);
             var fields = map(resolved, "fields");
             rowTypes.put(result, fields);
-            map(value).forEach((field, content) -> result.put(field, copy(content, map(map(fields, field), "type"), copies)));
+            var original = map(value);
+            original.forEach((field, content) -> result.put(field, copy(content, map(map(fields, field), "type"), copies, rowCopies)));
+            rowCopies.copied(original, result);
             return result;
         }
         if (Set.of("decimal", "integer").contains(type.get("kind"))) {

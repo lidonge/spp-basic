@@ -5,7 +5,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -57,7 +56,7 @@ public final class CanonicalJson {
                     if (!(key instanceof String text)) throw new IllegalArgumentException("Expected a string JSON key");
                     keys.add(text);
                 }
-                keys.sort((a, b) -> Arrays.compare(a.codePoints().toArray(), b.codePoints().toArray()));
+                keys.sort(CanonicalJson::compareKeys);
                 json.append('{');
                 boolean comma = false;
                 for (String key : keys) {
@@ -73,15 +72,36 @@ public final class CanonicalJson {
         }
     }
 
+    private static int compareKeys(String left, String right) {
+        int end = Math.min(left.length(), right.length());
+        for (int index = 0; index < end; index++) {
+            char a = left.charAt(index);
+            char b = right.charAt(index);
+            if (a == b) continue;
+            // UTF-16 and scalar order agree until a surrogate crosses the BMP boundary.
+            if (Character.isHighSurrogate(a) || Character.isHighSurrogate(b)) {
+                return Integer.compare(left.codePointAt(index), right.codePointAt(index));
+            }
+            return Character.compare(a, b);
+        }
+        return Integer.compare(left.length(), right.length());
+    }
+
     private static void string(StringBuilder json, String value) {
         json.append('"');
-        value.codePoints().forEach(code -> {
-            if (code >= Character.MIN_SURROGATE && code <= Character.MAX_SURROGATE)
-                throw new IllegalArgumentException("Isolated surrogate in JSON");
-            if (code == '"' || code == '\\') json.append('\\');
-            if (code < 32) json.append("\\u00").append(HEX[code >> 4]).append(HEX[code & 15]);
-            else json.appendCodePoint(code);
-        });
+        for (int index = 0; index < value.length(); index++) {
+            char code = value.charAt(index);
+            if (Character.isHighSurrogate(code)) {
+                if (index + 1 == value.length() || !Character.isLowSurrogate(value.charAt(index + 1)))
+                    throw new IllegalArgumentException("Isolated surrogate in JSON");
+                json.append(code).append(value.charAt(++index));
+            } else {
+                if (Character.isLowSurrogate(code)) throw new IllegalArgumentException("Isolated surrogate in JSON");
+                if (code == '"' || code == '\\') json.append('\\');
+                if (code < 32) json.append("\\u00").append(HEX[code >> 4]).append(HEX[code & 15]);
+                else json.append(code);
+            }
+        }
         json.append('"');
     }
 }

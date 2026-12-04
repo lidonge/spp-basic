@@ -97,6 +97,14 @@ public class PushdownCompilerTest {
         }
     }
 
+    @Test public void canonicalJsonOrdersUnicodeScalarsAndRejectsIsolatedSurrogates() {
+        var values = Map.of("\uD800\uDC02", 4, "\uE000", 2, "\uD800\uDC01", 3, "a", 1);
+        assertEquals("{\"a\":1,\"\uE000\":2,\"\uD800\uDC01\":3,\"\uD800\uDC02\":4}",
+                new String(CanonicalJson.encode(values), StandardCharsets.UTF_8));
+        assertThrows(IllegalArgumentException.class, () -> CanonicalJson.encode("\uDC00"));
+        assertThrows(IllegalArgumentException.class, () -> CanonicalJson.encode("\uD800"));
+    }
+
     @Test public void generatedArtifactIsStableAcrossBuildsAndSourceLocations() throws Exception {
         Path first = temp.newFolder().toPath();
         Path second = temp.newFolder().toPath();

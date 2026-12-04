@@ -2,6 +2,7 @@ package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.service.trace.ExecutionTrace;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.repository.CompositeObjectId;
@@ -21,6 +22,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import org.junit.Rule;
@@ -150,19 +152,33 @@ public class OpexLocalRuntimeTest {
             Path cases = Path.of(args[0]);
             Path traces = cases.resolveSibling("traces");
             Files.createDirectories(traces);
+            boolean captureCalculates = Boolean.getBoolean("opex.replay.capture");
             for (String name : Files.readAllLines(cases.resolve("index.txt"))) {
                 var data = new ObjectMapper().readTree(cases.resolve(name + ".json").toFile());
                 var fixture = new Fixture(data);
                 var lines = new ArrayList<String>();
+                var calls = new ArrayList<String>();
                 int step = 0;
                 for (JsonNode command : data.path("commands")) {
                     try {
-                        lines.add(fixture.mapper.writeValueAsString(fixture.run(command, ++step)));
+                        if (captureCalculates) {
+                            try (var trace = ExecutionTrace.capture()) {
+                                lines.add(fixture.mapper.writeValueAsString(fixture.run(command, ++step)));
+                                var captured = trace.trace().steps().stream()
+                                        .filter(item -> item.type().equals("enter")
+                                                && Set.of("opex.matchOrder", "opex.refundResting").contains(item.service()))
+                                        .map(item -> Map.of("service", item.service(), "inputs", item.facts())).toList();
+                                calls.add(fixture.mapper.writeValueAsString(captured));
+                            }
+                        } else {
+                            lines.add(fixture.mapper.writeValueAsString(fixture.run(command, ++step)));
+                        }
                     } catch (Exception | AssertionError failure) {
                         throw new IllegalStateException(name + " step " + step, failure);
                     }
                 }
                 Files.write(traces.resolve(name + ".oqe.trace"), lines, StandardCharsets.UTF_8);
+                if (captureCalculates) Files.write(traces.resolve(name + ".facts"), calls, StandardCharsets.UTF_8);
             }
         }
 
