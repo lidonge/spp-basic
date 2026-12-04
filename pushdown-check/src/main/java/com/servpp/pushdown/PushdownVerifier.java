@@ -50,7 +50,7 @@ public final class PushdownVerifier {
         shape(calc, "$", "format", "name", "pool", "parameters", "queries", "prefabs", "body");
         if (!text(calc, "format").equals("spp-calc/1")) throw fail("TARGET_UNKNOWN", "$.format", "Unknown calculate format.");
         identifier(text(calc, "name"), "$.name");
-        validatePool();
+        verifyPool(pool);
         var poolRef = map(calc, "pool");
         shape(poolRef, "$.pool", "name", "schemaHash");
         if (!text(pool, "name").equals(text(poolRef, "name"))
@@ -83,7 +83,18 @@ public final class PushdownVerifier {
         return cost;
     }
 
-    private void validatePool() {
+    /** Validates a standalone pool deployment before calculations may refer to it. */
+    public static void verifyPool(Map<String, Object> pool) {
+        try {
+            validatePool(pool);
+        } catch (PushdownException failure) {
+            throw failure;
+        } catch (IllegalArgumentException | ClassCastException failure) {
+            throw fail("POOL_SCHEMA", "$.pool", failure.getMessage());
+        }
+    }
+
+    private static void validatePool(Map<String, Object> pool) {
         shape(pool, "$.pool", "format", "name", "entity", "sequenceDomain", "fields", "primaryKey", "indexes", "sequence");
         if (!text(pool, "format").equals("spp-pool/1")) throw fail("POOL_SCHEMA", "$.pool", "Unknown pool format.");
         identifier(text(pool, "name"), "$.pool.name");
@@ -127,7 +138,7 @@ public final class PushdownVerifier {
         shape(query, path, "target", "terms", "index", "first", "order", "forUpdate");
         String target = text(query, "target");
         var parameter = parameters.get(target);
-        if (parameter == null) throw fail("POOL_MISMATCH", path, "Unknown query target " + target);
+        if (parameter == null || !parameter.pool()) throw fail("POOL_MISMATCH", path, "Expected a pool row or collection target.");
         if (!Boolean.TRUE.equals(query.get("forUpdate"))) throw fail("POOL_UNLOCKED", path, "A pool read must be locked.");
         int first = integer(query, "first");
         boolean collection = kind(parameter.type()).equals("collection");
