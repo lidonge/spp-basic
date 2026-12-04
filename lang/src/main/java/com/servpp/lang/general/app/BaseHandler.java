@@ -14,6 +14,14 @@ import org.antlr.v4.runtime.tree.TerminalNode;
 public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         IMapperHandler, IScopeHandler, IServicesHandler, IAnnotateHandler, ITablesHandler, IPhyHandler,
         IQuantumStoreHandler {
+    @Override public void enterPushdown(AppParser.PushdownContext ctx) {
+        var declaration = new com.servpp.lang.models.PushdownCompiler.Declaration(ctx.calculate.getText(), ctx.pool.getText());
+        getSppDomian().recordSource(declaration, ctx.getStart());
+        getCurrentRuleBlock().getPushdowns().add(declaration);
+    }
+
+    @Override public void exitPushdown(AppParser.PushdownContext ctx) { }
+
     @Override public void enterLegacyForm(AppParser.LegacyFormContext ctx) {
         try {
             getCurrentRuleBlock().getForms().add(new AppForm(ctx.name.getText(), ctx.role == null ? ctx.name.getText() : ctx.role.getText(), normalizeConfigValue(ctx.code.getText()),

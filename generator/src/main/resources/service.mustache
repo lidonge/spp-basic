@@ -68,12 +68,14 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
                 new Object[]{ {{parameterNamesJava}} })) {
         try {
 {{quantumExecutionRequirementStatement}}
+{{pushdownBudgetStatement}}
 {{businessNumberAssignmentStatement}}
 {{persistencePreparationStatement}}
 {{localServiceBindingStatement}}
         {{#physicalJavaStatements}}
         {{javaStatement}}
         {{/physicalJavaStatements}}
+{{pushdownTransferCompletion}}
 {{defaultPersistenceStatement}}
 {{roleHydrationStatement}}
 {{roleBindingCompletionStatement}}

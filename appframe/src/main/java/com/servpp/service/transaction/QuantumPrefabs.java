@@ -19,6 +19,15 @@ public final class QuantumPrefabs {
         return LOCAL.find(name, hash).apply(java.util.Arrays.asList(arguments));
     }
 
+    public static java.math.BigDecimal evaluateChecked(String name, String hash, java.math.BigDecimal... arguments) {
+        try {
+            return com.servpp.calc.CalcNumbers.bounded(evaluate(name, hash, arguments));
+        } catch (com.servpp.amount.AmountException failure) {
+            if (failure.numericBudget()) throw new ArithmeticException(com.servpp.calc.CalcNumbers.OVERFLOW);
+            throw failure;
+        }
+    }
+
     /** Registers a compiled artifact; the declared hash must be the hash of the text (idempotent per hash). */
     public static PrefabArtifact register(String canonicalText, String declaredHash) {
         PrefabArtifact artifact = PrefabArtifact.parse(canonicalText);

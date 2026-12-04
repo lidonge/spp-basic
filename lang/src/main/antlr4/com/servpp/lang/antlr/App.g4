@@ -19,6 +19,12 @@ ruleBlock
     | formHeader
     | replyTemplate
     | replyFormat
+    | pushdown
+    ;
+
+pushdown
+    : {"pushdown".equals(getCurrentToken().getText())}? Identifier calculate=Identifier
+      'to' pool=Identifier ';'
     ;
 
 annotatableRule

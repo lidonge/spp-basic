@@ -507,6 +507,22 @@ public class SppService extends SppClass{
 
     public List<IJavaStatement> getJavaStatements() { return getPhysicalJavaStatements(); }
 
+    private int pushdownReadLimit;
+    public int getPushdownReadLimit() { return pushdownReadLimit; }
+    public void setPushdownReadLimit(int limit) { pushdownReadLimit = limit; }
+
+    public String getPushdownBudgetStatement() {
+        if (pushdownReadLimit == 0) return "";
+        var budget = "com.servpp.calc.CalcBudget";
+        return "        var $sppBudget = new " + budget + "(" + budget + ".MAX_STEPS, " + budget + ".MAX_LEGS);"
+                + (isTransferCalculation() ? "\n        var $sppTransfers = new com.servpp.service.transaction."
+                        + "QuantumTransferExecution.CheckedTransfers();" : "");
+    }
+
+    public String getPushdownTransferCompletion() {
+        return pushdownReadLimit > 0 && isTransferCalculation() ? "        $sppTransfers.apply();" : "";
+    }
+
     public List<IJavaStatement> getPhysicalJavaStatements() {
         List<IJavaStatement> implementation = javaStatements;
         if (declaredQuantumService && javaStatements == declaredBusinessStatements && implementation != null)
@@ -2926,7 +2942,7 @@ public class SppService extends SppClass{
     public String getParameterSignatureJava() {
         return serviceBody.getSppLocalVarList().stream()
                 .map(parameter -> parameter.getServiceJavaType() + " " + parameter.getName())
-                .collect(java.util.stream.Collectors.joining(", "));
+                .collect(java.util.stream.Collectors.joining(","));
     }
 
     public String getParameterNamesJava() {
@@ -2936,7 +2952,7 @@ public class SppService extends SppClass{
 
     public String getRequestArgumentsJava() {
         return serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getRequestArgumentCall)
-                .collect(java.util.stream.Collectors.joining(", "));
+                .collect(java.util.stream.Collectors.joining(","));
     }
 
     public String getDirectArgumentCallJava() {

@@ -37,13 +37,7 @@ public class OpexLocalRuntimeTest {
     @Test public void replaySliceCasesThroughGeneratedJdbcScenarios() throws Exception {
         String caseDirectory = System.getProperty("opex.replay.cases");
         Path root = temporary.newFolder().toPath();
-        Path source = Files.createDirectory(root.resolve("source"));
-        for (String name : List.of("opex.spp", "opex.app", "opex.phy")) {
-            try (var stream = getClass().getResourceAsStream("/opex-trading/" + name)) {
-                Files.writeString(source.resolve(name), new String(stream.readAllBytes(), StandardCharsets.UTF_8)
-                        .replace("${JDBC}", JDBC));
-            }
-        }
+        Path source = source(root);
         Path cases = caseDirectory == null ? writeBidSweep(root) : Path.of(caseDirectory);
         GeneratedDatabaseFixture.run(root, source, "opex", Fixture.class, cases.toString());
         if (caseDirectory == null) {
@@ -55,6 +49,43 @@ public class OpexLocalRuntimeTest {
             assertEquals("sell second 110 1", last.path("fills").get(1).asText());
             assertEquals("sell low 100 0.5", last.path("fills").get(2).asText());
             assertEquals("BID 100 low:0.5", last.path("depth").get(0).asText());
+        }
+    }
+
+    @Test public void checkedTransferRejectsAnInexactAmountBeforeInsertingTheOrder() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        GeneratedDatabaseFixture.run(root, source(root), "opex", ScaleRejection.class, "");
+    }
+
+    private Path source(Path root) throws Exception {
+        Path source = Files.createDirectory(root.resolve("source"));
+        for (String name : List.of("opex.spp", "opex.app", "opex.phy")) {
+            try (var stream = getClass().getResourceAsStream("/opex-trading/" + name)) {
+                Files.writeString(source.resolve(name), new String(stream.readAllBytes(), StandardCharsets.UTF_8)
+                        .replace("${JDBC}", JDBC));
+            }
+        }
+        return source;
+    }
+
+    public static final class ScaleRejection {
+        public static void main(String[] arguments) throws Exception {
+            var mapper = new ObjectMapper();
+            var fixture = new Fixture(mapper.readTree("""
+                    {"pairs":[{"pair":"BTC_USDT", "leftFraction":"0.000001", "rightFraction":"0.000001"}],
+                     "users":{"alice":{"balances":{"BTC":"3","USDT":"400"}}}}
+                    """));
+            var order = mapper.readTree("""
+                    {"op":"new","ref":"inexact","user":"alice","side":"BID",
+                     "qty":"1.000001","price":"100.000001"}
+                    """);
+            var failure = assertThrows(RuntimeException.class, () -> fixture.run(order, 1));
+            Throwable cause = failure;
+            while (cause != null && !"QUANTUM_AMOUNT_SCALE".equals(cause.getMessage())) cause = cause.getCause();
+            assertNotNull(failure.toString(), cause);
+            assertEquals(0, fixture.value("Position.balance", "alice|USDT").compareTo(new BigDecimal("400")));
+            var orderType = Fixture.model("BookOrder");
+            assertTrue(TechnicalHydration.run(() -> fixture.runtime.getRepository().findAll("BookOrder", orderType)).isEmpty());
         }
     }
 

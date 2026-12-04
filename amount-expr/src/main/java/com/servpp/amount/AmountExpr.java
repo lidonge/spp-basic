@@ -173,7 +173,7 @@ public final class AmountExpr {
 
     private static BigDecimal bounded(BigDecimal value) {
         if (value.precision() > MAX_PRECISION || Math.abs((long) value.scale()) > MAX_PRECISION)
-            throw new AmountException(AmountException.ARITHMETIC, "intermediate result exceeds " + MAX_PRECISION + " digits");
+            throw new AmountException(AmountException.ARITHMETIC, "intermediate result exceeds " + MAX_PRECISION + " digits", true);
         return value;
     }
 

@@ -313,6 +313,10 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         throw new IllegalStateException("QUANTUM_TRANSFER_ENDPOINT_UNBOUND: " + property);
     }
 
+    void applyCheckedValue(Object participant, String property, BigDecimal value) {
+        writeNumberProperty(participant, property, value);
+    }
+
     /**
      * Transfers whose amount depends on balances. QService evaluates them itself, so they travel with the boundary
      * and the records stay provisional until the reply. For a LOCAL journal the store evaluates them here, in its

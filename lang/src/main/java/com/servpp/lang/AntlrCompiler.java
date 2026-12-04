@@ -83,7 +83,8 @@ public abstract class AntlrCompiler {
         byte[] bytes = reader.readAllBytes();
         reader.close();
         String sql = new String(bytes);
-        CharStream stream = new ANTLRInputStream(sql);
+        var stream = new ANTLRInputStream(sql);
+        stream.name = antlrFile.getPath();
         return stream;
     }
 }

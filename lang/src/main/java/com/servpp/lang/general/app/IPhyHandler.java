@@ -223,6 +223,7 @@ public interface IPhyHandler extends IApplicationHandler {
         adapter.setName(ctx.Identifier().getText());
         if (ctx.phyRepositoryAdapterName() == null)
             logSppError(ctx, "PHY repository " + adapter.getName() + " declares no adapter");
+        getSppDomian().recordSource(adapter, ctx.getStart());
         getCurrentRuleBlock().addRepositoryAdapter(adapter);
     }
 

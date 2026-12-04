@@ -41,6 +41,9 @@ public class RuleBlock {
         setSystemServiceEnabled("propertyTracking", enabled);
     }
 
+    private final List<com.servpp.lang.models.PushdownCompiler.Declaration> pushdowns = new ArrayList<>();
+    public List<com.servpp.lang.models.PushdownCompiler.Declaration> getPushdowns() { return pushdowns; }
+
     private final Map<String, AppSerialRule> serialRules = new java.util.LinkedHashMap<>();
     public Map<String, AppSerialRule> getSerialRules() { return serialRules; }
     private AppSerialRule currentSerialRule;

@@ -15,15 +15,23 @@ public final class AmountException extends RuntimeException {
     private final String code;
     private final String detail;
 
+    private final boolean numericBudget;
+
     public AmountException(String code, String detail) {
+        this(code, detail, false);
+    }
+
+    AmountException(String code, String detail, boolean numericBudget) {
         super(detail == null || detail.isEmpty() ? code : code + ": " + detail, null, false, false);
         this.code = code;
         this.detail = detail == null ? "" : detail;
+        this.numericBudget = numericBudget;
     }
 
     public String code() { return code; }
 
     public String detail() { return detail; }
+    public boolean numericBudget() { return numericBudget; }
 
     /** The code at the head of a message produced by {@link #getMessage()}, or null when it carries none. */
     public static String codeOf(String message) {

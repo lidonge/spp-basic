@@ -1,0 +1,37 @@
+domain calc;
+Entity Cell short cell, cells {
+    String(8) cellCode;
+    BigDecimal(24,8) level;
+    quantum BigDecimal(24,8) balance;
+}
+Contract Operands short operands {
+    BigDecimal left;
+    BigDecimal right;
+    int operation;
+    int places;
+}
+Role Answer short answer { BigDecimal value; }
+atomic query readPool(Cell[], Operands);
+atomic update savePool(Cell[]);
+atomic calculate externalCalc(Operands, Answer) { answer.value = operands.left; }
+atomic calculate measure(Operands, Cell[], Answer) {
+    if (operands.operation == 0) { answer.value = operands.left + operands.right; }
+    if (operands.operation == 1) { answer.value = operands.left - operands.right; }
+    if (operands.operation == 2) { answer.value = operands.left * operands.right; }
+    if (operands.operation == 3) { answer.value = operands.left / operands.right; }
+    if (operands.operation == 4) { answer.value = operands.left % operands.right; }
+    if (operands.operation == 5) { answer.value = roundDown(operands.left / operands.right, operands.places); }
+    if (operands.operation == 6) { answer.value = roundUp(operands.left / operands.right, operands.places); }
+    if (operands.operation == 7) { answer.value = roundHalfUp(operands.left, operands.places); }
+    if (operands.operation == 8) { answer.value = roundHalfEven(operands.left, operands.places); }
+    if (operands.operation == 9) { answer.value = roundHalfEven(operands.left / operands.right, operands.places); }
+    if (operands.operation == 10) { answer.value = roundUp(operands.left, operands.places); }
+    if (operands.operation == 11) { answer.value = roundDown(operands.left, operands.places); }
+    for (Cell cell : cells) { break; }
+}
+Scenario serial run(Operands, Cell[], Answer) {
+    transaction {
+        readPool(cells, operands);
+        measure(operands, cells, answer);
+    }
+}

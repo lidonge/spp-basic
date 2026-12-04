@@ -135,6 +135,58 @@ public final class QuantumTransferExecution {
         invocation.conservation.openCreated(owner, type, property, group);
     }
 
+    /** Stages fixed amounts from one checked calculate against the locked start snapshot. */
+    public static final class CheckedTransfers {
+        private record Endpoint(Object owner, String field, int precision, int scale) { }
+        private record Delta(Endpoint endpoint, java.math.BigDecimal amount) { }
+        private final java.util.Map<AmountTransferSpec.Position, Delta> deltas = new java.util.LinkedHashMap<>();
+
+        public void stage(com.servpp.calc.CalcBudget budget, java.math.BigDecimal amount,
+                          Object source, String sourceField, int sourcePrecision, int sourceScale,
+                          Object destination, String destinationField, int destinationPrecision, int destinationScale) {
+            QuantumConstraintProvider.check(amount != null && amount.signum() >= 0, "QUANTUM_TRANSFER_INVALID_AMOUNT");
+            if (amount.signum() == 0) return;
+            var conservation = conservation();
+            var debit = conservation.positionOf(source, sourceField);
+            var credit = conservation.positionOf(destination, destinationField);
+            if (debit.equals(credit)) return;
+            budget.transfer();
+            com.servpp.calc.CalcNumbers.storage(amount, sourcePrecision, sourceScale, true);
+            com.servpp.calc.CalcNumbers.storage(amount, destinationPrecision, destinationScale, true);
+            add(debit, new Endpoint(source, sourceField, sourcePrecision, sourceScale), amount.negate());
+            add(credit, new Endpoint(destination, destinationField, destinationPrecision, destinationScale), amount);
+        }
+
+        private void add(AmountTransferSpec.Position position, Endpoint endpoint, java.math.BigDecimal amount) {
+            deltas.merge(position, new Delta(endpoint, amount),
+                    (previous, next) -> new Delta(previous.endpoint(), previous.amount().add(next.amount())));
+        }
+
+        public void apply() {
+            if (deltas.isEmpty()) return;
+            var conservation = conservation();
+            var values = new java.util.LinkedHashMap<AmountTransferSpec.Position, java.math.BigDecimal>();
+            for (var entry : deltas.entrySet()) {
+                var delta = entry.getValue();
+                if (delta.amount().signum() == 0) continue;
+                var endpoint = delta.endpoint();
+                var value = conservation.startValue(endpoint.owner(), endpoint.field()).add(delta.amount());
+                values.put(entry.getKey(), com.servpp.calc.CalcNumbers.storage(value, endpoint.precision(), endpoint.scale(), false));
+            }
+            values.forEach((position, value) -> {
+                var endpoint = deltas.get(position).endpoint();
+                conservation.applyCheckedValue(endpoint.owner(), endpoint.field(), value);
+            });
+            if (!values.isEmpty()) applied();
+        }
+
+        private static QuantumConservationParticipant conservation() {
+            Invocation invocation = CURRENT.get();
+            if (invocation == null || invocation.conservation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
+            return invocation.conservation;
+        }
+    }
+
     public static void applied() {
         Invocation invocation = CURRENT.get();
         if (invocation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
