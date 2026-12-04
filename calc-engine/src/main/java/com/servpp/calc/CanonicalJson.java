@@ -16,8 +16,17 @@ public final class CanonicalJson {
     private CanonicalJson() { }
 
     public static byte[] encode(Object value) {
+        return encode(value, false);
+    }
+
+    /** Encodes bound business numbers directly as canonical decimal strings. */
+    public static byte[] encodeBusinessNumbers(Object value) {
+        return encode(value, true);
+    }
+
+    private static byte[] encode(Object value, boolean businessNumbers) {
         var json = new StringBuilder();
-        append(json, value);
+        append(json, value, businessNumbers);
         return json.toString().getBytes(StandardCharsets.UTF_8);
     }
 
@@ -33,25 +42,26 @@ public final class CanonicalJson {
         return value.signum() == 0 ? "0" : value.stripTrailingZeros().toPlainString();
     }
 
-    private static void append(StringBuilder json, Object value) {
+    private static void append(StringBuilder json, Object value, boolean businessNumbers) {
         switch (value) {
             case null -> json.append("null");
             case Boolean flag -> json.append(flag);
             case Integer integer -> json.append(integer);
             case Long integer -> json.append(integer);
+            case BigDecimal decimal when businessNumbers -> string(json, decimal(decimal));
             case String string -> string(json, string);
             case List<?> values -> {
                 json.append('[');
                 boolean comma = false;
                 for (Object element : values) {
                     if (comma) json.append(',');
-                    append(json, element);
+                    append(json, element, businessNumbers);
                     comma = true;
                 }
                 json.append(']');
             }
             case Map<?, ?> fields -> {
-                var keys = new ArrayList<String>();
+                var keys = new ArrayList<String>(fields.size());
                 for (Object key : fields.keySet()) {
                     if (!(key instanceof String text)) throw new IllegalArgumentException("Expected a string JSON key");
                     keys.add(text);
@@ -63,7 +73,7 @@ public final class CanonicalJson {
                     if (comma) json.append(',');
                     string(json, key);
                     json.append(':');
-                    append(json, fields.get(key));
+                    append(json, fields.get(key), businessNumbers);
                     comma = true;
                 }
                 json.append('}');

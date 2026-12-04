@@ -2,6 +2,7 @@ package com.servpp.calc;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,7 +12,7 @@ import java.util.Set;
 
 import static com.servpp.calc.CalcTree.*;
 
-/** Evaluates a checked tree against already locked rows. The host owns identity, bounds and atomic commit. */
+/** Compiles a checked tree and evaluates it against already locked rows. The host owns identity, bounds and atomic commit. */
 public final class CalcInterpreter {
     public static final Set<String> ROUNDING = Set.of("roundUp", "roundDown", "roundHalfUp", "roundHalfEven", "floor", "ceil");
     public static final Set<String> NUMERIC = Set.of("roundUp", "roundDown", "roundHalfUp", "roundHalfEven",
@@ -35,20 +36,136 @@ public final class CalcInterpreter {
     private record Delta(Endpoint endpoint, BigDecimal amount) { }
 
     private final Map<String, Object> types = new LinkedHashMap<>();
-    private final IdentityHashMap<Map<String, Object>, Map<String, Object>> rowTypes = new IdentityHashMap<>();
-    private final Map<String, Object> prefabHashes;
+    private final IdentityHashMap<Map<String, Object>, Map<String, Object>> rowTypes;
     private final Prefabs prefabs;
     private final CalcBudget budget;
     private final List<Transfer> transfers = new ArrayList<>();
 
-    private CalcInterpreter(Map<String, Object> calc, Map<String, Object> pool, Prefabs prefabs, CalcBudget budget) {
+    private record Slot(int index, Map<String, Object> type) { }
+    private record Parameter(String name, Slot slot, boolean output) { }
+
+    private static final class Slots {
+        private int size;
+
+        Slot allocate(Map<String, Object> type) {
+            return new Slot(size++, type);
+        }
+    }
+
+    private record Scope(Map<String, Slot> names, Slots slots) {
+        Scope() { this(new HashMap<>(), new Slots()); }
+
+        Scope child() { return new Scope(new HashMap<>(names), slots); }
+
+        Slot declare(String name, Map<String, Object> type) {
+            Slot slot = slots.allocate(type);
+            names.put(name, slot);
+            return slot;
+        }
+
+        Slot resolve(String name) {
+            var slot = names.get(name);
+            if (slot == null) throw new IllegalArgumentException("Unknown binding " + name);
+            return slot;
+        }
+    }
+    private record Query(String target, int limit) { }
+
+    @FunctionalInterface
+    private interface Expression {
+        Object evaluate(CalcInterpreter engine, Object[] frame);
+
+        default boolean test(CalcInterpreter engine, Object[] frame) {
+            return (Boolean) evaluate(engine, frame);
+        }
+
+        default BigDecimal decimal(CalcInterpreter engine, Object[] frame) {
+            return number(evaluate(engine, frame));
+        }
+    }
+
+    @FunctionalInterface
+    private interface Statement {
+        boolean execute(CalcInterpreter engine, Object[] frame);
+    }
+
+    /** An execution plan shared across invocations. The checked artifact must be read-only. */
+    public static final class Plan {
+        private final List<Parameter> parameters;
+        private final Map<String, Query> queries;
+        private final Map<String, Object> types;
+        private final List<Statement> body;
+        private final int slots;
+
+        private Plan(Map<String, Object> calc, Map<String, Object> pool) {
+            var scope = new Scope();
+            parameters = CalcTree.<Map<String, Object>>list(calc, "parameters").stream().map(parameter -> {
+                String name = text(parameter, "name");
+                return new Parameter(name, scope.declare(name, map(parameter, "type")), "out".equals(parameter.get("mode")));
+            }).toList();
+            var declarations = new HashMap<String, Query>();
+            map(calc, "queries").forEach((name, value) -> {
+                var query = map(value);
+                declarations.put(name, new Query(text(query, "target"), integer(query, "first")));
+            });
+            queries = Map.copyOf(declarations);
+            var knownTypes = new LinkedHashMap<String, Object>();
+            var entity = text(pool, "entity");
+            knownTypes.put(entity, object("kind", "record", "name", entity, "fields", map(pool, "fields")));
+            for (var parameter : parameters) register(parameter.slot().type(), knownTypes);
+            types = Map.copyOf(knownTypes);
+            body = compileStatements(list(calc, "body"), map(calc, "prefabs"), scope);
+            slots = scope.slots().size;
+        }
+
+        public Result execute(String query, Map<String, Object> arguments, Prefabs prefabs,
+                              CalcBudget budget, RowCopies rowCopies) {
+            return execute(query, arguments, prefabs, budget, Objects.requireNonNull(rowCopies), new IdentityHashMap<>());
+        }
+
+        /**
+         * Runs with invocation-owned, mutable rows that the host has already bound to the checked types.
+         * The identity map associates each bound row with its field declarations. The engine may modify both.
+         */
+        public Result executeOwned(String query, Map<String, Object> arguments, Prefabs prefabs, CalcBudget budget,
+                                   IdentityHashMap<Map<String, Object>, Map<String, Object>> rowTypes) {
+            return execute(query, arguments, prefabs, budget, null, Objects.requireNonNull(rowTypes));
+        }
+
+        private Result execute(String query, Map<String, Object> arguments, Prefabs prefabs, CalcBudget budget,
+                               RowCopies rowCopies, IdentityHashMap<Map<String, Object>, Map<String, Object>> rowTypes) {
+            var interpreter = new CalcInterpreter(types, prefabs, budget, rowTypes);
+            var frame = new Object[slots];
+            var copies = rowCopies == null ? null : new IdentityHashMap<Object, Object>();
+            var declaration = queries.get(query);
+            if (declaration == null) throw new IllegalArgumentException("Unknown query " + query);
+            for (var parameter : parameters) {
+                String name = parameter.name();
+                var type = parameter.slot().type();
+                Object input = arguments.get(name);
+                if (name.equals(declaration.target()) && input instanceof List<?> rows)
+                    budget.pool(rows, rows.size(), declaration.limit());
+                if (input == null && parameter.output()) input = interpreter.construct(type);
+                else if (rowCopies != null) input = interpreter.copy(input, type, copies, rowCopies);
+                frame[parameter.slot().index()] = input;
+            }
+            interpreter.statements(body, frame);
+            var values = new LinkedHashMap<String, Object>();
+            for (var parameter : parameters) values.put(parameter.name(), frame[parameter.slot().index()]);
+            return new Result(values, List.copyOf(interpreter.transfers), interpreter.netChanges());
+        }
+    }
+
+    private CalcInterpreter(Map<String, Object> types, Prefabs prefabs, CalcBudget budget,
+                            IdentityHashMap<Map<String, Object>, Map<String, Object>> rowTypes) {
+        this.types.putAll(types);
         this.prefabs = prefabs;
         this.budget = budget;
-        this.prefabHashes = map(calc, "prefabs");
-        var entity = text(pool, "entity");
-        types.put(entity, object("kind", "record", "name", entity, "fields", map(pool, "fields")));
-        for (Map<String, Object> parameter : CalcTree.<Map<String, Object>>list(calc, "parameters"))
-            register(map(parameter, "type"));
+        this.rowTypes = rowTypes;
+    }
+
+    public static Plan compile(Map<String, Object> calc, Map<String, Object> pool) {
+        return new Plan(calc, pool);
     }
 
     public static Result execute(Map<String, Object> calc, Map<String, Object> pool, String query,
@@ -58,51 +175,54 @@ public final class CalcInterpreter {
 
     public static Result execute(Map<String, Object> calc, Map<String, Object> pool, String query,
                                  Map<String, Object> arguments, Prefabs prefabs, CalcBudget budget, RowCopies rowCopies) {
-        var interpreter = new CalcInterpreter(calc, pool, prefabs, budget);
-        var parameters = new LinkedHashMap<String, Object>();
-        var parameterTypes = new LinkedHashMap<String, Map<String, Object>>();
-        var copies = new IdentityHashMap<Object, Object>();
-        var declaration = map(map(calc, "queries"), query);
-        String readTarget = text(declaration, "target");
-        for (Map<String, Object> parameter : CalcTree.<Map<String, Object>>list(calc, "parameters")) {
-            String name = text(parameter, "name");
-            var type = map(parameter, "type");
-            Object input = arguments.get(name);
-            if (name.equals(readTarget) && input instanceof List<?> rows)
-                budget.pool(rows, rows.size(), integer(declaration, "first"));
-            if (input == null && "out".equals(parameter.get("mode")))
-                input = interpreter.construct(object("type", type));
-            else input = interpreter.copy(input, type, copies, rowCopies);
-            parameters.put(name, input);
-            parameterTypes.put(name, type);
-        }
-        interpreter.statements(list(calc, "body"), new Frame(null, parameters, parameterTypes));
-        return new Result(parameters, List.copyOf(interpreter.transfers), interpreter.netChanges());
+        return compile(calc, pool).execute(query, arguments, prefabs, budget, rowCopies);
     }
 
-    /** Operator-level entry point used by hosts and the generated-Java consistency tests. */
+    /** Operator-level entry point used by the generated-Java consistency tests. */
     public static Object evaluate(Map<String, Object> expression, Map<String, Object> inputs) {
-        var blank = object("prefabs", Map.of(), "parameters", List.of());
-        var engine = new CalcInterpreter(blank, object("entity", "", "fields", Map.of()),
-                (name, hash, values) -> { throw new IllegalArgumentException("Unknown prefab " + name); },
-                new CalcBudget(0, 0));
-        return engine.expression(expression, new Frame(null, inputs, Map.of()));
+        var engine = new CalcInterpreter(Map.of(), (name, hash, values) -> {
+            throw new IllegalArgumentException("Unknown prefab " + name);
+        }, new CalcBudget(0, 0), new IdentityHashMap<>());
+        var scope = new Scope();
+        var frame = new Object[inputs.size()];
+        inputs.forEach((name, value) -> frame[scope.declare(name, null).index()] = value);
+        return compileExpression(expression, Map.of(), scope).evaluate(engine, frame);
     }
 
-    private void register(Map<String, Object> type) {
+    /** Prepares a checked query operand, which can only be a literal or a reference. */
+    public static java.util.function.Function<Map<String, Object>, Object> compileQueryOperand(Map<String, Object> operand) {
+        return switch (text(operand, "kind")) {
+            case "literal" -> {
+                Object value = literal(operand);
+                yield inputs -> value;
+            }
+            case "ref" -> {
+                List<String> path = list(operand, "path");
+                String root = path.getFirst();
+                yield inputs -> {
+                    if (!inputs.containsKey(root)) throw new IllegalArgumentException("Unknown binding " + root);
+                    return boundedReference(readPath(inputs.get(root), path, path.size()));
+                };
+            }
+            default -> throw new IllegalArgumentException("Unsupported query operand");
+        };
+    }
+
+    private static void register(Map<String, Object> type, Map<String, Object> types) {
         switch (text(type, "kind")) {
             case "record" -> {
                 if (types.putIfAbsent(text(type, "name"), type) == null)
-                    map(type, "fields").values().forEach(field -> register(map(map(field), "type")));
+                    map(type, "fields").values().forEach(field -> register(map(map(field), "type"), types));
             }
-            case "collection" -> register(map(type, "element"));
+            case "collection" -> register(map(type, "element"), types);
             default -> { }
         }
     }
 
     private Object copy(Object value, Map<String, Object> type, IdentityHashMap<Object, Object> copies, RowCopies rowCopies) {
         if (value == null) return null;
-        if (copies.containsKey(value)) return copies.get(value);
+        Object previous = copies.get(value);
+        if (previous != null) return previous;
         if (value instanceof List<?> list) {
             var result = new ArrayList<>();
             copies.put(value, result);
@@ -120,7 +240,8 @@ public final class CalcInterpreter {
             rowCopies.copied(original, result);
             return result;
         }
-        if (Set.of("decimal", "integer").contains(type.get("kind"))) {
+        Object kind = type.get("kind");
+        if ("decimal".equals(kind) || "integer".equals(kind)) {
             BigDecimal number = value instanceof BigDecimal decimal ? decimal : new BigDecimal(value.toString());
             return store(number, type);
         }
@@ -133,48 +254,93 @@ public final class CalcInterpreter {
         return map(types, text(type, kind.equals("association") ? "entity" : "name"));
     }
 
-    private boolean statements(List<Map<String, Object>> body, Frame frame) {
-        for (var node : body) {
+    private boolean statements(List<Statement> body, Object[] frame) {
+        for (var statement : body) {
             budget.step();
-            switch (text(node, "op")) {
-                case "let" -> {
-                    String name = text(node, "name");
-                    var type = map(node, "type");
-                    frame.values.put(name, store(expression(map(node, "value"), frame), type));
-                    frame.types.put(name, type);
-                }
-                case "set" -> assign(list(node, "target"), expression(map(node, "value"), frame), frame);
-                case "if" -> {
-                    if (statements(list(node, condition(map(node, "test"), frame) ? "then" : "else"), new Frame(frame)))
-                        return true;
-                }
-                case "require" -> {
-                    if (!condition(map(node, "cond"), frame)) throw new CalcRejection(text(node, "code"));
-                }
-                case "for" -> {
-                    Object source = reference(list(node, "source"), frame);
-                    if (source instanceof List<?> rows) for (Object row : List.copyOf(rows)) {
-                        var local = new Frame(frame);
-                        local.values.put(text(node, "name"), row);
-                        if (statements(list(node, "body"), local)) break;
-                    }
-                }
-                case "break" -> { return true; }
-                case "append" -> {
-                    List<String> path = list(node, "target");
-                    assign(path, append(reference(path, frame), expression(map(node, "value"), frame)), frame);
-                }
-                case "transfer" -> transfer(node, frame);
-                default -> throw new IllegalArgumentException("Unknown statement " + node.get("op"));
-            }
+            if (statement.execute(this, frame)) return true;
         }
         return false;
     }
 
-    private void transfer(Map<String, Object> node, Frame frame) {
-        Endpoint from = endpoint(list(node, "from"), frame);
-        Endpoint to = endpoint(list(node, "to"), frame);
-        BigDecimal amount = number(expression(map(node, "amount"), frame));
+    private static List<Statement> compileStatements(List<Map<String, Object>> body, Map<String, Object> prefabs,
+                                                     Scope scope) {
+        var statements = new ArrayList<Statement>(body.size());
+        for (var node : body) statements.add(compileStatement(node, prefabs, scope));
+        return List.copyOf(statements);
+    }
+
+    private static Statement compileStatement(Map<String, Object> node, Map<String, Object> prefabs, Scope scope) {
+        return switch (text(node, "op")) {
+            case "let" -> {
+                var name = text(node, "name");
+                var type = map(node, "type");
+                var value = compileExpression(map(node, "value"), prefabs, scope);
+                var slot = scope.declare(name, type);
+                yield (engine, frame) -> {
+                    frame[slot.index()] = store(value.evaluate(engine, frame), type);
+                    return false;
+                };
+            }
+            case "set" -> {
+                var target = path(list(node, "target"), scope);
+                var value = compileExpression(map(node, "value"), prefabs, scope);
+                yield (engine, frame) -> {
+                    engine.assign(target, value.evaluate(engine, frame), frame);
+                    return false;
+                };
+            }
+            case "if" -> {
+                var test = compileExpression(map(node, "test"), prefabs, scope);
+                var yes = compileStatements(list(node, "then"), prefabs, scope.child());
+                var no = compileStatements(list(node, "else"), prefabs, scope.child());
+                yield (engine, frame) -> engine.statements(test.test(engine, frame) ? yes : no, frame);
+            }
+            case "require" -> {
+                var condition = compileExpression(map(node, "cond"), prefabs, scope);
+                var code = text(node, "code");
+                yield (engine, frame) -> {
+                    if (!condition.test(engine, frame)) throw new CalcRejection(code);
+                    return false;
+                };
+            }
+            case "for" -> {
+                var source = path(list(node, "source"), scope);
+                var local = scope.child();
+                var rowSlot = local.declare(text(node, "name"), map(source.root().type(), "element"));
+                var body = compileStatements(list(node, "body"), prefabs, local);
+                yield (engine, frame) -> {
+                    if (source.read(frame) instanceof List<?> rows) {
+                        for (Object row : List.copyOf(rows)) {
+                            frame[rowSlot.index()] = row;
+                            if (engine.statements(body, frame)) break;
+                        }
+                    }
+                    return false;
+                };
+            }
+            case "break" -> (engine, frame) -> true;
+            case "append" -> {
+                var target = path(list(node, "target"), scope);
+                var value = compileExpression(map(node, "value"), prefabs, scope);
+                yield (engine, frame) -> {
+                    engine.assign(target, append(target.read(frame), value.evaluate(engine, frame)), frame);
+                    return false;
+                };
+            }
+            case "transfer" -> {
+                var from = path(list(node, "from"), scope);
+                var to = path(list(node, "to"), scope);
+                var amount = compileExpression(map(node, "amount"), prefabs, scope);
+                yield (engine, frame) -> {
+                    engine.transfer(from.endpoint(frame), to.endpoint(frame), amount.decimal(engine, frame));
+                    return false;
+                };
+            }
+            default -> throw new IllegalArgumentException("Unknown statement " + node.get("op"));
+        };
+    }
+
+    private void transfer(Endpoint from, Endpoint to, BigDecimal amount) {
         if (amount.signum() < 0) throw new ArithmeticException("QUANTUM_TRANSFER_INVALID_AMOUNT");
         if (amount.signum() == 0 || from.row == to.row && from.field.equals(to.field)) return;
         budget.transfer();
@@ -213,16 +379,25 @@ public final class CalcInterpreter {
         else fields.put(endpoint.field(), new Delta(previous.endpoint(), previous.amount().add(amount)));
     }
 
-    private Endpoint endpoint(List<String> path, Frame frame) {
-        return new Endpoint(map(reference(path.subList(0, path.size() - 1), frame)), path.getLast());
+    private record Path(Slot root, List<String> fields) {
+        Object read(Object[] frame) {
+            return readPath(frame[root.index()], fields, fields.size());
+        }
+
+        Endpoint endpoint(Object[] frame) {
+            return new Endpoint(map(readPath(frame[root.index()], fields, fields.size() - 1)), fields.getLast());
+        }
     }
 
-    private void assign(List<String> path, Object value, Frame frame) {
-        if (path.size() == 1) {
-            Frame target = frame.owner(path.getFirst());
-            target.values.put(path.getFirst(), store(value, target.types.get(path.getFirst())));
+    private static Path path(List<String> path, Scope scope) {
+        return new Path(scope.resolve(path.getFirst()), path);
+    }
+
+    private void assign(Path path, Object value, Object[] frame) {
+        if (path.fields().size() == 1) {
+            frame[path.root().index()] = store(value, path.root().type());
         } else {
-            Endpoint target = endpoint(path, frame);
+            Endpoint target = path.endpoint(frame);
             target.row.put(target.field, store(value, map(map(rowTypes.get(target.row), target.field), "type")));
         }
     }
@@ -237,43 +412,58 @@ public final class CalcInterpreter {
         return value;
     }
 
-    private static Object reference(List<String> path, Frame frame) {
-        Object value = frame.owner(path.getFirst()).values.get(path.getFirst());
-        for (int part = 1; part < path.size(); part++) value = map(value).get(path.get(part));
+    private static Object readPath(Object value, List<String> path, int size) {
+        for (int part = 1; part < size; part++) value = map(value).get(path.get(part));
         return value;
     }
 
-    private Object expression(Map<String, Object> node, Frame frame) {
+    private static Object boundedReference(Object value) {
+        return value instanceof BigDecimal number ? CalcNumbers.bounded(number) : value;
+    }
+
+    private static Object literal(Map<String, Object> node) {
+        return text(map(node, "type"), "kind").equals("decimal")
+                ? CalcNumbers.literal(text(node, "value")) : node.get("value");
+    }
+
+    private static Expression compileExpression(Map<String, Object> node, Map<String, Object> prefabs, Scope scope) {
         return switch (text(node, "kind")) {
-            case "literal" -> text(map(node, "type"), "kind").equals("decimal")
-                    ? CalcNumbers.literal(text(node, "value")) : node.get("value");
+            case "literal" -> {
+                Object value = literal(node);
+                yield (engine, frame) -> value;
+            }
             case "ref" -> {
-                Object value = reference(list(node, "path"), frame);
-                yield value instanceof BigDecimal number ? CalcNumbers.bounded(number) : value;
+                var path = path(list(node, "path"), scope);
+                yield (engine, frame) -> boundedReference(path.read(frame));
             }
             case "unary" -> {
-                var operand = map(node, "value");
+                var operand = compileExpression(map(node, "value"), prefabs, scope);
                 yield switch (text(node, "op")) {
-                    case "!" -> !condition(operand, frame);
-                    case "-" -> number(expression(operand, frame)).negate();
-                    case "+" -> number(expression(operand, frame));
+                    case "!" -> (engine, frame) -> !operand.test(engine, frame);
+                    case "-" -> (engine, frame) -> operand.decimal(engine, frame).negate();
+                    case "+" -> operand::decimal;
                     default -> throw new IllegalArgumentException("Unknown unary operator");
                 };
             }
-            case "binary" -> binary(node, frame);
-            case "call" -> call(node, frame);
-            case "new" -> construct(node);
-            case "append" -> append(expression(map(node, "target"), frame), expression(map(node, "value"), frame));
+            case "binary" -> compileBinary(text(node, "op"), compileExpression(map(node, "left"), prefabs, scope),
+                    compileExpression(map(node, "right"), prefabs, scope));
+            case "call" -> compileCall(node, prefabs, scope);
+            case "new" -> {
+                var type = map(node, "type");
+                yield (engine, frame) -> engine.construct(type);
+            }
+            case "append" -> {
+                var target = compileExpression(map(node, "target"), prefabs, scope);
+                var value = compileExpression(map(node, "value"), prefabs, scope);
+                yield (engine, frame) -> append(target.evaluate(engine, frame), value.evaluate(engine, frame));
+            }
             default -> throw new IllegalArgumentException("Unknown expression " + node.get("kind"));
         };
     }
 
-    private Object construct(Map<String, Object> node) {
-        var type = map(node, "type");
-        if (text(type, "kind").equals("collection")) {
-            return new ArrayList<>();
-        }
-        register(type);
+    private Object construct(Map<String, Object> type) {
+        if (text(type, "kind").equals("collection")) return new ArrayList<>();
+        register(type, types);
         var row = new LinkedHashMap<String, Object>();
         var fields = map(resolve(type), "fields");
         rowTypes.put(row, fields);
@@ -283,22 +473,17 @@ public final class CalcInterpreter {
         return row;
     }
 
-    private Object binary(Map<String, Object> node, Frame frame) {
-        String operator = text(node, "op");
-        var left = map(node, "left");
-        var right = map(node, "right");
-        if (operator.equals("&&")) return condition(left, frame) && condition(right, frame);
-        if (operator.equals("||")) return condition(left, frame) || condition(right, frame);
-        Object a = expression(left, frame);
-        Object b = expression(right, frame);
+    private static Expression compileBinary(String operator, Expression left, Expression right) {
         return switch (operator) {
-            case "==" -> equal(a, b);
-            case "!=" -> !equal(a, b);
-            case "<" -> number(a).compareTo(number(b)) < 0;
-            case "<=" -> number(a).compareTo(number(b)) <= 0;
-            case ">" -> number(a).compareTo(number(b)) > 0;
-            case ">=" -> number(a).compareTo(number(b)) >= 0;
-            default -> CalcNumbers.binary(operator, number(a), number(b));
+            case "&&" -> (engine, frame) -> left.test(engine, frame) && right.test(engine, frame);
+            case "||" -> (engine, frame) -> left.test(engine, frame) || right.test(engine, frame);
+            case "==" -> (engine, frame) -> equal(left.evaluate(engine, frame), right.evaluate(engine, frame));
+            case "!=" -> (engine, frame) -> !equal(left.evaluate(engine, frame), right.evaluate(engine, frame));
+            case "<" -> (engine, frame) -> left.decimal(engine, frame).compareTo(right.decimal(engine, frame)) < 0;
+            case "<=" -> (engine, frame) -> left.decimal(engine, frame).compareTo(right.decimal(engine, frame)) <= 0;
+            case ">" -> (engine, frame) -> left.decimal(engine, frame).compareTo(right.decimal(engine, frame)) > 0;
+            case ">=" -> (engine, frame) -> left.decimal(engine, frame).compareTo(right.decimal(engine, frame)) >= 0;
+            default -> (engine, frame) -> CalcNumbers.binary(operator, left.decimal(engine, frame), right.decimal(engine, frame));
         };
     }
 
@@ -306,28 +491,41 @@ public final class CalcInterpreter {
         return a instanceof BigDecimal left && b instanceof BigDecimal right ? left.compareTo(right) == 0 : Objects.equals(a, b);
     }
 
-    private BigDecimal call(Map<String, Object> node, Frame frame) {
+    private static Expression compileCall(Map<String, Object> node, Map<String, Object> prefabs, Scope scope) {
         String name = text(node, "name");
         List<Map<String, Object>> args = list(node, "args");
         if (ROUNDING.contains(name)) {
             var input = args.getFirst();
-            var places = args.size() == 1 ? BigDecimal.ZERO : number(expression(args.get(1), frame));
-            if (args.size() == 2 && "binary".equals(input.get("kind")) && "/".equals(input.get("op")))
-                return CalcNumbers.divideRounded(number(expression(map(input, "left"), frame)),
-                        number(expression(map(input, "right"), frame)), places, CalcNumbers.rounding(name));
-            return CalcNumbers.round(number(expression(input, frame)), places, CalcNumbers.rounding(name));
+            var mode = CalcNumbers.rounding(name);
+            Expression places = args.size() == 1 ? (engine, frame) -> BigDecimal.ZERO : compileExpression(args.get(1), prefabs, scope);
+            if (args.size() == 2 && "binary".equals(input.get("kind")) && "/".equals(input.get("op"))) {
+                var left = compileExpression(map(input, "left"), prefabs, scope);
+                var right = compileExpression(map(input, "right"), prefabs, scope);
+                return (engine, frame) -> {
+                    var scale = places.decimal(engine, frame);
+                    return CalcNumbers.divideRounded(left.decimal(engine, frame), right.decimal(engine, frame), scale, mode);
+                };
+            }
+            var value = compileExpression(input, prefabs, scope);
+            return (engine, frame) -> {
+                var scale = places.decimal(engine, frame);
+                return CalcNumbers.round(value.decimal(engine, frame), scale, mode);
+            };
         }
-        var values = args.stream().map(arg -> number(expression(arg, frame))).toList();
+        var operands = args.stream().map(arg -> compileExpression(arg, prefabs, scope)).toList();
         return switch (name) {
-            case "abs" -> values.getFirst().abs();
-            case "min" -> values.getFirst().min(values.get(1));
-            case "max" -> values.getFirst().max(values.get(1));
-            default -> CalcNumbers.bounded(prefabs.evaluate(name, text(prefabHashes, name), values));
+            case "abs" -> (engine, frame) -> operands.getFirst().decimal(engine, frame).abs();
+            case "min" -> (engine, frame) -> operands.getFirst().decimal(engine, frame).min(operands.get(1).decimal(engine, frame));
+            case "max" -> (engine, frame) -> operands.getFirst().decimal(engine, frame).max(operands.get(1).decimal(engine, frame));
+            default -> {
+                String hash = text(prefabs, name);
+                yield (engine, frame) -> {
+                    var values = new ArrayList<BigDecimal>(operands.size());
+                    for (var operand : operands) values.add(operand.decimal(engine, frame));
+                    return CalcNumbers.bounded(engine.prefabs.evaluate(name, hash, values));
+                };
+            }
         };
-    }
-
-    private boolean condition(Map<String, Object> expression, Frame frame) {
-        return (Boolean) expression(expression, frame);
     }
 
     private static BigDecimal number(Object value) {
@@ -341,13 +539,4 @@ public final class CalcInterpreter {
         return result;
     }
 
-    private record Frame(Frame parent, Map<String, Object> values, Map<String, Map<String, Object>> types) {
-        Frame(Frame parent) { this(parent, new LinkedHashMap<>(), new LinkedHashMap<>()); }
-
-        Frame owner(String name) {
-            if (values.containsKey(name)) return this;
-            if (parent != null) return parent.owner(name);
-            throw new IllegalArgumentException("Unknown binding " + name);
-        }
-    }
 }
