@@ -39,7 +39,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
     	{{/sppFieldList}}
     }
 
-    private void {{funcName}}({{#serviceBody.sppLocalVarList}}{{^-first}},{{/-first}}{{serviceJavaType}} {{name}}{{/serviceBody.sppLocalVarList}}){
+    private void {{funcName}}({{parameterSignatureJava}}){
 {{scenarioBodyJava}}
     }
 
@@ -73,7 +73,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
             {{#responseSuffix}}{{name}}{{responseSuffix}} ret;{{/responseSuffix}}
             try {
                 {{#responseSuffix}}ret = {{/responseSuffix}}SagaExecutionContext.execute(getName(), () -> {
-                    {{funcName}}({{#serviceBody.sppLocalVarList}}{{^-first}},{{/-first}}{{requestArgumentCall}}{{/serviceBody.sppLocalVarList}});
+                    {{funcName}}({{requestArgumentsJava}});
                     {{#responseSuffix}}{{name}}{{responseSuffix}} result = new {{name}}{{responseSuffix}}(); return result;{{/responseSuffix}}
                     {{^responseSuffix}}return null;{{/responseSuffix}}
                 });

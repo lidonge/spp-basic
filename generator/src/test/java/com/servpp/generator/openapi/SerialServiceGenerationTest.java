@@ -30,7 +30,7 @@ public class SerialServiceGenerationTest {
             domain ledger;
             Contract Voucher short voucher {
                 String voucherCode; String branch; DateTime businessDate; String reference; int seqNo;
-                String logNumber; String stamp; boolean rejected;
+                String logNumber; String stamp; boolean rejected; BigDecimal(8,2) decimalSeq;
             }
             atomic update storeVoucher(Voucher);
             Enum Fault { REJECTED }
@@ -75,9 +75,11 @@ public class SerialServiceGenerationTest {
                     scope branch; range 1..3 wrap; format "{branch}-{seq:4}";
                 }
                 serial numberSerial using memoryEngine { scope branch; range 100..9999; }
+                serial decimalSerial using memoryEngine { scope branch; range 100..9999; }
                 """, """
                 auto Voucher.reference serial voucherSerial;
                 auto Voucher.seqNo serial numberSerial;
+                auto Voucher.decimalSeq serial decimalSerial;
                 auto Voucher.logNumber context transactionLogNumber;
                 """, """
                 technical service memoryEngine { implementation: "com.servpp.service.serial.InMemorySerialEngine"; config store = "t1"; }
@@ -103,6 +105,8 @@ public class SerialServiceGenerationTest {
             assertEquals("100", fixture.column("a1", "seqNo"));
             assertEquals("101", fixture.column("a2", "seqNo"));
             assertEquals("per scope independence", "100", fixture.column("b1", "seqNo"));
+            assertEquals("100.00", fixture.column("a1", "decimalSeq"));
+            assertEquals("101.00", fixture.column("a2", "decimalSeq"));
             assertEquals("TL-0001", fixture.column("a1", "logNumber"));
             try { fixture.record("x", "B1", false); fail("context identifier must come from the ingress"); }
             catch (RuntimeException expected) { assertTrue(String.valueOf(expected.getMessage()), true); }

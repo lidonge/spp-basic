@@ -62,10 +62,10 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 {{persistenceRuleMethods}}
 {{localDelegateMetadataMethod}}
     @Override
-	public void {{funcName}}({{#serviceBody.sppLocalVarList}}{{^-first}},{{/-first}}{{serviceJavaType}} {{name}}{{/serviceBody.sppLocalVarList}}){
+	public void {{funcName}}({{parameterSignatureJava}}){
         com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
         try (var $sppTrace = com.servpp.service.trace.ExecutionTrace.enter(sppTraceSite(),
-                new Object[]{ {{#serviceBody.sppLocalVarList}}{{^-first}}, {{/-first}}{{name}}{{/serviceBody.sppLocalVarList}} })) {
+                new Object[]{ {{parameterNamesJava}} })) {
         try {
 {{quantumExecutionRequirementStatement}}
 {{businessNumberAssignmentStatement}}
@@ -93,7 +93,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 {{#entryExecution}}
         java.util.function.Supplier<Object> action = () -> {
 {{/entryExecution}}
-        {{#entryExecution}}    {{/entryExecution}}{{checkExecutionPrefix}}{{funcName}}({{#serviceBody.sppLocalVarList}}{{^-first}},{{/-first}}{{requestArgumentCall}}{{/serviceBody.sppLocalVarList}}){{checkExecutionSuffix}};
+        {{#entryExecution}}    {{/entryExecution}}{{checkExecutionPrefix}}{{funcName}}({{requestArgumentsJava}}){{checkExecutionSuffix}};
         {{#entryExecution}}    {{/entryExecution}}{{name}}{{responseSuffix}} ret = new {{name}}{{responseSuffix}}();
 {{defaultQueryResponseStatement}}
 {{responseHeaderInitialization}}

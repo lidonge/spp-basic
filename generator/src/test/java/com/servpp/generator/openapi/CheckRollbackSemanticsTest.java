@@ -32,8 +32,10 @@ public class CheckRollbackSemanticsTest {
                 Contract Marker short marker { String markerCode; }
                 Enum Fault { REJECTED, LATER }
                 atomic check guard(Voucher) { require(voucher.rejected == false, Fault.REJECTED); }
+                atomic check alwaysReject() { require(false, Fault.REJECTED); }
                 atomic update storeVoucher(Voucher);
                 atomic update storeMarker(Marker);
+                Scenario serial recordNoArgs(Voucher) { transaction { storeVoucher; alwaysReject; } }
                 Scenario serial recordDirect(Voucher) { transaction { storeVoucher; guard; } }
                 Scenario serial recordIf(Voucher) { transaction { storeVoucher; if (voucher.rejected) { guard; } } }
                 Scenario serial recordNested(Voucher, Marker) { transaction { storeVoucher; serial { guard; } storeMarker; } }
@@ -66,6 +68,7 @@ public class CheckRollbackSemanticsTest {
         GeneratedDatabaseFixture.run(root, source, "ledger", Fixture.class, variant);
     }
 
+    @Test public void checkWithoutArgumentsRollsBack() throws Exception { run("noArgs"); }
     @Test public void checkDirectlyInTransactionRollsBack() throws Exception { run("direct"); }
     @Test public void checkInIfBodyRollsBack() throws Exception { run("if"); }
     @Test public void checkInNestedBareBlockExitsOnlyThatBlock() throws Exception { run("nested"); }
@@ -83,7 +86,7 @@ public class CheckRollbackSemanticsTest {
             GeneratedApplicationDeployment.install(runtime, "ledgers");
             try (var c = source.getConnection(); var s = c.createStatement()) { s.executeUpdate("INSERT INTO MARKERS (markerCode) VALUES ('M1')"); }
             String variant = args[0];
-            String scenario = switch (variant) { case "direct" -> "recordDirect"; case "if" -> "recordIf"; case "nested" -> "recordNested";
+            String scenario = switch (variant) { case "noArgs" -> "recordNoArgs"; case "direct" -> "recordDirect"; case "if" -> "recordIf"; case "nested" -> "recordNested";
                 case "nestedBreak" -> "recordNestedBreak"; case "outside" -> "recordOutside";
                 case "outsideIf" -> "recordOutsideIf"; case "outsideElse" -> "recordOutsideElse"; default -> "recordThenFail"; };
             var data = new HashMap<String, Object>();
@@ -104,6 +107,7 @@ public class CheckRollbackSemanticsTest {
             int markers;
             try (var c = source.getConnection(); var s = c.createStatement(); var r = s.executeQuery("SELECT COUNT(*) FROM MARKERS")) { r.next(); markers = r.getInt(1); }
             switch (variant) {
+                case "noArgs" -> { assertTrue(rejected); assertFalse(threw); assertEquals(0, rows); }
                 case "direct", "if", "nestedBreak", "exception" -> assertEquals(variant + " rolled back", 0, rows);
                 case "nested" -> { assertTrue("the check failed", rejected); assertEquals("row stays committed", 1, rows); assertEquals("transaction continued", 2, markers); }
                 case "outside" -> { assertTrue("the check failed", rejected); assertFalse("only its block ends", threw); }

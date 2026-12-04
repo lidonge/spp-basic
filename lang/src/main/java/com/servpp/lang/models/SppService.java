@@ -2923,6 +2923,22 @@ public class SppService extends SppClass{
         return isLocalService();
     }
 
+    public String getParameterSignatureJava() {
+        return serviceBody.getSppLocalVarList().stream()
+                .map(parameter -> parameter.getServiceJavaType() + " " + parameter.getName())
+                .collect(java.util.stream.Collectors.joining(", "));
+    }
+
+    public String getParameterNamesJava() {
+        return serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName)
+                .collect(java.util.stream.Collectors.joining(", "));
+    }
+
+    public String getRequestArgumentsJava() {
+        return serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getRequestArgumentCall)
+                .collect(java.util.stream.Collectors.joining(", "));
+    }
+
     public String getDirectArgumentCallJava() {
         var args = new java.util.ArrayList<String>();
         var parameters = serviceBody.getSppLocalVarList();

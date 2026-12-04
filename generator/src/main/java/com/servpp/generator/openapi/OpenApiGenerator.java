@@ -1364,9 +1364,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         // APP envelopes exist even for a single participant or an empty technical response.
         // They do not change the void, participant-only SPP service signature.
         createASchema(cls, openAPI);
-        if (!isRequest && cls.getSppFieldList().isEmpty()) {
+        if (cls.getSppFieldList().isEmpty()) {
             // Keep a named technical envelope: OpenAPI drops completely free-form models.
-            openAPI.getComponents().getSchemas().get(schemaName).addProperty("technicalStatus",
+            openAPI.getComponents().getSchemas().get(schemaName).addProperty(isRequest ? "technicalContext" : "technicalStatus",
                     new io.swagger.v3.oas.models.media.StringSchema());
         }
         return schemaName;

@@ -7,5 +7,5 @@ import com.servpp.service.QuantumService;
 {{#type.type}}import {{type.packageName}}.{{type.name}};{{/type.type}}
 {{/serviceBody.sppLocalVarList}}
 public interface {{name}} extends {{serviceInterfaceName}} {
-	public {{atomicReturnType}} {{funcName}}({{#serviceBody.sppLocalVarList}}{{^-first}},{{/-first}}{{serviceJavaType}} {{name}}{{/serviceBody.sppLocalVarList}});
+	public {{atomicReturnType}} {{funcName}}({{parameterSignatureJava}});
 }

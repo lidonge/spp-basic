@@ -22,7 +22,7 @@ public final class RecordInterceptions {
     static final String GAPLESS_CONTRACT = "com.servpp.service.serial.GaplessSerialEngine";
     static final Set<String> CONTEXT_NAMES = Set.of("transactionLogNumber", "auditLogNumber", "nonAccountingLogNumber", "triggerSequence");
     static final Set<String> VALUE_TYPES = Set.of("String", "int", "long", "BigInteger", "BigDecimal", "decimal");
-    static final Set<String> NUMERIC_TYPES = Set.of("short", "int", "long", "BigInteger");
+    static final Set<String> NUMERIC_TYPES = Set.of("short", "int", "long", "BigInteger", "BigDecimal", "decimal");
     public static final Pattern FORMAT_PART = Pattern.compile("\\{([A-Za-z_][A-Za-z0-9_]*)(?::([^}]*))?}");
 
     public record Hook(String entity, String field, String service, String implementation, Map<String, String> configuration) { }
@@ -206,7 +206,7 @@ public final class RecordInterceptions {
             return true;
         }
         if (!NUMERIC_TYPES.contains(type)) {
-            errors.add("auto " + path + " serial " + rule.getName() + " has no format, so the field must be short, int, long or BigInteger, not " + type + ".");
+            errors.add("auto " + path + " serial " + rule.getName() + " has no format, so the field must be short, int, long, BigInteger or BigDecimal, not " + type + ".");
             return false;
         }
         long limit = switch (type) { case "short" -> Short.MAX_VALUE; case "int" -> Integer.MAX_VALUE; default -> Long.MAX_VALUE; };

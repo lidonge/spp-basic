@@ -74,7 +74,7 @@ public class SerialValidationTest {
     @Test public void fieldTypeMustMatchTheFormat() throws Exception {
         String decl = serial(ENGINE, "serial s using engine { format \"{seq:4}\"; } serial n using engine { range 1..9; }", "");
         assertRejected(compile(decl, "auto Voucher.seqNo serial s;", SPP), "has a format, so the field must be String");
-        assertRejected(compile(decl, "auto Voucher.reference serial n;", SPP), "has no format, so the field must be short, int, long or BigInteger");
+        assertRejected(compile(decl, "auto Voucher.reference serial n;", SPP), "has no format, so the field must be short, int, long, BigInteger or BigDecimal");
         assertRejected(compile(serial(ENGINE, "serial big using engine { range 1..9999999999; }", ""), "auto Voucher.seqNo serial big;", SPP), "does not fit int");
     }
     @Test public void formatMustBeWellFormed() throws Exception {
