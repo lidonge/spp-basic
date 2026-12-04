@@ -36,9 +36,9 @@ Entity Market short market {
     boolean available;
     boolean limitEnabled;
     boolean marketEnabled;
-    int quoteScale;
-    int baseScale;
-    int maxFills;
+    long quoteScale;
+    long baseScale;
+    long maxFills;
     Position feeQuote;
     Position feeBase;
 }
@@ -180,7 +180,7 @@ atomic calculate matchOrder(OrderPlan, OrderRequest, Market, TraderContract, Pay
     BigDecimal left = request.quantity;
     ticket.fills = new OrderFill[] {};
     BigDecimal spent = 0;
-    int fills = 0;
+    long fills = 0;
     MakerOrder[] touched = new MakerOrder[] {};
     for (MakerOrder maker : makers) {
         if (left == 0) { break; }
@@ -276,11 +276,11 @@ atomic calculate returnOrderId(BookOrder[], OrderTicket) {
         ticket.orderId = order.orderId;
     }
 }
-atomic check checkCancelable(OrderRequest, BookOrder) {
+atomic check checkCancelable(BookOrder) {
     require(rest, OrderError.ORDER_UNKNOWN);
-    require(rest.live && rest.owner == request.trader, OrderError.ORDER_UNKNOWN);
 }
-atomic calculate refundResting(BookOrder, OrderTicket) {
+atomic calculate refundResting(OrderRequest, BookOrder, OrderTicket) {
+    require(rest != null && rest.live && rest.owner == request.trader, OrderError.ORDER_UNKNOWN);
     if (rest.side == OrderSide.BUY) {
         rest.held -> rest.pay.balance : rest.remaining * rest.price + rest.improvement;
     } else {
@@ -344,8 +344,8 @@ Scenario serial cancelOrder(OrderRequest, Market, BookOrder, OrderTicket) {
         findMarket(market, request);
         checkMarketKnown(market),breakTransaction;
         findResting(rest, request);
-        checkCancelable(request, rest),breakTransaction;
-        refundResting(rest, ticket);
+        checkCancelable(rest),breakTransaction;
+        refundResting(request, rest, ticket);
         updateResting(rest);
     }
 }

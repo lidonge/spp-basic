@@ -102,7 +102,8 @@ public final class BusinessCalculationValidator {
             else if (statement instanceof CalculationServiceCall call) { validateCall(call); }
             else if (statement instanceof CalculationControl control) { control(control); }
             else if (statement instanceof RequireStatement require) {
-                if (service.getServiceType() != IConstance.ServiceType.check && !service.isDeclaredQuantumService())
+                if (service.getServiceType() != IConstance.ServiceType.check && !service.isDeclaredQuantumService()
+                        && !service.hasPushdownDeclaration())
                     error("Business validation belongs in an atomic check explicitly called by a scenario; calculate cannot require.");
                 bool(require.getCondition());
                 if (require.getRejectionCode() != null && !enumCode(require.getRejectionCode())) {

@@ -5,11 +5,19 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.amount.AmountExpr;
 import com.servpp.calc.CalcBudget;
 import com.servpp.calc.CalcInterpreter;
+import com.servpp.calc.CalcRejection;
+import com.servpp.calc.CalcTree;
 import com.servpp.calc.CanonicalJson;
 import com.servpp.generator.GeneratorUtil;
 import com.servpp.lang.lint.CompilerDiagnostics;
 import com.servpp.lang.lint.RepairDiagnostic;
 import com.servpp.service.runtime.GeneratedServiceEntry;
+import com.servpp.service.transaction.BusinessTransactionRejection;
+import com.servpp.service.transaction.SourceTransactionBoundary;
+import com.servpp.service.transaction.TransactionMode;
+import com.servpp.service.transaction.TransactionPropagation;
+import com.servpp.pushdown.PushdownException;
+import com.servpp.pushdown.PushdownVerifier;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.math.BigDecimal;
@@ -128,6 +136,42 @@ public class PushdownCompilerTest {
         assertEquals("$primary", query.get("index"));
     }
 
+    @Test public void refundUsesTheFullDeclaredUniqueIndex() throws Exception {
+        Path root = temp.newFolder().toPath();
+        Path source = Files.createDirectory(root.resolve("source"));
+        for (String name : List.of("opex.spp", "opex.app", "opex.phy")) {
+            try (var input = Objects.requireNonNull(getClass().getResourceAsStream("/opex-trading/" + name))) {
+                Files.write(source.resolve(name), input.readAllBytes());
+            }
+        }
+        generate(root, source);
+        var catalog = root.resolve(CATALOG.resolveSibling("opex"));
+        var calc = read(catalog.resolve("calcs/refundResting.calc"));
+        var pool = read(catalog.resolve("pools/orderPool.pool"));
+        var query = map(map(calc, "queries"), "findResting");
+        assertEquals("bookOrderId", query.get("index"));
+        assertEquals(1, query.get("first"));
+        assertEquals(Boolean.TRUE, query.get("forUpdate"));
+        assertEquals(List.of("market", "orderId"), CalcTree.<Map<String, Object>>list(query, "terms")
+                .stream().map(term -> term.get("field")).toList());
+
+        var index = map(map(pool, "indexes"), "bookOrderId");
+        assertEquals(Boolean.TRUE, index.put("unique", false));
+        map(calc, "pool").put("schemaHash", CanonicalJson.hash(CanonicalJson.encode(pool)));
+        assertEquals("SPP_PUSHDOWN_POOL_UNBOUNDED", assertThrows(PushdownException.class,
+                () -> PushdownVerifier.verify(calc, pool, CalcBudget.MAX_POOL_READ, CalcBudget.MAX_STEPS, CalcBudget.MAX_LEGS)).code());
+
+        Path app = source.resolve("opex.app");
+        Files.writeString(app, Files.readString(app).replace("unique index bookOrderId", "index bookOrderId"));
+        var diagnostics = new ArrayList<RepairDiagnostic>();
+        try (var ignored = CompilerDiagnostics.observe(diagnostics::add)) {
+            assertThrows(MojoFailureException.class, () -> generate(root, source));
+        }
+        assertTrue(diagnostics.toString(), diagnostics.stream().anyMatch(diagnostic ->
+                diagnostic.code().equals("SPP_PUSHDOWN_POOL_UNBOUNDED")
+                        && diagnostic.line() >= 1 && diagnostic.column() >= 1));
+    }
+
     @Test public void generatedJavaMatchesInterpreterForFixedSeedAndDecimalBoundaries() throws Exception {
         Path root = temp.newFolder().toPath();
         GeneratedDatabaseFixture.run(root, source(root, SPP, APP), "calc", Differential.class, root.resolve(CATALOG).toString());
@@ -242,6 +286,52 @@ public class PushdownCompilerTest {
                 }
             }));
             assertEquals(CalcBudget.EXCEEDED, overBudget);
+            var checks = List.of(
+                    List.of(12, "3", "3", "3"),
+                    List.of(12, "4", "3", "LIMIT_REJECTED"),
+                    List.of(13, "2147483648", "0", "2147483648"),
+                    List.of(13, "9223372036854775807", "0", "9223372036854775807"),
+                    List.of(13, "-9223372036854775808", "0", "-9223372036854775808"),
+                    List.of(13, "9223372036854775808", "0", "OVERFLOW"),
+                    List.of(13, "-9223372036854775809", "0", "OVERFLOW"),
+                    List.of(13, "1.01", "0", "OVERFLOW"),
+                    List.of(14, "999.990", "0", "999.99"),
+                    List.of(14, "1000", "0", "OVERFLOW"),
+                    List.of(14, "1.001", "0", "OVERFLOW"));
+            for (var check : checks) {
+                int operation = (int) check.getFirst();
+                String field = switch (operation) {
+                    case 12 -> "value";
+                    case 13 -> "integerValue";
+                    default -> "fixedValue";
+                };
+                var data = Map.of("left", new BigDecimal(check.get(1).toString()),
+                        "right", new BigDecimal(check.get(2).toString()), "operation", operation);
+                var original = new LinkedHashMap<String, Object>();
+                var args = object("operands", data, "cells", List.of(), "answer", original);
+                Object interpreted = outcome(() -> map(CalcInterpreter.execute(calc, pool, "readPool", args, null,
+                        new CalcBudget(CalcBudget.MAX_STEPS, CalcBudget.MAX_LEGS)).parameters(), "answer").get(field));
+                assertTrue("Interpreter did not mutate caller-owned output", original.isEmpty());
+                var answer = answerType.getConstructor().newInstance();
+                Object generated = outcome(() -> {
+                    GeneratedServiceEntry.inTestScenario(() -> {
+                        SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, TransactionMode.LOCAL, () -> {
+                            try {
+                                measure.invoke(java, mapper.convertValue(data, operandsType), List.of(), answer);
+                            } catch (InvocationTargetException failure) {
+                                throw (RuntimeException) failure.getCause();
+                            } catch (ReflectiveOperationException failure) {
+                                throw new AssertionError(failure);
+                            }
+                        });
+                        return null;
+                    });
+                    return answerType.getMethod("get" + Character.toUpperCase(field.charAt(0)) + field.substring(1))
+                            .invoke(answer);
+                });
+                assertEquals(check.toString(), check.getLast(), interpreted.toString());
+                assertEquals(check.toString(), interpreted.toString(), generated.toString());
+            }
             var ordinary = Class.forName("generated.calc.service.SimpleExternalCalc").getConstructor().newInstance();
             var unbounded = mapper.convertValue(Map.of("left", new BigDecimal("1E101")), operandsType);
             Object ordinaryAnswer = answerType.getConstructor().newInstance();
@@ -265,6 +355,8 @@ public class PushdownCompilerTest {
                 return value instanceof BigDecimal number ? CanonicalJson.decimal(number) : value;
             } catch (ArithmeticException failure) {
                 return failure.getMessage().toLowerCase(Locale.ROOT).contains("zero") ? "DIVISION_BY_ZERO" : failure.getMessage();
+            } catch (CalcRejection | BusinessTransactionRejection failure) {
+                return failure.getMessage();
             }
         }
     }

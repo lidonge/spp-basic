@@ -25,6 +25,14 @@ public final class CalcNumbers {
         return bounded(value.stripTrailingZeros());
     }
 
+    public static long longExact(BigDecimal value) {
+        try {
+            return bounded(value).longValueExact();
+        } catch (ArithmeticException inexact) {
+            throw new ArithmeticException(OVERFLOW);
+        }
+    }
+
     public static BigDecimal binary(String operator, BigDecimal left, BigDecimal right) {
         bounded(left);
         bounded(right);
@@ -55,9 +63,9 @@ public final class CalcNumbers {
     }
 
     private static int places(BigDecimal value) {
-        int places = bounded(value).intValueExact();
+        long places = longExact(value);
         if (places < 0 || places > LIMIT) throw new ArithmeticException(OVERFLOW);
-        return places;
+        return Math.toIntExact(places);
     }
 
     public static BigDecimal storage(BigDecimal value, int precision, int scale, boolean amount) {

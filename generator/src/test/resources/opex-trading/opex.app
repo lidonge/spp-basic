@@ -11,6 +11,7 @@ application opexApp {
 }
 transactions { default at resource orderPool; }
 pushdown matchOrder to orderPool;
+pushdown refundResting to orderPool;
 technical services { orderSequenceEngine; }
 serial orderSequence using orderSequenceEngine {}
 

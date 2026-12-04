@@ -82,6 +82,8 @@ public final class NumericJavaRenderer {
         if (statement instanceof RequireStatement require) {
             String result = SppSourcePosition.condition(service.sourceOf(require), condition(require.getCondition()),
                     require.isQuantumConstraint() ? "check" : "require", require.sourceText);
+            if (checked()) return "if (!(" + result + ")) { com.servpp.service.transaction.SourceTransactionBoundary.rejectCurrent("
+                    + require.renderMessage(this::expression) + "); }";
             if (service.isDeclaredQuantumService()) return "com.servpp.service.transaction.QuantumConstraintProvider.check("
                     + result + ", " + require.getMessage() + ");";
             return "if (!(" + result + ")) { com.servpp.service.runtime.BusinessChecks.fail("
@@ -737,6 +739,7 @@ public final class NumericJavaRenderer {
         if (checked()) {
             int[] declared = NumericBinding.dimensions(target.getDeclaredNumericSpecification());
             if (declared != null) value = CHECKED + ".storage(" + value + ", " + declared[0] + ", " + declared[1] + ", false)";
+            if ("long".equals(target.getJavaType())) return CHECKED + ".longExact(" + value + ")";
             return convert(bounded(value), target.getJavaType());
         }
         var declaredMode = target.getDeclaredRoundingMode();

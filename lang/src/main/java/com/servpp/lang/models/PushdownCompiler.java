@@ -256,7 +256,7 @@ public final class PushdownCompiler {
             // Scalar preconditions and taker facts are inputs. A scalar pool read binds when it has the pool row type.
             if (parameter.getArrayDimension() == 0 && candidates.stream().noneMatch(read -> {
                 var target = tableFor(read.rule().objectType());
-                return target != null && (target == table || table == null && identifiesPrimaryKey(read.rule(), target)
+                return target != null && (target == table || table == null && scalarIndex(read.rule(), target) != null
                         || service.getDeclaredJavaStatements().stream().anyMatch(statement -> writesParticipant(statement, parameter.getName())));
             })) continue;
             if (parameter.getArrayDimension() == 0) scalarReads++; else collectionReads++;
@@ -269,15 +269,19 @@ public final class PushdownCompiler {
             }
         }
         if (collectionReads > 1 || scalarReads > 1 || collectionReads + scalarReads == 0)
-            add(site.call(), "POOL_QUERY_COUNT", "Each invocation needs one bounded collection read or one locked primary-key read.");
+            add(site.call(), "POOL_QUERY_COUNT", "Each invocation needs one bounded collection read or one locked unique-key read.");
     }
 
-    private static boolean identifiesPrimaryKey(RepositoryHydrationRule rule, AppTable table) {
-        var keys = keys(table);
-        return !keys.isEmpty() && rule.keyTargets().size() == keys.size()
-                && rule.keyTargets().stream().allMatch(key -> key.op() == RepositoryHydrationRule.Op.EQ)
-                && Set.copyOf(keys).equals(rule.keyTargets().stream().map(RepositoryHydrationRule.KeyTarget::getRepositoryObjectIdPath)
-                        .collect(Collectors.toSet()));
+    private static String scalarIndex(RepositoryHydrationRule rule, AppTable table) {
+        if (rule.keyTargets().isEmpty() || rule.keyTargets().stream().anyMatch(key -> key.op() != RepositoryHydrationRule.Op.EQ))
+            return null;
+        var fields = rule.keyTargets().stream().map(RepositoryHydrationRule.KeyTarget::getRepositoryObjectIdPath)
+                .collect(Collectors.toSet());
+        if (fields.size() != rule.keyTargets().size()) return null;
+        if (fields.equals(Set.copyOf(keys(table)))) return "$primary";
+        return table.getAppIndexes().stream()
+                .filter(index -> index.isUnique() && fields.equals(Set.copyOf(indexFields(index))))
+                .map(AppIndex::getName).sorted().findFirst().orElse(null);
     }
 
     private static boolean writesParticipant(IJavaStatement statement, String name) {
@@ -306,8 +310,9 @@ public final class PushdownCompiler {
         var fields = rule.keyTargets().stream().map(RepositoryHydrationRule.KeyTarget::getRepositoryObjectIdPath).toList();
         boolean scalar = parameter.getArrayDimension() == 0;
         int first = scalar ? 1 : rule.limit();
-        if (first <= 0 || first > CalcBudget.MAX_POOL_READ || scalar && !identifiesPrimaryKey(rule, table)) {
-            add(read.call(), "POOL_UNBOUNDED", "Use first 1.." + CalcBudget.MAX_POOL_READ + " or full primary-key equality.");
+        String scalarIndex = scalar ? scalarIndex(rule, table) : null;
+        if (first <= 0 || first > CalcBudget.MAX_POOL_READ || scalar && scalarIndex == null) {
+            add(read.call(), "POOL_UNBOUNDED", "Use first 1.." + CalcBudget.MAX_POOL_READ + " or equality on every column of a unique key.");
             return;
         }
         maxRead = Math.max(maxRead, first);
@@ -321,8 +326,9 @@ public final class PushdownCompiler {
         prefix.remove(rangeField);
         String index = "$primary";
         List<String> indexFields = keys;
-        if (!matchesIndex(indexFields, prefix, rangeField)) {
-            var chosen = table.getAppIndexes().stream().filter(i -> matchesIndex(indexFields(i), prefix, rangeField))
+        if (!"$primary".equals(scalarIndex) && (scalar || !matchesIndex(indexFields, prefix, rangeField))) {
+            var chosen = table.getAppIndexes().stream().filter(i -> scalar
+                            ? i.getName().equals(scalarIndex) : matchesIndex(indexFields(i), prefix, rangeField))
                     .sorted(Comparator.comparing(AppIndex::getName)).findFirst().orElse(null);
             if (chosen == null) {
                 add(read.call(), "POOL_SCHEMA", "No named index supplies the query's equality prefix and range column.");
@@ -402,6 +408,14 @@ public final class PushdownCompiler {
                         "then", statements(List.copyOf(rule.getWhenTrue()), new LinkedHashMap<>(symbols), loop),
                         "else", statements(List.copyOf(rule.getWhenFalse()), new LinkedHashMap<>(symbols), loop)));
                 case CalculationControl control -> control(control, symbols, loop, body);
+                case RequireStatement require -> {
+                    if (require.isQuantumConstraint() || !(require.getRejectionCode() instanceof EnumValue code)) {
+                        add(require, "STATEMENT", "A pushed-down require needs a declared enum member as its rejection code.");
+                    } else {
+                        body.add(object("op", "require", "cond", expression(require.getCondition(), symbols, require, false),
+                                "code", code.getValue()));
+                    }
+                }
                 case AssignExpression assignment -> {
                     if (!(assignment.getLeft() instanceof Reference reference)) {
                         add(assignment, "WRITE_TARGET", "An assignment needs a declared local, pool field or result field.");
@@ -592,8 +606,8 @@ public final class PushdownCompiler {
 
     private Map<String, Object> pool() {
         var indexes = new LinkedHashMap<String, Object>();
-        for (var index : table.getAppIndexes()) indexes.put(index.getName(), indexFields(index).stream()
-                .map(field -> object("field", field, "direction", "ASC")).toList());
+        for (var index : table.getAppIndexes()) indexes.put(index.getName(), object("unique", index.isUnique(),
+                "columns", indexFields(index).stream().map(field -> object("field", field, "direction", "ASC")).toList()));
         Object sequence = null;
         var serials = table.getRecordAutos().entrySet().stream().filter(entry -> entry.getValue().kind().equals("serial")).toList();
         if (serials.size() > 1) add(declaration, "POOL_SCHEMA", "A pool can have at most one sequence field.");
@@ -620,7 +634,7 @@ public final class PushdownCompiler {
                 type = object("kind", "association", "entity", target.getName(), "key", keys(tableFor(target.getName())));
             } else {
                 type = type(field, visiting);
-                if (pool && !Set.of("decimal", "boolean", "enum", "string").contains(type.get("kind")))
+                if (pool && !Set.of("decimal", "integer", "boolean", "enum", "string").contains(type.get("kind")))
                     add(declaration, "POOL_SCHEMA", "Unsupported pool field " + cls.getName() + "." + field.getName());
             }
             var descriptor = object("type", type, "nullable", !field.isQuantum() && !isPrimitive(field.getType().getName())
@@ -645,15 +659,13 @@ public final class PushdownCompiler {
         String name = type.getName();
         if (NumericBinding.isNumeric(name)) {
             if (variable.getNumericAdapter() != null || variable.getDeclaredRoundingMode() != null
-                    || Set.of("double", "float").contains(name))
+                    || !Set.of("long", "java.math.BigDecimal").contains(variable.getJavaType()))
                 add(declaration, "POOL_SCHEMA", "Unsupported numeric representation for " + variable.getName());
+            if ("long".equals(name) && "long".equals(variable.getJavaType())) return object("kind", "integer");
+            if (!Set.of("decimal", "BigDecimal", "java.math.BigDecimal").contains(name)
+                    || "long".equals(variable.getJavaType()))
+                add(declaration, "POOL_SCHEMA", "Hosted numbers must be decimal or signed 64-bit integers (long).");
             int[] spec = NumericBinding.dimensions(variable.getDeclaredNumericSpecification());
-            if (spec == null) spec = switch (name) {
-                case "short" -> new int[]{5, 0};
-                case "int" -> new int[]{10, 0};
-                case "long" -> new int[]{19, 0};
-                default -> null;
-            };
             if (spec != null && (spec[0] > CalcNumbers.LIMIT || Math.abs((long) spec[1]) > CalcNumbers.LIMIT))
                 add(declaration, "POOL_SCHEMA", "Numeric field " + variable.getName() + " exceeds the hosted precision/scale budget.");
             return spec == null ? object("kind", "decimal") : object("kind", "decimal", "precision", spec[0], "scale", spec[1]);

@@ -7,10 +7,13 @@ Entity Cell short cell, cells {
 Contract Operands short operands {
     BigDecimal left;
     BigDecimal right;
-    int operation;
-    int places;
+    long operation;
+    long places;
 }
-Role Answer short answer { BigDecimal value; }
+Role Answer short answer { BigDecimal value; long integerValue; BigDecimal(5,2) fixedValue; }
+Enum CalcError {
+    LIMIT_REJECTED: "LIMIT_REJECTED"
+}
 atomic query readPool(Cell[], Operands);
 atomic update savePool(Cell[]);
 atomic calculate externalCalc(Operands, Answer) { answer.value = operands.left; }
@@ -27,6 +30,12 @@ atomic calculate measure(Operands, Cell[], Answer) {
     if (operands.operation == 9) { answer.value = roundHalfEven(operands.left / operands.right, operands.places); }
     if (operands.operation == 10) { answer.value = roundUp(operands.left, operands.places); }
     if (operands.operation == 11) { answer.value = roundDown(operands.left, operands.places); }
+    if (operands.operation == 12) {
+        answer.value = operands.left;
+        require(operands.left <= operands.right, CalcError.LIMIT_REJECTED);
+    }
+    if (operands.operation == 13) { answer.integerValue = operands.left; }
+    if (operands.operation == 14) { answer.fixedValue = operands.left; }
     for (Cell cell : cells) { break; }
 }
 Scenario serial run(Operands, Cell[], Answer) {

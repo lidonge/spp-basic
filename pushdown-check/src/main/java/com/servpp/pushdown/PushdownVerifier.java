@@ -98,14 +98,21 @@ public final class PushdownVerifier {
             String storage = text(declaration, "storage");
             var type = map(declaration, "type");
             String kind = text(type, "kind");
-            if (!Set.of("decimal", "string", "enum", "boolean", "association").contains(kind)
+            if (!Set.of("decimal", "integer", "string", "enum", "boolean", "association").contains(kind)
                     || kind.equals("association") != storage.equals("association"))
                 throw fail("POOL_SCHEMA", path, "Unsupported pool field kind " + kind);
         });
         List<String> key = list(pool, "primaryKey");
         if (key.isEmpty() || Set.copyOf(key).size() != key.size() || !fields.keySet().containsAll(key))
             throw fail("POOL_SCHEMA", "$.pool.primaryKey", "Expected nonempty, distinct entity field names.");
-        map(pool, "indexes").forEach((name, index) -> validateOrder(list(object("index", index), "index"), fields, "$.pool.indexes." + name));
+        map(pool, "indexes").forEach((name, index) -> {
+            String path = "$.pool.indexes." + name;
+            var specification = map(index);
+            shape(specification, path, "unique", "columns");
+            if (!(specification.get("unique") instanceof Boolean) || list(specification, "columns").isEmpty())
+                throw fail("POOL_SCHEMA", path, "Expected index columns and a uniqueness flag.");
+            validateOrder(list(specification, "columns"), fields, path);
+        });
         if (pool.get("sequence") != null) {
             var sequence = map(pool, "sequence");
             shape(sequence, "$.pool.sequence", "field", "partition");
@@ -129,11 +136,15 @@ public final class PushdownVerifier {
         List<String> keys = list(pool, "primaryKey");
         List<String> indexed;
         String index = text(query, "index");
-        if (index.equals("$primary")) indexed = keys;
+        boolean unique = index.equals("$primary");
+        if (unique) indexed = keys;
         else {
-            var columns = map(pool, "indexes").get(index);
-            if (columns == null) throw fail("POOL_SCHEMA", path, "Unknown index " + index);
-            indexed = list(object("columns", columns), "columns").stream().map(column -> text(map(column), "field")).toList();
+            var indexes = map(pool, "indexes");
+            if (!indexes.containsKey(index)) throw fail("POOL_SCHEMA", path, "Unknown index " + index);
+            var specification = map(indexes, index);
+            unique = Boolean.TRUE.equals(specification.get("unique"));
+            indexed = CalcTree.<Map<String, Object>>list(specification, "columns").stream()
+                    .map(column -> text(column, "field")).toList();
         }
         var terms = new ArrayList<String>();
         String range = null;
@@ -154,8 +165,8 @@ public final class PushdownVerifier {
             if (!compatible(map(map(map(pool, "fields"), field), "type"), operand))
                 throw fail("POOL_SCHEMA", path, "Query operand type differs from " + field);
         }
-        if (!collection && (range != null || !Set.copyOf(terms).equals(Set.copyOf(keys))))
-            throw fail("POOL_UNBOUNDED", path, "A scalar pool read must bind the full primary key.");
+        if (!collection && (!unique || range != null || terms.size() != indexed.size()))
+            throw fail("POOL_UNBOUNDED", path, "A scalar pool read must bind every column of a unique key with equality.");
         List<Map<String, Object>> order = list(query, "order");
         validateOrder(order, map(pool, "fields"), path);
         var expected = new ArrayList<String>();
@@ -194,7 +205,7 @@ public final class PushdownVerifier {
 
     private static void validateType(Map<String, Object> type, String path) {
         switch (kind(type)) {
-            case "boolean", "null" -> shape(type, path, "kind");
+            case "boolean", "integer", "null" -> shape(type, path, "kind");
             case "string" -> {
                 shape(type, path, "kind", "length");
                 if (integer(type, "length") < 1 || integer(type, "length") > 4096)
@@ -269,6 +280,12 @@ public final class PushdownVerifier {
                     var right = statements(list(node, "else"), bindings, loop, at + ".else");
                     cost = cost.plus(new Cost(Math.max(left.steps(), right.steps()), Math.max(left.legs(), right.legs())));
                 }
+                case "require" -> {
+                    shape(node, at, "op", "cond", "code");
+                    var type = expression(map(node, "cond"), bindings, false, at);
+                    if (!kind(type).equals("boolean") || text(node, "code").isBlank())
+                        throw fail("STATEMENT", at, "A require needs a boolean condition and a rejection code.");
+                }
                 case "for" -> {
                     shape(node, at, "op", "name", "source", "body");
                     List<String> source = list(node, "source");
@@ -295,7 +312,7 @@ public final class PushdownVerifier {
                     shape(node, at, "op", "from", "to", "amount");
                     endpoint(list(node, "from"), bindings, at);
                     endpoint(list(node, "to"), bindings, at);
-                    if (!kind(expression(map(node, "amount"), bindings, true, at)).equals("decimal"))
+                    if (!numeric(expression(map(node, "amount"), bindings, true, at)))
                         throw fail("AMOUNT", at, "An amount must be a decimal expression.");
                     cost = cost.plus(new Cost(0, 2));
                 }
@@ -362,7 +379,7 @@ public final class PushdownVerifier {
                 shape(node, at, "kind", "op", "value");
                 String op = text(node, "op");
                 var value = expression(map(node, "value"), bindings, amount, at);
-                if (!(Set.of("+", "-").contains(op) && kind(value).equals("decimal")
+                if (!(Set.of("+", "-").contains(op) && numeric(value)
                         || !amount && op.equals("!") && kind(value).equals("boolean")))
                     throw fail(code, at, "Invalid unary operation " + op);
                 yield value;
@@ -372,11 +389,11 @@ public final class PushdownVerifier {
                 String op = text(node, "op");
                 var left = expression(map(node, "left"), bindings, amount, at);
                 var right = expression(map(node, "right"), bindings, amount, at);
-                if (ARITHMETIC.contains(op) && kind(left).equals("decimal") && kind(right).equals("decimal"))
+                if (ARITHMETIC.contains(op) && numeric(left) && numeric(right))
                     yield object("kind", "decimal");
                 if (!amount && (Set.of("&&", "||").contains(op) && kind(left).equals("boolean") && kind(right).equals("boolean")
                         || Set.of("==", "!=").contains(op) && compatible(left, right)
-                        || COMPARISON.contains(op) && kind(left).equals("decimal") && kind(right).equals("decimal")))
+                        || COMPARISON.contains(op) && numeric(left) && numeric(right)))
                     yield object("kind", "boolean");
                 throw fail(code, at, "Invalid binary operation " + op);
             }
@@ -388,7 +405,7 @@ public final class PushdownVerifier {
                     throw fail("PREFAB_UNDECLARED", at, "No verified prefab " + name);
                 if (CalcInterpreter.NUMERIC.contains(name) && args.size() != (Set.of("abs", "floor", "ceil").contains(name) ? 1 : 2))
                     throw fail(code, at, "Incorrect arity for " + name);
-                for (var arg : args) if (!kind(expression(arg, bindings, amount, at)).equals("decimal"))
+                for (var arg : args) if (!numeric(expression(arg, bindings, amount, at)))
                     throw fail(code, at, "A decimal argument is required for " + name);
                 yield object("kind", "decimal");
             }
@@ -431,12 +448,17 @@ public final class PushdownVerifier {
         String l = kind(left);
         String r = kind(right);
         if (l.equals("null") || r.equals("null")) return true;
+        if (numeric(left) && numeric(right)) return true;
         if (!l.equals(r)) return false;
         return switch (l) {
             case "collection" -> compatible(map(left, "element"), map(right, "element"));
             case "record", "enum" -> left.get("name").equals(right.get("name"));
             default -> true;
         };
+    }
+
+    private static boolean numeric(Map<String, Object> type) {
+        return kind(type).equals("decimal") || kind(type).equals("integer");
     }
 
     private static Binding binding(List<String> path, Map<String, Binding> bindings, String code, String at) {

@@ -13,7 +13,8 @@ existing numeric behavior.
 
 The calculate must have a locked pool query in its calling transaction. A
 collection query uses a literal `first N` and an ordered index. A single-row
-query uses the full primary key. Pool members and new pool rows are persisted
+query binds all columns of the primary key or a named unique index with
+equality. Pool members and new pool rows are persisted
 through the same repository. The compiler reports source-linked
 `SPP_PUSHDOWN_*` errors for invalid declarations, expressions, storage or costs.
 
@@ -37,6 +38,10 @@ The Basic profile checks at most 256 pool rows, 65,536 executed statements and
 4,096 transfer legs per invocation. A transfer between distinct positions
 counts as two legs. Decimal intermediates are bounded to precision 100 and
 absolute scale 100. A fixed-scale conversion may drop trailing zeroes.
+An S++ integer in a pushdown uses `long` and is encoded as a decimal string
+with a signed 64-bit range. Fractional values and values outside the range
+are rejected when converted to integers. A failed `require` aborts the
+transaction with its declared rejection code.
 Storage or intermediate overflow returns `OVERFLOW`, an inexact transfer
 amount returns `QUANTUM_AMOUNT_SCALE`, and a step or leg overrun returns
 `QUANTUM_BUDGET_EXCEEDED`.

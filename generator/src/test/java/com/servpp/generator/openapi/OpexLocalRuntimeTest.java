@@ -57,6 +57,11 @@ public class OpexLocalRuntimeTest {
         GeneratedDatabaseFixture.run(root, source(root), "opex", ScaleRejection.class, "");
     }
 
+    @Test public void refundRequirePreservesTheStoredOrderAndBalancesOnRejection() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        GeneratedDatabaseFixture.run(root, source(root), "opex", RefundRejection.class, "");
+    }
+
     private Path source(Path root) throws Exception {
         Path source = Files.createDirectory(root.resolve("source"));
         for (String name : List.of("opex.spp", "opex.app", "opex.phy")) {
@@ -86,6 +91,30 @@ public class OpexLocalRuntimeTest {
             assertEquals(0, fixture.value("Position.balance", "alice|USDT").compareTo(new BigDecimal("400")));
             var orderType = Fixture.model("BookOrder");
             assertTrue(TechnicalHydration.run(() -> fixture.runtime.getRepository().findAll("BookOrder", orderType)).isEmpty());
+        }
+    }
+
+    public static final class RefundRejection {
+        public static void main(String[] arguments) throws Exception {
+            var mapper = new ObjectMapper();
+            var fixture = new Fixture(mapper.readTree("""
+                    {"pairs":[{"pair":"BTC_USDT"}],
+                     "users":{"alice":{"balances":{"USDT":"400"}},"bob":{"balances":{}}}}
+                    """));
+            var opened = fixture.run(mapper.readTree("""
+                    {"op":"new","ref":"bid","user":"alice","side":"BID","qty":"1","price":"100"}
+                    """), 1);
+            var rejected = fixture.run(mapper.readTree("""
+                    {"op":"cancel","ref":"bid","user":"bob"}
+                    """), 2);
+            assertEquals(Map.of("diagnostic", "ORDER_NOT_FOUND"), rejected.get("raw"));
+            for (String field : List.of("orders", "balances", "depth"))
+                assertEquals(field, opened.get(field), rejected.get(field));
+            var refunded = fixture.run(mapper.readTree("""
+                    {"op":"cancel","ref":"bid","user":"alice"}
+                    """), 3);
+            assertEquals("ACCEPT", refunded.get("result"));
+            assertEquals("400 / 0", ((Map<?, ?>) refunded.get("balances")).get("alice|USDT"));
         }
     }
 

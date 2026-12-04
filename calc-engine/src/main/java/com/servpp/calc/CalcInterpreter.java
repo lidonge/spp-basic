@@ -107,8 +107,10 @@ public final class CalcInterpreter {
             map(value).forEach((field, content) -> result.put(field, copy(content, map(map(fields, field), "type"), copies)));
             return result;
         }
-        if ("decimal".equals(type.get("kind")) && value instanceof String decimal)
-            return store(new BigDecimal(decimal), type);
+        if (Set.of("decimal", "integer").contains(type.get("kind"))) {
+            BigDecimal number = value instanceof BigDecimal decimal ? decimal : new BigDecimal(value.toString());
+            return store(number, type);
+        }
         return value;
     }
 
@@ -132,6 +134,9 @@ public final class CalcInterpreter {
                 case "if" -> {
                     if (statements(list(node, condition(map(node, "test"), frame) ? "then" : "else"), new Frame(frame)))
                         return true;
+                }
+                case "require" -> {
+                    if (!condition(map(node, "cond"), frame)) throw new CalcRejection(text(node, "code"));
                 }
                 case "for" -> {
                     Object source = reference(list(node, "source"), frame);
@@ -210,8 +215,12 @@ public final class CalcInterpreter {
     }
 
     private static Object store(Object value, Map<String, Object> type) {
-        if (value instanceof BigDecimal number && type != null && type.containsKey("precision"))
-            return CalcNumbers.storage(number, integer(type, "precision"), integer(type, "scale"), false);
+        if (value instanceof BigDecimal number && type != null) {
+            if ("integer".equals(type.get("kind"))) return BigDecimal.valueOf(CalcNumbers.longExact(number));
+            if (type.containsKey("precision"))
+                return CalcNumbers.storage(number, integer(type, "precision"), integer(type, "scale"), false);
+            return CalcNumbers.bounded(number);
+        }
         return value;
     }
 

@@ -508,6 +508,12 @@ public class SppService extends SppClass{
     public List<IJavaStatement> getJavaStatements() { return getPhysicalJavaStatements(); }
 
     private int pushdownReadLimit;
+    public boolean hasPushdownDeclaration() {
+        return getServiceType() == IConstance.ServiceType.calculate
+                && declaringDomain != null
+                && declaringDomain.getRuleBlock().getPushdowns().stream()
+                        .anyMatch(declaration -> declaration.calculate().equals(getFuncName()));
+    }
     public int getPushdownReadLimit() { return pushdownReadLimit; }
     public void setPushdownReadLimit(int limit) { pushdownReadLimit = limit; }
 
