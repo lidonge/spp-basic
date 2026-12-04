@@ -98,7 +98,7 @@ public final class PushdownVerifier {
         shape(pool, "$.pool", "format", "name", "entity", "sequenceDomain", "fields", "primaryKey", "indexes", "sequence");
         if (!text(pool, "format").equals("spp-pool/1")) throw fail("POOL_SCHEMA", "$.pool", "Unknown pool format.");
         identifier(text(pool, "name"), "$.pool.name");
-        identifier(entity, "$.pool.entity");
+        identifier(text(pool, "entity"), "$.pool.entity");
         text(pool, "sequenceDomain");
         var fields = map(pool, "fields");
         fields.forEach((name, field) -> {
