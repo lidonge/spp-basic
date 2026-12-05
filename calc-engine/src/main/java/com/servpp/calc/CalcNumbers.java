@@ -10,7 +10,24 @@ public final class CalcNumbers {
     public static final String OVERFLOW = "OVERFLOW";
     public static final String AMOUNT_SCALE = "QUANTUM_AMOUNT_SCALE";
 
+    private static final long[] COMPACT_LIMITS = {
+            1L, 10L, 100L, 1_000L, 10_000L, 100_000L, 1_000_000L, 10_000_000L,
+            100_000_000L, 1_000_000_000L, 10_000_000_000L, 100_000_000_000L,
+            1_000_000_000_000L, 10_000_000_000_000L, 100_000_000_000_000L,
+            1_000_000_000_000_000L, 10_000_000_000_000_000L, 100_000_000_000_000_000L,
+            1_000_000_000_000_000_000L
+    };
+
     private CalcNumbers() { }
+
+    /** Returns scaled units if the value fits the declared precision, or the compact sentinel. */
+    private static long compactUnits(BigDecimal value, int precision) {
+        var unscaled = value.unscaledValue();
+        if (unscaled.bitLength() > 60 || precision < 1) return Long.MIN_VALUE;
+        long units = unscaled.longValue();
+        long limit = COMPACT_LIMITS[precision];
+        return units > -limit && units < limit ? units : Long.MIN_VALUE;
+    }
 
     public static BigDecimal bounded(BigDecimal value) {
         if (value != null && (value.precision() > LIMIT || Math.abs((long) value.scale()) > LIMIT))
@@ -70,12 +87,23 @@ public final class CalcNumbers {
 
     public static BigDecimal storage(BigDecimal value, int precision, int scale, boolean amount) {
         if (value == null) return null;
+        if (scale == value.scale()) {
+            boolean fits = precision <= 18 ? compactUnits(value, precision) != Long.MIN_VALUE
+                    : value.precision() <= Math.min(precision, LIMIT);
+            if (!fits || Math.abs((long) scale) > LIMIT) throw new ArithmeticException(OVERFLOW);
+            return value;
+        }
         bounded(value);
         BigDecimal stored;
         try {
             stored = value.setScale(scale, RoundingMode.UNNECESSARY);
         } catch (ArithmeticException inexact) {
             throw new ArithmeticException(amount ? AMOUNT_SCALE : OVERFLOW);
+        }
+        if (precision <= 18) {
+            if (compactUnits(stored, precision) == Long.MIN_VALUE || Math.abs((long) scale) > LIMIT)
+                throw new ArithmeticException(OVERFLOW);
+            return stored;
         }
         if (stored.precision() > precision) throw new ArithmeticException(OVERFLOW);
         return bounded(stored);
