@@ -24,7 +24,7 @@ import static com.servpp.calc.CalcTree.*;
 
 /** Java source generator for the checked spp-calc/1 representation. */
 public final class HostedJavaGenerator {
-    public static final String VERSION = "2";
+    public static final String VERSION = "3";
 
     public record Source(String className, String java) {
         public Path write(Path root) throws IOException {
@@ -35,7 +35,7 @@ public final class HostedJavaGenerator {
     }
 
     private record Value(String java, Map<String, Object> type) { }
-    private record Member(String java, Map<String, Object> type, boolean quantum) { }
+    private record Member(int index, String java, Map<String, Object> type, boolean quantum) { }
     private record Row(String java, Map<String, Member> fields) { }
 
     private final Map<String, Row> rows = new LinkedHashMap<>();
@@ -95,6 +95,9 @@ public final class HostedJavaGenerator {
         line("public PoolSchema poolSchema() { return SCHEMA; }");
         block("public static final class Schema implements PoolSchema");
         line("public String reference() { return " + literal(text(pool, "name") + "#" + poolHash) + "; }");
+        var poolFields = new TreeMap<>(map(pool, "fields"));
+        emitStorageLayout(poolFields.values().stream().map(declaration -> map(map(declaration), "type")).toList());
+        line("public HostedStorage.Layout storageLayout() { return STORAGE; }");
         block("public void encode(Map<String, Object> row, CanonicalWriter out)");
         line("out.raw(\"{\");");
         boolean poolComma = false;
@@ -179,6 +182,20 @@ public final class HostedJavaGenerator {
         return source.toString();
     }
 
+    private void emitStorageLayout(List<Map<String, Object>> types) {
+        var scales = new ArrayList<String>();
+        var enums = new ArrayList<String>();
+        for (var type : types) {
+            scales.add("integer".equals(type.get("kind")) || type.containsKey("precision")
+                    ? Integer.toString(scale(type)) : "HostedStorage.Layout.REFERENCE");
+            enums.add("enum".equals(type.get("kind"))
+                    ? "new String[]{" + String.join(", ", CalcTree.<String>list(type, "members").stream()
+                            .map(HostedJavaGenerator::literal).toList()) + "}" : "null");
+        }
+        line("private static final HostedStorage.Layout STORAGE = new HostedStorage.Layout(new int[]{"
+                + String.join(", ", scales) + "}, new String[][]{" + String.join(", ", enums) + "});");
+    }
+
     private void emitPrefab(PrefabArtifact prefab) {
         block("private static final class " + prefabClass(prefab));
         var parameters = new ArrayList<String>();
@@ -218,7 +235,7 @@ public final class HostedJavaGenerator {
         rows.put(name, new Row("Row_" + escapeName(name), members));
         new TreeMap<>(map(type, "fields")).forEach((field, declaration) -> {
             var typeOfField = map(map(declaration), "type");
-            members.put(field, new Member("f" + members.size(), typeOfField,
+            members.put(field, new Member(members.size(), "f" + members.size(), typeOfField,
                     "quantum".equals(map(declaration).get("storage"))));
             register(typeOfField);
             if ("association".equals(typeOfField.get("kind")) && typeOfField.containsKey("fields")) {
@@ -287,6 +304,9 @@ public final class HostedJavaGenerator {
 
     private void emit(Row row) {
         block("private static final class " + row.java() + " extends HostedRow");
+        emitStorageLayout(row.fields().values().stream().map(Member::type).toList());
+        line("private static final String[] NAMES = new String[]{" + String.join(", ", row.fields().keySet().stream()
+                .map(HostedJavaGenerator::literal).toList()) + "};");
         line("static final java.util.function.Function<Map<String, Object>, " + row.java()
                 + "> FACTORY = new java.util.function.Function<>() {");
         depth++;
@@ -310,15 +330,15 @@ public final class HostedJavaGenerator {
         block(row.java() + "(Map<String, Object> values)");
         line("super(values, " + slots + ");");
         row.fields().forEach((key, field) -> {
-            if (compact(field.type())) line(field.java() + "Load((BigDecimal) read(" + literal(key) + "));");
+            if (compact(field.type())) line(field.java() + "Load((BigDecimal) read(" + address(field, key) + "));");
             else if (scalar(field.type()))
-                line(field.java() + " = (" + javaType(field.type()) + ") read(" + literal(key) + ");");
+                line(field.java() + " = (" + javaType(field.type()) + ") read(" + address(field, key) + ");");
         });
         end();
         block("static " + row.java() + " create()");
-        line("var values = new LinkedHashMap<String, Object>();");
+        line("var values = emptyValues(NAMES, STORAGE);");
         row.fields().forEach((key, field) -> {
-            if (field.quantum()) line("values.put(" + literal(key) + ", BigDecimal.ZERO);");
+            if (field.quantum()) line("initializeQuantum(values, " + address(field, key) + ");");
         });
         line("return new " + row.java() + "(values);");
         end();
@@ -327,7 +347,7 @@ public final class HostedJavaGenerator {
         line("out.raw(\"{\");");
         if (!row.fields().isEmpty()) line("boolean comma = false;");
         row.fields().forEach((key, member) -> {
-            block("if (has(" + literal(key) + "))");
+            block("if (has(" + address(member, key) + "))");
             line("if (comma) out.raw(\",\");");
             line("out.string(" + literal(key) + ").raw(\":\");");
             String field = member.java();
@@ -336,7 +356,7 @@ public final class HostedJavaGenerator {
                 line("if (" + field + "Present) out.decimal(" + field + ", " + scale + ");");
                 line("else out.raw(\"null\");");
             } else {
-                line("out.value(read(" + literal(key) + "));");
+                line("out.value(read(" + address(member, key) + "));");
             }
             line("comma = true;");
             end();
@@ -344,6 +364,10 @@ public final class HostedJavaGenerator {
         line("out.raw(\"}\");");
         end();
         end();
+    }
+
+    private static String address(Member field, String key) {
+        return field.index() + ", " + literal(key);
     }
 
     private void emitField(String key, Member member) {
@@ -366,14 +390,14 @@ public final class HostedJavaGenerator {
             line("return " + field + "Present ? BigDecimal.valueOf(" + field + ", " + scale + ") : null;");
         } else if (scalar(type)) line("return " + field + ";");
         else {
-            line("return " + bind(type, "read(" + literal(key) + ")", 0) + ";");
+            line("return " + bind(type, "read(" + address(member, key) + ")", 0) + ";");
         }
         end();
         block("void " + field + "(" + java + " value)");
         line("value = " + store(type, "value") + ";");
         if (compact) line(field + "Load(value);");
         else if (scalar(type)) line("this." + field + " = value;");
-        line("write(" + literal(key) + ", value);");
+        line("write(" + address(member, key) + ", value);");
         end();
     }
 
