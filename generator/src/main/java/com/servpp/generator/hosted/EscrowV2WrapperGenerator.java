@@ -16,6 +16,11 @@ public final class EscrowV2WrapperGenerator {
     private EscrowV2WrapperGenerator() { }
 
     public static Sources generate(String domain, Map<String, Object> calc, Map<String, Object> pool,
+                                   Map<String, PrefabArtifact> prefabs) {
+        return generate(domain, calc, pool, prefabs, Map.of());
+    }
+
+    public static Sources generate(String domain, Map<String, Object> calc, Map<String, Object> pool,
                                    Map<String, PrefabArtifact> prefabs, Map<String, Object> sink) {
         var calculation = HostedJavaGenerator.generate(domain, calc, pool, prefabs, sink);
         String inputHash = hash(List.of(calculation.className(), SPI_MODE, VERSION));
