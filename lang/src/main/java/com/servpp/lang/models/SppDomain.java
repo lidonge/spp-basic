@@ -510,6 +510,7 @@ public class SppDomain {
             }
         }
         validateCalculationCycles(errors);
+        if (errors.isEmpty()) PushGroupChecks.validate(this, errors);
         return errors;
     }
 

@@ -2,6 +2,7 @@ package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.generator.GeneratorUtil;
 import com.servpp.service.Service;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.BusinessChecks;
@@ -22,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import org.apache.maven.plugin.MojoFailureException;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -31,15 +33,29 @@ import static org.junit.Assert.*;
 public class OpexV011RuntimeTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void orderBookGroupIncludesCancelAndScheduledRound() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = copyFixture(root);
+        Path app = source.resolve("opexv11.app");
+        String original = Files.readString(app);
+        String group = "push group OrderBook services recordBuy, recordSell, reconcile";
+        String strict = ";\ncheck pushdown strict;\n";
+        var yaml = root.resolve("yaml").toFile();
+        var java = root.resolve("java").toFile();
+        Files.writeString(app, original + group + ", cancelOrder" + strict);
+        GeneratorUtil.execute(source.toFile(), yaml, java, "generated", null,
+                project -> assertEquals("binary", project.getDomain("opexv11").getRuleBlock().getPushGroups().getFirst().encoding()));
+
+        Files.writeString(app, original + group + strict);
+        var error = assertThrows(MojoFailureException.class,
+                () -> GeneratorUtil.execute(source.toFile(), yaml, java, "generated"));
+        assertTrue(error.getMessage(), error.getMessage().contains("PUSH_GROUP_STRUCTURE_HOME")
+                && error.getMessage().contains("MarketAccount") && error.getMessage().contains("cancelOrder"));
+    }
+
     @Test public void serialOrdersDriveTheScheduledRound() throws Exception {
         Path root = temporary.newFolder().toPath();
-        Path source = Files.createDirectory(root.resolve("source"));
-        for (String filename : List.of("opexv11.spp", "opexv11.app", "opexv11.phy")) {
-            try (var input = getClass().getResourceAsStream("/opex-trading-v011/" + filename)) {
-                assertNotNull(filename, input);
-                Files.copy(input, source.resolve(filename));
-            }
-        }
+        Path source = copyFixture(root);
         String capture = System.getProperty("opex.v011.cases");
         Path cases = capture == null ? writeCases(root) : Path.of(capture);
         GeneratedDatabaseFixture.run(root, source, "opexv11", Replay.class, cases.toString());
@@ -58,6 +74,17 @@ public class OpexV011RuntimeTest {
             assertEquals("funded high 110 0.5", JSON.readTree(constraints.get(6)).path("fills").get(0).asText());
             assertTrue(JSON.readTree(constraints.get(6)).path("depth").isEmpty());
         }
+    }
+
+    private Path copyFixture(Path root) throws Exception {
+        Path source = Files.createDirectory(root.resolve("source"));
+        for (String filename : List.of("opexv11.spp", "opexv11.app", "opexv11.phy")) {
+            try (var input = getClass().getResourceAsStream("/opex-trading-v011/" + filename)) {
+                assertNotNull(filename, input);
+                Files.copy(input, source.resolve(filename));
+            }
+        }
+        return source;
     }
 
     private static Path writeCases(Path root) throws Exception {

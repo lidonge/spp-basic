@@ -2,6 +2,7 @@ package com.servpp.lang.general.app;
 
 import com.servpp.lang.antlr.AppParser;
 import com.servpp.lang.models.app.AppForm;
+import com.servpp.lang.models.app.PushGroup;
 import com.servpp.lang.models.app.StringCollation;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.tree.ErrorNode;
@@ -23,6 +24,26 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         getCurrentRuleBlock().getSchedules().add(schedule);
     }
     @Override public void exitSchedule(AppParser.ScheduleContext ctx) { }
+
+    @Override public void enterPushGroup(AppParser.PushGroupContext ctx) {
+        var group = new PushGroup(ctx.name.getText(),
+                ctx.members.stream().map(org.antlr.v4.runtime.Token::getText).toList(),
+                ctx.codec == null ? null : ctx.codec.getText());
+        getSppDomian().recordSource(group, ctx.getStart());
+        getCurrentRuleBlock().getPushGroups().add(group);
+    }
+    @Override public void exitPushGroup(AppParser.PushGroupContext ctx) { }
+
+    @Override public void enterPushdownCheck(AppParser.PushdownCheckContext ctx) {
+        var rules = getCurrentRuleBlock();
+        if (rules.getStrictPushdown() != null) {
+            logSppError(ctx, "Duplicate strict pushdown check.");
+            return;
+        }
+        getSppDomian().recordSource(ctx, ctx.getStart());
+        rules.setStrictPushdown(getSppDomian().sourceOf(ctx));
+    }
+    @Override public void exitPushdownCheck(AppParser.PushdownCheckContext ctx) { }
 
     @Override public void enterPushdown(AppParser.PushdownContext ctx) {
         var declaration = new com.servpp.lang.models.PushdownCompiler.Declaration(ctx.calculate.getText(), ctx.pool.getText());

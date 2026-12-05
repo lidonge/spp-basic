@@ -44,6 +44,13 @@ public class RuleBlock {
     private final List<ServiceSchedule> schedules = new ArrayList<>();
     public List<ServiceSchedule> getSchedules() { return schedules; }
 
+    private final List<PushGroup> pushGroups = new ArrayList<>();
+    public List<PushGroup> getPushGroups() { return pushGroups; }
+
+    private com.servpp.lang.models.SppSourcePosition strictPushdown;
+    public com.servpp.lang.models.SppSourcePosition getStrictPushdown() { return strictPushdown; }
+    public void setStrictPushdown(com.servpp.lang.models.SppSourcePosition position) { strictPushdown = position; }
+
     private final List<com.servpp.lang.models.PushdownCompiler.Declaration> pushdowns = new ArrayList<>();
     public List<com.servpp.lang.models.PushdownCompiler.Declaration> getPushdowns() { return pushdowns; }
 

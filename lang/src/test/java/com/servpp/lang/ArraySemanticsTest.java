@@ -75,6 +75,38 @@ public class ArraySemanticsTest {
         assertEquals(1, first.getScheduleMethods().lines().filter(line -> line.contains("ScheduledServices.invoke")).count());
     }
 
+    @Test public void pushGroupChecksStructurePlacementAndQuantumControl() throws Exception {
+        String source = MODEL + """
+                quantum update record(Group group, Item item) { group.items += item; }
+                quantum update round(Group group, Item item) {
+                    for (Item member : group.items) {
+                        BigDecimal remaining = member.amount;
+                        if (remaining == 0) { continue; }
+                    }
+                }
+                quantum update balances(Item item, Item destination) { item.amount -> destination.amount : 1; }
+                """;
+        String incomplete = "push group Book services record; schedule round after record;";
+        var diagnostics = new java.util.ArrayList<com.servpp.lang.lint.RepairDiagnostic>();
+        try (var observer = com.servpp.lang.lint.CompilerDiagnostics.observe(diagnostics::add)) {
+            var warningsOnly = compile(source, incomplete).validateBusinessCalculations();
+            assertTrue(warningsOnly.toString(), warningsOnly.isEmpty());
+        }
+        var expected = List.of("PUSH_GROUP_QUANTUM_CONTROL", "PUSH_GROUP_STRUCTURE_HOME", "PUSH_GROUP_SCHEDULE_HOME");
+        for (String code : expected) {
+            assertTrue(diagnostics.toString(), diagnostics.stream().anyMatch(d -> d.code().equals(code) && d.severity().equals("warning")));
+        }
+        var errors = compile(source, incomplete + " check pushdown strict;").validateBusinessCalculations();
+        for (String code : expected) assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains(code)));
+        assertTrue(errors.toString(), errors.stream().noneMatch(e -> e.contains("balances")));
+
+        var complete = compile(source, "push group Book services record, round encoding protobuf; "
+                + "schedule round after record; check pushdown strict;");
+        var completeErrors = complete.validateBusinessCalculations();
+        assertTrue(completeErrors.toString(), completeErrors.isEmpty());
+        assertEquals("protobuf", complete.getRuleBlock().getPushGroups().getFirst().encoding());
+    }
+
     private void rejects(String source, String message) throws Exception {
         var errors = compile(MODEL + source, "").validateBusinessCalculations();
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(message)));

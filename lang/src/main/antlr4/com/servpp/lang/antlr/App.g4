@@ -20,7 +20,20 @@ ruleBlock
     | replyTemplate
     | replyFormat
     | pushdown
+    | pushGroup
+    | pushdownCheck
     | schedule
+    ;
+
+pushGroup
+    : {"push".equals(getCurrentToken().getText()) && "group".equals(_input.LT(2).getText())}?
+      Identifier Identifier name=Identifier 'services' members+=Identifier (',' members+=Identifier)*
+      ({"encoding".equals(getCurrentToken().getText())}? Identifier codec=Identifier)? ';'
+    ;
+
+pushdownCheck
+    : {"check".equals(getCurrentToken().getText()) && "pushdown".equals(_input.LT(2).getText())
+        && "strict".equals(_input.LT(3).getText())}? Identifier Identifier Identifier ';'
     ;
 
 schedule
