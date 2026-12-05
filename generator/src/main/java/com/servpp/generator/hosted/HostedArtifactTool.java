@@ -42,7 +42,7 @@ public final class HostedArtifactTool {
                 if (args.length != 4) throw usage();
                 for (var calculation : calculations) {
                     var generated = EscrowV2WrapperGenerator.generate(domain, calculation.tree(),
-                            calculation.pool(), prefabs);
+                            calculation.pool(), prefabs, calculation.sink());
                     generated.calculation().write(output);
                     generated.wrapper().write(output);
                     String name = text(calculation.tree(), "name");

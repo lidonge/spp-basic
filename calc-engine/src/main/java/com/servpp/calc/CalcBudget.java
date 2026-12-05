@@ -18,6 +18,16 @@ public final class CalcBudget {
         this.maxLegs = maxLegs;
     }
 
+    /** Save the budget before a speculative execution that may retry with exact arithmetic. */
+    public Runnable checkpoint() {
+        int priorSteps = steps;
+        int priorLegs = legs;
+        return () -> {
+            steps = priorSteps;
+            legs = priorLegs;
+        };
+    }
+
     public void step() {
         if (steps >= maxSteps) throw new ArithmeticException(EXCEEDED);
         steps++;

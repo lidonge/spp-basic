@@ -9,16 +9,16 @@ import java.util.Map;
 /** Emits the escrow SPI entry point around an ordinary checked hosted calculation. */
 public final class EscrowV2WrapperGenerator {
     private static final String SPI_MODE = "escrow-v2";
-    private static final String VERSION = "1";
+    private static final String VERSION = "2";
 
     public record Sources(HostedJavaGenerator.Source calculation, HostedJavaGenerator.Source wrapper) { }
 
     private EscrowV2WrapperGenerator() { }
 
     public static Sources generate(String domain, Map<String, Object> calc, Map<String, Object> pool,
-                                   Map<String, PrefabArtifact> prefabs) {
-        var calculation = HostedJavaGenerator.generate(domain, calc, pool, prefabs);
-        String inputHash = hash(List.of(hash(calc), hash(pool), HostedJavaGenerator.VERSION, SPI_MODE, VERSION));
+                                   Map<String, PrefabArtifact> prefabs, Map<String, Object> sink) {
+        var calculation = HostedJavaGenerator.generate(domain, calc, pool, prefabs, sink);
+        String inputHash = hash(List.of(calculation.className(), SPI_MODE, VERSION));
         String className = calculation.className();
         String domainPackage = className.substring(0, className.lastIndexOf(".h"));
         String pkg = domainPackage + ".h" + inputHash;
@@ -32,6 +32,7 @@ public final class EscrowV2WrapperGenerator {
                 import com.servpp.hosted.spi.EscrowCalculationBinding;
                 import com.servpp.hosted.spi.EscrowCalculationBinding.Call;
                 import com.servpp.hosted.spi.MatchUnit;
+                import com.servpp.hosted.spi.HostedNumbers;
                 import java.util.Objects;
                 import java.util.Set;
 
@@ -52,10 +53,29 @@ public final class EscrowV2WrapperGenerator {
                     public Outcome match(Call<O> order, BookView view, Funds funds, CalcBudget budget,
                                          int attempt, Set<QRef> excluded) {
                         order.reset();
-                        var invocation = binding.begin(order.order(), view, funds, budget, attempt, excluded);
+                        if (calculation.usesSlotParticipants() && calculation.supportsFixedPoint()) {
+                            var rollback = budget.checkpoint();
+                            try {
+                                return run(order, binding.begin(order.order(), view, funds, budget, attempt, excluded),
+                                           budget, true);
+                            } catch (HostedNumbers.RetryDecimal retry) {
+                                rollback.run();
+                            }
+                        }
+                        return run(order, binding.begin(order.order(), view, funds, budget, attempt, excluded),
+                                   budget, false);
+                    }
+
+                    private Outcome run(Call<O> order, EscrowCalculationBinding.Invocation invocation,
+                                        CalcBudget budget, boolean fixed) {
                         var call = calculation.bind(invocation);
-                        calculation.lockRead(call, invocation.query(), invocation);
-                        calculation.execute(call, invocation, budget);
+                        if (fixed) {
+                            calculation.lockReadFixed(call, invocation.query(), invocation);
+                            calculation.executeFixed(call, invocation, budget);
+                        } else {
+                            calculation.lockRead(call, invocation.query(), invocation);
+                            calculation.execute(call, invocation, budget);
+                        }
                         calculation.results(call, invocation);
                         var writer = new CanonicalWriter();
                         calculation.encodeResults(call, writer);
