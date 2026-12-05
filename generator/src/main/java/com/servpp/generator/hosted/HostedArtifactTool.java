@@ -33,7 +33,7 @@ public final class HostedArtifactTool {
             case "source" -> {
                 if (args.length != 4) throw usage();
                 for (var calculation : calculations) {
-                    var generated = HostedJavaGenerator.generate(domain, calculation.tree(), calculation.pool(), prefabs);
+                    var generated = HostedJavaGenerator.generate(domain, calculation.tree(), calculation.pool(), prefabs, calculation.sink());
                     generated.write(output);
                     Files.writeString(output.resolve(text(calculation.tree(), "name") + ".unit"), generated.className());
                 }

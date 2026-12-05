@@ -19,11 +19,11 @@ sink orderPool using "qservice.order-book/1" {
     activeField = "live";
     priceField = "price";
     sequenceField = "seq";
-    scale = "10";
-    tick = "0.01";
-    reference = "103.00";
-    window = "60000";
-    capacity = "131072";
+    scale = 10;
+    tick = 0.01;
+    reference = 103.00;
+    window = 60000;
+    capacity = 131072;
 }
 technical services { orderSequenceEngine; }
 serial orderSequence using orderSequenceEngine {}

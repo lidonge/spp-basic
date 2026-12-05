@@ -34,7 +34,7 @@ hostedSink
     ;
 
 hostedSinkOption
-    : name=contextualIdentifier '=' value=StringLiteral ';'
+    : name=contextualIdentifier '=' value=(StringLiteral | IntegerLiteral | FloatingPointLiteral) ';'
     ;
 
 annotatableRule

@@ -23,7 +23,8 @@ import static com.servpp.calc.CalcTree.*;
 
 /** Publish-side compiler and reproducible archive writer for hosted units. */
 public final class HostedJarBuilder {
-    private static final int HOSTED_SPI_VERSION = 2;
+    private static final int GENERIC_SPI_VERSION = 2;
+    private static final int SINK_SPI_VERSION = 3;
     private static final String MANIFEST = "META-INF/spp-hosted/manifest.json";
     private static final LocalDateTime ZIP_EPOCH = LocalDateTime.of(1980, 1, 1, 0, 0);
 
@@ -53,7 +54,7 @@ public final class HostedJarBuilder {
             for (var calculation : calculations) {
                 var tree = calculation.tree();
                 var pool = calculation.pool();
-                var unit = HostedJavaGenerator.generate(domain, tree, pool, artifacts);
+                var unit = HostedJavaGenerator.generate(domain, tree, pool, artifacts, calculation.sink());
                 var calcBytes = CanonicalJson.encode(tree);
                 var poolBytes = CanonicalJson.encode(pool);
                 String calcHash = CanonicalJson.hash(calcBytes);
@@ -100,7 +101,8 @@ public final class HostedJarBuilder {
             }
             var hashes = new TreeMap<String, String>();
             entries.forEach((path, bytes) -> hashes.put(path, CanonicalJson.hash(bytes)));
-            byte[] manifest = CanonicalJson.encode(object("format", "spp-hosted-jar/1", "spi", HOSTED_SPI_VERSION,
+            int spi = sinks.values().stream().anyMatch(sink -> !sink.isEmpty()) ? SINK_SPI_VERSION : GENERIC_SPI_VERSION;
+            byte[] manifest = CanonicalJson.encode(object("format", "spp-hosted-jar/1", "spi", spi,
                     "generator", generatorRevision, "jdk", Runtime.version().toString(),
                     "service", service, "domain", domain, "units", List.copyOf(units.values()),
                     "pools", List.copyOf(pools.values()), "prefabs", prefabs, "entries", hashes, "smoke", smoke));

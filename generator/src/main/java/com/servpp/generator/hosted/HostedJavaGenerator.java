@@ -40,7 +40,10 @@ public final class HostedJavaGenerator {
     private record Value(String java, Map<String, Object> type) { }
     private record Member(int index, String java, Map<String, Object> type, boolean quantum, boolean nullable) { }
     private record Row(String java, Map<String, Member> fields) { }
+    private record Reservation(String type, String initializer) { }
 
+    private final boolean sinkBound;
+    private final String participantClass;
     private final Map<String, Row> rows = new LinkedHashMap<>();
     private final Map<String, PrefabArtifact> prefabs;
     private final Map<String, String> literals = new LinkedHashMap<>();
@@ -48,21 +51,36 @@ public final class HostedJavaGenerator {
     private final Set<Map<String, Object>> ownedAppends = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Member> roundedProducts = Collections.newSetFromMap(new IdentityHashMap<>());
     private final Set<Member> roundingPlaces = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final List<Reservation> reservations = new ArrayList<>();
     private final StringBuilder source = new StringBuilder();
     private int depth = 1;
     private int locals;
     private boolean fixedExecution;
 
-    private HostedJavaGenerator(Map<String, PrefabArtifact> prefabs) {
+    private HostedJavaGenerator(Map<String, PrefabArtifact> prefabs, boolean sinkBound) {
         this.prefabs = prefabs;
+        this.sinkBound = sinkBound;
+        participantClass = sinkBound ? "HostedParticipant" : "HostedRow";
     }
 
     public static Source generate(String domain, Map<String, Object> calc, Map<String, Object> pool,
                                   Map<String, PrefabArtifact> prefabs) {
+        return generate(domain, calc, pool, prefabs, Map.of());
+    }
+
+    public static Source generate(String domain, Map<String, Object> calc, Map<String, Object> pool,
+                                  Map<String, PrefabArtifact> prefabs, Map<String, Object> sink) {
         PushdownVerifier.verify(calc, pool, CalcBudget.MAX_POOL_READ, CalcBudget.MAX_STEPS, CalcBudget.MAX_LEGS);
         String calcHash = hash(calc);
         String poolHash = hash(pool);
-        String inputHash = hash(List.of(calcHash, poolHash, VERSION));
+        // The slot cursor contract applies to collection queries. Scalar reads
+        // keep the existing generated entry point and hosted SPI.
+        var collections = CalcTree.<Map<String, Object>>list(calc, "parameters").stream()
+                .filter(parameter -> "collection".equals(map(parameter, "type").get("kind")))
+                .map(parameter -> text(parameter, "name")).collect(java.util.stream.Collectors.toSet());
+        boolean sinkBound = !sink.isEmpty() && map(calc, "queries").values().stream()
+                .anyMatch(query -> collections.contains(text(map(query), "target")));
+        String inputHash = hash(sinkBound ? List.of(calcHash, poolHash, VERSION, sink) : List.of(calcHash, poolHash, VERSION));
         String pkg = "spp.gen.d" + escapeName(domain) + ".h" + inputHash.substring(0, 8);
         String name = "Unit_" + escapeName(text(calc, "name"));
         var usedPrefabs = new TreeMap<String, PrefabArtifact>();
@@ -72,7 +90,7 @@ public final class HostedJavaGenerator {
                 throw new IllegalArgumentException("Missing or mismatched prefab " + key);
             usedPrefabs.put(key, prefab);
         });
-        var emitter = new HostedJavaGenerator(usedPrefabs);
+        var emitter = new HostedJavaGenerator(usedPrefabs, sinkBound);
         return new Source(pkg + "." + name, emitter.unit(pkg, name, calc, pool, calcHash, poolHash));
     }
 
@@ -100,6 +118,7 @@ public final class HostedJavaGenerator {
                 .append("public final class ").append(name).append(" implements HostedUnit<").append(name).append(".Call> {\n");
         line("public String calcRef() { return " + literal(text(calc, "name") + "#" + calcHash) + "; }");
         line("public String poolRef() { return " + literal(text(pool, "name") + "#" + poolHash) + "; }");
+        if (sinkBound) line("public boolean usesSlotParticipants() { return true; }");
         line("private static final Schema SCHEMA = new Schema();");
         line("public PoolSchema poolSchema() { return SCHEMA; }");
         block("public static final class Schema implements PoolSchema");
@@ -111,7 +130,7 @@ public final class HostedJavaGenerator {
         for (String field : poolFields.keySet()) {
             line("out.raw(" + literal((poolSlot == 0 ? "" : ",")
                     + new String(CanonicalJson.encode(field), StandardCharsets.UTF_8) + ":") + ");");
-            line("HostedRow.encodeField(row, " + poolSlot++ + ", " + literal(field) + ", out);");
+            line(participantClass + ".encodeField(row, " + poolSlot++ + ", " + literal(field) + ", out);");
         }
         line("out.raw(\"}\");");
         end();
@@ -119,6 +138,7 @@ public final class HostedJavaGenerator {
 
         var scope = new LinkedHashMap<String, Value>();
         block("public static final class Call");
+        if (sinkBound) line("private Scratch scratch;");
         for (var parameter : parameters) {
             String field = "p" + scope.size();
             String key = text(parameter, "name");
@@ -129,6 +149,7 @@ public final class HostedJavaGenerator {
         end();
         block("public Call reserveCall()");
         line("var call = new Call();");
+        if (sinkBound) line("call.scratch = new Scratch();");
         for (var parameter : parameters) {
             if (!"out".equals(parameter.get("mode"))) continue;
             var variable = scope.get(text(parameter, "name"));
@@ -160,7 +181,7 @@ public final class HostedJavaGenerator {
             String value;
             if ("collection".equals(target.type().get("kind"))) {
                 var element = row(map(target.type(), "element"));
-                value = "tx.lockRows(" + element.java() + ".FACTORY, " + operandArray + ")";
+                value = (sinkBound ? "tx.lockParticipants(" : "tx.lockRows(") + element.java() + ".FACTORY, " + operandArray + ")";
             } else {
                 value = bind(target.type(), "tx.lockRead(" + operandArray + ")", 0);
             }
@@ -178,6 +199,7 @@ public final class HostedJavaGenerator {
             if (reusableBindings(parameters, pool)) {
                 line("public boolean supportsReusableBindings() { return true; }");
                 block("public void releaseBindings(Call call)");
+                if (sinkBound) line("call.scratch = null;");
                 for (var parameter : parameters) {
                     var value = scope.get(text(parameter, "name"));
                     if ("in".equals(parameter.get("mode")) || poolRow(value.type(), text(pool, "entity")))
@@ -195,7 +217,7 @@ public final class HostedJavaGenerator {
                 if (poolRow(value.type(), text(pool, "entity")))
                     line("tx.poolResult(" + parameterSlot + ", " + literal(key) + ", " + value.java() + ");");
                 else
-                    line("tx.parameter(" + parameterSlot + ", " + literal(key) + ", HostedRow.unwrap(" + value.java() + "));");
+                    line("tx.parameter(" + parameterSlot + ", " + literal(key) + ", " + participantClass + ".unwrap(" + value.java() + "));");
             }
             parameterSlot++;
         }
@@ -216,6 +238,7 @@ public final class HostedJavaGenerator {
         line("out.raw(\"}\");");
         end();
         emitMatchUnit(name, parameters, scope, map(calc, "queries"));
+        if (sinkBound) emitReservations();
         for (var row : rows.values()) emit(row);
         for (var prefab : prefabs.values()) emitPrefab(prefab);
         literals.forEach((value, symbol) -> line("private static final BigDecimal " + symbol
@@ -224,6 +247,29 @@ public final class HostedJavaGenerator {
                 + " = HostedNumbers.exactLiteral(" + literal(value) + ");"));
         source.append("}\n");
         return source.toString();
+    }
+
+    private void emitReservations() {
+        block("private static final class Scratch");
+        for (int i = 0; i < reservations.size(); i++) {
+            var reservation = reservations.get(i);
+            String field = "site" + i;
+            line("private " + reservation.type() + " " + field + " = " + reservation.initializer() + ";");
+            block(reservation.type() + " take" + i + "()");
+            line("var value = " + field + ";");
+            line(field + " = null;");
+            line("return value == null ? " + reservation.initializer() + " : value;");
+            end();
+        }
+        end();
+    }
+
+    private String reserve(Map<String, Object> type) {
+        String initializer = construct(type);
+        if (!sinkBound) return initializer;
+        int index = reservations.size();
+        reservations.add(new Reservation(javaType(type), initializer));
+        return "(call.scratch == null ? " + initializer + " : call.scratch.take" + index + "())";
     }
 
     private void emitMatchUnit(String unit, List<Map<String, Object>> parameters, Map<String, Value> scope,
@@ -403,16 +449,16 @@ public final class HostedJavaGenerator {
 
     private String bind(Map<String, Object> type, String expression, int nesting) {
         return switch (text(type, "kind")) {
-            case "record", "association" -> "HostedRow.row(tx, " + expression + ", " + row(type).java() + ".FACTORY)";
+            case "record", "association" -> (sinkBound ? "HostedParticipant.bind(tx, " : "HostedRow.row(tx, ") + expression + ", " + row(type).java() + ".FACTORY)";
             case "collection" -> {
                 var element = map(type, "element");
                 String kind = text(element, "kind");
                 if ("record".equals(kind) || "association".equals(kind)) {
-                    yield "HostedRow.rows(tx, " + expression + ", " + row(element).java() + ".FACTORY)";
+                    yield (sinkBound ? "HostedParticipant.bindList(tx, " : "HostedRow.rows(tx, ") + expression + ", " + row(element).java() + ".FACTORY)";
                 }
                 String value = "v" + nesting;
                 String java = javaType(element);
-                yield "HostedRow.list(" + expression + ", new java.util.function.Function<Object, " + java + ">() { "
+                yield participantClass + ".list(" + expression + ", new java.util.function.Function<Object, " + java + ">() { "
                         + "public " + java + " apply(Object " + value + ") { return "
                         + bind(element, value, nesting + 1) + "; } })";
             }
@@ -440,7 +486,7 @@ public final class HostedJavaGenerator {
     }
 
     private void emit(Row row) {
-        block("public static final class " + row.java() + " extends HostedRow");
+        block("public static final class " + row.java() + " extends " + participantClass);
         emitStorageLayout(row.fields().values().stream().map(Member::type).toList());
         line("private static final String[] NAMES = new String[]{" + String.join(", ", row.fields().keySet().stream()
                 .map(HostedJavaGenerator::literal).toList()) + "};");
@@ -476,13 +522,14 @@ public final class HostedJavaGenerator {
         line("reload();");
         end();
         block("public void reload()");
+        String read = sinkBound ? "readScalar(" : "read(";
         row.fields().forEach((key, field) -> {
             if (compact(field.type())) {
                 String member = field.java();
                 int scale = scale(field.type());
                 line(member + " = readCompact(" + address(field, key) + ", " + scale + ");");
                 block("if (" + member + " == Long.MIN_VALUE)");
-                line(member + "Load((BigDecimal) read(" + address(field, key) + "));");
+                line(member + "Load((BigDecimal) " + read + address(field, key) + "));");
                 end();
                 block("else");
                 line(member + "Present = true;");
@@ -492,10 +539,10 @@ public final class HostedJavaGenerator {
             else if ("enum".equals(field.type().get("kind"))) {
                 String member = field.java();
                 line("int " + member + "Ordinal = readOrdinal(" + address(field, key) + ", " + member + "Members);");
-                line(member + " = " + member + "Ordinal < 0 ? (String) read(" + address(field, key)
+                line(member + " = " + member + "Ordinal < 0 ? (String) " + read + address(field, key)
                         + ") : " + member + "Members[" + member + "Ordinal];");
             } else if (scalar(field.type()) && !lazyFixed(field.type())) {
-                line(field.java() + " = (" + javaType(field.type()) + ") read(" + address(field, key) + ");");
+                line(field.java() + " = (" + javaType(field.type()) + ") " + read + address(field, key) + ");");
             }
         });
         end();
@@ -521,7 +568,7 @@ public final class HostedJavaGenerator {
                 line("if (" + field + "Present) out.decimal(" + field + ", " + scale + ");");
                 line("else out.raw(\"null\");");
             } else {
-                line("HostedRow.encodeField(values(), " + address(member, key) + ", out);");
+                line(participantClass + ".encodeField(values(), " + address(member, key) + ", out);");
             }
             line("comma = true;");
             end();
@@ -570,7 +617,7 @@ public final class HostedJavaGenerator {
             String scale = scale(type) == 0 ? "0" : field + "Scale";
             line("return " + field + "Present ? BigDecimal.valueOf(" + field + ", " + scale + ") : null;");
         } else if (lazyFixed(type)) {
-            line("return (BigDecimal) read(" + address(member, key) + ");");
+            line("return (BigDecimal) " + (sinkBound ? "readScalar(" : "read(") + address(member, key) + ");");
         } else if (scalar(type)) line("return " + field + ";");
         else {
             line("return " + bind(type, "read(" + address(member, key) + ")", 0) + ";");
@@ -580,7 +627,7 @@ public final class HostedJavaGenerator {
         line("value = " + store(type, "value") + ";");
         if (compact) line(field + "Load(value);");
         else if (scalar(type) && !lazyFixed(type)) line("this." + field + " = value;");
-        line("write(" + address(member, key) + ", value);");
+        line((sinkBound && scalar(type) ? "writeScalar(" : "write(") + address(member, key) + ", value);");
         end();
         if (fixedExecution && fixedField(type)) {
             line("long " + field + "Fixed() { return readFixed(" + address(member, key) + ", "
@@ -726,7 +773,7 @@ public final class HostedJavaGenerator {
                     String collection = "source" + locals++;
                     line("var " + collection + " = " + from.java() + ";");
                     block("if (" + collection + " != null)");
-                    block(label + ": for (" + javaType(element) + " " + id + " : HostedRow.loopSnapshot(" + collection + "))");
+                    block(label + ": for (" + javaType(element) + " " + id + " : " + participantClass + ".loopSnapshot(" + collection + "))");
                     var inner = new HashMap<>(scope);
                     inner.put(text(node, "name"), new Value(id, element));
                     statements(list(node, "body"), inner, label);
@@ -744,7 +791,7 @@ public final class HostedJavaGenerator {
                     if (ownedAppends.contains(node)) appendOwned(path(scope, target), item);
                     else assign(scope, target, append(collection, item));
                 }
-                case "transfer" -> line("tx.transfer(" + endpoint(scope, list(node, "from")) + ", "
+                case "transfer" -> line((sinkBound ? "tx.transferParticipants(" : "tx.transfer(") + endpoint(scope, list(node, "from")) + ", "
                         + endpoint(scope, list(node, "to")) + ", " + expr(map(node, "amount"), scope) + ");");
                 default -> throw new IllegalArgumentException("Unknown checked statement " + node.get("op"));
             }
@@ -791,6 +838,7 @@ public final class HostedJavaGenerator {
         } catch (UnsupportedFixed unsupported) {
             source.setLength(position);
             depth = indentation;
+            reservations.clear();
             return false;
         }
     }
@@ -849,8 +897,8 @@ public final class HostedJavaGenerator {
                     block("if (" + collection + " != null)");
                     String snapshot = "snapshot" + locals++;
                     String index = "index" + locals++;
-                    line("var " + snapshot + " = HostedRow.loopSnapshot(" + collection + ");");
-                    block(label + ": for (int " + index + " = 0; HostedRow.loopHas(" + snapshot
+                    line("var " + snapshot + " = " + participantClass + ".loopSnapshot(" + collection + ");");
+                    block(label + ": for (int " + index + " = 0; " + participantClass + ".loopHas(" + snapshot
                             + ", " + index + "); " + index + "++)");
                     line("var " + item + " = " + snapshot + ".get(" + index + ");");
                     var inner = new HashMap<>(scope);
@@ -866,7 +914,7 @@ public final class HostedJavaGenerator {
                 case "transfer" -> {
                     var amount = fixedExpression(map(node, "amount"), scope, scale);
                     if (!amount.numeric()) throw new UnsupportedFixed();
-                    line("tx.transferFixed(" + endpoint(scope, list(node, "from")) + ", "
+                    line((sinkBound ? "tx.transferParticipantsFixed(" : "tx.transferFixed(") + endpoint(scope, list(node, "from")) + ", "
                             + endpoint(scope, list(node, "to")) + ", " + amount.java() + ", " + amount.scale() + ");");
                 }
                 default -> throw new UnsupportedFixed();
@@ -894,7 +942,7 @@ public final class HostedJavaGenerator {
         if (!"record".equals(element.get("kind")) && !"association".equals(element.get("kind"))) return false;
         var entry = fixedExpression(item, scope, scale);
         if (entry.numeric()) return false;
-        line("HostedRow.appendField(" + owner.java() + ", " + address(field, target.getLast())
+        line(participantClass + ".appendField(" + owner.java() + ", " + address(field, target.getLast())
                 + ", " + entry.java() + ", budget);");
         return true;
     }
@@ -965,7 +1013,7 @@ public final class HostedJavaGenerator {
                 };
             }
             case "call" -> fixedPrefab(node, scope, scale);
-            case "new" -> new FixedValue(construct(map(node, "type")));
+            case "new" -> new FixedValue(reserve(map(node, "type")));
             case "append" -> {
                 var collection = fixedExpression(map(node, "target"), scope, scale);
                 var item = fixedExpression(map(node, "value"), scope, scale);
@@ -1151,8 +1199,8 @@ public final class HostedJavaGenerator {
         line("((ArrayList<" + element + ">) " + collection.java() + ").add(" + item + ");");
     }
 
-    private static String append(String target, String item) {
-        return "HostedRow.append(" + target + ", " + item + ")";
+    private String append(String target, String item) {
+        return participantClass + ".append(" + target + ", " + item + ")";
     }
 
     private void line(String value) {

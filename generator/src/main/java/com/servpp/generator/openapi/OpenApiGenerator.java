@@ -453,13 +453,13 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             if (previous != null && !previous.equals(hash)) throw new IOException("Conflicting schemas for pool " + poolName);
             calculations.setProperty(entry.getKey(), com.servpp.calc.CanonicalJson.hash(calculation));
             java.nio.file.Files.write(catalogFile(resources, "calcs/" + entry.getKey() + ".calc").toPath(), calculation);
+            var sink = domain.getRuleBlock().getHostedSinks().getOrDefault(poolName, Map.of());
             var hosted = com.servpp.generator.hosted.HostedJavaGenerator.generate(
-                    domain.getName(), artifact.calculation(), artifact.pool(), prefabs);
+                    domain.getName(), artifact.calculation(), artifact.pool(), prefabs, sink);
             hosted.write(new File(resources, "META-INF/spp-hosted/src").toPath());
             if (previous == null) {
                 java.nio.file.Files.write(catalogFile(resources, "pools/" + poolName + ".pool").toPath(), pool);
-                var sink = domain.getRuleBlock().getHostedSinks().get(poolName);
-                if (sink != null) java.nio.file.Files.write(catalogFile(resources, "sinks/" + poolName + ".json").toPath(),
+                if (!sink.isEmpty()) java.nio.file.Files.write(catalogFile(resources, "sinks/" + poolName + ".json").toPath(),
                         com.servpp.calc.CanonicalJson.encode(sink));
             }
         }
