@@ -151,7 +151,7 @@ public class ScopeItem {
     }
 
     public String getTransactionModeName() {
-        if (service != null && (service.getServiceType() == IConstance.ServiceType.update || service.isTransferCalculation())
+        if (service != null && service.getServiceType() == IConstance.ServiceType.update
                 && "LOCAL".equals(service.getDeploymentTransactionMode())) return "LOCAL";
         if (service != null && !service.isDeclaredQuantumService() && service.getServiceType() == IConstance.ServiceType.update
                 && "XA".equals(service.getDeploymentTransactionMode())) return "XA";

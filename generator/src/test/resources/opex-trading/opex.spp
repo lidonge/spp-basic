@@ -175,7 +175,7 @@ prefab decimal(30,10) feeUp(decimal received, decimal rate, decimal places) {
     return roundUp(received * rate, places);
 }
 
-atomic calculate matchOrder(OrderPlan, OrderRequest, Market, TraderContract, PayPosition, ReceivePosition,
+quantum update matchOrder(OrderPlan, OrderRequest, Market, TraderContract, PayPosition, ReceivePosition,
         FeeQuoteAccount, FeeBaseAccount, MakerOrder[], BookOrder[], OrderTicket) {
     BigDecimal left = request.quantity;
     ticket.fills = new OrderFill[] {};
@@ -279,7 +279,7 @@ atomic calculate returnOrderId(BookOrder[], OrderTicket) {
 atomic check checkCancelable(BookOrder) {
     require(rest, OrderError.ORDER_UNKNOWN);
 }
-atomic calculate refundResting(OrderRequest, BookOrder, OrderTicket) {
+quantum update refundResting(OrderRequest, BookOrder, OrderTicket) {
     require(rest != null && rest.live && rest.owner == request.trader, OrderError.ORDER_UNKNOWN);
     if (rest.side == OrderSide.BUY) {
         rest.held -> rest.pay.balance : rest.remaining * rest.price + rest.improvement;
@@ -322,7 +322,7 @@ Scenario serial placeLimitOrder(OrderRequest, Market, TraderContract, PayPositio
             findBids(makers, plan);
         }
         matchOrder(plan, request, market, contract, pay, receive, feeQuote, feeBase, makers, placed, ticket)
-            bounds { pay.balance: [-contract.creditLine, null]; };
+            bounds { pay.balance: [-contract.creditLine, null]; makers.held: [null, null]; };
         updateOrders(makers);
         insertOrders(placed);
         returnOrderId(placed, ticket);
@@ -345,7 +345,7 @@ Scenario serial cancelOrder(OrderRequest, Market, BookOrder, OrderTicket) {
         checkMarketKnown(market),breakTransaction;
         findResting(rest, request);
         checkCancelable(rest),breakTransaction;
-        refundResting(request, rest, ticket);
+        refundResting(request, rest, ticket) bounds { rest.held: [null, null]; };
         updateResting(rest);
     }
 }

@@ -1,0 +1,422 @@
+package com.servpp.generator.openapi;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.service.Service;
+import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
+import com.servpp.service.runtime.BusinessChecks;
+import com.servpp.service.runtime.GeneratedServiceEntry;
+import com.servpp.service.server.DefaultServiceContainer;
+import com.servpp.service.transaction.BusinessTransactionRejection;
+import com.servpp.service.transaction.DefaultTransactionManager;
+import com.servpp.service.transaction.JdbcQuantumJournalStore;
+import java.lang.reflect.InvocationTargetException;
+import java.math.BigDecimal;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+import static java.math.BigDecimal.ZERO;
+import static org.junit.Assert.*;
+
+public class OpexV011RuntimeTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    @Test public void serialOrdersDriveTheScheduledRound() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = Files.createDirectory(root.resolve("source"));
+        for (String filename : List.of("opexv11.spp", "opexv11.app", "opexv11.phy")) {
+            try (var input = getClass().getResourceAsStream("/opex-trading-v011/" + filename)) {
+                assertNotNull(filename, input);
+                Files.copy(input, source.resolve(filename));
+            }
+        }
+        String capture = System.getProperty("opex.v011.cases");
+        Path cases = capture == null ? writeCases(root) : Path.of(capture);
+        GeneratedDatabaseFixture.run(root, source, "opexv11", Replay.class, cases.toString());
+        if (capture == null) {
+            var last = JSON.readTree(Files.readAllLines(root.resolve("v011-traces/bid-sweep.jsonl")).getLast());
+            assertEquals(List.of("sell first 110 1", "sell second 110 1", "sell low 100 0.5"),
+                    JSON.convertValue(last.path("fills"), List.class));
+            assertEquals("BID 100 low:0.5", last.path("depth").get(0).asText());
+            var constraints = Files.readAllLines(root.resolve("v011-traces/constraints.jsonl"));
+            assertEquals("REJECT FOK_SHORT", JSON.readTree(constraints.get(2)).path("result").asText());
+            assertEquals(List.of("trade market low 100 1", "cancel market 1"),
+                    JSON.convertValue(JSON.readTree(constraints.get(3)).path("events"), List.class));
+            assertEquals(List.of("trade budget high 110 1.5", "cancel budget 1.5"),
+                    JSON.convertValue(JSON.readTree(constraints.get(4)).path("events"), List.class));
+            assertEquals("REJECT FOK_SHORT", JSON.readTree(constraints.get(5)).path("result").asText());
+            assertEquals("funded high 110 0.5", JSON.readTree(constraints.get(6)).path("fills").get(0).asText());
+            assertTrue(JSON.readTree(constraints.get(6)).path("depth").isEmpty());
+        }
+    }
+
+    private static Path writeCases(Path root) throws Exception {
+        Path cases = OpexLocalRuntimeTest.writeBidSweep(root);
+        Files.writeString(cases.resolve("index.txt"), "bid-sweep\nconstraints\n");
+        Files.writeString(cases.resolve("constraints.json"), """
+                {
+                  "pairs": [{"pair": "BTC_USDT", "leftFraction": "0.5"}],
+                  "users": {"maker": {"balances": {"BTC":"4"}}, "taker": {"balances": {"USDT":"1000"}}},
+                  "commands": [
+                    {"op":"new","ref":"low","user":"maker","side":"ASK","qty":"1","price":"100"},
+                    {"op":"new","ref":"high","user":"maker","side":"ASK","qty":"2","price":"110"},
+                    {"op":"new","ref":"short","user":"taker","side":"BID","qty":"2","price":"105","tif":"FOK"},
+                    {"op":"new","ref":"market","user":"taker","side":"BID","qty":"2","price":"105","tif":"IOC","type":"MARKET"},
+                    {"op":"new","ref":"budget","user":"taker","side":"BID","qty":"3","price":"110","tif":"IOC_BUDGET","budget":"165"},
+                    {"op":"new","ref":"unfunded","user":"taker","side":"BID","qty":"0.5","price":"110","tif":"FOK_BUDGET","budget":"50"},
+                    {"op":"new","ref":"funded","user":"taker","side":"BID","qty":"0.5","price":"110","tif":"FOK_BUDGET","budget":"55"}
+                  ]
+                }
+                """);
+        return cases;
+    }
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    public static final class Replay {
+        private record Market(Object book, Object config, String base, String quote) { }
+        private record OpenOrder(String id, BigDecimal price, BigDecimal quantity, long acceptNo) { }
+        private static final class Order {
+            final String owner;
+            final String side;
+            final BigDecimal price;
+            BigDecimal remaining;
+            BigDecimal filled = ZERO;
+            boolean canceled;
+
+            Order(String owner, String side, BigDecimal price, BigDecimal quantity) {
+                this.owner = owner;
+                this.side = side;
+                this.price = price;
+                this.remaining = quantity;
+            }
+
+            String status() {
+                if (canceled) return "CANCELED";
+                if (remaining.signum() == 0) return "FILLED";
+                return filled.signum() == 0 ? "NEW" : "PARTIALLY_FILLED";
+            }
+
+            void fill(BigDecimal quantity) {
+                filled = filled.add(quantity);
+                remaining = remaining.subtract(quantity);
+                assertTrue(remaining.signum() >= 0);
+            }
+        }
+
+        private final Map<String, Market> markets = new LinkedHashMap<>();
+        private final Map<String, Object> positions = new TreeMap<>();
+        private final Map<String, BigDecimal> funded = new TreeMap<>();
+        private final Map<String, Object> rates = new HashMap<>();
+        private final Map<String, Order> orders = new TreeMap<>();
+        private final JdbcQuantumJournalStore journal;
+
+        public static void main(String[] args) throws Exception {
+            for (String name : List.of("checkOrderMarket", "checkBuyFunding", "checkSellFunding", "checkOrderTicks",
+                    "checkTimeInForce", "checkReconciled", "checkCanceled", "marketSellLimit",
+                    "reconcile", "recordBuy", "recordSell", "cancelOrder", "submitBuy", "submitSell", "submitCancel")) {
+                var service = (Service) model("service.Simple" + Character.toUpperCase(name.charAt(0)) + name.substring(1))
+                        .getDeclaredConstructor().newInstance();
+                DefaultServiceContainer.getInstance().registerService("opexv11." + name, service);
+                DefaultServiceContainer.getInstance().registerService(name, service);
+            }
+            Path cases = Path.of(args[0]);
+            Path traces = Files.createDirectories(cases.resolveSibling("v011-traces"));
+            for (String name : Files.readAllLines(cases.resolve("index.txt"))) {
+                var data = JSON.readTree(cases.resolve(name + ".json").toFile());
+                var replay = new Replay(data);
+                var lines = new ArrayList<String>();
+                int step = 0;
+                for (var command : data.path("commands")) {
+                    try {
+                        lines.add(JSON.writeValueAsString(replay.step(command, ++step)));
+                    } catch (Exception | AssertionError failure) {
+                        throw new IllegalStateException(name + " step " + step, failure);
+                    }
+                }
+                Files.write(traces.resolve(name + ".jsonl"), lines);
+            }
+        }
+
+        Replay(JsonNode data) throws Exception {
+            journal = new JdbcQuantumJournalStore(new DriverManagerJdbcDataSource("org.h2.Driver",
+                    "jdbc:h2:mem:opex_v011_" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null));
+            DefaultTransactionManager.getInstance().setQuantumJournalStore(journal);
+            var assets = new TreeSet<String>();
+            for (var pair : data.path("pairs")) {
+                String symbol = pair.path("pair").asText();
+                var parts = symbol.split("_");
+                var types = List.of(pair.path("orderTypes").asText("LIMIT_ORDER,MARKET_ORDER").split(","));
+                Object config = value("Market", Map.ofEntries(
+                        Map.entry("available", pair.path("available").asBoolean(true)),
+                        Map.entry("baseScale", 8), Map.entry("quoteScale", 8),
+                        Map.entry("priceTick", number(pair, "rightFraction", "0.01")),
+                        Map.entry("quantityTick", number(pair, "leftFraction", "0.001")),
+                        Map.entry("minOrder", number(pair, "minOrder", "1")),
+                        Map.entry("maxOrder", number(pair, "maxOrder", "1000000000000")),
+                        Map.entry("limitEnabled", types.contains("LIMIT_ORDER")),
+                        Map.entry("marketEnabled", types.contains("MARKET_ORDER"))));
+                journal.seedCurrentValue("localValues", "MarketAccount.cash", symbol, ZERO);
+                markets.put(symbol, new Market(value("MarketAccount", Map.of("symbol", symbol, "cash", ZERO)),
+                        config, parts[0], parts[1]));
+                assets.addAll(List.of(parts));
+            }
+            for (String asset : assets) fund("platform", asset, ZERO);
+            var users = data.path("users").fields();
+            while (users.hasNext()) {
+                var user = users.next();
+                for (String asset : assets) fund(user.getKey(), asset, number(user.getValue().path("balances"), asset, "0"));
+                rates.put(user.getKey(), value("TraderContract", Map.of("makerRate", number(user.getValue(), "makerFee", "0"),
+                        "takerRate", number(user.getValue(), "takerFee", "0"))));
+            }
+        }
+
+        private void fund(String owner, String asset, BigDecimal balance) throws Exception {
+            String account = owner + "|" + asset;
+            positions.put(account, value("Position", Map.of("account", account, "trader", owner, "balance", balance)));
+            journal.seedCurrentValue("localValues", "Position.balance", account, balance);
+            funded.merge(asset, balance, BigDecimal::add);
+        }
+
+        private Map<String, Object> step(JsonNode command, int step) throws Exception {
+            String symbol = command.path("pair").asText(markets.keySet().iterator().next());
+            var market = markets.get(symbol);
+            String ref = command.path("ref").asText();
+            String user = command.path("user").asText();
+            var events = new ArrayList<String>();
+            var fills = new ArrayList<String>();
+            String diagnostic = "";
+            if (command.path("op").asText().equals("cancel")) {
+                var order = orders.get(ref);
+                if (order == null) {
+                    diagnostic = "ORDER_UNKNOWN";
+                } else {
+                    var request = value("CancelRequest", Map.of("orderId", ref, "side", order.side, "price", order.price, "trader", user));
+                    var ticket = value("CancelTicket", Map.of());
+                    diagnostic = execute("submitCancel", "cancellation", request, "market", market.book(), "ticket", ticket);
+                    if (!ref.equals(get(ticket, "Cancelled"))) diagnostic = "ORDER_UNKNOWN";
+                    if (diagnostic.isEmpty()) {
+                        order.canceled = true;
+                        events.add("cancel " + ref + " " + plain(order.remaining));
+                    }
+                }
+            } else {
+                var fields = new HashMap<String, Object>();
+                boolean buy = command.path("side").asText().equals("BID");
+                String kind = command.path("type").asText("LIMIT");
+                String tif = command.path("tif").asText("GTC");
+                String pay = buy ? market.quote() : market.base();
+                String receive = buy ? market.base() : market.quote();
+                fields.put("orderId", ref);
+                fields.put("acceptNo", step);
+                var acceptedAt = command.path("at");
+                fields.put("acceptTs", acceptedAt.isTextual() ? java.time.Instant.parse(acceptedAt.asText()).toEpochMilli()
+                        : acceptedAt.asLong(step));
+                fields.put("quantity", number(command, "qty", "0"));
+                fields.put("orderType", kind);
+                fields.put("tif", List.of("GTC", "IOC", "FOK", "IOC_BUDGET", "FOK_BUDGET").contains(tif) ? tif : "OTHER");
+                if (command.has("price")) fields.put("price", number(command, "price", "0"));
+                if (command.has("budget")) fields.put("budget", number(command, "budget", "0"));
+                var request = value("OrderRequest", fields);
+                var report = value("MatchReport", Map.of());
+                var settlement = value("Settlement", Map.of());
+                set(settlement, "Receive", positions.get(user + "|" + receive));
+                set(settlement, "BaseFee", positions.get("platform|" + market.base()));
+                set(settlement, "QuoteFee", positions.get("platform|" + market.quote()));
+                diagnostic = execute(buy ? "submitBuy" : "submitSell", "request", request, "rates", rates.get(user),
+                        "market", market.book(), "config", market.config(), "report", report,
+                        "pay", positions.get(user + "|" + pay), "settlement", settlement);
+                if (!members(report, "Killed").isEmpty()) diagnostic = "FOK_SHORT";
+                if (diagnostic.isEmpty()) {
+                    var order = new Order(user, buy ? "BUY" : "SELL", amount(get(request, "Price")),
+                            number(command, "qty", "0"));
+                    assertNull(orders.put(ref, order));
+                    for (Object fill : members(report, "Fills")) {
+                        String bid = get(fill, "BidId").toString();
+                        String ask = get(fill, "AskId").toString();
+                        var quantity = amount(get(fill, "Quantity"));
+                        orders.get(bid).fill(quantity);
+                        orders.get(ask).fill(quantity);
+                        String maker = ref.equals(bid) ? ask : bid;
+                        String event = String.join(" ", ref, maker, plain(amount(get(fill, "Price"))), plain(quantity));
+                        fills.add(event);
+                        events.add("trade " + event);
+                    }
+                    for (Object canceled : members(report, "Canceled")) {
+                        String id = get(canceled, "OrderId").toString();
+                        orders.get(id).canceled = true;
+                        events.add("cancel " + id + " " + plain(amount(get(canceled, "Quantity"))));
+                    }
+                }
+            }
+            return checkpoint(step, diagnostic, events, fills);
+        }
+
+        private Map<String, Object> checkpoint(int step, String diagnostic, List<String> events,
+                                               List<String> fills) throws Exception {
+            var held = new HashMap<String, BigDecimal>();
+            var bids = new ArrayList<OpenOrder>();
+            var asks = new ArrayList<OpenOrder>();
+            for (var entry : markets.entrySet()) {
+                Market market = entry.getValue();
+                BigDecimal cash = amount(get(market.book(), "Cash"));
+                BigDecimal netClaims = ZERO;
+                for (String side : List.of("Bids", "Asks")) {
+                    boolean buy = side.equals("Bids");
+                    for (Object level : members(market.book(), side)) {
+                        BigDecimal price = amount(get(level, "Price"));
+                        for (Object member : members(level, "Items")) {
+                            String id = get(member, "OrderId").toString();
+                            var quantity = amount(get(member, "Qty")).abs();
+                            var claim = amount(get(member, "Claim"));
+                            var order = orders.get(id);
+                            assertNotNull(id, order);
+                            assertFalse(order.canceled);
+                            assertEquals(id, 0, order.remaining.compareTo(quantity));
+                            assertBooked("QueueItem.qty", id, buy ? quantity.negate() : quantity);
+                            assertBooked("QueueItem.claim", id, claim);
+                            var reserved = buy ? quantity.multiply(price) : quantity;
+                            assertEquals(0, claim.compareTo(buy ? quantity : quantity.multiply(price)));
+                            held.merge(order.owner + "|" + (buy ? market.quote() : market.base()), reserved, BigDecimal::add);
+                            netClaims = buy ? netClaims.add(reserved) : netClaims.subtract(claim);
+                            (buy ? bids : asks).add(new OpenOrder(id, price, quantity,
+                                    ((Number) get(member, "AcceptNo")).longValue()));
+                        }
+                    }
+                }
+                assertEquals("Market cash reconciles with both books", 0, cash.compareTo(netClaims));
+                assertBooked("MarketAccount.cash", entry.getKey(), cash);
+                assertTrue(members(market.book(), "Fresh").isEmpty());
+            }
+
+            var totals = new TreeMap<String, BigDecimal>();
+            var balances = new TreeMap<String, String>();
+            for (var entry : positions.entrySet()) {
+                String account = entry.getKey();
+                BigDecimal available = amount(get(entry.getValue(), "Balance"));
+                assertBooked("Position.balance", account, available);
+                BigDecimal reserved = held.getOrDefault(account, ZERO);
+                totals.merge(account.substring(account.indexOf('|') + 1), available.add(reserved), BigDecimal::add);
+                balances.put(account, account.startsWith("platform|") ? "0 / " + plain(available)
+                        : plain(available) + " / " + plain(reserved));
+            }
+            funded.forEach((asset, amount) -> assertEquals(asset + " conserved", 0, amount.compareTo(totals.get(asset))));
+            var depth = new ArrayList<String>();
+            addDepth(depth, "BID", bids, Comparator.comparing(OpenOrder::price).reversed());
+            addDepth(depth, "ASK", asks, Comparator.comparing(OpenOrder::price));
+            var states = new TreeMap<String, String>();
+            orders.forEach((ref, order) -> states.put(ref, order.status() + " " + plain(order.filled)));
+            return Map.of("step", step, "result", result(diagnostic), "events", events, "fills", fills,
+                    "orders", states, "balances", balances, "depth", depth, "raw", Map.of("diagnostic", canonical(diagnostic)));
+        }
+
+        private static void addDepth(List<String> output, String side, List<OpenOrder> orders, Comparator<OpenOrder> priceOrder) {
+            orders.sort(priceOrder.thenComparingLong(OpenOrder::acceptNo));
+            var levels = new LinkedHashMap<String, List<String>>();
+            for (var order : orders) {
+                levels.computeIfAbsent(plain(order.price()), ignored -> new ArrayList<>())
+                        .add(order.id() + ":" + plain(order.quantity()));
+            }
+            levels.forEach((price, entries) -> output.add(side + " " + price + " " + String.join(" ", entries)));
+        }
+
+        private void assertBooked(String attribute, String key, BigDecimal expected) {
+            var actual = journal.findCurrentValue(attribute, key).orElse(ZERO);
+            assertEquals(attribute + " " + key, 0, expected.compareTo(actual));
+        }
+
+        private static String execute(String service, Object... values) throws Exception {
+            Object request = model("model." + Character.toUpperCase(service.charAt(0)) + service.substring(1) + "Request")
+                    .getDeclaredConstructor().newInstance();
+            for (int index = 0; index < values.length; index += 2) {
+                String property = values[index].toString();
+                set(request, Character.toUpperCase(property.charAt(0)) + property.substring(1), values[index + 1]);
+            }
+            BusinessChecks.restoreScenarioResult(null);
+            try {
+                GeneratedServiceEntry.executeHttp(service, request);
+            } catch (RuntimeException failure) {
+                for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+                    if (cause instanceof BusinessTransactionRejection) return cause.getMessage();
+                }
+                throw failure;
+            }
+            var check = BusinessChecks.scenarioResult();
+            return check == null || check.passed() ? "" : check.code();
+        }
+
+        private static Class<?> model(String name) throws ClassNotFoundException {
+            return Class.forName("generated.opexv11." + name);
+        }
+
+        private static Object value(String name, Map<String, Object> fields) throws Exception {
+            return JSON.convertValue(fields, model("model." + name));
+        }
+
+        private static List<?> members(Object value, String property) throws Exception {
+            return get(value, property) instanceof List<?> list ? list : List.of();
+        }
+
+        private static Object get(Object value, String property) throws Exception {
+            return value.getClass().getMethod("get" + property).invoke(value);
+        }
+
+        private static void set(Object value, String property, Object field) throws Exception {
+            for (var method : value.getClass().getMethods()) {
+                if (method.getName().equals("set" + property) && method.getParameterCount() == 1) {
+                    try {
+                        method.invoke(value, field);
+                    } catch (InvocationTargetException failure) {
+                        throw new IllegalStateException(property, failure.getCause());
+                    }
+                    return;
+                }
+            }
+            throw new NoSuchMethodException(value.getClass().getName() + ".set" + property);
+        }
+
+        private static BigDecimal number(JsonNode node, String field, String fallback) {
+            return new BigDecimal(node.path(field).asText(fallback));
+        }
+
+        private static BigDecimal amount(Object value) { return value == null ? ZERO : new BigDecimal(value.toString()); }
+        private static String plain(BigDecimal value) { return value.stripTrailingZeros().toPlainString(); }
+
+        private static String canonical(String diagnostic) {
+            return switch (diagnostic) {
+                case "TICK_QUANTITY", "TICK_PRICE" -> "ORDER_TICK_REJECTED";
+                case "TIF_UNSUPPORTED" -> "ORDER_TIF_UNSUPPORTED";
+                case "INSUFFICIENT_FUNDS" -> "QUANTUM_BOUND_REJECTED";
+                case "ORDER_UNKNOWN" -> "ORDER_NOT_FOUND";
+                case "MARKET_UNAVAILABLE" -> "OX002";
+                case "TYPE_NOT_ALLOWED" -> "OX005";
+                case "SIZE_REQUIRED" -> "OX003";
+                case "BELOW_MIN_ORDER" -> "OX006";
+                case "ABOVE_MAX_ORDER" -> "OX007";
+                default -> diagnostic;
+            };
+        }
+
+        private static String result(String diagnostic) {
+            return diagnostic.isEmpty() ? "ACCEPT" : "REJECT " + switch (canonical(diagnostic)) {
+                case "OX002" -> "MARKET";
+                case "OX005" -> "TYPE";
+                case "OX006", "OX007" -> "NOTIONAL";
+                case "QUANTUM_BOUND_REJECTED" -> "BALANCE";
+                case "ORDER_TICK_REJECTED" -> "TICK";
+                case "ORDER_TIF_UNSUPPORTED" -> "OPERATION_NOT_MATCHED_MATCHC";
+                default -> canonical(diagnostic);
+            };
+        }
+    }
+}

@@ -96,7 +96,8 @@ public final class BusinessCalculationValidator {
                     && !(statement instanceof CalculationServiceCall)
                     && !(statement instanceof CalculationControl) && !(statement instanceof CalculationRule)
                     && !(statement instanceof QuantumTransferStatement)
-                    && (!(statement instanceof RequireStatement constraint) || !constraint.isQuantumConstraint())) {
+                    && (!(statement instanceof RequireStatement constraint)
+                        || !constraint.isQuantumConstraint() && !service.hasPushdownDeclaration())) {
                 error("Quantum service bodies declare quantum attribute updates and check(expression) constraints."); continue;
             }
             if (statement instanceof RequireStatement constraint && constraint.isQuantumConstraint() && !service.isDeclaredQuantumService())
@@ -117,7 +118,7 @@ public final class BusinessCalculationValidator {
                         error(require.sourceLocation + " [require-enum] " + hint);
                     }
                 }
-                if (service.isDeclaredQuantumService()) validateQuantumCondition(require.getCondition());
+                if (service.isDeclaredQuantumService() && require.isQuantumConstraint()) validateQuantumCondition(require.getCondition());
             }
             else if (statement instanceof CalculationRule rule) {
                 bool(rule.getCondition()); scoped(rule.getWhenTrue()); scoped(rule.getWhenFalse());
@@ -200,9 +201,13 @@ public final class BusinessCalculationValidator {
     }
 
     private void validateTransfer(QuantumTransferStatement transfer) {
-        if (!service.isTransferCalculation()
-                && (!service.isDeclaredQuantumService() || service.getServiceType() != IConstance.ServiceType.update)) {
-            error("A transfer belongs to a quantum update or an atomic calculate.");
+        if (service.getServiceType() == IConstance.ServiceType.calculate) {
+            rule("QUANTUM_TRANSFER_IN_CALCULATE", transfer.sourceLocation(),
+                    "Move the transfer to a quantum update and call it from the scenario.");
+            return;
+        }
+        if (!service.isDeclaredQuantumService() || service.getServiceType() != IConstance.ServiceType.update) {
+            error("A transfer belongs to a quantum update.");
             return;
         }
         currentTransfer = transfer;
@@ -250,7 +255,7 @@ public final class BusinessCalculationValidator {
         }
         int property = reference.getValue().lastIndexOf('.');
         var owner = property < 0 ? null : resolve(reference.getValue().substring(0, property));
-        if (property > 0 && (path.length == 2 || service.isTransferCalculation() || graph)
+        if (property > 0 && (path.length == 2 || service.usesBoundTransferEndpoints() || graph)
                 && owner != null
                 && owner.getArrayDimension() == 0
                 && resolve(reference.getValue()) instanceof SppField field && field.isQuantum()

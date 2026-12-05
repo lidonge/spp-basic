@@ -861,9 +861,8 @@ public class SppDomain {
                 SppService target = call.getCallee();
                 while (target != null && target.getLocalServiceProvider() != null) target = target.getLocalServiceProvider();
                 String label = "Scenario " + scene.getFuncName() + " bounds: ";
-                if (target == null || !(target.isTransferCalculation()
-                        || target.isQuantumService() && target.getServiceType() == IConstance.ServiceType.update))
-                    errors.add(label + "bounds may decorate only a quantum update or transfer calculate call.");
+                if (target == null || !(target.isQuantumService() && target.getServiceType() == IConstance.ServiceType.update))
+                    errors.add(label + "bounds may decorate only a quantum update call.");
                 boolean transaction = false;
                 for (var parent = statement.getParent(); parent != null; parent = parent.getParent())
                     if (parent instanceof TransactionBlock) transaction = true;
@@ -1093,7 +1092,7 @@ public class SppDomain {
         for (IServiceBodyStatement statement : statements) {
             if (statement instanceof TransactionBlock block && "REQUIRES_NEW".equals(block.getPropagation())) continue;
             if (statement instanceof SppServiceCall call && call.getCallee() != null
-                    && (call.getCallee().getServiceType() == IConstance.ServiceType.update || call.getCallee().isTransferCalculation()))
+                    && call.getCallee().getServiceType() == IConstance.ServiceType.update)
                 modes.add(call.getCallee().getTransactionModeName());
             for (List<IServiceBodyStatement> children : statementChildren(statement)) collectAppTransactionModes(children, modes);
         }
@@ -1115,7 +1114,7 @@ public class SppDomain {
                 if (callee instanceof SppScenario) errors.add("Scenario " + owner.getFuncName()
                         + " transaction " + mode + " may contain only atomic services, not " + callee.getFuncName() + ".");
                 boolean modeBound = callee.getServiceType() == IConstance.ServiceType.update
-                        || callee.isDeclaredQuantumService() || callee.isTransferCalculation() || (callee.getScopeItem() != null
+                        || (callee.getScopeItem() != null
                         && !callee.getScopeItem().getTransactionModifierNames().isEmpty());
                 if (modeBound && mode != null && !mode.equals(callee.getTransactionModeName())) errors.add("Scenario "
                         + owner.getFuncName() + " transaction " + mode + " conflicts with service "
@@ -5471,7 +5470,7 @@ public class SppDomain {
         String resource = "LOCAL".equals(ruleBlock.getDeploymentTransactionMode()) ? ruleBlock.getDefaultUpdateResource() : storeName;
         if (resource == null) return;
         for (var unit : mapsOfClass.values()) if (unit instanceof SppService service
-                && (service.isDeclaredQuantumService() || service.isTransferCalculation())) {
+                && service.isDeclaredQuantumService()) {
             var scope = service.getScopeItem();
             if (scope == null) continue;
             if (scope.getResourceId() == null) {
@@ -7887,7 +7886,7 @@ public class SppDomain {
                             + " must declare AT, TCC, or QUANTUM mode.");
                 }
                 if (service.getType() != IConstance.CompilationUnitType.atomicservice
-                        || service.getServiceType() != IConstance.ServiceType.update && !service.isTransferCalculation()) {
+                        || service.getServiceType() != IConstance.ServiceType.update) {
                     errors.add(transactionBindingName(scopeItem)
                             + " on service " + service.getFuncName()
                             + " must bind a local atomic update service.");
@@ -7991,7 +7990,7 @@ public class SppDomain {
             List<String> declaredAttributes = service.getScopeItem().getQuantumConservationAttributeIds();
             if (!service.getScopeItem().isLocal()
                     || unit.getType() != IConstance.CompilationUnitType.atomicservice
-                    || service.getServiceType() != IConstance.ServiceType.update && !service.isTransferCalculation()) {
+                    || service.getServiceType() != IConstance.ServiceType.update) {
                 errors.add("Quantum resource " + service.getTransactionResourceIdLiteral()
                         + " on service " + service.getFuncName()
                         + " must bind a local atomic update service.");
@@ -8189,7 +8188,7 @@ public class SppDomain {
     }
 
     private String validateQuantumAttributeServiceParameter(SppService service, String attributeId) {
-        if (service.isTransferCalculation() && service.getAssignedQuantumAttributeIds().contains(attributeId)) return null;
+        if (service.usesBoundTransferEndpoints() && service.getAssignedQuantumAttributeIds().contains(attributeId)) return null;
         String attributeOwnerType = objectType(attributeId);
         for (SppLocalVar parameter : service.getServiceBody().getSppLocalVarList()) {
             if (!(parameter.getType() instanceof SppClass type) || parameter.getArrayDimension() > 1) continue;

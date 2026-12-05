@@ -82,10 +82,11 @@ public final class PushdownCompiler {
         for (Declaration declaration : declarations.values()) {
             var service = services.get(declaration.calculate());
             var repository = repositories.get(declaration.pool());
-            if (service == null || service instanceof SppScenario || service.getServiceType() != IConstance.ServiceType.calculate
+            if (service == null || service instanceof SppScenario || (service.getServiceType() != IConstance.ServiceType.calculate
+                    && !service.isDeclaredQuantumService())
                     || !service.hasBusinessImplementation() || repository == null) {
                 error(domain, errors, declaration, "TARGET_UNKNOWN",
-                        "Expected an atomic calculate with a body and a resolved PHY repository: " + declaration.calculate()
+                        "Expected an atomic calculate or quantum update with a body and a resolved PHY repository: " + declaration.calculate()
                                 + " to " + declaration.pool());
                 continue;
             }

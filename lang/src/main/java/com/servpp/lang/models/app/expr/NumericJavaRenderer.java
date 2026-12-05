@@ -129,13 +129,13 @@ public final class NumericJavaRenderer {
                 + "java.math.BigDecimal " + name + " = " + amount + ";\n"
                 + "com.servpp.service.transaction.QuantumConstraintProvider.check("
                 + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
-                + (service.isTransferCalculation() || service.usesQuantumParticipantGraph()
+                + (service.usesBoundTransferEndpoints() || service.usesQuantumParticipantGraph()
                         ? "if (" + name + ".signum() != 0 && com.servpp.service.transaction.QuantumTransferExecution.distinct("
                                 + endpoints + ")) {\n"
                         : "com.servpp.service.transaction.QuantumTransferExecution.requireDistinct(" + endpoints + ");\n")
                 + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
                 + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();" + record
-                + (service.isTransferCalculation() || service.usesQuantumParticipantGraph() ? "\n}" : "") + "\n}";
+                + (service.usesBoundTransferEndpoints() || service.usesQuantumParticipantGraph() ? "\n}" : "") + "\n}";
     }
 
     private String checkedTransfer(QuantumTransferStatement transfer) {

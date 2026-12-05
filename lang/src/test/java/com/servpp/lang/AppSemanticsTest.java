@@ -14484,9 +14484,9 @@ public class AppSemanticsTest {
                 scope { local { quantum resource($state) stateMove; } }
                 """);
         var errors = domain.validateBusinessCalculations();
-        assertTrue(errors.toString(), errors.stream().noneMatch(error -> error.contains("CalculateMove")));
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("CalculateMove") && error.contains("QUANTUM_TRANSFER_IN_CALCULATE")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("InvalidMove")
-                && error.contains("belongs to a quantum update or an atomic calculate")));
+                && error.contains("belongs to a quantum update")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("scalar quantum parameter attribute")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("endpoints must belong")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("two distinct quantum attributes")));

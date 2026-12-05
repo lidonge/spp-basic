@@ -7,7 +7,7 @@ Entity Hold {
     quantum decimal reserved;
 }
 
-atomic calculate distribute(Position, Hold[]) {
+quantum update distribute(Position, Hold[]) {
     for (Hold hold : holds) {
         if (hold.amount > 0) {
             position.outstanding -> hold.receive.outstanding : hold.amount;
@@ -32,9 +32,12 @@ Scenario serial fundExistingHolds(Position, HoldPayout, Hold[]) {
     }
 }
 
-Scenario serial distributeHolds(Position, Hold[]) {
+Scenario serial distributeHolds(Position, HoldPayout, Hold[]) {
     transaction {
-        distribute(position, holds) bounds { position.outstanding: [2, null]; };
+        distribute(position, holds) bounds {
+            position.outstanding: [holdPayout == null || holdPayout.minimumAvailable == null ? 2 : holdPayout.minimumAvailable, null];
+            holds.reserved: [null, null];
+        };
     }
 }
 
@@ -42,7 +45,7 @@ Contract HoldFunding {
     decimal amount;
 }
 
-atomic calculate prepareFundedHold(Position, HoldFunding, Hold[]) {
+quantum update prepareFundedHold(Position, HoldFunding, Hold[]) {
     Hold row = new Hold();
     row.receive = position;
     row.amount = holdFunding.amount;

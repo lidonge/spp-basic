@@ -55,8 +55,8 @@ scope {
         persist makers update keys (market, seq) updateOrders;
         persist rest update keys (market, seq) updateResting;
         persist placed insert keys (market, seq) number(placed.orderId, "OX") insertOrders;
-        at resource(orderPool) matchOrder;
-        at resource(orderPool) refundResting;
+        quantum resource(orderPool, Position.balance, BookOrder.held) matchOrder;
+        quantum resource(orderPool, Position.balance, BookOrder.held) refundResting;
         repository asset where (code == funds.asset) using orderPool optional findAsset;
         repository position where (account == funds.account) using orderPool optional findPosition;
         repository gateway where (asset == funds.asset) using orderPool findGateway;

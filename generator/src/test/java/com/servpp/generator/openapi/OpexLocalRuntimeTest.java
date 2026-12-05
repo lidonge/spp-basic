@@ -120,7 +120,7 @@ public class OpexLocalRuntimeTest {
         }
     }
 
-    private static Path writeBidSweep(Path root) throws Exception {
+    static Path writeBidSweep(Path root) throws Exception {
         Path cases = Files.createDirectory(root.resolve("cases"));
         Files.writeString(cases.resolve("index.txt"), "bid-sweep\n");
         Files.writeString(cases.resolve("bid-sweep.json"), """
@@ -144,9 +144,7 @@ public class OpexLocalRuntimeTest {
         private final Map<String, BigDecimal> funded = new HashMap<>();
         private final TreeSet<String> accounts = new TreeSet<>();
         private final LocalGeneratedServiceRuntime runtime;
-        private final String symbol;
-        private final String base;
-        private final String quote;
+        private final String defaultSymbol;
 
         public static void main(String[] args) throws Exception {
             Path cases = Path.of(args[0]);
@@ -191,12 +189,13 @@ public class OpexLocalRuntimeTest {
             runtime = LocalGeneratedServiceRuntime.jsonSnapshots(ds, mapper, ignored -> null);
             GeneratedApplicationDeployment.install(runtime, "opexApp");
 
-            assertEquals(1, data.path("pairs").size());
-            JsonNode pair = data.path("pairs").get(0);
-            symbol = pair.path("pair").asText();
-            String[] assets = symbol.split("_");
-            base = assets[0];
-            quote = assets[1];
+            defaultSymbol = data.path("pairs").get(0).path("pair").asText();
+            var assets = new TreeSet<String>();
+            for (var pair : data.path("pairs")) {
+                String symbol = pair.path("pair").asText();
+                assets.addAll(List.of(symbol.split("_")));
+                openMarket(pair, symbol);
+            }
             for (String asset : assets) open("platform", asset, ZERO);
             var fields = data.path("users").fields();
             while (fields.hasNext()) {
@@ -208,6 +207,12 @@ public class OpexLocalRuntimeTest {
                         "makerRate", decimal(user.getValue(), "makerFee", "0"),
                         "takerRate", decimal(user.getValue(), "takerFee", "0")));
             }
+        }
+
+        private void openMarket(JsonNode pair, String symbol) throws Exception {
+            String[] assets = symbol.split("_");
+            String base = assets[0];
+            String quote = assets[1];
             var types = List.of(pair.path("orderTypes").asText("LIMIT_ORDER,MARKET_ORDER").split(","));
             insert("Market", symbol, Map.ofEntries(
                     Map.entry("symbol", symbol), Map.entry("paymentAsset", quote), Map.entry("commodityAsset", base),
@@ -245,6 +250,10 @@ public class OpexLocalRuntimeTest {
             boolean buy = command.path("side").asText().equals("BID");
             String scenario = cancel ? "cancelOrder" : command.path("type").asText().equals("MARKET")
                     ? "placeMarketOrder" : "placeLimitOrder";
+            String symbol = command.path("pair").asText(defaultSymbol);
+            String[] assets = symbol.split("_");
+            String base = assets[0];
+            String quote = assets[1];
             var request = new HashMap<String, Object>(Map.of("symbol", symbol, "trader", trader));
             var envelope = new HashMap<String, Object>(Map.of("request", request, "market", Map.of(), "ticket", Map.of()));
             if (cancel) {
@@ -314,7 +323,7 @@ public class OpexLocalRuntimeTest {
                 var ref = references.get(row.path("orderId").asText());
                 assertNotNull("every persisted order was acknowledged", ref);
                 orders.put(ref, row.path("status").asText() + " " + plain(number(row, "filled")));
-                BigDecimal reserved = value("BookOrder.held", CompositeObjectId.encode(List.of(symbol, row.path("seq").asLong())));
+                BigDecimal reserved = value("BookOrder.held", CompositeObjectId.encode(List.of(row.path("market").asText(), row.path("seq").asLong())));
                 BigDecimal expected = ZERO;
                 if (row.path("live").asBoolean()) {
                     expected = number(row, "remaining");

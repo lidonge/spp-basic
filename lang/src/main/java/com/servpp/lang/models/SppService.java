@@ -291,25 +291,33 @@ public class SppService extends SppClass{
         transferPaths.clear();
         transferParameters.clear();
         constructedTransferLocals.clear();
+        allTransferEndpointsBound = true;
         collectBusinessAssignments(statements, new LinkedHashMap<>(), new LinkedHashMap<>());
-        if (isTransferCalculation()) quantumService = true;
     }
     private final Set<String> transferPaths = new LinkedHashSet<>();
     Set<String> getTransferPaths() { return transferPaths; }
 
-    public boolean isTransferCalculation() {
-        return serviceType == IConstance.ServiceType.calculate && !transferPaths.isEmpty();
+    /** Uses statically bound positions, including durable rows awaiting an APP insert. */
+    public boolean usesBoundTransferEndpoints() {
+        return declaredQuantumService && !transferPaths.isEmpty()
+                && (hasPushdownDeclaration()
+                    || allTransferEndpointsBound && (
+                        constructedTransferLocals.values().stream().anyMatch(local ->
+                                local.getType().getType() == IConstance.CompilationUnitType.entity)
+                        || transferParameters.keySet().stream().anyMatch(endpoint ->
+                                endpoint.getValue().indexOf('.') != endpoint.getValue().lastIndexOf('.'))));
     }
 
+    private boolean allTransferEndpointsBound;
     private final Map<Reference, SppLocalVar> transferParameters = new java.util.IdentityHashMap<>();
     private final Map<Reference, SppLocalVar> constructedTransferLocals = new java.util.IdentityHashMap<>();
 
     public SppLocalVar createdTransferLocal(Reference endpoint) {
-        return isTransferCalculation() ? constructedTransferLocals.get(endpoint) : null;
+        return usesBoundTransferEndpoints() ? constructedTransferLocals.get(endpoint) : null;
     }
 
     public boolean createsTransferPosition(SppLocalVar local) {
-        return isTransferCalculation() && constructedTransferLocals.containsValue(local);
+        return usesBoundTransferEndpoints() && constructedTransferLocals.containsValue(local);
     }
 
     public String transferGroupId() {
@@ -445,6 +453,7 @@ public class SppService extends SppClass{
                     if (parameter == null) parameter = loopParameters.get(root);
                     if (parameter != null) transferParameters.put(endpoint, parameter);
                     else if (freshLocals.containsKey(root)) constructedTransferLocals.put(endpoint, freshLocals.get(root));
+                    else allTransferEndpointsBound = false;
                 }
                 expressions.addAll(transfer.movements(transfer.amount()));
             }
@@ -551,8 +560,7 @@ public class SppService extends SppClass{
 
     private int pushdownReadLimit;
     public boolean hasPushdownDeclaration() {
-        return getServiceType() == IConstance.ServiceType.calculate
-                && declaringDomain != null
+        return declaringDomain != null
                 && declaringDomain.getRuleBlock().getPushdowns().stream()
                         .anyMatch(declaration -> declaration.calculate().equals(getFuncName()));
     }
@@ -605,18 +613,19 @@ public class SppService extends SppClass{
         if (pushdownReadLimit == 0) return "";
         var budget = "com.servpp.calc.CalcBudget";
         return "        var $sppBudget = new " + budget + "(" + budget + ".MAX_STEPS, " + budget + ".MAX_LEGS);"
-                + (isTransferCalculation() ? "\n        var $sppTransfers = new com.servpp.service.transaction."
+                + (usesBoundTransferEndpoints() ? "\n        var $sppTransfers = new com.servpp.service.transaction."
                         + "QuantumTransferExecution.CheckedTransfers();" : "");
     }
 
     public String getPushdownTransferCompletion() {
-        return pushdownReadLimit > 0 && isTransferCalculation() ? "        $sppTransfers.apply();" : "";
+        return pushdownReadLimit > 0 && usesBoundTransferEndpoints() ? "        $sppTransfers.apply();" : "";
     }
 
     public List<IJavaStatement> getPhysicalJavaStatements() {
         List<IJavaStatement> implementation = javaStatements;
         if (declaredQuantumService && javaStatements == declaredBusinessStatements && implementation != null)
-            implementation = implementation.stream().filter(statement -> !(statement instanceof com.servpp.lang.models.app.expr.RequireStatement)).toList();
+            implementation = implementation.stream().filter(statement -> !(statement instanceof com.servpp.lang.models.app.expr.RequireStatement require)
+                    || !require.isQuantumConstraint()).toList();
         if (!numericGeneration || implementation == null) { return implementation; }
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(this);
         return implementation.stream().map(statement -> (IJavaStatement) new com.servpp.lang.models.app.expr.RenderedJavaStatement(
@@ -628,7 +637,7 @@ public class SppService extends SppClass{
     }
 
     public String getQuantumExecutionRequirementStatement() {
-        return declaredQuantumService || isTransferCalculation()
+        return declaredQuantumService
                 ? "        com.servpp.service.transaction.SourceTransactionBoundary.requireQuantumExecution();"
                 : "";
     }
@@ -649,7 +658,7 @@ public class SppService extends SppClass{
 
     public String getTransactionModeName() {
         if (localServiceProvider != null) return localServiceProvider.getTransactionModeName();
-        if ((serviceType == IConstance.ServiceType.update || isTransferCalculation())
+        if (serviceType == IConstance.ServiceType.update
                 && "LOCAL".equals(deploymentTransactionMode)) return "LOCAL";
         if (!declaredQuantumService && serviceType == IConstance.ServiceType.update && "XA".equals(deploymentTransactionMode)) return "XA";
         if (scopeItem == null) {
@@ -678,7 +687,9 @@ public class SppService extends SppClass{
     }
 
     private boolean quantumParticipantGraph;
-    public void enableQuantumParticipantGraph() { quantumParticipantGraph = true; }
+    public void enableQuantumParticipantGraph() {
+        if (!usesBoundTransferEndpoints()) quantumParticipantGraph = true;
+    }
     public boolean usesQuantumParticipantGraph() { return quantumParticipantGraph; }
 
     private Collection<SppClass> graphTypes() {
@@ -729,7 +740,8 @@ public class SppService extends SppClass{
 
     private boolean hasQuantumConstraints() {
         return declaredQuantumService && declaredBusinessStatements != null && declaredBusinessStatements.stream()
-                .anyMatch(statement -> statement instanceof com.servpp.lang.models.app.expr.RequireStatement);
+                .anyMatch(statement -> statement instanceof com.servpp.lang.models.app.expr.RequireStatement require
+                        && require.isQuantumConstraint());
     }
     private String quantumConstraintMethod() {
         if (!hasQuantumConstraints()) return "";
@@ -740,8 +752,9 @@ public class SppService extends SppClass{
                 .append(" = (").append(participant.getServiceJavaType()).append(") participants[")
                 .append(index++).append("];\n");
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(this);
-        for (var constraint : declaredBusinessStatements) if (constraint instanceof com.servpp.lang.models.app.expr.RequireStatement)
-            method.append("        ").append(renderer.statement(constraint)).append("\n");
+        for (var statement : declaredBusinessStatements)
+            if (statement instanceof com.servpp.lang.models.app.expr.RequireStatement require && require.isQuantumConstraint())
+                method.append("        ").append(renderer.statement(require)).append("\n");
         return method.append("    }\n\n").toString();
     }
 
@@ -790,7 +803,7 @@ public class SppService extends SppClass{
         method.append("    @Override\n");
         method.append("    public TransactionParticipant getTransactionParticipant() {\n");
         method.append("        return new QuantumConservationParticipant(getTransactionResourceId())\n");
-        if (isTransferCalculation()) method.append("                .aggregateTransfers()\n");
+        if (usesBoundTransferEndpoints()) method.append("                .aggregateTransfers()\n");
         for (QuantumServiceAttribute attribute : attributes) {
             if (attribute.getArgumentIndex() < 0) continue; // A new entity is registered when its transfer is executed.
             var endpoints = attribute.getPropertyName().contains(".") ? null : quantumEndpoints.get(attribute.getAttributeId());
@@ -1367,7 +1380,6 @@ public class SppService extends SppClass{
         var callee = call.getCallee();
         if (callee == null) return false;
         while (callee.getLocalServiceProvider() != null) callee = callee.getLocalServiceProvider();
-        if (callee.isTransferCalculation()) return true;
         if (callee.getServiceType() != IConstance.ServiceType.update) return false;
         return callee.isDeclaredQuantumService() || !callee.getQuantumServiceAttributes().isEmpty();
     }
@@ -2844,7 +2856,7 @@ public class SppService extends SppClass{
         // Enlisted persistence stores a prepared record; value movement belongs to its conserved service.
         if (hasPersistenceRules() && !scopeItem.hasQuantumConservationAttributes()) { return; }
         List<QuantumServiceAttribute> assignedAttributes = collectAssignedQuantumServiceAttributes();
-        if (isTransferCalculation()
+        if (usesBoundTransferEndpoints()
                 || !assignedAttributes.isEmpty() && (scopeItem == null || !scopeItem.hasQuantumConservationAttributes())) {
             assignedAttributes.forEach(this::addQuantumServiceAttribute);
             return;

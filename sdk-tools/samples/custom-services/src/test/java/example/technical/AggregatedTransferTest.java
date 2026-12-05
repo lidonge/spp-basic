@@ -25,7 +25,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 public class AggregatedTransferTest {
-    @Test public void generatedCalculateNetsScalarCollectionAndAssociatedPositions() throws Exception {
+    @Test public void generatedQuantumUpdateNetsScalarCollectionAndAssociatedPositions() throws Exception {
         String url = "jdbc:h2:mem:aggregated_transfer_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
         String property = "spp.basic-ledger.datasource-url";
         String previous = System.getProperty(property, url);
