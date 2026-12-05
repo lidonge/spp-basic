@@ -37,12 +37,11 @@ public class OpexV011RuntimeTest {
         Path root = temporary.newFolder().toPath();
         Path source = copyFixture(root);
         Path app = source.resolve("opexv11.app");
-        String original = Files.readString(app);
         String group = "push group OrderBook services recordBuy, recordSell, reconcile";
         String strict = ";\ncheck pushdown strict;\n";
+        String original = Files.readString(app).replace(group + ", cancelOrder" + strict, "");
         var yaml = root.resolve("yaml").toFile();
         var java = root.resolve("java").toFile();
-        Files.writeString(app, original + group + ", cancelOrder" + strict);
         GeneratorUtil.execute(source.toFile(), yaml, java, "generated", null,
                 project -> assertEquals("binary", project.getDomain("opexv11").getRuleBlock().getPushGroups().getFirst().encoding()));
         var schema = JSON.readTree(root.resolve("resources/META-INF/spp/domains/opexv11/push-groups.json").toFile());
@@ -167,6 +166,8 @@ public class OpexV011RuntimeTest {
         private final Map<String, Object> rates = new HashMap<>();
         private final Map<String, Order> orders = new TreeMap<>();
         private final JdbcQuantumJournalStore journal;
+        private final boolean capture;
+        private Map<String, Object> pushed;
 
         public static void main(String[] args) throws Exception {
             for (String name : List.of("checkOrderMarket", "checkBuyFunding", "checkSellFunding", "checkOrderTicks",
@@ -179,23 +180,36 @@ public class OpexV011RuntimeTest {
             }
             Path cases = Path.of(args[0]);
             Path traces = Files.createDirectories(cases.resolveSibling("v011-traces"));
+            String capturePath = System.getenv("OPEX_V011_CAPTURE");
+            Path captures = capturePath == null ? null : Files.createDirectories(Path.of(capturePath));
             for (String name : Files.readAllLines(cases.resolve("index.txt"))) {
                 var data = JSON.readTree(cases.resolve(name + ".json").toFile());
-                var replay = new Replay(data);
+                var replay = new Replay(data, captures != null);
                 var lines = new ArrayList<String>();
+                var initial = captures == null ? null : replay.hostedInitial();
+                var steps = new ArrayList<Map<String, Object>>();
                 int step = 0;
                 for (var command : data.path("commands")) {
                     try {
                         lines.add(JSON.writeValueAsString(replay.step(command, ++step)));
+                        if (captures != null) {
+                            var capture = new LinkedHashMap<String, Object>();
+                            capture.put("state", replay.hostedState());
+                            capture.put("command", replay.pushed);
+                            steps.add(capture);
+                        }
                     } catch (Exception | AssertionError failure) {
                         throw new IllegalStateException(name + " step " + step, failure);
                     }
                 }
                 Files.write(traces.resolve(name + ".jsonl"), lines);
+                if (captures != null)
+                    JSON.writeValue(captures.resolve(name + ".json").toFile(), Map.of("initial", initial, "steps", steps));
             }
         }
 
-        Replay(JsonNode data) throws Exception {
+        Replay(JsonNode data, boolean capture) throws Exception {
+            this.capture = capture;
             journal = new JdbcQuantumJournalStore(new DriverManagerJdbcDataSource("org.h2.Driver",
                     "jdbc:h2:mem:opex_v011_" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null));
             DefaultTransactionManager.getInstance().setQuantumJournalStore(journal);
@@ -236,6 +250,7 @@ public class OpexV011RuntimeTest {
         }
 
         private Map<String, Object> step(JsonNode command, int step) throws Exception {
+            pushed = null;
             String symbol = command.path("pair").asText(markets.keySet().iterator().next());
             var market = markets.get(symbol);
             String ref = command.path("ref").asText();
@@ -251,6 +266,13 @@ public class OpexV011RuntimeTest {
                     var request = value("CancelRequest", Map.of("orderId", ref, "side", order.side, "price", order.price, "trader", user));
                     var ticket = value("CancelTicket", Map.of());
                     diagnostic = execute("submitCancel", "cancellation", request, "market", market.book(), "ticket", ticket);
+                    if (capture) {
+                        var result = new LinkedHashMap<String, Object>();
+                        result.put("ticket.cancelled", get(ticket, "Cancelled"));
+                        pushed = Map.of("service", "cancelOrder", "input", Map.of("market.symbol", symbol,
+                                "cancellation.orderId", ref, "cancellation.trader", user,
+                                "cancellation.side", order.side, "cancellation.price", order.price), "reply", result);
+                    }
                     if (!ref.equals(get(ticket, "Cancelled"))) diagnostic = "ORDER_UNKNOWN";
                     if (diagnostic.isEmpty()) {
                         order.canceled = true;
@@ -284,6 +306,23 @@ public class OpexV011RuntimeTest {
                         "market", market.book(), "config", market.config(), "report", report,
                         "pay", positions.get(user + "|" + pay), "settlement", settlement);
                 if (!members(report, "Killed").isEmpty()) diagnostic = "FOK_SHORT";
+                if (capture && (diagnostic.isEmpty() || diagnostic.equals("FOK_SHORT"))) {
+                    var input = new TreeMap<String, Object>();
+                    input.put("market.symbol", symbol);
+                    input.put("pay.account", user + "|" + pay);
+                    input.put("settlement.receive.account", user + "|" + receive);
+                    input.put("settlement.baseFee.account", "platform|" + market.base());
+                    input.put("settlement.quoteFee.account", "platform|" + market.quote());
+                    captureFields(input, "request.", request,
+                            "orderId", "acceptNo", "acceptTs", "price", "quantity", "tif", "budget");
+                    captureFields(input, "rates.", rates.get(user), "makerRate", "takerRate");
+                    captureFields(input, "config.", market.config(), "baseScale", "quoteScale", "quantityTick");
+                    var result = Map.of("report.fills", reportRows(report, "Fills", "bidId", "askId", "price", "quantity",
+                                    "buyerFee", "sellerFee"),
+                            "report.canceled", reportRows(report, "Canceled", "orderId", "quantity"),
+                            "report.killed", reportRows(report, "Killed", "orderId", "quantity"));
+                    pushed = Map.of("service", buy ? "recordBuy" : "recordSell", "input", input, "reply", result);
+                }
                 if (diagnostic.isEmpty()) {
                     var order = new Order(user, buy ? "BUY" : "SELL", amount(get(request, "Price")),
                             number(command, "qty", "0"));
@@ -307,6 +346,67 @@ public class OpexV011RuntimeTest {
                 }
             }
             return checkpoint(step, diagnostic, events, fills);
+        }
+
+        private Map<String, Object> hostedInitial() throws Exception {
+            var accounts = new TreeMap<String, Map<String, Object>>();
+            for (var position : positions.entrySet()) {
+                var fields = new TreeMap<String, Object>();
+                captureFields(fields, "", position.getValue(), "trader", "balance");
+                accounts.put(position.getKey(), fields);
+            }
+            return Map.of("positions", accounts, "markets", List.copyOf(markets.keySet()));
+        }
+
+        private Map<String, Object> hostedState() throws Exception {
+            var accounts = new TreeMap<String, String>();
+            for (var position : positions.entrySet())
+                accounts.put(position.getKey(), plain(amount(get(position.getValue(), "Balance"))));
+            var books = new TreeMap<String, Object>();
+            for (var market : markets.entrySet()) {
+                var book = market.getValue().book();
+                books.put(market.getKey(), Map.of("cash", plain(amount(get(book, "Cash"))),
+                        "bids", hostedLevels(book, "Bids"), "asks", hostedLevels(book, "Asks")));
+            }
+            return Map.of("positions", accounts, "markets", books);
+        }
+
+        private static List<Map<String, Object>> hostedLevels(Object book, String side) throws Exception {
+            var result = new ArrayList<Map<String, Object>>();
+            for (Object level : members(book, side)) {
+                var rows = new ArrayList<Map<String, Object>>();
+                for (Object item : members(level, "Items")) {
+                    var fields = new TreeMap<String, Object>();
+                    captureFields(fields, "", item, "orderId", "acceptNo", "acceptTs", "priority", "price", "budget",
+                            "roundQuantity", "roundValue", "side", "tif", "makerRate", "takerRate", "qty", "claim");
+                    fields.put("pay", get(get(item, "Pay"), "Account"));
+                    fields.put("receive", get(get(item, "Receive"), "Account"));
+                    rows.add(fields);
+                }
+                result.add(Map.of("price", plain(amount(get(level, "Price"))), "items", rows));
+            }
+            return result;
+        }
+
+        private static List<Map<String, Object>> reportRows(Object report, String property, String... names) throws Exception {
+            var result = new ArrayList<Map<String, Object>>();
+            for (Object line : members(report, property)) {
+                var fields = new TreeMap<String, Object>();
+                captureFields(fields, "", line, names);
+                result.add(fields);
+            }
+            return result;
+        }
+
+        private static void captureFields(Map<String, Object> output, String prefix, Object value, String... fields) throws Exception {
+            for (String field : fields) {
+                var fact = get(value, Character.toUpperCase(field.charAt(0)) + field.substring(1));
+                output.put(prefix + field, switch (fact) {
+                    case BigDecimal decimal -> plain(decimal);
+                    case Enum<?> enumeration -> enumeration.toString();
+                    case null, default -> fact;
+                });
+            }
         }
 
         private Map<String, Object> checkpoint(int step, String diagnostic, List<String> events,

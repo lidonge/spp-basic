@@ -466,7 +466,12 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         File resources = new File(genRoot.getParent(), "resources");
         var manifest = catalogFile(resources, "push-groups.json").toPath();
         if (projection.isEmpty()) java.nio.file.Files.deleteIfExists(manifest);
-        else java.nio.file.Files.write(manifest, com.servpp.calc.CanonicalJson.encode(projection));
+        else {
+            java.nio.file.Files.write(manifest, com.servpp.calc.CanonicalJson.encode(projection));
+            String hostedSources = System.getProperty("spp.hostedPush.sources");
+            if (hostedSources != null) com.servpp.generator.hosted.HostedPushPublisher.writeSources(
+                    domain, projection, java.nio.file.Path.of(hostedSources).resolve(domain.getName()));
+        }
     }
 
     public void createConstantProperties(SppDomain domain, File genRoot) throws IOException {
