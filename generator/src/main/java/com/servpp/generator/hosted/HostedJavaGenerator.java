@@ -24,7 +24,7 @@ import static com.servpp.calc.CalcTree.*;
 
 /** Java source generator for the checked spp-calc/1 representation. */
 public final class HostedJavaGenerator {
-    public static final String VERSION = "1";
+    public static final String VERSION = "2";
 
     public record Source(String className, String java) {
         public Path write(Path root) throws IOException {
@@ -439,7 +439,7 @@ public final class HostedJavaGenerator {
                     String collection = "source" + locals++;
                     line("var " + collection + " = " + from.java() + ";");
                     block("if (" + collection + " != null)");
-                    block(label + ": for (" + javaType(element) + " " + id + " : List.copyOf(" + collection + "))");
+                    block(label + ": for (" + javaType(element) + " " + id + " : HostedRow.loopSnapshot(" + collection + "))");
                     var inner = new HashMap<>(scope);
                     inner.put(text(node, "name"), new Value(id, element));
                     statements(list(node, "body"), inner, label);
