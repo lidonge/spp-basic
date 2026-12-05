@@ -145,6 +145,7 @@ public class OpexLocalRuntimeTest {
         private final TreeSet<String> accounts = new TreeSet<>();
         private final LocalGeneratedServiceRuntime runtime;
         private final String defaultSymbol;
+        private String lastDiagnostic;
 
         public static void main(String[] args) throws Exception {
             Path cases = Path.of(args[0]);
@@ -157,6 +158,7 @@ public class OpexLocalRuntimeTest {
                 var lines = new ArrayList<String>();
                 var calls = new ArrayList<String>();
                 var orderIds = new ArrayList<String>();
+                var diagnostics = new ArrayList<String>();
                 int step = 0;
                 for (JsonNode command : data.path("commands")) {
                     try {
@@ -169,6 +171,7 @@ public class OpexLocalRuntimeTest {
                                         .map(item -> Map.of("service", item.service(), "inputs", item.facts())).toList();
                                 calls.add(fixture.mapper.writeValueAsString(captured));
                                 orderIds.add(fixture.mapper.writeValueAsString(new TreeMap<>(fixture.references)));
+                                diagnostics.add(fixture.mapper.writeValueAsString(fixture.lastDiagnostic));
                             }
                         } else {
                             lines.add(fixture.mapper.writeValueAsString(fixture.run(command, ++step)));
@@ -181,6 +184,7 @@ public class OpexLocalRuntimeTest {
                 if (captureCalculates) {
                     Files.write(traces.resolve(name + ".facts"), calls, StandardCharsets.UTF_8);
                     Files.write(traces.resolve(name + ".ids"), orderIds, StandardCharsets.UTF_8);
+                    Files.write(traces.resolve(name + ".diagnostics"), diagnostics, StandardCharsets.UTF_8);
                 }
             }
         }
@@ -294,6 +298,7 @@ public class OpexLocalRuntimeTest {
             }
             var check = BusinessChecks.scenarioResult();
             if (diagnostic.isEmpty() && check != null && !check.passed()) diagnostic = check.code();
+            lastDiagnostic = diagnostic;
 
             var events = new ArrayList<String>();
             var fills = new ArrayList<String>();
