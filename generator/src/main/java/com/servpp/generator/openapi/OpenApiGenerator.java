@@ -456,7 +456,12 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             var hosted = com.servpp.generator.hosted.HostedJavaGenerator.generate(
                     domain.getName(), artifact.calculation(), artifact.pool(), prefabs);
             hosted.write(new File(resources, "META-INF/spp-hosted/src").toPath());
-            if (previous == null) java.nio.file.Files.write(catalogFile(resources, "pools/" + poolName + ".pool").toPath(), pool);
+            if (previous == null) {
+                java.nio.file.Files.write(catalogFile(resources, "pools/" + poolName + ".pool").toPath(), pool);
+                var sink = domain.getRuleBlock().getHostedSinks().get(poolName);
+                if (sink != null) java.nio.file.Files.write(catalogFile(resources, "sinks/" + poolName + ".json").toPath(),
+                        com.servpp.calc.CanonicalJson.encode(sink));
+            }
         }
         try (var output = new FileOutputStream(catalogFile(resources, "calcs.properties"))) {
             com.servpp.generator.GeneratorUtil.storeStable(calculations, output, "Generated SPP calculate hashes");

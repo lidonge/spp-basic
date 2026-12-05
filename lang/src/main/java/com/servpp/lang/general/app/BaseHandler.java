@@ -22,6 +22,24 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
 
     @Override public void exitPushdown(AppParser.PushdownContext ctx) { }
 
+    @Override public void enterHostedSink(AppParser.HostedSinkContext ctx) {
+        var options = new java.util.LinkedHashMap<String, String>();
+        for (var option : ctx.hostedSinkOption()) {
+            String name = option.name.getText();
+            if (options.putIfAbsent(name, normalizeConfigValue(option.value.getText())) != null)
+                logSppError(option, "Duplicate hosted sink option " + name);
+        }
+        String pool = ctx.pool.getText();
+        var sink = com.servpp.calc.CalcTree.object("provider", normalizeConfigValue(ctx.provider.getText()), "options", options);
+        if (getCurrentRuleBlock().getHostedSinks().putIfAbsent(pool, sink) != null)
+            logSppError(ctx, "Duplicate hosted sink for " + pool);
+    }
+
+    @Override public void exitHostedSink(AppParser.HostedSinkContext ctx) { }
+    @Override public void enterHostedSinkOption(AppParser.HostedSinkOptionContext ctx) { }
+    @Override public void exitHostedSinkOption(AppParser.HostedSinkOptionContext ctx) { }
+
+
     @Override public void enterLegacyForm(AppParser.LegacyFormContext ctx) {
         try {
             getCurrentRuleBlock().getForms().add(new AppForm(ctx.name.getText(), ctx.role == null ? ctx.name.getText() : ctx.role.getText(), normalizeConfigValue(ctx.code.getText()),
@@ -152,8 +170,8 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     @Override public void exitReplyField(AppParser.ReplyFieldContext ctx) { }
     @Override public void enterReplyArgument(AppParser.ReplyArgumentContext ctx) { }
     @Override public void exitReplyArgument(AppParser.ReplyArgumentContext ctx) { }
-    @Override public void enterReplyIdentifier(AppParser.ReplyIdentifierContext ctx) { }
-    @Override public void exitReplyIdentifier(AppParser.ReplyIdentifierContext ctx) { }
+    @Override public void enterContextualIdentifier(AppParser.ContextualIdentifierContext ctx) { }
+    @Override public void exitContextualIdentifier(AppParser.ContextualIdentifierContext ctx) { }
 
     @Override public void enterLocalePresentation(AppParser.LocalePresentationContext ctx) {
         String locale = normalizeConfigValue(ctx.locale.getText());

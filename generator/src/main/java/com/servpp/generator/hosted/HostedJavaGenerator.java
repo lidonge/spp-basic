@@ -105,8 +105,6 @@ public final class HostedJavaGenerator {
         block("public static final class Schema implements PoolSchema");
         line("public String reference() { return " + literal(text(pool, "name") + "#" + poolHash) + "; }");
         var poolFields = new TreeMap<>(map(pool, "fields"));
-        emitStorageLayout(poolFields.values().stream().map(declaration -> map(map(declaration), "type")).toList());
-        line("public HostedStorage.Layout storageLayout() { return STORAGE; }");
         block("public void encode(Map<String, Object> row, CanonicalWriter out)");
         line("out.raw(\"{\");");
         int poolSlot = 0;
@@ -158,8 +156,15 @@ public final class HostedJavaGenerator {
             var target = scope.get(text(declaration, "target"));
             var operands = CalcTree.<Map<String, Object>>list(declaration, "terms").stream()
                     .map(term -> expr(map(term, "value"), scope)).toList();
-            line("case " + literal(query) + " -> " + target.java() + " = "
-                    + bind(target.type(), "tx.lockRead(new Object[]{" + String.join(", ", operands) + "})", 0) + ";");
+            String operandArray = "new Object[]{" + String.join(", ", operands) + "}";
+            String value;
+            if ("collection".equals(target.type().get("kind"))) {
+                var element = row(map(target.type(), "element"));
+                value = "tx.lockRows(" + element.java() + ".FACTORY, " + operandArray + ")";
+            } else {
+                value = bind(target.type(), "tx.lockRead(" + operandArray + ")", 0);
+            }
+            line("case " + literal(query) + " -> " + target.java() + " = " + value + ";");
         });
         line("default -> throw new IllegalArgumentException();");
         end();
@@ -180,7 +185,6 @@ public final class HostedJavaGenerator {
                 }
                 end();
             }
-            emitFixedReads(map(calc, "queries"), scope);
         }
         block("public void results(Call call, HostedInvocation tx)");
         parameterSlot = 0;
@@ -789,34 +793,6 @@ public final class HostedJavaGenerator {
             depth = indentation;
             return false;
         }
-    }
-
-    private void emitFixedReads(Map<String, Object> queries, Map<String, Value> scope) {
-        block("public void lockReadFixed(Call call, String query, HostedInvocation tx)");
-        block("switch (query)");
-        new TreeMap<>(queries).forEach((query, entry) -> {
-            var declaration = map(entry);
-            var target = scope.get(text(declaration, "target"));
-            List<Map<String, Object>> terms = list(declaration, "terms");
-            if (!"collection".equals(target.type().get("kind"))
-                    || !terms.stream().map(term -> text(term, "field")).toList().equals(List.of("market", "side", "live", "price"))
-                    || !terms.subList(0, 3).stream().allMatch(term -> "EQ".equals(term.get("op")))
-                    || "EQ".equals(terms.getLast().get("op"))) return;
-            try {
-                var bound = fixedExpression(map(terms.getLast(), "value"), scope, 0);
-                if (!bound.numeric()) return;
-                var operands = terms.subList(0, 3).stream().map(term -> expr(map(term, "value"), scope)).toList();
-                var factory = row(map(target.type(), "element")).java() + ".FACTORY";
-                line("case " + literal(query) + " -> " + target.java() + " = tx.lockPriceRows("
-                        + String.join(", ", operands) + ", " + bound.java() + ", " + bound.scale()
-                        + ", " + factory + ");");
-            } catch (UnsupportedFixed unsupported) {
-                // The generic query binder handles operands outside the fixed subset.
-            }
-        });
-        line("default -> lockRead(call, query, tx);");
-        end();
-        end();
     }
 
     private boolean fixedStatements(List<Map<String, Object>> body, Map<String, Value> scope, String loop, int scale) {

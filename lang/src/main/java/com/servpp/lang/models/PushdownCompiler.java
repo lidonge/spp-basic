@@ -66,6 +66,10 @@ public final class PushdownCompiler {
             if (declarations.putIfAbsent(declaration.calculate(), declaration) != null)
                 error(domain, errors, declaration, "TARGET_UNKNOWN", "Duplicate pushdown for " + declaration.calculate());
         }
+        for (String pool : rules.getHostedSinks().keySet()) {
+            if (declarations.values().stream().noneMatch(declaration -> declaration.pool().equals(pool)))
+                error(domain, errors, domain, "TARGET_UNKNOWN", "Hosted sink requires a pushdown to " + pool);
+        }
         if (declarations.isEmpty() && repositories.values().stream().noneMatch(PushdownCompiler::hosted)) return Map.of();
         for (var repository : repositories.values()) {
             if (hosted(repository) && declarations.values().stream().noneMatch(value -> value.pool().equals(repository.getName()))) {

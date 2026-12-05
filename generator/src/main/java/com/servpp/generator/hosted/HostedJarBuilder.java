@@ -27,7 +27,11 @@ public final class HostedJarBuilder {
     private static final String MANIFEST = "META-INF/spp-hosted/manifest.json";
     private static final LocalDateTime ZIP_EPOCH = LocalDateTime.of(1980, 1, 1, 0, 0);
 
-    public record Calculation(Map<String, Object> tree, Map<String, Object> pool) { }
+    public record Calculation(Map<String, Object> tree, Map<String, Object> pool, Map<String, Object> sink) {
+        public Calculation(Map<String, Object> tree, Map<String, Object> pool) {
+            this(tree, pool, Map.of());
+        }
+    }
 
     private HostedJarBuilder() { }
 
@@ -42,6 +46,7 @@ public final class HostedJarBuilder {
             var entries = new TreeMap<String, byte[]>();
             var units = new TreeMap<String, Object>();
             var pools = new TreeMap<String, Object>();
+            var sinks = new TreeMap<String, Map<String, Object>>();
             var prefabs = new TreeMap<String, Object>();
             var compilerArgs = new ArrayList<>(List.of("--release", "25", "-g:none", "-proc:none",
                     "-encoding", "UTF-8", "-classpath", spiClasspath, "-d", classes.toString()));
@@ -58,6 +63,11 @@ public final class HostedJarBuilder {
                 compilerArgs.add(unit.write(sources).toString());
                 entries.put("calcs/" + calcHash + ".calc", calcBytes);
                 entries.put("pools/" + poolHash + ".pool", poolBytes);
+                var previousSink = sinks.putIfAbsent(poolHash, calculation.sink());
+                if (previousSink != null && !previousSink.equals(calculation.sink()))
+                    throw new IllegalArgumentException("Conflicting sink bindings for " + poolName);
+                if (!calculation.sink().isEmpty())
+                    entries.put("sinks/" + poolHash + ".json", CanonicalJson.encode(calculation.sink()));
                 if (units.putIfAbsent(calcName + "#" + calcHash,
                         object("calc", calcName, "calcHash", calcHash, "class", unit.className())) != null)
                     throw new IllegalArgumentException("Duplicate calculation " + calcName);

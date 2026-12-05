@@ -43,6 +43,8 @@ public class RuleBlock {
 
     private final List<com.servpp.lang.models.PushdownCompiler.Declaration> pushdowns = new ArrayList<>();
     public List<com.servpp.lang.models.PushdownCompiler.Declaration> getPushdowns() { return pushdowns; }
+    private final java.util.Map<String, java.util.Map<String, Object>> hostedSinks = new java.util.LinkedHashMap<>();
+    public java.util.Map<String, java.util.Map<String, Object>> getHostedSinks() { return hostedSinks; }
 
     private final Map<String, AppSerialRule> serialRules = new java.util.LinkedHashMap<>();
     public Map<String, AppSerialRule> getSerialRules() { return serialRules; }

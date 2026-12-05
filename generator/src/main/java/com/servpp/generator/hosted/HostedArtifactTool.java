@@ -65,7 +65,10 @@ public final class HostedArtifactTool {
             var ref = map(tree, "pool");
             var pool = pools.get(text(ref, "name") + "#" + text(ref, "schemaHash"));
             if (pool == null) throw new IllegalArgumentException("No checked pool for " + file.getFileName());
-            result.add(new HostedJarBuilder.Calculation(tree, pool));
+            var sinkFile = artifacts.resolve("sinks").resolve(text(pool, "name") + ".json");
+            Map<String, Object> sink = Files.isRegularFile(sinkFile)
+                    ? JSON.readValue(sinkFile.toFile(), new TypeReference<>() { }) : Map.of();
+            result.add(new HostedJarBuilder.Calculation(tree, pool, sink));
         }
         return result;
     }

@@ -12,6 +12,19 @@ application opexApp {
 transactions { default at resource orderPool; }
 pushdown matchOrder to orderPool;
 pushdown refundResting to orderPool;
+sink orderPool using "qservice.order-book/1" {
+    queries = "findAsks,findBids";
+    partitionField = "market";
+    laneField = "side";
+    activeField = "live";
+    priceField = "price";
+    sequenceField = "seq";
+    scale = "10";
+    tick = "0.01";
+    reference = "103.00";
+    window = "60000";
+    capacity = "131072";
+}
 technical services { orderSequenceEngine; }
 serial orderSequence using orderSequenceEngine {}
 

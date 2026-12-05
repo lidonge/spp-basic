@@ -20,11 +20,21 @@ ruleBlock
     | replyTemplate
     | replyFormat
     | pushdown
+    | hostedSink
     ;
 
 pushdown
     : {"pushdown".equals(getCurrentToken().getText())}? Identifier calculate=Identifier
       'to' pool=Identifier ';'
+    ;
+
+hostedSink
+    : {"sink".equals(getCurrentToken().getText())}? Identifier pool=Identifier
+      'using' provider=StringLiteral '{' hostedSinkOption+ '}'
+    ;
+
+hostedSinkOption
+    : name=contextualIdentifier '=' value=StringLiteral ';'
     ;
 
 annotatableRule
@@ -146,18 +156,18 @@ requestPolicy
 requestDuration : StringLiteral | IntegerLiteral Identifier;
 
 replyTemplate
-    : {"template".equals(getCurrentToken().getText())}? Identifier key=replyIdentifier '=' StringLiteral ';'
+    : {"template".equals(getCurrentToken().getText())}? Identifier key=contextualIdentifier '=' StringLiteral ';'
     ;
 
 replyFormat
     : {"format".equals(getCurrentToken().getText())}? Identifier target=replyField '='
-      (key=replyIdentifier '(' (replyArgument (',' replyArgument)*)? ')' | source=replyField) ';'
+      (key=contextualIdentifier '(' (replyArgument (',' replyArgument)*)? ')' | source=replyField) ';'
     ;
 
-replyField : replyIdentifier '.' replyIdentifier ('.' replyIdentifier)*;
-replyArgument : name=replyIdentifier ':' replyField;
+replyField : contextualIdentifier '.' contextualIdentifier ('.' contextualIdentifier)*;
+replyArgument : name=contextualIdentifier ':' replyField;
 // APP keywords can still name SPP fields and template placeholders in a reply declaration.
-replyIdentifier
+contextualIdentifier
     : Identifier
     | {getCurrentToken().getType() != Identifier
         && Character.isJavaIdentifierStart(getCurrentToken().getText().codePointAt(0))
