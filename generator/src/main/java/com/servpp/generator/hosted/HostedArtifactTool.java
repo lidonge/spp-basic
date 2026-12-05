@@ -38,6 +38,18 @@ public final class HostedArtifactTool {
                     Files.writeString(output.resolve(text(calculation.tree(), "name") + ".unit"), generated.className());
                 }
             }
+            case "escrow-source" -> {
+                if (args.length != 4) throw usage();
+                for (var calculation : calculations) {
+                    var generated = EscrowV2WrapperGenerator.generate(domain, calculation.tree(),
+                            calculation.pool(), prefabs);
+                    generated.calculation().write(output);
+                    generated.wrapper().write(output);
+                    String name = text(calculation.tree(), "name");
+                    Files.writeString(output.resolve(name + ".unit"), generated.calculation().className());
+                    Files.writeString(output.resolve(name + ".match-unit"), generated.wrapper().className());
+                }
+            }
             case "jar" -> {
                 if (args.length != 9) throw usage();
                 var signer = KeyFactory.getInstance("Ed25519").generatePrivate(
@@ -94,6 +106,7 @@ public final class HostedArtifactTool {
     private static IllegalArgumentException usage() {
         return new IllegalArgumentException("""
                 source <domain> <artifact-directory> <output-source-directory>
+                escrow-source <domain> <artifact-directory> <output-source-directory>
                 jar <domain> <artifact-directory> <output-jar> <service> <generator-revision> <spi-classpath> <private-key-der> <smoke-json>
                 """);
     }
