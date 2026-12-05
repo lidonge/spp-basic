@@ -11,11 +11,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 import com.servpp.calc.CalcTree;
@@ -24,7 +27,7 @@ import static com.servpp.calc.CalcTree.*;
 
 /** Java source generator for the checked spp-calc/1 representation. */
 public final class HostedJavaGenerator {
-    public static final String VERSION = "4";
+    public static final String VERSION = "5";
 
     public record Source(String className, String java) {
         public Path write(Path root) throws IOException {
@@ -35,13 +38,16 @@ public final class HostedJavaGenerator {
     }
 
     private record Value(String java, Map<String, Object> type) { }
-    private record Member(int index, String java, Map<String, Object> type, boolean quantum) { }
+    private record Member(int index, String java, Map<String, Object> type, boolean quantum, boolean nullable) { }
     private record Row(String java, Map<String, Member> fields) { }
 
     private final Map<String, Row> rows = new LinkedHashMap<>();
     private final Map<String, PrefabArtifact> prefabs;
     private final Map<String, String> literals = new LinkedHashMap<>();
     private final Map<String, String> prefabLiterals = new LinkedHashMap<>();
+    private final Set<Map<String, Object>> ownedAppends = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Member> roundedProducts = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Set<Member> roundingPlaces = Collections.newSetFromMap(new IdentityHashMap<>());
     private final StringBuilder source = new StringBuilder();
     private int depth = 1;
     private int locals;
@@ -82,7 +88,9 @@ public final class HostedJavaGenerator {
                         String calcHash, String poolHash) {
         List<Map<String, Object>> parameters = list(calc, "parameters");
         for (var parameter : parameters) register(map(parameter, "type"));
-        collectTypes(list(calc, "body"));
+        List<Map<String, Object>> body = list(calc, "body");
+        collectTypes(body);
+        findOwnedAppends(body);
         register(object("kind", "record", "name", text(pool, "entity"), "fields", map(pool, "fields")));
 
         source.append("package ").append(pkg).append(";\n\n")
@@ -149,7 +157,7 @@ public final class HostedJavaGenerator {
         end();
         end();
         block("public void execute(Call call, HostedInvocation tx, CalcBudget budget)");
-        statements(list(calc, "body"), new HashMap<>(scope), null);
+        statements(body, new HashMap<>(scope), null);
         end();
         block("public void results(Call call, HostedInvocation tx)");
         parameterSlot = 0;
@@ -300,7 +308,7 @@ public final class HostedJavaGenerator {
         new TreeMap<>(map(type, "fields")).forEach((field, declaration) -> {
             var typeOfField = map(map(declaration), "type");
             members.put(field, new Member(members.size(), "f" + members.size(), typeOfField,
-                    "quantum".equals(map(declaration).get("storage"))));
+                    "quantum".equals(map(declaration).get("storage")), Boolean.TRUE.equals(map(declaration).get("nullable"))));
             register(typeOfField);
             if ("association".equals(typeOfField.get("kind")) && typeOfField.containsKey("fields")) {
                 register(object("kind", "record", "name", text(typeOfField, "entity"),
@@ -475,6 +483,18 @@ public final class HostedJavaGenerator {
             block("BigDecimal " + field + "Multiply(BigDecimal other)");
             line("return HostedNumbers.multiplyCompact(other, " + field + ", " + actualScale + ", " + field + "Present);");
             end();
+            if (roundedProducts.contains(member)) {
+                block("BigDecimal " + field + "RoundUpProduct(BigDecimal other, long places)");
+                line("return HostedNumbers.roundUpCompactProduct(other, " + field + ", " + actualScale + ", "
+                        + field + "Present, places);");
+                end();
+            }
+            if (roundingPlaces.contains(member)) {
+                block("long " + field + "Units()");
+                line("if (!" + field + "Present) throw null;");
+                line("return " + field + ";");
+                end();
+            }
         }
         block(java + " " + field + "(HostedInvocation tx)");
         if (compact) {
@@ -508,6 +528,10 @@ public final class HostedJavaGenerator {
         return "CalcNumbers.bounded(" + value + ")";
     }
 
+    private static String storeExpression(Map<String, Object> type, String value) {
+        return "decimal".equals(type.get("kind")) && !type.containsKey("precision") ? value : store(type, value);
+    }
+
     private Value path(Map<String, Value> scope, List<String> path) {
         var value = scope.get(path.getFirst());
         for (int i = 1; i < path.size(); i++) {
@@ -520,12 +544,63 @@ public final class HostedJavaGenerator {
     private void assign(Map<String, Value> scope, List<String> target, String value) {
         if (target.size() == 1) {
             var variable = scope.get(target.getFirst());
-            line(variable.java() + " = " + store(variable.type(), value) + ";");
+            line(variable.java() + " = " + storeExpression(variable.type(), value) + ";");
         } else {
             var owner = path(scope, target.subList(0, target.size() - 1));
             var member = row(owner.type()).fields().get(target.getLast());
             line(owner.java() + "." + member.java() + "(" + value + ");");
         }
+    }
+
+    // Only a fresh local which has not escaped can change membership in place.
+    // Each branch or loop is scanned as a whole because its statements can run
+    // repeatedly or in a different order than the top-level statements.
+    private void findOwnedAppends(List<Map<String, Object>> body) {
+        for (int i = 0; i < body.size(); i++) {
+            var declaration = body.get(i);
+            if (!"let".equals(declaration.get("op"))
+                    || !"collection".equals(map(declaration, "type").get("kind"))
+                    || !"new".equals(map(declaration, "value").get("kind"))) continue;
+            String local = text(declaration, "name");
+            for (int next = i + 1; next < body.size(); next++) {
+                var appends = new ArrayList<Map<String, Object>>();
+                if (!collectOwnedAppends(body.get(next), local, appends)) break;
+                ownedAppends.addAll(appends);
+            }
+        }
+    }
+
+    private static boolean collectOwnedAppends(Object node, String local, List<Map<String, Object>> appends) {
+        if (node instanceof List<?> items) {
+            for (var item : items)
+                if (!collectOwnedAppends(item, local, appends)) return false;
+        } else if (node instanceof Map<?, ?> object) {
+            if (object.get("op") instanceof String op && switch (op) {
+                case "let", "for" -> local.equals(object.get("name"));
+                default -> false;
+            }) return false;
+            if (List.of(local).equals(object.get("target"))) {
+                if ("append".equals(object.get("op"))) {
+                    appends.add(map(object));
+                    return collectOwnedAppends(object.get("value"), local, appends);
+                }
+                if ("set".equals(object.get("op")) && object.get("value") instanceof Map<?, ?> value
+                        && "append".equals(value.get("kind")) && value.get("target") instanceof Map<?, ?> target
+                        && "ref".equals(target.get("kind")) && List.of(local).equals(target.get("path"))) {
+                    appends.add(map(object));
+                    return collectOwnedAppends(value.get("value"), local, appends);
+                }
+            }
+            for (var entry : object.entrySet()) {
+                var child = entry.getValue();
+                if (("source".equals(entry.getKey()) || "path".equals(entry.getKey())
+                        || "target".equals(entry.getKey()))
+                        && child instanceof List<?> path && !path.isEmpty() && local.equals(path.getFirst()))
+                    return false;
+                if (!collectOwnedAppends(child, local, appends)) return false;
+            }
+        }
+        return true;
     }
 
     private boolean statements(List<Map<String, Object>> body, Map<String, Value> scope, String loop) {
@@ -536,10 +611,16 @@ public final class HostedJavaGenerator {
                     var type = map(node, "type");
                     String value = expr(map(node, "value"), scope);
                     String local = "local" + locals++;
-                    line(javaType(type) + " " + local + " = " + store(type, value) + ";");
+                    line(javaType(type) + " " + local + " = " + storeExpression(type, value) + ";");
                     scope.put(text(node, "name"), new Value(local, type));
                 }
-                case "set" -> assign(scope, list(node, "target"), expr(map(node, "value"), scope));
+                case "set" -> {
+                    List<String> target = list(node, "target");
+                    var value = map(node, "value");
+                    if (ownedAppends.contains(node))
+                        appendOwned(path(scope, target), expr(map(value, "value"), scope));
+                    else assign(scope, target, expr(value, scope));
+                }
                 case "if" -> {
                     block("if (" + expr(map(node, "test"), scope) + ")");
                     boolean thenBreaks = statements(list(node, "then"), new HashMap<>(scope), loop);
@@ -575,7 +656,10 @@ public final class HostedJavaGenerator {
                 }
                 case "append" -> {
                     List<String> target = list(node, "target");
-                    assign(scope, target, append(path(scope, target).java(), expr(map(node, "value"), scope)));
+                    String collection = path(scope, target).java();
+                    String item = expr(map(node, "value"), scope);
+                    if (ownedAppends.contains(node)) appendOwned(path(scope, target), item);
+                    else assign(scope, target, append(collection, item));
                 }
                 case "transfer" -> line("tx.transfer(" + endpoint(scope, list(node, "from")) + ", "
                         + endpoint(scope, list(node, "to")) + ", " + expr(map(node, "amount"), scope) + ");");
@@ -602,8 +686,13 @@ public final class HostedJavaGenerator {
                 default -> throw new IllegalArgumentException("Unknown checked literal " + node);
             };
             case "ref" -> {
-                var value = path(scope, list(node, "path"));
-                yield "BigDecimal".equals(javaType(value.type())) ? "CalcNumbers.bounded(" + value.java() + ")" : value.java();
+                List<String> fields = list(node, "path");
+                var value = path(scope, fields);
+                // Parameter and participant reads are checked at the expression boundary.
+                // Numeric locals have already been checked by the expression assigning them.
+                boolean local = fields.size() == 1 && !value.java().startsWith("call.");
+                yield !local && "BigDecimal".equals(javaType(value.type()))
+                        ? "CalcNumbers.bounded(" + value.java() + ")" : value.java();
             }
             case "unary" -> {
                 String value = expr(map(node, "value"), scope);
@@ -614,7 +703,24 @@ public final class HostedJavaGenerator {
                     default -> throw new IllegalArgumentException("Unknown checked unary operator");
                 };
             }
-            case "binary" -> binary(text(node, "op"), expr(map(node, "left"), scope), expr(map(node, "right"), scope));
+            case "binary" -> {
+                String op = text(node, "op");
+                String left = expr(map(node, "left"), scope);
+                String right = expr(map(node, "right"), scope);
+                // Both operands were checked by their emitters. Check the result after
+                // invoking the exact operation directly, without a runtime operator switch.
+                yield switch (op) {
+                    case "+", "-", "*" -> {
+                        String method = switch (op) {
+                            case "+" -> "add";
+                            case "-" -> "subtract";
+                            default -> "multiply";
+                        };
+                        yield "HostedNumbers." + method + "(" + left + ", " + right + ")";
+                    }
+                    default -> binary(op, left, right);
+                };
+            }
             case "call" -> call(node, scope);
             case "new" -> construct(map(node, "type"));
             case "append" -> append(expr(map(node, "target"), scope), expr(map(node, "value"), scope));
@@ -658,21 +764,49 @@ public final class HostedJavaGenerator {
                               Map<String, Value> scope) {
         var product = HostedPrefabRenderer.roundedProduct(prefab);
         if (product != null) {
-            String multiply = compactProduct(args.get(product.left()), values.get(product.right()), scope);
-            if (multiply == null) multiply = compactProduct(args.get(product.right()), values.get(product.left()), scope);
+            if ("UP".equals(product.mode())) {
+                String places = compactPlaces(args.get(product.places()), scope);
+                if (places != null) {
+                    String rounded = compactProduct(args.get(product.left()), values.get(product.right()), scope, places);
+                    if (rounded == null)
+                        rounded = compactProduct(args.get(product.right()), values.get(product.left()), scope, places);
+                    if (rounded != null) return rounded;
+                }
+            }
+            String multiply = compactProduct(args.get(product.left()), values.get(product.right()), scope, null);
+            if (multiply == null) multiply = compactProduct(args.get(product.right()), values.get(product.left()), scope, null);
             if (multiply != null) return "CalcNumbers.round(" + multiply + ", " + values.get(product.places())
                     + ", java.math.RoundingMode." + product.mode() + ")";
         }
         return prefabClass(prefab) + ".apply(" + String.join(", ", values) + ")";
     }
 
-    private String compactProduct(Map<String, Object> operand, String other, Map<String, Value> scope) {
+    private String compactPlaces(Map<String, Object> operand, Map<String, Value> scope) {
+        if (!"ref".equals(operand.get("kind"))) return null;
+        List<String> fields = list(operand, "path");
+        if (fields.size() != 2) return null;
+        var owner = scope.get(fields.getFirst());
+        var member = row(owner.type()).fields().get(fields.getLast());
+        if (member.nullable() || !"integer".equals(member.type().get("kind"))) return null;
+        roundingPlaces.add(member);
+        return owner.java() + "." + member.java() + "Units()";
+    }
+
+    private String compactProduct(Map<String, Object> operand, String other, Map<String, Value> scope, String places) {
         if (!"ref".equals(operand.get("kind"))) return null;
         List<String> fields = list(operand, "path");
         if (fields.size() < 2) return null;
         var owner = path(scope, fields.subList(0, fields.size() - 1));
         var member = row(owner.type()).fields().get(fields.getLast());
-        return compact(member.type()) ? owner.java() + "." + member.java() + "Multiply(" + other + ")" : null;
+        if (!compact(member.type())) return null;
+        if (places == null) return owner.java() + "." + member.java() + "Multiply(" + other + ")";
+        roundedProducts.add(member);
+        return owner.java() + "." + member.java() + "RoundUpProduct(" + other + ", " + places + ")";
+    }
+
+    private void appendOwned(Value collection, String item) {
+        String element = javaType(map(collection.type(), "element"));
+        line("((ArrayList<" + element + ">) " + collection.java() + ").add(" + item + ");");
     }
 
     private static String append(String target, String item) {
