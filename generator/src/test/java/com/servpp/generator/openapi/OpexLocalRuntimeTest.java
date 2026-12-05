@@ -156,6 +156,7 @@ public class OpexLocalRuntimeTest {
                 var fixture = new Fixture(data);
                 var lines = new ArrayList<String>();
                 var calls = new ArrayList<String>();
+                var orderIds = new ArrayList<String>();
                 int step = 0;
                 for (JsonNode command : data.path("commands")) {
                     try {
@@ -167,6 +168,7 @@ public class OpexLocalRuntimeTest {
                                                 && Set.of("opex.matchOrder", "opex.refundResting").contains(item.service()))
                                         .map(item -> Map.of("service", item.service(), "inputs", item.facts())).toList();
                                 calls.add(fixture.mapper.writeValueAsString(captured));
+                                orderIds.add(fixture.mapper.writeValueAsString(new TreeMap<>(fixture.references)));
                             }
                         } else {
                             lines.add(fixture.mapper.writeValueAsString(fixture.run(command, ++step)));
@@ -176,7 +178,10 @@ public class OpexLocalRuntimeTest {
                     }
                 }
                 Files.write(traces.resolve(name + ".oqe.trace"), lines, StandardCharsets.UTF_8);
-                if (captureCalculates) Files.write(traces.resolve(name + ".facts"), calls, StandardCharsets.UTF_8);
+                if (captureCalculates) {
+                    Files.write(traces.resolve(name + ".facts"), calls, StandardCharsets.UTF_8);
+                    Files.write(traces.resolve(name + ".ids"), orderIds, StandardCharsets.UTF_8);
+                }
             }
         }
 
