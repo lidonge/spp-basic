@@ -517,7 +517,7 @@ public final class PushdownCompiler {
                 var path = path(reference.getValue());
                 var symbol = symbols.get(path.getFirst());
                 if (symbol == null || path.size() > 3 || path.size() == 3 && (!symbol.pool() || !association(path.get(1)))
-                        || reference instanceof CalculationReference r && r.collectionLength) {
+                        || reference instanceof CalculationReference r && "length".equals(r.collectionMember)) {
                     add(at, amount ? "AMOUNT" : "FIELD_READ", "Unsupported read " + reference.getValue());
                 } else if (symbol.parameter() != null) referenced.add(symbol.parameter());
                 yield ref(reference.getValue());

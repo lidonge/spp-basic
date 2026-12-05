@@ -82,17 +82,24 @@ entity
     ;
 
 entityBody
-    :   '{' entityBodyDeclaration* '}'
+    :   '{' entityBodyDeclaration* retirement? '}'
     ;
 
 entityBodyDeclaration
-    : fieldDeclaration
+    : {!("retire".equals(getCurrentToken().getText()) && "when".equals(_input.LT(2).getText()))}? fieldDeclaration
     ;
 
 fieldDeclaration
     : ('business' '(' StringLiteral ')')?
-      (type variableDeclaratorId | 'String' '(' IntegerLiteral ')' Identifier | entitytype variableDeclaratorId?) ';'
+      (type variableDeclaratorId | 'String' '(' IntegerLiteral ')' Identifier | entitytype variableDeclaratorId?) arrayModifiers? ';'
     ;
+
+arrayModifiers
+    : sppOrdered pickBy orderKey=Identifier uniqueModifier?
+    | uniqueModifier
+    ;
+
+sppOrdered : {"ordered".equals(getCurrentToken().getText())}? Identifier;
 
 variableDeclaratorId
     :   Identifier ('[' ']')*
@@ -118,6 +125,11 @@ shortNames
 
 roleBody
     : entityBody
+    ;
+
+retirement
+    : {"retire".equals(getCurrentToken().getText())}? Identifier
+      {"when".equals(getCurrentToken().getText())}? Identifier expression ';'
     ;
 
 actas

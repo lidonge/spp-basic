@@ -16,6 +16,8 @@ public class OperationExpression extends Expression implements IOperationExpress
 
     enum Ordering { TEXT, ENUM }
     Ordering ordering;
+    int collectionDimension;
+    com.servpp.lang.models.SppField collectionPolicy;
     private com.servpp.lang.lint.RepairDiagnostic.Location operatorLocation;
 
     public static boolean isOrderingOperator(String operator) {

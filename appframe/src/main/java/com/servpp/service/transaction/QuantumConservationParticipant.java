@@ -30,6 +30,47 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     private final java.util.Set<QuantumAttribute> unsetAtStart = new java.util.LinkedHashSet<>();
     private java.util.function.BiPredicate<String, String> mappedPerformerExists;
     private boolean aggregateTransfers;
+    private QuantumParticipantGraph graph;
+    private TransactionContext graphContext;
+    private static final String GRAPH_IDS = QuantumConservationParticipant.class.getName() + ".graphIds";
+
+    public QuantumConservationParticipant conserveParticipantGraph() {
+        graph = new QuantumParticipantGraph();
+        return aggregateTransfers();
+    }
+
+    public QuantumConservationParticipant graphType(Class<?> type, List<String> quantum, List<String> children, List<String> keys) {
+        graph.define(type, quantum, children, keys);
+        return this;
+    }
+
+    private void registerGraphPosition(Object owner, String id, boolean created) {
+        String property = id.substring(id.indexOf('.') + 1);
+        var attribute = new QuantumAttribute(getResourceId(), id, () -> readNumberProperty(owner, property),
+                -1, property, owner);
+        attributes.add(attribute);
+        String identity;
+        if (graphContext.getQuantumJournalStore() instanceof JdbcQuantumJournalStore jdbc) {
+            identity = graph.objectId(owner);
+            if (bookedObjectIds.entrySet().stream().anyMatch(entry ->
+                    entry.getKey().attributeId().equals(id) && entry.getValue().equals(identity)))
+                throw new IllegalStateException("STRUCTURED_QUANTUM_DUPLICATE_POSITION: " + id);
+            if (created && (pendingValue(graphContext, id, identity).isPresent()
+                    || jdbc.findCurrentValueForUpdate(id, identity).isPresent()))
+                throw new IllegalStateException("STRUCTURED_QUANTUM_POSITION_ALREADY_EXISTS: " + id);
+        } else {
+            Map<Object, String> ids = graphContext.getOrCreateAttribute(GRAPH_IDS, java.util.IdentityHashMap::new);
+            identity = ids.computeIfAbsent(owner, ignored -> "@graph:" + graphContext.getId() + ":" + ids.size());
+        }
+        bookedObjectIds.put(attribute, identity);
+        if (created) beforeValues.add(new QuantumValue(BigDecimal.ZERO));
+    }
+
+    @Override public void rollback(TransactionContext context, Throwable cause) {
+        if (graph == null) super.rollback(context, cause);
+        else graph.rollback();
+    }
+
     private final Map<QuantumAttribute, String> createdIds = new LinkedHashMap<>();
     private int scalarAttributeCount;
     private List<QuantumValue> beforeValues = List.of();
@@ -159,6 +200,25 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     public void beforeExecute(TransactionContext context) {
         bookedObjectIds.clear();
         createdIds.clear();
+        if (graph != null) {
+            if (!QuantumTransferExecution.usesLocalJournal(context.getQuantumJournalStore()))
+                throw new IllegalStateException("STRUCTURED_QUANTUM_REQUIRES_LOCAL_JOURNAL");
+            QuantumParticipantGraph.acquire(context);
+            graphContext = context;
+            attributes.clear();
+            try {
+                graph.snapshot(arguments, (owner, id) -> registerGraphPosition(owner, id, false));
+                QuantumTransferExecution.bind(this);
+                syncCurrentValuesFromStore(context);
+                zeroUnsetQuantumProperties();
+                beforeValues = new ArrayList<>(readValues());
+            } catch (RuntimeException | Error failure) {
+                try { graph.rollback(); }
+                catch (RuntimeException | Error rollback) { failure.addSuppressed(rollback); }
+                throw failure;
+            }
+            return;
+        }
         Map<PerformerKey, Boolean> performers = new LinkedHashMap<>();
         lockPerformers(performers);
         expandCollectionAttributes(performers);
@@ -172,7 +232,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
 
     @Override
     public void afterExecute(TransactionContext context) {
-        super.afterExecute(context);
+        if (graph == null) super.afterExecute(context);
         ConservationLedger ledger = context.getOrCreateAttribute(LEDGER_ATTRIBUTE, ConservationLedger::new);
         List<QuantumValue> afterValues = readValues();
         var amounts = QuantumTransferExecution.takeAmounts();
@@ -207,6 +267,11 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
                 boundary.addRecord(record);
             }
         }
+    }
+
+    void initializeGraphMember(Object owner) {
+        if (graph != null)
+            graph.quantumProperties(owner).forEach(property -> writeNumberProperty(owner, property, BigDecimal.ZERO));
     }
 
     void openCreated(Object owner, String type, String property, String group) {
@@ -481,7 +546,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     private List<Integer> lockOrder() {
         List<Integer> order = new ArrayList<>();
         for (int i = 0; i < attributes.size(); i++) order.add(i);
-        if (collectionAttributes.isEmpty()) return order;
+        if (collectionAttributes.isEmpty() && graph == null) return order;
         Map<Integer, String> ids = new java.util.HashMap<>();
         for (int i = 0; i < attributes.size(); i++) ids.put(i, attributes.get(i).isArgumentProperty() ? objectId(attributes.get(i)) : "");
         order.sort(java.util.Comparator.<Integer, String>comparing(i -> attributes.get(i).attributeId())
@@ -514,10 +579,18 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     private QuantumAttribute endpoint(Object instance, String property) {
         // A role passed where its player is expected reaches the body as a projected copy of the tracked participant.
         Object tracked = com.servpp.service.runtime.RoleArgumentAliases.original(instance);
+        var endpoint = findEndpoint(instance, tracked, property);
+        if (endpoint.isEmpty() && graph != null && QuantumTransferExecution.isCreated(instance)) {
+            graph.includeNewMembers(arguments, (owner, id) -> registerGraphPosition(owner, id, true));
+            endpoint = findEndpoint(instance, tracked, property);
+        }
+        return endpoint.orElseThrow(() -> new IllegalStateException("QUANTUM_TRANSFER_ENDPOINT_UNBOUND: " + property));
+    }
+
+    private Optional<QuantumAttribute> findEndpoint(Object instance, Object tracked, String property) {
         return attributes.stream().filter(attribute -> attribute.isArgumentProperty()
                 && (participant(attribute) == instance || participant(attribute) == tracked)
-                && attribute.propertyName().substring(attribute.propertyName().lastIndexOf('.') + 1).equals(property)).findFirst()
-                .orElseThrow(() -> new IllegalStateException("QUANTUM_TRANSFER_ENDPOINT_UNBOUND: " + property));
+                && attribute.propertyName().substring(attribute.propertyName().lastIndexOf('.') + 1).equals(property)).findFirst();
     }
 
     private List<QuantumValue> readValues() {

@@ -5,6 +5,16 @@ package com.servpp.lang.models;
  */
 public class SppField extends SppLocalVar {
     private SppClass parent;
+    private String arrayOrderKey;
+    private boolean arrayUnique;
+
+    public String getArrayOrderKey() { return arrayOrderKey; }
+    public boolean isArrayUnique() { return arrayUnique; }
+    public void setArrayModifiers(String key, boolean unique) {
+        arrayOrderKey = key;
+        arrayUnique = unique;
+    }
+
     private boolean inheritedThroughTakeAll;
     public boolean isInheritedThroughTakeAll() { return inheritedThroughTakeAll; }
     public void setInheritedThroughTakeAll(boolean value) { inheritedThroughTakeAll = value; }
@@ -58,6 +68,7 @@ public class SppField extends SppLocalVar {
     @Override
     protected Object clone() throws CloneNotSupportedException {
         SppField field = new SppField(type,name,getArrayDimension(),index,isQuantum);
+        field.setArrayModifiers(arrayOrderKey, arrayUnique);
         field.inheritedThroughTakeAll = inheritedThroughTakeAll;
         field.borrowedStorageFact = borrowedStorageFact;
         field.snapshotStorageFact = snapshotStorageFact;

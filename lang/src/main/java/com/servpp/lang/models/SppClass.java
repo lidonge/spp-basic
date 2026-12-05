@@ -13,6 +13,10 @@ import java.util.Map;
  * @author lidong@date 2023-11-01@version 1.0
  */
 public class SppClass extends SppCompilationUnit implements INamedObject {
+    private com.servpp.lang.models.app.expr.IExpression retireCondition;
+    public com.servpp.lang.models.app.expr.IExpression getRetireCondition() { return retireCondition; }
+    public void setRetireCondition(com.servpp.lang.models.app.expr.IExpression condition) { retireCondition = condition; }
+
     private boolean systemBuiltin;
     public boolean isSystemBuiltin() { return systemBuiltin; }
     public void setSystemBuiltin(boolean value) { systemBuiltin = value; }
@@ -155,6 +159,7 @@ public class SppClass extends SppCompilationUnit implements INamedObject {
     public void copyFrom(SppCompilationUnit sppCompilationUnit) {
         super.copyFrom(sppCompilationUnit);
         SppClass cls = (SppClass) sppCompilationUnit;
+        retireCondition = cls.retireCondition;
         systemBuiltin = cls.systemBuiltin;
         storageOwnershipResolved = cls.storageOwnershipResolved;
         sppFieldMap = cls.sppFieldMap;

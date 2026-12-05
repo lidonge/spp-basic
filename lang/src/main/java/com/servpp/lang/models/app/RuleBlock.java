@@ -41,6 +41,9 @@ public class RuleBlock {
         setSystemServiceEnabled("propertyTracking", enabled);
     }
 
+    private final List<ServiceSchedule> schedules = new ArrayList<>();
+    public List<ServiceSchedule> getSchedules() { return schedules; }
+
     private final List<com.servpp.lang.models.PushdownCompiler.Declaration> pushdowns = new ArrayList<>();
     public List<com.servpp.lang.models.PushdownCompiler.Declaration> getPushdowns() { return pushdowns; }
 

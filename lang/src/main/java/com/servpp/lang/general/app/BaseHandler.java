@@ -14,6 +14,16 @@ import org.antlr.v4.runtime.tree.TerminalNode;
 public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         IMapperHandler, IScopeHandler, IServicesHandler, IAnnotateHandler, ITablesHandler, IPhyHandler,
         IQuantumStoreHandler {
+    @Override public void enterMemberExpr(AppParser.MemberExprContext ctx) { }
+    @Override public void exitMemberExpr(AppParser.MemberExprContext ctx) { }
+    @Override public void enterSchedule(AppParser.ScheduleContext ctx) {
+        var schedule = new com.servpp.lang.models.app.ServiceSchedule(ctx.scheduled.getText(),
+                ctx.triggers.stream().map(org.antlr.v4.runtime.Token::getText).toList());
+        getSppDomian().recordSource(schedule, ctx.getStart());
+        getCurrentRuleBlock().getSchedules().add(schedule);
+    }
+    @Override public void exitSchedule(AppParser.ScheduleContext ctx) { }
+
     @Override public void enterPushdown(AppParser.PushdownContext ctx) {
         var declaration = new com.servpp.lang.models.PushdownCompiler.Declaration(ctx.calculate.getText(), ctx.pool.getText());
         getSppDomian().recordSource(declaration, ctx.getStart());

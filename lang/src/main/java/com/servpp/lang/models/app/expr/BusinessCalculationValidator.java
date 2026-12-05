@@ -15,10 +15,13 @@ public final class BusinessCalculationValidator {
     private final Map<SppLocalVar, ProjectionDefaults> projectionDefaults = new LinkedHashMap<>();
     private record ProjectionDefaults(int depth, String location, Set<String> fields) { }
     private int loops, switches;
+    private final Deque<ArrayExpression> filters = new ArrayDeque<>();
+    private final Deque<Set<String>> iterated = new ArrayDeque<>();
     /** For-each elements that range over a top-level participant collection of the service, by element name. */
     private final Map<String, SppLocalVar> elementCollections = new HashMap<>();
     /** Locals declared by pick: aliases of collection elements that must never be reassigned. */
     private final Set<String> pickLocals = new HashSet<>();
+    private final Set<SppLocalVar> graphLocals = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean reportOrderingInfo = true;
     private enum Kind { NUMBER, BOOLEAN, STRING, CHAR, ENUM, OBJECT, NULL, UNKNOWN }
     public BusinessCalculationValidator(SppService service) { this.service = service; }
@@ -119,13 +122,10 @@ public final class BusinessCalculationValidator {
             else if (statement instanceof CalculationRule rule) {
                 bool(rule.getCondition()); scoped(rule.getWhenTrue()); scoped(rule.getWhenFalse());
             } else if (statement instanceof IOperationExpression assignment && assignment.getOperation() instanceof IAssignOperation operator) {
-                if (assignment.getLeft() instanceof Reference ref && resolve(ref.getValue()) instanceof SppField field && field.isQuantum()) {
-                    rule("P0-a", ((AssignExpression) assignment).sourceLocation, "Quantum assignment is forbidden. Use a -> b : x.");
-                }
-                if (service.isDeclaredQuantumService()) {
-                    var target = assignment.getLeft() instanceof Reference reference ? resolve(reference.getValue()) : null;
-                    if (!(target instanceof SppField field) || !field.isQuantum())
-                        error("Quantum updates can change only quantum participant attributes.");
+                if (assignment.getLeft() instanceof Reference ref && resolve(ref.getValue()) instanceof SppField field) {
+                    if (field.isQuantum())
+                        rule("P0-a", ((AssignExpression) assignment).sourceLocation, "Quantum assignment is forbidden. Use a -> b : x.");
+                    else if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
                 }
                 if (assignment.getLeft() instanceof Reference picked && !picked.getValue().contains(".")
                         && pickLocals.contains(picked.getValue()) && lookupLocal(picked.getValue()) != null) {
@@ -143,6 +143,20 @@ public final class BusinessCalculationValidator {
                     if (pending != null && pending.depth() == scopes.size() && path.length == 2) pending.fields().remove(path[1]);
                 }
                 validateEnumLiteral(assignment.getLeft(), assignment.getRight());
+                String compound = operator.getAssocOperation();
+                if (dimensions(assignment.getLeft()) == 1 && assignment.getLeft() instanceof CalculationReference target) {
+                    if ("+".equals(compound) || "-".equals(compound)) {
+                        validateArrayElement(target, assignment.getRight(), right);
+                        checkIterationMutation(target);
+                        continue;
+                    }
+                    if (assignment.getRight() instanceof OperationExpression change && change.collectionDimension == 1
+                            && change.getLeft() != null && Set.of("+", "-").contains(change.getOperation().getOperator())) {
+                        checkIterationMutation(target);
+                        if (target.field instanceof SppField field && "+".equals(change.getOperation().getOperator()))
+                            change.collectionPolicy = field;
+                    }
+                }
                 boolean entranceCollection = assignment.getLeft() instanceof Reference ref
                         && service.getServiceBody().getSppLocalVarList().stream().anyMatch(parameter ->
                             parameter.getName().equals(ref.getValue()) && parameter.isParticipantCollection());
@@ -164,7 +178,6 @@ public final class BusinessCalculationValidator {
                         && dimensions(assignment.getLeft()) != dimensions(assignment.getRight())) {
                     error("Participant assignment requires the same collection dimension.");
                 }
-                String compound = operator.getAssocOperation();
                 if (compound != null && left != Kind.NUMBER) { error("Compound assignment requires numeric operands."); }
                 if (roundingWarnings != null && left == Kind.NUMBER && right == Kind.NUMBER
                         && assignment.getLeft() instanceof Reference ref) {
@@ -226,7 +239,10 @@ public final class BusinessCalculationValidator {
         // for-each over a participant collection parameter, whose positions the transaction locks up front.
         var createdLocal = service.createdTransferLocal(reference);
         boolean created = path.length == 2 && createdLocal != null && createdLocal == lookupLocal(path[0]);
-        if (lookupLocal(path[0]) != null && !elementCollections.containsKey(path[0]) && !created) {
+        boolean graph = service.isDeclaredQuantumService()
+                && (graphLocals.contains(lookupLocal(path[0])) || path.length > 2 && service.getLocalVar(path[0]) != null);
+        if (graph) service.enableQuantumParticipantGraph();
+        if (lookupLocal(path[0]) != null && !elementCollections.containsKey(path[0]) && !created && !graph) {
             rule("SPP_QUANTUM_LOOP_ENDPOINT", locationOf(reference), "Transfer endpoint " + reference.getValue()
                     + " is a local value, so the positions the transaction must lock cannot be known up front. Name a participant"
                     + " parameter or an element of a for-each over a participant collection parameter. Run spp-basic explain SPP_QUANTUM_LOOP_ENDPOINT.");
@@ -234,7 +250,7 @@ public final class BusinessCalculationValidator {
         }
         int property = reference.getValue().lastIndexOf('.');
         var owner = property < 0 ? null : resolve(reference.getValue().substring(0, property));
-        if (property > 0 && (path.length == 2 || service.isTransferCalculation())
+        if (property > 0 && (path.length == 2 || service.isTransferCalculation() || graph)
                 && owner != null
                 && owner.getArrayDimension() == 0
                 && resolve(reference.getValue()) instanceof SppField field && field.isQuantum()
@@ -440,26 +456,44 @@ public final class BusinessCalculationValidator {
                         }
                     }
                 }
-                declare(control.local); statements(control.body);
+                declare(control.local);
+                if (service.isDeclaredQuantumService() && control.local.getArrayDimension() == 0
+                        && (control.condition instanceof ParticipantConstruction
+                            || control.condition instanceof ArrayExpression array && array.member != null
+                            || control.condition instanceof CalculationReference ref && Set.of("first", "last").stream().anyMatch(
+                                    member -> member.equals(ref.collectionMember)))) {
+                    graphLocals.add(control.local);
+                    service.enableQuantumParticipantGraph();
+                }
+                statements(control.body);
             }
             case PICK -> pick(control);
             case WHILE, FOR, EACH -> {
                 scopes.push(new HashMap<>()); statements(control.init);
+                if (service.isDeclaredQuantumService() && control.kind != CalculationControl.Kind.EACH)
+                    error("Quantum updates only allow for-each loops. [QUANTUM_UNBOUNDED_LOOP]");
                 if (control.kind == CalculationControl.Kind.EACH) {
                     type(control.condition);
                     SppLocalVar collection = control.condition instanceof CalculationReference ref ? ref.field : null;
-                    if (collection == null || collection.getArrayDimension() != 1) {
+                    if (dimensions(control.condition) != 1) {
                         error("Enhanced for requires a one-dimensional participant collection.");
-                    } else if (!compatibleParticipants(collection.getType(), control.local.getType())
-                            && !(NumericBinding.isNumeric(collection.getType().getName()) && NumericBinding.isNumeric(control.local.getType().getName()))) {
+                    } else if (!compatibleParticipants(control.condition.getReturnType(), control.local.getType())
+                            && !(NumericBinding.isNumeric(control.condition.getReturnType().getName()) && NumericBinding.isNumeric(control.local.getType().getName()))) {
                         error("Enhanced for element type mismatch.");
                     }
                     declare(control.local);
+                    if (service.isDeclaredQuantumService() && control.condition.getReturnType() instanceof SppClass element
+                            && element.getType() == IConstance.CompilationUnitType.role
+                            && (control.condition instanceof ArrayExpression || control.condition instanceof OperationExpression
+                                || control.condition instanceof CalculationReference ref && ref.getValue().contains(".")))
+                        graphLocals.add(control.local);
                     if (collection != null && control.condition instanceof CalculationReference ref
                             && !ref.getValue().contains(".") && service.getLocalVar(ref.getValue()) == collection)
                         elementCollections.put(control.local.getName(), collection);
                 } else if (control.condition != null) { bool(control.condition); }
+                if (control.kind == CalculationControl.Kind.EACH) iterated.push(collectionSources(control.condition));
                 loops++; statements(control.body); statements(control.update); loops--;
+                if (control.kind == CalculationControl.Kind.EACH) iterated.pop();
                 elementCollections.remove(control.local == null ? "" : control.local.getName());
                 scopes.pop();
             }
@@ -546,6 +580,7 @@ public final class BusinessCalculationValidator {
     }
 
     private Kind type(IExpression value) {
+        if (value instanceof ArrayExpression array) return arrayType(array);
         if (value instanceof BlankLiteral) {
             error("BLANK requires assignment to or comparison with a scalar String.");
             return Kind.UNKNOWN;
@@ -559,7 +594,7 @@ public final class BusinessCalculationValidator {
             return Kind.ENUM;
         }
         if (value instanceof ParticipantConstruction construction) {
-            if (service.isDeclaredQuantumService()) error("Quantum services cannot construct participants.");
+            if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
             if (service instanceof SppScenario) {
                 error("Scenario cannot construct participants or participant collections; create them in an atomic service.");
             }
@@ -578,20 +613,23 @@ public final class BusinessCalculationValidator {
                 error("System result information is only accessible inside scenarios.");
             SppLocalVar field = resolve(reference.getValue());
             if (reference instanceof CalculationReference ref) {
+                ref.filterReceiver = null;
+                for (var filter : filters) {
+                    if (!reference.getValue().contains(".") && filter.source.getReturnType() instanceof SppClass element
+                            && element.getField(reference.getValue()) != null) {
+                        field = element.getField(reference.getValue());
+                        ref.filterReceiver = filter.elementName;
+                        break;
+                    }
+                }
                 ref.field = field; ref.root = lookupLocal(reference.getValue()); ref.local = ref.root != null;
-                ref.collectionLength = field != null && "$collectionLength".equals(field.getName());
+                ref.collectionMember = field != null && field.getName().startsWith("$collection.")
+                        ? field.getName().substring("$collection.".length()) : null;
                 if (ref.root == null) { ref.root = service.getLocalVar(reference.getValue().split("\\.")[0]); }
             }
             if (field == null || field.getType() == null) { error("Undefined participant attribute " + reference.getValue()); return Kind.UNKNOWN; }
             reference.setReturnType(field.getType());
-            if (field.getArrayDimension() != 0) { return Kind.OBJECT; }
-            String name = field.getType().getName();
-            if (NumericBinding.isNumeric(name)) { return Kind.NUMBER; }
-            if (name.equals("boolean")) { return Kind.BOOLEAN; }
-            if (name.equals("String")) { return Kind.STRING; }
-            if (name.equals("char")) { return Kind.CHAR; }
-            if (field.getType() instanceof SppEnum) { return Kind.ENUM; }
-            return Kind.OBJECT;
+            return fieldKind(field);
         }
         if (value instanceof Literal literal) {
             String text = literal.getValue();
@@ -720,6 +758,21 @@ public final class BusinessCalculationValidator {
             if (!boxedNullComparison && !compatible(left, right) && !compatible(right, left)) { error("Equality operands have incompatible types."); }
             return Kind.BOOLEAN;
         }
+        if (operation instanceof OperationExpression array && Set.of("+", "-").contains(operator)
+                && operation.getLeft() != null && dimensions(operation.getLeft()) == 1) {
+            validateArrayElement(operation.getLeft(), operation.getRight(), right);
+            array.collectionDimension = 1;
+            array.collectionPolicy = operation.getLeft() instanceof CalculationReference ref && ref.field instanceof SppField field
+                    ? field : null;
+            array.setReturnType(operation.getLeft().getReturnType());
+            return Kind.OBJECT;
+        }
+        if (operation instanceof OperationExpression reverse && operator.equals("-") && operation.getLeft() == null
+                && dimensions(operation.getRight()) == 1) {
+            reverse.collectionDimension = 1;
+            reverse.setReturnType(operation.getRight().getReturnType());
+            return Kind.OBJECT;
+        }
         if (operator.equals("+") && left == Kind.STRING && right == Kind.STRING) {
             ((Expression)value).setReturnType(operation.getLeft().getReturnType());
             return Kind.STRING;
@@ -780,7 +833,75 @@ public final class BusinessCalculationValidator {
                 || !Set.of("short", "int", "long", "float", "double", "boolean", "char").contains(field.getJavaType()));
     }
 
+    private Kind fieldKind(SppLocalVar field) {
+        if (field.getArrayDimension() != 0) return Kind.OBJECT;
+        String name = field.getType().getName();
+        if (NumericBinding.isNumeric(name)) return Kind.NUMBER;
+        if (name.equals("boolean")) return Kind.BOOLEAN;
+        if (name.equals("String")) return Kind.STRING;
+        if (name.equals("char")) return Kind.CHAR;
+        if (field.getType() instanceof SppEnum) return Kind.ENUM;
+        return Kind.OBJECT;
+    }
+
+    private Kind arrayType(ArrayExpression array) {
+        if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
+        type(array.source);
+        if (dimensions(array.source) != 1) {
+            error("Array selection requires a one-dimensional array.");
+            return Kind.UNKNOWN;
+        }
+        if (array.member == null) {
+            array.setReturnType(array.source.getReturnType());
+            filters.push(array);
+            try { bool(array.condition); } finally { filters.pop(); }
+            return Kind.OBJECT;
+        }
+        if (!Set.of("first", "last", "length").contains(array.member)) {
+            error("Unknown array property " + array.member);
+            return Kind.UNKNOWN;
+        }
+        array.setReturnType("length".equals(array.member) ? new SppCompilationUnit("int") : array.source.getReturnType());
+        array.field = new SppLocalVar(array.getReturnType(), array.member);
+        return fieldKind(array.field);
+    }
+
+    private void validateArrayElement(IExpression array, IExpression element, Kind kind) {
+        if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
+        if (kind == Kind.NULL || dimensions(element) != 0 || array.getReturnType() == null) {
+            error("Array modification requires one non-null element of the declared type.");
+            return;
+        }
+        var elementType = new SppLocalVar(array.getReturnType(), "$sppElement");
+        if (kind != fieldKind(elementType) || kind == Kind.OBJECT
+                && (element.getReturnType() == null || !element.getReturnType().getName().equals(array.getReturnType().getName())))
+            error("Array modification requires an element of type " + array.getReturnType().getName() + ".");
+    }
+
+    private void checkIterationMutation(CalculationReference target) {
+        if (iterated.stream().anyMatch(sources -> sources.contains(target.getValue())))
+            error("An array cannot be modified during its iteration. [ARRAY_MODIFIED_DURING_ITERATION]");
+    }
+
+    private Set<String> collectionSources(IExpression value) {
+        if (value instanceof ArrayExpression array) return collectionSources(array.source);
+        if (value instanceof Reference reference) return Set.of(reference.getValue());
+        if (value instanceof ConditionalExpression choice) {
+            var sources = new HashSet<>(collectionSources(choice.getWhenTrue()));
+            sources.addAll(collectionSources(choice.getWhenFalse()));
+            return sources;
+        }
+        if (value instanceof IOperationExpression operation && operation.getLeft() == null)
+            return collectionSources(operation.getRight());
+        return Set.of();
+    }
+
     private int dimensions(IExpression value) {
+        if (value instanceof ArrayExpression array) return array.member == null ? 1 : 0;
+        if (value instanceof OperationExpression operation) {
+            if ("(".equals(operation.getOperation().getOperator())) return dimensions(operation.getRight());
+            return operation.collectionDimension;
+        }
         if (value instanceof ParticipantConstruction construction) { return construction.isCollection() ? 1 : 0; }
         if (value instanceof Reference reference) {
             SppLocalVar field = resolve(reference.getValue()); return field == null ? 0 : field.getArrayDimension();
@@ -798,8 +919,10 @@ public final class BusinessCalculationValidator {
         if (current == null) { current = service.getLocalVar(parts[0]); }
         if (current == null && parts.length == 1) current = service.getBusinessConstant(path);
         for (int i = 1; i < parts.length && current != null; i++) {
-            if (current.getArrayDimension() == 1 && "length".equals(parts[i]) && i == parts.length - 1)
-                return new SppLocalVar(new SppCompilationUnit("int"), "$collectionLength");
+            if (current.getArrayDimension() == 1 && i == parts.length - 1
+                    && Set.of("length", "first", "last").contains(parts[i]))
+                return new SppLocalVar("length".equals(parts[i]) ? new SppCompilationUnit("int") : current.getType(),
+                        "$collection." + parts[i]);
             current = current.getArrayDimension() == 0 && current.getType() instanceof SppClass cls ? cls.getField(parts[i]) : null;
         }
         return current;

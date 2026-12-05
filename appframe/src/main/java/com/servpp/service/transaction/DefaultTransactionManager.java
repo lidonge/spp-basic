@@ -254,6 +254,7 @@ public class DefaultTransactionManager {
         } finally {
             SettledBalances settled = context.getAttribute(SettledBalances.ATTRIBUTE);
             if (settled != null) settled.close();
+            QuantumParticipantGraph.release(context);
             if (parentExecution == null) activeExecution.remove(); else activeExecution.set(parentExecution);
             if (parentRollback == null) nestedRollback.remove(); else nestedRollback.set(parentRollback);
             if (parentMode == null) nestedMode.remove(); else nestedMode.set(parentMode);
@@ -300,11 +301,14 @@ public class DefaultTransactionManager {
         QuantumInvocationBounds.execute(bounds, () -> QuantumTransferExecution.execute(entry.executor().getService(), context, quantumAccessAdapter, () -> {
             strategy(entry).beforeExecute(context, entry.participant());
             executed.add(entry);
-            entry.executor().execute();
+            com.servpp.service.runtime.ScheduledServices.managedCall(entry.executor().getService(), entry.executor()::execute);
             strategy(entry).afterExecute(context, entry.participant());
             if (entry.executor().getService() instanceof QuantumConstraintProvider constraints)
                 constraints.validateQuantumConstraints(transactionArguments(entry.executor().getService(), entry.executor()));
         }));
+        if (!(entry.executor().getService() instanceof RemoteGeneratedService)
+                && entry.executor().getService() instanceof com.servpp.service.runtime.ScheduledServices schedules)
+            schedules.runScheduledServices(this, transactionArguments(entry.executor().getService(), entry.executor()));
     }
 
     private Runnable bindWorker(Runnable action) {

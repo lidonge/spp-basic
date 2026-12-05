@@ -1,0 +1,26 @@
+package com.servpp.lang.models.app.expr;
+
+import com.servpp.lang.models.SppDomain;
+import com.servpp.lang.models.SppLocalVar;
+
+/** A collection filter or property selection in a business expression. */
+public final class ArrayExpression extends Expression {
+    public final IExpression source;
+    public final IExpression condition;
+    public final String member;
+    public final String elementName;
+    SppLocalVar field;
+
+    public ArrayExpression(IExpression source, IExpression condition, String member, String elementName) {
+        this.source = source;
+        this.condition = condition;
+        this.member = member;
+        this.elementName = elementName;
+    }
+
+    @Override public String getExpr() {
+        return member == null ? source.getExpr() + "[...]" : source.getExpr() + "." + member;
+    }
+
+    @Override public void check(SppDomain domain) { }
+}

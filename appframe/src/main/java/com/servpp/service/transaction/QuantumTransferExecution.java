@@ -112,10 +112,17 @@ public final class QuantumTransferExecution {
                 && settlement.getService() instanceof QServiceQuantumSettlement;
     }
 
+    static boolean usesLocalJournal(QuantumJournalStore store) {
+        var invocation = CURRENT.get();
+        return invocation != null && invocation.adapter instanceof SettlementQuantumAccessAdapter settlement
+                && settlement.getService() instanceof JournalQuantumSettlement journal && journal.getJournalStore() == store;
+    }
+
     public static <T> T created(T owner) {
         Invocation invocation = CURRENT.get();
         if (invocation == null || invocation.conservation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
         invocation.created.add(owner);
+        invocation.conservation.initializeGraphMember(owner);
         return owner;
     }
 

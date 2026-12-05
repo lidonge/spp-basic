@@ -20,6 +20,13 @@ ruleBlock
     | replyTemplate
     | replyFormat
     | pushdown
+    | schedule
+    ;
+
+schedule
+    : {"schedule".equals(getCurrentToken().getText())}? Identifier scheduled=Identifier
+      ('after' triggers+=Identifier (',' triggers+=Identifier)*
+      | {"continuous".equals(getCurrentToken().getText())}? Identifier) ';'
     ;
 
 pushdown

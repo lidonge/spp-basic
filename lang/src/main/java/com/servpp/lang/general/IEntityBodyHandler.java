@@ -61,6 +61,11 @@ public interface IEntityBodyHandler extends ICompilationUnitHandler {
         ((com.servpp.lang.models.SppClass)sppDomain.getCurrentClass()).getField(name)
                 .setDefaultParticipantName(defaultParticipantName);
         var field = ((com.servpp.lang.models.SppClass)sppDomain.getCurrentClass()).getField(name);
+        if (ctx.arrayModifiers() != null) {
+            var modifiers = ctx.arrayModifiers();
+            field.setArrayModifiers(modifiers.orderKey == null ? null : modifiers.orderKey.getText(),
+                    modifiers.uniqueModifier() != null);
+        }
         if (hasStringLength) {
             try {
                 int length = Integer.parseInt(ctx.IntegerLiteral().getText());

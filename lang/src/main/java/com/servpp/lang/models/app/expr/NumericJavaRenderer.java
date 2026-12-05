@@ -102,7 +102,7 @@ public final class NumericJavaRenderer {
         target.field.setPhysicalJavaType("java.math.BigDecimal");
         var host = amountHost();
         String amount;
-        if (QuantumAmountWire.needsStore(transfer.amount(), host)) {
+        if (!service.usesQuantumParticipantGraph() && QuantumAmountWire.needsStore(transfer.amount(), host)) {
             // The amount reads a balance: the store that holds the positions evaluates it in its locked step.
             var lowered = QuantumAmountWire.lower(transfer.amount(), host);
             amount = "com.servpp.service.transaction.QuantumTransferExecution.amount(\"" + lowered.expression() + "\", "
@@ -129,13 +129,13 @@ public final class NumericJavaRenderer {
                 + "java.math.BigDecimal " + name + " = " + amount + ";\n"
                 + "com.servpp.service.transaction.QuantumConstraintProvider.check("
                 + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
-                + (service.isTransferCalculation()
+                + (service.isTransferCalculation() || service.usesQuantumParticipantGraph()
                         ? "if (" + name + ".signum() != 0 && com.servpp.service.transaction.QuantumTransferExecution.distinct("
                                 + endpoints + ")) {\n"
                         : "com.servpp.service.transaction.QuantumTransferExecution.requireDistinct(" + endpoints + ");\n")
                 + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
                 + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();" + record
-                + (service.isTransferCalculation() ? "\n}" : "") + "\n}";
+                + (service.isTransferCalculation() || service.usesQuantumParticipantGraph() ? "\n}" : "") + "\n}";
     }
 
     private String checkedTransfer(QuantumTransferStatement transfer) {
@@ -324,7 +324,8 @@ public final class NumericJavaRenderer {
         String element = temporary("$sppElement");
         String value = element;
         if (NumericBinding.isNumeric(control.local.getType().getName())) {
-            String sourceAdapter = resolve((Reference)control.condition).getNumericAdapter();
+            var sourceField = control.condition instanceof Reference reference ? resolve(reference) : null;
+            String sourceAdapter = sourceField == null ? null : sourceField.getNumericAdapter();
             String targetAdapter = control.local.getNumericAdapter();
             if (targetAdapter != null) {
                 value = convertAdapter(element, sourceAdapter, targetAdapter);
@@ -357,6 +358,7 @@ public final class NumericJavaRenderer {
                     + "for (var " + element + " : new java.util.ArrayList<>(" + collection + ")) {\n"
                     + localType(control.local) + " " + local + " = " + value + ";\n" + body + "}";
         }
+        if (service.isDeclaredQuantumService()) source = COLLECTIONS + ".iterable(" + source + ")";
         return "for (var " + element + " : " + source + ") {\n"
                 + localType(control.local) + " " + local + " = " + value + ";\n"
                 + body + "}";
@@ -461,7 +463,50 @@ public final class NumericJavaRenderer {
                 : "java.util.Objects.requireNonNullElse(" + value + ", " + new EnumValue(enumeration, fallback).getExpr() + ")";
     }
 
+    private static final String COLLECTIONS = "com.servpp.service.runtime.ParticipantCollections";
+
+    private String arraySelection(ArrayExpression array) {
+        if (array.member != null)
+            return COLLECTIONS + "." + array.member + "(" + expression(array.source) + ")";
+        return COLLECTIONS + ".filter(" + expression(array.source) + ", " + array.elementName
+                + " -> " + condition(array.condition) + ")";
+    }
+
+    private String arrayChange(IExpression array, IExpression element, String operator, SppField policy) {
+        String source = expression(array);
+        String member = expression(element);
+        if (NumericBinding.isNumeric(array.getReturnType().getName())) {
+            var target = new SppLocalVar(array.getReturnType(), "$sppElement");
+            member = assignmentValue(decimal(element), null, target);
+        }
+        if (operator.equals("-"))
+            return COLLECTIONS + ".remove(" + source + ", " + member + ", " + removable(array.getReturnType()) + ")";
+        String key = policy == null || policy.getArrayOrderKey() == null ? "null"
+                : "$sppKey -> " + NameUtil.getNameCall("$sppKey." + policy.getArrayOrderKey());
+        return COLLECTIONS + ".insert(" + source + ", " + member + ", " + key + ", "
+                + (policy != null && policy.isArrayUnique()) + ")";
+    }
+
+    public static String removable(com.servpp.lang.models.SppCompilationUnit type) {
+        if (!(type instanceof SppClass participant)) return "$sppRemoved -> true";
+        var condition = participant.getSppFieldList().stream().filter(SppField::isQuantum)
+                .map(field -> COLLECTIONS + ".zero(" + NameUtil.getNameCall("$sppRemoved." + field.getName()) + ")")
+                .collect(java.util.stream.Collectors.joining(" && "));
+        return "$sppRemoved -> " + (condition.isEmpty() ? "true" : condition);
+    }
+
+    private String assignCollection(Reference target, String value) {
+        if (entranceCollection(target))
+            return "com.servpp.service.runtime.ParticipantFacts.hydrateCollection(" + expression(target) + ", " + value + ")";
+        if (target.getValue().contains("."))
+            return NameUtil.getNameCall(referenceName(target), true) + "(" + value + ")";
+        String arrayType = localType(resolve(target));
+        String component = arrayType.substring(0, arrayType.length() - 2);
+        return referenceName(target) + " = (" + arrayType + ") " + COLLECTIONS + ".array(" + value + ", " + component + ".class)";
+    }
+
     public String expression(IExpression expression) {
+        if (expression instanceof ArrayExpression array) return arraySelection(array);
         if (expression instanceof EnumConstruction construction) {
             return construction.render(this::expression);
         }
@@ -471,9 +516,12 @@ public final class NumericJavaRenderer {
             return withEnumFallback((SppEnum) expression.getReturnType(), expression.getExpr());
         }
         if (expression instanceof ParticipantConstruction construction) {
-            return "new " + construction.getJavaType() + (construction.isCollection()
+            String value = "new " + construction.getJavaType() + (construction.isCollection()
                     ? "[] {" + construction.getElements().stream().map(this::expression).collect(java.util.stream.Collectors.joining(", ")) + "}"
                     : "()");
+            if (service.usesQuantumParticipantGraph() && !construction.isCollection())
+                return "com.servpp.service.transaction.QuantumTransferExecution.created(" + value + ")";
+            return value;
         }
         // OpenAPI models represent business char fields as strings. Primitive parameters stay char.
         if (service.hasBusinessImplementation() && expression instanceof Literal literal && literal.getValue().startsWith("'")) {
@@ -505,6 +553,21 @@ public final class NumericJavaRenderer {
         if (expression instanceof IOperationExpression operation) {
             String operator = operation.getOperation().getOperator();
             IExpression left = operation.getLeft(), right = operation.getRight();
+            if (operation instanceof OperationExpression array && array.collectionDimension == 1) {
+                if (left == null) return COLLECTIONS + ".reverse(" + expression(right) + ")";
+                return arrayChange(left, right, operator, array.collectionPolicy);
+            }
+            if (operation.getOperation() instanceof IAssignOperation assignment && left instanceof Reference target
+                    && resolve(target) != null && resolve(target).getArrayDimension() == 1) {
+                String compound = assignment.getAssocOperation();
+                if ("+".equals(compound) || "-".equals(compound)) {
+                    var policy = resolve(target) instanceof SppField field ? field : null;
+                    return assignCollection(target, arrayChange(left, right, compound, policy));
+                }
+                if (right instanceof ArrayExpression array && array.member == null
+                        || right instanceof OperationExpression arrayOp && arrayOp.collectionDimension == 1)
+                    return assignCollection(target, expression(right));
+            }
             if ("==".equals(operator) || "!=".equals(operator)) {
                 var lhs = BlankLiteral.unwrap(left);
                 var rhs = BlankLiteral.unwrap(right);
@@ -562,7 +625,7 @@ public final class NumericJavaRenderer {
                     String componentType=arrayType.substring(0,arrayType.length()-2);
                     value="(" + arrayType + ") com.servpp.service.runtime.ParticipantCollections.array(" + value + ", " + componentType + ".class)";
                 }
-                if (right instanceof Reference && reference.getValue().contains(".") && resolve(reference) != null && resolve(reference).getArrayDimension() == 0
+                if (!service.isDeclaredQuantumService() && right instanceof Reference && reference.getValue().contains(".") && resolve(reference) != null && resolve(reference).getArrayDimension() == 0
                         && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null) {
                     value = take == null ? "com.servpp.service.runtime.ParticipantFacts.assign(" + expression(left) + ", " + value + ")"
                             : take.javaMapper() + ".projectInto(" + expression(right) + ", " + expression(left) + ")";
@@ -667,6 +730,9 @@ public final class NumericJavaRenderer {
 
     private String decimal(IExpression expression) {
         if (!numeric(expression)) { throw new IllegalArgumentException("PHY numeric operand must be a number."); }
+        if (expression instanceof ArrayExpression array) {
+            return NUMBERS + ".decimal(" + arraySelection(array) + ")";
+        }
         if (expression instanceof Reference reference) {
             String value = reference.getExpr();
             if (resolve(reference).getNumericAdapter() != null) { return adapterDecimal(value, resolve(reference).getNumericAdapter()); }
@@ -791,6 +857,8 @@ public final class NumericJavaRenderer {
     }
 
     private boolean numeric(IExpression expression) {
+        if (expression instanceof ArrayExpression array)
+            return array.field != null && NumericBinding.isNumeric(array.field.getType().getName());
         if (expression instanceof CalculationFunction function) { return !java.util.Set.of("copy", "append", "isGregorianDate", "isAsciiDigits", "sameFacts").contains(function.getName()); }
         if (expression instanceof ConditionalExpression conditional) {
             return numeric(conditional.getWhenTrue()) && numeric(conditional.getWhenFalse());

@@ -1,0 +1,205 @@
+domain books;
+
+Enum OrderSide { BUY, SELL }
+Enum TimeInForce { GTC, IOC, FOK }
+Enum OrderFailure { FOK_SHORT }
+
+Entity MarketAccount short market {
+    String(16) symbol;
+    quantum BigDecimal(30,10) cash;
+    BookQueue[] bids ordered by price unique;
+    BookQueue[] asks ordered by price unique;
+    QueueItem[] fresh;
+}
+
+Role BookQueue {
+    BigDecimal(30,10) price;
+    QueueItem[] items ordered by acceptNo;
+    retire when items.length == 0;
+}
+
+Role QueueItem {
+    business("Public order identifier") String(64) orderId;
+    long acceptNo;
+    long acceptTs;
+    OrderSide side;
+    TimeInForce tif;
+    BigDecimal(8,6) makerRate;
+    BigDecimal(8,6) takerRate;
+    PayPosition pay;
+    ReceivePosition receive;
+    quantum BigDecimal(30,10) qty;
+    quantum BigDecimal(30,10) claim;
+    retire when qty == 0 && claim == 0;
+}
+
+Contract OrderRequest short request {
+    business("Public order identifier") String(64) orderId;
+    long acceptNo;
+    long acceptTs;
+    BigDecimal(30,10) price;
+    BigDecimal(30,10) quantity;
+    TimeInForce tif;
+}
+
+Contract CancelRequest short cancellation {
+    business("Public order identifier") String(64) orderId;
+    BigDecimal(30,10) price;
+    OrderSide side;
+}
+
+Contract TraderContract short rates {
+    BigDecimal(8,6) makerRate;
+    BigDecimal(8,6) takerRate;
+}
+
+Role PayPosition short pay {
+    String(64) account;
+    quantum BigDecimal(30,10) balance;
+}
+Role ReceivePosition short receive {
+    String(64) account;
+    quantum BigDecimal(30,10) balance;
+}
+Role FeeBaseAccount short feeBase {
+    String(64) account;
+    quantum BigDecimal(30,10) balance;
+}
+Role FeeQuoteAccount short feeQuote {
+    String(64) account;
+    quantum BigDecimal(30,10) balance;
+}
+Role Market short config { int baseScale; int quoteScale; }
+
+Role Fill {
+    business("Buyer order identifier") String(64) bidId;
+    business("Seller order identifier") String(64) askId;
+    BigDecimal(30,10) price;
+    BigDecimal(30,10) quantity;
+    BigDecimal(30,10) buyerFee;
+    BigDecimal(30,10) sellerFee;
+}
+
+Role MatchReport short report {
+    Fill[] fills;
+    BigDecimal(30,10) remaining;
+}
+
+Role CancelTicket short ticket { String(64) cancelled; }
+
+quantum update recordBuy(OrderRequest, TraderContract, PayPosition, ReceivePosition, MarketAccount) {
+    BookQueue level = market.bids[price = request.price].first;
+    if (level == null) {
+        level = new BookQueue();
+        level.price = request.price;
+        market.bids = market.bids + level;
+    }
+    QueueItem item = new QueueItem();
+    item.side = OrderSide.BUY;
+    item.orderId = request.orderId;
+    item.acceptNo = request.acceptNo;
+    item.acceptTs = request.acceptTs;
+    item.tif = request.tif;
+    item.pay = pay;
+    item.receive = receive;
+    item.makerRate = rates.makerRate;
+    item.takerRate = rates.takerRate;
+    level.items += item;
+    market.fresh += item;
+    pay.balance -> market.cash : request.quantity * request.price;
+    item.qty -> item.claim : request.quantity;
+}
+
+quantum update recordSell(OrderRequest, TraderContract, PayPosition, ReceivePosition, MarketAccount) {
+    BookQueue level = market.asks[price = request.price].first;
+    if (level == null) {
+        level = new BookQueue();
+        level.price = request.price;
+        market.asks += level;
+    }
+    QueueItem item = new QueueItem();
+    item.side = OrderSide.SELL;
+    item.orderId = request.orderId;
+    item.acceptNo = request.acceptNo;
+    item.acceptTs = request.acceptTs;
+    item.tif = request.tif;
+    item.pay = pay;
+    item.receive = receive;
+    item.makerRate = rates.makerRate;
+    item.takerRate = rates.takerRate;
+    level.items += item;
+    market.fresh += item;
+    pay.balance -> item.qty : request.quantity;
+    market.cash -> item.claim : request.quantity * request.price;
+}
+
+quantum update reconcile(Market, MarketAccount, FeeBaseAccount, FeeQuoteAccount, MatchReport) {
+    boolean done = false;
+    for (BookQueue al : market.asks) {
+        if (done) { break; }
+        for (QueueItem ask : al.items) {
+            if (ask.qty == 0) { continue; }
+            for (BookQueue bl : -market.bids[price >= al.price]) {
+                for (QueueItem bid : bl.items) {
+                    if (ask.qty == 0) { break; }
+                    if (bid.qty == 0) { continue; }
+                    boolean bidFirst = bid.acceptTs < ask.acceptTs
+                        || (bid.acceptTs == ask.acceptTs && bid.acceptNo < ask.acceptNo);
+                    BigDecimal p = bidFirst ? bl.price : al.price;
+                    BigDecimal q = min(-bid.qty, ask.qty);
+                    BigDecimal buyerFee = roundUp(q * (bidFirst ? bid.makerRate : bid.takerRate), config.baseScale);
+                    BigDecimal sellerFee = roundUp(q * p * (bidFirst ? ask.takerRate : ask.makerRate), config.quoteScale);
+                    ask.qty -> bid.qty : q;
+                    bid.claim -> bid.receive.balance : q - buyerFee;
+                    bid.claim -> feeBase.balance : buyerFee;
+                    ask.claim -> ask.receive.balance : q * al.price - sellerFee;
+                    ask.claim -> feeQuote.balance : sellerFee;
+                    if (p < bl.price) { market.cash -> bid.pay.balance : q * (bl.price - p); }
+                    if (p > al.price) { market.cash -> ask.receive.balance : q * (p - al.price); }
+                    Fill fill = new Fill();
+                    fill.bidId = bid.orderId;
+                    fill.askId = ask.orderId;
+                    fill.price = p;
+                    fill.quantity = q;
+                    fill.buyerFee = buyerFee;
+                    fill.sellerFee = sellerFee;
+                    report.fills += fill;
+                }
+                if (ask.qty == 0) { break; }
+            }
+            if (ask.qty > 0) { done = true; break; }
+        }
+    }
+    QueueItem latest = market.fresh.last;
+    if (latest != null) { report.remaining = abs(latest.qty); }
+    market.fresh = new QueueItem[] {};
+}
+
+quantum update cancelOrder(CancelRequest, MarketAccount, CancelTicket) {
+    BookQueue level = (cancellation.side == OrderSide.BUY ? market.bids : market.asks)[price = cancellation.price].first;
+    QueueItem item = level.items[orderId = cancellation.orderId].first;
+    if (item.side == OrderSide.BUY) {
+        BigDecimal remaining = -item.qty;
+        item.claim -> item.qty : remaining;
+        market.cash -> item.pay.balance : remaining * level.price;
+        level.items = level.items - item;
+    } else {
+        item.qty -> item.pay.balance : item.qty;
+        item.claim -> market.cash : item.claim;
+        level.items -= item;
+    }
+    ticket.cancelled = item.orderId;
+}
+
+atomic check verifyFull(MatchReport) {
+    require(report.remaining == 0, OrderFailure.FOK_SHORT);
+}
+
+Scenario serial fillOrKill(OrderRequest, TraderContract, PayPosition, ReceivePosition,
+        MarketAccount, Market, FeeBaseAccount, FeeQuoteAccount, MatchReport) {
+    transaction {
+        recordBuy(request, rates, pay, receive, market) bounds { pay.balance: [null, null]; };
+        reconcile(config, market, feeBase, feeQuote, report) bounds { market.cash: [null, null]; };
+        verifyFull(report), breakTransaction;
+    }
+}

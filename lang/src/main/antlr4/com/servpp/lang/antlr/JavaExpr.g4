@@ -6,6 +6,7 @@ expression
     :   primaryExpr # primExpr
     |   '(' expression ')' # parenthesesExpr
     |   expression '[' expression ']' # arrayExpr
+    |   expression '.' Identifier # memberExpr
     |   expression ('++' | '--') # rightIncDecExpr
     |   ('+'|'-'|'++'|'--') expression # leftIncDecAndSignExpr
     |   ('~'|'!') expression # bitAndLogicNotExpr

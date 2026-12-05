@@ -10,6 +10,30 @@ import org.antlr.v4.runtime.tree.TerminalNode;
  */
 public abstract class BaseHandler implements
         IEntityHandler, IRoleHandler, IAtomicServiceHandler, IScenarioHandler, IActasHandler,IEnumHandler, ICalculationListener {
+    @Override public void enterArrayModifiers(SppParser.ArrayModifiersContext ctx) { }
+    @Override public void exitArrayModifiers(SppParser.ArrayModifiersContext ctx) { }
+    @Override public void enterSppOrdered(SppParser.SppOrderedContext ctx) { }
+    @Override public void exitSppOrdered(SppParser.SppOrderedContext ctx) { }
+    @Override public void enterRetirement(SppParser.RetirementContext ctx) {
+        var domain = getSppDomain();
+        if (!(domain.getCurrentClass() instanceof com.servpp.lang.models.SppClass role)
+                || role.getType() != CompilationUnitType.role) {
+            logSppError(ctx, "retire when is allowed only in a Role.");
+            domain.addAppParseError("retire when is allowed only in a Role.");
+            return;
+        }
+        try {
+            role.setRetireCondition(com.servpp.lang.general.expr.BusinessCalculationCompiler.pureExpression(
+                    ctx.expression(), domain, reference -> domain.getConstants().containsKey(reference)
+                            ? reference : "$sppRetire." + reference));
+        } catch (IllegalArgumentException failure) {
+            logSppError(ctx, failure.getMessage());
+            domain.addAppParseError(failure.getMessage());
+        }
+    }
+    @Override public void exitRetirement(SppParser.RetirementContext ctx) { }
+    @Override public void enterMemberExpr(SppParser.MemberExprContext ctx) { }
+    @Override public void exitMemberExpr(SppParser.MemberExprContext ctx) { }
 
     @Override public void enterConstantDeclaration(SppParser.ConstantDeclarationContext ctx) {
         String name = ctx.Identifier().getText();

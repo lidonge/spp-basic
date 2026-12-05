@@ -486,6 +486,15 @@ public class SppDomain {
     public List<String> validateBusinessCalculations() {
         List<String> errors = new ArrayList<>();
         errors.addAll(validatePrefabs());
+        errors.addAll(com.servpp.lang.models.app.ServiceScheduleBindings.validate(this));
+        for (var unit : mapsOfClass.values()) {
+            if (unit instanceof SppClass participant && !(unit instanceof SppService)) {
+                for (SppField field : participant.getSppFieldList()) validateArrayDeclaration(participant, field, errors);
+                if (participant.getRetireCondition() != null)
+                    errors.addAll(new com.servpp.lang.models.app.expr.BusinessCalculationValidator(
+                            retirementScope(participant)).validateCondition(participant.getRetireCondition()));
+            }
+        }
         errors.addAll(prepareRoleProviderUpdates());
         for (var unit : mapsOfClass.values()) {
             if (unit instanceof SppRoleMapper mapper) errors.addAll(mapper.validateExpressions(this));
@@ -502,6 +511,29 @@ public class SppDomain {
         }
         validateCalculationCycles(errors);
         return errors;
+    }
+
+    private static void validateArrayDeclaration(SppClass owner, SppField field, List<String> errors) {
+        String key = field.getArrayOrderKey();
+        if (key == null && !field.isArrayUnique()) return;
+        String name = owner.getName() + "." + field.getName();
+        if (field.getArrayDimension() != 1) {
+            errors.add("Array modifiers require a one-dimensional field: " + name);
+        } else if (key != null) {
+            SppField order = field.getType() instanceof SppClass element ? element.getField(key) : null;
+            if (order == null || order.isQuantum() || order.getArrayDimension() != 0
+                    || !(com.servpp.lang.models.app.NumericBinding.isNumeric(order.getType().getName())
+                    || Set.of("String", "char", "DateTime").contains(order.getType().getName()) || order.getType() instanceof SppEnum))
+                errors.add("Array ordering requires a scalar non-quantum key: " + name + "." + key);
+        }
+    }
+
+    SppService retirementScope(SppClass type) {
+        var scope = new SppService(type.getName() + " retire when");
+        scope.setDeclaringDomain(this);
+        scope.setBusinessConstants(getConstants());
+        scope.addLocalVar(new SppLocalVar(type, "$sppRetire"));
+        return scope;
     }
 
     private List<String> prepareRoleProviderUpdates() {

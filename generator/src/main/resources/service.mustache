@@ -23,8 +23,9 @@ import {{basePackage}}.{{domainName}}.model.{{type.name}};{{/type.type}}
 {{#defaultPersistenceClass}}import {{basePackage}}.{{domainName}}.mapper.{{defaultPersistenceClass.name}}Mapper;{{/defaultPersistenceClass}}
 {{#defaultPersistenceClass}}import org.springframework.beans.factory.annotation.Autowired;{{/defaultPersistenceClass}}
 
-public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{tccLifecycleInterface}}{{compensationInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}, com.servpp.service.trace.TraceSite.Provider {
+public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{tccLifecycleInterface}}{{compensationInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}, com.servpp.service.trace.TraceSite.Provider {
 {{traceMetadataJava}}
+{{scheduleMethods}}
 {{playCodeTables}}
     {{#requestSuffix}}//private {{name}}{{requestSuffix}} arg;{{/requestSuffix}}
     {{^requestSuffix}}{{#serviceBody.sppLocalVarList}}private {{javaType}}{{toArrayString}} arg;{{/serviceBody.sppLocalVarList}}{{/requestSuffix}}
@@ -76,10 +77,12 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
         {{javaStatement}}
         {{/physicalJavaStatements}}
 {{pushdownTransferCompletion}}
+{{arrayRetirementStatement}}
 {{defaultPersistenceStatement}}
 {{roleHydrationStatement}}
 {{roleBindingCompletionStatement}}
 {{persistenceCompletionStatement}}
+{{directScheduleStatement}}
         } catch (RuntimeException | Error $sppFailure) {
             $sppTrace.failed($sppFailure);
             throw $sppFailure;

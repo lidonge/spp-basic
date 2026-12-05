@@ -239,21 +239,22 @@ public final class BusinessCalculationCompiler {
     }
 
     public static IExpression expression(SppParser.ExpressionContext ctx, SppDomain domain) {
-        return expression(ctx, domain, java.util.function.UnaryOperator.identity(), false);
+        return expression(ctx, domain, java.util.function.UnaryOperator.identity(), false, false);
     }
 
     public static IExpression pureExpression(SppParser.ExpressionContext ctx, SppDomain domain,
                                              java.util.function.UnaryOperator<String> referenceName) {
-        return expression(ctx, domain, referenceName, true);
+        return expression(ctx, domain, referenceName, true, false);
     }
 
     private static IExpression expression(SppParser.ExpressionContext ctx, SppDomain domain,
-                                          java.util.function.UnaryOperator<String> referenceName, boolean pure) {
+                                          java.util.function.UnaryOperator<String> referenceName, boolean pure, boolean filter) {
         if (ctx instanceof SppParser.PrimExprContext primary) {
             var p = primary.primaryExpr();
             if (p.primaryExprQualified() != null) {
                 if (p.getText().equals("BLANK")) return new BlankLiteral(domain);
-                return enumOrReference(referenceName.apply(p.getText()), domain);
+                var value = enumOrReference(p.getText(), domain);
+                return value instanceof EnumValue ? value : reference(referenceName.apply(p.getText()));
             }
             if (p.primaryExprLiteral() != null) {
                 Literal result = new Literal(); result.setValue(p.getText()); return result;
@@ -289,11 +290,22 @@ public final class BusinessCalculationCompiler {
             return call;
         }
         if (ctx instanceof SppParser.QuestionExprContext conditional) {
-            return new ConditionalExpression(expression(conditional.expression(0), domain, referenceName, pure),
-                    expression(conditional.expression(1), domain, referenceName, pure),
-                    expression(conditional.expression(2), domain, referenceName, pure));
+            return new ConditionalExpression(expression(conditional.expression(0), domain, referenceName, pure, filter),
+                    expression(conditional.expression(1), domain, referenceName, pure, filter),
+                    expression(conditional.expression(2), domain, referenceName, pure, filter));
         }
-        if (ctx instanceof SppParser.AssignExprContext || ctx instanceof SppParser.ArrayExprContext
+        if (ctx instanceof SppParser.ArrayExprContext array && !pure) {
+            return new ArrayExpression(expression(array.expression(0), domain, referenceName, false, filter),
+                    expression(array.expression(1), domain, referenceName, false, true), null,
+                    "$sppFilter_" + array.getStart().getStartIndex());
+        }
+        if (ctx instanceof SppParser.MemberExprContext member && !pure) {
+            return new ArrayExpression(expression(member.expression(), domain, referenceName, false, filter),
+                    null, member.Identifier().getText(), null);
+        }
+        boolean filterEquality = filter && ctx instanceof SppParser.AssignExprContext && "=".equals(ctx.getChild(1).getText());
+        if ((!filterEquality && ctx instanceof SppParser.AssignExprContext) || ctx instanceof SppParser.ArrayExprContext
+                || ctx instanceof SppParser.MemberExprContext
                 || ctx instanceof SppParser.RightIncDecExprContext || ctx instanceof SppParser.ShiftExprContext
                 || ctx instanceof SppParser.BitAndExprContext || ctx instanceof SppParser.BitOrExprContext
                 || ctx instanceof SppParser.BitXorExprContext) {
@@ -307,7 +319,7 @@ public final class BusinessCalculationCompiler {
             operator = "(";
             BracketOperation brackets = new BracketOperation(); brackets.setRightBracket(")"); operation = brackets;
         } else {
-            operator = ctx.getChild(operands.size() == 1 ? 0 : 1).getText();
+            operator = filterEquality ? "==" : ctx.getChild(operands.size() == 1 ? 0 : 1).getText();
             if (operator.equals("++") || operator.equals("--") || operator.equals("~")) {
                 throw new IllegalArgumentException("Unsupported business operator " + operator);
             }
@@ -321,8 +333,8 @@ public final class BusinessCalculationCompiler {
             Token token = ((org.antlr.v4.runtime.tree.TerminalNode) ctx.getChild(1)).getSymbol();
             result.setOperatorLocation(token.getInputStream().getSourceName(), token.getLine(), token.getCharPositionInLine() + 1);
         }
-        if (operands.size() == 2) { result.setLeft(expression(operands.get(0), domain, referenceName, pure)); }
-        result.setRight(expression(operands.get(operands.size() - 1), domain, referenceName, pure));
+        if (operands.size() == 2) { result.setLeft(expression(operands.get(0), domain, referenceName, pure, filter)); }
+        result.setRight(expression(operands.get(operands.size() - 1), domain, referenceName, pure, filter));
         return result;
     }
 }
