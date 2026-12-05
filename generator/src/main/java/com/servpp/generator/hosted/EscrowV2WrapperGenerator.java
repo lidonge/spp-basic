@@ -50,6 +50,12 @@ public final class EscrowV2WrapperGenerator {
                     }
 
                     @Override
+                    public String calcRef() { return calculation.calcRef(); }
+
+                    @Override
+                    public String poolRef() { return calculation.poolRef(); }
+
+                    @Override
                     public Call<O> decode(byte[] payload) {
                         return new Call<>(binding.decode(payload));
                     }

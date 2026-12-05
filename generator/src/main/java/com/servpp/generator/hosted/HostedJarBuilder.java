@@ -40,6 +40,13 @@ public final class HostedJarBuilder {
                                Map<String, PrefabArtifact> artifacts, List<Map<String, Object>> smoke,
                                String generatorRevision,
                                String spiClasspath, Path work, PrivateKey signer) throws IOException, GeneralSecurityException {
+        return build(service, domain, calculations, artifacts, smoke, generatorRevision, spiClasspath, work, signer, false);
+    }
+
+    public static byte[] build(String service, String domain, List<Calculation> calculations,
+                               Map<String, PrefabArtifact> artifacts, List<Map<String, Object>> smoke,
+                               String generatorRevision, String spiClasspath, Path work, PrivateKey signer,
+                               boolean escrow) throws IOException, GeneralSecurityException {
         var input = Files.createTempDirectory(work, "hosted-javac-");
         try {
             var sources = input.resolve("src");
@@ -54,7 +61,9 @@ public final class HostedJarBuilder {
             for (var calculation : calculations) {
                 var tree = calculation.tree();
                 var pool = calculation.pool();
-                var unit = HostedJavaGenerator.generate(domain, tree, pool, artifacts, calculation.sink());
+                var match = escrow ? EscrowV2WrapperGenerator.generate(domain, tree, pool, artifacts, calculation.sink()) : null;
+                var unit = match == null ? HostedJavaGenerator.generate(domain, tree, pool, artifacts, calculation.sink())
+                        : match.calculation();
                 var calcBytes = CanonicalJson.encode(tree);
                 var poolBytes = CanonicalJson.encode(pool);
                 String calcHash = CanonicalJson.hash(calcBytes);
@@ -69,8 +78,12 @@ public final class HostedJarBuilder {
                     throw new IllegalArgumentException("Conflicting sink bindings for " + poolName);
                 if (!calculation.sink().isEmpty())
                     entries.put("sinks/" + poolHash + ".json", CanonicalJson.encode(calculation.sink()));
-                if (units.putIfAbsent(calcName + "#" + calcHash,
-                        object("calc", calcName, "calcHash", calcHash, "class", unit.className())) != null)
+                var descriptor = object("calc", calcName, "calcHash", calcHash, "class", unit.className());
+                if (match != null) {
+                    compilerArgs.add(match.wrapper().write(sources).toString());
+                    descriptor.put("matchClass", match.wrapper().className());
+                }
+                if (units.putIfAbsent(calcName + "#" + calcHash, descriptor) != null)
                     throw new IllegalArgumentException("Duplicate calculation " + calcName);
                 pools.putIfAbsent(poolName + "#" + poolHash, object("name", poolName, "schemaHash", poolHash,
                         "class", unit.className() + "$Schema"));
@@ -102,10 +115,12 @@ public final class HostedJarBuilder {
             var hashes = new TreeMap<String, String>();
             entries.forEach((path, bytes) -> hashes.put(path, CanonicalJson.hash(bytes)));
             int spi = sinks.values().stream().anyMatch(sink -> !sink.isEmpty()) ? SINK_SPI_VERSION : GENERIC_SPI_VERSION;
-            byte[] manifest = CanonicalJson.encode(object("format", "spp-hosted-jar/1", "spi", spi,
+            var descriptor = object("format", "spp-hosted-jar/1", "spi", spi,
                     "generator", generatorRevision, "jdk", Runtime.version().toString(),
                     "service", service, "domain", domain, "units", List.copyOf(units.values()),
-                    "pools", List.copyOf(pools.values()), "prefabs", prefabs, "entries", hashes, "smoke", smoke));
+                    "pools", List.copyOf(pools.values()), "prefabs", prefabs, "entries", hashes, "smoke", smoke);
+            if (escrow) descriptor.put("matchSpi", 2);
+            byte[] manifest = CanonicalJson.encode(descriptor);
             var signature = Signature.getInstance("Ed25519");
             signature.initSign(signer);
             signature.update(manifest);

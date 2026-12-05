@@ -50,14 +50,14 @@ public final class HostedArtifactTool {
                     Files.writeString(output.resolve(name + ".match-unit"), generated.wrapper().className());
                 }
             }
-            case "jar" -> {
+            case "jar", "escrow-jar" -> {
                 if (args.length != 9) throw usage();
                 var signer = KeyFactory.getInstance("Ed25519").generatePrivate(
                         new PKCS8EncodedKeySpec(Files.readAllBytes(Path.of(args[7]))));
                 List<Map<String, Object>> smoke = JSON.readValue(Path.of(args[8]).toFile(), new TypeReference<>() { });
                 Path archive = output.toAbsolutePath();
                 byte[] bytes = HostedJarBuilder.build(args[4], domain, calculations, prefabs, smoke, args[5], args[6],
-                        Files.createDirectories(archive.getParent()), signer);
+                        Files.createDirectories(archive.getParent()), signer, args[0].equals("escrow-jar"));
                 Files.write(archive, bytes);
                 System.out.println(CanonicalJson.hash(bytes));
             }
@@ -108,6 +108,7 @@ public final class HostedArtifactTool {
                 source <domain> <artifact-directory> <output-source-directory>
                 escrow-source <domain> <artifact-directory> <output-source-directory>
                 jar <domain> <artifact-directory> <output-jar> <service> <generator-revision> <spi-classpath> <private-key-der> <smoke-json>
+                escrow-jar <domain> <artifact-directory> <output-jar> <service> <generator-revision> <spi-classpath> <private-key-der> <smoke-json>
                 """);
     }
 }
