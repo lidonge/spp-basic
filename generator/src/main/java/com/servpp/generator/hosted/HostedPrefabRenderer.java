@@ -43,6 +43,27 @@ final class HostedPrefabRenderer {
         return result.java();
     }
 
+    record RoundedProduct(int left, int right, int places, String mode) { }
+
+    static RoundedProduct roundedProduct(PrefabArtifact prefab) {
+        var renderer = new HostedPrefabRenderer(prefab, Function.identity());
+        // Specialize the canonical syntax round((@left * @right), @places).
+        var tokens = renderer.tokens;
+        if (tokens.size() != 10 || !List.of("roundUp", "roundDown", "roundHalfUp", "roundHalfEven").contains(tokens.get(0))
+                || !tokens.get(1).equals("(") || !tokens.get(2).equals("(") || !tokens.get(4).equals("*")
+                || !tokens.get(6).equals(")") || !tokens.get(7).equals(",") || !tokens.get(9).equals(")")) return null;
+        int left = renderer.parameter(tokens.get(3));
+        int right = renderer.parameter(tokens.get(5));
+        int places = renderer.parameter(tokens.get(8));
+        if (left < 0 || right < 0 || places < 0 || prefab.parameters().size() != 3
+                || left == right || left == places || right == places) return null;
+        return new RoundedProduct(left, right, places, CalcNumbers.rounding(tokens.get(0)).name());
+    }
+
+    private int parameter(String token) {
+        return token.startsWith("@") ? parameters.indexOf(token.substring(1)) : -1;
+    }
+
     private Expression expression() {
         String token = next();
         if (token.equals("(")) return group();

@@ -24,7 +24,7 @@ import static com.servpp.calc.CalcTree.*;
 
 /** Java source generator for the checked spp-calc/1 representation. */
 public final class HostedJavaGenerator {
-    public static final String VERSION = "3";
+    public static final String VERSION = "4";
 
     public record Source(String className, String java) {
         public Path write(Path root) throws IOException {
@@ -100,11 +100,11 @@ public final class HostedJavaGenerator {
         line("public HostedStorage.Layout storageLayout() { return STORAGE; }");
         block("public void encode(Map<String, Object> row, CanonicalWriter out)");
         line("out.raw(\"{\");");
-        boolean poolComma = false;
-        for (String field : new TreeMap<>(map(pool, "fields")).keySet()) {
-            line("out.raw(" + literal((poolComma ? "," : "") + new String(CanonicalJson.encode(field), StandardCharsets.UTF_8) + ":")
-                    + ").value(row.get(" + literal(field) + "));");
-            poolComma = true;
+        int poolSlot = 0;
+        for (String field : poolFields.keySet()) {
+            line("out.raw(" + literal((poolSlot == 0 ? "" : ",")
+                    + new String(CanonicalJson.encode(field), StandardCharsets.UTF_8) + ":") + ");");
+            line("HostedRow.encodeField(row, " + poolSlot++ + ", " + literal(field) + ", out);");
         }
         line("out.raw(\"}\");");
         end();
@@ -122,10 +122,11 @@ public final class HostedJavaGenerator {
         end();
         block("public Call bind(HostedInvocation tx)");
         line("var call = new Call();");
+        int parameterSlot = 0;
         for (var parameter : parameters) {
             String key = text(parameter, "name");
             var variable = scope.get(key);
-            String value = "tx.parameter(" + literal(key) + ")";
+            String value = "tx.parameter(" + parameterSlot++ + ", " + literal(key) + ")";
             if ("out".equals(parameter.get("mode"))) {
                 line(variable.java() + " = " + construct(variable.type()) + ";");
             } else {
@@ -151,10 +152,12 @@ public final class HostedJavaGenerator {
         statements(list(calc, "body"), new HashMap<>(scope), null);
         end();
         block("public void results(Call call, HostedInvocation tx)");
+        parameterSlot = 0;
         for (var parameter : parameters) {
             String key = text(parameter, "name");
             if (!"in".equals(parameter.get("mode")))
-                line("tx.parameter(" + literal(key) + ", HostedRow.unwrap(" + scope.get(key).java() + "));");
+                line("tx.parameter(" + parameterSlot + ", " + literal(key) + ", HostedRow.unwrap(" + scope.get(key).java() + "));");
+            parameterSlot++;
         }
         end();
         block("public void encodeResults(Call call, CanonicalWriter out)");
@@ -172,6 +175,7 @@ public final class HostedJavaGenerator {
         }
         line("out.raw(\"}\");");
         end();
+        emitMatchUnit(name, parameters, scope, map(calc, "queries"));
         for (var row : rows.values()) emit(row);
         for (var prefab : prefabs.values()) emitPrefab(prefab);
         literals.forEach((value, symbol) -> line("private static final BigDecimal " + symbol
@@ -180,6 +184,66 @@ public final class HostedJavaGenerator {
                 + " = HostedNumbers.exactLiteral(" + literal(value) + ");"));
         source.append("}\n");
         return source.toString();
+    }
+
+    private void emitMatchUnit(String unit, List<Map<String, Object>> parameters, Map<String, Value> scope,
+                               Map<String, Object> queries) {
+        var targets = queries.values().stream().map(query -> text(map(query), "target")).distinct().toList();
+        String locked = targets.size() == 1 ? targets.getFirst() : null;
+        var inputs = new ArrayList<String>();
+        var outputs = new ArrayList<String>();
+        var results = new ArrayList<String>();
+        for (var parameter : parameters) {
+            String key = text(parameter, "name");
+            var value = scope.get(key);
+            String component = apiName("p_", key);
+            String declaration = javaType(value.type()) + " " + component;
+            if (!key.equals(locked) && !"out".equals(parameter.get("mode"))) inputs.add(declaration);
+            if (!"in".equals(parameter.get("mode"))) {
+                outputs.add(declaration);
+                results.add(value.java());
+            }
+        }
+        emitApiType("Command", inputs);
+        emitApiType("Result", outputs);
+        block("public static final class MatchUnit");
+        line("private static final " + unit + " UNIT = new " + unit + "();");
+        block("public Result execute(Command command, String query, HostedInvocation tx, CalcBudget budget)");
+        line("var call = new Call();");
+        for (var parameter : parameters) {
+            String key = text(parameter, "name");
+            var value = scope.get(key);
+            if (key.equals(locked)) continue;
+            String input = "out".equals(parameter.get("mode")) ? construct(value.type())
+                    : "command." + apiName("p_", key) + "()";
+            line(value.java() + " = " + input + ";");
+        }
+        line("UNIT.lockRead(call, query, tx);");
+        line("UNIT.execute(call, tx, budget);");
+        line("return new Result(" + String.join(", ", results) + ");");
+        end();
+        end();
+    }
+
+    private void emitApiType(String name, List<String> fields) {
+        block("public static final class " + name);
+        for (String field : fields) line("private final " + field + ";");
+        block("public " + name + "(" + String.join(", ", fields) + ")");
+        for (String field : fields) {
+            String member = field.substring(field.lastIndexOf(' ') + 1);
+            line("this." + member + " = " + member + ";");
+        }
+        end();
+        for (String field : fields) {
+            String member = field.substring(field.lastIndexOf(' ') + 1);
+            line("public " + field + "() { return " + member + "; }");
+        }
+        end();
+    }
+
+    private static String apiName(String prefix, String name) {
+        if (name.matches("[A-Za-z0-9]+")) return prefix + name;
+        return prefix + "_" + escapeName(name);
     }
 
     private void emitStorageLayout(List<Map<String, Object>> types) {
@@ -303,7 +367,7 @@ public final class HostedJavaGenerator {
     }
 
     private void emit(Row row) {
-        block("private static final class " + row.java() + " extends HostedRow");
+        block("public static final class " + row.java() + " extends HostedRow");
         emitStorageLayout(row.fields().values().stream().map(Member::type).toList());
         line("private static final String[] NAMES = new String[]{" + String.join(", ", row.fields().keySet().stream()
                 .map(HostedJavaGenerator::literal).toList()) + "};");
@@ -319,23 +383,47 @@ public final class HostedJavaGenerator {
             if (field.quantum()) {
                 line("static final HostedAttribute Q_" + field.java() + " = new HostedAttribute(" + slots++
                         + ", " + literal(entry.getKey()) + ", " + integer(field.type(), "precision")
-                        + ", " + scale(field.type()) + ");");
+                        + ", " + scale(field.type()) + ", " + field.index() + ");");
             }
             if (compact(field.type())) {
                 line("private long " + field.java() + ";");
                 line("private boolean " + field.java() + "Present;");
                 if (scale(field.type()) != 0) line("private int " + field.java() + "Scale;");
-            } else if (scalar(field.type())) line("private " + javaType(field.type()) + " " + field.java() + ";");
+            } else if (scalar(field.type())) {
+                line("private " + javaType(field.type()) + " " + field.java() + ";");
+                if ("enum".equals(field.type().get("kind"))) {
+                    var members = CalcTree.<String>list(field.type(), "members");
+                    line("private static final String[] " + field.java() + "Members = new String[]{"
+                            + String.join(", ", members.stream().map(HostedJavaGenerator::literal).toList()) + "};");
+                }
+            }
         }
-        block(row.java() + "(Map<String, Object> values)");
+        block("public " + row.java() + "(Map<String, Object> values)");
         line("super(values, " + slots + ");");
         row.fields().forEach((key, field) -> {
-            if (compact(field.type())) line(field.java() + "Load((BigDecimal) read(" + address(field, key) + "));");
-            else if (scalar(field.type()))
+            if (compact(field.type())) {
+                String member = field.java();
+                int scale = scale(field.type());
+                line(member + " = readCompact(" + address(field, key) + ", " + scale + ");");
+                block("if (" + member + " == Long.MIN_VALUE)");
+                line(member + "Load((BigDecimal) read(" + address(field, key) + "));");
+                end();
+                block("else");
+                line(member + "Present = true;");
+                if (scale != 0) line(member + "Scale = " + scale + ";");
+                end();
+            }
+            else if ("enum".equals(field.type().get("kind"))) {
+                String member = field.java();
+                line("int " + member + "Ordinal = readOrdinal(" + address(field, key) + ", " + member + "Members);");
+                line(member + " = " + member + "Ordinal < 0 ? (String) read(" + address(field, key)
+                        + ") : " + member + "Members[" + member + "Ordinal];");
+            } else if (scalar(field.type())) {
                 line(field.java() + " = (" + javaType(field.type()) + ") read(" + address(field, key) + ");");
+            }
         });
         end();
-        block("static " + row.java() + " create()");
+        block("public static " + row.java() + " create()");
         line("var values = emptyValues(NAMES, STORAGE);");
         row.fields().forEach((key, field) -> {
             if (field.quantum()) line("initializeQuantum(values, " + address(field, key) + ");");
@@ -383,6 +471,10 @@ public final class HostedJavaGenerator {
             if (scale(type) != 0) line(field + "Scale = decimal.scale();");
             end();
             end();
+            String actualScale = scale(type) == 0 ? "0" : field + "Scale";
+            block("BigDecimal " + field + "Multiply(BigDecimal other)");
+            line("return HostedNumbers.multiplyCompact(other, " + field + ", " + actualScale + ", " + field + "Present);");
+            end();
         }
         block(java + " " + field + "(HostedInvocation tx)");
         if (compact) {
@@ -399,6 +491,13 @@ public final class HostedJavaGenerator {
         else if (scalar(type)) line("this." + field + " = value;");
         line("write(" + address(member, key) + ", value);");
         end();
+        String getter = apiName("get_", key);
+        if (scalar(type)) {
+            line("public " + java + " " + getter + "() { return " + field + "((HostedInvocation) null); }");
+        } else {
+            line("public " + java + " " + getter + "(HostedInvocation tx) { return " + field + "(tx); }");
+        }
+        line("public void " + apiName("set_", key) + "(" + java + " value) { " + field + "(value); }");
     }
 
     private static String store(Map<String, Object> type, String value) {
@@ -551,8 +650,29 @@ public final class HostedJavaGenerator {
                 String places = values.size() == 2 ? values.get(1) : "BigDecimal.ZERO";
                 yield "HostedNumbers.round(" + places + ", " + first + ", " + mode + ")";
             }
-            default -> prefabClass(prefabs.get(name)) + ".apply(" + String.join(", ", values) + ")";
+            default -> prefabCall(prefabs.get(name), arguments, values, scope);
         };
+    }
+
+    private String prefabCall(PrefabArtifact prefab, List<Map<String, Object>> args, List<String> values,
+                              Map<String, Value> scope) {
+        var product = HostedPrefabRenderer.roundedProduct(prefab);
+        if (product != null) {
+            String multiply = compactProduct(args.get(product.left()), values.get(product.right()), scope);
+            if (multiply == null) multiply = compactProduct(args.get(product.right()), values.get(product.left()), scope);
+            if (multiply != null) return "CalcNumbers.round(" + multiply + ", " + values.get(product.places())
+                    + ", java.math.RoundingMode." + product.mode() + ")";
+        }
+        return prefabClass(prefab) + ".apply(" + String.join(", ", values) + ")";
+    }
+
+    private String compactProduct(Map<String, Object> operand, String other, Map<String, Value> scope) {
+        if (!"ref".equals(operand.get("kind"))) return null;
+        List<String> fields = list(operand, "path");
+        if (fields.size() < 2) return null;
+        var owner = path(scope, fields.subList(0, fields.size() - 1));
+        var member = row(owner.type()).fields().get(fields.getLast());
+        return compact(member.type()) ? owner.java() + "." + member.java() + "Multiply(" + other + ")" : null;
     }
 
     private static String append(String target, String item) {
