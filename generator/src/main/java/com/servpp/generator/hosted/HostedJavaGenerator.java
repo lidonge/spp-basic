@@ -27,7 +27,7 @@ import static com.servpp.calc.CalcTree.*;
 
 /** Java source generator for the checked spp-calc/1 representation. */
 public final class HostedJavaGenerator {
-    public static final String VERSION = "5";
+    public static final String VERSION = "6";
 
     public record Source(String className, String java) {
         public Path write(Path root) throws IOException {
@@ -51,6 +51,7 @@ public final class HostedJavaGenerator {
     private final StringBuilder source = new StringBuilder();
     private int depth = 1;
     private int locals;
+    private boolean fixedExecution;
 
     private HostedJavaGenerator(Map<String, PrefabArtifact> prefabs) {
         this.prefabs = prefabs;
@@ -159,6 +160,11 @@ public final class HostedJavaGenerator {
         block("public void execute(Call call, HostedInvocation tx, CalcBudget budget)");
         statements(body, new HashMap<>(scope), null);
         end();
+        fixedExecution = emitFixed(body, scope);
+        if (fixedExecution) {
+            line("public boolean supportsFixedPoint() { return true; }");
+            emitFixedReads(map(calc, "queries"), scope);
+        }
         block("public void results(Call call, HostedInvocation tx)");
         parameterSlot = 0;
         for (var parameter : parameters) {
@@ -397,7 +403,7 @@ public final class HostedJavaGenerator {
                 line("private long " + field.java() + ";");
                 line("private boolean " + field.java() + "Present;");
                 if (scale(field.type()) != 0) line("private int " + field.java() + "Scale;");
-            } else if (scalar(field.type())) {
+            } else if (scalar(field.type()) && !lazyFixed(field.type())) {
                 line("private " + javaType(field.type()) + " " + field.java() + ";");
                 if ("enum".equals(field.type().get("kind"))) {
                     var members = CalcTree.<String>list(field.type(), "members");
@@ -426,7 +432,7 @@ public final class HostedJavaGenerator {
                 line("int " + member + "Ordinal = readOrdinal(" + address(field, key) + ", " + member + "Members);");
                 line(member + " = " + member + "Ordinal < 0 ? (String) read(" + address(field, key)
                         + ") : " + member + "Members[" + member + "Ordinal];");
-            } else if (scalar(field.type())) {
+            } else if (scalar(field.type()) && !lazyFixed(field.type())) {
                 line(field.java() + " = (" + javaType(field.type()) + ") read(" + address(field, key) + ");");
             }
         });
@@ -434,7 +440,8 @@ public final class HostedJavaGenerator {
         block("public static " + row.java() + " create()");
         line("var values = emptyValues(NAMES, STORAGE);");
         row.fields().forEach((key, field) -> {
-            if (field.quantum()) line("initializeQuantum(values, " + address(field, key) + ");");
+            if (field.quantum()) line("initializeQuantum(values, " + address(field, key)
+                    + (fixedExecution ? ", " + scale(field.type()) : "") + ");");
         });
         line("return new " + row.java() + "(values);");
         end();
@@ -452,7 +459,7 @@ public final class HostedJavaGenerator {
                 line("if (" + field + "Present) out.decimal(" + field + ", " + scale + ");");
                 line("else out.raw(\"null\");");
             } else {
-                line("out.value(read(" + address(member, key) + "));");
+                line("HostedRow.encodeField(values(), " + address(member, key) + ", out);");
             }
             line("comma = true;");
             end();
@@ -500,6 +507,8 @@ public final class HostedJavaGenerator {
         if (compact) {
             String scale = scale(type) == 0 ? "0" : field + "Scale";
             line("return " + field + "Present ? BigDecimal.valueOf(" + field + ", " + scale + ") : null;");
+        } else if (lazyFixed(type)) {
+            line("return (BigDecimal) read(" + address(member, key) + ");");
         } else if (scalar(type)) line("return " + field + ";");
         else {
             line("return " + bind(type, "read(" + address(member, key) + ")", 0) + ";");
@@ -508,9 +517,21 @@ public final class HostedJavaGenerator {
         block("void " + field + "(" + java + " value)");
         line("value = " + store(type, "value") + ";");
         if (compact) line(field + "Load(value);");
-        else if (scalar(type)) line("this." + field + " = value;");
+        else if (scalar(type) && !lazyFixed(type)) line("this." + field + " = value;");
         line("write(" + address(member, key) + ", value);");
         end();
+        if (fixedExecution && fixedField(type)) {
+            line("long " + field + "Fixed() { return readFixed(" + address(member, key) + ", "
+                    + scale(type) + "); }");
+            block("void " + field + "Fixed(long units)");
+            line("writeFixed(" + address(member, key) + ", units, " + scale(type) + ");");
+            if (compact) {
+                line(field + " = units;");
+                line(field + "Present = true;");
+                if (scale(type) != 0) line(field + "Scale = " + scale(type) + ";");
+            }
+            end();
+        }
         String getter = apiName("get_", key);
         if (scalar(type)) {
             line("public " + java + " " + getter + "() { return " + field + "((HostedInvocation) null); }");
@@ -667,6 +688,264 @@ public final class HostedJavaGenerator {
             }
         }
         return false;
+    }
+
+    private record FixedValue(String java, int scale) {
+        FixedValue(String java) { this(java, -1); }
+
+        boolean numeric() { return scale >= 0; }
+
+        String atScale(int target) {
+            if (!numeric()) throw new UnsupportedFixed();
+            return scale == target ? java : "HostedNumbers.fixedScale(" + java + ", " + scale + ", " + target + ")";
+        }
+    }
+
+    private static final class UnsupportedFixed extends RuntimeException { }
+
+    private static boolean numeric(Map<String, Object> type) {
+        return "decimal".equals(type.get("kind")) || "integer".equals(type.get("kind"));
+    }
+
+    private boolean lazyFixed(Map<String, Object> type) {
+        return fixedExecution && fixedField(type) && !compact(type);
+    }
+
+    private static boolean fixedField(Map<String, Object> type) {
+        return "integer".equals(type.get("kind")) || "decimal".equals(type.get("kind")) && type.containsKey("scale");
+    }
+
+    private boolean emitFixed(List<Map<String, Object>> body, Map<String, Value> scope) {
+        int scale = rows.values().stream().flatMap(row -> row.fields().values().stream())
+                .mapToInt(member -> scale(member.type())).max().orElse(0);
+        if (scale > 18 || scale == 0) return false;
+        int position = source.length();
+        int indentation = depth;
+        try {
+            block("public void executeFixed(Call call, HostedInvocation tx, CalcBudget budget)");
+            fixedStatements(body, new HashMap<>(scope), null, scale);
+            end();
+            return true;
+        } catch (UnsupportedFixed unsupported) {
+            source.setLength(position);
+            depth = indentation;
+            return false;
+        }
+    }
+
+    private void emitFixedReads(Map<String, Object> queries, Map<String, Value> scope) {
+        block("public void lockReadFixed(Call call, String query, HostedInvocation tx)");
+        block("switch (query)");
+        new TreeMap<>(queries).forEach((query, entry) -> {
+            var declaration = map(entry);
+            var target = scope.get(text(declaration, "target"));
+            List<Map<String, Object>> terms = list(declaration, "terms");
+            if (!"collection".equals(target.type().get("kind"))
+                    || !terms.stream().map(term -> text(term, "field")).toList().equals(List.of("market", "side", "live", "price"))
+                    || !terms.subList(0, 3).stream().allMatch(term -> "EQ".equals(term.get("op")))
+                    || "EQ".equals(terms.getLast().get("op"))) return;
+            try {
+                var bound = fixedExpression(map(terms.getLast(), "value"), scope, 0);
+                if (!bound.numeric()) return;
+                var operands = terms.subList(0, 3).stream().map(term -> expr(map(term, "value"), scope)).toList();
+                var factory = row(map(target.type(), "element")).java() + ".FACTORY";
+                line("case " + literal(query) + " -> " + target.java() + " = tx.lockPriceRows("
+                        + String.join(", ", operands) + ", " + bound.java() + ", " + bound.scale()
+                        + ", " + factory + ");");
+            } catch (UnsupportedFixed unsupported) {
+                // The generic query binder handles operands outside the fixed subset.
+            }
+        });
+        line("default -> lockRead(call, query, tx);");
+        end();
+        end();
+    }
+
+    private boolean fixedStatements(List<Map<String, Object>> body, Map<String, Value> scope, String loop, int scale) {
+        for (var node : body) {
+            line("budget.step();");
+            switch (text(node, "op")) {
+                case "let" -> {
+                    var type = map(node, "type");
+                    var value = fixedExpression(map(node, "value"), scope, scale);
+                    String local = "local" + locals++;
+                    line((numeric(type) ? "long" : javaType(type)) + " " + local + " = "
+                            + fixedStore(type, value, scale) + ";");
+                    scope.put(text(node, "name"), new Value(local, type));
+                }
+                case "set", "append" -> {
+                    List<String> target = list(node, "target");
+                    var value = map(node, "value");
+                    if (ownedAppends.contains(node)) {
+                        var item = "append".equals(node.get("op")) ? value : map(value, "value");
+                        var entry = fixedExpression(item, scope, scale);
+                        if (entry.numeric()) throw new UnsupportedFixed();
+                        appendOwned(path(scope, target), entry.java());
+                    } else {
+                        var result = fixedExpression(value, scope, scale);
+                        if ("append".equals(node.get("op"))) {
+                            if (result.numeric()) throw new UnsupportedFixed();
+                            result = new FixedValue(append(path(scope, target).java(), result.java()));
+                        }
+                        fixedAssign(scope, target, result, scale);
+                    }
+                }
+                case "if" -> {
+                    block("if (" + fixedExpression(map(node, "test"), scope, scale).java() + ")");
+                    boolean terminal = fixedStatements(list(node, "then"), new HashMap<>(scope), loop, scale);
+                    end();
+                    List<Map<String, Object>> alternative = list(node, "else");
+                    if (!alternative.isEmpty()) {
+                        block("else");
+                        boolean otherTerminal = fixedStatements(alternative, new HashMap<>(scope), loop, scale);
+                        end();
+                        if (terminal && otherTerminal) return true;
+                    }
+                }
+                case "require" -> line("if (!(" + fixedExpression(map(node, "cond"), scope, scale).java()
+                        + ")) throw new CalcRejection(" + literal(text(node, "code")) + ");");
+                case "for" -> {
+                    var from = path(scope, list(node, "source"));
+                    var type = map(from.type(), "element");
+                    if (numeric(type)) throw new UnsupportedFixed();
+                    String item = "local" + locals++;
+                    String label = "loop" + locals++;
+                    String collection = "source" + locals++;
+                    line("var " + collection + " = " + from.java() + ";");
+                    block("if (" + collection + " != null)");
+                    block(label + ": for (" + javaType(type) + " " + item + " : HostedRow.loopSnapshot(" + collection + "))");
+                    var inner = new HashMap<>(scope);
+                    inner.put(text(node, "name"), new Value(item, type));
+                    fixedStatements(list(node, "body"), inner, label, scale);
+                    end();
+                    end();
+                }
+                case "break" -> {
+                    line("break " + loop + ";");
+                    return true;
+                }
+                case "transfer" -> {
+                    var amount = fixedExpression(map(node, "amount"), scope, scale);
+                    if (!amount.numeric()) throw new UnsupportedFixed();
+                    line("tx.transferFixed(" + endpoint(scope, list(node, "from")) + ", "
+                            + endpoint(scope, list(node, "to")) + ", " + amount.java() + ", " + amount.scale() + ");");
+                }
+                default -> throw new UnsupportedFixed();
+            }
+        }
+        return false;
+    }
+
+    private void fixedAssign(Map<String, Value> scope, List<String> target, FixedValue value, int scale) {
+        if (target.size() == 1) {
+            var local = scope.get(target.getFirst());
+            if (numeric(local.type()) && local.java().startsWith("call.")) throw new UnsupportedFixed();
+            line(local.java() + " = " + fixedStore(local.type(), value, scale) + ";");
+            return;
+        }
+        if (target.size() > 2) throw new UnsupportedFixed();
+        var owner = scope.get(target.getFirst());
+        var field = row(owner.type()).fields().get(target.getLast());
+        if (numeric(field.type()) && !fixedField(field.type())) throw new UnsupportedFixed();
+        line(owner.java() + "." + field.java() + (numeric(field.type()) ? "Fixed" : "")
+                + "(" + fixedStore(field.type(), value, scale) + ");");
+    }
+
+    private static String fixedStore(Map<String, Object> type, FixedValue value, int scale) {
+        if (!numeric(type)) {
+            if (value.numeric()) throw new UnsupportedFixed();
+            return value.java();
+        }
+        String units = value.atScale(localScale(type, scale));
+        return type.containsKey("precision") && integer(type, "precision") < 19
+                ? "HostedNumbers.fixedStorage(" + units + ", " + integer(type, "precision") + ")" : units;
+    }
+
+    private static int localScale(Map<String, Object> type, int scale) {
+        return fixedField(type) ? scale(type) : scale;
+    }
+
+    private FixedValue fixedExpression(Map<String, Object> node, Map<String, Value> scope, int scale) {
+        return switch (text(node, "kind")) {
+            case "literal" -> {
+                if (node.get("value") == null || !numeric(map(node, "type"))) yield new FixedValue(expr(node, scope));
+                try {
+                    var number = CalcNumbers.literal(text(node, "value"));
+                    int places = Math.max(0, number.scale());
+                    yield new FixedValue(number.setScale(places).longValueExact() + "L", places);
+                } catch (ArithmeticException wide) {
+                    throw new UnsupportedFixed();
+                }
+            }
+            case "ref" -> {
+                List<String> fields = list(node, "path");
+                var value = path(scope, fields);
+                if (!numeric(value.type())) yield new FixedValue(value.java());
+                if (fields.size() == 1) {
+                    if (value.java().startsWith("call.")) throw new UnsupportedFixed();
+                    yield new FixedValue(value.java(), localScale(value.type(), scale));
+                }
+                if (!fixedField(value.type())) throw new UnsupportedFixed();
+                var owner = path(scope, fields.subList(0, fields.size() - 1));
+                var field = row(owner.type()).fields().get(fields.getLast());
+                yield new FixedValue(owner.java() + "." + field.java() + "Fixed()", scale(field.type()));
+            }
+            case "binary" -> fixedBinary(text(node, "op"), fixedExpression(map(node, "left"), scope, scale),
+                    fixedExpression(map(node, "right"), scope, scale), scale);
+            case "unary" -> {
+                var item = fixedExpression(map(node, "value"), scope, scale);
+                yield switch (text(node, "op")) {
+                    case "!" -> new FixedValue("!(" + item.java() + ")");
+                    case "+" -> item;
+                    case "-" -> new FixedValue("HostedNumbers.fixedSubtract(0, " + item.java() + ")", item.scale());
+                    default -> throw new UnsupportedFixed();
+                };
+            }
+            case "call" -> fixedPrefab(node, scope, scale);
+            case "new" -> new FixedValue(construct(map(node, "type")));
+            case "append" -> {
+                var collection = fixedExpression(map(node, "target"), scope, scale);
+                var item = fixedExpression(map(node, "value"), scope, scale);
+                if (collection.numeric() || item.numeric()) throw new UnsupportedFixed();
+                yield new FixedValue(append(collection.java(), item.java()));
+            }
+            default -> throw new UnsupportedFixed();
+        };
+    }
+
+    private static FixedValue fixedBinary(String op, FixedValue left, FixedValue right, int scale) {
+        if (!left.numeric() && !right.numeric()) return new FixedValue(binary(op, left.java(), right.java()));
+        if (!left.numeric() || !right.numeric()) throw new UnsupportedFixed();
+        if ("*".equals(op)) {
+            int productScale = Math.min(left.scale() + right.scale(), scale);
+            return new FixedValue("HostedNumbers.fixedProduct(" + left.java() + ", " + left.scale() + ", "
+                    + right.java() + ", " + right.scale() + ", " + productScale + ")", productScale);
+        }
+        int common = Math.max(left.scale(), right.scale());
+        String a = left.atScale(common);
+        String b = right.atScale(common);
+        return switch (op) {
+            case "+", "-" -> new FixedValue("HostedNumbers." + ("+".equals(op) ? "fixedAdd" : "fixedSubtract")
+                    + "(" + a + ", " + b + ")", common);
+            case "<", "<=", ">", ">=", "==", "!=" -> new FixedValue("(" + a + " " + op + " " + b + ")");
+            default -> throw new UnsupportedFixed();
+        };
+    }
+
+    private FixedValue fixedPrefab(Map<String, Object> node, Map<String, Value> scope, int scale) {
+        var prefab = prefabs.get(text(node, "name"));
+        if (prefab == null) throw new UnsupportedFixed();
+        var product = HostedPrefabRenderer.roundedProduct(prefab);
+        if (product == null || !"UP".equals(product.mode())
+                || product.left() != 0 || product.right() != 1 || product.places() != 2)
+            throw new UnsupportedFixed();
+        List<Map<String, Object>> args = list(node, "args");
+        var left = fixedExpression(args.get(0), scope, scale);
+        var right = fixedExpression(args.get(1), scope, scale);
+        var places = fixedExpression(args.get(2), scope, scale);
+        if (!left.numeric() || !right.numeric()) throw new UnsupportedFixed();
+        return new FixedValue("HostedNumbers.fixedRoundUpProduct(" + left.java() + ", " + left.scale() + ", "
+                + right.java() + ", " + right.scale() + ", " + places.atScale(0) + ", " + scale + ")", scale);
     }
 
     private String endpoint(Map<String, Value> scope, List<String> path) {
