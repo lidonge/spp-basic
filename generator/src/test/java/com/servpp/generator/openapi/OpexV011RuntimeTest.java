@@ -45,6 +45,26 @@ public class OpexV011RuntimeTest {
         Files.writeString(app, original + group + ", cancelOrder" + strict);
         GeneratorUtil.execute(source.toFile(), yaml, java, "generated", null,
                 project -> assertEquals("binary", project.getDomain("opexv11").getRuleBlock().getPushGroups().getFirst().encoding()));
+        var schema = JSON.readTree(root.resolve("resources/META-INF/spp/domains/opexv11/push-groups.json").toFile());
+        var services = schema.path("groups").path("OrderBook").path("services");
+        var buy = services.path("recordBuy");
+        var fields = new TreeMap<String, JsonNode>();
+        buy.path("inputs").forEach(field -> fields.put(field.path("path").asText(), field));
+        assertEquals("MarketAccount", fields.get("market.symbol").path("keyOf").asText());
+        assertEquals("Position", fields.get("pay.account").path("keyOf").asText());
+        assertEquals("Position", fields.get("settlement.receive.account").path("keyOf").asText());
+        assertEquals("Position", fields.get("settlement.baseFee.account").path("keyOf").asText());
+        assertEquals("Position", fields.get("settlement.quoteFee.account").path("keyOf").asText());
+        assertEquals(30, fields.get("request.quantity").path("precision").asInt());
+        assertEquals(10, fields.get("request.quantity").path("scale").asInt());
+        assertTrue(fields.containsKey("config.baseScale"));
+        assertTrue(fields.containsKey("config.quoteScale"));
+        assertFalse(fields.containsKey("config.available"));
+        assertFalse(fields.containsKey("request.orderType"));
+        assertFalse(fields.containsKey("market.cash"));
+        assertFalse(fields.containsKey("pay.balance"));
+        assertEquals("reconcile", buy.path("after").get(0).path("service").asText());
+        assertEquals(List.of(4, 3, 5, 6), JSON.convertValue(buy.path("after").get(0).path("arguments"), List.class));
 
         Files.writeString(app, original + group + strict);
         var error = assertThrows(MojoFailureException.class,

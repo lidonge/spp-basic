@@ -58,6 +58,10 @@ public class SppService extends SppClass{
         if (!scheduleInvocations.contains(invocation)) scheduleInvocations.add(invocation);
     }
 
+    List<com.servpp.lang.models.app.ServiceScheduleBindings.Invocation> scheduleInvocations() {
+        return List.copyOf(scheduleInvocations);
+    }
+
     public String getScheduleInterface() {
         return scheduleInvocations.isEmpty() ? "" : ", com.servpp.service.runtime.ScheduledServices";
     }
