@@ -23,6 +23,7 @@ import static com.servpp.calc.CalcTree.*;
 
 /** Publish-side compiler and reproducible archive writer for hosted units. */
 public final class HostedJarBuilder {
+    private static final int HOSTED_SPI_VERSION = 2;
     private static final String MANIFEST = "META-INF/spp-hosted/manifest.json";
     private static final LocalDateTime ZIP_EPOCH = LocalDateTime.of(1980, 1, 1, 0, 0);
 
@@ -89,7 +90,7 @@ public final class HostedJarBuilder {
             }
             var hashes = new TreeMap<String, String>();
             entries.forEach((path, bytes) -> hashes.put(path, CanonicalJson.hash(bytes)));
-            byte[] manifest = CanonicalJson.encode(object("format", "spp-hosted-jar/1", "spi", 1,
+            byte[] manifest = CanonicalJson.encode(object("format", "spp-hosted-jar/1", "spi", HOSTED_SPI_VERSION,
                     "generator", generatorRevision, "jdk", Runtime.version().toString(),
                     "service", service, "domain", domain, "units", List.copyOf(units.values()),
                     "pools", List.copyOf(pools.values()), "prefabs", prefabs, "entries", hashes, "smoke", smoke));

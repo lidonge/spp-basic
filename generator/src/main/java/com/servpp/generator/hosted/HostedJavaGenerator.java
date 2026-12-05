@@ -129,18 +129,25 @@ public final class HostedJavaGenerator {
             line(javaType(type) + " " + field + ";");
         }
         end();
-        block("public Call bind(HostedInvocation tx)");
+        block("public Call reserveCall()");
         line("var call = new Call();");
+        for (var parameter : parameters) {
+            if (!"out".equals(parameter.get("mode"))) continue;
+            var variable = scope.get(text(parameter, "name"));
+            line(variable.java() + " = " + construct(variable.type()) + ";");
+        }
+        line("return call;");
+        end();
+        line("public Call bind(HostedInvocation tx) { return bindReserved(reserveCall(), tx); }");
+        block("public Call bindReserved(Call call, HostedInvocation tx)");
         int parameterSlot = 0;
         for (var parameter : parameters) {
             String key = text(parameter, "name");
             var variable = scope.get(key);
-            String value = "tx.parameter(" + parameterSlot++ + ", " + literal(key) + ")";
-            if ("out".equals(parameter.get("mode"))) {
-                line(variable.java() + " = " + construct(variable.type()) + ";");
-            } else {
-                line(variable.java() + " = " + bind(variable.type(), value, 0) + ";");
-            }
+            int slot = parameterSlot++;
+            if ("out".equals(parameter.get("mode"))) continue;
+            String value = "tx.parameter(" + slot + ", " + literal(key) + ")";
+            line(variable.java() + " = " + bind(variable.type(), value, 0) + ";");
         }
         line("return call;");
         end();
@@ -832,7 +839,7 @@ public final class HostedJavaGenerator {
                         var entry = fixedExpression(item, scope, scale);
                         if (entry.numeric()) throw new UnsupportedFixed();
                         appendOwned(path(scope, target), entry.java());
-                    } else {
+                    } else if (!emitFixedFieldAppend(node, target, value, scope, scale)) {
                         var result = fixedExpression(value, scope, scale);
                         if ("append".equals(node.get("op"))) {
                             if (result.numeric()) throw new UnsupportedFixed();
@@ -864,7 +871,12 @@ public final class HostedJavaGenerator {
                     String collection = "source" + locals++;
                     line("var " + collection + " = " + from.java() + ";");
                     block("if (" + collection + " != null)");
-                    block(label + ": for (" + javaType(type) + " " + item + " : HostedRow.loopSnapshot(" + collection + "))");
+                    String snapshot = "snapshot" + locals++;
+                    String index = "index" + locals++;
+                    line("var " + snapshot + " = HostedRow.loopSnapshot(" + collection + ");");
+                    block(label + ": for (int " + index + " = 0; HostedRow.loopHas(" + snapshot
+                            + ", " + index + "); " + index + "++)");
+                    line("var " + item + " = " + snapshot + ".get(" + index + ");");
                     var inner = new HashMap<>(scope);
                     inner.put(text(node, "name"), new Value(item, type));
                     fixedStatements(list(node, "body"), inner, label, scale);
@@ -885,6 +897,30 @@ public final class HostedJavaGenerator {
             }
         }
         return false;
+    }
+
+    private boolean emitFixedFieldAppend(Map<String, Object> node, List<String> target,
+                                         Map<String, Object> value, Map<String, Value> scope, int scale) {
+        if (target.size() != 2) return false;
+        Map<String, Object> item;
+        if ("append".equals(node.get("op"))) {
+            item = value;
+        } else {
+            if (!"append".equals(value.get("kind"))) return false;
+            var previous = map(value, "target");
+            if (!"ref".equals(previous.get("kind")) || !target.equals(previous.get("path"))) return false;
+            item = map(value, "value");
+        }
+        var owner = scope.get(target.getFirst());
+        var field = row(owner.type()).fields().get(target.getLast());
+        if (!"collection".equals(field.type().get("kind"))) return false;
+        var element = map(field.type(), "element");
+        if (!"record".equals(element.get("kind")) && !"association".equals(element.get("kind"))) return false;
+        var entry = fixedExpression(item, scope, scale);
+        if (entry.numeric()) return false;
+        line("HostedRow.appendField(" + owner.java() + ", " + address(field, target.getLast())
+                + ", " + entry.java() + ", budget);");
+        return true;
     }
 
     private void fixedAssign(Map<String, Value> scope, List<String> target, FixedValue value, int scale) {
