@@ -441,6 +441,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         File resources = new File(genRoot.getParent(), "resources");
         var calculations = new java.util.Properties();
         var pools = new java.util.Properties();
+        var prefabs = new java.util.HashMap<String, com.servpp.amount.PrefabArtifact>();
+        domain.getPrefabArtifacts().forEach(prefab -> prefabs.put(prefab.name(), prefab));
         for (var entry : artifacts.entrySet()) {
             var artifact = entry.getValue();
             var calculation = com.servpp.calc.CanonicalJson.encode(artifact.calculation());
@@ -451,6 +453,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             if (previous != null && !previous.equals(hash)) throw new IOException("Conflicting schemas for pool " + poolName);
             calculations.setProperty(entry.getKey(), com.servpp.calc.CanonicalJson.hash(calculation));
             java.nio.file.Files.write(catalogFile(resources, "calcs/" + entry.getKey() + ".calc").toPath(), calculation);
+            var hosted = com.servpp.generator.hosted.HostedJavaGenerator.generate(
+                    domain.getName(), artifact.calculation(), artifact.pool(), prefabs);
+            hosted.write(new File(resources, "META-INF/spp-hosted/src").toPath());
             if (previous == null) java.nio.file.Files.write(catalogFile(resources, "pools/" + poolName + ".pool").toPath(), pool);
         }
         try (var output = new FileOutputStream(catalogFile(resources, "calcs.properties"))) {

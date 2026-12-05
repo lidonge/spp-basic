@@ -1,0 +1,568 @@
+package com.servpp.generator.hosted;
+
+import com.servpp.amount.PrefabArtifact;
+import com.servpp.calc.CalcBudget;
+import com.servpp.calc.CalcNumbers;
+import com.servpp.calc.CanonicalJson;
+import com.servpp.pushdown.PushdownVerifier;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+
+import com.servpp.calc.CalcTree;
+
+import static com.servpp.calc.CalcTree.*;
+
+/** Java source generator for the checked spp-calc/1 representation. */
+public final class HostedJavaGenerator {
+    public static final String VERSION = "1";
+
+    public record Source(String className, String java) {
+        public Path write(Path root) throws IOException {
+            Path output = root.resolve(className.replace('.', '/') + ".java");
+            Files.createDirectories(output.getParent());
+            return Files.writeString(output, java);
+        }
+    }
+
+    private record Value(String java, Map<String, Object> type) { }
+    private record Member(String java, Map<String, Object> type, boolean quantum) { }
+    private record Row(String java, Map<String, Member> fields) { }
+
+    private final Map<String, Row> rows = new LinkedHashMap<>();
+    private final Map<String, PrefabArtifact> prefabs;
+    private final Map<String, String> literals = new LinkedHashMap<>();
+    private final Map<String, String> prefabLiterals = new LinkedHashMap<>();
+    private final StringBuilder source = new StringBuilder();
+    private int depth = 1;
+    private int locals;
+
+    private HostedJavaGenerator(Map<String, PrefabArtifact> prefabs) {
+        this.prefabs = prefabs;
+    }
+
+    public static Source generate(String domain, Map<String, Object> calc, Map<String, Object> pool,
+                                  Map<String, PrefabArtifact> prefabs) {
+        PushdownVerifier.verify(calc, pool, CalcBudget.MAX_POOL_READ, CalcBudget.MAX_STEPS, CalcBudget.MAX_LEGS);
+        String calcHash = hash(calc);
+        String poolHash = hash(pool);
+        String inputHash = hash(List.of(calcHash, poolHash, VERSION));
+        String pkg = "spp.gen.d" + escapeName(domain) + ".h" + inputHash.substring(0, 8);
+        String name = "Unit_" + escapeName(text(calc, "name"));
+        var usedPrefabs = new TreeMap<String, PrefabArtifact>();
+        map(calc, "prefabs").forEach((key, hash) -> {
+            var prefab = prefabs.get(key);
+            if (prefab == null || !prefab.name().equals(key) || !prefab.hash().equals(hash))
+                throw new IllegalArgumentException("Missing or mismatched prefab " + key);
+            usedPrefabs.put(key, prefab);
+        });
+        var emitter = new HostedJavaGenerator(usedPrefabs);
+        return new Source(pkg + "." + name, emitter.unit(pkg, name, calc, pool, calcHash, poolHash));
+    }
+
+    private static String hash(Object value) {
+        return CanonicalJson.hash(CanonicalJson.encode(value));
+    }
+
+    private static String escapeName(String value) {
+        // Hex escaping also disambiguates DSL identifiers that differ only in punctuation.
+        return java.util.HexFormat.of().formatHex(value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private String unit(String pkg, String name, Map<String, Object> calc, Map<String, Object> pool,
+                        String calcHash, String poolHash) {
+        List<Map<String, Object>> parameters = list(calc, "parameters");
+        for (var parameter : parameters) register(map(parameter, "type"));
+        collectTypes(list(calc, "body"));
+        register(object("kind", "record", "name", text(pool, "entity"), "fields", map(pool, "fields")));
+
+        source.append("package ").append(pkg).append(";\n\n")
+                .append("import com.servpp.calc.*;\nimport com.servpp.hosted.spi.*;\n")
+                .append("import java.math.BigDecimal;\nimport java.util.*;\n\n")
+                .append("public final class ").append(name).append(" implements HostedUnit<").append(name).append(".Call> {\n");
+        line("public String calcRef() { return " + literal(text(calc, "name") + "#" + calcHash) + "; }");
+        line("public String poolRef() { return " + literal(text(pool, "name") + "#" + poolHash) + "; }");
+        line("private static final Schema SCHEMA = new Schema();");
+        line("public PoolSchema poolSchema() { return SCHEMA; }");
+        block("public static final class Schema implements PoolSchema");
+        line("public String reference() { return " + literal(text(pool, "name") + "#" + poolHash) + "; }");
+        block("public void encode(Map<String, Object> row, CanonicalWriter out)");
+        line("out.raw(\"{\");");
+        boolean poolComma = false;
+        for (String field : new TreeMap<>(map(pool, "fields")).keySet()) {
+            line("out.raw(" + literal((poolComma ? "," : "") + new String(CanonicalJson.encode(field), StandardCharsets.UTF_8) + ":")
+                    + ").value(row.get(" + literal(field) + "));");
+            poolComma = true;
+        }
+        line("out.raw(\"}\");");
+        end();
+        end();
+
+        var scope = new LinkedHashMap<String, Value>();
+        block("public static final class Call");
+        for (var parameter : parameters) {
+            String field = "p" + scope.size();
+            String key = text(parameter, "name");
+            var type = map(parameter, "type");
+            scope.put(key, new Value("call." + field, type));
+            line(javaType(type) + " " + field + ";");
+        }
+        end();
+        block("public Call bind(HostedInvocation tx)");
+        line("var call = new Call();");
+        for (var parameter : parameters) {
+            String key = text(parameter, "name");
+            var variable = scope.get(key);
+            String value = "tx.parameter(" + literal(key) + ")";
+            if ("out".equals(parameter.get("mode"))) {
+                line(variable.java() + " = " + construct(variable.type()) + ";");
+            } else {
+                line(variable.java() + " = " + bind(variable.type(), value, 0) + ";");
+            }
+        }
+        line("return call;");
+        end();
+        block("public void lockRead(Call call, String query, HostedInvocation tx)");
+        block("switch (query)");
+        new TreeMap<>(map(calc, "queries")).forEach((query, entry) -> {
+            var declaration = map(entry);
+            var target = scope.get(text(declaration, "target"));
+            var operands = CalcTree.<Map<String, Object>>list(declaration, "terms").stream()
+                    .map(term -> expr(map(term, "value"), scope)).toList();
+            line("case " + literal(query) + " -> " + target.java() + " = "
+                    + bind(target.type(), "tx.lockRead(new Object[]{" + String.join(", ", operands) + "})", 0) + ";");
+        });
+        line("default -> throw new IllegalArgumentException();");
+        end();
+        end();
+        block("public void execute(Call call, HostedInvocation tx, CalcBudget budget)");
+        statements(list(calc, "body"), new HashMap<>(scope), null);
+        end();
+        block("public void results(Call call, HostedInvocation tx)");
+        for (var parameter : parameters) {
+            String key = text(parameter, "name");
+            if (!"in".equals(parameter.get("mode")))
+                line("tx.parameter(" + literal(key) + ", HostedRow.unwrap(" + scope.get(key).java() + "));");
+        }
+        end();
+        block("public void encodeResults(Call call, CanonicalWriter out)");
+        line("out.raw(\"{\");");
+        boolean comma = false;
+        for (var entry : new TreeMap<>(scope).entrySet()) {
+            String key = entry.getKey();
+            var parameter = parameters.stream().filter(item -> key.equals(item.get("name"))).findFirst().orElseThrow();
+            var type = entry.getValue().type();
+            if ("collection".equals(type.get("kind"))) type = map(type, "element");
+            if ("in".equals(parameter.get("mode")) || text(pool, "entity").equals(type.get("name"))) continue;
+            if (comma) line("out.raw(\",\");");
+            line("out.string(" + literal(key) + ").raw(\":\").value(" + entry.getValue().java() + ");");
+            comma = true;
+        }
+        line("out.raw(\"}\");");
+        end();
+        for (var row : rows.values()) emit(row);
+        for (var prefab : prefabs.values()) emitPrefab(prefab);
+        literals.forEach((value, symbol) -> line("private static final BigDecimal " + symbol
+                + " = CalcNumbers.literal(" + literal(value) + ");"));
+        prefabLiterals.forEach((value, symbol) -> line("private static final BigDecimal " + symbol
+                + " = HostedNumbers.exactLiteral(" + literal(value) + ");"));
+        source.append("}\n");
+        return source.toString();
+    }
+
+    private void emitPrefab(PrefabArtifact prefab) {
+        block("private static final class " + prefabClass(prefab));
+        var parameters = new ArrayList<String>();
+        for (int i = 0; i < prefab.parameters().size(); i++) parameters.add("BigDecimal p" + i);
+        block("static BigDecimal apply(" + String.join(", ", parameters) + ")");
+        line("return CalcNumbers.bounded(" + HostedPrefabRenderer.render(prefab, this::prefabLiteral) + ");");
+        end();
+        end();
+    }
+
+    private static String prefabClass(PrefabArtifact prefab) {
+        return "Prefab_" + prefab.name() + "_" + prefab.hash().substring(0, 8);
+    }
+
+    private String prefabLiteral(String literal) {
+        return prefabLiterals.computeIfAbsent(literal, ignored -> "PREFAB_NUMBER_" + prefabLiterals.size());
+    }
+
+    private void collectTypes(Object node) {
+        switch (node) {
+            case Map<?, ?> fields -> {
+                if (fields.get("type") instanceof Map<?, ?> type) register(map(type));
+                fields.values().forEach(this::collectTypes);
+            }
+            case List<?> list -> list.forEach(this::collectTypes);
+            case null -> { }
+            default -> { }
+        }
+    }
+
+    private void register(Map<String, Object> type) {
+        if ("collection".equals(type.get("kind"))) register(map(type, "element"));
+        if (!"record".equals(type.get("kind")) || !type.containsKey("fields")) return;
+        String name = text(type, "name");
+        if (rows.containsKey(name)) return;
+        var members = new LinkedHashMap<String, Member>();
+        rows.put(name, new Row("Row_" + escapeName(name), members));
+        new TreeMap<>(map(type, "fields")).forEach((field, declaration) -> {
+            var typeOfField = map(map(declaration), "type");
+            members.put(field, new Member("f" + members.size(), typeOfField,
+                    "quantum".equals(map(declaration).get("storage"))));
+            register(typeOfField);
+            if ("association".equals(typeOfField.get("kind")) && typeOfField.containsKey("fields")) {
+                register(object("kind", "record", "name", text(typeOfField, "entity"),
+                        "fields", map(typeOfField, "fields")));
+            }
+        });
+    }
+
+    private Row row(Map<String, Object> type) {
+        String name = text(type, "association".equals(type.get("kind")) ? "entity" : "name");
+        var row = rows.get(name);
+        if (row == null) throw new IllegalArgumentException("Missing checked participant " + name);
+        return row;
+    }
+
+    private String javaType(Map<String, Object> type) {
+        return switch (text(type, "kind")) {
+            case "decimal", "integer" -> "BigDecimal";
+            case "boolean" -> "Boolean";
+            case "enum", "string" -> "String";
+            case "record", "association" -> row(type).java();
+            case "collection" -> "List<" + javaType(map(type, "element")) + ">";
+            case "null" -> "Object";
+            default -> throw new IllegalArgumentException("Unknown checked type " + type);
+        };
+    }
+
+    private String bind(Map<String, Object> type, String expression, int nesting) {
+        return switch (text(type, "kind")) {
+            case "record", "association" -> "HostedRow.row(tx, " + expression + ", " + row(type).java() + ".FACTORY)";
+            case "collection" -> {
+                var element = map(type, "element");
+                String kind = text(element, "kind");
+                if ("record".equals(kind) || "association".equals(kind)) {
+                    yield "HostedRow.rows(tx, " + expression + ", " + row(element).java() + ".FACTORY)";
+                }
+                String value = "v" + nesting;
+                String java = javaType(element);
+                yield "HostedRow.list(" + expression + ", new java.util.function.Function<Object, " + java + ">() { "
+                        + "public " + java + " apply(Object " + value + ") { return "
+                        + bind(element, value, nesting + 1) + "; } })";
+            }
+            default -> "(" + javaType(type) + ") " + expression;
+        };
+    }
+
+    private String construct(Map<String, Object> type) {
+        return "collection".equals(type.get("kind")) ? "new ArrayList<>()" : row(type).java() + ".create()";
+    }
+
+    private static boolean scalar(Map<String, Object> type) {
+        return switch (text(type, "kind")) {
+            case "record", "association", "collection" -> false;
+            default -> true;
+        };
+    }
+
+    private static boolean compact(Map<String, Object> type) {
+        return "integer".equals(type.get("kind")) || type.containsKey("precision") && integer(type, "precision") <= 18;
+    }
+
+    private static int scale(Map<String, Object> type) {
+        return type.containsKey("scale") ? integer(type, "scale") : 0;
+    }
+
+    private void emit(Row row) {
+        block("private static final class " + row.java() + " extends HostedRow");
+        line("static final java.util.function.Function<Map<String, Object>, " + row.java()
+                + "> FACTORY = new java.util.function.Function<>() {");
+        depth++;
+        line("public " + row.java() + " apply(Map<String, Object> values) { return new " + row.java() + "(values); }");
+        depth--;
+        line("};");
+        int slots = 0;
+        for (var entry : row.fields().entrySet()) {
+            var field = entry.getValue();
+            if (field.quantum()) {
+                line("static final HostedAttribute Q_" + field.java() + " = new HostedAttribute(" + slots++
+                        + ", " + literal(entry.getKey()) + ", " + integer(field.type(), "precision")
+                        + ", " + scale(field.type()) + ");");
+            }
+            if (compact(field.type())) {
+                line("private long " + field.java() + ";");
+                line("private boolean " + field.java() + "Present;");
+                if (scale(field.type()) != 0) line("private int " + field.java() + "Scale;");
+            } else if (scalar(field.type())) line("private " + javaType(field.type()) + " " + field.java() + ";");
+        }
+        block(row.java() + "(Map<String, Object> values)");
+        line("super(values, " + slots + ");");
+        row.fields().forEach((key, field) -> {
+            if (compact(field.type())) line(field.java() + "Load((BigDecimal) read(" + literal(key) + "));");
+            else if (scalar(field.type()))
+                line(field.java() + " = (" + javaType(field.type()) + ") read(" + literal(key) + ");");
+        });
+        end();
+        block("static " + row.java() + " create()");
+        line("var values = new LinkedHashMap<String, Object>();");
+        row.fields().forEach((key, field) -> {
+            if (field.quantum()) line("values.put(" + literal(key) + ", BigDecimal.ZERO);");
+        });
+        line("return new " + row.java() + "(values);");
+        end();
+        row.fields().forEach((key, member) -> emitField(key, member));
+        block("public void encode(CanonicalWriter out)");
+        line("out.raw(\"{\");");
+        if (!row.fields().isEmpty()) line("boolean comma = false;");
+        row.fields().forEach((key, member) -> {
+            block("if (has(" + literal(key) + "))");
+            line("if (comma) out.raw(\",\");");
+            line("out.string(" + literal(key) + ").raw(\":\");");
+            String field = member.java();
+            if (compact(member.type())) {
+                String scale = scale(member.type()) == 0 ? "0" : field + "Scale";
+                line("if (" + field + "Present) out.decimal(" + field + ", " + scale + ");");
+                line("else out.raw(\"null\");");
+            } else {
+                line("out.value(read(" + literal(key) + "));");
+            }
+            line("comma = true;");
+            end();
+        });
+        line("out.raw(\"}\");");
+        end();
+        end();
+    }
+
+    private void emitField(String key, Member member) {
+        var type = member.type();
+        String field = member.java();
+        String java = javaType(type);
+        boolean compact = compact(type);
+        if (compact) {
+            block("private void " + field + "Load(BigDecimal decimal)");
+            line(field + "Present = decimal != null;");
+            block("if (" + field + "Present)");
+            line(field + " = HostedNumbers.unscaled(decimal);");
+            if (scale(type) != 0) line(field + "Scale = decimal.scale();");
+            end();
+            end();
+        }
+        block(java + " " + field + "(HostedInvocation tx)");
+        if (compact) {
+            String scale = scale(type) == 0 ? "0" : field + "Scale";
+            line("return " + field + "Present ? BigDecimal.valueOf(" + field + ", " + scale + ") : null;");
+        } else if (scalar(type)) line("return " + field + ";");
+        else {
+            line("return " + bind(type, "read(" + literal(key) + ")", 0) + ";");
+        }
+        end();
+        block("void " + field + "(" + java + " value)");
+        line("value = " + store(type, "value") + ";");
+        if (compact) line(field + "Load(value);");
+        else if (scalar(type)) line("this." + field + " = value;");
+        line("write(" + literal(key) + ", value);");
+        end();
+    }
+
+    private static String store(Map<String, Object> type, String value) {
+        if ("integer".equals(type.get("kind"))) return "HostedNumbers.integer(" + value + ")";
+        if (!"decimal".equals(type.get("kind"))) return value;
+        if (type.containsKey("precision")) return "CalcNumbers.storage(" + value + ", "
+                + integer(type, "precision") + ", " + scale(type) + ", false)";
+        return "CalcNumbers.bounded(" + value + ")";
+    }
+
+    private Value path(Map<String, Value> scope, List<String> path) {
+        var value = scope.get(path.getFirst());
+        for (int i = 1; i < path.size(); i++) {
+            var member = row(value.type()).fields().get(path.get(i));
+            value = new Value(value.java() + "." + member.java() + "(tx)", member.type());
+        }
+        return value;
+    }
+
+    private void assign(Map<String, Value> scope, List<String> target, String value) {
+        if (target.size() == 1) {
+            var variable = scope.get(target.getFirst());
+            line(variable.java() + " = " + store(variable.type(), value) + ";");
+        } else {
+            var owner = path(scope, target.subList(0, target.size() - 1));
+            var member = row(owner.type()).fields().get(target.getLast());
+            line(owner.java() + "." + member.java() + "(" + value + ");");
+        }
+    }
+
+    private boolean statements(List<Map<String, Object>> body, Map<String, Value> scope, String loop) {
+        for (var node : body) {
+            line("budget.step();");
+            switch (text(node, "op")) {
+                case "let" -> {
+                    var type = map(node, "type");
+                    String value = expr(map(node, "value"), scope);
+                    String local = "local" + locals++;
+                    line(javaType(type) + " " + local + " = " + store(type, value) + ";");
+                    scope.put(text(node, "name"), new Value(local, type));
+                }
+                case "set" -> assign(scope, list(node, "target"), expr(map(node, "value"), scope));
+                case "if" -> {
+                    block("if (" + expr(map(node, "test"), scope) + ")");
+                    boolean thenBreaks = statements(list(node, "then"), new HashMap<>(scope), loop);
+                    end();
+                    List<Map<String, Object>> no = list(node, "else");
+                    if (!no.isEmpty()) {
+                        block("else");
+                        boolean elseBreaks = statements(no, new HashMap<>(scope), loop);
+                        end();
+                        if (thenBreaks && elseBreaks) return true;
+                    }
+                }
+                case "require" -> line("if (!(" + expr(map(node, "cond"), scope)
+                        + ")) throw new CalcRejection(" + literal(text(node, "code")) + ");");
+                case "for" -> {
+                    var from = path(scope, list(node, "source"));
+                    var element = map(from.type(), "element");
+                    String id = "local" + locals++;
+                    String label = "loop" + locals++;
+                    String collection = "source" + locals++;
+                    line("var " + collection + " = " + from.java() + ";");
+                    block("if (" + collection + " != null)");
+                    block(label + ": for (" + javaType(element) + " " + id + " : List.copyOf(" + collection + "))");
+                    var inner = new HashMap<>(scope);
+                    inner.put(text(node, "name"), new Value(id, element));
+                    statements(list(node, "body"), inner, label);
+                    end();
+                    end();
+                }
+                case "break" -> {
+                    line("break " + loop + ";");
+                    return true;
+                }
+                case "append" -> {
+                    List<String> target = list(node, "target");
+                    assign(scope, target, append(path(scope, target).java(), expr(map(node, "value"), scope)));
+                }
+                case "transfer" -> line("tx.transfer(" + endpoint(scope, list(node, "from")) + ", "
+                        + endpoint(scope, list(node, "to")) + ", " + expr(map(node, "amount"), scope) + ");");
+                default -> throw new IllegalArgumentException("Unknown checked statement " + node.get("op"));
+            }
+        }
+        return false;
+    }
+
+    private String endpoint(Map<String, Value> scope, List<String> path) {
+        var owner = path(scope, path.subList(0, path.size() - 1));
+        var row = row(owner.type());
+        return owner.java() + ", " + row.java() + ".Q_" + row.fields().get(path.getLast()).java();
+    }
+
+    private String expr(Map<String, Object> node, Map<String, Value> scope) {
+        return switch (text(node, "kind")) {
+            case "literal" -> switch (node.get("value")) {
+                case String value when "decimal".equals(map(node, "type").get("kind")) ->
+                        literals.computeIfAbsent(value, ignored -> "NUMBER_" + literals.size());
+                case String value -> literal(value);
+                case Boolean value -> value.toString();
+                case null -> "null";
+                default -> throw new IllegalArgumentException("Unknown checked literal " + node);
+            };
+            case "ref" -> {
+                var value = path(scope, list(node, "path"));
+                yield "BigDecimal".equals(javaType(value.type())) ? "CalcNumbers.bounded(" + value.java() + ")" : value.java();
+            }
+            case "unary" -> {
+                String value = expr(map(node, "value"), scope);
+                yield switch (text(node, "op")) {
+                    case "-" -> "(" + value + ").negate()";
+                    case "+" -> value;
+                    case "!" -> "!(" + value + ")";
+                    default -> throw new IllegalArgumentException("Unknown checked unary operator");
+                };
+            }
+            case "binary" -> binary(text(node, "op"), expr(map(node, "left"), scope), expr(map(node, "right"), scope));
+            case "call" -> call(node, scope);
+            case "new" -> construct(map(node, "type"));
+            case "append" -> append(expr(map(node, "target"), scope), expr(map(node, "value"), scope));
+            default -> throw new IllegalArgumentException("Unknown checked expression " + node.get("kind"));
+        };
+    }
+
+    static String binary(String op, String left, String right) {
+        return switch (op) {
+            case "&&", "||" -> "((" + left + ") " + op + " (" + right + "))";
+            case "<", "<=", ">", ">=" -> "(" + left + ".compareTo(" + right + ") " + op + " 0)";
+            case "==" -> "HostedNumbers.equal(" + left + ", " + right + ")";
+            case "!=" -> "!HostedNumbers.equal(" + left + ", " + right + ")";
+            default -> "CalcNumbers.binary(" + literal(op) + ", " + left + ", " + right + ")";
+        };
+    }
+
+    private String call(Map<String, Object> node, Map<String, Value> scope) {
+        String name = text(node, "name");
+        List<Map<String, Object>> arguments = list(node, "args");
+        var values = arguments.stream().map(arg -> expr(arg, scope)).toList();
+        String first = values.getFirst();
+        return switch (name) {
+            case "abs" -> first + ".abs()";
+            case "min", "max" -> first + "." + name + "(" + values.get(1) + ")";
+            case "roundUp", "roundDown", "roundHalfUp", "roundHalfEven", "floor", "ceil" -> {
+                String mode = "java.math.RoundingMode." + CalcNumbers.rounding(name);
+                var input = arguments.getFirst();
+                if (values.size() == 2 && "binary".equals(input.get("kind")) && "/".equals(input.get("op"))) {
+                    yield "HostedNumbers.divideRounded(" + values.get(1) + ", " + expr(map(input, "left"), scope)
+                            + ", " + expr(map(input, "right"), scope) + ", " + mode + ")";
+                }
+                String places = values.size() == 2 ? values.get(1) : "BigDecimal.ZERO";
+                yield "HostedNumbers.round(" + places + ", " + first + ", " + mode + ")";
+            }
+            default -> prefabClass(prefabs.get(name)) + ".apply(" + String.join(", ", values) + ")";
+        };
+    }
+
+    private static String append(String target, String item) {
+        return "HostedRow.append(" + target + ", " + item + ")";
+    }
+
+    private void line(String value) {
+        source.append("    ".repeat(depth)).append(value).append('\n');
+    }
+
+    private void block(String value) {
+        line(value + " {");
+        depth++;
+    }
+
+    private void end() {
+        depth--;
+        line("}");
+    }
+
+    private static String literal(String text) {
+        var java = new StringBuilder("\"");
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '\\', '"' -> java.append('\\').append(c);
+                case '\n' -> java.append("\\n");
+                case '\r' -> java.append("\\r");
+                default -> {
+                    if (c < 32) java.append(String.format(Locale.ROOT, "\\%03o", (int) c));
+                    else java.append(c);
+                }
+            }
+        }
+        return java.append('"').toString();
+    }
+}
