@@ -27,7 +27,7 @@ import static com.servpp.calc.CalcTree.*;
 
 /** Java source generator for the checked spp-calc/1 representation. */
 public final class HostedJavaGenerator {
-    public static final String VERSION = "6";
+    public static final String VERSION = "7";
 
     public record Source(String className, String java) {
         public Path write(Path root) throws IOException {
@@ -163,14 +163,29 @@ public final class HostedJavaGenerator {
         fixedExecution = emitFixed(body, scope);
         if (fixedExecution) {
             line("public boolean supportsFixedPoint() { return true; }");
+            if (reusableBindings(parameters, pool)) {
+                line("public boolean supportsReusableBindings() { return true; }");
+                block("public void releaseBindings(Call call)");
+                for (var parameter : parameters) {
+                    var value = scope.get(text(parameter, "name"));
+                    if ("in".equals(parameter.get("mode")) || poolRow(value.type(), text(pool, "entity")))
+                        line(value.java() + " = null;");
+                }
+                end();
+            }
             emitFixedReads(map(calc, "queries"), scope);
         }
         block("public void results(Call call, HostedInvocation tx)");
         parameterSlot = 0;
         for (var parameter : parameters) {
             String key = text(parameter, "name");
-            if (!"in".equals(parameter.get("mode")))
-                line("tx.parameter(" + parameterSlot + ", " + literal(key) + ", HostedRow.unwrap(" + scope.get(key).java() + "));");
+            if (!"in".equals(parameter.get("mode"))) {
+                var value = scope.get(key);
+                if (poolRow(value.type(), text(pool, "entity")))
+                    line("tx.poolResult(" + parameterSlot + ", " + literal(key) + ", " + value.java() + ");");
+                else
+                    line("tx.parameter(" + parameterSlot + ", " + literal(key) + ", HostedRow.unwrap(" + value.java() + "));");
+            }
             parameterSlot++;
         }
         end();
@@ -342,6 +357,39 @@ public final class HostedJavaGenerator {
         };
     }
 
+    private static boolean poolRow(Map<String, Object> type, String entity) {
+        if ("collection".equals(type.get("kind"))) type = map(type, "element");
+        return "record".equals(type.get("kind")) && entity.equals(type.get("name"));
+    }
+
+    private boolean reusableBindings(List<Map<String, Object>> parameters, Map<String, Object> pool) {
+        String entity = text(pool, "entity");
+        for (Object declaration : map(pool, "fields").values()) {
+            var type = map(map(declaration), "type");
+            if (!scalar(type) && !"association".equals(type.get("kind"))) return false;
+        }
+        for (var parameter : parameters) {
+            if ("in".equals(parameter.get("mode"))) continue;
+            var type = map(parameter, "type");
+            if (poolRow(type, entity)) continue;
+            if (!independentOutput(type, entity)) return false;
+        }
+        return true;
+    }
+
+    private static boolean independentOutput(Map<String, Object> type, String entity) {
+        if (scalar(type)) return true;
+        if ("collection".equals(type.get("kind"))) return independentOutput(map(type, "element"), entity);
+        if (!"record".equals(type.get("kind")) || poolRow(type, entity) || !type.containsKey("fields")) return false;
+        // Only pool rows and position roles with quantum fields can be borrowed.
+        for (var field : map(type, "fields").values()) {
+            var declaration = map(field);
+            if ("quantum".equals(declaration.get("storage")) || !independentOutput(map(declaration, "type"), entity))
+                return false;
+        }
+        return true;
+    }
+
     private String bind(Map<String, Object> type, String expression, int nesting) {
         return switch (text(type, "kind")) {
             case "record", "association" -> "HostedRow.row(tx, " + expression + ", " + row(type).java() + ".FACTORY)";
@@ -414,6 +462,9 @@ public final class HostedJavaGenerator {
         }
         block("public " + row.java() + "(Map<String, Object> values)");
         line("super(values, " + slots + ");");
+        line("reload();");
+        end();
+        block("public void reload()");
         row.fields().forEach((key, field) -> {
             if (compact(field.type())) {
                 String member = field.java();
