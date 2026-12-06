@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.calc.CalcTree;
 import com.servpp.generator.GeneratorUtil;
+import com.servpp.generator.hosted.HostedPushPublisher;
 import com.servpp.lang.models.PushGroupProjection;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.app.expr.HostedPushJava;
@@ -40,6 +41,27 @@ import static org.junit.Assert.*;
 public class OpexV011RuntimeTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void orderBookHostedJavaMatchesGolden() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = copyFixture(root);
+        var inspected = new AtomicReference<SppDomain>();
+        GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), root.resolve("java").toFile(),
+                "generated", null, project -> inspected.set(project.getDomain("opexv11")));
+        var domain = inspected.get();
+        Path generated = Files.createDirectory(root.resolve("push"));
+        HostedPushPublisher.writeSources(domain, PushGroupProjection.describe(domain), generated);
+        String relative = "spp/gen/opexv11/Push_OrderBook.java";
+        Path actual = generated.resolve("src").resolve(relative);
+        Path golden = Path.of("src/test/resources/golden").resolve(relative);
+        if (Boolean.getBoolean("spp.golden.update")) {
+            Files.createDirectories(golden.getParent());
+            Files.copy(actual, golden, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+        assertTrue("Missing " + golden + ". To update it, use -Dspp.golden.update=true", Files.isRegularFile(golden));
+        assertEquals("Generated OPEX Java changed. Review the diff before using -Dspp.golden.update=true",
+                Files.readString(golden), Files.readString(actual));
+    }
+
     @Test public void orderBookGroupIncludesCancelAndScheduledRound() throws Exception {
         Path root = temporary.newFolder().toPath();
         Path source = copyFixture(root);
@@ -62,7 +84,7 @@ public class OpexV011RuntimeTest {
         assertTrue(pushed.contains("private long field_qty"));
         assertTrue(pushed.contains("private PushDecimal.Int128 field_priority"));
         assertTrue(pushed.contains("HostedPushNumbers.transferProductWord("));
-        assertTrue(pushed.contains(">range("));
+        assertTrue(pushed.contains(".field_bids.range("));
         assertTrue(pushed.contains("call.retirementCandidate("));
         assertTrue(pushed.contains("call.beforeWord("));
         assertTrue(pushed.contains("call.output(0,"));
@@ -107,7 +129,7 @@ public class OpexV011RuntimeTest {
         if ("protobuf".equals(System.getProperty("opex.v011.encoding")))
             rules = rules.replace("reconcile, cancelOrder;", "reconcile, cancelOrder encoding protobuf;");
         if (!Boolean.parseBoolean(System.getProperty("opex.v011.ring", "true")))
-            rules = rules.replace("bind BookQueue.items : ring;\n", "");
+            rules = rules.replaceAll("(?m)^bind (BookQueue|MarketAccount)\\.\\w+ : ring;\\R", "");
         Files.writeString(app, rules);
         GeneratedDatabaseFixture.run(root, source, "opexv11", Replay.class, cases.toString(), runner != null);
         if (capture == null) {

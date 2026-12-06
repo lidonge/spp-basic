@@ -3,6 +3,9 @@ application opexv11App { deploy opexv11; }
 push group OrderBook services recordBuy, recordSell, reconcile, cancelOrder;
 check pushdown strict;
 bind BookQueue.items : ring;
+bind MarketAccount.bids : ring;
+bind MarketAccount.asks : ring;
+bind MarketAccount.fresh : ring;
 schedule reconcile after recordBuy, recordSell;
 rollback checkReconciled after reconcile;
 

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.StringJoiner;
 import java.util.stream.Collectors;
 
@@ -28,6 +29,7 @@ public final class HostedPushJava {
     private final Map<String, SppService> functions = new LinkedHashMap<>();
     private final StringBuilder helpers = new StringBuilder();
     private final Map<String, String> numbers = new LinkedHashMap<>();
+    private Set<SppLocalVar> assignedLocals = Set.of();
     private int temporary;
 
     private HostedPushJava(SppDomain domain) {
@@ -97,8 +99,9 @@ public final class HostedPushJava {
             method(methods, next.getValue());
             generated.add(next.getKey());
         }
-        var retirement = retirementMethods();
-        var layouts = layouts();
+        var retiring = retirementTypes();
+        var retirement = retirementMethods(retiring);
+        var layouts = layouts(retiring);
         var constants = new StringBuilder();
         numbers.forEach((value, name) -> constants.append("private static final BigDecimal ").append(name)
                 .append(" = HostedPushNumbers.literal(").append(quote(value)).append(");\n"));
@@ -109,6 +112,7 @@ public final class HostedPushJava {
                 import com.servpp.calc.CalcRejection;
                 import com.servpp.hosted.spi.HostedPushInvocation;
                 import com.servpp.hosted.spi.HostedPushRow;
+                import com.servpp.hosted.spi.HostedPushRow.LocalArray;
                 import com.servpp.hosted.spi.PushDecimal;
                 import com.servpp.hosted.spi.HostedPushNumbers;
                 import com.servpp.hosted.spi.HostedPushUnit;
@@ -207,11 +211,17 @@ public final class HostedPushJava {
         }
         out.append(") {\n");
         var parameters = List.copyOf(scope.entrySet());
-        statements(out, service.getDeclaredJavaStatements(), scope);
+        var statements = service.getDeclaredJavaStatements();
+        assignedLocals = new java.util.HashSet<>();
+        collectLocalAssignments(statements, assignedLocals);
+        statements(out, statements, scope);
         if (service.isDeclaredQuantumService()) {
-            out.append("call.beginRetirement();\n");
+            boolean retires = parameters.stream().anyMatch(parameter -> parameter.getValue().getType() instanceof SppClass type
+                    && participant(type) && mayRetire(type, new java.util.HashSet<>()));
+            if (retires) out.append("call.beginRetirement();\n");
             for (var parameter : parameters) {
-                if (parameter.getValue().getType() instanceof SppClass type && participant(type))
+                if (parameter.getValue().getType() instanceof SppClass type && participant(type)
+                        && mayRetire(type, new java.util.HashSet<>()))
                     out.append("retire_").append(javaName(type.getName())).append("(call, ").append(parameter.getKey()).append(");\n");
             }
         }
@@ -227,6 +237,14 @@ public final class HostedPushJava {
         out.append("}\n");
     }
 
+    private boolean mayRetire(SppClass type, Set<SppClass> seen) {
+        if (type.getRetireCondition() != null) return true;
+        if (!seen.add(type)) return false;
+        for (var field : type.getSppFieldList())
+            if (field.getType() instanceof SppClass child && participant(child) && mayRetire(child, seen)) return true;
+        return false;
+    }
+
     private void collect(SppClass type) {
         if (participants.putIfAbsent(type.getName(), type) != null) return;
         for (var field : type.getSppFieldList()) {
@@ -234,8 +252,7 @@ public final class HostedPushJava {
         }
     }
 
-    private String retirementMethods() {
-        var out = new StringBuilder();
+    private Set<SppClass> retirementTypes() {
         var retiring = new java.util.HashSet<SppClass>();
         for (var type : participants.values())
             if (type.getRetireCondition() != null) retiring.add(type);
@@ -243,6 +260,31 @@ public final class HostedPushJava {
                 .anyMatch(field -> retiring.contains(field.getType()))).toList())) {
             // Propagate to every ancestor, including classes in mutually recursive layouts.
         }
+        return retiring;
+    }
+
+    private static boolean localRetirementPredicate(IExpression expression) {
+        return switch (expression) {
+            case null -> true;
+            case Literal ignored -> true;
+            case EnumValue ignored -> true;
+            case CalculationReference reference -> {
+                String path = reference.getValue();
+                String root = "$sppRetire.";
+                if (path.startsWith(root)) path = path.substring(root.length());
+                if ("length".equals(reference.collectionMember)) path = path.substring(0, path.lastIndexOf('.'));
+                yield reference.filterReceiver == null && path.indexOf('.') < 0;
+            }
+            case ConditionalExpression choice -> localRetirementPredicate(choice.getCondition())
+                    && localRetirementPredicate(choice.getWhenTrue()) && localRetirementPredicate(choice.getWhenFalse());
+            case IOperationExpression operation -> localRetirementPredicate(operation.getLeft())
+                    && localRetirementPredicate(operation.getRight());
+            default -> false;
+        };
+    }
+
+    private String retirementMethods(Set<SppClass> retiring) {
+        var out = new StringBuilder();
         for (var type : participants.values()) {
             String name = "retire_" + javaName(type.getName());
             var scope = new LinkedHashMap<String, SppLocalVar>();
@@ -312,6 +354,35 @@ public final class HostedPushJava {
         }
     }
 
+    private static void collectLocalAssignments(List<IJavaStatement> statements, Set<SppLocalVar> assigned) {
+        for (var statement : statements) {
+            switch (statement) {
+                case CalculationRule rule -> {
+                    collectLocalAssignments(rule.getWhenTrue(), assigned);
+                    collectLocalAssignments(rule.getWhenFalse(), assigned);
+                }
+                case CalculationControl control -> collectLocalAssignments(control.body, assigned);
+                case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation
+                        && operation.getLeft() instanceof CalculationReference target && target.local
+                        && target.field == target.root -> assigned.add(target.root);
+                default -> { }
+            }
+        }
+    }
+
+    private SppLocalVar localStorage(CalculationControl control, LinkedHashMap<String, SppLocalVar> scope) {
+        var local = control.local;
+        if (control.condition == null || !decimal(local.getType()) || precision(local) != 0
+                || assignedLocals.contains(local)) return local;
+        Integer scale = unitsScale(control.condition, scope);
+        if (scale == null) return local;
+        Word initializer = wordExpression(control.condition, scope, scale, true);
+        if (initializer == null || initializer.digits > 18) return local;
+        var storage = new SppLocalVar(local.getType(), local.getName());
+        storage.setDeclaredNumericSpecification(local.getType().getName() + "(18," + scale + ")");
+        return storage;
+    }
+
     private void control(StringBuilder out, CalculationControl control, LinkedHashMap<String, SppLocalVar> scope) {
         switch (control.kind) {
             case EMPTY -> { }
@@ -324,34 +395,43 @@ public final class HostedPushJava {
             }
             case LOCAL -> {
                 String name = variable(control.local.getName(), true);
+                var local = control.local.getArrayDimension() == 0 ? localStorage(control, scope) : control.local;
                 if (control.local.getArrayDimension() == 1) {
                     String element = javaType(control.local.getType());
                     out.append("LocalArray<").append(element).append("> ").append(name)
-                            .append(" = call.create(new LocalArray<").append(element).append(">());\n");
+                            .append(" = call.localArray();\n");
                     if (control.condition != null)
                         replace(out, new Address(name, null), expression(control.condition, scope));
                 } else {
-                    boolean compact = compact(control.local);
-                    out.append(compact ? "long" : javaType(control.local.getType())).append(" ").append(name);
+                    boolean compact = compact(local);
+                    out.append(compact ? "long" : javaType(local.getType())).append(" ").append(name);
                     if (control.condition != null) {
-                        String value = compact ? units(control.condition, scope, scale(control.local), true) : null;
-                        if (value != null) value = "HostedPushNumbers.fitWord(" + value + ", " + limit(control.local) + ")";
+                        String value = compact ? units(control.condition, scope, scale(local), true) : null;
+                        if (value != null) value = "HostedPushNumbers.fitWord(" + value + ", " + limit(local) + ")";
                         else {
                             value = expression(control.condition, scope);
-                            value = compact ? word(control.local, value, rounding(control.local)) : convert(control.local, value);
+                            value = compact ? word(local, value, rounding(local)) : convert(local, value);
                         }
                         out.append(" = ").append(value);
                     }
                     out.append(";\n");
                 }
-                scope.put(name, control.local);
+                scope.put(name, local);
                 statements(out, control.body, scope);
             }
             case EACH -> {
                 String name = variable(control.local.getName(), true);
                 if (!participant(control.local.getType())) throw unsupported("non-participant foreach");
-                out.append("for (").append(javaType(control.local.getType())).append(" ").append(name)
-                        .append(" : ").append(expression(control.condition, scope)).append(") {\n");
+                String iterator = foreachIterator(control, scope);
+                if (iterator == null) {
+                    out.append("for (").append(javaType(control.local.getType())).append(" ").append(name)
+                            .append(" : ").append(expression(control.condition, scope)).append(") {\n");
+                } else {
+                    String cursor = "$cursor" + temporary++;
+                    out.append("for (var ").append(cursor).append(" = ").append(iterator).append("; ")
+                            .append(cursor).append(".hasNext();) {\nvar ").append(name).append(" = ")
+                            .append(cursor).append(".next();\n");
+                }
                 var nested = new LinkedHashMap<>(scope);
                 nested.put(name, control.local);
                 statements(out, control.body, nested);
@@ -359,6 +439,46 @@ public final class HostedPushJava {
             }
             default -> throw unsupported(control.kind.name());
         }
+    }
+
+    private String foreachIterator(CalculationControl control, LinkedHashMap<String, SppLocalVar> scope) {
+        IExpression source = control.condition;
+        boolean reverse = source instanceof OperationExpression operation && operation.collectionDimension == 1
+                && operation.getLeft() == null && "-".equals(operation.getOperation().getOperator());
+        if (reverse) source = ((OperationExpression) source).getRight();
+        if (!(source instanceof ArrayExpression filter) || filter.member != null) return null;
+        var range = range(filter, scope);
+        if (range == null || !domain.usesRingArray(range.array.field)
+                || mayModifyCollection(control.body, range.array.field)) return null;
+
+        String method = "iterate_" + temporary++;
+        String fallback = filter(filter, scope, true);
+        if (reverse) fallback += ".reversed()";
+        helpers.append("private static java.util.Iterator<").append(javaType(filter.getReturnType()))
+                .append("> ").append(method).append("(HostedPushInvocation call");
+        helperParameters(scope);
+        helpers.append(") {\nvar ordered = ").append(range.array.owner).append(".").append(member(range.array.field))
+                .append(";\nif (ordered == null || ordered.elements().isEmpty()) return java.util.Collections.emptyIterator();\n")
+                .append("var cursor = ordered.orderIterator(").append(quote(range.comparison)).append(", ")
+                .append(expression(range.bound, scope)).append(", ").append(reverse)
+                .append(");\nreturn cursor == null ? ").append(fallback).append(".iterator() : cursor; }\n");
+        return method + "(call, " + String.join(", ", scope.keySet()) + ")";
+    }
+
+    private static boolean mayModifyCollection(List<IJavaStatement> statements, SppField collection) {
+        for (var statement : statements) {
+            boolean modifies = switch (statement) {
+                case CalculationRule rule -> mayModifyCollection(rule.getWhenTrue(), collection)
+                        || mayModifyCollection(rule.getWhenFalse(), collection);
+                case CalculationControl control -> mayModifyCollection(control.children(), collection);
+                case CalculationServiceCall call -> true;
+                case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation ->
+                        !(operation.getLeft() instanceof CalculationReference target) || target.field == collection;
+                default -> false;
+            };
+            if (modifies) return true;
+        }
+        return false;
     }
 
     private void assign(StringBuilder out, Reference target, IExpression right, String compound,
@@ -384,9 +504,12 @@ public final class HostedPushJava {
                 writeWord(out, address, local, "HostedPushNumbers.fitWord(" + value + ", " + limit(local) + ")");
                 return;
             }
-            String product = compound == null ? productArguments(right, scope) : null;
+            String product = compound == null || "+".equals(compound) || "-".equals(compound)
+                    ? productArguments(right, scope) : null;
             if (product != null) {
-                writeWord(out, address, local, "HostedPushNumbers.productWord(" + product
+                String operation = compound == null ? "productWord(" : "accumulateProductWord("
+                        + units(target, scope, scale(local), false) + ", " + "-".equals(compound) + ", ";
+                writeWord(out, address, local, "HostedPushNumbers." + operation + product
                         + ", " + scale(local) + ", " + limit(local) + ", RoundingMode." + rounding(local) + ")");
                 return;
             }
@@ -399,8 +522,9 @@ public final class HostedPushJava {
                     String name = "$removed" + temporary++;
                     out.append(javaType(local.getType())).append(" ").append(name).append(" = ").append(value).append(";\n");
                     checkRemovable(out, (SppClass) local.getType(), name);
-                    out.append("call.remove(").append(address.owner).append(", ").append(address.arrayField())
-                            .append(", ").append(name).append(");\n");
+                    if (field == null) out.append(address.owner).append(".remove(").append(name).append(");\n");
+                    else out.append("call.remove(").append(address.owner).append(", ").append(address.arrayField())
+                                .append(", ").append(name).append(");\n");
                 }
             } else replace(out, address, value);
             return;
@@ -432,13 +556,18 @@ public final class HostedPushJava {
 
     private String append(Address array, String value) {
         var field = array.field;
-        String key = field == null ? null : field.getArrayOrderKey();
+        if (field == null) return array.owner + ".append(" + value + ");";
+        String key = field.getArrayOrderKey();
         String order = key == null ? "null" : readField(value, field((SppClass) field.getType(), key));
         return "call.append(" + array.owner + ", " + array.arrayField() + ", " + value + ", " + order
-                + ", " + (field != null && field.isArrayUnique()) + ", " + domain.usesRingArray(field) + ");";
+                + ", " + field.isArrayUnique() + ", " + domain.usesRingArray(field) + ");";
     }
 
     private void replace(StringBuilder out, Address array, String values) {
+        if (array.field == null) {
+            out.append(array.owner).append(".replace(").append(values).append(");\n");
+            return;
+        }
         String name = "$elements" + temporary++;
         out.append("{ var ").append(name).append(" = ").append(values).append(";\ncall.clear(")
                 .append(array.owner).append(", ").append(array.arrayField()).append(");\n")
@@ -447,9 +576,13 @@ public final class HostedPushJava {
     }
 
     private void checkRemovable(StringBuilder out, SppClass type, String value) {
-        for (var field : type.getSppFieldList()) if (field.isQuantum())
-            out.append("if (").append(readField(value, field))
-                    .append(".signum() != 0) throw new CalcRejection(\"QUANTUM_ARRAY_ELEMENT_NOT_EMPTY\");\n");
+        for (var field : type.getSppFieldList()) {
+            if (!field.isQuantum()) continue;
+            String quantity = compact(field) ? "HostedPushNumbers.zeroWord(" + value + "." + member(field) + ")"
+                    : readField(value, field) + ".signum()";
+            out.append("if (").append(quantity)
+                    .append(" != 0) throw new CalcRejection(\"QUANTUM_ARRAY_ELEMENT_NOT_EMPTY\");\n");
+        }
     }
 
     private String expression(IExpression expression, LinkedHashMap<String, SppLocalVar> scope) {
@@ -488,7 +621,7 @@ public final class HostedPushJava {
         if (address.field == null) {
             var parameter = scope.get(address.owner);
             if (parameter.getArrayDimension() == 1)
-                return "HostedPushRow.elements(" + address.owner + ".items)";
+                return address.owner + ".elements()";
             if (compact(parameter))
                 return "HostedPushNumbers.decimal(" + address.owner + ", " + scale(parameter) + ")";
             return address.owner;
@@ -498,6 +631,12 @@ public final class HostedPushJava {
 
     private String selection(ArrayExpression array, LinkedHashMap<String, SppLocalVar> scope) {
         if (array.member != null) {
+            if (("first".equals(array.member) || "last".equals(array.member))
+                    && array.source instanceof ArrayExpression filter && filter.member == null) {
+                var ordered = range(filter, scope);
+                if (ordered != null && "==".equals(ordered.comparison))
+                    return orderLookup(filter, ordered, scope, "last".equals(array.member));
+            }
             String values = array.source instanceof ArrayExpression filter && filter.member == null
                     ? filter(filter, scope, false) : expression(array.source, scope);
             return switch (array.member) {
@@ -546,6 +685,29 @@ public final class HostedPushJava {
                     && reference.collectionMember == null;
     }
 
+    private String orderLookup(ArrayExpression array, Range range, LinkedHashMap<String, SppLocalVar> scope,
+                               boolean last) {
+        String method = "lookup_" + temporary++;
+        String fallback = first(filter(array, scope, false), last);
+        helpers.append("private static ").append(javaType(array.getReturnType())).append(" ").append(method)
+                .append("(HostedPushInvocation call");
+        helperParameters(scope);
+        helpers.append(") {\nvar ordered = ").append(range.array.owner).append(".").append(member(range.array.field))
+                .append(";\nif (ordered == null || ordered.elements().isEmpty()) return null;\n")
+                .append("if (ordered.hasOrderLookup()) { Object key = ").append(expression(range.bound, scope))
+                .append("; if (key != null) return ordered.orderLookup(key, ").append(last).append("); }\n")
+                .append("return ").append(fallback).append("; }\n");
+        return method + "(call, " + String.join(", ", scope.keySet()) + ")";
+    }
+
+    private void helperParameters(LinkedHashMap<String, SppLocalVar> scope) {
+        for (var parameter : scope.entrySet())
+            helpers.append(", ").append(parameter.getValue().getArrayDimension() == 1
+                    ? "LocalArray<" + javaType(parameter.getValue().getType()) + ">"
+                    : compact(parameter.getValue()) ? "long" : javaType(parameter.getValue().getType()))
+                    .append(" ").append(parameter.getKey());
+    }
+
     private String filter(ArrayExpression array, LinkedHashMap<String, SppLocalVar> scope, boolean snapshot) {
         String method = "filter_" + temporary++;
         String source = expression(array.source, scope);
@@ -557,16 +719,12 @@ public final class HostedPushJava {
         String type = javaType(array.getReturnType());
         helpers.append("private static List<").append(type).append("> ").append(method)
                 .append("(HostedPushInvocation call, List<").append(type).append("> values");
-        for (var parameter : scope.entrySet())
-            helpers.append(", ").append(parameter.getValue().getArrayDimension() == 1
-                    ? "LocalArray<" + javaType(parameter.getValue().getType()) + ">"
-                    : compact(parameter.getValue()) ? "long" : javaType(parameter.getValue().getType()))
-                    .append(" ").append(parameter.getKey());
+        helperParameters(scope);
         helpers.append(") {\n");
         if (range != null) {
-            helpers.append("if (values.isEmpty()) return values;\nvar range = call.<").append(type)
-                    .append(">range(").append(range.array.owner).append(", ").append(range.array.arrayField())
-                    .append(", ").append(quote(range.comparison)).append(", ").append(expression(range.bound, scope))
+            helpers.append("if (values.isEmpty()) return values;\nvar range = ").append(range.array.owner)
+                    .append(".").append(member(range.array.field)).append(".range(")
+                    .append(quote(range.comparison)).append(", ").append(expression(range.bound, scope))
                     .append(", ").append(snapshot).append(");\nif (range != null) return range;\n");
         }
         helpers.append("var filtered = new ArrayList<").append(type).append(">();\nfor (")
@@ -776,8 +934,18 @@ public final class HostedPushJava {
         String nextCredit = "$credit" + temporary++;
         out.append("var ").append(nextDebit).append(" = ").append(nextQuantum(source, debit, amount, true)).append(";\n")
                 .append("var ").append(nextCredit).append(" = ").append(nextQuantum(target, credit, amount, false)).append(";\n");
-        quantumWrite(out, source, debit, nextDebit);
-        quantumWrite(out, target, credit, nextCredit);
+        if (compact(debit) && compact(credit)) {
+            String debitField = source + "." + member(debit);
+            String creditField = target + "." + member(credit);
+            out.append("call.beforeTransfer(").append(source).append(", ").append(slot(debit)).append(", ")
+                    .append(debitField).append(", ").append(target).append(", ").append(slot(credit)).append(", ")
+                    .append(creditField).append(");\n")
+                    .append(debitField).append(" = ").append(nextDebit).append(";\n")
+                    .append(creditField).append(" = ").append(nextCredit).append(";\n");
+        } else {
+            quantumWrite(out, source, debit, nextDebit);
+            quantumWrite(out, target, credit, nextCredit);
+        }
         out.append("} }\n");
     }
 
@@ -797,6 +965,7 @@ public final class HostedPushJava {
     }
 
     private Integer unitsScale(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
+        if (lengthExpression(expr)) return 0;
         if (expr instanceof Reference reference && numericExpression(reference)
                 && !(reference instanceof CalculationReference resolved
                 && (resolved.field instanceof SppConstant || resolved.collectionMember != null))) {
@@ -813,7 +982,18 @@ public final class HostedPushJava {
                 && List.of("(", "+", "-").contains(operation.getOperation().getOperator())) {
             return unitsScale(operation.getRight(), scope);
         }
+        if (expr instanceof CalculationFunction function && List.of("abs", "min", "max").contains(function.getName())) {
+            Integer scale = unitsScale(function.getArguments().getFirst(), scope);
+            if (function.getArguments().size() == 1) return scale;
+            Integer other = unitsScale(function.getArguments().get(1), scope);
+            return scale == null || other == null ? null : Math.max(scale, other);
+        }
         return null;
+    }
+
+    private static boolean lengthExpression(IExpression value) {
+        return value instanceof CalculationReference reference && "length".equals(reference.collectionMember)
+                || value instanceof ArrayExpression array && "length".equals(array.member);
     }
 
     private record Word(String code, int digits) { }
@@ -824,6 +1004,12 @@ public final class HostedPushJava {
     }
 
     private Word wordExpression(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int scale, boolean nullable) {
+        if (lengthExpression(expr)) {
+            if (scale > 8) return null;
+            String length = collectionLength(expr, scope);
+            return new Word(scale == 0 ? "(long) (" + length + ")"
+                    : "(" + length + " * 1" + "0".repeat(scale) + "L)", 10 + scale);
+        }
         String text = switch (expr) {
             case Literal literal when numericExpression(literal) -> literal.getValue();
             case CalculationReference reference when reference.field instanceof SppConstant constant
@@ -894,6 +1080,19 @@ public final class HostedPushJava {
         return null;
     }
 
+    private String collectionLength(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
+        if (expr instanceof ArrayExpression array) {
+            String values = array.source instanceof ArrayExpression selection && selection.member == null
+                    ? filter(selection, scope, false) : expression(array.source, scope);
+            return values + ".size()";
+        }
+        var reference = (CalculationReference) expr;
+        var path = new CalculationReference();
+        path.setValue(reference.getValue().substring(0, reference.getValue().lastIndexOf('.')));
+        path.local = reference.local;
+        return reference(path, scope) + ".size()";
+    }
+
     private static int precision(SppLocalVar field) {
         var specification = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
         return specification == null || !decimal(field.getType()) ? 0 : specification[0];
@@ -943,33 +1142,18 @@ public final class HostedPushJava {
         };
     }
 
-    private String layouts() {
+    private String layouts(Set<SppClass> retiring) {
         var out = new StringBuilder("""
                 public boolean typedStorage() { return true; }
                 public HostedPushRow newRow(String type) {
-                    if ("$array".equals(type)) return new LocalArray<>();
                 """);
         for (var type : participants.values())
             out.append("if (").append(quote(type.getName())).append(".equals(type)) return new ")
                     .append(javaType(type)).append("();\n");
         out.append("return null; }\npublic boolean acyclicStorage() { return ").append(acyclicStorage()).append("; }\n");
-        out.append("""
-                private static final class LocalArray<E extends HostedPushRow> extends HostedPushRow {
-                    private static final String[] FIELDS = {"$items"};
-                    private static final int[] LINKS = {0};
-                    private Array<E> items;
-                    public String storageType() { return "$array"; }
-                    public int[] storageLinks() { return LINKS; }
-                    public String[] fieldNames() { return FIELDS; }
-                    public Object field(int slot) { return items; }
-                    @SuppressWarnings("unchecked")
-                    public void restoreField(int slot, Object value) { items = (Array<E>) value; }
-                    public int precision(int slot) { return 0; }
-                    public int scale(int slot) { return 0; }
-                    public boolean quantum(int slot) { return false; }
-                }
-                """);
-        for (var type : participants.values()) layout(out, type);
+        boolean localRetirement = participants.values().stream()
+                .allMatch(type -> localRetirementPredicate(type.getRetireCondition()));
+        for (var type : participants.values()) layout(out, type, !localRetirement || retiring.contains(type));
         return out.toString();
     }
 
@@ -989,9 +1173,10 @@ public final class HostedPushJava {
         return acyclic;
     }
 
-    private void layout(StringBuilder out, SppClass type) {
+    private void layout(StringBuilder out, SppClass type, boolean tracksRetirement) {
         var fields = type.getSppFieldList();
         out.append("private static final class ").append(javaType(type)).append(" extends HostedPushRow {\n");
+        if (!tracksRetirement) out.append("public boolean tracksRetirement() { return false; }\n");
         out.append("public String storageType() { return ").append(quote(type.getName())).append("; }\n");
         out.append("private static final String[] FIELDS = {")
                 .append(fields.stream().map(field -> quote(field.getName())).collect(Collectors.joining(", ")))
