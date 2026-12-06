@@ -7,7 +7,6 @@ bind MarketAccount.bids : ring;
 bind MarketAccount.asks : ring;
 bind MarketAccount.fresh : ring;
 schedule reconcile after recordBuy, recordSell;
-rollback checkReconciled after reconcile;
 
 quantumStore localValues {
     attribute MarketAccount.cash;

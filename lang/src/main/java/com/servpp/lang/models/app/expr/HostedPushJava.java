@@ -466,7 +466,8 @@ public final class HostedPushJava {
                 .append("> ").append(method).append("(HostedPushInvocation call");
         helperParameters(scope);
         helpers.append(") {\nvar ordered = ").append(range.array.owner).append(".").append(member(range.array.field))
-                .append(";\nif (ordered == null || ordered.elements().isEmpty()) return java.util.Collections.emptyIterator();\n")
+                .append(";\nif (ordered == null || ordered.elements().isEmpty()) return List.<")
+                .append(javaType(filter.getReturnType())).append(">of().iterator();\n")
                 .append("var cursor = ordered.orderIterator(").append(quote(range.comparison)).append(", ")
                 .append(expression(range.bound, scope)).append(", ").append(reverse)
                 .append(");\nreturn cursor == null ? ").append(fallback).append(".iterator() : cursor; }\n");

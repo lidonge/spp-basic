@@ -68,8 +68,7 @@ public class OpexV011RuntimeTest {
         Path app = source.resolve("opexv11.app");
         String group = "push group OrderBook services recordBuy, recordSell, reconcile";
         String strict = ";\ncheck pushdown strict;\n";
-        String original = Files.readString(app).replace(group + ", cancelOrder" + strict, "")
-                .replace("rollback checkReconciled after reconcile;\n", "");
+        String original = Files.readString(app).replace(group + ", cancelOrder" + strict, "");
         var yaml = root.resolve("yaml").toFile();
         var java = root.resolve("java").toFile();
         var inspected = new AtomicReference<SppDomain>();
@@ -82,7 +81,7 @@ public class OpexV011RuntimeTest {
         assertTrue(pushed.contains("class Row_QueueItem extends HostedPushRow"));
         assertTrue(pushed.contains("private Array<Row_QueueItem> field_items"));
         assertTrue(pushed.contains("private long field_qty"));
-        assertTrue(pushed.contains("private PushDecimal.Int128 field_priority"));
+        assertTrue(pushed.contains("field_acceptNo") && !pushed.contains("field_priority"));
         assertTrue(pushed.contains("HostedPushNumbers.transferProductWord("));
         assertTrue(pushed.contains(".field_bids.range("));
         assertTrue(pushed.contains("call.retirementCandidate("));
@@ -98,10 +97,11 @@ public class OpexV011RuntimeTest {
         assertEquals("MarketAccount", fields.get("market.symbol").path("keyOf").asText());
         assertEquals("Position", fields.get("pay.account").path("keyOf").asText());
         assertEquals("Position", fields.get("settlement.receive.account").path("keyOf").asText());
-        assertEquals("Position", fields.get("settlement.baseFee.account").path("keyOf").asText());
-        assertEquals("Position", fields.get("settlement.quoteFee.account").path("keyOf").asText());
+        assertFalse(fields.containsKey("market.baseFee.account"));
+        assertFalse(fields.containsKey("market.quoteFee.account"));
         assertEquals(18, fields.get("request.quantity").path("precision").asInt());
-        assertEquals(10, fields.get("request.quantity").path("scale").asInt());
+        assertEquals(6, fields.get("request.quantity").path("scale").asInt());
+        assertEquals(8, fields.get("request.price").path("scale").asInt());
         assertTrue(fields.containsKey("config.baseScale"));
         assertTrue(fields.containsKey("config.quoteScale"));
         assertFalse(fields.containsKey("config.available"));
@@ -109,7 +109,7 @@ public class OpexV011RuntimeTest {
         assertFalse(fields.containsKey("market.cash"));
         assertFalse(fields.containsKey("pay.balance"));
         assertEquals("reconcile", buy.path("after").get(0).path("service").asText());
-        assertEquals(List.of(4, 3, 5, 6), JSON.convertValue(buy.path("after").get(0).path("arguments"), List.class));
+        assertEquals(List.of(5, 4, 6), JSON.convertValue(buy.path("after").get(0).path("arguments"), List.class));
 
         Files.writeString(app, original + group + strict);
         var error = assertThrows(MojoFailureException.class,
@@ -138,7 +138,12 @@ public class OpexV011RuntimeTest {
                     JSON.convertValue(last.path("fills"), List.class));
             assertEquals("BID 100 low:0.5", last.path("depth").get(0).asText());
             var constraints = Files.readAllLines(root.resolve("v011-traces/constraints.jsonl"));
-            assertEquals("REJECT FOK_SHORT", JSON.readTree(constraints.get(2)).path("result").asText());
+            var before = JSON.readTree(constraints.get(1));
+            var killed = JSON.readTree(constraints.get(2));
+            assertEquals("REJECT FOK_SHORT", killed.path("result").asText());
+            assertTrue(killed.path("fills").isEmpty());
+            for (String field : List.of("balances", "depth", "orders"))
+                assertEquals(field, before.path(field), killed.path(field));
             assertEquals(List.of("trade market low 100 1", "cancel market 1"),
                     JSON.convertValue(JSON.readTree(constraints.get(3)).path("events"), List.class));
             assertEquals(List.of("trade budget high 110 1.5", "cancel budget 1.5"),
@@ -146,6 +151,20 @@ public class OpexV011RuntimeTest {
             assertEquals("REJECT FOK_SHORT", JSON.readTree(constraints.get(5)).path("result").asText());
             assertEquals("funded high 110 0.5", JSON.readTree(constraints.get(6)).path("fills").get(0).asText());
             assertTrue(JSON.readTree(constraints.get(6)).path("depth").isEmpty());
+            var exact = JSON.readTree(constraints.get(8));
+            assertEquals("exact exact-ask 100 1", exact.path("fills").get(0).asText());
+            assertEquals("FILLED 1", exact.path("orders").path("exact").asText());
+            assertEquals("580 / 0", exact.path("balances").path("taker|USDT").asText());
+
+            var capped = Files.readAllLines(root.resolve("v011-traces/market-sell-floor.jsonl"));
+            var refused = JSON.readTree(capped.get(2));
+            assertEquals("REJECT ORDER_NOT_FOUND", refused.path("result").asText());
+            assertEquals(JSON.readTree(capped.get(1)).path("depth"), refused.path("depth"));
+            var marketSell = JSON.readTree(capped.get(3));
+            assertEquals(List.of("trade market high 110 1", "cancel market 1"),
+                    JSON.convertValue(marketSell.path("events"), List.class));
+            assertEquals("BID 90 low:1", marketSell.path("depth").get(0).asText());
+            assertEquals("110 / 0", marketSell.path("balances").path("seller|USDT").asText());
         }
     }
 
@@ -162,7 +181,7 @@ public class OpexV011RuntimeTest {
 
     private static Path writeCases(Path root) throws Exception {
         Path cases = OpexLocalRuntimeTest.writeBidSweep(root);
-        Files.writeString(cases.resolve("index.txt"), "bid-sweep\nconstraints\n");
+        Files.writeString(cases.resolve("index.txt"), "bid-sweep\nconstraints\nmarket-sell-floor\n");
         Files.writeString(cases.resolve("constraints.json"), """
                 {
                   "pairs": [{"pair": "BTC_USDT", "leftFraction": "0.5"}],
@@ -174,7 +193,21 @@ public class OpexV011RuntimeTest {
                     {"op":"new","ref":"market","user":"taker","side":"BID","qty":"2","price":"105","tif":"IOC","type":"MARKET"},
                     {"op":"new","ref":"budget","user":"taker","side":"BID","qty":"3","price":"110","tif":"IOC_BUDGET","budget":"165"},
                     {"op":"new","ref":"unfunded","user":"taker","side":"BID","qty":"0.5","price":"110","tif":"FOK_BUDGET","budget":"50"},
-                    {"op":"new","ref":"funded","user":"taker","side":"BID","qty":"0.5","price":"110","tif":"FOK_BUDGET","budget":"55"}
+                    {"op":"new","ref":"funded","user":"taker","side":"BID","qty":"0.5","price":"110","tif":"FOK_BUDGET","budget":"55"},
+                    {"op":"new","ref":"exact-ask","user":"maker","side":"ASK","qty":"1","price":"100"},
+                    {"op":"new","ref":"exact","user":"taker","side":"BID","qty":"1","price":"105","tif":"FOK"}
+                  ]
+                }
+                """);
+        Files.writeString(cases.resolve("market-sell-floor.json"), """
+                {
+                  "pairs": [{"pair": "BTC_USDT"}],
+                  "users": {"buyer": {"balances": {"USDT":"1000"}}, "seller": {"balances": {"BTC":"2"}}},
+                  "commands": [
+                    {"op":"new","ref":"low","user":"buyer","side":"BID","qty":"1","price":"90"},
+                    {"op":"new","ref":"high","user":"buyer","side":"BID","qty":"1","price":"110"},
+                    {"op":"cancel","ref":"high","user":"seller"},
+                    {"op":"new","ref":"market","user":"seller","side":"ASK","qty":"2","price":"100","tif":"IOC","type":"MARKET"}
                   ]
                 }
                 """);
@@ -225,7 +258,7 @@ public class OpexV011RuntimeTest {
 
         public static void main(String[] args) throws Exception {
             for (String name : List.of("checkOrderMarket", "checkBuyFunding", "checkSellFunding", "checkOrderTicks",
-                    "checkTimeInForce", "checkReconciled", "checkCanceled", "marketSellLimit",
+                    "checkTimeInForce", "checkCanceled",
                     "reconcile", "recordBuy", "recordSell", "cancelOrder", "submitBuy", "submitSell", "submitCancel")) {
                 var service = (Service) model("service.Simple" + Character.toUpperCase(name.charAt(0)) + name.substring(1))
                         .getDeclaredConstructor().newInstance();
@@ -318,11 +351,11 @@ public class OpexV011RuntimeTest {
                 var types = List.of(pair.path("orderTypes").asText("LIMIT_ORDER,MARKET_ORDER").split(","));
                 Object config = value("Market", Map.ofEntries(
                         Map.entry("available", pair.path("available").asBoolean(true)),
-                        Map.entry("baseScale", 8), Map.entry("quoteScale", 8),
+                        Map.entry("baseScale", 6), Map.entry("quoteScale", 6),
                         Map.entry("priceTick", number(pair, "rightFraction", "0.01")),
                         Map.entry("quantityTick", number(pair, "leftFraction", "0.001")),
                         Map.entry("minOrder", number(pair, "minOrder", "1")),
-                        Map.entry("maxOrder", number(pair, "maxOrder", "1000000000000")),
+                        Map.entry("maxOrder", number(pair, "maxOrder", "999999999999.999999")),
                         Map.entry("limitEnabled", types.contains("LIMIT_ORDER")),
                         Map.entry("marketEnabled", types.contains("MARKET_ORDER"))));
                 journal.seedCurrentValue("localValues", "MarketAccount.cash", symbol, ZERO);
@@ -331,6 +364,10 @@ public class OpexV011RuntimeTest {
                 assets.addAll(List.of(parts));
             }
             for (String asset : assets) fund("platform", asset, ZERO);
+            for (var market : markets.values()) {
+                set(market.book(), "BaseFee", positions.get("platform|" + market.base()));
+                set(market.book(), "QuoteFee", positions.get("platform|" + market.quote()));
+            }
             var users = data.path("users").fields();
             while (users.hasNext()) {
                 var user = users.next();
@@ -398,8 +435,6 @@ public class OpexV011RuntimeTest {
                 var report = value("MatchReport", Map.of());
                 var settlement = value("Settlement", Map.of());
                 set(settlement, "Receive", positions.get(user + "|" + receive));
-                set(settlement, "BaseFee", positions.get("platform|" + market.base()));
-                set(settlement, "QuoteFee", positions.get("platform|" + market.quote()));
                 diagnostic = execute(buy ? "submitBuy" : "submitSell", "request", request, "rates", rates.get(user),
                         "market", market.book(), "config", market.config(), "report", report,
                         "pay", positions.get(user + "|" + pay), "settlement", settlement);
@@ -409,8 +444,6 @@ public class OpexV011RuntimeTest {
                     input.put("market.symbol", symbol);
                     input.put("pay.account", user + "|" + pay);
                     input.put("settlement.receive.account", user + "|" + receive);
-                    input.put("settlement.baseFee.account", "platform|" + market.base());
-                    input.put("settlement.quoteFee.account", "platform|" + market.quote());
                     captureFields(input, "request.", request,
                             "orderId", "acceptNo", "acceptTs", "price", "quantity", "tif", "budget");
                     captureFields(input, "rates.", rates.get(user), "makerRate", "takerRate");
@@ -483,8 +516,8 @@ public class OpexV011RuntimeTest {
                 var rows = new ArrayList<Map<String, Object>>();
                 for (Object item : members(level, "Items")) {
                     var fields = new TreeMap<String, Object>();
-                    captureFields(fields, "", item, "orderId", "acceptNo", "acceptTs", "priority", "price", "budget",
-                            "roundQuantity", "roundValue", "side", "tif", "makerRate", "takerRate", "qty", "claim");
+                    captureFields(fields, "", item, "orderId", "acceptNo", "acceptTs", "price", "budget",
+                            "side", "tif", "makerRate", "takerRate", "qty", "claim");
                     fields.put("pay", get(get(item, "Pay"), "Account"));
                     fields.put("receive", get(get(item, "Receive"), "Account"));
                     rows.add(fields);
