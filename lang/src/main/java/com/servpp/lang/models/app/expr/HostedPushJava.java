@@ -497,7 +497,7 @@ public final class HostedPushJava {
         helpers.append(") {\nvar ordered = ").append(range.array.owner).append(".").append(member(range.array.field))
                 .append(";\nif (ordered == null || ordered.elements().isEmpty()) return java.util.Collections.emptyIterator();\n")
                 .append("var cursor = ordered.orderIterator(").append(quote(range.comparison)).append(", ")
-                .append(expression(range.bound, scope)).append(", ").append(reverse)
+                .append(orderBound(range, scope)).append(", ").append(reverse)
                 .append(");\nreturn cursor == null ? ").append(fallback).append(".iterator() : cursor; }\n");
         return method + "(call, " + String.join(", ", scope.keySet()) + ")";
     }
@@ -595,7 +595,12 @@ public final class HostedPushJava {
         var field = array.field;
         if (field == null) return array.owner + ".append(" + value + ");";
         String key = field.getArrayOrderKey();
-        String order = key == null ? "null" : readField(value, field((SppClass) field.getType(), key));
+        var keyField = key == null ? null : field((SppClass) field.getType(), key);
+        String order = key == null ? "null" : wide(keyField) ? value + "." + member(keyField)
+                : readField(value, keyField);
+        if (keyField != null && compact(keyField) && domain.usesRingArray(field))
+            return "call.appendWord(" + array.owner + ", " + array.arrayField() + ", " + value + ", HostedPushNumbers.requiredWord("
+                    + value + "." + member(keyField) + "), " + scale(keyField) + ", " + field.isArrayUnique() + ", true);";
         return "call.append(" + array.owner + ", " + array.arrayField() + ", " + value + ", " + order
                 + ", " + field.isArrayUnique() + ", " + domain.usesRingArray(field) + ");";
     }
@@ -731,10 +736,38 @@ public final class HostedPushJava {
         helperParameters(scope);
         helpers.append(") {\nvar ordered = ").append(range.array.owner).append(".").append(member(range.array.field))
                 .append(";\nif (ordered == null || ordered.elements().isEmpty()) return null;\n")
-                .append("if (ordered.hasOrderLookup()) { Object key = ").append(expression(range.bound, scope))
-                .append("; if (key != null) return ordered.orderLookup(key, ").append(last).append("); }\n")
+                .append(orderLookupCode(range, scope, last))
                 .append("return ").append(fallback).append("; }\n");
         return method + "(call, " + String.join(", ", scope.keySet()) + ")";
+    }
+
+    /** The compact order-key field of the array's element, or null when keys are not scaled words. */
+    private SppField wordKey(Range range) {
+        String key = range.array.field.getArrayOrderKey();
+        if (key == null || !(range.array.field.getType() instanceof SppClass element)) return null;
+        var keyField = field(element, key);
+        return compact(keyField) ? keyField : null;
+    }
+
+    /** Bound argument(s) for orderIterator: a scaled word plus its scale when the bound is a word expression. */
+    private String orderBound(Range range, LinkedHashMap<String, SppLocalVar> scope) {
+        var keyField = wordKey(range);
+        if (keyField != null) {
+            String word = units(range.bound, scope, scale(keyField), false);
+            if (word != null) return word + ", " + scale(keyField);
+        }
+        return expression(range.bound, scope);
+    }
+
+    private String orderLookupCode(Range range, LinkedHashMap<String, SppLocalVar> scope, boolean last) {
+        var keyField = wordKey(range);
+        if (keyField != null) {
+            String word = units(range.bound, scope, scale(keyField), false);
+            if (word != null)
+                return "if (ordered.hasOrderLookup()) return ordered.orderLookup(" + word + ", " + scale(keyField) + ", " + last + ");\n";
+        }
+        return "if (ordered.hasOrderLookup()) { Object key = " + expression(range.bound, scope)
+                + "; if (key != null) return ordered.orderLookup(key, " + last + "); }\n";
     }
 
     private void helperParameters(LinkedHashMap<String, SppLocalVar> scope) {
