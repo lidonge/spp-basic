@@ -32,8 +32,6 @@ Role QueueItem {
     BigDecimal(38,0) priority;
     BigDecimal(18,10) price;
     BigDecimal(18,10) budget;
-    BigDecimal(18,10) roundQuantity;
-    BigDecimal(18,10) roundValue;
     OrderSide side;
     TimeInForce tif;
     BigDecimal(8,6) makerRate;
@@ -108,17 +106,6 @@ Role MatchReport short report {
 }
 Role Remainder {
     business("Public order identifier") String(64) orderId;
-    BigDecimal(18,10) quantity;
-}
-
-Role MatchPass { boolean checkFok; }
-
-Role MatchPlan { PlannedFill[] trades; }
-
-Role PlannedFill {
-    QueueItem bid;
-    QueueItem ask;
-    BigDecimal(18,10) price;
     BigDecimal(18,10) quantity;
 }
 
@@ -202,116 +189,70 @@ quantum update reconcile(Market, MarketAccount, Settlement, MatchReport) {
     report.canceled = new Remainder[] {};
     report.killed = new Remainder[] {};
 
-    // One retry per FOK is enough: every retry removes one FOK without booking any fills.
-    MatchPass[] passes = new MatchPass[] {};
-    for (QueueItem incoming : market.fresh) {
-        if (incoming.tif == TimeInForce.FOK || incoming.tif == TimeInForce.FOK_BUDGET) {
-            MatchPass preflight = new MatchPass();
-            preflight.checkFok = true;
-            passes += preflight;
+    boolean done = false;
+    for (BookQueue al : market.asks) {
+        if (done) { break; }
+        for (QueueItem ask : al.items) {
+            if (ask.qty == 0) { continue; }
+            boolean askBudget = ask.tif == TimeInForce.IOC_BUDGET || ask.tif == TimeInForce.FOK_BUDGET;
+            for (BookQueue bl : -market.bids[price >= al.price]) {
+                for (QueueItem bid : bl.items) {
+                    if (ask.qty == 0) { break; }
+                    if (bid.qty == 0) { continue; }
+                    boolean bidFirst = bid.acceptTs < ask.acceptTs
+                        || (bid.acceptTs == ask.acceptTs && bid.acceptNo < ask.acceptNo);
+                    BigDecimal p = bidFirst ? bl.price : al.price;
+                    BigDecimal q = min(-bid.qty, ask.qty);
+                    boolean bidBudget = bid.tif == TimeInForce.IOC_BUDGET || bid.tif == TimeInForce.FOK_BUDGET;
+                    if (p > 0 && bidBudget) {
+                        q = min(q, roundDown(bid.budget / (p * config.quantityTick), 0) * config.quantityTick);
+                    }
+                    if (p > 0 && askBudget) {
+                        q = min(q, roundDown(ask.budget / (p * config.quantityTick), 0) * config.quantityTick);
+                    }
+                    if (q == 0) { continue; }
+                    BigDecimal buyerFee = roundUp(q * (bidFirst ? bid.makerRate : bid.takerRate), config.baseScale);
+                    BigDecimal sellerFee = roundUp(q * p * (bidFirst ? ask.takerRate : ask.makerRate), config.quoteScale);
+                    ask.qty -> bid.qty : q;
+                    bid.claim -> bid.receive.balance : q - buyerFee;
+                    bid.claim -> settlement.baseFee.balance : buyerFee;
+                    // Settle the booked claim and price improvement together, including zero-price asks.
+                    ask.claim -> market.cash : q * al.price;
+                    market.cash -> ask.receive.balance : q * p - sellerFee;
+                    market.cash -> settlement.quoteFee.balance : sellerFee;
+                    if (p < bl.price) { market.cash -> bid.pay.balance : q * (bl.price - p); }
+                    if (bidBudget) { bid.budget -= q * p; }
+                    if (askBudget) { ask.budget -= q * p; }
+                    Fill fill = new Fill();
+                    fill.bidId = bid.orderId;
+                    fill.askId = ask.orderId;
+                    fill.price = p;
+                    fill.quantity = q;
+                    fill.buyerFee = buyerFee;
+                    fill.sellerFee = sellerFee;
+                    report.fills += fill;
+                }
+                if (ask.qty == 0) { break; }
+            }
+            if (ask.qty > 0 && !askBudget) { done = true; break; }
         }
     }
-    MatchPass finalPass = new MatchPass();
-    passes += finalPass;
-    MatchPlan plan = new MatchPlan();
-    for (MatchPass pass : passes) {
-        plan.trades = new PlannedFill[] {};
-        for (BookQueue level : market.bids) {
-            for (QueueItem item : level.items) {
-                item.roundQuantity = -item.qty;
-                item.roundValue = 0;
-            }
-        }
-        for (BookQueue level : market.asks) {
-            for (QueueItem item : level.items) {
-                item.roundQuantity = item.qty;
-                item.roundValue = 0;
-            }
-        }
 
-        // Plan the same price/time sweep for preflight and settlement.
-        for (BookQueue al : market.asks) {
-            for (QueueItem ask : al.items) {
-                if (ask.roundQuantity == 0) { continue; }
-                for (BookQueue bl : -market.bids[price >= al.price]) {
-                    for (QueueItem bid : bl.items) {
-                        if (ask.roundQuantity == 0) { break; }
-                        if (bid.roundQuantity == 0) { continue; }
-                        boolean bidFirst = bid.acceptTs < ask.acceptTs
-                            || (bid.acceptTs == ask.acceptTs && bid.acceptNo < ask.acceptNo);
-                        BigDecimal p = bidFirst ? bl.price : al.price;
-                        BigDecimal q = min(bid.roundQuantity, ask.roundQuantity);
-                        if (bid.tif == TimeInForce.IOC_BUDGET || bid.tif == TimeInForce.FOK_BUDGET) {
-                            q = min(q, roundDown((bid.budget - bid.roundValue) / (p * config.quantityTick), 0) * config.quantityTick);
-                        }
-                        if (ask.tif == TimeInForce.IOC_BUDGET || ask.tif == TimeInForce.FOK_BUDGET) {
-                            q = min(q, roundDown((ask.budget - ask.roundValue) / (p * config.quantityTick), 0) * config.quantityTick);
-                        }
-                        if (q == 0) { continue; }
-                        bid.roundQuantity -= q;
-                        ask.roundQuantity -= q;
-                        bid.roundValue += q * p;
-                        ask.roundValue += q * p;
-                        PlannedFill trade = new PlannedFill();
-                        trade.bid = bid;
-                        trade.ask = ask;
-                        trade.price = p;
-                        trade.quantity = q;
-                        plan.trades += trade;
-                    }
-                    if (ask.roundQuantity == 0) { break; }
-                }
-            }
-        }
-
-        if (!pass.checkFok) { break; }
-        boolean retry = false;
-        for (QueueItem incoming : market.fresh) {
-            if (incoming.roundQuantity == 0 || (incoming.tif != TimeInForce.FOK && incoming.tif != TimeInForce.FOK_BUDGET)) {
-                continue;
-            }
+    boolean fokShort = false;
+    for (QueueItem incoming : market.fresh) {
+        if ((incoming.tif == TimeInForce.FOK || incoming.tif == TimeInForce.FOK_BUDGET) && incoming.qty != 0) {
             Remainder killed = new Remainder();
             killed.orderId = incoming.orderId;
             killed.quantity = abs(incoming.qty);
             report.killed += killed;
-            if (incoming.side == OrderSide.BUY) {
-                incoming.claim -> incoming.qty : killed.quantity;
-                market.cash -> incoming.pay.balance : killed.quantity * incoming.price;
-            } else {
-                incoming.qty -> incoming.pay.balance : killed.quantity;
-                incoming.claim -> market.cash : incoming.claim;
-            }
-            retry = true;
-            break;
+            fokShort = true;
         }
-        if (!retry) { break; }
     }
-
-    for (PlannedFill trade : plan.trades) {
-        BigDecimal p = trade.price;
-        BigDecimal q = trade.quantity;
-        boolean bidFirst = trade.bid.priority < trade.ask.priority;
-        BigDecimal buyerFee = roundUp(q * (bidFirst ? trade.bid.makerRate : trade.bid.takerRate), config.baseScale);
-        BigDecimal sellerFee = roundUp(q * p * (bidFirst ? trade.ask.takerRate : trade.ask.makerRate), config.quoteScale);
-        trade.ask.qty -> trade.bid.qty : q;
-        trade.bid.claim -> trade.bid.receive.balance : q - buyerFee;
-        trade.bid.claim -> settlement.baseFee.balance : buyerFee;
-        trade.ask.claim -> market.cash : q * trade.ask.price;
-        market.cash -> trade.ask.receive.balance : q * p - sellerFee;
-        market.cash -> settlement.quoteFee.balance : sellerFee;
-        if (p < trade.bid.price) { market.cash -> trade.bid.pay.balance : q * (trade.bid.price - p); }
-        Fill fill = new Fill();
-        fill.bidId = trade.bid.orderId;
-        fill.askId = trade.ask.orderId;
-        fill.price = p;
-        fill.quantity = q;
-        fill.buyerFee = buyerFee;
-        fill.sellerFee = sellerFee;
-        report.fills += fill;
+    if (fokShort) {
+        report.fills = new Fill[] {};
     }
-
     for (QueueItem incoming : market.fresh) {
-        if ((incoming.tif == TimeInForce.IOC || incoming.tif == TimeInForce.IOC_BUDGET) && incoming.qty != 0) {
+        if (!fokShort && (incoming.tif == TimeInForce.IOC || incoming.tif == TimeInForce.IOC_BUDGET) && incoming.qty != 0) {
             Remainder canceled = new Remainder();
             canceled.orderId = incoming.orderId;
             canceled.quantity = abs(incoming.qty);
