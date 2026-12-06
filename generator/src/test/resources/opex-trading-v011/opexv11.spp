@@ -115,9 +115,7 @@ Role Remainder {
 
 Role CancelTicket short ticket { String(64) cancelled; }
 
-// Market and MatchReport are unused here: the APP schedule (reconcile after record*) currently takes
-// reconcile participants from the trigger. Temporary until the APP schedule binds them itself.
-quantum update recordBuy(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market, MatchReport) {
+quantum update recordBuy(OrderRequest, TraderContract, Position, Settlement, MarketAccount) {
     BookQueue level = market.bids[price = request.price].first;
     if (level == null) {
         level = new BookQueue();
@@ -142,9 +140,7 @@ quantum update recordBuy(OrderRequest, TraderContract, Position, Settlement, Mar
     item.qty -> item.claim : request.quantity;                       // market lends the goods
 }
 
-// Market and MatchReport are unused here: the APP schedule (reconcile after record*) currently takes
-// reconcile participants from the trigger. Temporary until the APP schedule binds them itself.
-quantum update recordSell(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market, MatchReport) {
+quantum update recordSell(OrderRequest, TraderContract, Position, Settlement, MarketAccount) {
     BookQueue level = market.asks[price = request.price].first;
     if (level == null) {
         level = new BookQueue();
@@ -353,23 +349,23 @@ atomic check checkCanceled(CancelTicket) {
 
 // Order entry only; reconcile is its own transaction, scheduled by the APP
 // (schedule reconcile after recordBuy, recordSell;). Fills, cancels and kills arrive in MatchReport.
-Scenario serial submitBuy(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market, MatchReport) {
+Scenario serial submitBuy(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
     transaction {
         checkOrderMarket(request, config), breakTransaction;
         checkBuyFunding(request, pay), breakTransaction;
         checkOrderTicks(request, config), breakTransaction;
         checkTimeInForce(request), breakTransaction;
-        recordBuy(request, rates, pay, settlement, market, config, report) bounds { pay.balance: [0, null]; };
+        recordBuy(request, rates, pay, settlement, market) bounds { pay.balance: [0, null]; };
     }
 }
 
-Scenario serial submitSell(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market, MatchReport) {
+Scenario serial submitSell(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
     transaction {
         checkOrderMarket(request, config), breakTransaction;
         checkSellFunding(request, pay), breakTransaction;
         checkOrderTicks(request, config), breakTransaction;
         checkTimeInForce(request), breakTransaction;
-        recordSell(request, rates, pay, settlement, market, config, report)
+        recordSell(request, rates, pay, settlement, market)
             bounds { pay.balance: [0, null]; market.cash: [null, null]; };
     }
 }

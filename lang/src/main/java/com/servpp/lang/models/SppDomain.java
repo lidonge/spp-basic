@@ -503,7 +503,6 @@ public class SppDomain {
         List<String> errors = new ArrayList<>();
         errors.addAll(validatePrefabs());
         validateArrayBindings(errors);
-        errors.addAll(com.servpp.lang.models.app.ServiceScheduleBindings.validate(this));
         for (var unit : mapsOfClass.values()) {
             if (unit instanceof SppClass participant && !(unit instanceof SppService)) {
                 for (SppField field : participant.getSppFieldList()) validateArrayDeclaration(participant, field, errors);
@@ -527,6 +526,7 @@ public class SppDomain {
             }
         }
         validateCalculationCycles(errors);
+        if (errors.isEmpty()) errors.addAll(com.servpp.lang.models.app.ServiceScheduleBindings.validate(this));
         if (errors.isEmpty()) PushGroupChecks.validate(this, errors);
         return errors;
     }

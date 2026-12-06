@@ -6,7 +6,8 @@ bind BookQueue.items : ring;
 bind MarketAccount.bids : ring;
 bind MarketAccount.asks : ring;
 bind MarketAccount.fresh : ring;
-schedule reconcile after recordBuy, recordSell;
+group value OrderBook Market on MarketAccount.symbol;
+schedule reconcile(config, market, report) after recordBuy, recordSell;
 
 quantumStore localValues {
     attribute MarketAccount.cash;

@@ -25,10 +25,10 @@ if ("Settlement".equals(type)) return new Row_Settlement();
 if ("MarketAccount".equals(type)) return new Row_MarketAccount();
 if ("BookQueue".equals(type)) return new Row_BookQueue();
 if ("QueueItem".equals(type)) return new Row_QueueItem();
-if ("Market".equals(type)) return new Row_Market();
 if ("MatchReport".equals(type)) return new Row_MatchReport();
 if ("Fill".equals(type)) return new Row_Fill();
 if ("Remainder".equals(type)) return new Row_Remainder();
+if ("Market".equals(type)) return new Row_Market();
 if ("CancelRequest".equals(type)) return new Row_CancelRequest();
 if ("CancelTicket".equals(type)) return new Row_CancelTicket();
 return null; }
@@ -358,71 +358,6 @@ default: return false; } }
 public int arrayOrderSlot(int slot) { switch (slot) {
 default: return -1; } }
 }
-private static final class Row_Market extends HostedPushRow {
-public boolean tracksRetirement() { return false; }
-public String storageType() { return "Market"; }
-private static final String[] FIELDS = {"baseScale", "quoteScale", "available", "limitEnabled", "marketEnabled", "priceTick", "quantityTick", "minOrder", "maxOrder"};
-public String[] fieldNames() { return FIELDS; }
-private static final int[] LINKS = {};
-public int[] storageLinks() { return LINKS; }
-private Integer field_baseScale;
-private Integer field_quoteScale;
-private Boolean field_available;
-private Boolean field_limitEnabled;
-private Boolean field_marketEnabled;
-private long field_priceTick = HostedPushNumbers.ABSENT;
-private void write_field_priceTick(HostedPushInvocation call, long value) { if (field_priceTick == value) { call.touchRow(this); return; } call.beforeWord(this, 5, field_priceTick); field_priceTick = value; }
-private long field_quantityTick = HostedPushNumbers.ABSENT;
-private void write_field_quantityTick(HostedPushInvocation call, long value) { if (field_quantityTick == value) { call.touchRow(this); return; } call.beforeWord(this, 6, field_quantityTick); field_quantityTick = value; }
-private long field_minOrder = HostedPushNumbers.ABSENT;
-private void write_field_minOrder(HostedPushInvocation call, long value) { if (field_minOrder == value) { call.touchRow(this); return; } call.beforeWord(this, 7, field_minOrder); field_minOrder = value; }
-private long field_maxOrder = HostedPushNumbers.ABSENT;
-private void write_field_maxOrder(HostedPushInvocation call, long value) { if (field_maxOrder == value) { call.touchRow(this); return; } call.beforeWord(this, 8, field_maxOrder); field_maxOrder = value; }
-public Object field(int slot) { switch (slot) {
-case 0: return field_baseScale;
-case 1: return field_quoteScale;
-case 2: return field_available;
-case 3: return field_limitEnabled;
-case 4: return field_marketEnabled;
-case 5: return HostedPushNumbers.decimal(field_priceTick, 8);
-case 6: return HostedPushNumbers.decimal(field_quantityTick, 6);
-case 7: return HostedPushNumbers.decimal(field_minOrder, 6);
-case 8: return HostedPushNumbers.decimal(field_maxOrder, 6);
-default: throw new IllegalArgumentException(); } }
-@SuppressWarnings("unchecked") public void restoreField(int slot, Object value) { switch (slot) {
-case 0: field_baseScale = HostedPushNumbers.intValue(value); return;
-case 1: field_quoteScale = HostedPushNumbers.intValue(value); return;
-case 2: field_available = (Boolean) value; return;
-case 3: field_limitEnabled = (Boolean) value; return;
-case 4: field_marketEnabled = (Boolean) value; return;
-case 5: field_priceTick = HostedPushNumbers.word(HostedPushNumbers.decimal(value), 8, 1000000000000000000L, RoundingMode.UNNECESSARY); return;
-case 6: field_quantityTick = HostedPushNumbers.word(HostedPushNumbers.decimal(value), 6, 1000000000000000000L, RoundingMode.UNNECESSARY); return;
-case 7: field_minOrder = HostedPushNumbers.word(HostedPushNumbers.decimal(value), 6, 1000000000000000000L, RoundingMode.UNNECESSARY); return;
-case 8: field_maxOrder = HostedPushNumbers.word(HostedPushNumbers.decimal(value), 6, 1000000000000000000L, RoundingMode.UNNECESSARY); return;
-default: throw new IllegalArgumentException(); } }
-public void restoreWord(int slot, long value) { switch (slot) {
-case 5: field_priceTick = value; return;
-case 6: field_quantityTick = value; return;
-case 7: field_minOrder = value; return;
-case 8: field_maxOrder = value; return;
-default: throw new IllegalArgumentException(); } }
-public int precision(int slot) { switch (slot) {
-case 5: return 18;
-case 6: return 18;
-case 7: return 18;
-case 8: return 18;
-default: return 0; } }
-public int scale(int slot) { switch (slot) {
-case 5: return 8;
-case 6: return 6;
-case 7: return 6;
-case 8: return 6;
-default: return 0; } }
-public boolean quantum(int slot) { switch (slot) {
-default: return false; } }
-public int arrayOrderSlot(int slot) { switch (slot) {
-default: return -1; } }
-}
 private static final class Row_MatchReport extends HostedPushRow {
 public boolean tracksRetirement() { return false; }
 public String storageType() { return "MatchReport"; }
@@ -542,6 +477,71 @@ default: return false; } }
 public int arrayOrderSlot(int slot) { switch (slot) {
 default: return -1; } }
 }
+private static final class Row_Market extends HostedPushRow {
+public boolean tracksRetirement() { return false; }
+public String storageType() { return "Market"; }
+private static final String[] FIELDS = {"baseScale", "quoteScale", "available", "limitEnabled", "marketEnabled", "priceTick", "quantityTick", "minOrder", "maxOrder"};
+public String[] fieldNames() { return FIELDS; }
+private static final int[] LINKS = {};
+public int[] storageLinks() { return LINKS; }
+private Integer field_baseScale;
+private Integer field_quoteScale;
+private Boolean field_available;
+private Boolean field_limitEnabled;
+private Boolean field_marketEnabled;
+private long field_priceTick = HostedPushNumbers.ABSENT;
+private void write_field_priceTick(HostedPushInvocation call, long value) { if (field_priceTick == value) { call.touchRow(this); return; } call.beforeWord(this, 5, field_priceTick); field_priceTick = value; }
+private long field_quantityTick = HostedPushNumbers.ABSENT;
+private void write_field_quantityTick(HostedPushInvocation call, long value) { if (field_quantityTick == value) { call.touchRow(this); return; } call.beforeWord(this, 6, field_quantityTick); field_quantityTick = value; }
+private long field_minOrder = HostedPushNumbers.ABSENT;
+private void write_field_minOrder(HostedPushInvocation call, long value) { if (field_minOrder == value) { call.touchRow(this); return; } call.beforeWord(this, 7, field_minOrder); field_minOrder = value; }
+private long field_maxOrder = HostedPushNumbers.ABSENT;
+private void write_field_maxOrder(HostedPushInvocation call, long value) { if (field_maxOrder == value) { call.touchRow(this); return; } call.beforeWord(this, 8, field_maxOrder); field_maxOrder = value; }
+public Object field(int slot) { switch (slot) {
+case 0: return field_baseScale;
+case 1: return field_quoteScale;
+case 2: return field_available;
+case 3: return field_limitEnabled;
+case 4: return field_marketEnabled;
+case 5: return HostedPushNumbers.decimal(field_priceTick, 8);
+case 6: return HostedPushNumbers.decimal(field_quantityTick, 6);
+case 7: return HostedPushNumbers.decimal(field_minOrder, 6);
+case 8: return HostedPushNumbers.decimal(field_maxOrder, 6);
+default: throw new IllegalArgumentException(); } }
+@SuppressWarnings("unchecked") public void restoreField(int slot, Object value) { switch (slot) {
+case 0: field_baseScale = HostedPushNumbers.intValue(value); return;
+case 1: field_quoteScale = HostedPushNumbers.intValue(value); return;
+case 2: field_available = (Boolean) value; return;
+case 3: field_limitEnabled = (Boolean) value; return;
+case 4: field_marketEnabled = (Boolean) value; return;
+case 5: field_priceTick = HostedPushNumbers.word(HostedPushNumbers.decimal(value), 8, 1000000000000000000L, RoundingMode.UNNECESSARY); return;
+case 6: field_quantityTick = HostedPushNumbers.word(HostedPushNumbers.decimal(value), 6, 1000000000000000000L, RoundingMode.UNNECESSARY); return;
+case 7: field_minOrder = HostedPushNumbers.word(HostedPushNumbers.decimal(value), 6, 1000000000000000000L, RoundingMode.UNNECESSARY); return;
+case 8: field_maxOrder = HostedPushNumbers.word(HostedPushNumbers.decimal(value), 6, 1000000000000000000L, RoundingMode.UNNECESSARY); return;
+default: throw new IllegalArgumentException(); } }
+public void restoreWord(int slot, long value) { switch (slot) {
+case 5: field_priceTick = value; return;
+case 6: field_quantityTick = value; return;
+case 7: field_minOrder = value; return;
+case 8: field_maxOrder = value; return;
+default: throw new IllegalArgumentException(); } }
+public int precision(int slot) { switch (slot) {
+case 5: return 18;
+case 6: return 18;
+case 7: return 18;
+case 8: return 18;
+default: return 0; } }
+public int scale(int slot) { switch (slot) {
+case 5: return 8;
+case 6: return 6;
+case 7: return 6;
+case 8: return 6;
+default: return 0; } }
+public boolean quantum(int slot) { switch (slot) {
+default: return false; } }
+public int arrayOrderSlot(int slot) { switch (slot) {
+default: return -1; } }
+}
 private static final class Row_CancelRequest extends HostedPushRow {
 public boolean tracksRetirement() { return false; }
 public String storageType() { return "CancelRequest"; }
@@ -607,13 +607,20 @@ default: return -1; } }
 }
 
     public int parameterCount(String service) {
-        if ("recordBuy".equals(service)) return 7;
-if ("recordSell".equals(service)) return 7;
+        if ("recordBuy".equals(service)) return 5;
+if ("recordSell".equals(service)) return 5;
 if ("reconcile".equals(service)) return 3;
 if ("cancelOrder".equals(service)) return 3;
 
         return -1;
     }
+        public int bindingCount(String service) {
+        if ("recordBuy".equals(service)) return 6;
+if ("recordSell".equals(service)) return 6;
+
+        return parameterCount(service);
+    }
+
     public Object[] bind(String service, HostedPushInvocation call) {
         if ("recordBuy".equals(service)) {
 Row_OrderRequest parameter_request = call.create(new Row_OrderRequest());
@@ -621,13 +628,8 @@ Row_TraderContract parameter_rates = call.create(new Row_TraderContract());
 Row_Position parameter_pay = (Row_Position) call.keyed("pay.account");
 Row_Settlement parameter_settlement = call.create(new Row_Settlement());
 Row_MarketAccount parameter_market = (Row_MarketAccount) call.keyed("market.symbol");
-Row_Market parameter_config = call.create(new Row_Market());
-Row_MatchReport parameter_report = call.create(new Row_MatchReport());
 Row_Position parameter_settlement_receive = (Row_Position) call.keyed("settlement.receive.account");
 call.writeField(parameter_settlement, 0, parameter_settlement_receive);
-call.writeField(parameter_config, 0, BigDecimal.valueOf(HostedPushNumbers.decimal(call.input("config.baseScale")).intValueExact()));
-parameter_config.write_field_quantityTick(call, HostedPushNumbers.word(HostedPushNumbers.decimal(call.input("config.quantityTick")), 6, 1000000000000000000L, RoundingMode.DOWN));
-call.writeField(parameter_config, 1, BigDecimal.valueOf(HostedPushNumbers.decimal(call.input("config.quoteScale")).intValueExact()));
 parameter_rates.write_field_makerRate(call, HostedPushNumbers.word(HostedPushNumbers.decimal(call.input("rates.makerRate")), 6, 100000000L, RoundingMode.DOWN));
 parameter_rates.write_field_takerRate(call, HostedPushNumbers.word(HostedPushNumbers.decimal(call.input("rates.takerRate")), 6, 100000000L, RoundingMode.DOWN));
 call.writeField(parameter_request, 1, BigDecimal.valueOf(HostedPushNumbers.decimal(call.input("request.acceptNo")).longValueExact()));
@@ -637,7 +639,7 @@ call.writeField(parameter_request, 0, call.input("request.orderId"));
 parameter_request.write_field_price(call, HostedPushNumbers.word(HostedPushNumbers.decimal(call.input("request.price")), 8, 1000000000000000000L, RoundingMode.DOWN));
 parameter_request.write_field_quantity(call, HostedPushNumbers.word(HostedPushNumbers.decimal(call.input("request.quantity")), 6, 1000000000000000000L, RoundingMode.DOWN));
 call.writeField(parameter_request, 5, call.input("request.tif"));
-return new Object[] {parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market, parameter_config, parameter_report};
+return new Object[] {parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market, null};
 }
 if ("recordSell".equals(service)) {
 Row_OrderRequest parameter_request = call.create(new Row_OrderRequest());
@@ -645,13 +647,8 @@ Row_TraderContract parameter_rates = call.create(new Row_TraderContract());
 Row_Position parameter_pay = (Row_Position) call.keyed("pay.account");
 Row_Settlement parameter_settlement = call.create(new Row_Settlement());
 Row_MarketAccount parameter_market = (Row_MarketAccount) call.keyed("market.symbol");
-Row_Market parameter_config = call.create(new Row_Market());
-Row_MatchReport parameter_report = call.create(new Row_MatchReport());
 Row_Position parameter_settlement_receive = (Row_Position) call.keyed("settlement.receive.account");
 call.writeField(parameter_settlement, 0, parameter_settlement_receive);
-call.writeField(parameter_config, 0, BigDecimal.valueOf(HostedPushNumbers.decimal(call.input("config.baseScale")).intValueExact()));
-parameter_config.write_field_quantityTick(call, HostedPushNumbers.word(HostedPushNumbers.decimal(call.input("config.quantityTick")), 6, 1000000000000000000L, RoundingMode.DOWN));
-call.writeField(parameter_config, 1, BigDecimal.valueOf(HostedPushNumbers.decimal(call.input("config.quoteScale")).intValueExact()));
 parameter_rates.write_field_makerRate(call, HostedPushNumbers.word(HostedPushNumbers.decimal(call.input("rates.makerRate")), 6, 100000000L, RoundingMode.DOWN));
 parameter_rates.write_field_takerRate(call, HostedPushNumbers.word(HostedPushNumbers.decimal(call.input("rates.takerRate")), 6, 100000000L, RoundingMode.DOWN));
 call.writeField(parameter_request, 1, BigDecimal.valueOf(HostedPushNumbers.decimal(call.input("request.acceptNo")).longValueExact()));
@@ -661,7 +658,7 @@ call.writeField(parameter_request, 0, call.input("request.orderId"));
 parameter_request.write_field_price(call, HostedPushNumbers.word(HostedPushNumbers.decimal(call.input("request.price")), 8, 1000000000000000000L, RoundingMode.DOWN));
 parameter_request.write_field_quantity(call, HostedPushNumbers.word(HostedPushNumbers.decimal(call.input("request.quantity")), 6, 1000000000000000000L, RoundingMode.DOWN));
 call.writeField(parameter_request, 5, call.input("request.tif"));
-return new Object[] {parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market, parameter_config, parameter_report};
+return new Object[] {parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market, null};
 }
 if ("reconcile".equals(service)) {
 Row_Market parameter_config = call.create(new Row_Market());
@@ -686,8 +683,34 @@ return new Object[] {parameter_cancellation, parameter_market, parameter_ticket}
         throw new IllegalArgumentException("PUSH_SERVICE_UNKNOWN");
     }
     public void execute(String service, Object[] arguments, HostedPushInvocation call) {
-        if ("recordBuy".equals(service)) { run_recordBuy(call, (Row_OrderRequest) arguments[0], (Row_TraderContract) arguments[1], (Row_Position) arguments[2], (Row_Settlement) arguments[3], (Row_MarketAccount) arguments[4], (Row_Market) arguments[5], (Row_MatchReport) arguments[6]); return; }
-if ("recordSell".equals(service)) { run_recordSell(call, (Row_OrderRequest) arguments[0], (Row_TraderContract) arguments[1], (Row_Position) arguments[2], (Row_Settlement) arguments[3], (Row_MarketAccount) arguments[4], (Row_Market) arguments[5], (Row_MatchReport) arguments[6]); return; }
+        if ("recordBuy".equals(service)) {
+Row_OrderRequest parameter_request = (Row_OrderRequest) arguments[0];
+Row_TraderContract parameter_rates = (Row_TraderContract) arguments[1];
+Row_Position parameter_pay = (Row_Position) arguments[2];
+Row_Settlement parameter_settlement = (Row_Settlement) arguments[3];
+Row_MarketAccount parameter_market = (Row_MarketAccount) arguments[4];
+run_recordBuy(call, parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market);
+Object parameter_$sppSchedule0_key = parameter_market.field(0);
+if (parameter_$sppSchedule0_key == null) throw new CalcRejection("PUSH_PARTICIPANT_NOT_FOUND");
+Row_Market parameter_$sppSchedule0 = (Row_Market) call.resident("Market", parameter_$sppSchedule0_key);
+Row_MatchReport parameter_$sppSchedule1 = call.create(new Row_MatchReport());
+arguments[5] = parameter_$sppSchedule1;
+run_reconcile(call, parameter_$sppSchedule0, parameter_market, parameter_$sppSchedule1);
+return; }
+if ("recordSell".equals(service)) {
+Row_OrderRequest parameter_request = (Row_OrderRequest) arguments[0];
+Row_TraderContract parameter_rates = (Row_TraderContract) arguments[1];
+Row_Position parameter_pay = (Row_Position) arguments[2];
+Row_Settlement parameter_settlement = (Row_Settlement) arguments[3];
+Row_MarketAccount parameter_market = (Row_MarketAccount) arguments[4];
+run_recordSell(call, parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market);
+Object parameter_$sppSchedule0_key = parameter_market.field(0);
+if (parameter_$sppSchedule0_key == null) throw new CalcRejection("PUSH_PARTICIPANT_NOT_FOUND");
+Row_Market parameter_$sppSchedule0 = (Row_Market) call.resident("Market", parameter_$sppSchedule0_key);
+Row_MatchReport parameter_$sppSchedule1 = call.create(new Row_MatchReport());
+arguments[5] = parameter_$sppSchedule1;
+run_reconcile(call, parameter_$sppSchedule0, parameter_market, parameter_$sppSchedule1);
+return; }
 if ("reconcile".equals(service)) { run_reconcile(call, (Row_Market) arguments[0], (Row_MarketAccount) arguments[1], (Row_MatchReport) arguments[2]); return; }
 if ("cancelOrder".equals(service)) { run_cancelOrder(call, (Row_CancelRequest) arguments[0], (Row_MarketAccount) arguments[1], (Row_CancelTicket) arguments[2]); return; }
 
@@ -700,11 +723,10 @@ Row_TraderContract parameter_rates = (Row_TraderContract) arguments[1];
 Row_Position parameter_pay = (Row_Position) arguments[2];
 Row_Settlement parameter_settlement = (Row_Settlement) arguments[3];
 Row_MarketAccount parameter_market = (Row_MarketAccount) arguments[4];
-Row_Market parameter_config = (Row_Market) arguments[5];
-Row_MatchReport parameter_report = (Row_MatchReport) arguments[6];
-call.output(0, HostedPushRow.elements(parameter_report.field_canceled));
-call.output(1, HostedPushRow.elements(parameter_report.field_fills));
-call.output(2, HostedPushRow.elements(parameter_report.field_killed));
+Row_MatchReport parameter_$sppSchedule1 = (Row_MatchReport) arguments[5];
+call.output(0, HostedPushRow.elements(parameter_$sppSchedule1.field_canceled));
+call.output(1, HostedPushRow.elements(parameter_$sppSchedule1.field_fills));
+call.output(2, HostedPushRow.elements(parameter_$sppSchedule1.field_killed));
 return;
 }
 if ("recordSell".equals(service)) {
@@ -713,11 +735,10 @@ Row_TraderContract parameter_rates = (Row_TraderContract) arguments[1];
 Row_Position parameter_pay = (Row_Position) arguments[2];
 Row_Settlement parameter_settlement = (Row_Settlement) arguments[3];
 Row_MarketAccount parameter_market = (Row_MarketAccount) arguments[4];
-Row_Market parameter_config = (Row_Market) arguments[5];
-Row_MatchReport parameter_report = (Row_MatchReport) arguments[6];
-call.output(0, HostedPushRow.elements(parameter_report.field_canceled));
-call.output(1, HostedPushRow.elements(parameter_report.field_fills));
-call.output(2, HostedPushRow.elements(parameter_report.field_killed));
+Row_MatchReport parameter_$sppSchedule1 = (Row_MatchReport) arguments[5];
+call.output(0, HostedPushRow.elements(parameter_$sppSchedule1.field_canceled));
+call.output(1, HostedPushRow.elements(parameter_$sppSchedule1.field_fills));
+call.output(2, HostedPushRow.elements(parameter_$sppSchedule1.field_killed));
 return;
 }
 if ("reconcile".equals(service)) {
@@ -739,8 +760,8 @@ return;
 
         throw new IllegalArgumentException("PUSH_SERVICE_UNKNOWN");
     }
-    private static void run_recordBuy(HostedPushInvocation call, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market, Row_Market parameter_config, Row_MatchReport parameter_report) {
-Row_BookQueue local_level = lookup_0(call, parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market, parameter_config, parameter_report);
+    private static void run_recordBuy(HostedPushInvocation call, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market) {
+Row_BookQueue local_level = lookup_0(call, parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market);
 if (Objects.equals(local_level, null)) {
 {
 local_level = call.create(new Row_BookQueue());
@@ -784,8 +805,8 @@ call.beginRetirement();
 retire_MarketAccount(call, parameter_market);
 }
 }
-private static void run_recordSell(HostedPushInvocation call, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market, Row_Market parameter_config, Row_MatchReport parameter_report) {
-Row_BookQueue local_level = lookup_12(call, parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market, parameter_config, parameter_report);
+private static void run_recordSell(HostedPushInvocation call, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market) {
+Row_BookQueue local_level = lookup_12(call, parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market);
 if (Objects.equals(local_level, null)) {
 {
 local_level = call.create(new Row_BookQueue());
@@ -1316,12 +1337,6 @@ if (HostedPushNumbers.zeroWord(parameter_$sppRetire.field_qty) != 0) throw new C
 if (HostedPushNumbers.zeroWord(parameter_$sppRetire.field_claim) != 0) throw new CalcRejection("QUANTUM_ARRAY_ELEMENT_NOT_EMPTY");
 return true;
 }
-private static boolean retire_Market(HostedPushInvocation call, Row_Market parameter_$sppRetire) {
-if (parameter_$sppRetire == null) return false;
-if (call.visitRetirement(parameter_$sppRetire)) {
-}
-return false;
-}
 private static boolean retire_MatchReport(HostedPushInvocation call, Row_MatchReport parameter_$sppRetire) {
 if (parameter_$sppRetire == null) return false;
 if (call.visitRetirement(parameter_$sppRetire)) {
@@ -1340,6 +1355,12 @@ if (call.visitRetirement(parameter_$sppRetire)) {
 }
 return false;
 }
+private static boolean retire_Market(HostedPushInvocation call, Row_Market parameter_$sppRetire) {
+if (parameter_$sppRetire == null) return false;
+if (call.visitRetirement(parameter_$sppRetire)) {
+}
+return false;
+}
 private static boolean retire_CancelRequest(HostedPushInvocation call, Row_CancelRequest parameter_$sppRetire) {
 if (parameter_$sppRetire == null) return false;
 if (call.visitRetirement(parameter_$sppRetire)) {
@@ -1353,35 +1374,35 @@ if (call.visitRetirement(parameter_$sppRetire)) {
 return false;
 }
 
-    private static List<Row_BookQueue> filter_1(HostedPushInvocation call, List<Row_BookQueue> values, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market, Row_Market parameter_config, Row_MatchReport parameter_report) {
+    private static List<Row_BookQueue> filter_1(HostedPushInvocation call, List<Row_BookQueue> values, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market) {
 if (values.isEmpty()) return values;
 var range = parameter_market.field_bids.range("==", HostedPushNumbers.decimal(parameter_request.field_price, 8), false);
 if (range != null) return range;
 var filtered = new ArrayList<Row_BookQueue>();
-for (Row_BookQueue parameter_$sppFilter_3549 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_3549.field_price) == HostedPushNumbers.requiredWord(parameter_request.field_price))) filtered.add(parameter_$sppFilter_3549); } return filtered; }
+for (Row_BookQueue parameter_$sppFilter_3330 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_3330.field_price) == HostedPushNumbers.requiredWord(parameter_request.field_price))) filtered.add(parameter_$sppFilter_3330); } return filtered; }
 private static <E extends HostedPushRow> E first(List<E> values) { return values.isEmpty() ? null : values.getFirst(); }
-private static Row_BookQueue lookup_0(HostedPushInvocation call, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market, Row_Market parameter_config, Row_MatchReport parameter_report) {
+private static Row_BookQueue lookup_0(HostedPushInvocation call, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market) {
 var ordered = parameter_market.field_bids;
 if (ordered == null || ordered.elements().isEmpty()) return null;
 if (ordered.hasOrderLookup()) { Object key = HostedPushNumbers.decimal(parameter_request.field_price, 8); if (key != null) return ordered.orderLookup(key, false); }
-return first(filter_1(call, HostedPushRow.elements(parameter_market.field_bids), parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market, parameter_config, parameter_report)); }
-private static List<Row_BookQueue> filter_13(HostedPushInvocation call, List<Row_BookQueue> values, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market, Row_Market parameter_config, Row_MatchReport parameter_report) {
+return first(filter_1(call, HostedPushRow.elements(parameter_market.field_bids), parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market)); }
+private static List<Row_BookQueue> filter_13(HostedPushInvocation call, List<Row_BookQueue> values, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market) {
 if (values.isEmpty()) return values;
 var range = parameter_market.field_asks.range("==", HostedPushNumbers.decimal(parameter_request.field_price, 8), false);
 if (range != null) return range;
 var filtered = new ArrayList<Row_BookQueue>();
-for (Row_BookQueue parameter_$sppFilter_4709 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_4709.field_price) == HostedPushNumbers.requiredWord(parameter_request.field_price))) filtered.add(parameter_$sppFilter_4709); } return filtered; }
-private static Row_BookQueue lookup_12(HostedPushInvocation call, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market, Row_Market parameter_config, Row_MatchReport parameter_report) {
+for (Row_BookQueue parameter_$sppFilter_4271 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_4271.field_price) == HostedPushNumbers.requiredWord(parameter_request.field_price))) filtered.add(parameter_$sppFilter_4271); } return filtered; }
+private static Row_BookQueue lookup_12(HostedPushInvocation call, Row_OrderRequest parameter_request, Row_TraderContract parameter_rates, Row_Position parameter_pay, Row_Settlement parameter_settlement, Row_MarketAccount parameter_market) {
 var ordered = parameter_market.field_asks;
 if (ordered == null || ordered.elements().isEmpty()) return null;
 if (ordered.hasOrderLookup()) { Object key = HostedPushNumbers.decimal(parameter_request.field_price, 8); if (key != null) return ordered.orderLookup(key, false); }
-return first(filter_13(call, HostedPushRow.elements(parameter_market.field_asks), parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market, parameter_config, parameter_report)); }
+return first(filter_13(call, HostedPushRow.elements(parameter_market.field_asks), parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market)); }
 private static List<Row_BookQueue> filter_28(HostedPushInvocation call, List<Row_BookQueue> values, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, Row_QueueItem local_incoming, boolean local_useBudget, BigDecimal local_budgetLeft, BigDecimal local_avail) {
 if (values.isEmpty()) return values;
 var range = parameter_market.field_asks.range("<=", HostedPushNumbers.decimal(local_incoming.field_price, 8), true);
 if (range != null) return range;
 var filtered = new ArrayList<Row_BookQueue>();
-for (Row_BookQueue parameter_$sppFilter_7144 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_7144.field_price) <= HostedPushNumbers.requiredWord(local_incoming.field_price))) filtered.add(parameter_$sppFilter_7144); } return filtered; }
+for (Row_BookQueue parameter_$sppFilter_6706 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_6706.field_price) <= HostedPushNumbers.requiredWord(local_incoming.field_price))) filtered.add(parameter_$sppFilter_6706); } return filtered; }
 private static java.util.Iterator<Row_BookQueue> iterate_27(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, Row_QueueItem local_incoming, boolean local_useBudget, BigDecimal local_budgetLeft, BigDecimal local_avail) {
 var ordered = parameter_market.field_asks;
 if (ordered == null || ordered.elements().isEmpty()) return List.<Row_BookQueue>of().iterator();
@@ -1392,7 +1413,7 @@ if (values.isEmpty()) return values;
 var range = parameter_market.field_bids.range(">=", HostedPushNumbers.decimal(local_incoming.field_price, 8), true);
 if (range != null) return range;
 var filtered = new ArrayList<Row_BookQueue>();
-for (Row_BookQueue parameter_$sppFilter_7720 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_7720.field_price) >= HostedPushNumbers.requiredWord(local_incoming.field_price))) filtered.add(parameter_$sppFilter_7720); } return filtered; }
+for (Row_BookQueue parameter_$sppFilter_7282 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_7282.field_price) >= HostedPushNumbers.requiredWord(local_incoming.field_price))) filtered.add(parameter_$sppFilter_7282); } return filtered; }
 private static java.util.Iterator<Row_BookQueue> iterate_30(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, Row_QueueItem local_incoming, boolean local_useBudget, BigDecimal local_budgetLeft, BigDecimal local_avail) {
 var ordered = parameter_market.field_bids;
 if (ordered == null || ordered.elements().isEmpty()) return List.<Row_BookQueue>of().iterator();
@@ -1403,7 +1424,7 @@ if (values.isEmpty()) return values;
 var range = parameter_market.field_bids.range(">=", HostedPushNumbers.decimal(local_al.field_price, 8), true);
 if (range != null) return range;
 var filtered = new ArrayList<Row_BookQueue>();
-for (Row_BookQueue parameter_$sppFilter_9319 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_9319.field_price) >= HostedPushNumbers.requiredWord(local_al.field_price))) filtered.add(parameter_$sppFilter_9319); } return filtered; }
+for (Row_BookQueue parameter_$sppFilter_8881 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_8881.field_price) >= HostedPushNumbers.requiredWord(local_al.field_price))) filtered.add(parameter_$sppFilter_8881); } return filtered; }
 private static java.util.Iterator<Row_BookQueue> iterate_53(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_BookQueue local_al, Row_QueueItem local_ask, boolean local_askBudget) {
 var ordered = parameter_market.field_bids;
 if (ordered == null || ordered.elements().isEmpty()) return List.<Row_BookQueue>of().iterator();
@@ -1411,9 +1432,9 @@ var cursor = ordered.orderIterator(">=", HostedPushNumbers.decimal(local_al.fiel
 return cursor == null ? filter_54(call, HostedPushRow.elements(parameter_market.field_bids), parameter_config, parameter_market, parameter_report, local_done, local_al, local_ask, local_askBudget).reversed().iterator() : cursor; }
 private static List<Row_BookQueue> filter_112(HostedPushInvocation call, List<Row_BookQueue> values, Row_CancelRequest parameter_cancellation, Row_MarketAccount parameter_market, Row_CancelTicket parameter_ticket) {
 var filtered = new ArrayList<Row_BookQueue>();
-for (Row_BookQueue parameter_$sppFilter_5659 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_5659.field_price) == HostedPushNumbers.requiredWord(parameter_cancellation.field_price))) filtered.add(parameter_$sppFilter_5659); } return filtered; }
+for (Row_BookQueue parameter_$sppFilter_5221 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_5221.field_price) == HostedPushNumbers.requiredWord(parameter_cancellation.field_price))) filtered.add(parameter_$sppFilter_5221); } return filtered; }
 private static List<Row_QueueItem> filter_113(HostedPushInvocation call, List<Row_QueueItem> values, Row_CancelRequest parameter_cancellation, Row_MarketAccount parameter_market, Row_CancelTicket parameter_ticket, Row_BookQueue local_level) {
 var filtered = new ArrayList<Row_QueueItem>();
-for (Row_QueueItem parameter_$sppFilter_5809 : values) { if (Objects.equals(parameter_$sppFilter_5809.field_orderId, parameter_cancellation.field_orderId)) filtered.add(parameter_$sppFilter_5809); } return filtered; }
+for (Row_QueueItem parameter_$sppFilter_5371 : values) { if (Objects.equals(parameter_$sppFilter_5371.field_orderId, parameter_cancellation.field_orderId)) filtered.add(parameter_$sppFilter_5371); } return filtered; }
 
 }

@@ -44,6 +44,10 @@ public class RuleBlock {
     private final List<ServiceSchedule> schedules = new ArrayList<>();
     public List<ServiceSchedule> getSchedules() { return schedules; }
 
+    public record GroupValue(String group, String type, String owner, String key) { }
+    private final List<GroupValue> groupValues = new ArrayList<>();
+    public List<GroupValue> getGroupValues() { return groupValues; }
+
     private final List<PushGroup> pushGroups = new ArrayList<>();
     private final Map<String, String> pushRollbackChecks = new java.util.LinkedHashMap<>();
     public Map<String, String> getPushRollbackChecks() { return pushRollbackChecks; }

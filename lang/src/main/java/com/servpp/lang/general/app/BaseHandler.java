@@ -19,11 +19,22 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     @Override public void exitMemberExpr(AppParser.MemberExprContext ctx) { }
     @Override public void enterSchedule(AppParser.ScheduleContext ctx) {
         var schedule = new com.servpp.lang.models.app.ServiceSchedule(ctx.scheduled.getText(),
-                ctx.triggers.stream().map(org.antlr.v4.runtime.Token::getText).toList());
+                ctx.triggers.stream().map(org.antlr.v4.runtime.Token::getText).toList(),
+                ctx.argumentList != null
+                        ? ctx.participants.stream().map(ParserRuleContext::getText).toList() : null);
         getSppDomian().recordSource(schedule, ctx.getStart());
         getCurrentRuleBlock().getSchedules().add(schedule);
     }
     @Override public void exitSchedule(AppParser.ScheduleContext ctx) { }
+    @Override public void enterScheduleParticipant(AppParser.ScheduleParticipantContext ctx) { }
+    @Override public void exitScheduleParticipant(AppParser.ScheduleParticipantContext ctx) { }
+
+    @Override public void enterPushGroupValue(AppParser.PushGroupValueContext ctx) {
+        getCurrentRuleBlock().getGroupValues().add(new com.servpp.lang.models.app.RuleBlock.GroupValue(
+                ctx.groupName.getText(), ctx.valueType.getText(), ctx.ownerType.getText(), ctx.key.getText()));
+    }
+
+    @Override public void exitPushGroupValue(AppParser.PushGroupValueContext ctx) { }
 
     @Override public void enterPushRollbackCheck(AppParser.PushRollbackCheckContext ctx) {
         if (getCurrentRuleBlock().getPushRollbackChecks().putIfAbsent(ctx.trigger.getText(), ctx.check.getText()) != null)

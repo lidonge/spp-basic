@@ -339,7 +339,8 @@ public class DefaultTransactionManager {
         return com.servpp.service.jdbc.JdbcTransactionScope.bindWorker(SourceTransactionPlan.bind(
                 SourceTransactionBoundary.bind(com.servpp.service.repository.CurrentObjectContext.bind(
                 com.servpp.service.runtime.ParticipantIdentity.bind(
-                com.servpp.service.runtime.ExampleServiceFaults.bind(com.servpp.service.runtime.ExampleJdbcFaults.bind(inherited)))))));
+                com.servpp.service.runtime.ExampleServiceFaults.bind(com.servpp.service.runtime.ExampleJdbcFaults.bind(
+                com.servpp.service.runtime.ScheduledServices.bindWorker(inherited))))))));
     }
 
     private void rollbackNested(List<java.util.function.Consumer<Throwable>> actions, Throwable cause) {

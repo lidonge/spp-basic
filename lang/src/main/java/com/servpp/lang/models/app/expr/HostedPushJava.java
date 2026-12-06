@@ -1,6 +1,7 @@
 package com.servpp.lang.models.app.expr;
 
 import com.servpp.calc.CalcTree;
+import com.servpp.lang.models.PushSchedulePlan;
 import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppCompilationUnit;
 import com.servpp.lang.models.SppConstant;
@@ -50,6 +51,7 @@ public final class HostedPushJava {
         var members = CalcTree.map(projection, "services");
         var methods = new StringBuilder();
         var counts = new StringBuilder();
+        var bindingCounts = new StringBuilder();
         var bind = new StringBuilder();
         var dispatch = new StringBuilder();
         var results = new StringBuilder();
@@ -59,11 +61,15 @@ public final class HostedPushJava {
             if (service == null) throw unsupported("service " + name);
             functions.put(name, service);
             var parameters = service.getServiceBody().getSppLocalVarList();
+            var plan = new PushSchedulePlan(service);
             var scope = new LinkedHashMap<String, SppLocalVar>();
             var array = new StringJoiner(", ", "new Object[] {", "}");
             var args = new StringJoiner(", ");
             args.add("call");
             counts.append("if (").append(quote(name)).append(".equals(service)) return ").append(parameters.size()).append(";\n");
+            if (plan.resultCount() > 0)
+                bindingCounts.append("if (").append(quote(name)).append(".equals(service)) return ")
+                        .append(parameters.size() + plan.resultCount()).append(";\n");
             bind.append("if (").append(quote(name)).append(".equals(service)) {\n");
             results.append("if (").append(quote(name)).append(".equals(service)) {\n");
             for (int i = 0; i < parameters.size(); i++) {
@@ -80,12 +86,29 @@ public final class HostedPushJava {
             }
             var layout = CalcTree.map(entry.getValue());
             bind(bind, parameters, CalcTree.list(layout, "inputs"));
+            for (var value : plan.values()) {
+                String variable = variable(value.name(), false);
+                scope.put(variable, value.parameter());
+                if (value.fresh()) {
+                    array.add("null");
+                    String type = javaType(value.parameter().getType());
+                    results.append(type).append(" ").append(variable).append(" = (").append(type)
+                            .append(") arguments[").append(parameters.size() + value.resultIndex()).append("];\n");
+                }
+            }
             bind.append("return ").append(array).append(";\n}\n");
-            dispatch.append("if (").append(quote(name)).append(".equals(service)) { run_").append(javaName(name))
-                    .append("(").append(args).append("); return; }\n");
+            dispatch.append("if (").append(quote(name)).append(".equals(service)) {");
+            if (plan.explicit()) {
+                dispatch.append("\n");
+                dispatch(dispatch, parameters, plan, scope);
+            } else {
+                dispatch.append(" run_").append(javaName(name)).append("(").append(args).append("); ");
+            }
+            dispatch.append("return; }\n");
+            var outputSources = layout.containsKey("outputSources") ? CalcTree.map(layout, "outputSources") : Map.of();
             int outputSlot = 0;
             for (String path : CalcTree.<String>list(layout, "outputs")) {
-                String[] parts = path.split("\\.");
+                String[] parts = outputSources.getOrDefault(path, path).toString().split("\\.");
                 var root = scope.get(variable(parts[0], false));
                 if (root == null) throw unsupported("output " + path);
                 results.append("call.output(").append(outputSlot++).append(", ")
@@ -106,6 +129,12 @@ public final class HostedPushJava {
         numbers.forEach((value, name) -> constants.append("private static final BigDecimal ").append(name)
                 .append(" = HostedPushNumbers.literal(").append(quote(value)).append(");\n"));
         String badService = "throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");";
+        String bindingMethod = bindingCounts.isEmpty() ? "" : """
+                    public int bindingCount(String service) {
+                        %s
+                        return parameterCount(service);
+                    }
+                """.formatted(bindingCounts);
         String java = """
                 package %s;
 
@@ -129,6 +158,7 @@ public final class HostedPushJava {
                         %s
                         return -1;
                     }
+                    %s
                     public Object[] bind(String service, HostedPushInvocation call) {
                         %s
                         %s
@@ -145,9 +175,44 @@ public final class HostedPushJava {
                     %s
                     %s
                 }
-                """.formatted(packageName, className, constants, layouts, counts, bind, badService, dispatch, badService,
+                """.formatted(packageName, className, constants, layouts, counts, bindingMethod, bind, badService, dispatch, badService,
                 results, badService, methods, retirement, helpers);
         return new Source(packageName + "." + className, java);
+    }
+
+    private void dispatch(StringBuilder out, List<SppLocalVar> parameters, PushSchedulePlan plan,
+                          Map<String, SppLocalVar> scope) {
+        for (int i = 0; i < parameters.size(); i++) {
+            var parameter = parameters.get(i);
+            String type = javaType(parameter.getType());
+            out.append(type).append(" ").append(variable(parameter.getName(), false)).append(" = (").append(type)
+                    .append(") arguments[").append(i).append("];\n");
+        }
+        for (var step : plan.steps()) {
+            for (var value : step.newValues()) {
+                String type = javaType(value.parameter().getType());
+                String name = variable(value.name(), false);
+                if (value.fresh()) {
+                    out.append(type).append(" ").append(name).append(" = call.create(new ").append(type).append("());\n");
+                    out.append("arguments[").append(parameters.size() + value.resultIndex()).append("] = ").append(name).append(";\n");
+                } else {
+                    String key = "null";
+                    if (value.owner() != null) {
+                        String owner = variable(value.owner(), false);
+                        var field = field((SppClass) scope.get(owner).getType(), value.resident().key());
+                        key = name + "_key";
+                        out.append("Object ").append(key).append(" = ").append(owner).append(".field(")
+                                .append(slot(field)).append(");\n");
+                        out.append("if (").append(key).append(" == null) throw new CalcRejection(\"PUSH_PARTICIPANT_NOT_FOUND\");\n");
+                    }
+                    out.append(type).append(" ").append(name).append(" = (").append(type).append(") call.resident(")
+                            .append(quote(value.resident().type())).append(", ").append(key).append(");\n");
+                }
+            }
+            out.append("run_").append(javaName(step.service().getFuncName())).append("(call");
+            for (String name : step.arguments()) out.append(", ").append(variable(name, false));
+            out.append(");\n");
+        }
     }
 
     private void bind(StringBuilder out, List<SppLocalVar> parameters, List<Map<String, Object>> inputs) {

@@ -82,17 +82,51 @@ public class SppService extends SppClass{
             var target = invocation.target();
             String handler = target.getBasePackage() + "." + target.getDomainName() + ".handler." + target.getName();
             var formals = target.getServiceBody().getSppLocalVarList();
+            var actuals = getServiceBody().getSppLocalVarList();
             var values = new ArrayList<String>();
             var typed = new ArrayList<String>();
+            var results = new java.util.LinkedHashMap<String, String>();
+            if (invocation.explicit()) java.append("        {\n");
             for (int i = 0; i < formals.size(); i++) {
-                String value = "arguments[" + invocation.argumentIndices().get(i) + "]";
+                var formal = formals.get(i);
+                String type = formal.getServiceJavaType();
+                String value;
+                var binding = invocation.bindings().get(i);
+                if (!(binding instanceof com.servpp.lang.models.app.ServiceScheduleBindings.Trigger)
+                        && formal.getType().getBasePackage() != null) {
+                    type = formal.getType().getPackageName() + "." + type;
+                }
+                switch (binding) {
+                    case com.servpp.lang.models.app.ServiceScheduleBindings.Trigger trigger ->
+                            value = "arguments[" + trigger.index() + "]";
+                    case com.servpp.lang.models.app.ServiceScheduleBindings.Resident resident -> {
+                        String key = "null";
+                        if (resident.ownerIndex() >= 0) {
+                            var owner = actuals.get(resident.ownerIndex());
+                            key = "((" + owner.getServiceJavaType() + ") arguments[" + resident.ownerIndex()
+                                    + "]).get" + NameUtil.firstToLowerCase(resident.key(), false) + "()";
+                        }
+                        value = "com.servpp.service.runtime.ScheduledServices.resident(\"" + getDomainName()
+                                + "\", \"" + resident.group() + "\", " + type + ".class, " + key + ")";
+                        java.append("        var $sppSchedule").append(i).append(" = ").append(value).append(";\n");
+                        value = "$sppSchedule" + i;
+                    }
+                    case com.servpp.lang.models.app.ServiceScheduleBindings.Fresh fresh -> {
+                        value = "$sppSchedule" + i;
+                        java.append("        var ").append(value).append(" = new ").append(type).append("();\n");
+                        results.put(formal.getName(), value);
+                    }
+                }
                 values.add(value);
-                typed.add("(" + formals.get(i).getServiceJavaType() + ") " + value);
+                typed.add("(" + type + ") " + value);
             }
             java.append("        com.servpp.service.runtime.ScheduledServices.invoke(manager, \"").append(target.getDomainName())
                     .append("\", \"").append(target.getFuncName()).append("\", ").append(handler).append(".class, new Object[]{")
                     .append(String.join(", ", values)).append("}, target -> target.").append(target.getFuncName())
                     .append("(").append(String.join(", ", typed)).append("));\n");
+            results.forEach((name, value) -> java.append("        com.servpp.service.runtime.ScheduledServices.publish(\"")
+                    .append(getDomainName()).append("\", \"").append(name).append("\", ").append(value).append(");\n"));
+            if (invocation.explicit()) java.append("        }\n");
         }
         return java.append("    }\n").toString();
     }

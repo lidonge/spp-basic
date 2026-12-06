@@ -21,6 +21,7 @@ ruleBlock
     | replyFormat
     | pushdown
     | pushGroup
+    | pushGroupValue
     | arrayBinding
     | pushRollbackCheck
     | pushdownCheck
@@ -46,10 +47,20 @@ pushdownCheck
         && "strict".equals(_input.LT(3).getText())}? Identifier Identifier Identifier ';'
     ;
 
+pushGroupValue
+    : {"group".equals(getCurrentToken().getText()) && "value".equals(_input.LT(2).getText())}?
+      Identifier Identifier groupName=Identifier valueType=Identifier 'on' ownerType=Identifier '.' key=Identifier ';'
+    ;
+
 schedule
     : {"schedule".equals(getCurrentToken().getText())}? Identifier scheduled=Identifier
+      (argumentList='(' (participants+=scheduleParticipant (',' participants+=scheduleParticipant)*)? ')')?
       ('after' triggers+=Identifier (',' triggers+=Identifier)*
       | {"continuous".equals(getCurrentToken().getText())}? Identifier) ';'
+    ;
+
+scheduleParticipant
+    : {getCurrentToken().getText().matches("\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*")}? .
     ;
 
 pushdown

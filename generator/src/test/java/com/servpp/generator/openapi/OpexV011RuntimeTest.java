@@ -12,6 +12,7 @@ import com.servpp.service.Service;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.runtime.GeneratedServiceEntry;
+import com.servpp.service.runtime.ScheduledServices;
 import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.BusinessTransactionRejection;
 import com.servpp.service.transaction.DefaultTransactionManager;
@@ -102,14 +103,18 @@ public class OpexV011RuntimeTest {
         assertEquals(18, fields.get("request.quantity").path("precision").asInt());
         assertEquals(6, fields.get("request.quantity").path("scale").asInt());
         assertEquals(8, fields.get("request.price").path("scale").asInt());
-        assertTrue(fields.containsKey("config.baseScale"));
-        assertTrue(fields.containsKey("config.quoteScale"));
+        assertFalse(fields.containsKey("config.baseScale"));
+        assertFalse(fields.containsKey("config.quoteScale"));
         assertFalse(fields.containsKey("config.available"));
         assertFalse(fields.containsKey("request.orderType"));
         assertFalse(fields.containsKey("market.cash"));
         assertFalse(fields.containsKey("pay.balance"));
-        assertEquals("reconcile", buy.path("after").get(0).path("service").asText());
-        assertEquals(List.of(5, 4, 6), JSON.convertValue(buy.path("after").get(0).path("arguments"), List.class));
+        assertTrue(buy.path("after").isEmpty());
+        assertTrue(buy.path("scheduleResults").path("report").asText().endsWith(".model.MatchReport"));
+        assertTrue(pushed.contains("if (\"recordBuy\".equals(service)) return 5;"));
+        assertTrue(pushed.contains("parameter_$sppSchedule0_key = parameter_market.field(0)"));
+        assertTrue(pushed.contains("call.resident(\"Market\", parameter_$sppSchedule0_key)"));
+        assertTrue(pushed.contains("run_reconcile(call, parameter_$sppSchedule0, parameter_market, parameter_$sppSchedule1);"));
 
         Files.writeString(app, original + group + strict);
         var error = assertThrows(MojoFailureException.class,
@@ -432,12 +437,17 @@ public class OpexV011RuntimeTest {
                 if (command.has("price")) fields.put("price", number(command, "price", "0"));
                 if (command.has("budget")) fields.put("budget", number(command, "budget", "0"));
                 var request = value("OrderRequest", fields);
-                var report = value("MatchReport", Map.of());
+                Object report;
                 var settlement = value("Settlement", Map.of());
                 set(settlement, "Receive", positions.get(user + "|" + receive));
-                diagnostic = execute(buy ? "submitBuy" : "submitSell", "request", request, "rates", rates.get(user),
-                        "market", market.book(), "config", market.config(), "report", report,
-                        "pay", positions.get(user + "|" + pay), "settlement", settlement);
+                try (var schedules = ScheduledServices.open()) {
+                    bindMarket(schedules, symbol, market.config());
+                    diagnostic = execute(buy ? "submitBuy" : "submitSell", "request", request, "rates", rates.get(user),
+                            "market", market.book(), "config", market.config(),
+                            "pay", positions.get(user + "|" + pay), "settlement", settlement);
+                    report = schedules.result("opexv11", "report", model("model.MatchReport"));
+                }
+                if (diagnostic.isEmpty()) assertNotNull("scheduled report", report);
                 if (!members(report, "Killed").isEmpty()) diagnostic = "FOK_SHORT";
                 if (capture && (diagnostic.isEmpty() || diagnostic.equals("FOK_SHORT"))) {
                     var input = new TreeMap<String, Object>();
@@ -447,7 +457,6 @@ public class OpexV011RuntimeTest {
                     captureFields(input, "request.", request,
                             "orderId", "acceptNo", "acceptTs", "price", "quantity", "tif", "budget");
                     captureFields(input, "rates.", rates.get(user), "makerRate", "takerRate");
-                    captureFields(input, "config.", market.config(), "baseScale", "quoteScale", "quantityTick");
                     var result = Map.of("report.fills", reportRows(report, "Fills", "bidId", "askId", "price", "quantity",
                                     "buyerFee", "sellerFee"),
                             "report.canceled", reportRows(report, "Canceled", "orderId", "quantity"),
@@ -487,6 +496,12 @@ public class OpexV011RuntimeTest {
             return checkpoint(step, diagnostic, events, fills);
         }
 
+        private static <T> void bindMarket(ScheduledServices.Scope scope, String symbol, T config) {
+            @SuppressWarnings("unchecked")
+            Class<T> type = (Class<T>) config.getClass();
+            scope.bind("opexv11", "OrderBook", type, symbol, config);
+        }
+
         private Map<String, Object> hostedInitial() throws Exception {
             var accounts = new TreeMap<String, Map<String, Object>>();
             for (var position : positions.entrySet()) {
@@ -494,7 +509,13 @@ public class OpexV011RuntimeTest {
                 captureFields(fields, "", position.getValue(), "trader", "balance");
                 accounts.put(position.getKey(), fields);
             }
-            return Map.of("positions", accounts, "markets", List.copyOf(markets.keySet()));
+            var configs = new TreeMap<String, Map<String, Object>>();
+            for (var market : markets.entrySet()) {
+                var fields = new TreeMap<String, Object>();
+                captureFields(fields, "", market.getValue().config(), "baseScale", "quoteScale", "quantityTick");
+                configs.put(market.getKey(), fields);
+            }
+            return Map.of("positions", accounts, "markets", List.copyOf(markets.keySet()), "marketConfigs", configs);
         }
 
         private Map<String, Object> hostedState() throws Exception {
@@ -650,7 +671,7 @@ public class OpexV011RuntimeTest {
         }
 
         private static List<?> members(Object value, String property) throws Exception {
-            return get(value, property) instanceof List<?> list ? list : List.of();
+            return value != null && get(value, property) instanceof List<?> list ? list : List.of();
         }
 
         private static Object get(Object value, String property) throws Exception {
