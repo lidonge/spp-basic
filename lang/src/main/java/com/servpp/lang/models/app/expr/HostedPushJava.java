@@ -597,9 +597,19 @@ public final class HostedPushJava {
                 String name = variable(control.local.getName(), true);
                 if (!participant(control.local.getType())) throw unsupported("non-participant foreach");
                 String iterator = foreachIterator(control, scope);
-                if (iterator == null) {
+                String source = iterator == null ? expression(control.condition, scope) : null;
+                if (iterator == null && !Boolean.getBoolean("spp.hostedPush.viewLoops") && source.startsWith("HostedPushRow.elements(")
+                        && source.endsWith(")") && source.indexOf('(', 23) < 0) {
+                    String array = "$array" + temporary++, position = "$at" + temporary++;
+                    out.append("{ var ").append(array).append(" = ").append(source, "HostedPushRow.elements(".length(), source.length() - 1)
+                            .append("; if (").append(array).append(" != null) for (var ").append(position).append(" = ").append(array)
+                            .append(".first(); ").append(position).append(" != null; ").append(position).append(" = ").append(array)
+                            .append(".following(").append(position).append(")) {\n")
+                            .append(javaType(control.local.getType())).append(" ").append(name).append(" = ").append(array)
+                            .append(".value(").append(position).append(");\n");
+                } else if (iterator == null) {
                     String items = "$items" + temporary++;
-                    out.append("{ var ").append(items).append(" = ").append(expression(control.condition, scope))
+                    out.append("{ var ").append(items).append(" = ").append(source)
                             .append("; if (!").append(items).append(".isEmpty()) for (")
                             .append(javaType(control.local.getType())).append(" ").append(name)
                             .append(" : ").append(items).append(") {\n");
