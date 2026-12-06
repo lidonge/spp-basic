@@ -136,7 +136,7 @@ public class JdbcTccBranchStore implements TccBranchStore {
     private void ensureTable() {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
-            statement.execute(createTableSql);
+            statement.execute(com.servpp.service.repository.SqlDialect.adapt(connection, createTableSql));
             ensureRecoveryPayloadColumn(connection);
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot create TCC branch table", e);
@@ -175,7 +175,7 @@ public class JdbcTccBranchStore implements TccBranchStore {
 
     private void ensureRecoveryPayloadColumn(Connection connection) throws SQLException {
         try (Statement statement = connection.createStatement()) {
-            statement.execute(ensureRecoveryPayloadColumnSql);
+            statement.execute(com.servpp.service.repository.SqlDialect.adapt(connection, ensureRecoveryPayloadColumnSql));
         }
     }
 

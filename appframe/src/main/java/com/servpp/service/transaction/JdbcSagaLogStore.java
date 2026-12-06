@@ -121,16 +121,16 @@ public class JdbcSagaLogStore implements SagaLogStore {
     private void ensureTable() {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
-            statement.execute(createTableSql);
-            ensureRecoveryPayloadColumn(statement);
+            statement.execute(com.servpp.service.repository.SqlDialect.adapt(connection, createTableSql));
+            ensureRecoveryPayloadColumn(connection, statement);
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot create saga log table", e);
         }
     }
 
-    private void ensureRecoveryPayloadColumn(Statement statement) throws SQLException {
+    private void ensureRecoveryPayloadColumn(Connection connection, Statement statement) throws SQLException {
         try {
-            statement.execute("alter table " + tableName + " add column recovery_payload clob");
+            statement.execute("alter table " + tableName + " add column recovery_payload " + (com.servpp.service.repository.SqlDialect.isPostgres(connection) ? "text" : "clob"));
         } catch (SQLException e) {
             String state = e.getSQLState();
             if (!"42S21".equals(state) && !"S0021".equals(state)) {

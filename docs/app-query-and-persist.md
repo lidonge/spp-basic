@@ -118,8 +118,38 @@ MyBatis 3 mapper XML:
 - The statement runs on the connection of the business transaction when one
   is open, otherwise on a short-lived connection of the application data
   source. The provider never commits and has no cache between calls.
+- Enum-typed row properties and input properties are stored by wire code, as
+  the default repository stores them: a generated S++ enum is written as
+  `getValue()` and read back through its decoder, a plain Java enum by its
+  constant name. No mapper configuration is needed.
+- Each statement resolves `resultType="result"` against its own binding: only
+  the statement named in the reference is parsed, so other statements of the
+  same mapper (other row classes, aliases unknown to this binding) do not
+  interfere. One mapper file may hold the statements of several services.
+- A row whose columns are all NULL maps to an instance with default
+  properties (`returnInstanceForEmptyRow`), not to `null`. Null columns leave
+  the property at its default (setters are not called on NULL).
 - A bad reference (`QUERY_REFERENCE`, `QUERY_MAPPER_UNREADABLE`,
   `QUERY_STATEMENT_UNKNOWN`) fails at the first call.
+
+### Reading a rejection from an APP endpoint
+
+A business rejection of a query or scenario does not throw. The call returns
+normally and the rejection is recorded on the trace. An APP endpoint reads it
+from the capture opened around the call:
+
+```java
+try (var capture = ExecutionTrace.capture()) {
+    var result = service.stats(filter);
+    SppFailure failure = capture.failure();   // null when the call was accepted
+    if (failure != null) return rejected(failure);   // map to the endpoint's error response
+    return ok(result);
+}
+```
+
+Technical failures (bad mapper, SQL error) do throw, as `IllegalArgumentException`
+or `IllegalStateException`; check `capture.failure()` only for business
+rejections.
 
 ### Writing another provider
 
