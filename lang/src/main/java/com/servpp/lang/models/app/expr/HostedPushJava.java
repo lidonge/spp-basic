@@ -2195,6 +2195,21 @@ public final class HostedPushJava {
             out.append("case ").append(slot(field)).append(": return ").append(value).append(";\n");
         }
         out.append("default: throw new IllegalArgumentException(); } }\n");
+        if (fields.stream().anyMatch(field -> compact(field) || wide(field))) {
+            out.append("public int decimalWord(int slot, long[] out) { switch (slot) {\n");
+            for (var field : fields) {
+                String member = member(field);
+                if (compact(field))
+                    out.append("case ").append(slot(field)).append(": if (").append(member)
+                            .append(" == HostedPushNumbers.ABSENT) return 1; out[0] = ").append(member)
+                            .append(" >> 63; out[1] = ").append(member).append("; return 2;\n");
+                else if (wide(field))
+                    out.append("case ").append(slot(field)).append(": if (").append(member)
+                            .append("_hi == HostedPushNumbers.ABSENT_HIGH) return 1; out[0] = ").append(member)
+                            .append("_hi; out[1] = ").append(member).append("_lo; return 2;\n");
+            }
+            out.append("default: return 0; } }\n");
+        }
         out.append("@SuppressWarnings(\"unchecked\") public void restoreField(int slot, Object value) { switch (slot) {\n");
         for (var field : fields)
             out.append("case ").append(slot(field)).append(": ").append(restoreAssignment("", field)).append(" return;\n");
