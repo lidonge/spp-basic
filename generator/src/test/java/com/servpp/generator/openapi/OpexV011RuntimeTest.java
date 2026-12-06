@@ -170,6 +170,12 @@ public class OpexV011RuntimeTest {
                     JSON.convertValue(marketSell.path("events"), List.class));
             assertEquals("BID 90 low:1", marketSell.path("depth").get(0).asText());
             assertEquals("110 / 0", marketSell.path("balances").path("seller|USDT").asText());
+            var defaultFloor = JSON.readTree(capped.get(4));
+            assertEquals("ACCEPT", defaultFloor.path("result").asText());
+            assertEquals("market-default low 90 1 makerFee 0 BTC takerFee 0.18 USDT",
+                    defaultFloor.path("fills").get(0).asText());
+            assertEquals("89.82 / 0", defaultFloor.path("balances").path("fee-seller|USDT").asText());
+            assertEquals("0 / 0.18", defaultFloor.path("balances").path("platform|USDT").asText());
         }
     }
 
@@ -206,13 +212,15 @@ public class OpexV011RuntimeTest {
                 """);
         Files.writeString(cases.resolve("market-sell-floor.json"), """
                 {
-                  "pairs": [{"pair": "BTC_USDT"}],
-                  "users": {"buyer": {"balances": {"USDT":"1000"}}, "seller": {"balances": {"BTC":"2"}}},
+                  "pairs": [{"pair": "BTC_USDT", "minOrder": "0"}],
+                  "users": {"buyer": {"balances": {"USDT":"1000"}}, "seller": {"balances": {"BTC":"2"}},
+                            "fee-seller": {"balances": {"BTC":"1"}, "takerFee":"0.002"}},
                   "commands": [
                     {"op":"new","ref":"low","user":"buyer","side":"BID","qty":"1","price":"90"},
                     {"op":"new","ref":"high","user":"buyer","side":"BID","qty":"1","price":"110"},
                     {"op":"cancel","ref":"high","user":"seller"},
-                    {"op":"new","ref":"market","user":"seller","side":"ASK","qty":"2","price":"100","tif":"IOC","type":"MARKET"}
+                    {"op":"new","ref":"market","user":"seller","side":"ASK","qty":"2","price":"100","tif":"IOC","type":"MARKET"},
+                    {"op":"new","ref":"market-default","user":"fee-seller","side":"ASK","qty":"1","tif":"IOC","type":"MARKET"}
                   ]
                 }
                 """);
@@ -222,6 +230,33 @@ public class OpexV011RuntimeTest {
     private static final ObjectMapper JSON = new ObjectMapper();
 
     public static final class Replay {
+        private record FeeTier(int displayOrder, boolean either, BigDecimal minAssets, BigDecimal maxAssets,
+                               BigDecimal minVolume, BigDecimal maxVolume, BigDecimal maker, BigDecimal taker) {
+            static FeeTier parse(JsonNode tier) {
+                return new FeeTier(tier.required("displayOrder").asInt(), switch (tier.required("condition").asText()) {
+                    case "AND" -> false;
+                    case "OR" -> true;
+                    default -> throw new IllegalArgumentException("Unknown fee tier condition: " + tier.get("condition"));
+                }, number(tier, "minAssets", "0"), optionalNumber(tier, "maxAssets"),
+                        number(tier, "minVolume", "0"), optionalNumber(tier, "maxVolume"),
+                        number(tier, "makerFee", "0"), number(tier, "takerFee", "0"));
+            }
+
+            boolean matches(BigDecimal assets, BigDecimal volume) {
+                boolean assetMatch = within(assets, minAssets, maxAssets);
+                boolean volumeMatch = within(volume, minVolume, maxVolume);
+                return either ? assetMatch || volumeMatch : assetMatch && volumeMatch;
+            }
+
+            private static boolean within(BigDecimal value, BigDecimal min, BigDecimal max) {
+                return value.compareTo(min) >= 0 && (max == null || value.compareTo(max) <= 0);
+            }
+
+            private static BigDecimal optionalNumber(JsonNode node, String field) {
+                return node.hasNonNull(field) ? number(node, field, "0") : null;
+            }
+        }
+
         private record Market(Object book, Object config, String base, String quote) { }
         private record OpenOrder(String id, BigDecimal price, BigDecimal quantity, long acceptNo) { }
         private static final class Order {
@@ -263,7 +298,7 @@ public class OpexV011RuntimeTest {
 
         public static void main(String[] args) throws Exception {
             for (String name : List.of("checkOrderMarket", "checkBuyFunding", "checkSellFunding", "checkOrderTicks",
-                    "checkTimeInForce", "checkCanceled",
+                    "marketBuyLimit", "marketSellLimit", "checkTimeInForce", "checkMarketBuyLimit", "checkCanceled",
                     "reconcile", "recordBuy", "recordSell", "cancelOrder", "submitBuy", "submitSell", "submitCancel")) {
                 var service = (Service) model("service.Simple" + Character.toUpperCase(name.charAt(0)) + name.substring(1))
                         .getDeclaredConstructor().newInstance();
@@ -373,13 +408,27 @@ public class OpexV011RuntimeTest {
                 set(market.book(), "BaseFee", positions.get("platform|" + market.base()));
                 set(market.book(), "QuoteFee", positions.get("platform|" + market.quote()));
             }
+            var tiers = new ArrayList<FeeTier>();
+            data.path("feeTiers").forEach(tier -> tiers.add(FeeTier.parse(tier)));
             var users = data.path("users").fields();
             while (users.hasNext()) {
                 var user = users.next();
                 for (String asset : assets) fund(user.getKey(), asset, number(user.getValue().path("balances"), asset, "0"));
-                rates.put(user.getKey(), value("TraderContract", Map.of("makerRate", number(user.getValue(), "makerFee", "0"),
-                        "takerRate", number(user.getValue(), "takerFee", "0"))));
+                rates.put(user.getKey(), traderRates(user.getValue(), tiers));
             }
+        }
+
+        private static Object traderRates(JsonNode user, List<FeeTier> tiers) throws Exception {
+            if (tiers.isEmpty()) {
+                return value("TraderContract", Map.of("makerRate", number(user, "makerFee", "0"),
+                        "takerRate", number(user, "takerFee", "0")));
+            }
+            BigDecimal assets = number(user, "totalAssets", "0");
+            BigDecimal volume = number(user, "tradeVolume", "0");
+            var tier = tiers.stream().filter(candidate -> candidate.matches(assets, volume))
+                    .max(Comparator.comparingInt(FeeTier::displayOrder))
+                    .orElseThrow(() -> new IllegalArgumentException("No fee tier matches assets " + assets + " and volume " + volume));
+            return value("TraderContract", Map.of("makerRate", tier.maker(), "takerRate", tier.taker()));
         }
 
         private void fund(String owner, String asset, BigDecimal balance) throws Exception {
@@ -475,6 +524,12 @@ public class OpexV011RuntimeTest {
                         orders.get(ask).fill(quantity);
                         String maker = ref.equals(bid) ? ask : bid;
                         String event = String.join(" ", ref, maker, plain(amount(get(fill, "Price"))), plain(quantity));
+                        var buyerFee = amount(get(fill, "BuyerFee"));
+                        var sellerFee = amount(get(fill, "SellerFee"));
+                        if (buyerFee.signum() != 0 || sellerFee.signum() != 0) {
+                            event += " makerFee " + plain(buy ? sellerFee : buyerFee) + " " + pay
+                                    + " takerFee " + plain(buy ? buyerFee : sellerFee) + " " + receive;
+                        }
                         fills.add(event);
                         events.add("trade " + event);
                     }
@@ -539,6 +594,7 @@ public class OpexV011RuntimeTest {
                     var fields = new TreeMap<String, Object>();
                     captureFields(fields, "", item, "orderId", "acceptNo", "acceptTs", "price", "budget",
                             "side", "tif", "makerRate", "takerRate", "qty", "claim");
+                    fields.put("improvement", plain(amount(get(item, "Improvement"))));
                     fields.put("pay", get(get(item, "Pay"), "Account"));
                     fields.put("receive", get(get(item, "Receive"), "Account"));
                     rows.add(fields);
@@ -572,10 +628,11 @@ public class OpexV011RuntimeTest {
         private Map<String, Object> checkpoint(int step, String diagnostic, List<String> events,
                                                List<String> fills) throws Exception {
             var held = new HashMap<String, BigDecimal>();
-            var bids = new ArrayList<OpenOrder>();
-            var asks = new ArrayList<OpenOrder>();
+            var depth = new ArrayList<String>();
             for (var entry : markets.entrySet()) {
                 Market market = entry.getValue();
+                var bids = new ArrayList<OpenOrder>();
+                var asks = new ArrayList<OpenOrder>();
                 BigDecimal cash = amount(get(market.book(), "Cash"));
                 BigDecimal netClaims = ZERO;
                 for (String side : List.of("Bids", "Asks")) {
@@ -592,10 +649,13 @@ public class OpexV011RuntimeTest {
                             assertEquals(id, 0, order.remaining.compareTo(quantity));
                             assertBooked("QueueItem.qty", id, buy ? quantity.negate() : quantity);
                             assertBooked("QueueItem.claim", id, claim);
-                            var reserved = buy ? quantity.multiply(price) : quantity;
-                            assertEquals(0, claim.compareTo(buy ? quantity : quantity.multiply(price)));
+                            var improvement = amount(get(member, "Improvement"));
+                            assertBooked("QueueItem.improvement", id, improvement);
+                            var notional = quantity.multiply(price);
+                            var reserved = buy ? notional.add(improvement) : quantity;
+                            assertEquals(0, claim.compareTo(buy ? quantity : notional));
                             held.merge(order.owner + "|" + (buy ? market.quote() : market.base()), reserved, BigDecimal::add);
-                            netClaims = buy ? netClaims.add(reserved) : netClaims.subtract(claim);
+                            netClaims = buy ? netClaims.add(notional) : netClaims.subtract(claim);
                             (buy ? bids : asks).add(new OpenOrder(id, price, quantity,
                                     ((Number) get(member, "AcceptNo")).longValue()));
                         }
@@ -604,6 +664,9 @@ public class OpexV011RuntimeTest {
                 assertEquals("Market cash reconciles with both books", 0, cash.compareTo(netClaims));
                 assertBooked("MarketAccount.cash", entry.getKey(), cash);
                 assertTrue(members(market.book(), "Fresh").isEmpty());
+                String prefix = markets.size() > 1 ? entry.getKey() + " " : "";
+                addDepth(depth, prefix + "BID", bids, Comparator.comparing(OpenOrder::price).reversed());
+                addDepth(depth, prefix + "ASK", asks, Comparator.comparing(OpenOrder::price));
             }
 
             var totals = new TreeMap<String, BigDecimal>();
@@ -618,9 +681,6 @@ public class OpexV011RuntimeTest {
                         : plain(available) + " / " + plain(reserved));
             }
             funded.forEach((asset, amount) -> assertEquals(asset + " conserved", 0, amount.compareTo(totals.get(asset))));
-            var depth = new ArrayList<String>();
-            addDepth(depth, "BID", bids, Comparator.comparing(OpenOrder::price).reversed());
-            addDepth(depth, "ASK", asks, Comparator.comparing(OpenOrder::price));
             var states = new TreeMap<String, String>();
             orders.forEach((ref, order) -> states.put(ref, order.status() + " " + plain(order.filled)));
             return Map.of("step", step, "result", result(diagnostic), "events", events, "fills", fills,
@@ -710,6 +770,8 @@ public class OpexV011RuntimeTest {
                 case "SIZE_REQUIRED" -> "OX003";
                 case "BELOW_MIN_ORDER" -> "OX006";
                 case "ABOVE_MAX_ORDER" -> "OX007";
+                case "MARKET_IOC_REQUIRED" -> "OX012";
+                case "MARKET_BUY_UNAVAILABLE" -> "OX014";
                 default -> diagnostic;
             };
         }
@@ -722,6 +784,8 @@ public class OpexV011RuntimeTest {
                 case "QUANTUM_BOUND_REJECTED" -> "BALANCE";
                 case "ORDER_TICK_REJECTED" -> "TICK";
                 case "ORDER_TIF_UNSUPPORTED" -> "OPERATION_NOT_MATCHED_MATCHC";
+                case "OX012" -> "ORDER_TYPE_NOT_MATCHED_MATCHC";
+                case "OX014" -> "MARKET_BUY_UNAVAILABLE";
                 default -> canonical(diagnostic);
             };
         }

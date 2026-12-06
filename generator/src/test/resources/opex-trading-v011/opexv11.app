@@ -13,6 +13,7 @@ quantumStore localValues {
     attribute MarketAccount.cash;
     attribute QueueItem.qty;
     attribute QueueItem.claim;
+    attribute QueueItem.improvement;
     attribute Position.balance;
 }
 

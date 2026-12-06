@@ -12,7 +12,8 @@ Enum TimeInForce { GTC, IOC, FOK, IOC_BUDGET, FOK_BUDGET, OTHER }
 Enum OrderType { LIMIT, MARKET }
 Enum OrderFailure {
     MARKET_UNAVAILABLE, TYPE_NOT_ALLOWED, SIZE_REQUIRED, BELOW_MIN_ORDER, ABOVE_MAX_ORDER,
-    INSUFFICIENT_FUNDS, TICK_QUANTITY, TICK_PRICE, TIF_UNSUPPORTED, ORDER_UNKNOWN
+    INSUFFICIENT_FUNDS, TICK_QUANTITY, TICK_PRICE, TIF_UNSUPPORTED, ORDER_UNKNOWN,
+    MARKET_IOC_REQUIRED, MARKET_BUY_UNAVAILABLE
 }
 
 Entity MarketAccount short market {
@@ -45,7 +46,8 @@ Role QueueItem {
     Position receive;
     quantum BigDecimal(18,6) qty;
     quantum BigDecimal(18,6) claim;
-    retire when qty == 0 && claim == 0;
+    quantum BigDecimal(18,6) improvement;
+    retire when qty == 0 && claim == 0 && improvement == 0;
 }
 
 Contract OrderRequest short request {
@@ -56,6 +58,7 @@ Contract OrderRequest short request {
     BigDecimal(18,6) quantity;
     TimeInForce tif;
     OrderType orderType;
+    boolean defaultMarketPrice;
     BigDecimal(18,6) budget;
 }
 
@@ -175,6 +178,7 @@ quantum update cancelOrder(CancelRequest, MarketAccount, CancelTicket) {
                 BigDecimal remaining = -item.qty;
                 item.claim -> item.qty : remaining;
                 market.cash -> item.pay.balance : remaining * level.price;
+                if (item.improvement > 0) { item.improvement -> item.pay.balance : item.improvement; }
             } else {
                 item.qty -> item.pay.balance : item.qty;
                 item.claim -> market.cash : item.claim;
@@ -264,10 +268,19 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
                     ask.qty -> bid.qty : q;
                     bid.claim -> bid.receive.balance : q - buyerFee;
                     bid.claim -> market.baseFee.balance : buyerFee;
-                    ask.claim -> ask.receive.balance : q * al.price - sellerFee;
-                    ask.claim -> market.quoteFee.balance : sellerFee;
-                    if (p < bl.price) { market.cash -> bid.pay.balance : q * (bl.price - p); }
-                    if (p > al.price) { market.cash -> ask.receive.balance : q * (p - al.price); }
+                    BigDecimal askNotional = q * al.price;
+                    BigDecimal feeFromClaim = min(sellerFee, askNotional);
+                    ask.claim -> ask.receive.balance : askNotional - feeFromClaim;
+                    ask.claim -> market.quoteFee.balance : feeFromClaim;
+                    if (p < bl.price) { market.cash -> bid.improvement : q * (bl.price - p); }
+                    if (bid.qty == 0 && bid.improvement > 0) {
+                        bid.improvement -> bid.pay.balance : bid.improvement;
+                    }
+                    if (p > al.price) {
+                        BigDecimal feeFromCash = sellerFee - feeFromClaim;
+                        market.cash -> ask.receive.balance : q * (p - al.price) - feeFromCash;
+                        if (feeFromCash > 0) { market.cash -> market.quoteFee.balance : feeFromCash; }
+                    }
                     if (bidBudget) { bid.budget -= q * p; }
                     if (askBudget) { ask.budget -= q * p; }
                     Fill fill = new Fill();
@@ -300,6 +313,9 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
             if (incoming.side == OrderSide.BUY) {
                 incoming.claim -> incoming.qty : rest.quantity;
                 market.cash -> incoming.pay.balance : rest.quantity * incoming.price;
+                if (incoming.improvement > 0) {
+                    incoming.improvement -> incoming.pay.balance : incoming.improvement;
+                }
             } else {
                 incoming.qty -> incoming.pay.balance : rest.quantity;
                 incoming.claim -> market.cash : incoming.claim;
@@ -309,18 +325,31 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
     market.fresh = new QueueItem[] {};
 }
 
+atomic calculate marketSellLimit(OrderRequest, Market) {
+    request.defaultMarketPrice = request.orderType == OrderType.MARKET && (request.price == null || request.price == 0);
+    if (request.defaultMarketPrice) { request.price = config.priceTick; }
+}
+
+atomic calculate marketBuyLimit(OrderRequest) {
+    request.defaultMarketPrice = false;
+}
+
 atomic check checkOrderMarket(OrderRequest, Market) {
     require(config.available, OrderFailure.MARKET_UNAVAILABLE);
     require(request.orderType == OrderType.LIMIT ? config.limitEnabled : config.marketEnabled, OrderFailure.TYPE_NOT_ALLOWED);
     require(request.quantity != null, OrderFailure.SIZE_REQUIRED);
-    require(request.price != null, OrderFailure.SIZE_REQUIRED);   // market orders carry a limit price too
-    BigDecimal value = request.quantity * request.price;
+    require(request.price != null || request.orderType == OrderType.MARKET, OrderFailure.SIZE_REQUIRED);
+    // The gateway checks a missing market price as zero before using the execution limit.
+    BigDecimal value = 0;
+    if (request.price != null && request.defaultMarketPrice != true) { value = request.quantity * request.price; }
     require(value >= config.minOrder, OrderFailure.BELOW_MIN_ORDER);
     require(value <= config.maxOrder, OrderFailure.ABOVE_MAX_ORDER);
 }
 
 atomic check checkBuyFunding(OrderRequest, Position) {
-    require(request.quantity * request.price <= pay.balance, OrderFailure.INSUFFICIENT_FUNDS);
+    if (request.price != null) {
+        require(request.quantity * request.price <= pay.balance, OrderFailure.INSUFFICIENT_FUNDS);
+    }
 }
 
 atomic check checkSellFunding(OrderRequest, Position) {
@@ -329,7 +358,9 @@ atomic check checkSellFunding(OrderRequest, Position) {
 
 atomic check checkOrderTicks(OrderRequest, Market) {
     require(request.quantity > 0 && request.quantity % config.quantityTick == 0, OrderFailure.TICK_QUANTITY);
-    require(request.price > 0, OrderFailure.TICK_PRICE);
+    if (request.orderType == OrderType.LIMIT || (request.price != null && request.price != 0)) {
+        require(request.price > 0, OrderFailure.TICK_PRICE);
+    }
     if (request.orderType == OrderType.LIMIT) {
         require(request.price % config.priceTick == 0, OrderFailure.TICK_PRICE);
     }
@@ -337,10 +368,16 @@ atomic check checkOrderTicks(OrderRequest, Market) {
 
 atomic check checkTimeInForce(OrderRequest) {
     require(request.tif != TimeInForce.OTHER, OrderFailure.TIF_UNSUPPORTED);
+    require(request.orderType != OrderType.MARKET || request.tif != TimeInForce.GTC, OrderFailure.MARKET_IOC_REQUIRED);
     require(request.orderType != OrderType.MARKET || request.tif == TimeInForce.IOC, OrderFailure.TIF_UNSUPPORTED);
     if (request.tif == TimeInForce.IOC_BUDGET || request.tif == TimeInForce.FOK_BUDGET) {
         require(request.budget != null && request.budget > 0, OrderFailure.SIZE_REQUIRED);
     }
+}
+
+atomic check checkMarketBuyLimit(OrderRequest) {
+    require(request.orderType != OrderType.MARKET || (request.price != null && request.price > 0),
+        OrderFailure.MARKET_BUY_UNAVAILABLE);
 }
 
 atomic check checkCanceled(CancelTicket) {
@@ -351,16 +388,19 @@ atomic check checkCanceled(CancelTicket) {
 // (schedule reconcile after recordBuy, recordSell;). Fills, cancels and kills arrive in MatchReport.
 Scenario serial submitBuy(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
     transaction {
+        marketBuyLimit(request);
         checkOrderMarket(request, config), breakTransaction;
         checkBuyFunding(request, pay), breakTransaction;
         checkOrderTicks(request, config), breakTransaction;
         checkTimeInForce(request), breakTransaction;
+        checkMarketBuyLimit(request), breakTransaction;
         recordBuy(request, rates, pay, settlement, market) bounds { pay.balance: [0, null]; };
     }
 }
 
 Scenario serial submitSell(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
     transaction {
+        marketSellLimit(request, config);
         checkOrderMarket(request, config), breakTransaction;
         checkSellFunding(request, pay), breakTransaction;
         checkOrderTicks(request, config), breakTransaction;
