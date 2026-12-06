@@ -55,7 +55,14 @@ public interface ICompilationUnitHandler extends SppListener, IConstance, ISppEr
             glbChecker.addAppParseError(objName + " is a reserved implicit system participant; do not declare it in SPP.");
         String err = glbChecker.checkDupClass(objName);
         if(err != null){
-            logSppError(ctx.getStart().getLine(), ctx.getStart().getCharPositionInLine(),err);
+            String clash = glbChecker.kindClash(objName, objName, type == null ? "type" : type.name());
+            logSppError(ctx.getStart().getLine(), ctx.getStart().getCharPositionInLine(), clash != null ? "Name clash: " + clash : err);
+            if (clash != null) {
+                // the name belongs to a service: keep this declaration out of the domain instead of merging it into the service
+                SppClass orphan = genObjectDecl(type, objName);
+                orphan.setType(type);
+                return orphan;
+            }
         }
         SppClass cls = genObjectDecl(type, objName);
         cls.setType(type);

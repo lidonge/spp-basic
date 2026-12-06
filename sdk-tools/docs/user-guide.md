@@ -392,7 +392,7 @@ assignment uses `DOWN` at the target's effective scale. An existing PHY
 replacement of the precision or scale can still preserve an exact value
 for a declaration without a mode. A decimal with no effective scale keeps
 the calculated quotient. Explicit functions such as `roundDown(value, places)` and
-`roundHalfUp(value, places)` remain available.
+`roundHalfUp(value, places)` remain available; the built-in rounding functions `roundDown`, `roundUp`, `roundHalfUp` and `roundHalfEven` take exactly two arguments, and `places` may be a variable (for example `roundHalfUp(amount, Currency.scale)`).
 
 ## SPP operators
 

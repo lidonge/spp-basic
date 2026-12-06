@@ -218,6 +218,25 @@ public class SppDomain {
         return null;
     }
 
+    /**
+     * Clear diagnostic for a declaration whose class name is already taken by a declaration of another kind. A calculate name is
+     * capitalised to its class name, so `flatRate` and `FlatRate` collide: the compiler would otherwise report only a duplicate or an
+     * "is not an atomic service" error. Returns null when the name is free or the clash is an ordinary same-kind duplicate.
+     */
+    public String kindClash(String clsName, String declared, String kind) {
+        SppCompilationUnit existing = mapsOfClass.get(clsName);
+        if (existing == null) return null;
+        boolean existingIsService = existing instanceof SppService;
+        if (existingIsService && !existing.isReal()) return null; // forward reference to a service
+        boolean declaredIsService = kind.equals("calculate") || kind.equals("service");
+        if (existingIsService == declaredIsService) return null;
+        String other = existingIsService
+                ? "calculate '" + ((SppService) existing).getFuncName() + "'"
+                : (existing.getType() == null ? "type" : existing.getType().name()) + " '" + existing.getName() + "'";
+        return kind + " '" + declared + "' clashes with " + other + ": S++ identifies services and participant types by the name with a capital first letter ("
+                + clsName + "), so names that differ only in the case of the first letter are the same name. Rename one of them.";
+    }
+
     public SppCompilationUnit addClass(SppCompilationUnit cls) {
         String name = cls.getName();
         SppCompilationUnit sppClass = mapsOfClass.get(name);

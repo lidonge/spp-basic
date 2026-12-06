@@ -22,9 +22,11 @@ public interface IServiceDefinitionHandler extends ICompilationUnitHandler {
         sppService.setName(clsName);
         sppService.setFuncName(methodName);
         String err = getSppDomain().checkDupClass(clsName);
-        if(err != null){
-            getSppDomain().addAppParseError("Duplicate service declaration: " + methodName
-                    + " at line " + ctx.getStart().getLine() + ".");
+        String clash = getSppDomain().kindClash(clsName, methodName, "calculate");
+        if(err != null || clash != null){
+            getSppDomain().addAppParseError(clash != null
+                    ? "Name clash: " + clash + " At line " + ctx.getStart().getLine() + "."
+                    : "Duplicate service declaration: " + methodName + " at line " + ctx.getStart().getLine() + ".");
         } else {
             sppService = (SppService) getSppDomain().addClass(sppService);
         }

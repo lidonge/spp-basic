@@ -223,6 +223,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             if (template == null) throw new IOException("Missing pinned OpenAPI JavaSpring pojo template");
             String pojo = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             if (trackingExtension != null) pojo = trackingExtension.decorateJavaSpringTemplate(pojo);
+            pojo = upperCaseAccessors(pojo);
             java.nio.file.Path templates = yamlOutPath.toPath().resolve("JavaSpring");
             java.nio.file.Files.createDirectories(templates);
             java.nio.file.Files.writeString(templates.resolve("pojo.mustache"),pojo);
@@ -243,6 +244,15 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 out.println(line);
             }
         }
+    }
+
+    /**
+     * The pinned OpenAPI template names accessors with the JavaBeans edge case: a property whose first letter is lower case
+     * and second upper case (cProduct, aFound) keeps its case (getcProduct), while every S++ accessor derivation uses the
+     * capitalised name (getCProduct). Name the model accessors like the derivation so both sides agree.
+     */
+    static String upperCaseAccessors(String pojo) {
+        return pojo.replace("{{getter}}", "get{{#lambda.titlecase}}{{name}}{{/lambda.titlecase}}").replace("{{setter}}", "set{{#lambda.titlecase}}{{name}}{{/lambda.titlecase}}");
     }
 
     private void writeJavaSpringEnumTemplate(java.nio.file.Path templates) throws IOException {
