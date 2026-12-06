@@ -551,6 +551,14 @@ public final class HostedPushJava {
                 return;
             }
         }
+        if (field != null && compound == null && local.getArrayDimension() == 0 && wide(field) && !field.isQuantum()) {
+            String mulAdd = wideMulAdd(right, scope);
+            if (mulAdd != null) {
+                out.append("call.writeField(").append(address.owner).append(", ").append(slot(field)).append(", ")
+                        .append(mulAdd).append(");\n");
+                return;
+            }
+        }
         String value = expression(right, scope);
         if (local.getArrayDimension() == 1) {
             if ("+".equals(compound) || "-".equals(compound)) {
@@ -571,6 +579,50 @@ public final class HostedPushJava {
             writeWord(out, address, local, word(local, value, rounding(local)));
         else if (field == null) out.append(address.owner).append(" = ").append(convert(local, value)).append(";\n");
         else out.append(write(address.owner, field, value)).append("\n");
+    }
+
+    private static IExpression unwrap(IExpression expr) {
+        while (expr instanceof IOperationExpression operation && operation.getLeft() == null
+                && "(".equals(operation.getOperation().getOperator())) expr = operation.getRight();
+        return expr;
+    }
+
+    /** A long field as a Java long, or null when the expression is not a plain integer field reference. */
+    private String longField(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
+        expr = unwrap(expr);
+        if (!(expr instanceof Reference reference) || !numericExpression(reference)) return null;
+        if (reference instanceof CalculationReference resolved
+                && (resolved.field instanceof SppConstant || resolved.collectionMember != null)) return null;
+        var address = address(reference, scope);
+        if (address.field == null || address.field.getArrayDimension() != 0) return null;
+        if (!"Long".equals(storageType(address.field))) return null;
+        return address.owner + "." + member(address.field);
+    }
+
+    /** a * K + b over long fields and an unsigned 64-bit constant, evaluated in 128 bits without BigInteger. */
+    private String wideMulAdd(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
+        expr = unwrap(expr);
+        if (!(expr instanceof IOperationExpression sum) || sum.getLeft() == null || !"+".equals(sum.getOperation().getOperator()))
+            return null;
+        var product = unwrap(sum.getLeft());
+        if (!(product instanceof IOperationExpression times) || times.getLeft() == null
+                || !"*".equals(times.getOperation().getOperator())) return null;
+        String a = longField(times.getLeft(), scope);
+        String b = longField(sum.getRight(), scope);
+        var constant = unwrap(times.getRight());
+        String text = switch (constant) {
+            case CalculationReference reference when reference.field instanceof SppConstant c && numeric(c.getType()) -> c.getLiteral();
+            case Literal literal when numericExpression(literal) -> literal.getValue();
+            default -> null;
+        };
+        if (a == null || b == null || text == null) return null;
+        try {
+            var base = new java.math.BigDecimal(NumericJavaRenderer.normalizeLiteral(text)).toBigIntegerExact();
+            if (base.signum() < 0 || base.bitLength() > 64) return null;
+            return "HostedPushNumbers.wideMulAdd(" + a + ", " + Long.toString(base.longValue()) + "L, " + b + ")";
+        } catch (ArithmeticException | NumberFormatException notInteger) {
+            return null;
+        }
     }
 
     private static void writeWord(StringBuilder out, Address address, SppLocalVar target, String value) {
@@ -1204,7 +1256,7 @@ public final class HostedPushJava {
 
     private String restoreField(SppField field) {
         if (compact(field)) return word(field, "HostedPushNumbers.decimal(value)", "UNNECESSARY");
-        if (wide(field)) return "HostedPushNumbers.wide(HostedPushNumbers.decimal(value), " + dimensions(field) + ")";
+        if (wide(field)) return "HostedPushNumbers.wideValue(value, " + dimensions(field) + ")";
         return switch (storageType(field)) {
             case "Long" -> "HostedPushNumbers.longValue(value)";
             case "Integer" -> "HostedPushNumbers.intValue(value)";
