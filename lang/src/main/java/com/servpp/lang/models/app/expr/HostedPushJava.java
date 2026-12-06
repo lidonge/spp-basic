@@ -1213,6 +1213,13 @@ public final class HostedPushJava {
                 var first = fixed(left, scope);
                 var second = fixed(right, scope);
                 int common = Math.max(first.scale, second.scale);
+                if (!WIDE_OBJECTS) {
+                    var pa = pureWide(node(scaledF(first, common)));
+                    var pb = pa == null ? null : pureWide(node(scaledF(second, common)));
+                    if (pb != null)
+                        return "(HostedPushNumbers.compare128(" + pa[0] + ", " + pa[1] + ", " + pb[0] + ", " + pb[1] + ") "
+                                + operator + " 0)";
+                }
                 return "(" + fixedCall("compare", scaled(first, common), scaled(second, common))
                         + " " + operator + " 0)";
             }
@@ -1816,6 +1823,8 @@ public final class HostedPushJava {
                 || reference.collectionMember != null) return null;
         String name = variable(reference.getValue(), true);
         var fixed = fixedLocals.get(scope.get(name));
+        if (fixed != null && fixed.wide() && !WIDE_OBJECTS)
+            return "HostedPushNumbers.compare128(HostedPushNumbers.requiredWideHigh(" + name + "_hi), " + name + "_lo, 0L, 0L)";
         if (fixed != null) return fixedCall("sign", fixed.wide() ? localObject(name) : fixedCall("word", name));
         return wideLocals.containsKey(scope.get(name))
                 ? "HostedPushNumbers.localSign(" + name + ", " + name + "_hi, " + name + "_lo)" : null;
@@ -2805,5 +2814,30 @@ public final class HostedPushJava {
             call.append(mutated.get(i)).append(" = (").append(result).append(" & ").append(1 << (i + 1)).append(") != 0;\n");
         call.append("if ((").append(result).append(" & 1) != 0) break;\n");
         return call.toString();
+    }
+
+    /** Side-effect-free (high, low) expressions for shallow trees, usable inside conditions; null when not expressible. */
+    private static String[] pureWide(Node n) {
+        switch (n.op) {
+            case "lit": return new String[]{n.a, n.b};
+            case "ref": return new String[]{n.n != 0 ? "HostedPushNumbers.requiredWideHigh(" + n.a + ")" : n.a, n.b};
+            case "word": return new String[]{"(HostedPushNumbers.requiredWord(" + n.a + ") >> 63)", n.a};
+            case "integral": return new String[]{"(" + n.a + " >> 63)", n.a};
+            case "words": return new String[]{"HostedPushNumbers.requiredWideHigh(" + n.a + ")", n.b};
+            case "quantum": return new String[]{"HostedPushNumbers.zeroWideHigh(" + n.a + ")",
+                    "(" + n.a + " == " + ABSENT_HIGH + " ? 0 : " + n.b + ")"};
+            case "scale": {
+                if (n.n < 0 || n.n > 18) return null;
+                var kid = n.kids.get(0);
+                if (kid.op.equals("scale")) return null;
+                var inner = pureWide(kid);
+                if (inner == null) return null;
+                if (n.n == 0) return inner;
+                String factor = "1" + "0".repeat(n.n) + "L";
+                return new String[]{"HostedPushNumbers.productHigh(" + inner[0] + ", " + inner[1] + ", 0, " + factor + ")",
+                        "(" + inner[1] + " * " + factor + ")"};
+            }
+            default: return null;
+        }
     }
 }

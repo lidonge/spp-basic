@@ -78,14 +78,14 @@ public class OpexV011RuntimeTest {
             assertTrue(service, start >= 0 && end > start);
             assertFalse(service, java.substring(start, end).contains("BigDecimal"));
         }
-        assertTrue(java.contains("PushDecimal.Int128 local_budgetLeft"));
-        assertTrue(java.contains("HostedPushFixed.multiply("));
-        assertTrue(java.contains("HostedPushFixed.min("));
-        assertTrue(java.contains("HostedPushFixed.abs("));
-        assertTrue(java.contains("HostedPushFixed.roundedProduct("));
-        assertTrue(java.contains("HostedPushFixed.roundedDivision("));
+        assertTrue(java.contains("local_budgetLeft_hi"));
+        assertTrue(java.contains("HostedPushNumbers.productHigh("));
+        assertTrue(java.contains("HostedPushNumbers.compare128("));
+        assertTrue(java.contains("HostedPushNumbers.negateHighChecked("));
+        assertTrue(java.contains("HostedPushFixed.roundedProductW("));
+        assertTrue(java.contains("HostedPushFixed.roundedDivisionW("));
         assertTrue(java.contains("RoundingMode.UNNECESSARY"));
-        assertTrue(java.contains("HostedPushFixed.checked("));
+        assertTrue(java.contains("HostedPushNumbers.checkWideHigh("));
     }
 
     @Test public void orderBookGroupIncludesCancelAndScheduledRound() throws Exception {
@@ -108,7 +108,7 @@ public class OpexV011RuntimeTest {
         assertTrue(pushed.contains("private Array<Row_QueueItem> field_items"));
         assertTrue(pushed.contains("private long field_qty_hi = HostedPushNumbers.ABSENT_HIGH, field_qty_lo;"));
         assertTrue(pushed.contains("field_acceptNo") && !pushed.contains("field_priority"));
-        assertTrue(pushed.contains("HostedPushFixed.multiply("));
+        assertTrue(pushed.contains("HostedPushNumbers.productHigh("));
         assertTrue(pushed.contains(".field_bids.range("));
         assertTrue(pushed.contains("call.retirementCandidate("));
         assertTrue(pushed.contains("call.beforeWord("));
