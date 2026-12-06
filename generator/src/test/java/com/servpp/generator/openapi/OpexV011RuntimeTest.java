@@ -11,6 +11,8 @@ import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.BusinessTransactionRejection;
 import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
+import com.servpp.service.transaction.HostedPushBinding;
+import com.servpp.service.transaction.QServiceClientSecurity;
 import java.lang.reflect.InvocationTargetException;
 import java.math.BigDecimal;
 import java.nio.file.Files;
@@ -73,11 +75,16 @@ public class OpexV011RuntimeTest {
     }
 
     @Test public void serialOrdersDriveTheScheduledRound() throws Exception {
-        Path root = temporary.newFolder().toPath();
+        String runner = System.getProperty("opex.v011.runner");
+        Path root = runner == null ? temporary.newFolder().toPath() : Files.createDirectory(Path.of(runner));
         Path source = copyFixture(root);
         String capture = System.getProperty("opex.v011.cases");
         Path cases = capture == null ? writeCases(root) : Path.of(capture);
-        GeneratedDatabaseFixture.run(root, source, "opexv11", Replay.class, cases.toString());
+        if ("protobuf".equals(System.getProperty("opex.v011.encoding"))) {
+            Path app = source.resolve("opexv11.app");
+            Files.writeString(app, Files.readString(app).replace("reconcile, cancelOrder;", "reconcile, cancelOrder encoding protobuf;"));
+        }
+        GeneratedDatabaseFixture.run(root, source, "opexv11", Replay.class, cases.toString(), runner != null);
         if (capture == null) {
             var last = JSON.readTree(Files.readAllLines(root.resolve("v011-traces/bid-sweep.jsonl")).getLast());
             assertEquals(List.of("sell first 110 1", "sell second 110 1", "sell low 100 0.5"),
@@ -178,6 +185,10 @@ public class OpexV011RuntimeTest {
                 DefaultServiceContainer.getInstance().registerService("opexv11." + name, service);
                 DefaultServiceContainer.getInstance().registerService(name, service);
             }
+            if (args.length == 3) {
+                hostedReplay(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]));
+                return;
+            }
             Path cases = Path.of(args[0]);
             Path traces = Files.createDirectories(cases.resolveSibling("v011-traces"));
             String capturePath = System.getenv("OPEX_V011_CAPTURE");
@@ -191,7 +202,7 @@ public class OpexV011RuntimeTest {
                 int step = 0;
                 for (var command : data.path("commands")) {
                     try {
-                        lines.add(JSON.writeValueAsString(replay.step(command, ++step)));
+                        lines.add(JSON.writeValueAsString(replay.step(command, ++step, false)));
                         if (captures != null) {
                             var capture = new LinkedHashMap<String, Object>();
                             capture.put("state", replay.hostedState());
@@ -205,6 +216,46 @@ public class OpexV011RuntimeTest {
                 Files.write(traces.resolve(name + ".jsonl"), lines);
                 if (captures != null)
                     JSON.writeValue(captures.resolve(name + ".json").toFile(), Map.of("initial", initial, "steps", steps));
+            }
+        }
+
+        private static void hostedReplay(Path cases, Path bootstrap, Path output) throws Exception {
+            var deployment = JSON.readTree(bootstrap.toFile());
+            try (var http = java.net.http.HttpClient.newHttpClient()) {
+                var all = new TreeMap<String, List<Map<String, Object>>>();
+                for (String name : Files.readAllLines(cases.resolve("index.txt"))) {
+                    var data = JSON.readTree(cases.resolve(name + ".json").toFile());
+                    var replay = new Replay(data, true);
+                    var host = deployment.required("cases").required(name);
+                    try (var binding = HostedPushBinding.install(Replay.class.getClassLoader(), "opexv11", "OrderBook",
+                            java.net.URI.create(host.required("endpoint").asText()), deployment.required("release").asText(),
+                            java.time.Duration.ofSeconds(10), QServiceClientSecurity.insecure())) {
+                        var results = new ArrayList<Map<String, Object>>();
+                        int step = 0;
+                        for (var command : data.path("commands")) {
+                            try {
+                                var result = replay.step(command, ++step, true);
+                                results.add(result);
+                                // Supply the next scenario's query inputs from the actual replica snapshot.
+                                var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create(
+                                        host.required("checkpoints").asText() + "/" + step)).GET().build();
+                                var reply = http.send(request, java.net.http.HttpResponse.BodyHandlers.ofByteArray());
+                                assertEquals(new String(reply.body(), java.nio.charset.StandardCharsets.UTF_8), 200, reply.statusCode());
+                                var balances = JSON.readTree(reply.body()).fields();
+                                while (balances.hasNext()) {
+                                    var balance = balances.next();
+                                    var amount = new BigDecimal(balance.getValue().asText());
+                                    set(replay.positions.get(balance.getKey()), "Balance", amount);
+                                    replay.journal.seedCurrentValue("localValues", "Position.balance", balance.getKey(), amount);
+                                }
+                            } catch (Exception | AssertionError failure) {
+                                throw new IllegalStateException(name + " hosted step " + step, failure);
+                            }
+                        }
+                        all.put(name, results);
+                    }
+                }
+                JSON.writeValue(output.toFile(), all);
             }
         }
 
@@ -249,7 +300,7 @@ public class OpexV011RuntimeTest {
             funded.merge(asset, balance, BigDecimal::add);
         }
 
-        private Map<String, Object> step(JsonNode command, int step) throws Exception {
+        private Map<String, Object> step(JsonNode command, int step, boolean hosted) throws Exception {
             pushed = null;
             String symbol = command.path("pair").asText(markets.keySet().iterator().next());
             var market = markets.get(symbol);
@@ -344,6 +395,14 @@ public class OpexV011RuntimeTest {
                         events.add("cancel " + id + " " + plain(amount(get(canceled, "Quantity"))));
                     }
                 }
+            }
+            if (hosted) {
+                var reply = new LinkedHashMap<String, Object>();
+                reply.put("raw", Map.of("diagnostic", canonical(diagnostic)));
+                reply.put("events", events);
+                reply.put("fills", fills);
+                reply.put("command", pushed);
+                return reply;
             }
             return checkpoint(step, diagnostic, events, fills);
         }

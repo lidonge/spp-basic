@@ -13,6 +13,11 @@ import static org.junit.Assert.*;
 
 final class GeneratedDatabaseFixture {
     static void run(Path root, Path source, String domain, Class<?> fixture, String variant) throws Exception {
+        run(root, source, domain, fixture, variant, false);
+    }
+
+    static void run(Path root, Path source, String domain, Class<?> fixture, String variant, boolean exportClasspath)
+            throws Exception {
         Path yaml = root.resolve("yaml");
         Path services = root.resolve("java");
         GeneratorUtil.execute(source.toFile(), yaml.toFile(), services.toFile(), "generated");
@@ -37,8 +42,11 @@ final class GeneratedDatabaseFixture {
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, args.toArray(String[]::new)));
         // Generated service registration uses Class.forName against the application classpath.
         Path log = root.resolve("runtime.log");
+        String runtimeClasspath = String.join(java.io.File.pathSeparator, classpath, classes.toString(),
+                root.resolve("resources").toString());
+        if (exportClasspath) Files.writeString(root.resolve("replay-classpath.txt"), runtimeClasspath);
         var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
-                "-cp", classpath + java.io.File.pathSeparator + classes + java.io.File.pathSeparator + root.resolve("resources"),
+                "-cp", runtimeClasspath,
                 fixture.getName(), variant).redirectErrorStream(true).redirectOutput(log.toFile()).start();
         if (!process.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)) {
             process.destroyForcibly().waitFor();

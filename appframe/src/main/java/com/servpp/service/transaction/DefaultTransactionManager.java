@@ -293,6 +293,10 @@ public class DefaultTransactionManager {
 
     private void executeEntryBody(TransactionEntry entry, TransactionContext context, List<TransactionEntry> executed) {
         var bounds = entry.executor().getQuantumBounds();
+        if (com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(entry.executor().getService())) {
+            QuantumInvocationBounds.execute(bounds, entry.executor()::execute);
+            return;
+        }
         if (QuantumInvocationBounds.hasLimits(bounds)) {
             if (!quantumAccessAdapter.supportsInvocationBounds()) throw new IllegalStateException("QUANTUM_INVOCATION_BOUNDS_UNSUPPORTED");
             if (entry.executor().getService() instanceof RemoteGeneratedService)
@@ -347,6 +351,7 @@ public class DefaultTransactionManager {
             Service service = executor.getService();
             if (service instanceof TransactionalService transactional) {
                 TransactionParticipant participant = service instanceof RemoteGeneratedService
+                        || com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service)
                         ? TransactionParticipant.noop(transactional.getTransactionResourceId())
                         : transactional.getTransactionParticipant();
                 if (!SourceTransactionPlan.isActive() && service instanceof CompensationRuleProvider compensationRuleProvider) {

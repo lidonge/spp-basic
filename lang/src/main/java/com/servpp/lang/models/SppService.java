@@ -1014,6 +1014,34 @@ public class SppService extends SppClass{
         indent(java, indent).append("}");
     }
 
+    private String hostedPushGroup() {
+        if (!isDeclaredQuantumService() || declaringDomain == null || declaringDomain.getRuleBlock() == null) return null;
+        return declaringDomain.getRuleBlock().getPushGroups().stream().filter(group -> group.services().contains(getFuncName()))
+                .map(group -> group.name()).findFirst().orElse(null);
+    }
+
+    public String getHostedPushInterface() {
+        return hostedPushGroup() == null ? "" : ", com.servpp.service.transaction.HostedPushBinding.GeneratedService";
+    }
+
+    public String getHostedPushBindingMethod() {
+        String group = hostedPushGroup();
+        if (group == null) return "";
+        return "@Override public boolean hasHostedPushBinding() { return "
+                + "com.servpp.service.transaction.HostedPushBinding.isBound(\"" + getDomainName() + "\", \""
+                + group + "\"); }";
+    }
+
+    public String getHostedPushInvocationStatement() {
+        String group = hostedPushGroup();
+        if (group == null) return "";
+        String names = serviceBody.getSppLocalVarList().stream().map(argument -> "\"" + argument.getName() + "\"")
+                .collect(Collectors.joining(", "));
+        return "if (com.servpp.service.transaction.HostedPushBinding.invoke(\"" + getDomainName() + "\", \""
+                + group + "\", \"" + getFuncName() + "\", new String[]{ " + names + " }, new Object[]{ "
+                + getParameterNamesJava() + " })) return;";
+    }
+
     private String quantumBoundsExpression(SppServiceCall call) {
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(this);
         String intervals = call.getQuantumBounds().stream().map(bound ->

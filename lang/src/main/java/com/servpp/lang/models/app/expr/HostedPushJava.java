@@ -26,6 +26,7 @@ public final class HostedPushJava {
     private final Map<String, SppClass> participants = new LinkedHashMap<>();
     private final Map<String, SppService> functions = new LinkedHashMap<>();
     private final StringBuilder helpers = new StringBuilder();
+    private final Map<String, String> numbers = new LinkedHashMap<>();
     private int temporary;
 
     private HostedPushJava(SppDomain domain) {
@@ -92,6 +93,9 @@ public final class HostedPushJava {
             generated.add(next.getKey());
         }
         var retirement = retirementMethods();
+        var constants = new StringBuilder();
+        numbers.forEach((value, name) -> constants.append("private static final BigDecimal ").append(name)
+                .append(" = HostedPushNumbers.literal(").append(quote(value)).append(");\n"));
         String badService = "throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");";
         String java = """
                 package %s;
@@ -108,6 +112,7 @@ public final class HostedPushJava {
                 import java.util.Objects;
 
                 public final class %s implements HostedPushUnit {
+                    %s
                     public int parameterCount(String service) {
                         %s
                         return -1;
@@ -128,7 +133,7 @@ public final class HostedPushJava {
                     %s
                     %s
                 }
-                """.formatted(packageName, className, counts, bind, badService, dispatch, badService,
+                """.formatted(packageName, className, constants, counts, bind, badService, dispatch, badService,
                 results, badService, methods, retirement, helpers);
         return new Source(packageName + "." + className, java);
     }
@@ -596,14 +601,15 @@ public final class HostedPushJava {
         return dimensions[0] + ", " + dimensions[1];
     }
 
-    private static String literal(Literal literal) {
+    private String literal(Literal literal) {
         String value = literal.getValue();
         if (List.of("null", "true", "false").contains(value) || value.startsWith("\"")) return value;
         return number(value);
     }
 
-    private static String number(String value) {
-        return "HostedPushNumbers.literal(" + quote(NumericJavaRenderer.normalizeLiteral(value)) + ")";
+    private String number(String value) {
+        String normalized = NumericJavaRenderer.normalizeLiteral(value);
+        return numbers.computeIfAbsent(normalized, ignored -> "$decimal" + numbers.size());
     }
 
     private static String javaType(SppCompilationUnit type) {

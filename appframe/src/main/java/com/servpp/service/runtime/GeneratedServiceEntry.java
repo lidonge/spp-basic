@@ -12,6 +12,11 @@ public final class GeneratedServiceEntry {
 
     private GeneratedServiceEntry() { }
 
+    public static boolean hasHostedPushBinding(Service service) {
+        return originalService(service) instanceof com.servpp.service.transaction.HostedPushBinding.GeneratedService hosted
+                && hosted.hasHostedPushBinding();
+    }
+
     static Service originalService(Service service) {
         Service current = service;
         while (current instanceof DelegatingService delegatingService) {

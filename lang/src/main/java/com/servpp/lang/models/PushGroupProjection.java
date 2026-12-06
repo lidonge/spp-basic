@@ -192,7 +192,7 @@ public final class PushGroupProjection {
                         && participant.getSppFieldList().stream().anyMatch(SppField::isQuantum)) {
                     for (String key : primary) {
                         String keyPath = prefix + "." + key;
-                        add(keyPath, parameterAt(keyPath), type.getName());
+                        add(keyPath, parameterAt(keyPath), type.getName(), prefix);
                     }
                     return true;
                 }
@@ -207,7 +207,7 @@ public final class PushGroupProjection {
                             if (!member.isSyntheticRolePerformer()) project(prefix + "." + member.getName(), false);
                         wholeValues.remove(type.getName());
                     }
-                } else add(prefix, field, null);
+                } else add(prefix, field, null, null);
             }
             return false;
         }
@@ -220,14 +220,17 @@ public final class PushGroupProjection {
             return field;
         }
 
-        private void add(String path, SppLocalVar field, String keyOf) {
+        private void add(String path, SppLocalVar field, String keyOf, String keyOwner) {
             var entry = new LinkedHashMap<String, Object>();
             entry.put("path", path);
             entry.put("type", field.getType().getName());
             entry.put("dimensions", field.getArrayDimension());
             entry.put("nullable", keyOf == null && (field.getArrayDimension() != 0
                     || !java.util.Set.of("boolean", "short", "int", "long").contains(field.getType().getName())));
-            if (keyOf != null) entry.put("keyOf", keyOf);
+            if (keyOf != null) {
+                entry.put("keyOf", keyOf);
+                entry.put("keyOwner", keyOwner);
+            }
             var numeric = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
             if (numeric != null) {
                 entry.put("precision", numeric[0]);
