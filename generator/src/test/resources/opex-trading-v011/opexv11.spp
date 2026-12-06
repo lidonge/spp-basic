@@ -13,7 +13,7 @@ Enum OrderType { LIMIT, MARKET }
 Enum OrderFailure {
     MARKET_UNAVAILABLE, TYPE_NOT_ALLOWED, SIZE_REQUIRED, BELOW_MIN_ORDER, ABOVE_MAX_ORDER,
     INSUFFICIENT_FUNDS, TICK_QUANTITY, TICK_PRICE, TIF_UNSUPPORTED, ORDER_UNKNOWN,
-    MARKET_IOC_REQUIRED, MARKET_BUY_UNAVAILABLE
+    MARKET_IOC_REQUIRED, MARKET_BUY_UNAVAILABLE, PRECISION_UNSUPPORTED
 }
 
 Entity MarketAccount short market {
@@ -354,6 +354,17 @@ atomic check checkBuyFunding(OrderRequest, Position) {
 
 atomic check checkSellFunding(OrderRequest, Position) {
     require(request.quantity <= pay.balance, OrderFailure.INSUFFICIENT_FUNDS);
+}
+
+atomic check checkMarketPrecision(Market) {
+    require(config.quantityTick * config.priceTick * 0.000001 % 0.00000000000001 == 0,
+        OrderFailure.PRECISION_UNSUPPORTED);
+}
+
+Scenario serial openMarket(Market) {
+    transaction {
+        checkMarketPrecision(config), breakTransaction;
+    }
 }
 
 atomic check checkOrderTicks(OrderRequest, Market) {

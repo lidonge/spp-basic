@@ -17,6 +17,23 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         IQuantumStoreHandler {
     @Override public void enterMemberExpr(AppParser.MemberExprContext ctx) { }
     @Override public void exitMemberExpr(AppParser.MemberExprContext ctx) { }
+    @Override public void enterDecimalRepresentation(AppParser.DecimalRepresentationContext ctx) {
+        try {
+            boolean wide = switch (ctx.representation.getText()) {
+                case "long128" -> true;
+                case "long" -> false;
+                default -> throw new IllegalArgumentException("Expected long or long128 decimal representation.");
+            };
+            var representation = new com.servpp.lang.models.app.RuleBlock.DecimalRepresentation(
+                    Integer.parseInt(ctx.decimalPrecision.getText()), Integer.parseInt(ctx.decimalScale.getText()), wide);
+            getCurrentRuleBlock().declareDecimal(representation, ctx.defaultType != null);
+        } catch (IllegalArgumentException error) {
+            logSppError(ctx, error.getMessage());
+        }
+    }
+
+    @Override public void exitDecimalRepresentation(AppParser.DecimalRepresentationContext ctx) { }
+
     @Override public void enterSchedule(AppParser.ScheduleContext ctx) {
         var schedule = new com.servpp.lang.models.app.ServiceSchedule(ctx.scheduled.getText(),
                 ctx.triggers.stream().map(org.antlr.v4.runtime.Token::getText).toList(),

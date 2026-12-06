@@ -1,4 +1,6 @@
 domain opexv11;
+decimal default (32,14) as long128;
+decimal (18,10) as long;
 application opexv11App { deploy opexv11; }
 push group OrderBook services recordBuy, recordSell, reconcile, cancelOrder;
 check pushdown strict;

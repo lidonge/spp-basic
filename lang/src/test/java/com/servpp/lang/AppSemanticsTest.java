@@ -36,6 +36,18 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertNotNull;
 
 public class AppSemanticsTest {
+    @Test public void appDeclaresTheDefaultDecimalRepresentation() throws Exception {
+        var domain = compileDomain("domain rules;", "domain rules; decimal default (32,14) as long128;");
+        assertEquals(new RuleBlock.DecimalRepresentation(32, 14, true), domain.getRuleBlock().getDecimalDefault());
+    }
+
+    @Test public void appDeclaresRepresentationForOnePrecisionAndScale() throws Exception {
+        var domain = compileDomain("domain rules;", "domain rules; decimal (18,10) as long;");
+        assertEquals(new RuleBlock.DecimalRepresentation(18, 10, false), domain.getRuleBlock().decimalRepresentation(18, 10));
+        assertEquals(null, domain.getRuleBlock().decimalRepresentation(18, 9));
+        assertEquals(null, domain.getRuleBlock().getDecimalDefault());
+    }
+
     @Test
     public void legacyLayoutRejectsInvalidBindingsBeforeGeneration() throws Exception {
         String spp = "domain forms; Role Slip { String(4) name; decimal(4,2) amount; String[] labels; }";

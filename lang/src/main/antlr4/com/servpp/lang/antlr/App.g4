@@ -26,6 +26,12 @@ ruleBlock
     | pushRollbackCheck
     | pushdownCheck
     | schedule
+    | decimalRepresentation
+    ;
+
+decimalRepresentation
+    : 'decimal' defaultType='default'? '(' decimalPrecision=IntegerLiteral ',' decimalScale=IntegerLiteral ')'
+      'as' representation=('long' | Identifier) ';'
     ;
 
 pushRollbackCheck

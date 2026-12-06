@@ -63,6 +63,31 @@ public class OpexV011RuntimeTest {
                 Files.readString(golden), Files.readString(actual));
     }
 
+    @Test public void generatedOrderArithmeticUsesFixedPointOnly() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = copyFixture(root);
+        var inspected = new AtomicReference<SppDomain>();
+        GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), root.resolve("java").toFile(),
+                "generated", null, project -> inspected.set(project.getDomain("opexv11")));
+        var domain = inspected.get();
+        var group = CalcTree.map(CalcTree.map(PushGroupProjection.describe(domain), "groups"), "OrderBook");
+        String java = HostedPushJava.generate(domain, "OrderBook", group).java();
+        for (String service : List.of("recordBuy", "recordSell", "reconcile")) {
+            int start = java.indexOf("private static void run_" + service + "(");
+            int end = java.indexOf("private static ", start + 1);
+            assertTrue(service, start >= 0 && end > start);
+            assertFalse(service, java.substring(start, end).contains("BigDecimal"));
+        }
+        assertTrue(java.contains("PushDecimal.Int128 local_budgetLeft"));
+        assertTrue(java.contains("HostedPushFixed.multiply("));
+        assertTrue(java.contains("HostedPushFixed.min("));
+        assertTrue(java.contains("HostedPushFixed.abs("));
+        assertTrue(java.contains("HostedPushFixed.roundedProduct("));
+        assertTrue(java.contains("HostedPushFixed.roundedDivision("));
+        assertTrue(java.contains("RoundingMode.UNNECESSARY"));
+        assertTrue(java.contains("HostedPushFixed.checked("));
+    }
+
     @Test public void orderBookGroupIncludesCancelAndScheduledRound() throws Exception {
         Path root = temporary.newFolder().toPath();
         Path source = copyFixture(root);
@@ -83,7 +108,7 @@ public class OpexV011RuntimeTest {
         assertTrue(pushed.contains("private Array<Row_QueueItem> field_items"));
         assertTrue(pushed.contains("private long field_qty_hi = HostedPushNumbers.ABSENT_HIGH, field_qty_lo;"));
         assertTrue(pushed.contains("field_acceptNo") && !pushed.contains("field_priority"));
-        assertTrue(pushed.contains("HostedPushNumbers.productHigh("));
+        assertTrue(pushed.contains("HostedPushFixed.multiply("));
         assertTrue(pushed.contains(".field_bids.range("));
         assertTrue(pushed.contains("call.retirementCandidate("));
         assertTrue(pushed.contains("call.beforeWord("));
@@ -179,6 +204,14 @@ public class OpexV011RuntimeTest {
             assertEquals("89.82 / 0", defaultFloor.path("balances").path("fee-seller|USDT").asText());
             assertEquals("0 / 0.18", defaultFloor.path("balances").path("platform|USDT").asText());
         }
+    }
+
+    @Test public void opensOnlyMarketsWithRepresentableFees() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        String output = System.getProperty("opex.v011.r4.market");
+        Path config = output == null ? root.resolve("r4-market.json") : Path.of(output);
+        GeneratedDatabaseFixture.run(root, copyFixture(root), "opexv11", Replay.class, "open-market=" + config);
+        assertTrue(Files.isRegularFile(config));
     }
 
     private Path copyFixture(Path root) throws Exception {
@@ -301,11 +334,27 @@ public class OpexV011RuntimeTest {
         public static void main(String[] args) throws Exception {
             for (String name : List.of("checkOrderMarket", "checkBuyFunding", "checkSellFunding", "checkOrderTicks",
                     "marketBuyLimit", "marketSellLimit", "checkTimeInForce", "checkMarketBuyLimit", "checkCanceled",
+                    "checkMarketPrecision", "openMarket",
                     "reconcile", "recordBuy", "recordSell", "cancelOrder", "submitBuy", "submitSell", "submitCancel")) {
                 var service = (Service) model("service.Simple" + Character.toUpperCase(name.charAt(0)) + name.substring(1))
                         .getDeclaredConstructor().newInstance();
                 DefaultServiceContainer.getInstance().registerService("opexv11." + name, service);
                 DefaultServiceContainer.getInstance().registerService(name, service);
+            }
+            if (args.length == 1 && args[0].startsWith("open-market=")) {
+                Map<String, Object> configs = Map.of("baseScale", 2, "quoteScale", 4, "quantityTick", new BigDecimal("0.01"),
+                        "priceTick", new BigDecimal("0.01"));
+                new Replay(JSON.createObjectNode(), false);
+                var config = value("Market", configs);
+                assertEquals("", execute("openMarket", "config", config));
+                assertEquals("", execute("openMarket", "config", value("Market", Map.of(
+                        "quantityTick", new BigDecimal("0.00000001"), "priceTick", new BigDecimal("1")))));
+                assertEquals("PRECISION_UNSUPPORTED", execute("openMarket", "config", value("Market", Map.of(
+                        "quantityTick", new BigDecimal("0.00000001"), "priceTick", new BigDecimal("0.0000001")))));
+                var facts = new TreeMap<String, Object>();
+                captureFields(facts, "", config, "baseScale", "quoteScale", "quantityTick", "priceTick");
+                JSON.writeValue(Path.of(args[0].substring("open-market=".length())).toFile(), facts);
+                return;
             }
             if (args.length == 3) {
                 hostedReplay(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]));
@@ -400,6 +449,7 @@ public class OpexV011RuntimeTest {
                         Map.entry("maxOrder", number(pair, "maxOrder", "999999999999.999999")),
                         Map.entry("limitEnabled", types.contains("LIMIT_ORDER")),
                         Map.entry("marketEnabled", types.contains("MARKET_ORDER"))));
+                assertEquals("openMarket " + symbol, "", execute("openMarket", "config", config));
                 journal.seedCurrentValue("localValues", "MarketAccount.cash", symbol, ZERO);
                 markets.put(symbol, new Market(value("MarketAccount", Map.of("symbol", symbol, "cash", ZERO)),
                         config, parts[0], parts[1]));
@@ -569,7 +619,7 @@ public class OpexV011RuntimeTest {
             var configs = new TreeMap<String, Map<String, Object>>();
             for (var market : markets.entrySet()) {
                 var fields = new TreeMap<String, Object>();
-                captureFields(fields, "", market.getValue().config(), "baseScale", "quoteScale", "quantityTick");
+                captureFields(fields, "", market.getValue().config(), "baseScale", "quoteScale", "quantityTick", "priceTick");
                 configs.put(market.getKey(), fields);
             }
             return Map.of("positions", accounts, "markets", List.copyOf(markets.keySet()), "marketConfigs", configs);
