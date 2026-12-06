@@ -270,6 +270,8 @@ public final class HostedPushJava {
             if (separator < 0 || CalcTree.integer(input, "dimensions") != 0) throw unsupported("projected input " + path);
             String parent = path.substring(0, separator);
             var field = field(rows.get(parent), path.substring(separator + 1));
+            projectedInput = input;
+            projectedIndex = indexOf(inputs, path);
             out.append(bindWrite(bindingVariable(parent), rows.get(parent), field, "call.input(" + indexOf(inputs, path) + ")"))
                     .append("\n");
         }
@@ -291,13 +293,31 @@ public final class HostedPushJava {
     }
 
     /** A bind-time row is not linked anywhere yet, so scalar inputs are plain field stores. */
+    private Map<String, Object> projectedInput;
+    private int projectedIndex;
+
+    private boolean decimalInput() {
+        return projectedInput != null && projectedInput.containsKey("precision") && projectedInput.containsKey("scale")
+                && !projectedInput.containsKey("members");
+    }
+
     private String bindWrite(String owner, SppClass type, SppField field, String value) {
         boolean leaf = type != null && type.getRetireCondition() == null
                 && type.getSppFieldList().stream().noneMatch(member -> participant(member.getType()) || member.getArrayDimension() != 0);
         if (!leaf || field.isQuantum() || participant(field.getType()) || field.getArrayDimension() != 0)
             return write(owner, field, value);
         String source = numeric(field.getType()) ? "HostedPushNumbers.decimal(" + value + ")" : value;
+        if (compact(field) && decimalInput() && value.equals("call.input(" + projectedIndex + ")"))
+            return owner + "." + member(field) + " = call.inputWord(" + projectedIndex + ", " + scale(field) + ", " + limit(field)
+                    + ", RoundingMode." + rounding(field) + ");";
         if (compact(field)) return owner + "." + member(field) + " = " + word(field, source, rounding(field)) + ";";
+        if (wide(field) && decimalInput() && value.equals("call.input(" + projectedIndex + ")")) {
+            String member = owner + "." + member(field);
+            return "if (call.inputPresent(" + projectedIndex + ")) { Object value = null; long word = call.inputCompactWide("
+                    + projectedIndex + ", " + dimensions(field) + "); if (word == HostedPushNumbers.ABSENT) { value = call.input("
+                    + projectedIndex + "); " + restoreAssignment(owner + ".", field) + " } else { " + member + "_hi = word >> 63; "
+                    + member + "_lo = word; } }";
+        }
         if (wide(field)) {
             String member = owner + "." + member(field);
             return "{ Object value = " + value + "; if (value != null) { long word = HostedPushNumbers.compactWideInput(value, "
