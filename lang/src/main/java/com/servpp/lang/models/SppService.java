@@ -1942,6 +1942,9 @@ public class SppService extends SppClass{
 
     public String getObjectSnapshotInterface() {
         StringBuilder interfaces = new StringBuilder();
+        if (scopeItem != null && scopeItem.hasQueryBindings()) {
+            interfaces.append(", com.servpp.service.query.QueryBindingProvider");
+        }
         if (hasObjectSnapshotRules()) {
             interfaces.append(", ObjectSnapshotRuleProvider");
         }
@@ -2317,11 +2320,25 @@ public class SppService extends SppClass{
         return serviceType == IConstance.ServiceType.query && !returns.getSppLocalVarList().isEmpty();
     }
 
+    private String queryBindingsMethod() {
+        if (scopeItem == null || !scopeItem.hasQueryBindings()) return "";
+        var method = new StringBuilder("    @Override\n    public java.util.List<com.servpp.service.query.QueryBinding> getQueryBindings() {\n        return java.util.List.of(\n");
+        var rules = scopeItem.getQueryBindings();
+        for (int i = 0; i < rules.size(); i++) {
+            var rule = rules.get(i);
+            method.append("                new com.servpp.service.query.QueryBinding(\"").append(getFuncName()).append("\", \"")
+                    .append(escapeJava(rule.provider())).append("\", \"").append(escapeJava(rule.reference())).append("\", ")
+                    .append(rule.argumentIndex()).append(", \"").append(escapeJava(rule.member())).append("\")")
+                    .append(i < rules.size() - 1 ? ",\n" : "\n");
+        }
+        return method.append("        );\n    }\n\n").toString();
+    }
+
     public String getObjectSnapshotRulesMethod() {
         if (!hasObjectSnapshotRules() && !hasRepositoryHydrationRules()) {
-            return "";
+            return queryBindingsMethod();
         }
-        StringBuilder method = new StringBuilder();
+        StringBuilder method = new StringBuilder(queryBindingsMethod());
         if (hasObjectSnapshotRules()) {
             method.append("    @Override\n");
             method.append("    public List<ObjectSnapshotRule> getObjectSnapshotRules() {\n");

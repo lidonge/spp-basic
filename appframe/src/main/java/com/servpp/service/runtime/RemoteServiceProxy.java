@@ -124,7 +124,7 @@ public final class RemoteServiceProxy {
             return switch (method.getName()) {
                 case "sppTraceSite", "sppTraceLevel", "getName", "copyFrom", "getTransactionMode", "getTransactionResourceId",
                         "getTransactionParticipant", "startTransaction", "endTransaction",
-                        "getRepositoryHydrationRules", "getObjectSnapshotRules", "getCompensationServiceNames",
+                        "getRepositoryHydrationRules", "getQueryBindings", "getObjectSnapshotRules", "getCompensationServiceNames",
                         "getRemoteCompensationServiceNames",
                         "getRemoteCompensationMaxAttempts", "getRemoteCompensationBackoffMillis",
                         "isRemoteCompensationManualInterventionRequired",

@@ -20,6 +20,14 @@ public interface ObjectRepository {
     /** The JDBC connection of the business transaction in progress on this repository's resource, if any. */
     default java.util.Optional<java.sql.Connection> transactionConnection() { return java.util.Optional.empty(); }
 
+    @FunctionalInterface
+    interface ConnectionWork<T> { T apply(java.sql.Connection connection) throws java.sql.SQLException; }
+
+    /** Run read-only SQL on the open business transaction's connection, or on a short-lived one when none is open. */
+    default <T> T withQueryConnection(ConnectionWork<T> work) {
+        throw new UnsupportedOperationException("QUERY_CONNECTION_UNSUPPORTED");
+    }
+
     void save(String objectType, String objectId, Object value);
 
     default void verifyWriteTransaction() {

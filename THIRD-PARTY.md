@@ -17,6 +17,9 @@ copies the license texts of its bundled Node dependencies into `client-dist`.
 Shaded Java distributions additionally require a complete transitive dependency
 license/NOTICE inventory; retaining one colliding `META-INF/LICENSE` is insufficient.
 
+`appframe` depends on [MyBatis 3](https://github.com/mybatis/mybatis-3) (`org.mybatis:mybatis`, Apache-2.0) for the
+`mybatis` APP query provider; its optional PostgreSQL test uses `org.postgresql:postgresql` (BSD-2-Clause, test scope).
+
 The generator uses `com.servpp:mustache:1.0-SNAPSHOT` and
 `com.servpp:multiexpr:1.0-SNAPSHOT`, both built from the included
 [template engine source](vendor/antlrmustache/SPP-INTEGRATION.md). The maintainer

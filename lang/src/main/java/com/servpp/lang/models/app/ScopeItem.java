@@ -43,6 +43,11 @@ public class ScopeItem {
     /** Repository queries written with parameter names; resolved when the service signature is known. */
     private final List<com.servpp.lang.antlr.AppParser.RepositoryQueryModifierContext> pendingRepositoryQueries = new ArrayList<>();
     public List<com.servpp.lang.antlr.AppParser.RepositoryQueryModifierContext> getPendingRepositoryQueries() { return pendingRepositoryQueries; }
+    private final List<com.servpp.lang.antlr.AppParser.QueryBindingModifierContext> pendingQueryBindings = new ArrayList<>();
+    public List<com.servpp.lang.antlr.AppParser.QueryBindingModifierContext> getPendingQueryBindings() { return pendingQueryBindings; }
+    private final List<QueryBindingRule> queryBindings = new ArrayList<>();
+    public List<QueryBindingRule> getQueryBindings() { return queryBindings; }
+    public boolean hasQueryBindings() { return !queryBindings.isEmpty(); }
     private final List<PersistenceVersion> persistenceVersions = new ArrayList<>();
 
     private int businessIdempotencyModifiers;

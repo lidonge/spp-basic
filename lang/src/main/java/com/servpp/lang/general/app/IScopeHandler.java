@@ -12,6 +12,7 @@ import com.servpp.lang.lint.CompilerDiagnostics;
 import com.servpp.lang.models.SppRoleMapper;
 import com.servpp.lang.models.SppService;
 import com.servpp.lang.models.app.AppColumn;
+import com.servpp.lang.models.app.QueryBindingRule;
 import com.servpp.lang.models.app.AppForeign;
 import com.servpp.lang.models.app.AppHeader;
 import com.servpp.lang.models.app.AppIndex;
@@ -538,6 +539,14 @@ public interface IScopeHandler extends IApplicationHandler {
     }
 
     @Override default void exitRepositoryQueryModifier(AppParser.RepositoryQueryModifierContext ctx) { }
+
+    @Override
+    default void enterQueryBindingModifier(AppParser.QueryBindingModifierContext ctx) {
+        getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems())
+                .getPendingQueryBindings().add(ctx);
+    }
+
+    @Override default void exitQueryBindingModifier(AppParser.QueryBindingModifierContext ctx) { }
     @Override default void enterRepositoryWhere(AppParser.RepositoryWhereContext ctx) { }
     @Override default void exitRepositoryWhere(AppParser.RepositoryWhereContext ctx) { }
     @Override default void enterRepositoryFirst(AppParser.RepositoryFirstContext ctx) { }
@@ -574,6 +583,23 @@ public interface IScopeHandler extends IApplicationHandler {
             if (rule != null) item.addRepositoryHydrationRule(rule);
         }
         item.getPendingRepositoryQueries().clear();
+        for (var binding : item.getPendingQueryBindings()) {
+            String result = NameUtil.normalizeParticipantReference(binding.resultName.getText());
+            String[] path = result.split("\\.", 2);
+            SppLocalVar parameter = namedParameter(service, path[0]);
+            SppParameter destination = parameter == null ? null : path.length == 1 ? parameter
+                    : parameter.getArrayDimension() == 0 ? queryField(parameter.getType(), path[1]) : null;
+            if (destination == null || !(destination.getType() instanceof SppClass)
+                    || destination.getArrayDimension() > 1) {
+                queryError(binding, "QUERY_RESULT", "A bound query result must name a participant or a participant collection.");
+                continue;
+            }
+            String text = binding.reference.getText();
+            String reference = text.substring(1, text.length() - 1);
+            item.getQueryBindings().add(new QueryBindingRule(binding.provider.getText(), reference,
+                    service.getServiceBody().getSppLocalVarList().indexOf(parameter), path.length == 1 ? "" : path[1]));
+        }
+        item.getPendingQueryBindings().clear();
     }
 
     private KeyTarget resolveNamedKey(ParserRuleContext ctx, SppService service, KeyTarget key) {

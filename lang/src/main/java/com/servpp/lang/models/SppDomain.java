@@ -1577,7 +1577,7 @@ public class SppDomain {
     private boolean hasAppRepositoryAccessDeclarations() {
         for (ScopeDefine scopeDefine : ruleBlock.getAppScope().getScopelist()) {
             for (ScopeItem scopeItem : scopeDefine.getScopeItems()) {
-                if (scopeItem.hasRepositoryHydrationRules() || scopeItem.hasObjectSnapshotRules()) {
+                if (scopeItem.hasRepositoryHydrationRules() || scopeItem.hasObjectSnapshotRules() || scopeItem.hasQueryBindings()) {
                     return true;
                 }
             }
@@ -8230,6 +8230,9 @@ public class SppDomain {
                     errors.add("Remote service " + serviceName
                             + " cannot declare repository hydration rules; use a remote adapter instead.");
                 }
+                if (scopeItem.hasQueryBindings()) {
+                    errors.add("Remote service " + serviceName + " cannot declare a query provider binding.");
+                }
                 if (scopeItem.hasObjectSnapshotRules()) {
                     errors.add("Remote service " + serviceName
                             + " cannot declare object snapshot rules; snapshots belong to local runtime ownership.");
@@ -8967,6 +8970,11 @@ public class SppDomain {
                     errors.add("Optional repository query " + service.getFuncName() + " requires exactly one repository binding and one optional modifier.");
                 }
 
+            }
+            if (service.getScopeItem().hasQueryBindings() && (!service.getScopeItem().isLocal()
+                    || unit.getType() != IConstance.CompilationUnitType.atomicservice
+                    || service.getServiceType() != IConstance.ServiceType.query)) {
+                errors.add("Query binding service " + service.getFuncName() + " must be a local atomic query service.");
             }
             if (!service.getScopeItem().hasRepositoryHydrationRules() && !service.getScopeItem().isOptionalRepository()) { continue; }
             if (!service.getScopeItem().isLocal()

@@ -58,6 +58,93 @@ repository codes using referenceData listCodes;
 - Use an unfiltered declaration only for a small reference table, such as a set
   of codes. It fills a collection.
 
+## Bind a query to a query provider
+
+An atomic `query` service whose result is not a stored participant, such as a
+statistics or aggregate view, binds to a query provider instead of a
+repository predicate. The SQL, or whatever the provider runs, lives in the APP
+layer. S++ declares only the contract.
+
+```app
+scope { local {
+    query stats using mybatis "mappers/market.xml#stats" marketStats;
+    query stat  using mybatis "mappers/market.xml#total" marketTotal;
+} }
+```
+
+Syntax: `query <result> using <provider> "<reference>" <service>;`
+
+- `<result>` names the result participant in the service signature, as a
+  repository result does (`stats` for `Stat[]`, `stat` for `Stat`, or a
+  member path). A collection receives a list of rows, a scalar receives at
+  most one row; more than one row is `QUERY_SCALAR_AMBIGUOUS`.
+- `<provider>` is the name of a registered provider. The built-in default for
+  attribute-equality queries stays the `repository` statement above; nothing
+  changes for it.
+- The service must be a local atomic query.
+- Switching provider changes this line and the provider module. The `.spp`
+  source and the generated callers do not change.
+
+### MyBatis provider (`mybatis`)
+
+The reference is `resource#statementId`. The mapper XML is read from the class
+path (put it under `src/main/resources`), then from the file system. Use plain
+MyBatis 3 mapper XML:
+
+```xml
+<mapper namespace="market">
+  <select id="stats" resultType="result">
+    select market, sum(qty) as volume, count(*) as deals from trades
+    <where>
+      <if test="filter.market != null">market = #{filter.market}</if>
+      <if test="filter.from != null">and trade_day &gt;= #{filter.from}</if>
+      <if test="filter.to != null">and trade_day &lt; #{filter.to}</if>
+    </where>
+    group by market order by volume desc
+    limit #{filter.pageSize} offset #{filter.offset}
+  </select>
+</mapper>
+```
+
+- Parameters are the query's inputs by signature parameter name:
+  `#{filter.from}`, `<foreach collection="markets">`. A null input is bound as
+  SQL NULL.
+- `resultType="result"` (or the row class's simple name) is the declared row
+  type of the S++ result. Columns map to properties, and `snake_case` columns
+  map to `camelCase` properties.
+- Optional conditions, date ranges, ordering and pagination use dynamic SQL
+  (`<if>`, `<where>`, `<choose>`, `LIMIT/OFFSET`). Aggregates, `GROUP BY`,
+  `COUNT`, `MIN/MAX`, time-window bucketing and subqueries are plain SQL.
+- The statement runs on the connection of the business transaction when one
+  is open, otherwise on a short-lived connection of the application data
+  source. The provider never commits and has no cache between calls.
+- A bad reference (`QUERY_REFERENCE`, `QUERY_MAPPER_UNREADABLE`,
+  `QUERY_STATEMENT_UNKNOWN`) fails at the first call.
+
+### Writing another provider
+
+A provider implements `com.servpp.service.query.QueryProvider`:
+
+```java
+public interface QueryProvider {
+    String name();                              // the word after "using"
+    QueryExecutor bind(QueryBinding binding);   // validate reference, prepare executor
+}
+// QueryExecutor: List<?> execute(QueryCall call)
+```
+
+`QueryCall` carries the input participants by name, the declared row type, and
+`withConnection(...)` for providers on the application's JDBC resource. Register
+the provider in `META-INF/services/com.servpp.service.query.QueryProvider` or
+with `QueryProviders.register(...)`. Plain JDBC, jOOQ or a non-SQL store can sit
+behind the same APP line.
+
+The first use is verified by `GeneratedAppQueryBindingTest` (H2, list and
+single row, and a second provider on the same contract) and
+`MybatisQueryProviderPostgresTest` (PostgreSQL 16: `GROUP BY`, optional filter,
+date range, `ORDER BY` with `LIMIT/OFFSET`, subquery, single row; opt in with
+`-Dspp.test.postgres.url=jdbc:postgresql://host:port/db`).
+
 ## Write by key
 
 ```app

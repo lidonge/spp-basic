@@ -243,6 +243,7 @@ public class GeneratedServiceRuntime {
             writer.configureRepositoryWrites(this::getRepository);
         }
         Service decorated = decorateRepositoryHydration(service);
+        decorated = decorateQueryBindings(service, decorated);
         decorated = decorateQuantumRoleIdentities(decorated);
         decorated = decorateObjectSnapshots(decorated);
         decorated = decorateTccReservations(decorated);
@@ -260,6 +261,13 @@ public class GeneratedServiceRuntime {
             return service;
         }
         return RepositoryHydratingServiceProxy.decorate(service, this::getRepository, rules, roleIdentityResolver);
+    }
+
+    private Service decorateQueryBindings(Service original, Service decorated) {
+        if (!(original instanceof com.servpp.service.query.QueryBindingProvider provider)) return decorated;
+        var bindings = provider.getQueryBindings();
+        if (bindings == null || bindings.isEmpty()) return decorated;
+        return com.servpp.service.query.QueryBindingServiceProxy.decorate(decorated, this::getRepository, bindings);
     }
 
     private Service decorateQuantumRoleIdentities(Service service) {

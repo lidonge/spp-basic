@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="pgstats">
+  <select id="stats" resultType="result">
+    select market, sum(qty) as volume, count(*) as deals, min(trade_day) as first_day, max(trade_day) as last_day
+    from trades
+    <where>
+      <if test="filter.market != null">market = #{filter.market}</if>
+      <if test="filter.from != null">and trade_day &gt;= #{filter.from}</if>
+      <if test="filter.to != null">and trade_day &lt; #{filter.to}</if>
+    </where>
+    group by market
+    order by volume desc, market
+    limit #{filter.pageSize} offset #{filter.offset}
+  </select>
+  <select id="summary" resultType="DailyStat">
+    select 'ALL' as market, sum(qty) as volume, count(*) as deals, min(trade_day) as first_day, max(trade_day) as last_day
+    from trades
+    where qty = (select max(qty) from trades t2 where t2.market = trades.market)
+  </select>
+</mapper>

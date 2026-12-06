@@ -370,6 +370,16 @@ public class JdbcObjectRepository implements ObjectRepository {
         return store.findForUpdate(objectType, objectId).map(value -> read(value, type));
     }
 
+    @Override public <T> T withQueryConnection(ConnectionWork<T> work) {
+        try {
+            var open = transactionConnection();
+            if (open.isPresent()) return work.apply(open.get());
+            try (var connection = store.getDataSource().getConnection()) { return work.apply(connection); }
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException("QUERY_EXECUTION_FAILED", e);
+        }
+    }
+
     @Override public java.util.Optional<java.sql.Connection> transactionConnection() {
         return com.servpp.service.jdbc.JdbcTransactionScope.currentConnection(store.getDataSource());
     }

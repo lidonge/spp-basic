@@ -692,6 +692,7 @@ scopeModifier
     | 'snapshot' '(' (snapshotTiming ',')? snapshotTarget (',' snapshotTarget)* ')' snapshotUsing? # snapshotModifier
     | 'repository' '(' repositoryTarget (',' repositoryTarget)* ',' qualifiedName ')' repositoryUsing? ('for' 'update')? repositoryKeyInterception? # repositoryModifier
     | 'repository' resultName=qualifiedName repositoryWhere? repositoryFirst? repositoryUsing? ('for' 'update')? optionalWord='optional'? repositoryKeyInterception? # repositoryQueryModifier
+    | {getCurrentToken().getText().equals("query")}? Identifier resultName=qualifiedName 'using' provider=Identifier reference=StringLiteral # queryBindingModifier
     | 'persist' persistTarget=qualifiedName persistenceOperation persistKeysWord '(' keyColumns+=Identifier (',' keyColumns+=Identifier)* ')' # persistWriteModifier
     | 'repository' '(' Identifier 'by' 'index' Identifier ')' repositoryUsing? # repositoryByIndexModifier
     | 'repository' '(' Identifier 'by' Identifier ')' repositoryUsing? # repositoryByForeignTypeModifier

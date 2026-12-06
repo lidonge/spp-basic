@@ -55,7 +55,7 @@ public final class RepositoryHydratingServiceProxy {
                 interfaces.toArray(Class[]::new), handler);
     }
 
-    private static Set<Class<?>> collectInterfaces(Class<?> type) {
+    public static Set<Class<?>> collectInterfaces(Class<?> type) {
         Set<Class<?>> interfaces = new LinkedHashSet<>();
         Class<?> current = type;
         while (current != null) {
