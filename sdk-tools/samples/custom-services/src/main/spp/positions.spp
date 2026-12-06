@@ -3,7 +3,7 @@ domain positions;
 Entity Position {
     String account;
     String currency;
-    quantum decimal outstanding;
+    quantum decimal(18,3) outstanding;
 }
 
 Entity Admission {
