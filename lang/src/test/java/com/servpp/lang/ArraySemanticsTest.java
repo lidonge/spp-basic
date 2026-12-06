@@ -107,6 +107,72 @@ public class ArraySemanticsTest {
         assertEquals("protobuf", complete.getRuleBlock().getPushGroups().getFirst().encoding());
     }
 
+    @Test public void explicitSchedulePrefersTheNamedTriggerParticipant() throws Exception {
+        var domain = compile(MODEL + """
+                quantum update record(Group group, Group extra) { group.ordinary = 1; }
+                quantum update round(Group group) { group.ordinary = 2; }
+                """, "push group Book services record, round; schedule round(group) after record;");
+        var errors = domain.validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.isEmpty());
+        var record = (com.servpp.lang.models.SppService) domain.getSppClass("Record");
+        assertTrue(record.getScheduleMethods().contains("new Object[]{arguments[0]}"));
+    }
+
+    @Test public void explicitScheduleResolvesResidentGroupValues() throws Exception {
+        var domain = compile(MODEL + """
+                Role MarketConfig short config { int increment; }
+                Role Reserve { String id; quantum BigDecimal(24,0) amount; }
+                quantum update record(Group group) { group.ordinary = 1; }
+                quantum update round(Group group, MarketConfig config, Reserve reserve) {
+                    group.ordinary += config.increment;
+                    if (reserve.amount == 0) { group.ordinary += 1; }
+                }
+                """, """
+                application arraysApp { deploy arrays; }
+                push group Book services record, round;
+                quantumStore localValues { attribute Reserve.amount; }
+                primary { Group.ordinary; Reserve.id; }
+                group value Book MarketConfig on Group.ordinary;
+                schedule round(config, reserve, group) after record;
+                """);
+        var errors = domain.validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.isEmpty());
+        var record = (com.servpp.lang.models.SppService) domain.getSppClass("Record");
+        assertTrue(record.getScheduleMethods().contains("MarketConfig.class, ((Group) arguments[0]).getOrdinary()"));
+        assertTrue(record.getScheduleMethods().contains("Reserve.class, null"));
+    }
+
+    @Test public void explicitScheduleCreatesAndPublishesAnOutputOnlyParticipant() throws Exception {
+        var domain = compile(MODEL + """
+                Role Report short report { int count; }
+                atomic calculate record(Group group) { group.ordinary = 1; }
+                atomic calculate round(Group group, Report report) {
+                    if (group.ordinary == 1) { report.count = 1; }
+                    else { report.count = 2; }
+                    report.count += 1;
+                }
+                """, "schedule round(group, report) after record;");
+        var errors = domain.validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.isEmpty());
+        var record = (com.servpp.lang.models.SppService) domain.getSppClass("Record");
+        assertTrue(record.getScheduleMethods().contains("new Report()"));
+        assertTrue(record.getScheduleMethods().contains("\"report\", $sppSchedule1)"));
+    }
+
+    @Test public void explicitScheduleRejectsAReadBeforeDefiniteInitialization() throws Exception {
+        var errors = compile(MODEL + """
+                Role Report short report { int count; }
+                atomic calculate record(Group group, Report extra) { group.ordinary = 1; }
+                atomic calculate round(Group group, Report report) {
+                    if (group.ordinary == 1) { report.count = 1; }
+                    report.count += 1;
+                }
+                """, "schedule round(group, report) after record;").validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("participant report")
+                && error.contains("same type and short name") && error.contains("resident push group instance")
+                && error.contains("output-only participant")));
+    }
+
     private void rejects(String source, String message) throws Exception {
         var errors = compile(MODEL + source, "").validateBusinessCalculations();
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(message)));

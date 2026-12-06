@@ -1,5 +1,7 @@
 package com.servpp.service.runtime;
 
+import com.servpp.calc.RingList;
+import com.servpp.service.transaction.QuantumTransferExecution;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -37,6 +39,7 @@ public final class ParticipantCollections {
     }
     public static <T> List<T> insert(List<T> values, T element, Function<T, ?> key, boolean unique) {
         Objects.requireNonNull(element, "PARTICIPANT_ARRAY_NULL_ELEMENT");
+        ArrayRetirement.touch(element);
         List<T> result = values == null ? new ArrayList<>() : new ArrayList<>(values);
         if (key == null) {
             if (unique && result.stream().anyMatch(member -> member == element))
@@ -66,6 +69,75 @@ public final class ParticipantCollections {
             }
         }
         return result;
+    }
+
+    public static <T> List<T> ring(List<T> values) {
+        return values == null || values instanceof RingList<?> ? values : new RingList<>(values);
+    }
+
+    public static <T> List<T> ringInsert(List<T> values, T element, Function<T, ?> key, boolean unique) {
+        Objects.requireNonNull(element, "PARTICIPANT_ARRAY_NULL_ELEMENT");
+        ArrayRetirement.touch(element);
+        var result = values instanceof RingList<T> existing ? existing
+                : new RingList<T>(values == null ? List.of() : values);
+        int index = result.size();
+        if (key != null) {
+            Object elementKey = key.apply(element);
+            if (!result.isEmpty() && compare(key.apply(result.getLast()), elementKey) >= 0) {
+                int candidate = 0;
+                for (T member : result) {
+                    int order = compare(key.apply(member), elementKey);
+                    if (order == 0 && unique) throw new IllegalStateException("PARTICIPANT_ARRAY_DUPLICATE_KEY");
+                    if (order > 0) {
+                        index = candidate;
+                        break;
+                    }
+                    candidate++;
+                }
+            }
+        } else if (unique && containsIdentity(result, element)) {
+            throw new IllegalStateException("PARTICIPANT_ARRAY_DUPLICATE_KEY");
+        }
+        int position = index;
+        if (values == result && !QuantumTransferExecution.checkpointRing(result)) {
+            var copy = new RingList<>(result);
+            copy.add(position, element);
+            return copy;
+        }
+        result.add(position, element);
+        return result;
+    }
+
+    public static <T> List<T> ringRemove(List<T> values, T element, Predicate<T> canRemove) {
+        if (!containsIdentity(values, element)) return values;
+        requireRemovable(element, canRemove);
+        return retire(values, element);
+    }
+
+    static boolean containsIdentity(List<?> values, Object candidate) {
+        if (values == null) return false;
+        if (values instanceof RingList<?> ring) return ring.containsIdentity(candidate);
+        for (Object element : values) if (element == candidate) return true;
+        return false;
+    }
+
+    static <T> List<T> retire(List<T> values, Object candidate) {
+        if (values instanceof RingList<T> ring) {
+            if (!ring.containsIdentity(candidate)) return ring;
+            var retained = QuantumTransferExecution.checkpointRing(ring) ? ring : new RingList<>(ring);
+            retained.removeIdentity(candidate);
+            return retained;
+        }
+        int index = 0;
+        for (T element : values) {
+            if (element == candidate) {
+                var retained = new ArrayList<>(values);
+                retained.remove(index);
+                return retained;
+            }
+            index++;
+        }
+        return values;
     }
 
     public static <T> List<T> remove(T[] values, T element, Predicate<T> canRemove) {

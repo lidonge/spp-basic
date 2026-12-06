@@ -59,6 +59,22 @@ public record PushDecimal(int precision, int scale) {
         return checked(new BigDecimal(new BigInteger(units), scale));
     }
 
+    /** Reads the fixed-width value at an array offset; avoids a ByteBuffer for the narrow case. */
+    public BigDecimal read(byte[] in, int offset) {
+        if (precision <= 18) return checked(BigDecimal.valueOf((long) LONG.get(in, offset), scale));
+        if (precision <= 38) {
+            long high = (long) LONG.get(in, offset);
+            long low = (long) LONG.get(in, offset + Long.BYTES);
+            // Sign-extended low word: no BigInteger needed.
+            if (high == low >> 63) return checked(BigDecimal.valueOf(low, scale));
+            return checked(new BigDecimal(new Int128(high, low).exact(), scale));
+        }
+        return read(ByteBuffer.wrap(in, offset, width()));
+    }
+
+    private static final java.lang.invoke.VarHandle LONG =
+            java.lang.invoke.MethodHandles.byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.BIG_ENDIAN);
+
     /** A signed two's-complement integer, for declarations of 19–38 digits. */
     public record Int128(long high, long low) {
         private static final BigInteger MINIMUM = BigInteger.ONE.shiftLeft(127).negate();

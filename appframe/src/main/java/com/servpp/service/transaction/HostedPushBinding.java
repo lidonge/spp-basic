@@ -7,6 +7,7 @@ import com.servpp.hosted.spi.PushDecimal;
 import com.servpp.hosted.spi.PushEncoding;
 import com.servpp.service.repository.ObjectPropertyAccess;
 import com.servpp.service.runtime.ClassMemo;
+import com.servpp.service.runtime.ScheduledServices;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -36,8 +37,9 @@ public final class HostedPushBinding {
     private static final Map<String, HostedPushBinding> BINDINGS = new ConcurrentHashMap<>();
 
     private record Field(String path, String owner, PushEncoding.Field wire) { }
-    private record Projection(List<Field> fields, List<PushEncoding.Field> schema, List<String> outputs) { }
+    private record Projection(List<Field> fields, List<PushEncoding.Field> schema, List<String> outputs, Map<String, Class<?>> scheduleResults) { }
 
+    private final String domain;
     private final PushEncoding encoding;
     private final Map<String, Projection> services;
     private final URI endpoint;
@@ -50,6 +52,7 @@ public final class HostedPushBinding {
                               Duration timeout, QServiceClientSecurity security) {
         if (!release.matches("[0-9a-f]{64}") || timeout.isNegative() || timeout.isZero())
             throw new IllegalArgumentException("PUSH_DEPLOYMENT_INVALID");
+        this.domain = domain;
         this.endpoint = endpoint.resolve("/hosted/push/commands");
         security.requireEndpoint(this.endpoint);
         this.release = release;
@@ -66,7 +69,7 @@ public final class HostedPushBinding {
             encoding = PushEncoding.named(declaration.required("encoding").asText());
             var projections = new HashMap<String, Projection>();
             declaration.required("services").fields().forEachRemaining(entry ->
-                    projections.put(entry.getKey(), projection(entry.getValue())));
+                    projections.put(entry.getKey(), projection(entry.getValue(), loader)));
             services = Map.copyOf(projections);
         } catch (IOException failure) {
             throw new IllegalArgumentException("PUSH_SCHEMA_INVALID", failure);
@@ -127,7 +130,24 @@ public final class HostedPushBinding {
         if (reply.has("code")) SourceTransactionBoundary.rejectCurrent(reply.required("code").asText());
         if (!reply.isObject() || reply.size() != projection.outputs().size())
             throw new IllegalStateException("PUSH_REPLY_INVALID");
-        for (var path : projection.outputs()) assign(parameters, path, reply.required(path));
+        if (projection.scheduleResults().isEmpty()) {
+            for (var path : projection.outputs()) assign(parameters, path, reply.required(path));
+            return;
+        }
+        var results = new LinkedHashMap<String, Object>();
+        projection.scheduleResults().forEach((name, type) -> {
+            try {
+                results.put(name, type.getConstructor().newInstance());
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException("PUSH_SCHEDULE_RESULT_INVALID " + name, failure);
+            }
+        });
+        for (var path : projection.outputs()) {
+            int separator = path.indexOf('.');
+            String root = separator < 0 ? path : path.substring(0, separator);
+            assign(results.containsKey(root) ? results : parameters, path, reply.required(path));
+        }
+        results.forEach((name, result) -> ScheduledServices.publish(domain, name, result));
     }
 
     private JsonNode post(byte[] body) {
@@ -147,7 +167,7 @@ public final class HostedPushBinding {
         }
     }
 
-    private static Projection projection(JsonNode service) {
+    private static Projection projection(JsonNode service, ClassLoader loader) {
         var fields = new ArrayList<Field>();
         service.required("inputs").forEach(field -> {
             String type = field.required("type").asText();
@@ -169,7 +189,16 @@ public final class HostedPushBinding {
         });
         var outputs = new ArrayList<String>();
         service.required("outputs").forEach(output -> outputs.add(output.asText()));
-        return new Projection(List.copyOf(fields), fields.stream().map(Field::wire).toList(), List.copyOf(outputs));
+        var scheduleResults = new LinkedHashMap<String, Class<?>>();
+        service.path("scheduleResults").fields().forEachRemaining(result -> {
+            try {
+                scheduleResults.put(result.getKey(), Class.forName(result.getValue().asText(), false, loader));
+            } catch (ClassNotFoundException failure) {
+                throw new IllegalArgumentException("PUSH_SCHEDULE_RESULT_INVALID", failure);
+            }
+        });
+        return new Projection(List.copyOf(fields), fields.stream().map(Field::wire).toList(), List.copyOf(outputs),
+                Map.copyOf(scheduleResults));
     }
 
     private static Object wire(PushEncoding.Kind kind, Object value) {

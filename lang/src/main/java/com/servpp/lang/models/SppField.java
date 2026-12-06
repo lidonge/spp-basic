@@ -8,6 +8,14 @@ public class SppField extends SppLocalVar {
     private String arrayOrderKey;
     private boolean arrayUnique;
 
+    @Override public String getDeclaredNumericSpecification() {
+        String specification = super.getDeclaredNumericSpecification();
+        return switch (specification) {
+            case "BigDecimal", "java.math.BigDecimal", "decimal" -> specification + "(17,2)";
+            default -> specification;
+        };
+    }
+
     public String getArrayOrderKey() { return arrayOrderKey; }
     public boolean isArrayUnique() { return arrayUnique; }
     public void setArrayModifiers(String key, boolean unique) {

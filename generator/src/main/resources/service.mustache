@@ -71,6 +71,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
         try {
 {{quantumExecutionRequirementStatement}}
 {{hostedPushInvocationStatement}}
+{{arrayRetirementScopeStart}}
 {{pushdownBudgetStatement}}
 {{businessNumberAssignmentStatement}}
 {{persistencePreparationStatement}}
@@ -85,6 +86,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 {{roleBindingCompletionStatement}}
 {{persistenceCompletionStatement}}
 {{directScheduleStatement}}
+{{arrayRetirementScopeEnd}}
         } catch (RuntimeException | Error $sppFailure) {
             $sppTrace.failed($sppFailure);
             throw $sppFailure;

@@ -44,7 +44,43 @@ public class RuleBlock {
     private final List<ServiceSchedule> schedules = new ArrayList<>();
     public List<ServiceSchedule> getSchedules() { return schedules; }
 
+    public record GroupValue(String group, String type, String owner, String key) { }
+    private final List<GroupValue> groupValues = new ArrayList<>();
+    public List<GroupValue> getGroupValues() { return groupValues; }
+
+    public record DecimalRepresentation(int precision, int scale, boolean wide) {
+        public DecimalRepresentation {
+            if (precision < 1 || precision > (wide ? 38 : 18) || scale < 0 || scale > precision)
+                throw new IllegalArgumentException("Decimal dimensions do not fit the declared representation.");
+        }
+    }
+
+    private DecimalRepresentation decimalDefault;
+    private final Map<List<Integer>, DecimalRepresentation> decimalRepresentations = new HashMap<>();
+
+    public DecimalRepresentation getDecimalDefault() { return decimalDefault; }
+
+    public DecimalRepresentation decimalRepresentation(int precision, int scale) {
+        return decimalRepresentations.get(List.of(precision, scale));
+    }
+
+    public void declareDecimal(DecimalRepresentation representation, boolean defaultType) {
+        if (defaultType) {
+            if (decimalDefault != null) throw new IllegalArgumentException("Duplicate default decimal representation.");
+            decimalDefault = representation;
+        } else if (decimalRepresentations.putIfAbsent(List.of(representation.precision(), representation.scale()),
+                representation) != null) {
+            throw new IllegalArgumentException("Duplicate decimal representation for these dimensions.");
+        }
+    }
+
     private final List<PushGroup> pushGroups = new ArrayList<>();
+    private final Map<String, String> pushRollbackChecks = new java.util.LinkedHashMap<>();
+    public Map<String, String> getPushRollbackChecks() { return pushRollbackChecks; }
+
+    private final java.util.Set<String> ringArrays = new java.util.LinkedHashSet<>();
+    public java.util.Set<String> getRingArrays() { return ringArrays; }
+
     public List<PushGroup> getPushGroups() { return pushGroups; }
 
     private com.servpp.lang.models.SppSourcePosition strictPushdown;

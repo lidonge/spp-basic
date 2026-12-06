@@ -82,17 +82,51 @@ public class SppService extends SppClass{
             var target = invocation.target();
             String handler = target.getBasePackage() + "." + target.getDomainName() + ".handler." + target.getName();
             var formals = target.getServiceBody().getSppLocalVarList();
+            var actuals = getServiceBody().getSppLocalVarList();
             var values = new ArrayList<String>();
             var typed = new ArrayList<String>();
+            var results = new java.util.LinkedHashMap<String, String>();
+            if (invocation.explicit()) java.append("        {\n");
             for (int i = 0; i < formals.size(); i++) {
-                String value = "arguments[" + invocation.argumentIndices().get(i) + "]";
+                var formal = formals.get(i);
+                String type = formal.getServiceJavaType();
+                String value;
+                var binding = invocation.bindings().get(i);
+                if (!(binding instanceof com.servpp.lang.models.app.ServiceScheduleBindings.Trigger)
+                        && formal.getType().getBasePackage() != null) {
+                    type = formal.getType().getPackageName() + "." + type;
+                }
+                switch (binding) {
+                    case com.servpp.lang.models.app.ServiceScheduleBindings.Trigger trigger ->
+                            value = "arguments[" + trigger.index() + "]";
+                    case com.servpp.lang.models.app.ServiceScheduleBindings.Resident resident -> {
+                        String key = "null";
+                        if (resident.ownerIndex() >= 0) {
+                            var owner = actuals.get(resident.ownerIndex());
+                            key = "((" + owner.getServiceJavaType() + ") arguments[" + resident.ownerIndex()
+                                    + "]).get" + NameUtil.firstToLowerCase(resident.key(), false) + "()";
+                        }
+                        value = "com.servpp.service.runtime.ScheduledServices.resident(\"" + getDomainName()
+                                + "\", \"" + resident.group() + "\", " + type + ".class, " + key + ")";
+                        java.append("        var $sppSchedule").append(i).append(" = ").append(value).append(";\n");
+                        value = "$sppSchedule" + i;
+                    }
+                    case com.servpp.lang.models.app.ServiceScheduleBindings.Fresh fresh -> {
+                        value = "$sppSchedule" + i;
+                        java.append("        var ").append(value).append(" = new ").append(type).append("();\n");
+                        results.put(formal.getName(), value);
+                    }
+                }
                 values.add(value);
-                typed.add("(" + formals.get(i).getServiceJavaType() + ") " + value);
+                typed.add("(" + type + ") " + value);
             }
             java.append("        com.servpp.service.runtime.ScheduledServices.invoke(manager, \"").append(target.getDomainName())
                     .append("\", \"").append(target.getFuncName()).append("\", ").append(handler).append(".class, new Object[]{")
                     .append(String.join(", ", values)).append("}, target -> target.").append(target.getFuncName())
                     .append("(").append(String.join(", ", typed)).append("));\n");
+            results.forEach((name, value) -> java.append("        com.servpp.service.runtime.ScheduledServices.publish(\"")
+                    .append(getDomainName()).append("\", \"").append(name).append("\", ").append(value).append(");\n"));
+            if (invocation.explicit()) java.append("        }\n");
         }
         return java.append("    }\n").toString();
     }
@@ -571,6 +605,13 @@ public class SppService extends SppClass{
     public int getPushdownReadLimit() { return pushdownReadLimit; }
     public void setPushdownReadLimit(int limit) { pushdownReadLimit = limit; }
 
+    public String getArrayRetirementScopeStart() {
+        return hasBusinessImplementation()
+                ? "        try (var $sppRetirement = com.servpp.service.runtime.ArrayRetirement.open()) {" : "";
+    }
+
+    public String getArrayRetirementScopeEnd() { return hasBusinessImplementation() ? "        }" : ""; }
+
     public String getArrayRetirementStatement() {
         if (!hasBusinessImplementation() || serviceType == IConstance.ServiceType.check || declaringDomain == null) return "";
         var participants = serviceBody.getSppLocalVarList();
@@ -578,7 +619,7 @@ public class SppService extends SppClass{
         for (var parameter : participants) collectRetirementTypes(parameter, reachable);
         if (reachable.values().stream().noneMatch(type -> type.getRetireCondition() != null)) return "";
 
-        var java = new StringBuilder("        var $sppRetirement = new com.servpp.service.runtime.ArrayRetirement();\n");
+        var java = new StringBuilder();
         for (var type : reachable.values()) {
             String model = type.getPackageName() + "." + type.getName();
             if (type.getRetireCondition() != null) {
@@ -591,7 +632,8 @@ public class SppService extends SppClass{
                 if (!(field.getType() instanceof SppClass child) || !reachable.containsKey(child.getName())) continue;
                 String suffix = NameUtil.firstToLowerCase(field.getName(), false);
                 if (field.getArrayDimension() == 1) {
-                    java.append("        $sppRetirement.array(").append(model).append(".class, ").append(model)
+                    java.append("        $sppRetirement.array(").append(model).append(".class, \"").append(field.getName())
+                            .append("\", ").append(model)
                             .append("::get").append(suffix).append(", ").append(model).append("::set").append(suffix).append(");\n");
                 } else if (field.getArrayDimension() == 0) {
                     java.append("        $sppRetirement.child(").append(model).append(".class, ").append(model)
@@ -616,9 +658,23 @@ public class SppService extends SppClass{
     public String getPushdownBudgetStatement() {
         if (pushdownReadLimit == 0) return "";
         var budget = "com.servpp.calc.CalcBudget";
-        return "        var $sppBudget = new " + budget + "(" + budget + ".MAX_STEPS, " + budget + ".MAX_LEGS);"
-                + (usesBoundTransferEndpoints() ? "\n        var $sppTransfers = new com.servpp.service.transaction."
-                        + "QuantumTransferExecution.CheckedTransfers();" : "");
+        var java = new StringBuilder("        var $sppBudget = new " + budget
+                + "(" + budget + ".MAX_STEPS, " + budget + ".MAX_LEGS);");
+        if (usesBoundTransferEndpoints())
+            java.append("\n        var $sppTransfers = new com.servpp.service.transaction.QuantumTransferExecution.CheckedTransfers();");
+        for (var parameter : serviceBody.getSppLocalVarList()) {
+            if (parameter.getArrayDimension() != 0 || !(parameter.getType() instanceof SppClass contract)
+                    || contract.getType() != IConstance.CompilationUnitType.contract) continue;
+            for (var field : contract.getSppFieldList()) {
+                var size = com.servpp.lang.models.app.NumericBinding.dimensions(field.getDeclaredNumericSpecification());
+                if (field.getArrayDimension() != 0 || size == null) continue;
+                java.append("\n        if (").append(parameter.getName()).append(" != null) ")
+                        .append("com.servpp.calc.CalcNumbers.checkedStorage(")
+                        .append(NameUtil.getNameCall(parameter.getName() + "." + field.getName()))
+                        .append(", ").append(size[0]).append(", ").append(size[1]).append(");");
+            }
+        }
+        return java.toString();
     }
 
     public String getPushdownTransferCompletion() {
@@ -797,7 +853,7 @@ public class SppService extends SppClass{
     public String getQuantumConservationParticipantMethod() {
         if (quantumParticipantGraph)
             return "    @Override public TransactionParticipant getTransactionParticipant() {\n"
-                    + "        return new QuantumConservationParticipant(getTransactionResourceId()).conserveParticipantGraph()\n"
+                    + "        return new QuantumConservationParticipant(getTransactionResourceId()).conserveParticipantGraph().trackGraphWrites()\n"
                     + graphTypesJava() + "                ;\n    }\n";
         List<QuantumServiceAttribute> attributes = getQuantumServiceAttributes();
         if (attributes.isEmpty()) {

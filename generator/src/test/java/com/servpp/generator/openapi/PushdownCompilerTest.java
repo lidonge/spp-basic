@@ -128,7 +128,7 @@ public class PushdownCompilerTest {
 
     @Test public void aLockedPrimaryKeyReadCanSupplyAScalarPoolParticipant() throws Exception {
         Path root = temp.newFolder().toPath();
-        String spp = SPP.replace("BigDecimal left;", "String(8) cellCode; BigDecimal left;")
+        String spp = SPP.replace("Contract Operands short operands {", "Contract Operands short operands { String(8) cellCode;")
                 .replace("atomic query readPool(Cell[], Operands)", "atomic query readPool(Cell, Operands)")
                 .replace("atomic calculate measure(Operands, Cell[], Answer)", "atomic calculate measure(Operands, Cell, Answer)")
                 .replace("Scenario serial run(Operands, Cell[], Answer)", "Scenario serial run(Operands, Cell, Answer)")
@@ -305,13 +305,16 @@ public class PushdownCompilerTest {
                     List.of(13, "1.01", "0", "OVERFLOW"),
                     List.of(14, "999.990", "0", "999.99"),
                     List.of(14, "1000", "0", "OVERFLOW"),
-                    List.of(14, "1.001", "0", "OVERFLOW"));
+                    List.of(14, "1.001", "0", "OVERFLOW"),
+                    List.of(15, "999999999999999.99", "0", "999999999999999.99"),
+                    List.of(15, "1000000000000000", "0", "OVERFLOW"));
             for (var check : checks) {
                 int operation = (int) check.getFirst();
                 String field = switch (operation) {
                     case 12 -> "value";
                     case 13 -> "integerValue";
-                    default -> "fixedValue";
+                    case 14 -> "fixedValue";
+                    default -> "defaultValue";
                 };
                 var data = Map.of("left", new BigDecimal(check.get(1).toString()),
                         "right", new BigDecimal(check.get(2).toString()), "operation", operation);
@@ -341,7 +344,7 @@ public class PushdownCompilerTest {
                 assertEquals(check.toString(), interpreted.toString(), generated.toString());
             }
             var ordinary = Class.forName("generated.calc.service.SimpleExternalCalc").getConstructor().newInstance();
-            var unbounded = mapper.convertValue(Map.of("left", new BigDecimal("1E101")), operandsType);
+            var unbounded = mapper.convertValue(Map.of("left", new BigDecimal("1." + "0".repeat(101))), operandsType);
             Object ordinaryAnswer = answerType.getConstructor().newInstance();
             GeneratedServiceEntry.inTestScenario(() -> {
                 try {
@@ -351,7 +354,7 @@ public class PushdownCompilerTest {
                     throw new AssertionError(failure);
                 }
             });
-            assertEquals(0, new BigDecimal("1E101").compareTo((BigDecimal) value.invoke(ordinaryAnswer)));
+            assertEquals(0, BigDecimal.ONE.compareTo((BigDecimal) value.invoke(ordinaryAnswer)));
             System.out.println(pairs.size() * amountExpressions.size() + " generated Java vs interpreter decimal comparisons");
         }
 

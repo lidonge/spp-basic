@@ -483,10 +483,26 @@ public class SppDomain {
         }
     }
 
+    public boolean usesRingArray(SppField field) {
+        return field != null && field.getParent() != null
+                && getRuleBlock().getRingArrays().contains(field.getParent().getName() + "." + field.getName());
+    }
+
+    private void validateArrayBindings(List<String> errors) {
+        for (String binding : getRuleBlock().getRingArrays()) {
+            String[] path = binding.split("\\.", -1);
+            if (path.length == 2 && getSppClass(path[0]) instanceof SppClass owner
+                    && owner.getSppFieldList().stream().anyMatch(field -> field.getName().equals(path[1])
+                            && field.getArrayDimension() == 1 && field.getType() instanceof SppClass
+                            && field.getType().getType() != null)) continue;
+            errors.add("Array binding " + binding + " must name a one-dimensional participant array (Type.field).");
+        }
+    }
+
     public List<String> validateBusinessCalculations() {
         List<String> errors = new ArrayList<>();
         errors.addAll(validatePrefabs());
-        errors.addAll(com.servpp.lang.models.app.ServiceScheduleBindings.validate(this));
+        validateArrayBindings(errors);
         for (var unit : mapsOfClass.values()) {
             if (unit instanceof SppClass participant && !(unit instanceof SppService)) {
                 for (SppField field : participant.getSppFieldList()) validateArrayDeclaration(participant, field, errors);
@@ -510,6 +526,7 @@ public class SppDomain {
             }
         }
         validateCalculationCycles(errors);
+        if (errors.isEmpty()) errors.addAll(com.servpp.lang.models.app.ServiceScheduleBindings.validate(this));
         if (errors.isEmpty()) PushGroupChecks.validate(this, errors);
         return errors;
     }

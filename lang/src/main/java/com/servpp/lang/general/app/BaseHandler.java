@@ -17,13 +17,61 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         IQuantumStoreHandler {
     @Override public void enterMemberExpr(AppParser.MemberExprContext ctx) { }
     @Override public void exitMemberExpr(AppParser.MemberExprContext ctx) { }
+    @Override public void enterDecimalRepresentation(AppParser.DecimalRepresentationContext ctx) {
+        try {
+            boolean wide = switch (ctx.representation.getText()) {
+                case "long128" -> true;
+                case "long" -> false;
+                default -> throw new IllegalArgumentException("Expected long or long128 decimal representation.");
+            };
+            var representation = new com.servpp.lang.models.app.RuleBlock.DecimalRepresentation(
+                    Integer.parseInt(ctx.decimalPrecision.getText()), Integer.parseInt(ctx.decimalScale.getText()), wide);
+            getCurrentRuleBlock().declareDecimal(representation, ctx.defaultType != null);
+        } catch (IllegalArgumentException error) {
+            logSppError(ctx, error.getMessage());
+        }
+    }
+
+    @Override public void exitDecimalRepresentation(AppParser.DecimalRepresentationContext ctx) { }
+
     @Override public void enterSchedule(AppParser.ScheduleContext ctx) {
         var schedule = new com.servpp.lang.models.app.ServiceSchedule(ctx.scheduled.getText(),
-                ctx.triggers.stream().map(org.antlr.v4.runtime.Token::getText).toList());
+                ctx.triggers.stream().map(org.antlr.v4.runtime.Token::getText).toList(),
+                ctx.argumentList != null
+                        ? ctx.participants.stream().map(ParserRuleContext::getText).toList() : null);
         getSppDomian().recordSource(schedule, ctx.getStart());
         getCurrentRuleBlock().getSchedules().add(schedule);
     }
     @Override public void exitSchedule(AppParser.ScheduleContext ctx) { }
+    @Override public void enterScheduleParticipant(AppParser.ScheduleParticipantContext ctx) { }
+    @Override public void exitScheduleParticipant(AppParser.ScheduleParticipantContext ctx) { }
+
+    @Override public void enterPushGroupValue(AppParser.PushGroupValueContext ctx) {
+        getCurrentRuleBlock().getGroupValues().add(new com.servpp.lang.models.app.RuleBlock.GroupValue(
+                ctx.groupName.getText(), ctx.valueType.getText(), ctx.ownerType.getText(), ctx.key.getText()));
+    }
+
+    @Override public void exitPushGroupValue(AppParser.PushGroupValueContext ctx) { }
+
+    @Override public void enterPushRollbackCheck(AppParser.PushRollbackCheckContext ctx) {
+        if (getCurrentRuleBlock().getPushRollbackChecks().putIfAbsent(ctx.trigger.getText(), ctx.check.getText()) != null)
+            logSppError(ctx, "Duplicate push rollback check for " + ctx.trigger.getText());
+    }
+
+    @Override public void exitPushRollbackCheck(AppParser.PushRollbackCheckContext ctx) { }
+
+    @Override public void enterArrayBinding(AppParser.ArrayBindingContext ctx) {
+        if (!"ring".equals(ctx.implementation.getText())) {
+            logSppError(ctx, "Unknown array implementation " + ctx.implementation.getText());
+            return;
+        }
+        for (var field : ctx.fields) {
+            if (!getCurrentRuleBlock().getRingArrays().add(field.getText()))
+                logSppError(ctx, "Duplicate array implementation binding for " + field.getText());
+        }
+    }
+
+    @Override public void exitArrayBinding(AppParser.ArrayBindingContext ctx) { }
 
     @Override public void enterPushGroup(AppParser.PushGroupContext ctx) {
         var group = new PushGroup(ctx.name.getText(),

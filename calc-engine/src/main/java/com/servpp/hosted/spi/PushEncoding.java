@@ -18,7 +18,39 @@ import java.util.List;
 public interface PushEncoding {
     enum Kind { BOOLEAN, INTEGER, LONG, DECIMAL, STRING, ENUM }
 
-    record Field(Kind kind, boolean nullable, int length, PushDecimal decimal, List<String> members) {
+    /** Remembers recently decoded ASCII strings of one field so repeated values do not allocate. Never part of equality. */
+    final class Interned {
+        private final String[] table = new String[16];
+        @Override public boolean equals(Object other) { return other instanceof Interned; }
+        @Override public int hashCode() { return 0; }
+
+        String get(byte[] bytes, int offset, int size) {
+            int hash = size;
+            boolean ascii = true;
+            for (int i = 0; i < size; i++) {
+                byte b = bytes[offset + i];
+                ascii &= b >= 0;
+                hash = hash * 31 + b;
+            }
+            if (!ascii) return null;
+            int slot = (hash ^ (hash >>> 4)) & 15;
+            String cached = table[slot];
+            if (cached != null && cached.length() == size) {
+                int i = 0;
+                while (i < size && cached.charAt(i) == bytes[offset + i]) i++;
+                if (i == size) return cached;
+            }
+            String text = new String(bytes, offset, size, StandardCharsets.ISO_8859_1);
+            table[slot] = text;
+            return text;
+        }
+    }
+
+    record Field(Kind kind, boolean nullable, int length, PushDecimal decimal, List<String> members, Interned interned) {
+        public Field(Kind kind, boolean nullable, int length, PushDecimal decimal, List<String> members) {
+            this(kind, nullable, length, decimal, members, new Interned());
+        }
+
         public Field {
             members = List.copyOf(members);
             if (kind == null || (kind == Kind.STRING && length <= 0)
@@ -59,6 +91,19 @@ public interface PushEncoding {
     byte[] encode(List<Field> schema, List<?> values);
     List<Object> decode(List<Field> schema, byte[] payload);
 
+    /** Marks a decimal input that was decoded into the caller's word buffer instead of a BigDecimal. */
+    Object WORD = new Object() { @Override public String toString() { return "WORD"; } };
+
+    /** As above; narrow decimals land in words[2i] (low) and words[2i+1] (high) and values[i] is WORD. */
+    default Object[] decodeVector(List<Field> schema, byte[] payload, int offset, long[] words) {
+        return decodeVector(schema, payload, offset);
+    }
+
+    /** Decodes the payload that starts at offset and runs to the end of the array. */
+    default Object[] decodeVector(List<Field> schema, byte[] payload, int offset) {
+        return decode(schema, offset == 0 ? payload : java.util.Arrays.copyOfRange(payload, offset, payload.length)).toArray();
+    }
+
     static PushEncoding named(String name) {
         return switch (name) {
             case "binary" -> Binary.INSTANCE;
@@ -77,30 +122,116 @@ public interface PushEncoding {
                 var field = schema.get(i);
                 var value = values.get(i);
                 if (field.nullable()) out.put((byte) (value == null ? 0 : 1));
+                if (field.kind() == Kind.STRING) {
+                    // Strings are length-prefixed and not padded.
+                    if (value != null) write(field, value, out);
+                    else out.putInt(0);
+                    continue;
+                }
                 int end = out.position() + field.width();
                 if (value != null) write(field, value, out);
                 out.position(end);
             }
-            return out.array();
+            return java.util.Arrays.copyOf(out.array(), out.position());
         }
 
         @Override public List<Object> decode(List<Field> schema, byte[] payload) {
-            if (payload.length != size(schema)) throw invalid();
-            var in = ByteBuffer.wrap(payload);
-            var values = new ArrayList<>(schema.size());
-            for (var field : schema) {
-                boolean present = !field.nullable() || flag(in.get());
-                int end = in.position() + field.width();
-                values.add(present ? read(field, in, end) : null);
-                while (in.position() < end) if (in.get() != 0) throw invalid();
-            }
-            return Collections.unmodifiableList(values);
+            return java.util.Collections.unmodifiableList(java.util.Arrays.asList(decodeVector(schema, payload, 0)));
         }
+
+        @Override public Object[] decodeVector(List<Field> schema, byte[] payload, int offset) {
+            return decodeVector(schema, payload, offset, null);
+        }
+
+        private static final long[] POW10 = {1L, 10L, 100L, 1000L, 10000L, 100000L, 1000000L, 10000000L, 100000000L,
+            1000000000L, 10000000000L, 100000000000L, 1000000000000L, 10000000000000L, 100000000000000L,
+            1000000000000000L, 10000000000000000L, 100000000000000000L, 1000000000000000000L};
+
+        @Override public Object[] decodeVector(List<Field> schema, byte[] payload, int offset, long[] words) {
+            int count = schema.size();
+            var values = new Object[count];
+            int at = offset;
+            try {
+                for (int i = 0; i < count; i++) {
+                    var field = schema.get(i);
+                    boolean present = true;
+                    if (field.nullable()) present = flag(payload[at++]);
+                    if (field.kind() == Kind.STRING) {
+                        int size = (int) INT.get(payload, at);
+                        at += Integer.BYTES;
+                        if (size < 0 || size > payload.length - at || !present && size != 0) throw invalid();
+                        if (present) {
+                            String text = field.interned().get(payload, at, size);
+                            if (text != null) {
+                                if (size > field.length()) throw invalid();
+                                values[i] = text;
+                            } else {
+                                try {
+                                    text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload, at, size)).toString();
+                                } catch (CharacterCodingException malformed) {
+                                    throw invalid();
+                                }
+                                values[i] = field.string(text);
+                            }
+                        }
+                        at += size;
+                        continue;
+                    }
+                    int end = at + field.width();
+                    if (end > payload.length) throw invalid();
+                    if (present) {
+                        int used;
+                        switch (field.kind()) {
+                            case BOOLEAN -> { values[i] = flag(payload[at]); used = 1; }
+                            case INTEGER -> { values[i] = (int) INT.get(payload, at); used = Integer.BYTES; }
+                            case LONG -> { values[i] = (long) LONG.get(payload, at); used = Long.BYTES; }
+                            case ENUM -> { values[i] = field.member((int) INT.get(payload, at)); used = Integer.BYTES; }
+                            default -> {
+                                var type = field.decimal();
+                                used = field.width();
+                                if (words != null && type.precision() <= 38) {
+                                    long low, high;
+                                    if (type.precision() <= 18) {
+                                        low = (long) LONG.get(payload, at);
+                                        high = low >> 63;
+                                    } else {
+                                        high = (long) LONG.get(payload, at);
+                                        low = (long) LONG.get(payload, at + Long.BYTES);
+                                    }
+                                    long bound = POW10[Math.min(type.precision(), 18)];
+                                    if (high == low >> 63 && low > -bound && low < bound) {
+                                        words[2 * i] = low;
+                                        words[2 * i + 1] = high;
+                                        values[i] = WORD;
+                                        break;
+                                    }
+                                }
+                                values[i] = type.read(payload, at);
+                            }
+                        }
+                        for (int k = at + used; k < end; k++) if (payload[k] != 0) throw invalid();
+                    } else {
+                        for (int k = at; k < end; k++) if (payload[k] != 0) throw invalid();
+                    }
+                    at = end;
+                }
+            } catch (ArrayIndexOutOfBoundsException truncated) {
+                throw invalid();
+            }
+            if (at != payload.length) throw invalid();
+            return values;
+        }
+
+        private static final java.lang.invoke.VarHandle INT =
+                java.lang.invoke.MethodHandles.byteArrayViewVarHandle(int[].class, java.nio.ByteOrder.BIG_ENDIAN);
+        private static final java.lang.invoke.VarHandle LONG =
+                java.lang.invoke.MethodHandles.byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.BIG_ENDIAN);
 
         private static int size(List<Field> schema) {
             int size = 0;
             for (Field field : schema)
                 size = Math.addExact(size, Math.addExact(field.width(), field.nullable() ? 1 : 0));
+            // Upper bound only: strings are not padded on the wire.
             return size;
         }
 

@@ -237,6 +237,7 @@ public class DefaultTransactionManager {
                 strategy(entry).commit(context, entry.participant());
             }
             commitQuantumBoundary(context, executed);
+            QuantumParticipantGraph.finishRings(context, true);
             if (parentRollback != null && parentMode != null && parentMode == currentMode && (currentMode == TransactionMode.LOCAL || currentMode == TransactionMode.XA || currentMode == TransactionMode.AT || currentMode == TransactionMode.QUANTUM)) {
                 parentRollback.add(cause -> {
                     rollbackNested(childRollback, cause);
@@ -245,7 +246,10 @@ public class DefaultTransactionManager {
             }
         } catch (RuntimeException | Error e) {
             rollbackNested(childRollback, e);
-            try { rollback(context, executed, e); }
+            try {
+                rollback(context, executed, e);
+                QuantumParticipantGraph.finishRings(context, false);
+            }
             finally {
                 com.servpp.service.repository.RepositoryParticipantSnapshots.restore(queryBaselines);
                 com.servpp.service.runtime.PropertyChanges.restoreCheckpoint(modifiedProperties);
@@ -335,7 +339,8 @@ public class DefaultTransactionManager {
         return com.servpp.service.jdbc.JdbcTransactionScope.bindWorker(SourceTransactionPlan.bind(
                 SourceTransactionBoundary.bind(com.servpp.service.repository.CurrentObjectContext.bind(
                 com.servpp.service.runtime.ParticipantIdentity.bind(
-                com.servpp.service.runtime.ExampleServiceFaults.bind(com.servpp.service.runtime.ExampleJdbcFaults.bind(inherited)))))));
+                com.servpp.service.runtime.ExampleServiceFaults.bind(com.servpp.service.runtime.ExampleJdbcFaults.bind(
+                com.servpp.service.runtime.ScheduledServices.bindWorker(inherited))))))));
     }
 
     private void rollbackNested(List<java.util.function.Consumer<Throwable>> actions, Throwable cause) {

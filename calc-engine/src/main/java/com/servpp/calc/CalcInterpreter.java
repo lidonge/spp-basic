@@ -406,7 +406,7 @@ public final class CalcInterpreter {
         if (value instanceof BigDecimal number && type != null) {
             if ("integer".equals(type.get("kind"))) return BigDecimal.valueOf(CalcNumbers.longExact(number));
             if (type.containsKey("precision"))
-                return CalcNumbers.storage(number, integer(type, "precision"), integer(type, "scale"), false);
+                return CalcNumbers.checkedStorage(number, integer(type, "precision"), integer(type, "scale"));
             return CalcNumbers.bounded(number);
         }
         return value;

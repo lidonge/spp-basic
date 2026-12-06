@@ -1,6 +1,7 @@
 package com.servpp.lang.models;
 
 import com.servpp.lang.models.app.NumericBinding;
+import com.servpp.lang.models.app.ServiceScheduleBindings;
 import com.servpp.lang.models.app.expr.*;
 
 import java.util.ArrayList;
@@ -22,14 +23,7 @@ public final class PushGroupProjection {
             if (unit instanceof SppService service && service.isDeclaredQuantumService())
                 services.put(service.getFuncName(), service);
 
-        var keys = new TreeMap<String, List<String>>();
-        var primary = rules.getPrimaryKeys();
-        if (primary != null) for (var key : primary.getKeys())
-            keys.computeIfAbsent(key.getOwnerTypeName(), ignored -> new ArrayList<>()).add(key.getObjectPath());
-        for (var tableGroup : rules.getAppTables()) for (var table : tableGroup.getAppTableList())
-            if (table.getEntity() != null && !table.getPrimaryKeys().isEmpty())
-                keys.put(table.getEntity().getName(), table.getPrimaryKeys().stream()
-                        .map(key -> key.getObjectPath()).toList());
+        var keys = ServiceScheduleBindings.primaryKeys(domain);
 
         var groups = new LinkedHashMap<String, Object>();
         for (var group : rules.getPushGroups()) {
@@ -37,12 +31,20 @@ public final class PushGroupProjection {
             for (String name : group.services()) {
                 var service = services.get(name);
                 var projection = new Projection(keys);
-                projection.scan(service);
-                var schedule = service.scheduleInvocations().stream()
+                var plan = new PushSchedulePlan(service);
+                projection.scan(service, plan);
+                var schedule = plan.explicit() ? List.of() : service.scheduleInvocations().stream()
                         .map(invocation -> Map.of("service", invocation.target().getFuncName(),
                                 "arguments", invocation.argumentIndices())).toList();
-                members.put(name, Map.of("inputs", projection.inputs.values().stream().toList(),
-                        "outputs", List.copyOf(projection.outputs), "after", schedule));
+                var entry = new LinkedHashMap<String, Object>();
+                entry.put("inputs", projection.inputs.values().stream().toList());
+                entry.put("outputs", List.copyOf(projection.outputs.keySet()));
+                entry.put("after", schedule);
+                if (!projection.results.isEmpty()) {
+                    entry.put("scheduleResults", projection.results);
+                    entry.put("outputSources", projection.outputs);
+                }
+                members.put(name, entry);
             }
             groups.put(group.name(), Map.of("encoding", group.encoding(), "services", members));
         }
@@ -62,31 +64,31 @@ public final class PushGroupProjection {
         private final Map<String, List<String>> keys;
         private final Map<String, SppLocalVar> parameters = new LinkedHashMap<>();
         private final Map<String, Map<String, Object>> inputs = new TreeMap<>();
-        private final TreeSet<String> outputs = new TreeSet<>();
+        private final Map<String, String> outputs = new TreeMap<>();
+        private final Map<String, String> results = new TreeMap<>();
+        private final Map<String, PushSchedulePlan.Value> scheduledValues = new LinkedHashMap<>();
         private final TreeSet<String> wholeValues = new TreeSet<>();
 
         Projection(Map<String, List<String>> keys) { this.keys = keys; }
 
-        void scan(SppService service) {
-            var bindings = new LinkedHashMap<String, Origin>();
-            for (var parameter : service.getServiceBody().getSppLocalVarList()) {
+        void scan(SppService service, PushSchedulePlan plan) {
+            for (var parameter : service.getServiceBody().getSppLocalVarList())
                 parameters.put(parameter.getName(), parameter);
-                bindings.put(parameter.getName(), new Origin(parameter.getName(), null, null));
-            }
-            scan(service, bindings);
-        }
-
-        private void scan(SppService service, Map<String, Origin> bindings) {
-            statements(service.getDeclaredJavaStatements(), bindings);
-            for (var invocation : service.scheduleInvocations()) {
-                var actual = service.getServiceBody().getSppLocalVarList();
-                var formal = invocation.target().getServiceBody().getSppLocalVarList();
-                var scheduled = new LinkedHashMap<String, Origin>();
-                for (int i = 0; i < formal.size(); i++) {
-                    var origin = bindings.get(actual.get(invocation.argumentIndices().get(i)).getName());
-                    if (origin != null) scheduled.put(formal.get(i).getName(), origin);
+            for (var step : plan.steps()) {
+                for (var value : step.newValues()) {
+                    scheduledValues.put(value.name(), value);
+                    parameters.put(value.name(), value.parameter());
+                    if (value.owner() != null) project(value.owner() + "." + value.resident().key(), false);
+                    if (value.fresh()) {
+                        var type = value.parameter().getType();
+                        results.put(value.parameter().getName(), type.getPackageName() + "." + type.getName());
+                    }
                 }
-                scan(invocation.target(), scheduled);
+                var bindings = new LinkedHashMap<String, Origin>();
+                var formals = step.service().getServiceBody().getSppLocalVarList();
+                for (int i = 0; i < formals.size(); i++)
+                    bindings.put(formals.get(i).getName(), new Origin(step.arguments().get(i), null, null));
+                statements(step.service().getDeclaredJavaStatements(), bindings);
             }
         }
 
@@ -112,7 +114,7 @@ public final class PushGroupProjection {
                             var actual = origin(call.resolvedArguments.get(i), bindings, call.roleBindings.get(i));
                             if (actual != null) called.put(formal.get(i).getName(), actual);
                         }
-                        scan(call.callee, called);
+                        statements(call.callee.getDeclaredJavaStatements(), called);
                     }
                     case RequireStatement require -> {
                         read(require.getCondition(), bindings);
@@ -127,7 +129,11 @@ public final class PushGroupProjection {
                             && operation.getLeft() instanceof Reference target -> {
                         String path = path(target, bindings);
                         if (path != null && !project(path, true)) {
-                            outputs.add(path);
+                            int dot = path.indexOf('.');
+                            var value = scheduledValues.get(dot < 0 ? path : path.substring(0, dot));
+                            String output = value == null ? path : value.parameter().getName()
+                                    + (dot < 0 ? "" : path.substring(dot));
+                            outputs.put(output, path);
                             String direction = assignment.getAssocOperation();
                             // A report array append is returned as an output append.
                             if ("-".equals(direction) || "+".equals(direction)
@@ -183,6 +189,8 @@ public final class PushGroupProjection {
         /** Stop at the first keyed quantum participant, even inside an external wrapper. */
         private boolean project(String path, boolean keyOnly) {
             String[] parts = path.split("\\.");
+            var scheduled = scheduledValues.get(parts[0]);
+            if (scheduled != null) return !scheduled.fresh();
             SppLocalVar field = parameters.get(parts[0]);
             String prefix = parts[0];
             for (int i = 1; field != null; i++) {

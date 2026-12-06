@@ -41,6 +41,18 @@ final class PushGroupChecks {
             }
         }
 
+        for (var entry : rules.getPushRollbackChecks().entrySet()) {
+            var trigger = services.get(entry.getKey());
+            var check = domain.getSppClass(com.servpp.lang.general.NameUtil.firstToLowerCase(entry.getValue(), false));
+            if (!owners.containsKey(entry.getKey()) || !(check instanceof SppService service)
+                    || service.getServiceType() != com.servpp.lang.general.IConstance.ServiceType.check
+                    || !service.hasBusinessImplementation()) {
+                errors.add("Push rollback requires a pushed service and an atomic check: " + entry);
+            } else {
+                com.servpp.lang.models.app.ServiceScheduleBindings.arguments(trigger, service, errors);
+            }
+        }
+
         boolean strict = rules.getStrictPushdown() != null;
         var usage = new LinkedHashMap<SppClass, Set<String>>();
         var mutable = new LinkedHashSet<SppClass>();

@@ -3,17 +3,17 @@ domain ledger;
 Role Funds short consumerFunds {
     String wallet;
     String owner;
-    quantum decimal amount;
+    quantum decimal(18,3) amount;
 }
 
 Role ProviderPlayedRole short played {
     String accountCode;
     String currency;
-    quantum decimal claim;
+    quantum decimal(18,3) claim;
 }
 
 Contract TransferInput short transfer {
-    decimal amount;
+    decimal(18,3) amount;
 }
 
 quantum update moveFunds(Funds, ProviderPlayedRole, TransferInput) {
@@ -39,7 +39,7 @@ Enum SettlementUnit { LOCAL_UNIT, UNLISTED }
 Role SettlementPosition short position {
     String accountCode;
     SettlementUnit unit;
-    quantum decimal claim;
+    quantum decimal(18,3) claim;
 }
 
 quantum update settleFunds(Funds, SettlementPosition, TransferInput) {
@@ -61,7 +61,7 @@ Scenario serial transferPosition(ProviderPlayedRole, SettlementPosition, Transfe
 Role LocalWallet;
 take Funds as LocalWallet {
     takeall;
-    quantum decimal amount;
+    quantum decimal(18,3) amount;
 }
 
 Role OriginWallet short origin;

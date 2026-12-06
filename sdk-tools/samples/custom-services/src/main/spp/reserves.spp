@@ -3,7 +3,7 @@ domain reserves;
 Entity Reserve {
     String referenceCode;
     String denomination;
-    quantum decimal available;
+    quantum decimal(18,3) available;
 }
 
 Role ReserveSlip {
