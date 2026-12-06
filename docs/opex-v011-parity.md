@@ -73,6 +73,28 @@ v0.9 runs and
 `0068963d17b89394d8f5a63c2db820a58dee0743cab01f198645250bef4d60fc` for v0.11.
 These digests cover the 129-command capture.
 
+## v0.11d deployment
+
+The APP selects the ring with `bind BookQueue.items : ring;`. The binding
+applies to both sides because both use the same queue declaration. Remove it
+to use the ordinary list implementation. Ordered insertions keep their
+declared sort order. Ring iteration observes the current tail, and local
+quantum rollback restores the ring checkpoint and quantum values. Retirement
+checks apply to touched members.
+
+Unsized decimal fields use the existing SQL default of 17 digits and scale 2.
+OPEX amount fields use 18 digits at scale 10. Its maximum order configuration
+uses scale 4 and the composite timestamp and acceptance priority retains its
+explicit 38-digit declaration. The matching gateway uses a signed long for
+each order size and price after division by the pair's left- or right-side
+fraction. The quantity `1000000000.0000000001` now exceeds the fixture's
+range and fails validation or returns `DECIMAL_OVERFLOW`.
+
+The v0.11d changes continue from Basic `051f15fb` and QService `076e4c95`
+under extension contract revision 1, CORE-1 and EXT-2. They update the
+existing fixture and its runtimes. The earlier translation record below
+describes the original v0.11 fixture.
+
 ## Execution record
 
 Codex used the GPT-6 coding agent with a native `gpt-6-luna` draft from the

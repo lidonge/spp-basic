@@ -68,7 +68,17 @@ public final class CalcNumbers {
         return Math.toIntExact(places);
     }
 
+    /** Checks a declared field without padding the operand used in subsequent arithmetic. */
+    public static BigDecimal checkedStorage(BigDecimal value, int precision, int scale) {
+        scaledStorage(value, precision, scale, false);
+        return value;
+    }
+
     public static BigDecimal storage(BigDecimal value, int precision, int scale, boolean amount) {
+        return bounded(scaledStorage(value, precision, scale, amount));
+    }
+
+    private static BigDecimal scaledStorage(BigDecimal value, int precision, int scale, boolean amount) {
         if (value == null) return null;
         bounded(value);
         BigDecimal stored;
@@ -78,7 +88,7 @@ public final class CalcNumbers {
             throw new ArithmeticException(amount ? AMOUNT_SCALE : OVERFLOW);
         }
         if (stored.precision() > precision) throw new ArithmeticException(OVERFLOW);
-        return bounded(stored);
+        return stored;
     }
 
     public static RoundingMode rounding(String name) {

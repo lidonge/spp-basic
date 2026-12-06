@@ -237,6 +237,7 @@ public class DefaultTransactionManager {
                 strategy(entry).commit(context, entry.participant());
             }
             commitQuantumBoundary(context, executed);
+            QuantumParticipantGraph.finishRings(context, true);
             if (parentRollback != null && parentMode != null && parentMode == currentMode && (currentMode == TransactionMode.LOCAL || currentMode == TransactionMode.XA || currentMode == TransactionMode.AT || currentMode == TransactionMode.QUANTUM)) {
                 parentRollback.add(cause -> {
                     rollbackNested(childRollback, cause);
@@ -245,7 +246,10 @@ public class DefaultTransactionManager {
             }
         } catch (RuntimeException | Error e) {
             rollbackNested(childRollback, e);
-            try { rollback(context, executed, e); }
+            try {
+                rollback(context, executed, e);
+                QuantumParticipantGraph.finishRings(context, false);
+            }
             finally {
                 com.servpp.service.repository.RepositoryParticipantSnapshots.restore(queryBaselines);
                 com.servpp.service.runtime.PropertyChanges.restoreCheckpoint(modifiedProperties);

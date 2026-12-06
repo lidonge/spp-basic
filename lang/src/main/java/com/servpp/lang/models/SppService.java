@@ -571,6 +571,13 @@ public class SppService extends SppClass{
     public int getPushdownReadLimit() { return pushdownReadLimit; }
     public void setPushdownReadLimit(int limit) { pushdownReadLimit = limit; }
 
+    public String getArrayRetirementScopeStart() {
+        return hasBusinessImplementation()
+                ? "        try (var $sppRetirement = com.servpp.service.runtime.ArrayRetirement.open()) {" : "";
+    }
+
+    public String getArrayRetirementScopeEnd() { return hasBusinessImplementation() ? "        }" : ""; }
+
     public String getArrayRetirementStatement() {
         if (!hasBusinessImplementation() || serviceType == IConstance.ServiceType.check || declaringDomain == null) return "";
         var participants = serviceBody.getSppLocalVarList();
@@ -578,7 +585,7 @@ public class SppService extends SppClass{
         for (var parameter : participants) collectRetirementTypes(parameter, reachable);
         if (reachable.values().stream().noneMatch(type -> type.getRetireCondition() != null)) return "";
 
-        var java = new StringBuilder("        var $sppRetirement = new com.servpp.service.runtime.ArrayRetirement();\n");
+        var java = new StringBuilder();
         for (var type : reachable.values()) {
             String model = type.getPackageName() + "." + type.getName();
             if (type.getRetireCondition() != null) {
@@ -591,7 +598,8 @@ public class SppService extends SppClass{
                 if (!(field.getType() instanceof SppClass child) || !reachable.containsKey(child.getName())) continue;
                 String suffix = NameUtil.firstToLowerCase(field.getName(), false);
                 if (field.getArrayDimension() == 1) {
-                    java.append("        $sppRetirement.array(").append(model).append(".class, ").append(model)
+                    java.append("        $sppRetirement.array(").append(model).append(".class, \"").append(field.getName())
+                            .append("\", ").append(model)
                             .append("::get").append(suffix).append(", ").append(model).append("::set").append(suffix).append(");\n");
                 } else if (field.getArrayDimension() == 0) {
                     java.append("        $sppRetirement.child(").append(model).append(".class, ").append(model)
@@ -616,9 +624,23 @@ public class SppService extends SppClass{
     public String getPushdownBudgetStatement() {
         if (pushdownReadLimit == 0) return "";
         var budget = "com.servpp.calc.CalcBudget";
-        return "        var $sppBudget = new " + budget + "(" + budget + ".MAX_STEPS, " + budget + ".MAX_LEGS);"
-                + (usesBoundTransferEndpoints() ? "\n        var $sppTransfers = new com.servpp.service.transaction."
-                        + "QuantumTransferExecution.CheckedTransfers();" : "");
+        var java = new StringBuilder("        var $sppBudget = new " + budget
+                + "(" + budget + ".MAX_STEPS, " + budget + ".MAX_LEGS);");
+        if (usesBoundTransferEndpoints())
+            java.append("\n        var $sppTransfers = new com.servpp.service.transaction.QuantumTransferExecution.CheckedTransfers();");
+        for (var parameter : serviceBody.getSppLocalVarList()) {
+            if (parameter.getArrayDimension() != 0 || !(parameter.getType() instanceof SppClass contract)
+                    || contract.getType() != IConstance.CompilationUnitType.contract) continue;
+            for (var field : contract.getSppFieldList()) {
+                var size = com.servpp.lang.models.app.NumericBinding.dimensions(field.getDeclaredNumericSpecification());
+                if (field.getArrayDimension() != 0 || size == null) continue;
+                java.append("\n        if (").append(parameter.getName()).append(" != null) ")
+                        .append("com.servpp.calc.CalcNumbers.checkedStorage(")
+                        .append(NameUtil.getNameCall(parameter.getName() + "." + field.getName()))
+                        .append(", ").append(size[0]).append(", ").append(size[1]).append(");");
+            }
+        }
+        return java.toString();
     }
 
     public String getPushdownTransferCompletion() {
@@ -797,7 +819,7 @@ public class SppService extends SppClass{
     public String getQuantumConservationParticipantMethod() {
         if (quantumParticipantGraph)
             return "    @Override public TransactionParticipant getTransactionParticipant() {\n"
-                    + "        return new QuantumConservationParticipant(getTransactionResourceId()).conserveParticipantGraph()\n"
+                    + "        return new QuantumConservationParticipant(getTransactionResourceId()).conserveParticipantGraph().trackGraphWrites()\n"
                     + graphTypesJava() + "                ;\n    }\n";
         List<QuantumServiceAttribute> attributes = getQuantumServiceAttributes();
         if (attributes.isEmpty()) {

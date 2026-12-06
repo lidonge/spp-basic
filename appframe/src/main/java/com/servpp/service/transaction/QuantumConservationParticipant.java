@@ -39,6 +39,29 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         return aggregateTransfers();
     }
 
+    public QuantumConservationParticipant trackGraphWrites() {
+        graph.trackWrites = true;
+        return this;
+    }
+
+    void beforeGraphWrite(Object owner, String field) {
+        if (graph != null) graph.beforeWrite(owner, field);
+    }
+
+    <T> void recordGraphRemoval(List<T> values, int index, T removed) {
+        if (graph != null) graph.recordRemoval(values, index, removed);
+    }
+
+    java.util.Collection<Object> graphParents(Object member) {
+        return graph == null ? List.of() : graph.parents(member);
+    }
+
+    boolean checkpointRing(com.servpp.calc.RingList<?> ring) {
+        if (graph == null || !graph.trackWrites) return false;
+        QuantumParticipantGraph.checkpointRing(graphContext, ring);
+        return true;
+    }
+
     public QuantumConservationParticipant graphType(Class<?> type, List<String> quantum, List<String> children, List<String> keys) {
         graph.define(type, quantum, children, keys);
         return this;
@@ -778,6 +801,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     }
 
     private void writeNumberProperty(Object argument, String propertyName, BigDecimal value) {
+        beforeGraphWrite(argument, propertyName);
         try { writeProperty(argument, propertyName, value); }
         catch (ReflectiveOperationException e) {
             throw new IllegalStateException("Cannot write quantum property " + propertyName

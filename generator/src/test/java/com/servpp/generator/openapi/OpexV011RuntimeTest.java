@@ -41,7 +41,8 @@ public class OpexV011RuntimeTest {
         Path app = source.resolve("opexv11.app");
         String group = "push group OrderBook services recordBuy, recordSell, reconcile";
         String strict = ";\ncheck pushdown strict;\n";
-        String original = Files.readString(app).replace(group + ", cancelOrder" + strict, "");
+        String original = Files.readString(app).replace(group + ", cancelOrder" + strict, "")
+                .replace("rollback checkReconciled after reconcile;\n", "");
         var yaml = root.resolve("yaml").toFile();
         var java = root.resolve("java").toFile();
         GeneratorUtil.execute(source.toFile(), yaml, java, "generated", null,
@@ -56,7 +57,7 @@ public class OpexV011RuntimeTest {
         assertEquals("Position", fields.get("settlement.receive.account").path("keyOf").asText());
         assertEquals("Position", fields.get("settlement.baseFee.account").path("keyOf").asText());
         assertEquals("Position", fields.get("settlement.quoteFee.account").path("keyOf").asText());
-        assertEquals(30, fields.get("request.quantity").path("precision").asInt());
+        assertEquals(18, fields.get("request.quantity").path("precision").asInt());
         assertEquals(10, fields.get("request.quantity").path("scale").asInt());
         assertTrue(fields.containsKey("config.baseScale"));
         assertTrue(fields.containsKey("config.quoteScale"));
@@ -80,10 +81,13 @@ public class OpexV011RuntimeTest {
         Path source = copyFixture(root);
         String capture = System.getProperty("opex.v011.cases");
         Path cases = capture == null ? writeCases(root) : Path.of(capture);
-        if ("protobuf".equals(System.getProperty("opex.v011.encoding"))) {
-            Path app = source.resolve("opexv11.app");
-            Files.writeString(app, Files.readString(app).replace("reconcile, cancelOrder;", "reconcile, cancelOrder encoding protobuf;"));
-        }
+        Path app = source.resolve("opexv11.app");
+        String rules = Files.readString(app);
+        if ("protobuf".equals(System.getProperty("opex.v011.encoding")))
+            rules = rules.replace("reconcile, cancelOrder;", "reconcile, cancelOrder encoding protobuf;");
+        if (!Boolean.parseBoolean(System.getProperty("opex.v011.ring", "true")))
+            rules = rules.replace("bind BookQueue.items : ring;\n", "");
+        Files.writeString(app, rules);
         GeneratedDatabaseFixture.run(root, source, "opexv11", Replay.class, cases.toString(), runner != null);
         if (capture == null) {
             var last = JSON.readTree(Files.readAllLines(root.resolve("v011-traces/bid-sweep.jsonl")).getLast());

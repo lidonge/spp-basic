@@ -22,6 +22,7 @@ import java.util.stream.Collectors;
 public final class HostedPushJava {
     public record Source(String className, String java) { }
 
+    private final SppDomain domain;
     private final Map<String, SppService> services = new LinkedHashMap<>();
     private final Map<String, SppClass> participants = new LinkedHashMap<>();
     private final Map<String, SppService> functions = new LinkedHashMap<>();
@@ -30,6 +31,7 @@ public final class HostedPushJava {
     private int temporary;
 
     private HostedPushJava(SppDomain domain) {
+        this.domain = domain;
         for (var unit : domain.getMapsOfClass().values()) {
             if (unit instanceof SppService service && service.hasBusinessImplementation())
                 services.put(service.getFuncName(), service);
@@ -203,6 +205,15 @@ public final class HostedPushJava {
                     out.append("retire_").append(javaName(type.getName())).append("(call, ").append(parameter.getKey()).append(");\n");
             }
         }
+        String checkName = domain.getRuleBlock().getPushRollbackChecks().get(service.getFuncName());
+        if (checkName != null) {
+            var check = services.get(checkName);
+            functions.put(checkName, check);
+            var arguments = com.servpp.lang.models.app.ServiceScheduleBindings.arguments(service, check, new ArrayList<>());
+            out.append("try { run_").append(javaName(checkName)).append("(call");
+            for (int index : arguments) out.append(", ").append(parameters.get(index).getKey());
+            out.append("); } catch (CalcRejection rejection) { call.rollback(); }\n");
+        }
         out.append("}\n");
     }
 
@@ -228,7 +239,8 @@ public final class HostedPushJava {
                 if (!(field.getType() instanceof SppClass child) || !participant(child)) continue;
                 String function = "retire_" + javaName(child.getName());
                 if (field.getArrayDimension() == 1) {
-                    out.append("for (Participant item : ").append(readField(row, field)).append(") {\ncall.step();\nif (")
+                    out.append("for (Participant item : call.retirementElements(").append(row).append(", ")
+                            .append(quote(field.getName())).append(")) {\ncall.step();\nif (")
                             .append(function).append("(call, item)) call.remove(").append(row).append(", ")
                             .append(quote(field.getName())).append(", item);\n}\n");
                 } else if (field.getArrayDimension() == 0) {
@@ -357,7 +369,7 @@ public final class HostedPushJava {
         String key = field == null ? null : field.getArrayOrderKey();
         String order = key == null ? "null" : readField(value, field((SppClass) field.getType(), key));
         return "call.append(" + array.owner + ", " + array.arrayField() + ", " + value + ", " + order
-                + ", " + (field != null && field.isArrayUnique()) + ");";
+                + ", " + (field != null && field.isArrayUnique()) + (domain.usesRingArray(field) ? ", true" : "") + ");";
     }
 
     private void replace(StringBuilder out, Address array, String values) {

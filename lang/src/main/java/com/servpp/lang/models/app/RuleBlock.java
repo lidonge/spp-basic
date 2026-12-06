@@ -45,6 +45,12 @@ public class RuleBlock {
     public List<ServiceSchedule> getSchedules() { return schedules; }
 
     private final List<PushGroup> pushGroups = new ArrayList<>();
+    private final Map<String, String> pushRollbackChecks = new java.util.LinkedHashMap<>();
+    public Map<String, String> getPushRollbackChecks() { return pushRollbackChecks; }
+
+    private final java.util.Set<String> ringArrays = new java.util.LinkedHashSet<>();
+    public java.util.Set<String> getRingArrays() { return ringArrays; }
+
     public List<PushGroup> getPushGroups() { return pushGroups; }
 
     private com.servpp.lang.models.SppSourcePosition strictPushdown;

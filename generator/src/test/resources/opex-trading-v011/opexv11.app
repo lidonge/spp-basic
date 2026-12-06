@@ -2,7 +2,9 @@ domain opexv11;
 application opexv11App { deploy opexv11; }
 push group OrderBook services recordBuy, recordSell, reconcile, cancelOrder;
 check pushdown strict;
+bind BookQueue.items : ring;
 schedule reconcile after recordBuy, recordSell;
+rollback checkReconciled after reconcile;
 
 quantumStore localValues {
     attribute MarketAccount.cash;

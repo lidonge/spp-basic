@@ -21,8 +21,18 @@ ruleBlock
     | replyFormat
     | pushdown
     | pushGroup
+    | arrayBinding
+    | pushRollbackCheck
     | pushdownCheck
     | schedule
+    ;
+
+pushRollbackCheck
+    : {"rollback".equals(getCurrentToken().getText())}? Identifier check=Identifier 'after' trigger=Identifier ';'
+    ;
+
+arrayBinding
+    : 'bind' fields+=qualifiedName (',' fields+=qualifiedName)* ':' implementation=Identifier ';'
     ;
 
 pushGroup

@@ -25,6 +25,26 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     }
     @Override public void exitSchedule(AppParser.ScheduleContext ctx) { }
 
+    @Override public void enterPushRollbackCheck(AppParser.PushRollbackCheckContext ctx) {
+        if (getCurrentRuleBlock().getPushRollbackChecks().putIfAbsent(ctx.trigger.getText(), ctx.check.getText()) != null)
+            logSppError(ctx, "Duplicate push rollback check for " + ctx.trigger.getText());
+    }
+
+    @Override public void exitPushRollbackCheck(AppParser.PushRollbackCheckContext ctx) { }
+
+    @Override public void enterArrayBinding(AppParser.ArrayBindingContext ctx) {
+        if (!"ring".equals(ctx.implementation.getText())) {
+            logSppError(ctx, "Unknown array implementation " + ctx.implementation.getText());
+            return;
+        }
+        for (var field : ctx.fields) {
+            if (!getCurrentRuleBlock().getRingArrays().add(field.getText()))
+                logSppError(ctx, "Duplicate array implementation binding for " + field.getText());
+        }
+    }
+
+    @Override public void exitArrayBinding(AppParser.ArrayBindingContext ctx) { }
+
     @Override public void enterPushGroup(AppParser.PushGroupContext ctx) {
         var group = new PushGroup(ctx.name.getText(),
                 ctx.members.stream().map(org.antlr.v4.runtime.Token::getText).toList(),

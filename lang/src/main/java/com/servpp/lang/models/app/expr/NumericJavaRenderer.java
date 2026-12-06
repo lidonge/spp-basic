@@ -89,7 +89,16 @@ public final class NumericJavaRenderer {
             return "if (!(" + result + ")) { com.servpp.service.runtime.BusinessChecks.fail("
                     + require.renderMessage(this::expression) + "); return; }";
         }
-        if (statement instanceof IOperationExpression operation) { return expression(operation) + ";"; }
+        if (statement instanceof IOperationExpression operation) {
+            String value = expression(operation) + ";";
+            if (operation.getOperation() instanceof IAssignOperation && operation.getLeft() instanceof Reference target
+                    && target.getValue().contains(".") && service.hasBusinessImplementation()) {
+                String property = target.getValue().substring(target.getValue().lastIndexOf('.') + 1);
+                value = "com.servpp.service.runtime.ArrayRetirement.beforeWrite(" + receiver(target)
+                        + ", \"" + property + "\");\n" + value;
+            }
+            return value;
+        }
         return statement.getJavaStatement();
     }
 
@@ -498,8 +507,12 @@ public final class NumericJavaRenderer {
     private String assignCollection(Reference target, String value) {
         if (entranceCollection(target))
             return "com.servpp.service.runtime.ParticipantFacts.hydrateCollection(" + expression(target) + ", " + value + ")";
-        if (target.getValue().contains("."))
+        if (target.getValue().contains(".")) {
+            if (resolve(target) instanceof SppField field && service.getDeclaringDomain() != null
+                    && service.getDeclaringDomain().usesRingArray(field))
+                value = COLLECTIONS + ".ring(" + value + ")";
             return NameUtil.getNameCall(referenceName(target), true) + "(" + value + ")";
+        }
         String arrayType = localType(resolve(target));
         String component = arrayType.substring(0, arrayType.length() - 2);
         return referenceName(target) + " = (" + arrayType + ") " + COLLECTIONS + ".array(" + value + ", " + component + ".class)";
@@ -562,6 +575,16 @@ public final class NumericJavaRenderer {
                 String compound = assignment.getAssocOperation();
                 if ("+".equals(compound) || "-".equals(compound)) {
                     var policy = resolve(target) instanceof SppField field ? field : null;
+                    if (service.getDeclaringDomain() != null && service.getDeclaringDomain().usesRingArray(policy)) {
+                        String key = policy.getArrayOrderKey() == null ? "null"
+                                : "$sppKey -> " + NameUtil.getNameCall("$sppKey." + policy.getArrayOrderKey());
+                        String call = "+".equals(compound)
+                                ? ".ringInsert(" + expression(left) + ", " + expression(right) + ", " + key
+                                        + ", " + policy.isArrayUnique() + ")"
+                                : ".ringRemove(" + expression(left) + ", " + expression(right) + ", "
+                                        + removable(left.getReturnType()) + ")";
+                        return assignCollection(target, COLLECTIONS + call);
+                    }
                     return assignCollection(target, arrayChange(left, right, compound, policy));
                 }
                 if (right instanceof ArrayExpression array && array.member == null
@@ -735,9 +758,11 @@ public final class NumericJavaRenderer {
         }
         if (expression instanceof Reference reference) {
             String value = reference.getExpr();
-            if (resolve(reference).getNumericAdapter() != null) { return adapterDecimal(value, resolve(reference).getNumericAdapter()); }
-            return bounded("java.math.BigDecimal".equals(resolve(reference).getJavaType())
-                    ? "(" + value + ")" : NUMBERS + ".decimal(" + value + ")");
+            var field = resolve(reference);
+            if (field.getNumericAdapter() != null) return adapterDecimal(value, field.getNumericAdapter());
+            String decimal = "java.math.BigDecimal".equals(field.getJavaType())
+                    ? "(" + value + ")" : NUMBERS + ".decimal(" + value + ")";
+            return checked() ? checkedStorage(decimal, field) : decimal;
         }
         if (expression instanceof Literal literal) {
             String value = "\"" + normalizeLiteral(literal.getValue()) + "\"";
@@ -801,12 +826,16 @@ public final class NumericJavaRenderer {
                 + ", " + adapterCall(sourceAdapter == null ? "com.servpp.service.numeric.DecimalNumericAdapter" : sourceAdapter) + ")";
     }
 
+    private String checkedStorage(String value, SppLocalVar field) {
+        int[] declaration = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
+        if (declaration == null) return bounded(value);
+        return CHECKED + ".checkedStorage(" + value + ", " + declaration[0] + ", " + declaration[1] + ")";
+    }
+
     private String assignmentValue(String value, String adapter, SppLocalVar target) {
         if (checked()) {
-            int[] declared = NumericBinding.dimensions(target.getDeclaredNumericSpecification());
-            if (declared != null) value = CHECKED + ".storage(" + value + ", " + declared[0] + ", " + declared[1] + ", false)";
             if ("long".equals(target.getJavaType())) return CHECKED + ".longExact(" + value + ")";
-            return convert(bounded(value), target.getJavaType());
+            return convert(checkedStorage(value, target), target.getJavaType());
         }
         var declaredMode = target.getDeclaredRoundingMode();
         String mode = "java.math.RoundingMode." + (declaredMode == null ? "DOWN" : declaredMode.name());

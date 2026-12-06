@@ -118,6 +118,29 @@ public final class QuantumTransferExecution {
                 && settlement.getService() instanceof JournalQuantumSettlement journal && journal.getJournalStore() == store;
     }
 
+    public static void beforeGraphWrite(Object owner, String field) {
+        var invocation = CURRENT.get();
+        if (invocation != null && invocation.conservation != null)
+            invocation.conservation.beforeGraphWrite(owner, field);
+    }
+
+    public static <T> void recordGraphRemoval(java.util.List<T> values, int index, T removed) {
+        var invocation = CURRENT.get();
+        if (invocation != null && invocation.conservation != null)
+            invocation.conservation.recordGraphRemoval(values, index, removed);
+    }
+
+    public static java.util.Collection<Object> graphParents(Object member) {
+        var invocation = CURRENT.get();
+        return invocation == null || invocation.conservation == null ? java.util.List.of()
+                : invocation.conservation.graphParents(member);
+    }
+
+    public static boolean checkpointRing(com.servpp.calc.RingList<?> ring) {
+        var invocation = CURRENT.get();
+        return invocation != null && invocation.conservation != null && invocation.conservation.checkpointRing(ring);
+    }
+
     public static <T> T created(T owner) {
         Invocation invocation = CURRENT.get();
         if (invocation == null || invocation.conservation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");

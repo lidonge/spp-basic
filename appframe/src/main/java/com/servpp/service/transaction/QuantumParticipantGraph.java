@@ -14,6 +14,7 @@ import java.util.function.BiConsumer;
 
 /** The declared participant graph of a LOCAL quantum update. */
 final class QuantumParticipantGraph {
+    private static final String RINGS = QuantumParticipantGraph.class.getName() + ".rings";
     private static final String LOCKED = QuantumParticipantGraph.class.getName() + ".locked";
     private static final java.util.concurrent.locks.ReentrantLock LOCK = new java.util.concurrent.locks.ReentrantLock();
 
@@ -28,10 +29,26 @@ final class QuantumParticipantGraph {
         if (Boolean.TRUE.equals(context.getAttribute(LOCKED))) LOCK.unlock();
     }
 
+    static void checkpointRing(TransactionContext context, com.servpp.calc.RingList<?> ring) {
+        Map<com.servpp.calc.RingList<?>, com.servpp.calc.RingList<?>.Checkpoint> rings =
+                context.getOrCreateAttribute(RINGS, IdentityHashMap::new);
+        rings.computeIfAbsent(ring, com.servpp.calc.RingList::checkpoint);
+    }
+
+    static void finishRings(TransactionContext context, boolean commit) {
+        Map<com.servpp.calc.RingList<?>, com.servpp.calc.RingList<?>.Checkpoint> rings = context.getAttribute(RINGS);
+        if (rings == null) return;
+        rings.values().forEach(checkpoint -> checkpoint.finish(commit));
+        rings.clear();
+    }
+
     private record Type(String name, List<String> quantum, List<String> children, List<String> keys) { }
     private final Map<Class<?>, Type> types = new LinkedHashMap<>();
     private final List<Runnable> undo = new ArrayList<>();
     private final Map<Object, Set<String>> positions = new IdentityHashMap<>();
+    boolean trackWrites;
+    private final Map<Object, Set<String>> written = new IdentityHashMap<>();
+    private final Map<Object, Set<Object>> parents = new IdentityHashMap<>();
     private final Set<Object> arrayMembers = Collections.newSetFromMap(new IdentityHashMap<>());
 
     void define(Class<?> type, List<String> quantum, List<String> children, List<String> keys) {
@@ -59,6 +76,8 @@ final class QuantumParticipantGraph {
 
     void snapshot(Object[] arguments, BiConsumer<Object, String> register) {
         undo.clear();
+        written.clear();
+        parents.clear();
         positions.clear();
         scan(arguments, true, register);
     }
@@ -90,19 +109,61 @@ final class QuantumParticipantGraph {
     private void visit(Object value, boolean capture, BiConsumer<Object, String> register, Set<Object> seen) {
         if (value == null || !seen.add(value)) return;
         if (value instanceof List<?> items) {
-            if (capture) snapshotList(items);
+            if (capture && !trackWrites) snapshotList(items);
             arrayMembers.addAll(items);
             items.forEach(item -> visit(item, capture, register, seen));
             return;
         }
         Type type = types.get(value.getClass());
         if (type == null) return;
-        if (capture) snapshotFields(value);
+        if (capture && !trackWrites) snapshotFields(value);
         var properties = positions.computeIfAbsent(value, ignored -> new java.util.HashSet<>());
         for (String property : type.quantum()) {
             if (properties.add(property)) register.accept(value, type.name() + "." + property);
         }
-        for (String child : type.children()) visit(ObjectPropertyAccess.read(value, child), capture, register, seen);
+        for (String child : type.children()) {
+            Object member = ObjectPropertyAccess.read(value, child);
+            if (capture && member instanceof List<?> members)
+                for (Object item : members) addParent(item, value);
+            else if (capture && member != null) addParent(member, value);
+            visit(member, capture, register, seen);
+        }
+    }
+
+    private void addParent(Object member, Object owner) {
+        parents.computeIfAbsent(member, ignored -> Collections.newSetFromMap(new IdentityHashMap<>())).add(owner);
+    }
+
+    java.util.Collection<Object> parents(Object member) {
+        return parents.getOrDefault(member, Set.of());
+    }
+
+    void beforeWrite(Object owner, String property) {
+        if (!trackWrites || owner == null || !types.containsKey(owner.getClass())
+                || QuantumTransferExecution.isCreated(owner)
+                || !written.computeIfAbsent(owner, ignored -> new java.util.HashSet<>()).add(property)) return;
+        for (Class<?> type = owner.getClass(); type != null; type = type.getSuperclass()) {
+            try {
+                Field field = type.getDeclaredField(property);
+                field.setAccessible(true);
+                Object before = field.get(owner);
+                undo.add(() -> restore(field, owner, before));
+                return;
+            } catch (NoSuchFieldException ignored) {
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+        throw new IllegalStateException("Undefined participant property " + property);
+    }
+
+    private static void restore(Field field, Object owner, Object before) {
+        try { field.set(owner, before); }
+        catch (IllegalAccessException failure) { throw new IllegalStateException(failure); }
+    }
+
+    <T> void recordRemoval(List<T> values, int index, T removed) {
+        if (trackWrites) undo.add(() -> values.add(index, removed));
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})

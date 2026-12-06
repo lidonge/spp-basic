@@ -251,7 +251,7 @@ public class CrossDomainQuantumTransferTest {
         rejects(project(PLAY + "\n" + ALTERNATE.replace("accountCode = account", "accountCode = outstanding")
                 .replace("claim = outstanding", "claim = account"), "quantum decimal"), "quantum/non-quantum");
         rejects(project(PLAY, "quantum long"), "type mismatch");
-        rejects(project(PLAY, "quantum decimal(12,2)"), "scale mismatch");
+        rejects(project(PLAY, "quantum decimal(12,3)"), "scale mismatch");
         rejects(project(PLAY.replace("currency = currency;", ""), "quantum decimal"), "unmapped provider primary-key field");
         rejects(project(PLAY.replace("provider.Position", "missing.Position"), "quantum decimal"), "unknown provider domain");
         rejects(project(PLAY.replace("provider.Position", "provider.Missing"), "quantum decimal"), "unknown provider type");

@@ -58,7 +58,7 @@ public final class ServiceScheduleBindings {
                 && !(service instanceof SppScenario) ? service : null;
     }
 
-    private static List<Integer> arguments(SppService trigger, SppService target, List<String> errors) {
+    public static List<Integer> arguments(SppService trigger, SppService target, List<String> errors) {
         var source = trigger.getServiceBody().getSppLocalVarList();
         var indices = new ArrayList<Integer>();
         for (var participant : target.getServiceBody().getSppLocalVarList()) {
