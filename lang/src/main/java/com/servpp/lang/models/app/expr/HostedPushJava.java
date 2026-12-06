@@ -2466,6 +2466,7 @@ public final class HostedPushJava {
 
     // ---- hi/lo lowering of fixed-point expression trees (generator switch: -Dspp.hostedPush.wideObjects=true keeps Int128 objects) ----
 
+    private static final boolean INLINE_MULTIPLY = Boolean.parseBoolean(System.getProperty("spp.hostedPush.inlineMultiply", "false"));
     private static final boolean WIDE_OBJECTS = Boolean.getBoolean("spp.hostedPush.wideObjects");
 
     private record Node(String op, List<Node> kids, String a, String b, int n, String mode) {
@@ -2624,7 +2625,7 @@ public final class HostedPushJava {
                 nonNull(out, left);
                 nonNull(out, right);
                 int shift = node.n;
-                if (shift > 0 || shift < -18 || !"RoundingMode.UNNECESSARY".equals(node.mode))
+                if (shift > 0 || shift < -18 || !"RoundingMode.UNNECESSARY".equals(node.mode) || !INLINE_MULTIPLY)
                     return objectCall(out, "multiply", List.of(left, right), shift + ", " + node.mode);
                 String h = fresh("$h");
                 String l = fresh("$l");
