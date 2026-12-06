@@ -39,6 +39,7 @@ public final class MybatisQueryProvider implements QueryProvider {
         Map<Class<?>, SqlSessionFactory> factories = new ConcurrentHashMap<>();
         return call -> {
             SqlSessionFactory factory = factories.computeIfAbsent(call.rowType(), type -> factory(resource, statement, type));
+            registerEnumHandlers(factory.getConfiguration(), call);
             return call.withConnection(connection -> {
                 try (var session = factory.openSession(connection)) {
                     return session.selectList(statement, call.parameters());
@@ -55,16 +56,72 @@ public final class MybatisQueryProvider implements QueryProvider {
         var configuration = new Configuration(new Environment("spp", transactions, new NoDataSource()));
         configuration.setMapUnderscoreToCamelCase(true);
         configuration.setJdbcTypeForNull(JdbcType.NULL);
+        configuration.setReturnInstanceForEmptyRow(true);
         configuration.getTypeAliasRegistry().registerAlias("result", rowType);
         configuration.getTypeAliasRegistry().registerAlias(rowType.getSimpleName(), rowType);
+        registerEnumHandlers(configuration, rowType);
         try (InputStream in = open(resource, rowType)) {
-            new XMLMapperBuilder(in, configuration, resource, configuration.getSqlFragments()).parse();
+            new XMLMapperBuilder(onlyStatement(in, statement), configuration, resource, configuration.getSqlFragments()).parse();
         } catch (IOException e) {
             throw new IllegalStateException("QUERY_MAPPER_UNREADABLE: " + resource, e);
         }
         if (!configuration.hasStatement(statement))
             throw new IllegalArgumentException("QUERY_STATEMENT_UNKNOWN: " + statement + " in " + resource);
         return new SqlSessionFactoryBuilder().build(configuration);
+    }
+
+    /**
+     * Keeps sql fragments, result maps and the requested statement; other statements are dropped, so their
+     * result types (other row classes, unknown aliases) neither resolve against nor break this binding's alias.
+     */
+    private static InputStream onlyStatement(InputStream in, String statement) throws IOException {
+        try {
+            var factory = javax.xml.parsers.DocumentBuilderFactory.newInstance();
+            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", false);
+            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+            factory.setExpandEntityReferences(false);
+            var builder = factory.newDocumentBuilder();
+            builder.setEntityResolver((publicId, systemId) -> new org.xml.sax.InputSource(new java.io.StringReader("")));
+            var document = builder.parse(in);
+            var children = document.getDocumentElement().getChildNodes();
+            for (int i = children.getLength() - 1; i >= 0; i--) {
+                var node = children.item(i);
+                if (node instanceof org.w3c.dom.Element element
+                        && java.util.Set.of("select", "insert", "update", "delete").contains(element.getTagName())
+                        && !statement.equals(element.getAttribute("id")))
+                    document.getDocumentElement().removeChild(node);
+            }
+            var out = new java.io.ByteArrayOutputStream();
+            var transformer = javax.xml.transform.TransformerFactory.newInstance().newTransformer();
+            transformer.setOutputProperty(javax.xml.transform.OutputKeys.DOCTYPE_PUBLIC, "-//mybatis.org//DTD Mapper 3.0//EN");
+            transformer.setOutputProperty(javax.xml.transform.OutputKeys.DOCTYPE_SYSTEM, "http://mybatis.org/dtd/mybatis-3-mapper.dtd");
+            transformer.transform(new javax.xml.transform.dom.DOMSource(document), new javax.xml.transform.stream.StreamResult(out));
+            return new java.io.ByteArrayInputStream(out.toByteArray());
+        } catch (Exception e) {
+            throw new IOException("Mapper XML cannot be read: " + e.getMessage(), e);
+        }
+    }
+
+    /** Enum-typed row properties and parameter properties are stored by code, not by constant name. */
+    private static void registerEnumHandlers(Configuration configuration, QueryCall call) {
+        registerEnumHandlers(configuration, call.rowType());
+        for (Object value : call.parameters().values()) if (value != null) registerEnumHandlers(configuration, value.getClass());
+    }
+
+    private static void registerEnumHandlers(Configuration configuration, Class<?> type) {
+        var registry = configuration.getTypeHandlerRegistry();
+        if (WireEnumTypeHandler.handles(type)) { registerEnum(registry, type); return; }
+        if (type.getName().startsWith("java.")) return;
+        for (var method : type.getMethods())
+            if (method.getParameterCount() == 1 && method.getName().startsWith("set") && WireEnumTypeHandler.handles(method.getParameterTypes()[0]))
+                registerEnum(registry, method.getParameterTypes()[0]);
+            else if (method.getParameterCount() == 0 && method.getName().startsWith("get") && WireEnumTypeHandler.handles(method.getReturnType()))
+                registerEnum(registry, method.getReturnType());
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static void registerEnum(org.apache.ibatis.type.TypeHandlerRegistry registry, Class<?> type) {
+        if (!(registry.getTypeHandler((Class) type) instanceof WireEnumTypeHandler)) registry.register((Class) type, new WireEnumTypeHandler(type));
     }
 
     private static InputStream open(String resource, Class<?> rowType) throws IOException {

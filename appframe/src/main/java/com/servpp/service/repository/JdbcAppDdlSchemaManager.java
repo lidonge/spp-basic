@@ -25,7 +25,7 @@ public class JdbcAppDdlSchemaManager {
         try (Connection connection = dataSource.getConnection();
             Statement statement = connection.createStatement()) {
             for (AppDdlCatalog.Table table : catalog.tables()) {
-                statement.execute(createTableSql(table, catalog));
+                statement.execute(SqlDialect.adapt(connection, createTableSql(table, catalog)));
                 for (String indexSql : createIndexSql(table)) {
                     statement.execute(indexSql);
                 }

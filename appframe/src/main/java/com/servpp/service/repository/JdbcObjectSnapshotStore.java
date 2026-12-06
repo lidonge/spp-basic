@@ -709,7 +709,7 @@ public class JdbcObjectSnapshotStore {
     private void ensureTable() {
         try (Connection connection = dataSource.getConnection();
              Statement statement = connection.createStatement()) {
-            statement.execute(createTableSql);
+            statement.execute(SqlDialect.adapt(connection, createTableSql));
             if (!hasColumn(connection, tableName, "composite_key")) {
                 statement.execute("alter table " + tableName + " add column if not exists composite_key varchar(1024)");
                 try (var legacy = connection.prepareStatement("select object_type,object_id from " + tableName
@@ -728,8 +728,8 @@ public class JdbcObjectSnapshotStore {
             }
             statement.execute("create index if not exists " + tableName + "_composite_idx on "
                     + tableName + "(object_type, composite_key)");
-            statement.execute(createTransactionHistoryTableSql);
-            statement.execute(createTransactionArchiveTableSql);
+            statement.execute(SqlDialect.adapt(connection, createTransactionHistoryTableSql));
+            statement.execute(SqlDialect.adapt(connection, createTransactionArchiveTableSql));
             ensureTransactionHistoryColumn(connection, "trace_id", "varchar(256)");
             ensureTransactionHistoryColumn(connection, "transaction_id", "varchar(128)");
             ensureTransactionHistoryColumn(connection, "resource_id", "varchar(256)");
