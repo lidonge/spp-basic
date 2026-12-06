@@ -581,6 +581,58 @@ public final class HostedPushJava {
         else out.append(write(address.owner, field, value)).append("\n");
     }
 
+    private record Scaled(String code, int scale) { }
+
+    /**
+     * A transfer amount as an exact scaled word, built from word fields and BigDecimal locals with + - * only.
+     * Overflow or an inexact scale reduction throws, and the caller then evaluates the BigDecimal expression.
+     */
+    private String amountWord(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int target) {
+        var result = amountTerm(expr, scope, target);
+        if (result == null || result.scale > target) return null;
+        return rescaleWord(result, target);
+    }
+
+    private static String rescaleWord(Scaled word, int scale) {
+        if (word.scale == scale) return word.code;
+        return "Math.multiplyExact(" + word.code + ", 1" + "0".repeat(scale - word.scale) + "L)";
+    }
+
+    private Scaled amountTerm(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int target) {
+        expr = unwrap(expr);
+        Integer sourceScale = unitsScale(expr, scope);
+        if (sourceScale != null) {
+            String code = units(expr, scope, sourceScale, false);
+            return code == null ? null : new Scaled(code, sourceScale);
+        }
+        if (expr instanceof IOperationExpression operation && operation.getLeft() != null) {
+            String operator = operation.getOperation().getOperator();
+            var left = amountTerm(operation.getLeft(), scope, target);
+            var right = amountTerm(operation.getRight(), scope, target);
+            if (left == null || right == null) return null;
+            switch (operator) {
+                case "+", "-" -> {
+                    int common = Math.max(left.scale, right.scale);
+                    String method = "+".equals(operator) ? "addExact" : "subtractExact";
+                    return new Scaled("Math." + method + "(" + rescaleWord(left, common) + ", " + rescaleWord(right, common) + ")", common);
+                }
+                case "*" -> {
+                    int scale = left.scale + right.scale;
+                    if (scale > target)
+                        return new Scaled("HostedPushNumbers.mulDownWord(" + left.code + ", " + right.code + ", " + (scale - target) + ")", target);
+                    return new Scaled("Math.multiplyExact(" + left.code + ", " + right.code + ")", scale);
+                }
+                default -> { return null; }
+            }
+        }
+        if (expr instanceof Reference reference && numericExpression(reference)
+                && !(reference instanceof CalculationReference resolved
+                && (resolved.field instanceof SppConstant || resolved.collectionMember != null))) {
+            return new Scaled("HostedPushNumbers.exactWord(" + expression(expr, scope) + ", " + target + ")", target);
+        }
+        return null;
+    }
+
     private static IExpression unwrap(IExpression expr) {
         while (expr instanceof IOperationExpression operation && operation.getLeft() == null
                 && "(".equals(operation.getOperation().getOperator())) expr = operation.getRight();
@@ -1043,12 +1095,20 @@ public final class HostedPushJava {
             if (product != null) primitive = "HostedPushNumbers.transferProductWord(" + product + ", " + scale + ")";
         }
         String value = primitive == null ? expression(expression, scope) : primitive;
+        String exact = null;
+        if (primitive == null && compact(debit) && compact(credit) && scale(debit) == scale(credit))
+            exact = amountWord(expression, scope, scale(debit));
         String source = "$source" + temporary++;
         String target = "$target" + temporary++;
         String amount = "$amount" + temporary++;
         out.append("{ var ").append(source).append(" = ").append(from.owner).append("; var ")
-                .append(target).append(" = ").append(to.owner).append("; var ").append(amount).append(" = ")
-                .append(value).append(";\nif (HostedPushNumbers.transferSign(").append(amount).append(") != 0");
+                .append(target).append(" = ").append(to.owner).append("; ");
+        if (exact != null)
+            out.append("long ").append(amount).append("; try { ").append(amount).append(" = ").append(exact)
+                    .append("; } catch (ArithmeticException $exact) { ").append(amount)
+                    .append(" = HostedPushNumbers.amountWord(").append(value).append(", ").append(scale(debit)).append("); }\n");
+        else out.append("var ").append(amount).append(" = ").append(value).append(";\n");
+        out.append("if (HostedPushNumbers.transferSign(").append(amount).append(") != 0");
         if (sameSlot)
             out.append(" && ").append(source).append(" != ").append(target);
         out.append(") {\n");
