@@ -218,12 +218,13 @@ public final class HostedPushJava {
         if (service.isDeclaredQuantumService()) {
             boolean retires = parameters.stream().anyMatch(parameter -> parameter.getValue().getType() instanceof SppClass type
                     && participant(type) && mayRetire(type, new java.util.HashSet<>()));
-            if (retires) out.append("call.beginRetirement();\n");
+            if (retires) out.append("if (call.fast()) call.retireWritten(); else {\ncall.beginRetirement();\n");
             for (var parameter : parameters) {
                 if (parameter.getValue().getType() instanceof SppClass type && participant(type)
                         && mayRetire(type, new java.util.HashSet<>()))
                     out.append("retire_").append(javaName(type.getName())).append("(call, ").append(parameter.getKey()).append(");\n");
             }
+            if (retires) out.append("}\n");
         }
         String checkName = domain.getRuleBlock().getPushRollbackChecks().get(service.getFuncName());
         if (checkName != null) {
@@ -317,6 +318,13 @@ public final class HostedPushJava {
                 out.append("return true;\n");
             }
             out.append("}\n");
+            if (type.getRetireCondition() != null) {
+                out.append("private static boolean retirable_").append(javaName(type.getName())).append("(")
+                        .append(javaType(type)).append(" ").append(row).append(") {\n");
+                out.append("if (!(").append(expression(type.getRetireCondition(), scope)).append(")) return false;\n");
+                checkRemovable(out, type, row);
+                out.append("return true;\n}\n");
+            }
         }
         return out.toString();
     }
@@ -1153,6 +1161,7 @@ public final class HostedPushJava {
         out.append("return null; }\npublic boolean acyclicStorage() { return ").append(acyclicStorage()).append("; }\n");
         boolean localRetirement = participants.values().stream()
                 .allMatch(type -> localRetirementPredicate(type.getRetireCondition()));
+        out.append("public boolean fastStorage() { return ").append(acyclicStorage() && localRetirement).append("; }\n");
         for (var type : participants.values()) layout(out, type, !localRetirement || retiring.contains(type));
         return out.toString();
     }
@@ -1177,6 +1186,8 @@ public final class HostedPushJava {
         var fields = type.getSppFieldList();
         out.append("private static final class ").append(javaType(type)).append(" extends HostedPushRow {\n");
         if (!tracksRetirement) out.append("public boolean tracksRetirement() { return false; }\n");
+        if (type.getRetireCondition() != null)
+            out.append("public boolean retirable() { return retirable_").append(javaName(type.getName())).append("(this); }\n");
         out.append("public String storageType() { return ").append(quote(type.getName())).append("; }\n");
         out.append("private static final String[] FIELDS = {")
                 .append(fields.stream().map(field -> quote(field.getName())).collect(Collectors.joining(", ")))
