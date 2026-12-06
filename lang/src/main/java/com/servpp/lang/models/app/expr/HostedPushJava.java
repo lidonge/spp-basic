@@ -179,6 +179,8 @@ public final class HostedPushJava {
             String type = javaType(row.getValue());
             out.append(type).append(" ").append(variable).append(" = ");
             if (keys == null) out.append("call.create(new ").append(type).append("());\n");
+            else if (keys.size() == 1) out.append("(").append(type).append(") call.keyed(")
+                    .append(indexOf(inputs, keys.get(0))).append(", ").append(typeId(row.getValue())).append(");\n");
             else out.append("(").append(type).append(") call.keyed(")
                     .append(keys.stream().map(HostedPushJava::quote).collect(Collectors.joining(", "))).append(");\n");
             int separator = path.lastIndexOf('.');
@@ -195,8 +197,35 @@ public final class HostedPushJava {
             if (separator < 0 || CalcTree.integer(input, "dimensions") != 0) throw unsupported("projected input " + path);
             String parent = path.substring(0, separator);
             var field = field(rows.get(parent), path.substring(separator + 1));
-            out.append(write(bindingVariable(parent), field, "call.input(" + quote(path) + ")")).append("\n");
+            out.append(bindWrite(bindingVariable(parent), rows.get(parent), field, "call.input(" + indexOf(inputs, path) + ")"))
+                    .append("\n");
         }
+    }
+
+    private static int indexOf(List<Map<String, Object>> inputs, String path) {
+        for (int index = 0; index < inputs.size(); index++)
+            if (path.equals(CalcTree.text(inputs.get(index), "path"))) return index;
+        throw new IllegalStateException("Unknown projected input " + path);
+    }
+
+    private int typeId(SppClass type) {
+        int index = 0;
+        for (var candidate : participants.values()) {
+            if (candidate == type || candidate.getName().equals(type.getName())) return index;
+            index++;
+        }
+        throw new IllegalStateException("Unknown participant " + type.getName());
+    }
+
+    /** A bind-time row is not linked anywhere yet, so scalar inputs are plain field stores. */
+    private String bindWrite(String owner, SppClass type, SppField field, String value) {
+        boolean leaf = type != null && type.getRetireCondition() == null
+                && type.getSppFieldList().stream().noneMatch(member -> participant(member.getType()) || member.getArrayDimension() != 0);
+        if (!leaf || field.isQuantum() || participant(field.getType()) || field.getArrayDimension() != 0)
+            return write(owner, field, value);
+        String source = numeric(field.getType()) ? "HostedPushNumbers.decimal(" + value + ")" : value;
+        if (compact(field)) return owner + "." + member(field) + " = " + word(field, source, rounding(field)) + ";";
+        return "{ Object value = " + value + "; " + owner + "." + member(field) + " = " + restoreField(field) + "; }";
     }
 
     private void method(StringBuilder out, SppService service) {
@@ -1158,7 +1187,9 @@ public final class HostedPushJava {
         for (var type : participants.values())
             out.append("if (").append(quote(type.getName())).append(".equals(type)) return new ")
                     .append(javaType(type)).append("();\n");
-        out.append("return null; }\npublic boolean acyclicStorage() { return ").append(acyclicStorage()).append("; }\n");
+        out.append("return null; }\npublic String[] storageTypes() { return new String[] {")
+                .append(participants.values().stream().map(type -> quote(type.getName())).collect(Collectors.joining(", ")))
+                .append("}; }\npublic boolean acyclicStorage() { return ").append(acyclicStorage()).append("; }\n");
         boolean localRetirement = participants.values().stream()
                 .allMatch(type -> localRetirementPredicate(type.getRetireCondition()));
         out.append("public boolean fastStorage() { return ").append(acyclicStorage() && localRetirement).append("; }\n");
