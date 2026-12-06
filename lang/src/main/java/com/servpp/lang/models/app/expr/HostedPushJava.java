@@ -30,6 +30,7 @@ public final class HostedPushJava {
     private final Map<String, SppService> functions = new LinkedHashMap<>();
     private final StringBuilder helpers = new StringBuilder();
     private final Map<String, String> numbers = new LinkedHashMap<>();
+    private final Map<SppLocalVar, WideLocal> wideLocals = new java.util.IdentityHashMap<>();
     private Set<SppLocalVar> assignedLocals = Set.of();
     private int temporary;
 
@@ -63,7 +64,6 @@ public final class HostedPushJava {
             var parameters = service.getServiceBody().getSppLocalVarList();
             var plan = new PushSchedulePlan(service);
             var scope = new LinkedHashMap<String, SppLocalVar>();
-            var array = new StringJoiner(", ", "new Object[] {", "}");
             var args = new StringJoiner(", ");
             args.add("call");
             counts.append("if (").append(quote(name)).append(".equals(service)) return ").append(parameters.size()).append(";\n");
@@ -78,7 +78,6 @@ public final class HostedPushJava {
                     throw unsupported("parameter " + parameter.getName());
                 String nameInJava = variable(parameter.getName(), false);
                 scope.put(nameInJava, parameter);
-                array.add(nameInJava);
                 String type = javaType(parameter.getType());
                 args.add("(" + type + ") arguments[" + i + "]");
                 results.append(type).append(" ").append(nameInJava).append(" = (").append(type)
@@ -90,13 +89,15 @@ public final class HostedPushJava {
                 String variable = variable(value.name(), false);
                 scope.put(variable, value.parameter());
                 if (value.fresh()) {
-                    array.add("null");
                     String type = javaType(value.parameter().getType());
                     results.append(type).append(" ").append(variable).append(" = (").append(type)
                             .append(") arguments[").append(parameters.size() + value.resultIndex()).append("];\n");
                 }
             }
-            bind.append("return ").append(array).append(";\n}\n");
+            bind.append("Object[] arguments = call.argumentSlots(").append(parameters.size() + plan.resultCount()).append(");\n");
+            for (int i = 0; i < parameters.size(); i++) bind.append("arguments[").append(i).append("] = ")
+                    .append(variable(parameters.get(i).getName(), false)).append(";\n");
+            bind.append("return arguments;\n}\n");
             dispatch.append("if (").append(quote(name)).append(".equals(service)) {");
             if (plan.explicit()) {
                 dispatch.append("\n");
@@ -206,7 +207,8 @@ public final class HostedPushJava {
                         out.append("if (").append(key).append(" == null) throw new CalcRejection(\"PUSH_PARTICIPANT_NOT_FOUND\");\n");
                     }
                     out.append(type).append(" ").append(name).append(" = (").append(type).append(") call.resident(")
-                            .append(quote(value.resident().type())).append(", ").append(key).append(");\n");
+                            .append(quote(value.resident().type())).append(", ").append(typeId((SppClass) value.parameter().getType()))
+                            .append(", ").append(key).append(");\n");
                 }
             }
             out.append("run_").append(javaName(step.service().getFuncName())).append("(call");
@@ -290,7 +292,14 @@ public final class HostedPushJava {
             return write(owner, field, value);
         String source = numeric(field.getType()) ? "HostedPushNumbers.decimal(" + value + ")" : value;
         if (compact(field)) return owner + "." + member(field) + " = " + word(field, source, rounding(field)) + ";";
-        return "{ Object value = " + value + "; " + owner + "." + member(field) + " = " + restoreField(field) + "; }";
+        if (wide(field)) {
+            String member = owner + "." + member(field);
+            return "{ Object value = " + value + "; if (value != null) { long word = HostedPushNumbers.compactWideInput(value, "
+                    + dimensions(field) + "); if (word == HostedPushNumbers.ABSENT) "
+                    + restoreAssignment(owner + ".", field) + " else { " + member + "_hi = word >> 63; "
+                    + member + "_lo = word; } } }";
+        }
+        return "{ Object value = " + value + "; " + restoreAssignment(owner + ".", field) + " }";
     }
 
     private void method(StringBuilder out, SppService service) {
@@ -504,6 +513,9 @@ public final class HostedPushJava {
                             .append(" = call.localArray();\n");
                     if (control.condition != null)
                         replace(out, new Address(name, null), expression(control.condition, scope));
+                } else if (!compact(local) && precision(local) == 0 && decimal(local.getType()) && control.condition != null
+                        && declareWideLocal(out, name, local, control.condition, scope)) {
+                    // Both words and the fallback have already been declared.
                 } else {
                     boolean compact = compact(local);
                     out.append(compact ? "long" : javaType(local.getType())).append(" ").append(name);
@@ -526,8 +538,11 @@ public final class HostedPushJava {
                 if (!participant(control.local.getType())) throw unsupported("non-participant foreach");
                 String iterator = foreachIterator(control, scope);
                 if (iterator == null) {
-                    out.append("for (").append(javaType(control.local.getType())).append(" ").append(name)
-                            .append(" : ").append(expression(control.condition, scope)).append(") {\n");
+                    String items = "$items" + temporary++;
+                    out.append("{ var ").append(items).append(" = ").append(expression(control.condition, scope))
+                            .append("; if (!").append(items).append(".isEmpty()) for (")
+                            .append(javaType(control.local.getType())).append(" ").append(name)
+                            .append(" : ").append(items).append(") {\n");
                 } else {
                     String cursor = "$cursor" + temporary++;
                     out.append("for (var ").append(cursor).append(" = ").append(iterator).append("; ")
@@ -537,7 +552,7 @@ public final class HostedPushJava {
                 var nested = new LinkedHashMap<>(scope);
                 nested.put(name, control.local);
                 statements(out, control.body, nested);
-                out.append("}\n");
+                out.append(iterator == null ? "} }\n" : "}\n");
             }
             default -> throw unsupported(control.kind.name());
         }
@@ -560,12 +575,11 @@ public final class HostedPushJava {
                 .append("> ").append(method).append("(HostedPushInvocation call");
         helperParameters(scope);
         helpers.append(") {\nvar ordered = ").append(range.array.owner).append(".").append(member(range.array.field))
-                .append(";\nif (ordered == null || ordered.elements().isEmpty()) return List.<")
-                .append(javaType(filter.getReturnType())).append(">of().iterator();\n")
+                .append(";\nif (ordered == null || ordered.isEmpty()) return java.util.Collections.emptyIterator();\n")
                 .append("var cursor = ordered.orderIterator(").append(quote(range.comparison)).append(", ")
                 .append(orderBound(range, scope)).append(", ").append(reverse)
                 .append(");\nreturn cursor == null ? ").append(fallback).append(".iterator() : cursor; }\n");
-        return method + "(call, " + String.join(", ", scope.keySet()) + ")";
+        return method + "(call, " + helperArguments(scope) + ")";
     }
 
     private static boolean mayModifyCollection(List<IJavaStatement> statements, SppField collection) {
@@ -596,6 +610,10 @@ public final class HostedPushJava {
             compound = change.getOperation().getOperator();
             right = change.getRight();
         }
+        if (field == null && wideLocals.containsKey(local)) {
+            writeWideLocal(out, address.owner, local, target, compound, right, scope);
+            return;
+        }
         if (compact(local)) {
             String value = units(right, scope, scale(local), compound == null);
             if (value != null && (compound == null || "+".equals(compound) || "-".equals(compound)
@@ -617,13 +635,23 @@ public final class HostedPushJava {
                 return;
             }
         }
-        if (field != null && compound == null && local.getArrayDimension() == 0 && wide(field) && !field.isQuantum()) {
-            String mulAdd = wideMulAdd(right, scope);
-            if (mulAdd != null) {
-                out.append("call.writeField(").append(address.owner).append(", ").append(slot(field)).append(", ")
-                        .append(mulAdd).append(");\n");
+        if (field != null && compound == null && integer(field) && !"short".equals(field.getType().getName())) {
+            var source = numericField(unwrap(right), scope);
+            if (source != null && field.getType().getName().equals(source.field.getType().getName())) {
+                out.append("call.writeField(").append(address.owner).append(", ").append(slot(field))
+                        .append(", Objects.requireNonNull(").append(source.owner).append(".")
+                        .append(member(source.field)).append("));\n");
                 return;
             }
+        }
+        if (field != null && wide(field) && !field.isQuantum()) {
+            String mulAdd = compound == null && precision(field) == 38 && scale(field) == 0 ? wideMulAdd(right, scope) : null;
+            if (mulAdd != null) {
+                out.append(address.owner).append(".write_").append(member(field)).append("(call, ").append(mulAdd).append(");\n");
+                return;
+            }
+            if (compound == null && (copyWideField(out, address, right, scope)
+                    || assignAbsoluteWideField(out, address, right, scope))) return;
         }
         String value = expression(right, scope);
         if (local.getArrayDimension() == 1) {
@@ -637,6 +665,9 @@ public final class HostedPushJava {
                     else out.append("call.remove(").append(address.owner).append(", ").append(address.arrayField())
                                 .append(", ").append(name).append(");\n");
                 }
+            } else if (field != null && right instanceof ParticipantConstruction construction
+                    && construction.isCollection() && construction.getElements().isEmpty()) {
+                out.append("call.clear(").append(address.owner).append(", ").append(address.arrayField()).append(");\n");
             } else replace(out, address, value);
             return;
         }
@@ -766,8 +797,15 @@ public final class HostedPushJava {
         if (field == null) return array.owner + ".append(" + value + ");";
         String key = field.getArrayOrderKey();
         var keyField = key == null ? null : field((SppClass) field.getType(), key);
-        String order = key == null ? "null" : wide(keyField) ? value + "." + member(keyField)
+        String order = key == null ? "null" : wide(keyField) ? boxedWide(value, keyField)
                 : readField(value, keyField);
+        if (keyField != null && integer(keyField) && domain.usesRingArray(field)) {
+            String keyMember = value + "." + member(keyField);
+            String arguments = array.owner + ", " + array.arrayField() + ", " + value + ", ";
+            return "if (" + keyMember + " == null) { call.append(" + arguments + "null, " + field.isArrayUnique()
+                    + ", true); } else { call.appendWord(" + arguments + "HostedPushNumbers.integerWord(" + keyMember
+                    + "), 0, " + field.isArrayUnique() + ", true); }";
+        }
         if (keyField != null && compact(keyField) && domain.usesRingArray(field))
             return "call.appendWord(" + array.owner + ", " + array.arrayField() + ", " + value + ", HostedPushNumbers.requiredWord("
                     + value + "." + member(keyField) + "), " + scale(keyField) + ", " + field.isArrayUnique() + ", true);";
@@ -791,7 +829,7 @@ public final class HostedPushJava {
         for (var field : type.getSppFieldList()) {
             if (!field.isQuantum()) continue;
             String quantity = compact(field) ? "HostedPushNumbers.zeroWord(" + value + "." + member(field) + ")"
-                    : wide(field) ? "HostedPushNumbers.signWide(" + value + "." + member(field) + ")"
+                    : wide(field) ? "HostedPushNumbers.signWide(" + wideArguments(value, field) + ")"
                     : readField(value, field) + ".signum()";
             out.append("if (").append(quantity)
                     .append(" != 0) throw new CalcRejection(\"QUANTUM_ARRAY_ELEMENT_NOT_EMPTY\");\n");
@@ -837,6 +875,13 @@ public final class HostedPushJava {
                 return address.owner + ".elements()";
             if (compact(parameter))
                 return "HostedPushNumbers.decimal(" + address.owner + ", " + scale(parameter) + ")";
+            var wide = wideLocals.get(parameter);
+            if (wide != null) {
+                String name = address.owner;
+                String scale = wide.variableScale ? name + "_scale" : Integer.toString(wide.scale);
+                return "HostedPushNumbers.localDecimal(" + name + ", " + name + "_hi, " + name + "_lo, "
+                        + wide.scale + ", " + scale + ")";
+            }
             return address.owner;
         }
         return readField(address.owner, address.field);
@@ -906,10 +951,10 @@ public final class HostedPushJava {
                 .append("(HostedPushInvocation call");
         helperParameters(scope);
         helpers.append(") {\nvar ordered = ").append(range.array.owner).append(".").append(member(range.array.field))
-                .append(";\nif (ordered == null || ordered.elements().isEmpty()) return null;\n")
+                .append(";\nif (ordered == null || ordered.isEmpty()) return null;\n")
                 .append(orderLookupCode(range, scope, last))
                 .append("return ").append(fallback).append("; }\n");
-        return method + "(call, " + String.join(", ", scope.keySet()) + ")";
+        return method + "(call, " + helperArguments(scope) + ")";
     }
 
     /** The compact order-key field of the array's element, or null when keys are not scaled words. */
@@ -942,11 +987,31 @@ public final class HostedPushJava {
     }
 
     private void helperParameters(LinkedHashMap<String, SppLocalVar> scope) {
-        for (var parameter : scope.entrySet())
+        for (var parameter : scope.entrySet()) {
+            String name = parameter.getKey();
             helpers.append(", ").append(parameter.getValue().getArrayDimension() == 1
                     ? "LocalArray<" + javaType(parameter.getValue().getType()) + ">"
                     : compact(parameter.getValue()) ? "long" : javaType(parameter.getValue().getType()))
-                    .append(" ").append(parameter.getKey());
+                    .append(" ").append(name);
+            var wide = wideLocals.get(parameter.getValue());
+            if (wide != null) {
+                helpers.append(", long ").append(name).append("_hi, long ").append(name).append("_lo");
+                if (wide.variableScale) helpers.append(", int ").append(name).append("_scale");
+            }
+        }
+    }
+
+    private String helperArguments(Map<String, SppLocalVar> scope) {
+        var arguments = new StringJoiner(", ");
+        scope.forEach((name, local) -> {
+            arguments.add(name);
+            var wide = wideLocals.get(local);
+            if (wide != null) {
+                arguments.add(name + "_hi").add(name + "_lo");
+                if (wide.variableScale) arguments.add(name + "_scale");
+            }
+        });
+        return arguments.toString();
     }
 
     private String filter(ArrayExpression array, LinkedHashMap<String, SppLocalVar> scope, boolean snapshot) {
@@ -971,7 +1036,7 @@ public final class HostedPushJava {
         helpers.append("var filtered = new ArrayList<").append(type).append(">();\nfor (")
                 .append(type).append(" ").append(element).append(" : values) { if (").append(condition).append(") filtered.add(")
                 .append(element).append("); } return filtered; }\n");
-        return method + "(call, " + source + (scope.isEmpty() ? "" : ", " + String.join(", ", scope.keySet())) + ")";
+        return method + "(call, " + source + (scope.isEmpty() ? "" : ", " + helperArguments(scope)) + ")";
     }
 
     private String first(String values, boolean last) {
@@ -1008,15 +1073,20 @@ public final class HostedPushJava {
                     return "(HostedPushNumbers.integerWord(" + x + ") " + operator
                             + " HostedPushNumbers.integerWord(" + y + "))";
                 if (wide(leftField.field) && wide(rightField.field) && scale(leftField.field) == scale(rightField.field))
-                    return "(HostedPushNumbers.compareWide(" + x + ", " + leftField.field.isQuantum() + ", "
-                            + y + ", " + rightField.field.isQuantum() + ") " + operator + " 0)";
+                    return wideComparison(leftField, rightField, operator);
             }
             if (leftField != null && leftField.field.isQuantum() && wide(leftField.field)
                     && "0L".equals(units(right, scope, 0, false)))
-                return "(HostedPushNumbers.signWide(" + leftField.owner + "." + member(leftField.field) + ") " + operator + " 0)";
+                return "(HostedPushNumbers.signWide(" + wideArguments(leftField.owner, leftField.field) + ") " + operator + " 0)";
             if (rightField != null && rightField.field.isQuantum() && wide(rightField.field)
                     && "0L".equals(units(left, scope, 0, false)))
-                return "(0 " + operator + " HostedPushNumbers.signWide(" + rightField.owner + "." + member(rightField.field) + "))";
+                return "(0 " + operator + " HostedPushNumbers.signWide(" + wideArguments(rightField.owner, rightField.field) + "))";
+            String leftSign = wideLocalSign(left, scope);
+            if (leftSign != null && "0L".equals(units(right, scope, 0, false)))
+                return "(" + leftSign + " " + operator + " 0)";
+            String rightSign = wideLocalSign(right, scope);
+            if (rightSign != null && "0L".equals(units(left, scope, 0, false)))
+                return "(0 " + operator + " " + rightSign + ")";
             var leftScale = unitsScale(left, scope);
             var rightScale = unitsScale(right, scope);
             Integer scale = leftScale == null ? rightScale : rightScale == null ? leftScale
@@ -1133,12 +1203,32 @@ public final class HostedPushJava {
 
     private static String member(SppField field) { return "field_" + javaName(field.getName()); }
 
+    private static String wideArguments(String owner, SppField field) {
+        String path = owner + "." + member(field);
+        return wide(field) ? path + "_hi, " + path + "_lo" : path;
+    }
+
+    private static String boxedWide(String owner, SppField field) {
+        String words = wideArguments(owner, field);
+        return wide(field) ? "HostedPushNumbers.wideWords(" + words + ")" : words;
+    }
+
+    private static String wideComparison(Address left, Address right, String operator) {
+        return "(HostedPushNumbers.compare128(" + normalizedWideHigh(left) + ", " + left.owner + "." + member(left.field)
+                + "_lo, " + normalizedWideHigh(right) + ", " + right.owner + "." + member(right.field) + "_lo) " + operator + " 0)";
+    }
+
+    private static String normalizedWideHigh(Address field) {
+        return "HostedPushNumbers." + (field.field.isQuantum() ? "zeroWideHigh" : "requiredWideHigh")
+                + "(" + field.owner + "." + member(field.field) + "_hi)";
+    }
+
     private String readField(String owner, SppField field) {
         String member = owner + "." + member(field);
         if (field.getArrayDimension() == 1)
             return "HostedPushRow.elements(" + member + ")";
         if (compact(field) || wide(field)) {
-            String value = "HostedPushNumbers.decimal(" + member + ", " + scale(field) + ")";
+            String value = "HostedPushNumbers.decimal(" + wideArguments(owner, field) + ", " + scale(field) + ")";
             return field.isQuantum() ? "HostedPushNumbers.zero(" + value + ", " + scale(field) + ")" : value;
         }
         if (field.isQuantum()) return "HostedPushNumbers.zero(" + member + ", " + scale(field) + ")";
@@ -1152,6 +1242,9 @@ public final class HostedPushJava {
         String source = numeric(field.getType()) ? "HostedPushNumbers.decimal(" + value + ")" : value;
         if (compact(field))
             return owner + ".write_" + member(field) + "(call, " + word(field, source, rounding(field)) + ");";
+        if (wide(field))
+            return owner + ".write_" + member(field) + "(call, HostedPushNumbers.roundedWide(" + source + ", "
+                    + dimensions(field) + ", RoundingMode." + rounding(field) + "));";
         return "call.writeField(" + owner + ", " + slot(field) + ", " + convert(field, value) + ");";
     }
 
@@ -1213,7 +1306,7 @@ public final class HostedPushJava {
             return "HostedPushNumbers.moveWord(" + owner + "." + member(field) + ", " + amount + ", "
                     + scale(field) + ", " + limit(field) + ", " + debit + ")";
         if (wide(field))
-            return "HostedPushNumbers.moveWide(" + owner + "." + member(field) + ", " + amount + ", "
+            return "HostedPushNumbers.moveWide(" + boxedWide(owner, field) + ", " + amount + ", "
                     + dimensions(field) + ", " + debit + ")";
         return "HostedPushNumbers.store(" + readField(owner, field) + (debit ? ".subtract(" : ".add(")
                 + amount + "), " + dimensions(field) + ", RoundingMode.UNNECESSARY)";
@@ -1223,87 +1316,360 @@ public final class HostedPushJava {
         if (compact(field))
             out.append(owner).append(".write_").append(member(field)).append("(call, ").append(value).append(");\n");
         else if (wide(field))
-            out.append("call.writeWide(").append(owner).append(", ").append(slot(field)).append(", ")
-                    .append(owner).append(".").append(member(field)).append(", ").append(value).append(");\n");
+            out.append(owner).append(".write_").append(member(field)).append("(call, ").append(value)
+                    .append(");\n");
         else
             out.append("call.writeField(").append(owner).append(", ").append(slot(field)).append(", ").append(value).append(");\n");
+    }
+
+    private boolean copyWideField(StringBuilder out, Address target, IExpression expr,
+                                  LinkedHashMap<String, SppLocalVar> scope) {
+        var field = target.field;
+        if (!(unwrap(expr) instanceof Reference reference) || !numericExpression(reference)
+                || reference instanceof CalculationReference resolved
+                && (resolved.field instanceof SppConstant || resolved.collectionMember != null)) return false;
+        var source = address(reference, scope);
+        if (source.field != null) {
+            if (!wide(source.field) || scale(source.field) != scale(field)) return false;
+            String path = source.owner + "." + member(source.field);
+            String high = source.field.isQuantum() ? normalizedWideHigh(source) : path + "_hi";
+            String low = path + "_lo";
+            writeWide(out, target.owner, field, new WideTerm(checkedFieldHigh(high, low, field), low, scale(field)));
+            return true;
+        }
+        var local = wideLocals.get(scope.get(source.owner));
+        if (local == null || local.scale != scale(field)) return false;
+        String high = source.owner + "_hi";
+        String low = source.owner + "_lo";
+        out.append("if (").append(high).append(" == HostedPushNumbers.ABSENT_HIGH && ")
+                .append(low).append(" == 0) ").append(write(target.owner, field, expression(expr, scope))).append("\nelse ");
+        writeWide(out, target.owner, field, new WideTerm(checkedFieldHigh(high, low, field), low, scale(field)));
+        return true;
+    }
+
+    private boolean assignAbsoluteWideField(StringBuilder out, Address target, IExpression expr,
+                                            LinkedHashMap<String, SppLocalVar> scope) {
+        if (!(unwrap(expr) instanceof CalculationFunction function) || !"abs".equals(function.getName())) return false;
+        var source = numericField(unwrap(function.getArguments().getFirst()), scope);
+        var field = target.field;
+        if (source == null || !source.field.isQuantum() || !wide(source.field) || scale(source.field) != scale(field))
+            return false;
+        out.append("{\n");
+        String high = wideLocal(out, normalizedWideHigh(source));
+        String low = wideLocal(out, source.owner + "." + member(source.field) + "_lo");
+        String absHigh = wideLocal(out, high + " < 0 ? HostedPushNumbers.negateHighChecked(" + high + ", " + low + ") : " + high);
+        String absLow = wideLocal(out, high + " < 0 ? -" + low + " : " + low);
+        writeWide(out, target.owner, field, new WideTerm(checkedFieldHigh(absHigh, absLow, field), absLow, scale(field)));
+        out.append("}\n");
+        return true;
+    }
+
+    private static String checkedFieldHigh(String high, String low, SppField field) {
+        return "HostedPushNumbers.checkStoredWideHigh(" + high + ", " + low + ", " + precision(field) + ")";
+    }
+
+    /** The words use a fixed scale. Keep the expression's original scale for decimal materialization. */
+    private record WideTerm(String high, String low, int scale, String preferredScale) {
+        WideTerm(String high, String low, int scale) { this(high, low, scale, null); }
+
+        String outputScale() { return preferredScale == null ? Integer.toString(scale) : preferredScale; }
+    }
+    private record WideLocal(int scale, boolean variableScale) { }
+
+    private boolean declareWideLocal(StringBuilder out, String name, SppLocalVar local, IExpression initializer,
+                                     LinkedHashMap<String, SppLocalVar> scope) {
+        var calculation = new StringBuilder();
+        var value = wideAmountTerm(calculation, initializer, scope);
+        if (value == null && unwrap(initializer) instanceof CalculationFunction function
+                && "roundUp".equals(function.getName())) {
+            calculation.setLength(0);
+            value = roundUpWide(calculation, function, scope);
+        }
+        if (value == null) return false;
+        String fallback = expression(initializer, scope);
+        boolean variableScale = value.preferredScale != null;
+        wideLocals.put(local, new WideLocal(value.scale, variableScale));
+        out.append("BigDecimal ").append(name).append(" = null; long ").append(name)
+                .append("_hi = 0, ").append(name).append("_lo = 0;\n");
+        if (variableScale) out.append("int ").append(name).append("_scale = 0;\n");
+        wideLocalWrite(out, name, calculation, value, fallback, variableScale);
+        return true;
+    }
+
+    private void writeWideLocal(StringBuilder out, String name, SppLocalVar local, IExpression target, String compound,
+                                IExpression right, LinkedHashMap<String, SppLocalVar> scope) {
+        var calculation = new StringBuilder();
+        var storage = wideLocals.get(local);
+        var value = compound == null ? wideAmountTerm(calculation, right, scope) : null;
+        String fallback = expression(right, scope);
+        if (compound != null) fallback = arithmetic(compound, expression(target, scope), fallback);
+        if (value == null || value.scale != storage.scale || (!storage.variableScale && value.preferredScale != null))
+            wideLocalFallback(out, name, fallback);
+        else wideLocalWrite(out, name, calculation, value, fallback, storage.variableScale);
+    }
+
+    private static void wideLocalWrite(StringBuilder out, String name, StringBuilder calculation,
+                                       WideTerm value, String fallback, boolean variableScale) {
+        out.append("try {\n").append(calculation).append("HostedPushNumbers.checkLocalWide(")
+                .append(value.high).append(", ").append(value.low).append(");\n");
+        if (variableScale) out.append(name).append("_scale = ").append(value.outputScale()).append(";\n");
+        out.append(name).append("_hi = ").append(value.high).append("; ").append(name).append("_lo = ")
+                .append(value.low).append("; ").append(name).append(" = null;\n")
+                .append("} catch (ArithmeticException | NullPointerException $fallback) { ");
+        wideLocalFallback(out, name, fallback);
+        out.append("}\n");
+    }
+
+    private static void wideLocalFallback(StringBuilder out, String name, String fallback) {
+        out.append(name).append(" = ").append(fallback).append("; ").append(name)
+                .append("_hi = HostedPushNumbers.ABSENT_HIGH; ").append(name).append("_lo = 0;\n");
+    }
+
+    private WideTerm roundUpWide(StringBuilder out, CalculationFunction function,
+                                 LinkedHashMap<String, SppLocalVar> scope) {
+        var arguments = function.getArguments();
+        IExpression product = unwrap(arguments.getFirst());
+        if (!(product instanceof IOperationExpression operation) || !"*".equals(operation.getOperation().getOperator()))
+            return null;
+        IExpression factor = product;
+        while (factor instanceof IOperationExpression multiply && "*".equals(multiply.getOperation().getOperator()))
+            factor = unwrap(multiply.getLeft());
+        var left = wideAmountTerm(new StringBuilder(), factor, scope);
+        var value = wideAmountTerm(out, product, scope);
+        if (left == null || value == null) return null;
+        String scale = "$scale" + temporary++;
+        String rounded = "$rounded" + temporary++;
+        out.append("int ").append(scale).append(" = ").append(arguments.size() == 1 ? "0" : exactInt(arguments.get(1), scope))
+                .append(";\nlong[] ").append(rounded).append(" = call.wideScratch();\n")
+                .append("HostedPushNumbers.roundUpWide(").append(value.high).append(", ").append(value.low)
+                .append(", ").append(value.scale).append(", ").append(scale).append(", ").append(left.scale)
+                .append(", ").append(rounded).append(");\n");
+        return new WideTerm(rounded + "[0]", rounded + "[1]", left.scale, scale);
+    }
+
+    private String wideLocalSign(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
+        if (!(unwrap(expr) instanceof CalculationReference reference) || !reference.local || reference.field != reference.root
+                || reference.collectionMember != null) return null;
+        String name = variable(reference.getValue(), true);
+        return wideLocals.containsKey(scope.get(name))
+                ? "HostedPushNumbers.localSign(" + name + ", " + name + "_hi, " + name + "_lo)" : null;
+    }
+
+    private String exactInt(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
+        var field = numericField(expr, scope);
+        if (field != null && ("int".equals(field.field.getType().getName()) || "short".equals(field.field.getType().getName())))
+            return field.owner + "." + member(field.field) + ".intValue()";
+        return "(" + expression(expr, scope) + ").intValueExact()";
     }
 
     private void transferWide(StringBuilder out, Address from, Address to, IExpression expr,
                               LinkedHashMap<String, SppLocalVar> scope, boolean sameSlot) {
         int scale = scale(from.field);
-        var scaled = wideAmountTerm(expr, scope, scale);
-        String decimal = expression(expr, scope);
         String source = "$source" + temporary++;
         String target = "$target" + temporary++;
-        String amount = "$wideAmount" + temporary++;
-        String fallback = "$amount" + temporary++;
         out.append("{ var ").append(source).append(" = ").append(from.owner).append("; var ")
                 .append(target).append(" = ").append(to.owner).append(";\n");
-        out.append("PushDecimal.Int128 ").append(amount).append(" = null;\n");
-        if (scaled != null) {
-            out.append("try { ").append(amount).append(" = ").append(rescaleWide(scaled, scale))
-                    .append("; } catch (ArithmeticException $exact) { }\n");
+        String transfer = wideTransferHelper(from.field, to.field, sameSlot);
+        String call = transfer + "(call, " + source + ", " + target + ", ";
+        var calculation = new StringBuilder();
+        var term = wideAmountTerm(calculation, expr, scope);
+        if (term != null) {
+            String high = "$high" + temporary++;
+            String low = "$low" + temporary++;
+            String fast = "$exact" + temporary++;
+            term = rescaleWide(calculation, term, scale);
+            out.append("long ").append(high).append(" = 0, ").append(low).append(" = 0; boolean ")
+                    .append(fast).append(" = false;\ntry {\n").append(calculation)
+                    .append(high).append(" = ").append(term.high).append("; ")
+                    .append(low).append(" = ").append(term.low).append("; ").append(fast)
+                    .append(" = true;\n} catch (ArithmeticException $overflow) { }\n");
+            out.append("if (").append(fast).append(") ").append(call).append(high).append(", ").append(low)
+                    .append("); else ");
         }
-        out.append("BigDecimal ").append(fallback).append(" = ").append(amount).append(" == null ? ")
-                .append(decimal).append(" : null;\n");
-        out.append("if ((").append(amount).append(" == null ? HostedPushNumbers.transferSign(")
-                .append(fallback).append(") : HostedPushNumbers.transferSign(").append(amount).append(")) != 0");
-        if (sameSlot) out.append(" && ").append(source).append(" != ").append(target);
-        out.append(") {\n");
-        out.append("if (").append(amount).append(" == null) ").append(amount)
-                .append(" = HostedPushNumbers.transferWideAmount(").append(fallback).append(", ").append(scale).append(");\n");
-        String nextDebit = "$debit" + temporary++;
-        String nextCredit = "$credit" + temporary++;
-        out.append(wideTransferResult(source, from.field, amount, fallback, nextDebit, true));
-        out.append(wideTransferResult(target, to.field, amount, fallback, nextCredit, false));
-        quantumWrite(out, source, from.field, nextDebit);
-        quantumWrite(out, target, to.field, nextCredit);
-        out.append("} }\n");
+        out.append(call).append(expression(expr, scope)).append("); }\n");
     }
 
-    private String wideTransferResult(String owner, SppField field, String amount, String fallback, String name, boolean debit) {
-        String value = owner + "." + member(field);
-        return "var " + name + " = " + amount + " == null ? HostedPushNumbers.moveBeyondWide("
-                + value + ", " + fallback + ", " + dimensions(field) + ", " + debit + ")"
-                + " : HostedPushNumbers.moveWide(" + value + ", " + amount + ", " + precision(field) + ", " + debit + ");\n";
+    private String wideTransferHelper(SppField debit, SppField credit, boolean sameSlot) {
+        String debitType = javaType(debit.getParent());
+        String creditType = javaType(credit.getParent());
+        String name = "transfer_" + debitType + "_" + slot(debit) + "_" + creditType + "_" + slot(credit);
+        String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType
+                + " source, " + creditType + " target, ";
+        if (helpers.indexOf(declaration) >= 0) return name;
+        String condition = sameSlot ? " && source != target" : "";
+        helpers.append(declaration).append("long high, long low) {\n");
+        wideMove(helpers, "source", debit, "target", credit, "high", "low", condition);
+        helpers.append("}\n").append(declaration).append("BigDecimal decimal) {\n")
+                .append("if (HostedPushNumbers.transferSign(decimal) == 0")
+                .append(sameSlot ? " || source == target" : "").append(") return;\n")
+                .append("var amount = HostedPushNumbers.transferWideAmount(decimal, ").append(scale(debit))
+                .append(");\nif (amount != null) {\n").append(name)
+                .append("(call, source, target, amount.high(), amount.low()); return; }\n")
+                .append("var nextDebit = HostedPushNumbers.moveBeyondWide(").append(boxedWide("source", debit))
+                .append(", decimal, ").append(dimensions(debit)).append(", true);\n")
+                .append("var nextCredit = HostedPushNumbers.moveBeyondWide(").append(boxedWide("target", credit))
+                .append(", decimal, ").append(dimensions(credit)).append(", false);\n");
+        quantumWrite(helpers, "source", debit, "nextDebit");
+        quantumWrite(helpers, "target", credit, "nextCredit");
+        helpers.append("}\n");
+        return name;
     }
 
-    private Scaled wideAmountTerm(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int target) {
+    private void wideMove(StringBuilder out, String source, SppField debit, String target, SppField credit,
+                          String high, String low, String condition) {
+        out.append("if (HostedPushNumbers.transferSign(").append(high).append(", ").append(low).append(") != 0")
+                .append(condition).append(") {\n");
+        var nextDebit = wideMoveResult(out, source, debit, high, low, true);
+        var nextCredit = wideMoveResult(out, target, credit, high, low, false);
+        writeWide(out, source, debit, nextDebit);
+        writeWide(out, target, credit, nextCredit);
+        out.append("}\n");
+    }
+
+    private WideTerm wideMoveResult(StringBuilder out, String owner, SppField field, String high, String low,
+                                    boolean debit) {
+        String path = owner + "." + member(field);
+        String nextLow = wideLocal(out, path + "_lo" + (debit ? " - " : " + ") + low);
+        String checked = "HostedPushNumbers.checkWideHigh(HostedPushNumbers."
+                + (debit ? "subtractHigh" : "addHigh") + "(HostedPushNumbers.zeroWideHigh(" + path + "_hi), "
+                + path + "_lo, " + high + ", " + (debit ? low : nextLow) + "), " + nextLow + ", " + precision(field) + ")";
+        return new WideTerm(wideLocal(out, checked), nextLow, scale(field));
+    }
+
+    private static void writeWide(StringBuilder out, String owner, SppField field, WideTerm value) {
+        out.append(owner).append(".write_").append(member(field)).append("(call, ")
+                .append(value.high).append(", ").append(value.low).append(");\n");
+    }
+
+    private String wideLocal(StringBuilder out, String expression) {
+        String name = "$word" + temporary++;
+        out.append("long ").append(name).append(" = ").append(expression).append(";\n");
+        return name;
+    }
+
+    private WideTerm wideAmountTerm(StringBuilder out, IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
         expr = unwrap(expr);
+        if (expr instanceof CalculationReference reference && reference.local && reference.field == reference.root
+                && reference.collectionMember == null) {
+            String name = variable(reference.getValue(), true);
+            var local = wideLocals.get(scope.get(name));
+            if (local != null) {
+                out.append("HostedPushNumbers.requireWideWords(").append(name).append("_hi, ")
+                        .append(name).append("_lo);\n");
+                return new WideTerm(name + "_hi", name + "_lo", local.scale, local.variableScale ? name + "_scale" : null);
+            }
+        }
         var numeric = numericField(expr, scope);
         if (numeric != null && wide(numeric.field)) {
             String value = numeric.owner + "." + member(numeric.field);
-            if (numeric.field.isQuantum()) value = "HostedPushNumbers.zeroWide(" + value + ")";
-            else value = "Objects.requireNonNull(" + value + ")";
-            return new Scaled(value, scale(numeric.field));
+            return new WideTerm(wideLocal(out, normalizedWideHigh(numeric)), wideLocal(out, value + "_lo"),
+                    scale(numeric.field));
         }
-        Integer compactScale = unitsScale(expr, scope);
-        int wordScale = compactScale == null ? target : compactScale;
-        String word = units(expr, scope, wordScale, false);
-        if (word != null)
-            return new Scaled("HostedPushNumbers.widenWord(" + word + ")", wordScale);
-        if (expr instanceof IOperationExpression operation && operation.getLeft() != null) {
-            var left = wideAmountTerm(operation.getLeft(), scope, target);
-            var right = wideAmountTerm(operation.getRight(), scope, target);
-            if (left == null || right == null) return null;
-            return switch (operation.getOperation().getOperator()) {
-                case "+", "-" -> {
-                    int common = Math.max(left.scale, right.scale);
-                    String method = "+".equals(operation.getOperation().getOperator()) ? "add" : "subtract";
-                    yield new Scaled(rescaleWide(left, common) + "." + method + "(" + rescaleWide(right, common) + ")", common);
-                }
-                case "*" -> new Scaled("HostedPushNumbers.productWide(" + left.code + ", "
-                        + right.code + ")", left.scale + right.scale);
-                default -> null;
-            };
+        Integer wordScale = exactWordScale(expr, scope);
+        String word = wordScale == null ? null : units(expr, scope, wordScale, false);
+        if (word != null) {
+            String value = wideLocal(out, word);
+            return new WideTerm(value + " >> 63", value, wordScale);
         }
-        return null;
+        if (expr instanceof CalculationFunction function) {
+            var args = function.getArguments();
+            if ("abs".equals(function.getName())) {
+                var value = wideAmountTerm(out, args.getFirst(), scope);
+                if (value == null) return null;
+                String high = wideLocal(out, value.high + " < 0 ? HostedPushNumbers.negateHighChecked("
+                        + value.high + ", " + value.low + ") : " + value.high);
+                return new WideTerm(high, wideLocal(out, value.high + " < 0 ? -" + value.low + " : " + value.low),
+                        value.scale, value.preferredScale);
+            }
+            boolean min = "min".equals(function.getName());
+            if (min || "max".equals(function.getName())) {
+                var a = wideAmountTerm(out, args.getFirst(), scope);
+                var b = wideAmountTerm(out, args.get(1), scope);
+                if (a == null || b == null) return null;
+                int common = Math.max(a.scale, b.scale);
+                a = rescaleWide(out, a, common);
+                b = rescaleWide(out, b, common);
+                String first = "$first" + temporary++;
+                out.append("boolean ").append(first).append(" = HostedPushNumbers.compare128(")
+                        .append(a.high).append(", ").append(a.low).append(", ").append(b.high).append(", ")
+                        .append(b.low).append(") ").append(min ? "<=" : ">=").append(" 0;\n");
+                return new WideTerm(wideLocal(out, first + " ? " + a.high + " : " + b.high),
+                        wideLocal(out, first + " ? " + a.low + " : " + b.low), common,
+                        a.preferredScale == null && b.preferredScale == null ? null
+                                : "(" + first + " ? " + a.outputScale() + " : " + b.outputScale() + ")");
+            }
+            return null;
+        }
+        if (!(expr instanceof IOperationExpression operation)) return null;
+        if (operation.getLeft() == null) {
+            if (!"-".equals(operation.getOperation().getOperator())) return null;
+            var value = wideAmountTerm(out, operation.getRight(), scope);
+            if (value == null) return null;
+            return new WideTerm(wideLocal(out, "HostedPushNumbers.negateHighChecked(" + value.high + ", " + value.low + ")"),
+                    wideLocal(out, "-" + value.low), value.scale, value.preferredScale);
+        }
+        var left = wideAmountTerm(out, operation.getLeft(), scope);
+        var right = wideAmountTerm(out, operation.getRight(), scope);
+        if (left == null || right == null) return null;
+        return switch (operation.getOperation().getOperator()) {
+            case "+", "-" -> combineWide(out, left, right, "+".equals(operation.getOperation().getOperator()));
+            case "*" -> wideProduct(out, left, right);
+            default -> null;
+        };
     }
 
-    private static String rescaleWide(Scaled value, int scale) {
-        return value.scale == scale ? value.code
-                : "HostedPushNumbers.scaleWide(" + value.code + ", " + (scale - value.scale) + ")";
+    private WideTerm combineWide(StringBuilder out, WideTerm left, WideTerm right, boolean add) {
+        int common = Math.max(left.scale, right.scale);
+        left = rescaleWide(out, left, common);
+        right = rescaleWide(out, right, common);
+        String low = wideLocal(out, left.low + (add ? " + " : " - ") + right.low);
+        String high = wideLocal(out, "HostedPushNumbers." + (add ? "addHigh" : "subtractHigh")
+                + "(" + left.high + ", " + left.low + ", " + right.high + ", " + (add ? low : right.low) + ")");
+        return new WideTerm(high, low, common, left.preferredScale == null && right.preferredScale == null
+                ? null : "Math.max(" + left.outputScale() + ", " + right.outputScale() + ")");
+    }
+
+    private WideTerm wideProduct(StringBuilder out, WideTerm left, WideTerm right) {
+        return new WideTerm(wideLocal(out, "HostedPushNumbers.productHigh(" + left.high + ", " + left.low
+                + ", " + right.high + ", " + right.low + ")"), wideLocal(out, left.low + " * " + right.low),
+                left.scale + right.scale, left.preferredScale == null && right.preferredScale == null
+                        ? null : "Math.addExact(" + left.outputScale() + ", " + right.outputScale() + ")");
+    }
+
+    private WideTerm rescaleWide(StringBuilder out, WideTerm value, int scale) {
+        String preferredScale = value.outputScale();
+        if (value.scale == scale) return value;
+        while (value.scale != scale) {
+            int shift = Math.clamp(scale - value.scale, -18, 18);
+            String factor = "1" + "0".repeat(Math.abs(shift)) + "L";
+            if (shift > 0) value = wideProduct(out, value, new WideTerm("0L", factor, shift));
+            else {
+                String high = wideLocal(out, "HostedPushNumbers.divideWideHigh(" + value.high + ", " + value.low
+                        + ", " + factor + ")");
+                String low = wideLocal(out, "HostedPushNumbers.divideWideLowExact(" + value.high + ", " + value.low
+                        + ", " + factor + ")");
+                value = new WideTerm(high, low, value.scale + shift);
+            }
+        }
+        return new WideTerm(value.high, value.low, scale, preferredScale);
+    }
+
+    private Integer exactWordScale(IExpression value, LinkedHashMap<String, SppLocalVar> scope) {
+        if (value instanceof ConditionalExpression choice) {
+            Integer yes = exactWordScale(choice.getWhenTrue(), scope);
+            Integer no = exactWordScale(choice.getWhenFalse(), scope);
+            return java.util.Objects.equals(yes, no) ? yes : null;
+        }
+        if (value instanceof CalculationFunction || value instanceof IOperationExpression) return null;
+        String literal = switch (value) {
+            case Literal number when numericExpression(number) -> number.getValue();
+            case CalculationReference reference when reference.field instanceof SppConstant constant
+                    && numeric(constant.getType()) -> constant.getLiteral();
+            default -> null;
+        };
+        if (literal == null) return unitsScale(value, scope);
+        int scale = new java.math.BigDecimal(NumericJavaRenderer.normalizeLiteral(literal)).scale();
+        return scale >= 0 && scale <= 38 ? scale : null;
     }
 
     private Integer unitsScale(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
@@ -1449,7 +1815,9 @@ public final class HostedPushJava {
         return field.getArrayDimension() == 0 && precision(field) > 0 && precision(field) <= 18;
     }
 
-    private static boolean wide(SppField field) { return precision(field) > 18 && precision(field) <= 38; }
+    private static boolean wide(SppField field) {
+        return field.getArrayDimension() == 0 && precision(field) > 18 && precision(field) <= 38;
+    }
 
     private static String limit(SppLocalVar field) { return "1" + "0".repeat(precision(field)) + "L"; }
 
@@ -1465,13 +1833,19 @@ public final class HostedPushJava {
     private String storageType(SppField field) {
         if (field.getArrayDimension() == 1) return "Array<" + javaType(field.getType()) + ">";
         if (compact(field)) return "long";
-        if (wide(field)) return "PushDecimal.Int128";
         return switch (field.getType().getName()) {
             case "boolean" -> "Boolean";
             case "short", "int" -> "Integer";
             case "long" -> "Long";
             default -> javaType(field.getType());
         };
+    }
+
+    private String restoreAssignment(String owner, SppField field) {
+        String member = member(field);
+        String converted = restoreField(field);
+        return wide(field) ? owner + "set_" + member + "(" + converted + ");"
+                : owner + member + " = " + converted + ";";
     }
 
     private String restoreField(SppField field) {
@@ -1524,6 +1898,7 @@ public final class HostedPushJava {
         if (!tracksRetirement) out.append("public boolean tracksRetirement() { return false; }\n");
         if (type.getRetireCondition() != null)
             out.append("public boolean retirable() { return retirable_").append(javaName(type.getName())).append("(this); }\n");
+        else if (tracksRetirement) out.append("public boolean hasLocalRetirement() { return false; }\n");
         out.append("public String storageType() { return ").append(quote(type.getName())).append("; }\n");
         out.append("private static final String[] FIELDS = {")
                 .append(fields.stream().map(field -> quote(field.getName())).collect(Collectors.joining(", ")))
@@ -1534,6 +1909,10 @@ public final class HostedPushJava {
                 .append("};\npublic int[] storageLinks() { return LINKS; }\n");
         for (var field : fields) {
             String member = member(field);
+            if (wide(field)) {
+                wideLayout(out, field, member);
+                continue;
+            }
             out.append("private ").append(storageType(field)).append(" ").append(member);
             if (compact(field)) out.append(" = HostedPushNumbers.ABSENT");
             out.append(";\n");
@@ -1546,25 +1925,48 @@ public final class HostedPushJava {
         for (var field : fields) {
             String member = member(field);
             String value = compact(field) || wide(field)
-                    ? "HostedPushNumbers.decimal(" + member + ", " + scale(field) + ")" : member;
+                    ? "HostedPushNumbers.decimal(" + wideArguments("this", field) + ", " + scale(field) + ")" : member;
             out.append("case ").append(slot(field)).append(": return ").append(value).append(";\n");
         }
         out.append("default: throw new IllegalArgumentException(); } }\n");
         out.append("@SuppressWarnings(\"unchecked\") public void restoreField(int slot, Object value) { switch (slot) {\n");
         for (var field : fields)
-            out.append("case ").append(slot(field)).append(": ").append(member(field)).append(" = ")
-                    .append(restoreField(field)).append("; return;\n");
+            out.append("case ").append(slot(field)).append(": ").append(restoreAssignment("", field)).append(" return;\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
         out.append("public void restoreWord(int slot, long value) { switch (slot) {\n");
         for (var field : fields) if (compact(field))
             out.append("case ").append(slot(field)).append(": ").append(member(field)).append(" = value; return;\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
+        if (fields.stream().anyMatch(HostedPushJava::wide)) {
+            out.append("public void restoreWide(int slot, long high, long low) { switch (slot) {\n");
+            for (var field : fields) if (wide(field))
+                out.append("case ").append(slot(field)).append(": ").append(member(field)).append("_hi = high; ")
+                        .append(member(field)).append("_lo = low; return;\n");
+            out.append("default: throw new IllegalArgumentException(); } }\n");
+        }
         metadata(out, fields, "int", "precision", "0", field -> Integer.toString(precision(field)));
         metadata(out, fields, "int", "scale", "0", field -> Integer.toString(scale(field)));
         metadata(out, fields, "boolean", "quantum", "false", field -> Boolean.toString(field.isQuantum()));
         metadata(out, fields, "int", "arrayOrderSlot", "-1", field -> field.getArrayOrderKey() == null ? "-1"
                 : Integer.toString(slot(field((SppClass) field.getType(), field.getArrayOrderKey()))));
         out.append("}\n");
+    }
+
+    private static void wideLayout(StringBuilder out, SppField field, String member) {
+        out.append("private long ").append(member).append("_hi = HostedPushNumbers.ABSENT_HIGH, ")
+                .append(member).append("_lo;\n");
+        out.append("private void set_").append(member).append("(PushDecimal.Int128 value) { ")
+                .append(member).append("_hi = value == null ? HostedPushNumbers.ABSENT_HIGH : value.high(); ")
+                .append(member).append("_lo = value == null ? 0 : value.low(); }\n");
+        out.append("private void write_").append(member).append("(HostedPushInvocation call, long high, long low) { ")
+                .append("if (").append(member).append("_hi == high && ").append(member)
+                .append("_lo == low) { call.touchRow(this); return; } ")
+                .append("call.beforeWide(this, ").append(slot(field)).append(", ").append(member)
+                .append("_hi, ").append(member).append("_lo); ")
+                .append(member).append("_hi = high; ").append(member).append("_lo = low; }\n");
+        out.append("private void write_").append(member).append("(HostedPushInvocation call, PushDecimal.Int128 value) { ")
+                .append("write_").append(member).append("(call, value == null ? HostedPushNumbers.ABSENT_HIGH : value.high(), ")
+                .append("value == null ? 0 : value.low()); }\n");
     }
 
     private static void metadata(StringBuilder out, List<SppField> fields, String type, String name,

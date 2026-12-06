@@ -81,13 +81,13 @@ public class OpexV011RuntimeTest {
         var pushed = HostedPushJava.generate(domain, "OrderBook", groupProjection).java();
         assertTrue(pushed.contains("class Row_QueueItem extends HostedPushRow"));
         assertTrue(pushed.contains("private Array<Row_QueueItem> field_items"));
-        assertTrue(pushed.contains("private PushDecimal.Int128 field_qty"));
+        assertTrue(pushed.contains("private long field_qty_hi = HostedPushNumbers.ABSENT_HIGH, field_qty_lo;"));
         assertTrue(pushed.contains("field_acceptNo") && !pushed.contains("field_priority"));
-        assertTrue(pushed.contains("HostedPushNumbers.productWide("));
+        assertTrue(pushed.contains("HostedPushNumbers.productHigh("));
         assertTrue(pushed.contains(".field_bids.range("));
         assertTrue(pushed.contains("call.retirementCandidate("));
         assertTrue(pushed.contains("call.beforeWord("));
-        assertTrue(pushed.contains("call.writeWide("));
+        assertTrue(pushed.contains("call.beforeWide("));
         assertTrue(pushed.contains("call.output(0,"));
         assertFalse(pushed.contains("call.step()"));
         assertFalse(pushed.contains("call.read("));
@@ -114,7 +114,8 @@ public class OpexV011RuntimeTest {
         assertTrue(buy.path("scheduleResults").path("report").asText().endsWith(".model.MatchReport"));
         assertTrue(pushed.contains("if (\"recordBuy\".equals(service)) return 5;"));
         assertTrue(pushed.contains("parameter_$sppSchedule0_key = parameter_market.field(0)"));
-        assertTrue(pushed.contains("call.resident(\"Market\", parameter_$sppSchedule0_key)"));
+        assertTrue(pushed.contains("call.resident(\"Market\", "));
+        assertTrue(pushed.contains(", parameter_$sppSchedule0_key)"));
         assertTrue(pushed.contains("run_reconcile(call, parameter_$sppSchedule0, parameter_market, parameter_$sppSchedule1);"));
 
         Files.writeString(app, original + group + strict);
