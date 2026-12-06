@@ -51,6 +51,43 @@ public record PushDecimal(int precision, int scale) {
         out.put(units);
     }
 
+    /** Writes at an array offset; the common compact case allocates nothing. Same bytes as {@link #write(ByteBuffer, BigDecimal)}. */
+    public void write(byte[] out, int offset, BigDecimal value) {
+        if (precision <= 38) {
+            int valueScale = value.scale();
+            if (value.signum() == 0) {
+                // checked() yields zero at the declared scale
+                if (precision <= 18) LONG.set(out, offset, 0L);
+                else { LONG.set(out, offset, 0L); LONG.set(out, offset + Long.BYTES, 0L); }
+                return;
+            }
+            if (valueScale <= scale && valueScale >= 0) {
+                if ((long) value.precision() - valueScale + scale > precision) throw overflow(null);
+                var unscaled = value.unscaledValue();
+                int shift = scale - valueScale;
+                if (unscaled.bitLength() < 64 && shift < POW10.length) {
+                    long low = unscaled.longValue();
+                    long high = Math.multiplyHigh(low, POW10[shift]);
+                    long product = low * POW10[shift];
+                    if (high == product >> 63) {
+                        if (precision <= 18) {
+                            LONG.set(out, offset, product);
+                        } else {
+                            LONG.set(out, offset, product >> 63);
+                            LONG.set(out, offset + Long.BYTES, product);
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+        write(ByteBuffer.wrap(out, offset, width()), value);
+    }
+
+    private static final long[] POW10 = {1L, 10L, 100L, 1000L, 10000L, 100000L, 1000000L, 10000000L, 100000000L,
+        1000000000L, 10000000000L, 100000000000L, 1000000000000L, 10000000000000L, 100000000000000L,
+        1000000000000000L, 10000000000000000L, 100000000000000000L, 1000000000000000000L};
+
     public BigDecimal read(ByteBuffer in) {
         if (precision <= 18) return checked(BigDecimal.valueOf(in.getLong(), scale));
         if (precision <= 38) return checked(new BigDecimal(new Int128(in.getLong(), in.getLong()).exact(), scale));

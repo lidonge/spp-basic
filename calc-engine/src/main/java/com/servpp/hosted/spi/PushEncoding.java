@@ -89,6 +89,9 @@ public interface PushEncoding {
     }
 
     byte[] encode(List<Field> schema, List<?> values);
+
+    /** As above for a value array, in schema order. */
+    default byte[] encode(List<Field> schema, Object[] values) { return encode(schema, java.util.Arrays.asList(values)); }
     List<Object> decode(List<Field> schema, byte[] payload);
 
     /** Marks a decimal input that was decoded into the caller's word buffer instead of a BigDecimal. */
@@ -116,6 +119,85 @@ public interface PushEncoding {
         INSTANCE;
 
         @Override public byte[] encode(List<Field> schema, List<?> values) {
+            return encode(schema, values.toArray());
+        }
+
+        /** Exact-size writer: ASCII strings are copied byte for byte, decimals go straight into the array. */
+        @Override public byte[] encode(List<Field> schema, Object[] values) {
+            int count = schema.size();
+            if (values.length != count) throw invalid();
+            int size = 0;
+            Object[] encoded = null;
+            for (int i = 0; i < count; i++) {
+                var field = schema.get(i);
+                var value = values[i];
+                if (value == null && !field.nullable()) throw invalid();
+                if (field.nullable()) size++;
+                if (field.kind() != Kind.STRING) {
+                    size += field.width();
+                    continue;
+                }
+                size += Integer.BYTES;
+                if (value == null) continue;
+                if (!(value instanceof String text)) throw invalid();
+                int length = text.length();
+                if (isAscii(text)) {
+                    if (length > field.length()) throw invalid();
+                    size += length;
+                } else {
+                    if (encoded == null) encoded = new Object[count];
+                    var bytes = utf8(field.string(value));
+                    encoded[i] = bytes;
+                    size += bytes.remaining();
+                }
+            }
+            byte[] out = new byte[size];
+            int at = 0;
+            for (int i = 0; i < count; i++) {
+                var field = schema.get(i);
+                var value = values[i];
+                if (field.nullable()) out[at++] = (byte) (value == null ? 0 : 1);
+                switch (field.kind()) {
+                    case STRING -> {
+                        if (value == null) {
+                            INT.set(out, at, 0);
+                            at += Integer.BYTES;
+                        } else if (encoded != null && encoded[i] instanceof ByteBuffer bytes) {
+                            INT.set(out, at, bytes.remaining());
+                            at += Integer.BYTES;
+                            int n = bytes.remaining();
+                            bytes.get(out, at, n);
+                            at += n;
+                        } else {
+                            String text = (String) value;
+                            int n = text.length();
+                            INT.set(out, at, n);
+                            at += Integer.BYTES;
+                            text.getBytes(0, n, out, at);
+                            at += n;
+                        }
+                    }
+                    case BOOLEAN -> { if (value != null) out[at] = (byte) ((Boolean) value ? 1 : 0); at += 1; }
+                    case INTEGER -> { if (value != null) INT.set(out, at, (int) (Integer) value); at += Integer.BYTES; }
+                    case LONG -> { if (value != null) LONG.set(out, at, (long) (Long) value); at += Long.BYTES; }
+                    case ENUM -> { if (value != null) INT.set(out, at, field.ordinal(value)); at += Integer.BYTES; }
+                    case DECIMAL -> {
+                        int width = field.width();
+                        if (value != null) field.decimal().write(out, at, (BigDecimal) value);
+                        at += width;
+                    }
+                }
+            }
+            return out;
+        }
+
+        private static boolean isAscii(String text) {
+            for (int i = 0, n = text.length(); i < n; i++) if (text.charAt(i) >= 0x80) return false;
+            return true;
+        }
+
+        /** The previous ByteBuffer writer, kept as the reference for byte-for-byte equivalence tests. */
+        public byte[] encodeReference(List<Field> schema, List<?> values) {
             checkArity(schema, values);
             var out = ByteBuffer.allocate(size(schema));
             for (int i = 0; i < schema.size(); i++) {
@@ -123,7 +205,6 @@ public interface PushEncoding {
                 var value = values.get(i);
                 if (field.nullable()) out.put((byte) (value == null ? 0 : 1));
                 if (field.kind() == Kind.STRING) {
-                    // Strings are length-prefixed and not padded.
                     if (value != null) write(field, value, out);
                     else out.putInt(0);
                     continue;
