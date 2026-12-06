@@ -81,12 +81,13 @@ public class OpexV011RuntimeTest {
         var pushed = HostedPushJava.generate(domain, "OrderBook", groupProjection).java();
         assertTrue(pushed.contains("class Row_QueueItem extends HostedPushRow"));
         assertTrue(pushed.contains("private Array<Row_QueueItem> field_items"));
-        assertTrue(pushed.contains("private long field_qty"));
+        assertTrue(pushed.contains("private PushDecimal.Int128 field_qty"));
         assertTrue(pushed.contains("field_acceptNo") && !pushed.contains("field_priority"));
-        assertTrue(pushed.contains("HostedPushNumbers.transferProductWord("));
+        assertTrue(pushed.contains("HostedPushNumbers.productWide("));
         assertTrue(pushed.contains(".field_bids.range("));
         assertTrue(pushed.contains("call.retirementCandidate("));
         assertTrue(pushed.contains("call.beforeWord("));
+        assertTrue(pushed.contains("call.writeWide("));
         assertTrue(pushed.contains("call.output(0,"));
         assertFalse(pushed.contains("call.step()"));
         assertFalse(pushed.contains("call.read("));
@@ -100,9 +101,9 @@ public class OpexV011RuntimeTest {
         assertEquals("Position", fields.get("settlement.receive.account").path("keyOf").asText());
         assertFalse(fields.containsKey("market.baseFee.account"));
         assertFalse(fields.containsKey("market.quoteFee.account"));
-        assertEquals(18, fields.get("request.quantity").path("precision").asInt());
-        assertEquals(6, fields.get("request.quantity").path("scale").asInt());
-        assertEquals(8, fields.get("request.price").path("scale").asInt());
+        assertEquals(32, fields.get("request.quantity").path("precision").asInt());
+        assertEquals(14, fields.get("request.quantity").path("scale").asInt());
+        assertEquals(10, fields.get("request.price").path("scale").asInt());
         assertFalse(fields.containsKey("config.baseScale"));
         assertFalse(fields.containsKey("config.quoteScale"));
         assertFalse(fields.containsKey("config.available"));
@@ -391,7 +392,7 @@ public class OpexV011RuntimeTest {
                 var types = List.of(pair.path("orderTypes").asText("LIMIT_ORDER,MARKET_ORDER").split(","));
                 Object config = value("Market", Map.ofEntries(
                         Map.entry("available", pair.path("available").asBoolean(true)),
-                        Map.entry("baseScale", 6), Map.entry("quoteScale", 6),
+                        Map.entry("baseScale", 14), Map.entry("quoteScale", 14),
                         Map.entry("priceTick", number(pair, "rightFraction", "0.01")),
                         Map.entry("quantityTick", number(pair, "leftFraction", "0.001")),
                         Map.entry("minOrder", number(pair, "minOrder", "1")),

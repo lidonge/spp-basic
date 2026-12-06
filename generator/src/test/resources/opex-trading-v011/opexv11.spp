@@ -18,7 +18,7 @@ Enum OrderFailure {
 
 Entity MarketAccount short market {
     String(16) symbol;
-    quantum BigDecimal(18,6) cash;
+    quantum BigDecimal(32,14) cash;
     Position baseFee;
     Position quoteFee;
     BookQueue[] bids ordered by price unique;
@@ -27,7 +27,7 @@ Entity MarketAccount short market {
 }
 
 Role BookQueue {
-    BigDecimal(18,8) price;
+    BigDecimal(18,10) price;
     QueueItem[] items ordered by acceptNo;
     retire when items.length == 0;
 }
@@ -36,17 +36,17 @@ Role QueueItem {
     business("Public order identifier") String(64) orderId;
     long acceptNo;
     long acceptTs;
-    BigDecimal(18,8) price;
-    BigDecimal(18,6) budget;
+    BigDecimal(18,10) price;
+    BigDecimal(32,14) budget;
     OrderSide side;
     TimeInForce tif;
     BigDecimal(8,6) makerRate;
     BigDecimal(8,6) takerRate;
     Position pay;
     Position receive;
-    quantum BigDecimal(18,6) qty;
-    quantum BigDecimal(18,6) claim;
-    quantum BigDecimal(18,6) improvement;
+    quantum BigDecimal(32,14) qty;
+    quantum BigDecimal(32,14) claim;
+    quantum BigDecimal(32,14) improvement;
     retire when qty == 0 && claim == 0 && improvement == 0;
 }
 
@@ -54,18 +54,18 @@ Contract OrderRequest short request {
     business("Public order identifier") String(64) orderId;
     long acceptNo;
     long acceptTs;
-    BigDecimal(18,8) price;
-    BigDecimal(18,6) quantity;
+    BigDecimal(18,10) price;
+    BigDecimal(32,14) quantity;
     TimeInForce tif;
     OrderType orderType;
     boolean defaultMarketPrice;
-    BigDecimal(18,6) budget;
+    BigDecimal(32,14) budget;
 }
 
 Contract CancelRequest short cancellation {
     String(64) trader;
     business("Public order identifier") String(64) orderId;
-    BigDecimal(18,8) price;
+    BigDecimal(18,10) price;
     OrderSide side;
 }
 
@@ -77,7 +77,7 @@ Contract TraderContract short rates {
 Role Position short pay {
     String(64) account;
     String(64) trader;
-    quantum BigDecimal(18,6) balance;
+    quantum BigDecimal(32,14) balance;
 }
 
 Role Settlement short settlement {
@@ -90,19 +90,19 @@ Role Market short config {
     boolean available;
     boolean limitEnabled;
     boolean marketEnabled;
-    BigDecimal(18,8) priceTick;
-    BigDecimal(18,6) quantityTick;
-    BigDecimal(18,6) minOrder;
-    BigDecimal(18,6) maxOrder;
+    BigDecimal(18,10) priceTick;
+    BigDecimal(32,14) quantityTick;
+    BigDecimal(32,14) minOrder;
+    BigDecimal(32,14) maxOrder;
 }
 
 Role Fill {
     business("Buyer order identifier") String(64) bidId;
     business("Seller order identifier") String(64) askId;
-    BigDecimal(18,8) price;
-    BigDecimal(18,6) quantity;
-    BigDecimal(18,6) buyerFee;
-    BigDecimal(18,6) sellerFee;
+    BigDecimal(18,10) price;
+    BigDecimal(32,14) quantity;
+    BigDecimal(32,14) buyerFee;
+    BigDecimal(32,14) sellerFee;
 }
 
 Role MatchReport short report {
@@ -113,7 +113,7 @@ Role MatchReport short report {
 
 Role Remainder {
     business("Public order identifier") String(64) orderId;
-    BigDecimal(18,6) quantity;
+    BigDecimal(32,14) quantity;
 }
 
 Role CancelTicket short ticket { String(64) cancelled; }
