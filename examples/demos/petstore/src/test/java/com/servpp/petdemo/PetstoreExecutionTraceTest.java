@@ -128,45 +128,6 @@ class PetstoreExecutionTraceTest {
         }
     }
 
-    @Test void comparesLocalAndAuthenticatedHttpCatalogueCalls() throws Exception {
-        String property = "spp.petstore.trace";
-        String previous = System.getProperty(property);
-        try (var shop = openShop();
-             var provider = new GeneratedWebServer(new Properties(), shop.mapper, new InetSocketAddress("127.0.0.1", 0))) {
-            shop.openStore("TRACE-CATALOGUE", false);
-            provider.start();
-            System.setProperty(property, "full");
-
-            Map<String, Map<String, String>> request = Map.of("goods", Map.of("category", "Cats"));
-            var comparison = TraceDiff.compareDeployments(request,
-                    new TraceDiff.Deployment<>("LOCAL", facts -> catalogue(shop, facts)),
-                    new TraceDiff.Deployment<>("domain HTTP", facts -> {
-                        var physical = new Properties();
-                        physical.setProperty("config.domainRpcToken", UUID.randomUUID().toString());
-                        physical.setProperty("domainRoutes", "product");
-                        physical.setProperty("domainRoute.product.endpoint", "http://127.0.0.1:" + provider.port());
-                        var application = new Properties();
-                        application.setProperty("name", "traceTest");
-                        DomainServiceRouter.configure(application, "", List.of("petshop"), Map.of("petshop", physical));
-                        DomainServiceRouter.markReady();
-                        assertTrue(DomainServiceRouter.isRemote("product.localizeProductLabels"));
-                        return catalogue(shop, facts);
-                    }));
-
-            assertNotEquals(comparison.expected().id(), comparison.actual().id());
-            var read = step(comparison.expected(), "query", "petshop.listProducts");
-            assertTrue(read.facts().path("keys").path(0).asBoolean());
-            assertTrue(read.facts().path("rows").asInt() > 0);
-            step(comparison.expected(), "enter", "product.localizeProductLabels");
-            step(comparison.actual(), "enter", "product.localizeProductLabels");
-            assertEquals("product/product.spp:8", step(comparison.actual(), "query", "product.findProduct").location());
-            comparison.requireSame();
-        } finally {
-            if (previous == null) System.clearProperty(property);
-            else System.setProperty(property, previous);
-        }
-    }
-
     private static SppTrace catalogue(PetstoreTestSupport shop, Map<String, ?> request) {
         try (var capture = ExecutionTrace.capture()) {
             var result = shop.call("browseShopProducts", request);

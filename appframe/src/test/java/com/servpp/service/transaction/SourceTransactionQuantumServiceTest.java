@@ -224,7 +224,7 @@ public class SourceTransactionQuantumServiceTest {
                     group(false).execute();
                     return null;
                 }));
-        assertEquals(LogicalQuantumServiceResponse.Outcome.BUSINESS_FAILED, failure.getOutcome());
+        assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.BUSINESS_FAILED, failure.getOutcome());
         assertEquals(List.of("settle"), events);
     }
 

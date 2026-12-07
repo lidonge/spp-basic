@@ -61,6 +61,32 @@ update scheduling and Seata adapters are supplied separately. Public interfaces
 allow other implementations. Basic concurrency protection remains active without
 those optional implementations.
 
+## Deployment scope of open Basic
+
+Open Basic runs a generated application in **one process** (`LOCAL` deployment): one
+or more APP application domains in the same JVM, the standard central quantum store
+(`jdbcQuantum`, journal settlement over the application's database) in the same
+process, the in-process SAGA and TCC object-store paths, the compiler, generator,
+CLI and editor tooling. Business S++ is identical in every deployment; the
+deployment choice stays in APP/PHY, and the APP/PHY language itself is open.
+
+The following APP/PHY features compile in Basic but need the separately supplied
+closed module **spp-distributed** at run time:
+
+| APP/PHY feature | Needs |
+| --- | --- |
+| `domainRoute` / `domainRpcToken`: domains of one application in several processes (`/spp/atomic`, `/spp/deployment`) | spp-distributed (multi-process runtime) |
+| PHY backend `coordinator dtm` (distributed SAGA over DTM), TCC quantum settlement | spp-distributed (transaction engines) |
+| PHY quantum store `adapter quantumService` (remote QService, `UNIFIED_SERVICE`) | spp-distributed (QService client) |
+| APP `push` groups hosted in QService, `calc deploy` / `prefab deploy` | spp-distributed (QService tools) |
+| PHY backend `adapter seata` | spp-distributed (parked Seata integration) |
+
+Without the module these features fail with a clear message ending in
+`requires spp-distributed on the classpath (open Basic supports the single-process
+LOCAL deployment only)`. The closed modules plug in through public
+`ServiceLoader` interfaces listed in [EXT-5](EXTENSION-CONTRACTS.md#ext-5-deployment-extensions);
+other implementations may use them too. Open Basic carries no licence checks.
+
 The versioned [extension requirements](EXTENSION-CONTRACTS.md) describe the public
 contracts for custom request handling, update field selection, model tracking,
 transaction stages and scheduling, with links to interfaces and acceptance cases.

@@ -21,10 +21,10 @@ write atomic; there is no implicit persistence syntax, no pre-write check servic
 
 ## Code
 
-`com.servpp.service.transaction.distributed` (appframe): `DistributedTransactionPlanner` chooses the shape from mode
-and topology; `DistributedTransactionCoordinator` runs quantum, then AT writes, with the SAGA-style reversal and
-recovery recording; `TransactionEngineProvider` / `TransactionEngines` are the pluggable engine SPI;
-`SeataAtTransactionEngine` is a thin reflective adapter over Seata's TM API.
+Open Basic implements the LOCAL shape. The distributed shapes run with the closed module spp-distributed:
+`TransactionEngineProvider` / `TransactionEngines` (appframe, `com.servpp.service.transaction.distributed`) remain the
+public engine SPI; `DistributedTransactionPlanner`, `DistributedTransactionCoordinator`, the DTM engine and the parked
+Seata adapter are in spp-distributed. See [EXT-5](../EXTENSION-CONTRACTS.md#ext-5-deployment-extensions).
 
 ## Open
 

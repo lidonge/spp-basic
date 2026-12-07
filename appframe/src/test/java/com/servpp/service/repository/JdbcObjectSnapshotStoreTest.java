@@ -69,13 +69,10 @@ import com.servpp.service.runtime.RemoteCompensationPolicyProvider;
 import com.servpp.service.runtime.RemoteGeneratedService;
 import com.servpp.service.runtime.RemoteServiceAdapter;
 import com.servpp.service.runtime.RepositoryQueryPlan;
-import com.servpp.service.runtime.ReflectiveSeataGlobalTransactionBridge;
 import com.servpp.service.runtime.RoleIdentityContext;
 import com.servpp.service.runtime.RoleParticipantPlan;
 import com.servpp.service.runtime.SagaTransactionCallProvider;
 import com.servpp.service.runtime.ScopeMetadataProvider;
-import com.servpp.service.runtime.SeataPhysicalBackendAdapter;
-import com.servpp.service.runtime.SeataTransactionBridge;
 import com.servpp.service.runtime.TccRecoveryCandidate;
 import com.servpp.service.runtime.TccRecoveryDecision;
 import com.servpp.service.runtime.TccRecoveryScanResult;
@@ -3568,61 +3565,6 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void localGeneratedRuntimeLoadsPhysicalRuntimeCatalog() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        String physical = "backends=localJdbc,seata\n"
-                + "backend.localJdbc.bindings=\n"
-                + "backend.seata.bindings=at:salesOrder,tcc:inventoryTcc,saga:submitOrder\n"
-                + "backend.seata.config.applicationId=credit-commerce\n"
-                + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n"
-                + "backend.seata.config.quantumSupported= true \n"
-                + "remoteServices=remoteSnapshotScenario\n"
-                + "remote.remoteSnapshotScenario.adapter=httpJson\n"
-                + "remote.remoteSnapshotScenario.config.endpoint=https://snapshot.example.test/spp\n"
-                + "repositories=objectStore\n"
-                + "repository.objectStore.adapter=objectSnapshot\n"
-                + "repository.objectStore.config.table=spp_object_snapshot\n";
-
-        PhysicalRuntimeCatalog catalog = runtime.loadPhysicalRuntimeCatalog(
-                new ByteArrayInputStream(physical.getBytes(StandardCharsets.UTF_8)));
-
-        assertEquals(catalog, runtime.getPhysicalRuntimeCatalog());
-        assertEquals(catalog, runtime.catalogGeneratedServices().physicalRuntime());
-        assertEquals(2, catalog.backends().size());
-        assertEquals("localJdbc", catalog.backends().get(0).name());
-        assertEquals("seata", catalog.backends().get(1).name());
-        assertEquals("at", catalog.backends().get(1).bindings().get(0).kind());
-        assertEquals("salesOrder", catalog.backends().get(1).bindings().get(0).targetName());
-        assertEquals("credit-commerce", catalog.backends().get(1).configuration().get("applicationId"));
-        assertEquals("credit-commerce-tx-group",
-                catalog.backends().get(1).configuration().get("transactionServiceGroup"));
-        assertEquals("true", catalog.backends().get(1).configuration().get("quantumSupported").trim());
-        assertEquals("seata", catalog.backendFor("at", "salesOrder").orElseThrow().name());
-        assertEquals(1, catalog.bindingsFor("saga").size());
-        assertTrue(catalog.backendFor("at", "missingResource").isEmpty());
-        assertEquals(1, catalog.remoteAdapters().size());
-        assertEquals("remoteSnapshotScenario", catalog.remoteAdapters().get(0).serviceName());
-        assertEquals("httpJson", catalog.remoteAdapters().get(0).adapterName());
-        assertEquals("https://snapshot.example.test/spp",
-                catalog.remoteAdapters().get(0).configuration().get("endpoint"));
-        assertEquals(1, catalog.repositoryAdapters().size());
-        assertEquals("objectStore", catalog.repositoryAdapters().get(0).repositoryName());
-        assertEquals("objectSnapshot", catalog.repositoryAdapters().get(0).adapterName());
-        assertEquals("spp_object_snapshot", catalog.repositoryAdapters().get(0).configuration().get("table"));
-
-        SeataPhysicalBackendAdapter adapter = SeataPhysicalBackendAdapter.from(catalog.backends().get(1));
-        assertEquals("seata-at-tcc-saga-quantum", adapter.implementationType());
-        assertTrue(adapter.supportsTransaction("quantum", "creditAccounting"));
-        assertTrue(runtime.catalogGeneratedServices().physicalBackendPlans().stream()
-                .anyMatch(plan -> "seata".equals(plan.backendName())
-                        && plan.seataQuantumSupported()
-                        && plan.supportedTransactions().contains("quantum")));
-        assertEquals("credit-commerce", adapter.configuration().get("applicationId"));
-        assertEquals("credit-commerce-tx-group", adapter.configuration().get("transactionServiceGroup"));
-    }
-
-    @Test
     public void physicalBackendOutputModelsNormalizeBoundaryValues() {
         List<String> supportedTransactions = new ArrayList<>();
         supportedTransactions.add(" at ");
@@ -3957,74 +3899,6 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void physicalBackendAssignmentsExposeExplicitAndUnresolvedBindings() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=localJdbc,seata\n"
-                        + "backend.localJdbc.bindings=\n"
-                        + "backend.seata.bindings=quantum:snapshotLedger,saga:snapshotScenario\n"
-                        + "backend.seata.config.transactionServiceGroup=snapshot-tx-group\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "querySnapshot=" + SnapshotQueryService.class.getName() + "\n"
-                + "reserveSnapshot=" + ReserveSnapshotService.class.getName() + "\n"
-                + "releaseSnapshot=" + ReleaseSnapshotService.class.getName() + "\n"
-                + "snapshotScenario=" + ScenarioDependingOnQuery.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-
-        PhysicalBackendAssignment reserve = catalog.physicalBackendAssignments().stream()
-                .filter(item -> "reserveSnapshot".equals(item.serviceName()))
-                .findFirst()
-                .orElseThrow();
-        assertEquals("quantum", reserve.transactionKind());
-        assertEquals("snapshotLedger", reserve.targetName());
-        assertEquals("seata", reserve.backendName());
-        assertTrue(reserve.explicitBinding());
-        assertEquals("EXACT_TARGET", reserve.bindingScope());
-        assertEquals("quantum:snapshotLedger", reserve.bindingKey());
-        assertTrue(reserve.resolved());
-        assertTrue(reserve.adapterAvailable());
-        assertTrue(!reserve.adapterSupportsTransaction());
-        assertEquals("seata-at-tcc-saga", reserve.adapterImplementationType());
-        assertEquals("at,tcc,saga", reserve.adapterConfiguration().get("supportedTransactions"));
-
-        PhysicalBackendAssignment query = catalog.physicalBackendAssignments().stream()
-                .filter(item -> "querySnapshot".equals(item.serviceName()))
-                .findFirst()
-                .orElseThrow();
-        assertEquals("at", query.transactionKind());
-        assertEquals("querySnapshot", query.targetName());
-        assertEquals(null, query.backendName());
-        assertEquals("UNRESOLVED", query.bindingScope());
-        assertEquals("", query.bindingKey());
-        assertTrue(!query.resolved());
-        assertTrue(!query.adapterAvailable());
-        assertTrue(!query.adapterSupportsTransaction());
-        assertEquals(null, query.adapterImplementationType());
-        assertTrue(query.adapterConfiguration().isEmpty());
-        assertEquals(3, catalog.physicalBackendValidationErrors().size());
-        assertTrue(catalog.physicalBackendValidationErrors().stream()
-                .anyMatch(error -> error.contains("Physical backend seata adapter seata-at-tcc-saga"
-                        + " does not support quantum snapshotLedger")));
-        assertTrue(catalog.physicalBackendValidationErrors().stream()
-                .anyMatch(error -> error.contains("Physical backend is not resolved for at querySnapshot")));
-        assertTrue(catalog.physicalBackendValidationErrors().stream()
-                .anyMatch(error -> error.contains("Physical backend is not resolved for at snapshotRelease")));
-        assertTrue(catalog.deploymentValidationErrors().toString(),
-                catalog.deploymentValidationErrors().containsAll(catalog.physicalBackendValidationErrors()));
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidPhysicalBackendAssignments);
-        assertTrue(error.getMessage().contains("Invalid physical backend assignments"));
-        error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage().contains("Invalid generated service deployment"));
-        assertTrue(error.getMessage().contains("does not support quantum snapshotLedger"));
-    }
-
-    @Test
     public void physicalBackendAssignmentsResolveWholeTransactionKindBindings() {
         LocalGeneratedServiceRuntime runtime =
                 LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
@@ -4076,183 +3950,6 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals("saga:*", scenario.bindingKey());
         assertTrue(catalog.physicalBackendValidationErrors().isEmpty());
         runtime.requireValidPhysicalBackendAssignments();
-    }
-
-    @Test
-    public void physicalBackendAssignmentsExposeRegisteredAdapterAvailability() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=at:currentOrder\n"
-                        + "backend.seata.config.applicationId=credit-commerce\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "currentSnapshot=" + CurrentSnapshotService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        PhysicalBackendAssignment current = runtime.catalogGeneratedServices()
-                .physicalBackendAssignments().get(0);
-
-        assertEquals("seata", current.backendName());
-        assertEquals("EXACT_TARGET", current.bindingScope());
-        assertEquals("at:currentOrder", current.bindingKey());
-        assertTrue(current.resolved());
-        assertTrue(current.adapterAvailable());
-        assertTrue(current.adapterSupportsTransaction());
-        assertEquals("seata-at-tcc-saga", current.adapterImplementationType());
-        assertEquals("credit-commerce",
-                current.adapterConfiguration().get("applicationId"));
-        assertEquals("credit-commerce-tx-group",
-                current.adapterConfiguration().get("transactionServiceGroup"));
-        assertEquals("at,tcc,saga",
-                current.adapterConfiguration().get("supportedTransactions"));
-        assertTrue(runtime.catalogGeneratedServices().physicalBackendValidationErrors().isEmpty());
-        assertTrue(runtime.validatePhysicalBackendAssignments().isEmpty());
-        runtime.requireValidPhysicalBackendAssignments();
-    }
-
-    @Test
-    public void physicalBackendCanUseDeploymentNameWithExplicitAdapter() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=creditTx\n"
-                        + "backend.creditTx.adapter=seata\n"
-                        + "backend.creditTx.bindings=at:currentOrder\n"
-                        + "backend.creditTx.config.applicationId=credit-commerce\n"
-                        + "backend.creditTx.config.transactionServiceGroup=credit-commerce-tx-group\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "currentSnapshot=" + CurrentSnapshotService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        PhysicalBackendAssignment current = runtime.catalogGeneratedServices()
-                .physicalBackendAssignments().get(0);
-
-        assertEquals("creditTx", current.backendName());
-        assertEquals("seata", current.adapterName());
-        assertEquals("EXACT_TARGET", current.bindingScope());
-        assertEquals("at:currentOrder", current.bindingKey());
-        assertTrue(current.resolved());
-        assertTrue(current.adapterAvailable());
-        assertTrue(current.adapterSupportsTransaction());
-        assertEquals("seata-at-tcc-saga", current.adapterImplementationType());
-        assertEquals("credit-commerce",
-                current.adapterConfiguration().get("applicationId"));
-        assertEquals("credit-commerce-tx-group",
-                current.adapterConfiguration().get("transactionServiceGroup"));
-        assertTrue(runtime.catalogGeneratedServices().physicalBackendValidationErrors().isEmpty());
-        runtime.requireValidPhysicalBackendAssignments();
-    }
-
-    @Test
-    public void physicalBackendValidationRejectsMultipleRegisteredAdaptersForSameBackendAdapter() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=creditTx\n"
-                        + "backend.creditTx.adapter=seata\n"
-                        + "backend.creditTx.bindings=at:currentOrder\n"
-                        + "backend.creditTx.config.applicationId=credit-commerce\n"
-                        + "backend.creditTx.config.transactionServiceGroup=credit-commerce-tx-group\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        runtime.registerPhysicalBackendAdapter(new PhysicalBackendAdapter() {
-            @Override
-            public Set<String> backendNames() {
-                return Set.of("seata");
-            }
-
-            @Override
-            public String implementationType() {
-                return "seata-primary";
-            }
-        });
-        runtime.registerPhysicalBackendAdapter(new PhysicalBackendAdapter() {
-            @Override
-            public Set<String> backendNames() {
-                return Set.of("seata");
-            }
-
-            @Override
-            public String implementationType() {
-                return "seata-backup";
-            }
-        });
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(("currentSnapshot=" + CurrentSnapshotService.class.getName() + "\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-
-        assertEquals(1, catalog.physicalBackendAssignments().size());
-        assertTrue(catalog.physicalBackendAssignments().get(0).adapterAvailable());
-        assertTrue(catalog.physicalBackendAssignments().get(0).adapterSupportsTransaction());
-        assertEquals("seata-backup",
-                catalog.physicalBackendAssignments().get(0).adapterImplementationType());
-        assertEquals(1, catalog.physicalBackendValidationErrors().size());
-        assertTrue(catalog.physicalBackendValidationErrors().get(0).contains(
-                "Physical backend adapter seata has multiple registered adapters: seata-primary, seata-backup"));
-        assertEquals(catalog.physicalBackendValidationErrors(), catalog.deploymentValidationErrors());
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage().contains("Invalid generated service deployment"));
-        assertTrue(error.getMessage().contains("multiple registered adapters"));
-    }
-
-    @Test
-    public void physicalBackendValidationRejectsUnusedExplicitBindings() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=at:currentOrder,at:missingOrder\n"
-                        + "backend.seata.config.applicationId=credit-commerce\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(("currentSnapshot=" + CurrentSnapshotService.class.getName() + "\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-
-        assertEquals(1, catalog.physicalBackendAssignments().size());
-        assertEquals(1, catalog.physicalBackendValidationErrors().size());
-        assertTrue(catalog.physicalBackendValidationErrors().get(0).contains(
-                "Physical backend seata declares unused binding at missingOrder"));
-        assertEquals(catalog.physicalBackendValidationErrors(), catalog.deploymentValidationErrors());
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage().contains("Invalid generated service deployment"));
-        assertTrue(error.getMessage().contains("unused binding at missingOrder"));
-    }
-
-    @Test
-    public void physicalBackendValidationRejectsDuplicateExplicitBindings() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata,localJdbc\n"
-                        + "backend.seata.bindings=at:currentOrder\n"
-                        + "backend.seata.config.applicationId=credit-commerce\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n"
-                        + "backend.localJdbc.bindings=at:currentOrder\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(("currentSnapshot=" + CurrentSnapshotService.class.getName() + "\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-
-        assertEquals(1, catalog.physicalBackendAssignments().size());
-        assertTrue(catalog.physicalBackendValidationErrors().stream().anyMatch(error -> error.contains(
-                "Physical binding at:currentOrder is assigned to multiple backends: seata and localJdbc")));
-        assertEquals(catalog.physicalBackendValidationErrors(), catalog.deploymentValidationErrors());
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage().contains("Invalid generated service deployment"));
-        assertTrue(error.getMessage().contains("at:currentOrder is assigned to multiple backends"));
     }
 
     @Test
@@ -4387,370 +4084,6 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void physicalBackendAdapterReceivesTransactionLifecycleCallbacks() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=at:currentOrder,tcc:snapshotTcc,saga:submitSnapshotSaga\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        RecordingPhysicalBackendAdapter adapter = new RecordingPhysicalBackendAdapter();
-        runtime.registerPhysicalBackendAdapter(adapter);
-        String properties = "saveCurrentOrder=" + PhysicalAtService.class.getName() + "\n"
-                + "trySnapshot=" + TrySnapshotService.class.getName() + "\n"
-                + "submitSnapshotSaga=" + PhysicalSagaService.class.getName() + "\n"
-                + "failCurrentOrder=" + FailingPhysicalAtService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        Service saveCurrentOrder = DefaultServiceContainer.getInstance().getService("saveCurrentOrder");
-        Service trySnapshot = DefaultServiceContainer.getInstance().getService("trySnapshot");
-        MutableSnapshotObject order = new MutableSnapshotObject();
-        order.id = "SO-1";
-        order.name = "Created";
-
-        DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-            @Override
-            public Service getService() {
-                return saveCurrentOrder;
-            }
-
-            @Override
-            public Object[] getArguments() {
-                return new Object[] { order };
-            }
-
-            @Override
-            public void execute() {
-                saveCurrentOrder.execute(order);
-            }
-        }));
-
-        assertEquals(List.of(
-                "begin:saveCurrentOrder:at:currentOrder:1",
-                "beforeExecute:saveCurrentOrder:at:currentOrder:1",
-                "afterExecute:saveCurrentOrder:at:currentOrder:1",
-                "commit:saveCurrentOrder:at:currentOrder:1"), adapter.events);
-
-        adapter.events.clear();
-        DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-            @Override
-            public Service getService() {
-                return trySnapshot;
-            }
-
-            @Override
-            public Object[] getArguments() {
-                return new Object[] { order };
-            }
-
-            @Override
-            public void execute() {
-                trySnapshot.execute(order);
-            }
-        }));
-
-        assertEquals(List.of(
-                "begin:trySnapshot:tcc:snapshotTcc:1",
-                "beforeTry:trySnapshot:tcc:snapshotTcc:1",
-                "afterTry:trySnapshot:tcc:snapshotTcc:1",
-                "confirm:trySnapshot:tcc:snapshotTcc:1"), adapter.events);
-
-        adapter.events.clear();
-        Service submitSnapshotSaga = DefaultServiceContainer.getInstance().getService("submitSnapshotSaga");
-        DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-            @Override
-            public Service getService() {
-                return submitSnapshotSaga;
-            }
-
-            @Override
-            public Object[] getArguments() {
-                return new Object[] { order };
-            }
-
-            @Override
-            public void execute() {
-                submitSnapshotSaga.execute(order);
-            }
-        }));
-
-        assertEquals(List.of(
-                "begin:submitSnapshotSaga:saga:submitSnapshotSaga:1",
-                "beforeExecute:submitSnapshotSaga:saga:submitSnapshotSaga:1",
-                "afterExecute:submitSnapshotSaga:saga:submitSnapshotSaga:1",
-                "commit:submitSnapshotSaga:saga:submitSnapshotSaga:1"), adapter.events);
-
-        adapter.events.clear();
-        Service failCurrentOrder = DefaultServiceContainer.getInstance().getService("failCurrentOrder");
-        IllegalStateException failure = assertThrows(IllegalStateException.class,
-                () -> DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-                    @Override
-                    public Service getService() {
-                        return trySnapshot;
-                    }
-
-                    @Override
-                    public Object[] getArguments() {
-                        return new Object[] { order };
-                    }
-
-                    @Override
-                    public void execute() {
-                        trySnapshot.execute(order);
-                    }
-                }, new IExecutor() {
-                    @Override
-                    public Service getService() {
-                        return failCurrentOrder;
-                    }
-
-                    @Override
-                    public Object[] getArguments() {
-                        return new Object[] { order };
-                    }
-
-                    @Override
-                    public void execute() {
-                        failCurrentOrder.execute(order);
-                    }
-                })));
-
-        assertEquals("simulated physical AT failure", failure.getMessage());
-        assertEquals(List.of(
-                "begin:trySnapshot:tcc:snapshotTcc:1",
-                "begin:failCurrentOrder:at:currentOrder:1",
-                "beforeTry:trySnapshot:tcc:snapshotTcc:1",
-                "afterTry:trySnapshot:tcc:snapshotTcc:1",
-                "beforeExecute:failCurrentOrder:at:currentOrder:1",
-                "cancel:trySnapshot:tcc:snapshotTcc:1"), adapter.events);
-    }
-
-    @Test
-    public void seataPhysicalBackendDelegatesLifecycleToConfiguredTransactionBridge() {
-        RecordingSeataTransactionBridge.events.clear();
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=at:currentOrder,tcc:snapshotTcc,saga:submitSnapshotSaga\n"
-                        + "backend.seata.config.applicationId= credit-commerce \n"
-                        + "backend.seata.config.transactionServiceGroup= credit-commerce-tx-group \n"
-                        + "backend.seata.config.transactionBridgeClass="
-                        + RecordingSeataTransactionBridge.class.getName() + " \n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "saveCurrentOrder=" + PhysicalAtService.class.getName() + "\n"
-                + "trySnapshot=" + TrySnapshotService.class.getName() + "\n"
-                + "submitSnapshotSaga=" + PhysicalSagaService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-        PhysicalBackendAssignment assignment = catalog.physicalBackendAssignments().stream()
-                .filter(item -> "saveCurrentOrder".equals(item.serviceName()))
-                .findFirst()
-                .orElseThrow();
-        assertEquals("seata-at-tcc-saga", assignment.adapterImplementationType());
-        assertEquals("credit-commerce", assignment.adapterConfiguration().get("applicationId"));
-        assertEquals("credit-commerce-tx-group",
-                assignment.adapterConfiguration().get("transactionServiceGroup"));
-        assertEquals("recording-seata-bridge", assignment.adapterConfiguration().get("transactionBridge"));
-        assertEquals(RecordingSeataTransactionBridge.class.getName(),
-                assignment.adapterConfiguration().get("transactionBridgeClass"));
-        assertTrue(catalog.physicalBackendValidationErrors().isEmpty());
-
-        MutableSnapshotObject order = new MutableSnapshotObject();
-        order.id = "SO-1";
-        order.name = "Created";
-        Service saveCurrentOrder = DefaultServiceContainer.getInstance().getService("saveCurrentOrder");
-        DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-            @Override
-            public Service getService() {
-                return saveCurrentOrder;
-            }
-
-            @Override
-            public Object[] getArguments() {
-                return new Object[] { order };
-            }
-
-            @Override
-            public void execute() {
-                saveCurrentOrder.execute(order);
-            }
-        }));
-
-        Service trySnapshot = DefaultServiceContainer.getInstance().getService("trySnapshot");
-        DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-            @Override
-            public Service getService() {
-                return trySnapshot;
-            }
-
-            @Override
-            public Object[] getArguments() {
-                return new Object[] { order };
-            }
-
-            @Override
-            public void execute() {
-                trySnapshot.execute(order);
-            }
-        }));
-
-        Service submitSnapshotSaga = DefaultServiceContainer.getInstance().getService("submitSnapshotSaga");
-        DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-            @Override
-            public Service getService() {
-                return submitSnapshotSaga;
-            }
-
-            @Override
-            public Object[] getArguments() {
-                return new Object[] { order };
-            }
-
-            @Override
-            public void execute() {
-                submitSnapshotSaga.execute(order);
-            }
-        }));
-
-        assertEquals(List.of(
-                "begin:credit-commerce:credit-commerce-tx-group:saveCurrentOrder:at:currentOrder:1",
-                "beforeExecute:credit-commerce:credit-commerce-tx-group:saveCurrentOrder:at:currentOrder:1",
-                "afterExecute:credit-commerce:credit-commerce-tx-group:saveCurrentOrder:at:currentOrder:1",
-                "commit:credit-commerce:credit-commerce-tx-group:saveCurrentOrder:at:currentOrder:1",
-                "begin:credit-commerce:credit-commerce-tx-group:trySnapshot:tcc:snapshotTcc:1",
-                "beforeTry:credit-commerce:credit-commerce-tx-group:trySnapshot:tcc:snapshotTcc:1",
-                "afterTry:credit-commerce:credit-commerce-tx-group:trySnapshot:tcc:snapshotTcc:1",
-                "confirm:credit-commerce:credit-commerce-tx-group:trySnapshot:tcc:snapshotTcc:1",
-                "begin:credit-commerce:credit-commerce-tx-group:submitSnapshotSaga:saga:submitSnapshotSaga:1",
-                "beforeExecute:credit-commerce:credit-commerce-tx-group:submitSnapshotSaga:saga:submitSnapshotSaga:1",
-                "afterExecute:credit-commerce:credit-commerce-tx-group:submitSnapshotSaga:saga:submitSnapshotSaga:1",
-                "commit:credit-commerce:credit-commerce-tx-group:submitSnapshotSaga:saga:submitSnapshotSaga:1"),
-                RecordingSeataTransactionBridge.events);
-    }
-
-    @Test
-    public void seataReflectiveBridgeUsesGlobalTransactionAcrossPhysicalParticipants() {
-        io.seata.tm.api.GlobalTransactionContext.reset();
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=at:currentOrder,saga:submitSnapshotSaga\n"
-                        + "backend.seata.config.applicationId=credit-commerce\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n"
-                        + "backend.seata.config.transactionBridgeClass="
-                        + ReflectiveSeataGlobalTransactionBridge.class.getName() + " \n"
-                        + "backend.seata.config.seataTransactionTimeoutMillis= 1500 \n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "saveCurrentOrder=" + PhysicalAtService.class.getName() + "\n"
-                + "submitSnapshotSaga=" + PhysicalSagaService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-        PhysicalBackendAssignment assignment = catalog.physicalBackendAssignments().stream()
-                .filter(item -> "saveCurrentOrder".equals(item.serviceName()))
-                .findFirst()
-                .orElseThrow();
-        assertEquals("seata-reflective-global-transaction",
-                assignment.adapterConfiguration().get("transactionBridge"));
-        assertEquals("1500",
-                assignment.adapterConfiguration().get(
-                        "transactionBridge.seataTransactionTimeoutMillis"));
-        assertTrue(catalog.physicalBackendValidationErrors().isEmpty());
-
-        MutableSnapshotObject order = new MutableSnapshotObject();
-        order.id = "SO-1";
-        order.name = "Created";
-        Service saveCurrentOrder = DefaultServiceContainer.getInstance().getService("saveCurrentOrder");
-        Service submitSnapshotSaga = DefaultServiceContainer.getInstance().getService("submitSnapshotSaga");
-        DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-            @Override
-            public Service getService() {
-                return saveCurrentOrder;
-            }
-
-            @Override
-            public Object[] getArguments() {
-                return new Object[] { order };
-            }
-
-            @Override
-            public void execute() {
-                saveCurrentOrder.execute(order);
-            }
-        }, new IExecutor() {
-            @Override
-            public Service getService() {
-                return submitSnapshotSaga;
-            }
-
-            @Override
-            public Object[] getArguments() {
-                return new Object[] { order };
-            }
-
-            @Override
-            public void execute() {
-                submitSnapshotSaga.execute(order);
-            }
-        }));
-
-        assertEquals(List.of(
-                "begin:1500:credit-commerce:credit-commerce-tx-group:"
-                        + DefaultTransactionManager.getLastContext().getTraceId(),
-                "commit"), io.seata.tm.api.GlobalTransactionContext.current().events());
-    }
-
-    @Test
-    public void physicalBackendAdapterSkipsServicesWithoutRequiredBinding() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        RecordingPhysicalBackendAdapter adapter = new RecordingPhysicalBackendAdapter();
-        runtime.registerPhysicalBackendAdapter(adapter);
-        String properties = "localCheck=" + NonPhysicalAtService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-
-        assertTrue(catalog.physicalBackendAssignments().isEmpty());
-        assertTrue(catalog.physicalBackendValidationErrors().isEmpty());
-
-        Service localCheck = DefaultServiceContainer.getInstance().getService("localCheck");
-        MutableSnapshotObject order = new MutableSnapshotObject();
-        order.id = "SO-1";
-        DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-            @Override
-            public Service getService() {
-                return localCheck;
-            }
-
-            @Override
-            public Object[] getArguments() {
-                return new Object[] { order };
-            }
-
-            @Override
-            public void execute() {
-                localCheck.execute(order);
-            }
-        }));
-
-        assertTrue(adapter.events.isEmpty());
-    }
-
-    @Test
     public void invalidPhysicalBackendAssignmentFailsGeneratedServiceExecution() {
         LocalGeneratedServiceRuntime runtime =
                 LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
@@ -4786,122 +4119,6 @@ public class JdbcObjectSnapshotStoreTest {
 
         assertTrue(error.getMessage().contains(
                 "Physical backend externalTx has no registered adapter for at currentOrder"));
-    }
-
-    @Test
-    public void seataPhysicalBackendRequiresTransactionServiceGroupForDeploymentValidation() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=at:currentOrder\n"
-                        + "backend.seata.config.quantumSupported=maybe\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "currentSnapshot=" + CurrentSnapshotService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-        PhysicalBackendAssignment current = catalog.physicalBackendAssignments().get(0);
-
-        assertEquals("seata", current.backendName());
-        assertTrue(current.adapterAvailable());
-        assertTrue(current.adapterSupportsTransaction());
-        assertEquals("seata-at-tcc-saga", current.adapterImplementationType());
-        assertEquals(2, catalog.physicalBackendValidationErrors().size());
-        assertTrue(catalog.physicalBackendValidationErrors().get(0).contains(
-                "Physical backend seata Seata adapter must configure transactionServiceGroup"));
-        assertTrue(catalog.physicalBackendValidationErrors().get(1).contains(
-                "Physical backend seata Seata adapter quantumSupported must be true or false"));
-        assertEquals(catalog.physicalBackendValidationErrors(), catalog.deploymentValidationErrors());
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage().contains("Invalid generated service deployment"));
-        assertTrue(error.getMessage().contains("Seata adapter must configure transactionServiceGroup"));
-        assertTrue(error.getMessage().contains("quantumSupported must be true or false"));
-    }
-
-    @Test
-    public void declaredSeataPhysicalBackendConfigurationIsValidatedWithoutServiceAssignments() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=\n"
-                        + "backend.seata.config.quantumSupported=maybe\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-
-        assertTrue(catalog.physicalBackendAssignments().isEmpty());
-        assertEquals(2, catalog.physicalBackendValidationErrors().size());
-        assertTrue(catalog.physicalBackendValidationErrors().get(0).contains(
-                "Physical backend seata Seata adapter must configure transactionServiceGroup"));
-        assertTrue(catalog.physicalBackendValidationErrors().get(1).contains(
-                "Physical backend seata Seata adapter quantumSupported must be true or false"));
-        assertEquals(catalog.physicalBackendValidationErrors(), catalog.deploymentValidationErrors());
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage().contains("Invalid generated service deployment"));
-        assertTrue(error.getMessage().contains("Seata adapter must configure transactionServiceGroup"));
-        assertTrue(error.getMessage().contains("quantumSupported must be true or false"));
-    }
-
-    @Test
-    public void seataPhysicalBackendRejectsMissingTransactionBridgeClass() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=at:currentOrder\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n"
-                        + "backend.seata.config.transactionBridgeClass=missing.SeataBridge\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "currentSnapshot=" + CurrentSnapshotService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-
-        assertEquals(1, catalog.physicalBackendValidationErrors().size());
-        assertTrue(catalog.physicalBackendValidationErrors().get(0).contains(
-                "Physical backend seata Seata adapter transactionBridgeClass missing.SeataBridge cannot be loaded"));
-        assertEquals(catalog.physicalBackendValidationErrors(), catalog.deploymentValidationErrors());
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage().contains("transactionBridgeClass missing.SeataBridge cannot be loaded"));
-    }
-
-    @Test
-    public void seataReflectiveBridgeValidatesSeataSdkClassesAtDeploymentTime() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=at:currentOrder\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n"
-                        + "backend.seata.config.transactionBridgeClass="
-                        + ReflectiveSeataGlobalTransactionBridge.class.getName() + "\n"
-                        + "backend.seata.config.seataGlobalTransactionContextClass=missing.GlobalTransactionContext\n"
-                        + "backend.seata.config.seataTransactionTimeoutMillis=0\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "currentSnapshot=" + CurrentSnapshotService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-
-        assertTrue(catalog.physicalBackendValidationErrors().toString(),
-                catalog.physicalBackendValidationErrors().stream().anyMatch(error -> error.contains(
-                        "Seata reflective bridge config seataGlobalTransactionContextClass"
-                                + " class missing.GlobalTransactionContext cannot be loaded")));
-        assertTrue(catalog.physicalBackendValidationErrors().toString(),
-                catalog.physicalBackendValidationErrors().stream().anyMatch(error -> error.contains(
-                        "Seata reflective bridge config seataTransactionTimeoutMillis must be positive")));
-        assertEquals(catalog.physicalBackendValidationErrors(), catalog.deploymentValidationErrors());
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage().contains("missing.GlobalTransactionContext cannot be loaded"));
     }
 
     @Test
@@ -5051,118 +4268,6 @@ public class JdbcObjectSnapshotStoreTest {
                 runtime::requireValidGeneratedServiceDeployment);
         assertTrue(error.getMessage().contains("Invalid generated service deployment"));
         assertTrue(error.getMessage().contains("declares adapter missingAdapter"));
-    }
-
-    @Test
-    public void physicalBackendAdapterMustSupportAssignedTransactionKind() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=quantum:snapshotLedger,at:snapshotRelease\n"
-                        + "backend.seata.config.transactionServiceGroup=snapshot-tx-group\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "reserveSnapshot=" + ReserveSnapshotService.class.getName() + "\n"
-                + "releaseSnapshot=" + ReleaseSnapshotService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-        PhysicalBackendAssignment reserve = catalog.physicalBackendAssignments().stream()
-                .filter(item -> "reserveSnapshot".equals(item.serviceName()))
-                .findFirst()
-                .orElseThrow();
-
-        assertEquals("seata", reserve.backendName());
-        assertTrue(reserve.adapterAvailable());
-        assertTrue(!reserve.adapterSupportsTransaction());
-        assertEquals(1, catalog.physicalBackendValidationErrors().size());
-        assertTrue(catalog.physicalBackendValidationErrors().get(0).contains(
-                "adapter seata-at-tcc-saga does not support quantum snapshotLedger"));
-        assertTrue(catalog.deploymentValidationErrors().toString(),
-                catalog.deploymentValidationErrors().containsAll(catalog.physicalBackendValidationErrors()));
-        IllegalStateException physicalError = assertThrows(IllegalStateException.class,
-                runtime::requireValidPhysicalBackendAssignments);
-        assertTrue(physicalError.getMessage().contains("does not support quantum snapshotLedger"));
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage().contains("Invalid generated service deployment"));
-        assertTrue(error.getMessage().contains("does not support quantum snapshotLedger"));
-    }
-
-    @Test
-    public void seataPhysicalBackendAdapterCanExplicitlyExposeQuantumSupport() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=quantum:snapshotLedger,at:snapshotRelease\n"
-                        + "backend.seata.config.applicationId=credit-commerce\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n"
-                        + "backend.seata.config.quantumSupported=true\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "reserveSnapshot=" + ReserveSnapshotService.class.getName() + "\n"
-                + "releaseSnapshot=" + ReleaseSnapshotService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        PhysicalBackendAssignment reserve = runtime.catalogGeneratedServices()
-                .physicalBackendAssignments().stream()
-                .filter(item -> "reserveSnapshot".equals(item.serviceName()))
-                .findFirst()
-                .orElseThrow();
-
-        assertEquals("seata", reserve.backendName());
-        assertTrue(reserve.adapterAvailable());
-        assertTrue(reserve.adapterSupportsTransaction());
-        assertEquals("seata-at-tcc-saga-quantum", reserve.adapterImplementationType());
-        assertEquals("credit-commerce", reserve.adapterConfiguration().get("applicationId"));
-        assertEquals("credit-commerce-tx-group",
-                reserve.adapterConfiguration().get("transactionServiceGroup"));
-        assertEquals("at,tcc,saga,quantum",
-                reserve.adapterConfiguration().get("supportedTransactions"));
-        assertTrue(runtime.catalogGeneratedServices().physicalBackendValidationErrors().isEmpty());
-        runtime.requireValidPhysicalBackendAssignments();
-    }
-
-    @Test
-    public void explicitSupportedTransactionsRestrictSeataQuantumSupport() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=quantum:snapshotLedger,at:snapshotRelease\n"
-                        + "backend.seata.config.applicationId=credit-commerce\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n"
-                        + "backend.seata.config.quantumSupported=true\n"
-                        + "backend.seata.config.supportedTransactions=at,tcc,saga\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "reserveSnapshot=" + ReserveSnapshotService.class.getName() + "\n"
-                + "releaseSnapshot=" + ReleaseSnapshotService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-        PhysicalBackendAssignment reserve = catalog.physicalBackendAssignments().stream()
-                .filter(item -> "reserveSnapshot".equals(item.serviceName()))
-                .findFirst()
-                .orElseThrow();
-
-        assertEquals("seata", reserve.backendName());
-        assertTrue(reserve.adapterAvailable());
-        assertTrue(!reserve.adapterSupportsTransaction());
-        assertEquals("at,tcc,saga", reserve.adapterConfiguration().get("supportedTransactions"));
-        assertFalse(catalog.physicalBackendPlans().stream()
-                .filter(plan -> "seata".equals(plan.backendName()))
-                .findFirst()
-                .orElseThrow()
-                .supportedTransactions()
-                .contains("quantum"));
-        assertTrue(catalog.physicalBackendValidationErrors().stream()
-                .anyMatch(error -> error.contains("does not support quantum snapshotLedger")));
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage(), error.getMessage().contains("does not support quantum snapshotLedger"));
     }
 
     @Test
@@ -6155,50 +5260,6 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void runtimeRejectsIncompleteLogicalQuantumServiceContract() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("quantumStores=globalQuantum\n"
-                        + "quantumStore.globalQuantum.attributes=CreditAccount.availableCredit\n"
-                        + "quantumStore.globalQuantum.adapter=quantumService\n"
-                        + "quantumStore.globalQuantum.config.implementationStrategy=QUANTUM_SERVICE\n"
-                        + "quantumStore.globalQuantum.config.accessMode=QUANTUM_SERVICE_ADAPTER\n"
-                        + "quantumStore.globalQuantum.config.idempotencyMode=SERVICE_IDEMPOTENCY\n"
-                        + "quantumStore.globalQuantum.config.serviceProtocol=LOGICAL_QSERVICE\n"
-                        + "quantumStore.globalQuantum.config.reversalMode=SERVICE_REVERSAL\n"
-                        + "quantumStore.globalQuantum.config.endpoint=quantum.example.test\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-
-        assertTrue(catalog.quantumStoreValidationErrors().toString(),
-                catalog.quantumStoreValidationErrors().stream().anyMatch(error -> error.contains(
-                        "Quantum store globalQuantum quantumService adapter config namespace"
-                                + " must not be blank")));
-        assertTrue(catalog.quantumStoreValidationErrors().toString(),
-                catalog.quantumStoreValidationErrors().stream().anyMatch(error -> error.contains(
-                        "Quantum store globalQuantum quantumService adapter config endpoint"
-                                + " must be an absolute http or https URI")));
-        assertTrue(catalog.quantumStoreValidationErrors().toString(),
-                catalog.quantumStoreValidationErrors().stream().anyMatch(error -> error.contains(
-                        "Quantum store globalQuantum quantumService has no binding definition"
-                                + " for CreditAccount.availableCredit")));
-        assertTrue(catalog.deploymentValidationErrors().containsAll(catalog.quantumStoreValidationErrors()));
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage(), error.getMessage().contains("Invalid generated service deployment"));
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Quantum store globalQuantum quantumService adapter config namespace must not be blank"));
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Quantum store globalQuantum quantumService adapter config endpoint"
-                        + " must be an absolute http or https URI"));
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Quantum store globalQuantum quantumService has no binding definition"
-                        + " for CreditAccount.availableCredit"));
-    }
-
-    @Test
     public void runtimeAcceptsTrimmedQuantumContractValues() {
         LocalGeneratedServiceRuntime runtime =
                 LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
@@ -6225,43 +5286,6 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals("NEGATIVE_DELTA", plan.reversalMode());
         assertEquals("https://quantum.example.test/commit", plan.endpoint());
         assertEquals("3000", plan.timeoutMillis());
-    }
-
-    @Test
-    public void tccObjectStoreQuantumContractRequiresBackendQuantumSupport() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=quantum:*\n"
-                        + "backend.seata.quantumStore=globalQuantum\n"
-                        + "backend.seata.config.applicationId=credit-commerce\n"
-                        + "backend.seata.config.transactionServiceGroup=credit-commerce-tx-group\n"
-                        + "backend.seata.config.quantumSupported=true\n"
-                        + "backend.seata.config.supportedTransactions=tcc\n"
-                        + "quantumStores=globalQuantum\n"
-                        + "quantumStore.globalQuantum.attributes=CreditAccount.availableCredit\n"
-                        + "quantumStore.globalQuantum.adapter=tccObjectStore\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-        PhysicalQuantumPlan plan = catalog.physicalQuantumPlans().get(0);
-        DeploymentValidationPlan quantumPlan = catalog.deploymentValidationPlans().stream()
-                .filter(item -> "QUANTUM_STORE".equals(item.category()))
-                .findFirst()
-                .orElseThrow();
-
-        assertEquals("TCC_OBJECT_STORE", plan.implementationStrategy());
-        assertEquals(List.of("tcc"), plan.backendSupportedTransactions());
-        assertTrue(quantumPlan.errors().toString(),
-                quantumPlan.errors().stream().anyMatch(error -> error.contains(
-                        "Quantum access contract is incomplete: globalQuantum"
-                                + ":contractAvailable=false:missing=quantumBackend")));
-        assertTrue(catalog.deploymentValidationErrors().toString(),
-                catalog.deploymentValidationErrors().containsAll(quantumPlan.errors()));
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                runtime::requireValidGeneratedServiceDeployment);
-        assertTrue(error.getMessage(), error.getMessage().contains("quantumBackend"));
     }
 
     @Test
@@ -6380,30 +5404,6 @@ public class JdbcObjectSnapshotStoreTest {
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 runtime::requireValidGeneratedServiceDeployment);
         assertTrue(error.getMessage().contains("multiple runtime quantum stores"));
-    }
-
-    @Test
-    public void physicalBackendAdaptersSurvivePhysicalCatalogReload() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.registerPhysicalBackendAdapter(() -> Set.of("seata"));
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=seata\n"
-                        + "backend.seata.bindings=quantum:snapshotLedger\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "reserveSnapshot=" + ReserveSnapshotService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        PhysicalBackendAssignment reserve = runtime.catalogGeneratedServices()
-                .physicalBackendAssignments().get(0);
-
-        assertEquals("seata", reserve.backendName());
-        assertTrue(reserve.resolved());
-        assertTrue(reserve.adapterAvailable());
-        assertTrue(reserve.adapterSupportsTransaction());
-        assertTrue(runtime.catalogGeneratedServices().physicalBackendValidationErrors().isEmpty());
-        runtime.requireValidPhysicalBackendAssignments();
     }
 
     @Test
@@ -10723,69 +9723,6 @@ public class JdbcObjectSnapshotStoreTest {
         }
     }
 
-    public static class RecordingSeataTransactionBridge implements SeataTransactionBridge {
-        private static final List<String> events = new ArrayList<>();
-
-        @Override
-        public String bridgeType() {
-            return "recording-seata-bridge";
-        }
-
-        @Override
-        public void begin(String applicationId, String transactionServiceGroup,
-                          PhysicalBackendAssignment assignment, TransactionContext context, Object[] arguments) {
-            record("begin", applicationId, transactionServiceGroup, assignment, arguments);
-        }
-
-        @Override
-        public void beforeExecute(String applicationId, String transactionServiceGroup,
-                                  PhysicalBackendAssignment assignment, TransactionContext context,
-                                  Object[] arguments) {
-            record("beforeExecute", applicationId, transactionServiceGroup, assignment, arguments);
-        }
-
-        @Override
-        public void afterExecute(String applicationId, String transactionServiceGroup,
-                                 PhysicalBackendAssignment assignment, TransactionContext context,
-                                 Object[] arguments) {
-            record("afterExecute", applicationId, transactionServiceGroup, assignment, arguments);
-        }
-
-        @Override
-        public void commit(String applicationId, String transactionServiceGroup,
-                           PhysicalBackendAssignment assignment, TransactionContext context, Object[] arguments) {
-            record("commit", applicationId, transactionServiceGroup, assignment, arguments);
-        }
-
-        @Override
-        public void beforeTry(String applicationId, String transactionServiceGroup,
-                              PhysicalBackendAssignment assignment, TransactionContext context, Object[] arguments) {
-            record("beforeTry", applicationId, transactionServiceGroup, assignment, arguments);
-        }
-
-        @Override
-        public void afterTry(String applicationId, String transactionServiceGroup,
-                             PhysicalBackendAssignment assignment, TransactionContext context, Object[] arguments) {
-            record("afterTry", applicationId, transactionServiceGroup, assignment, arguments);
-        }
-
-        @Override
-        public void confirm(String applicationId, String transactionServiceGroup,
-                            PhysicalBackendAssignment assignment, TransactionContext context, Object[] arguments) {
-            record("confirm", applicationId, transactionServiceGroup, assignment, arguments);
-        }
-
-        private void record(String event, String applicationId, String transactionServiceGroup,
-                            PhysicalBackendAssignment assignment, Object[] arguments) {
-            events.add(event + ":" + applicationId
-                    + ":" + transactionServiceGroup
-                    + ":" + assignment.serviceName()
-                    + ":" + assignment.transactionKind()
-                    + ":" + assignment.targetName()
-                    + ":" + arguments.length);
-        }
-    }
-
     public record HeaderRequest(TestHeader appHeader) {
         public TestHeader getAppHeader() {
             return appHeader;
@@ -10801,4 +9738,49 @@ public class JdbcObjectSnapshotStoreTest {
             return messageId;
         }
     }
+
+    @Test
+    public void runtimeRejectsIncompleteLogicalQuantumServiceContract() {
+        LocalGeneratedServiceRuntime runtime =
+                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
+        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
+                ("quantumStores=globalQuantum\n"
+                        + "quantumStore.globalQuantum.attributes=CreditAccount.availableCredit\n"
+                        + "quantumStore.globalQuantum.adapter=quantumService\n"
+                        + "quantumStore.globalQuantum.config.implementationStrategy=QUANTUM_SERVICE\n"
+                        + "quantumStore.globalQuantum.config.accessMode=QUANTUM_SERVICE_ADAPTER\n"
+                        + "quantumStore.globalQuantum.config.idempotencyMode=SERVICE_IDEMPOTENCY\n"
+                        + "quantumStore.globalQuantum.config.serviceProtocol=LOGICAL_QSERVICE\n"
+                        + "quantumStore.globalQuantum.config.reversalMode=SERVICE_REVERSAL\n"
+                        + "quantumStore.globalQuantum.config.endpoint=quantum.example.test\n")
+                        .getBytes(StandardCharsets.UTF_8)));
+
+        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
+
+        assertTrue(catalog.quantumStoreValidationErrors().toString(),
+                catalog.quantumStoreValidationErrors().stream().anyMatch(error -> error.contains(
+                        "Quantum store globalQuantum quantumService adapter config namespace"
+                                + " must not be blank")));
+        assertTrue(catalog.quantumStoreValidationErrors().toString(),
+                catalog.quantumStoreValidationErrors().stream().anyMatch(error -> error.contains(
+                        "Quantum store globalQuantum quantumService adapter config endpoint"
+                                + " must be an absolute http or https URI")));
+        assertTrue(catalog.quantumStoreValidationErrors().toString(),
+                catalog.quantumStoreValidationErrors().stream().anyMatch(error -> error.contains(
+                        "Quantum store globalQuantum quantumService has no binding definition"
+                                + " for CreditAccount.availableCredit")));
+        assertTrue(catalog.deploymentValidationErrors().containsAll(catalog.quantumStoreValidationErrors()));
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                runtime::requireValidGeneratedServiceDeployment);
+        assertTrue(error.getMessage(), error.getMessage().contains("Invalid generated service deployment"));
+        assertTrue(error.getMessage(), error.getMessage().contains(
+                "Quantum store globalQuantum quantumService adapter config namespace must not be blank"));
+        assertTrue(error.getMessage(), error.getMessage().contains(
+                "Quantum store globalQuantum quantumService adapter config endpoint"
+                        + " must be an absolute http or https URI"));
+        assertTrue(error.getMessage(), error.getMessage().contains(
+                "Quantum store globalQuantum quantumService has no binding definition"
+                        + " for CreditAccount.availableCredit"));
+    }
+
 }

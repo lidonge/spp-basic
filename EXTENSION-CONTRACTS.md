@@ -131,3 +131,32 @@ Adapters need their own real commit, rollback and recovery evidence for the
 databases and topologies they support. Interface conformance and local H2 tests
 alone do not establish production XA/AT recovery or close a remote commit/receipt
 failure window.
+
+## EXT-5: deployment extensions
+
+Revision 2, 2026-12-06. Open Basic implements the single-process `LOCAL`
+deployment. Multi-process deployment, distributed transaction engines, the
+remote QService client and QService publishing are supplied by the closed
+module spp-distributed through the interfaces below, found with
+`java.util.ServiceLoader`. Without a provider the runtime keeps working for
+everything Basic implements and fails with
+[DistributedExtensions.required](appframe/src/main/java/com/servpp/service/extension/DistributedExtensions.java)
+("... requires spp-distributed on the classpath ...") when an APP/PHY feature
+needs one. Business S++ and APP/PHY sources compile unchanged.
+
+| Interface | Role |
+| --- | --- |
+| [DomainRemoteRouting](appframe/src/main/java/com/servpp/service/extension/DomainRemoteRouting.java) | Routes atomic calls to domains in other processes (`domainRoute`, `domainRpcToken`); [DomainServiceRouter](appframe/src/main/java/com/servpp/service/runtime/DomainServiceRouter.java) keeps local dispatch and call-site serials. |
+| [WebServerExtension](appframe/src/main/java/com/servpp/service/extension/WebServerExtension.java) | Adds internal endpoints to the generated web server (`/spp/atomic`, `/spp/deployment`); Basic serves `/api/`, `/spp/readiness` and static resources. |
+| [TransactionEngineProvider](appframe/src/main/java/com/servpp/service/transaction/distributed/TransactionEngineProvider.java) | A global transaction engine selected by a PHY backend `coordinator <name>` (DTM saga, TCC). |
+| [QuantumStoreAdapterFactory](appframe/src/main/java/com/servpp/service/extension/QuantumStoreAdapterFactory.java) | A PHY quantum store adapter Basic does not implement (`quantumService`, TCC settlement); its cross-domain system and coordinator identity enter [DeploymentContracts](appframe/src/main/java/com/servpp/service/runtime/DeploymentContracts.java). [QuantumSettlementService](appframe/src/main/java/com/servpp/service/quantum/settlement/QuantumSettlementService.java) states row locking and store-side amount evaluation. |
+| [RemoteServiceAdapterFactory](appframe/src/main/java/com/servpp/service/extension/RemoteServiceAdapterFactory.java) | A PHY `remote` adapter beyond Basic's `httpJson`, `openApiClient` and object-repository adapters. |
+| [HostedPushRuntime](appframe/src/main/java/com/servpp/service/extension/HostedPushRuntime.java) | Runs an APP push group in a hosted QService release; Basic runs the generated body locally. |
+| [QuantumStoreCapability](lang/src/main/java/com/servpp/lang/spi/QuantumStoreCapability.java) | Compile-time facts of a closed quantum store adapter: cross-domain system, coordinator identity, static checks and readiness labels. APP `@reserved` stays open syntax. |
+| [GeneratorArtifactHook](generator/src/main/java/com/servpp/generator/extension/GeneratorArtifactHook.java) | Generation inside each domain (for example TCC phase code), DDL columns of such stores, and artefacts after generation. |
+| [CliExtension](sdk-tools/basic-cli/src/main/java/com/servpp/sdk/basic/CliExtension.java) | Extra command-line commands (`calc deploy`, `prefab deploy`). |
+
+A provider must keep LOCAL semantics unchanged when its feature is not
+selected, and needs its own commit, rollback and recovery evidence for the
+topologies it supports.
+

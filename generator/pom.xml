@@ -100,6 +100,11 @@
     <build>
     <pluginManagement>
         <plugins>
+            <!-- Test fixtures (GeneratedDatabaseFixture and friends) reused by spp-distributed's generator tests. -->
+            <plugin>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions><execution><goals><goal>test-jar</goal></goals></execution></executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-plugin-plugin</artifactId>

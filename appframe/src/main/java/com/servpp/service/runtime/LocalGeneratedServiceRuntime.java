@@ -10,6 +10,7 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -9165,6 +9166,11 @@ public class LocalGeneratedServiceRuntime {
                 return;
             }
             if (!Set.of("jdbcQuantum", "jdbc-quantum").contains(store.adapterName())) {
+                if (isExtensionQuantumStoreKind(store.adapterName())) {
+                    // A store kind only a closed module implements: never settle it silently in the journal.
+                    physicalRuntime.setQuantumAccessAdapter(new com.servpp.service.extension.MissingQuantumStoreAdapter(
+                            "quantum store " + store.name() + " adapter " + store.adapterName()));
+                }
                 return;
             }
             if (!hasNonBlank(config, "datasourceUrl")
@@ -9386,7 +9392,32 @@ public class LocalGeneratedServiceRuntime {
         if (catalog.quantumStores().size() == 1) {
             return Optional.of(catalog.quantumStores().get(0));
         }
-        return Optional.empty();
+        return sharedExtensionQuantumStore(catalog.quantumStores());
+    }
+
+    /**
+     * Several quantum stores and no backend naming one: when they are all extension kinds (not a Basic same-process
+     * store) of one family, that is one store implementation over several domains (for example one TCC settlement per
+     * domain), so the first store installs it. The family is the factory that supports the adapter, or the adapter
+     * name when no factory is on the classpath, so that the install fails loudly instead of falling back to the
+     * same-process journal.
+     */
+    private Optional<PhysicalRuntimeCatalog.QuantumStore> sharedExtensionQuantumStore(
+            List<PhysicalRuntimeCatalog.QuantumStore> stores) {
+        if (stores.isEmpty()) return Optional.empty();
+        Set<Object> families = new HashSet<>();
+        for (PhysicalRuntimeCatalog.QuantumStore store : stores) {
+            if (!isExtensionQuantumStoreKind(store.adapterName())) return Optional.empty();
+            families.add(com.servpp.service.extension.QuantumStoreAdapterFactory.find(store.adapterName())
+                    .<Object>map(Object::getClass).orElse(store.adapterName()));
+        }
+        return families.size() == 1 ? Optional.of(stores.get(0)) : Optional.empty();
+    }
+
+    /** Whether {@code adapterName} is not one of the quantum stores open Basic implements in the same process. */
+    private boolean isExtensionQuantumStoreKind(String adapterName) {
+        return adapterName != null && !adapterName.isBlank() && !isLocalJdbcQuantumStore(adapterName)
+                && !"tccObjectStore".equals(adapterName);
     }
 
     private static String firstNonBlank(String first, String second) {

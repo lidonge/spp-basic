@@ -631,8 +631,12 @@ Do not treat every `after` callback as a database commit notification.
 The open basic SDK provides the language, business generator, public extension
 interfaces, basic persistence and optimistic conflict protection. Official
 request idempotency, scenario duplicate submission protection, change tracking,
-partial-update selection, invocation logging, automatic update scheduling and
-Seata integration are separate paid-edition implementations.
+partial-update selection, invocation logging and automatic update scheduling are
+separate paid-edition implementations. The basic SDK runs an application in one
+process (`LOCAL`); multi-process deployment (`domainRoute`), distributed
+transaction engines (DTM), the remote QService client and QService publishing
+are in the closed module spp-distributed (see the
+[deployment scope](../../README.md#deployment-scope-of-open-basic)).
 
 The [built-in technical services manual](../../sdk-tools/docs/builtin-technical-services.md)
 explains their prerequisites, independent APP switches and transaction boundaries.

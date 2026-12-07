@@ -184,7 +184,7 @@ public class SettlementQuantumAccessAdapterTest {
             QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
                     () -> adapter.commit(context(), boundary));
 
-            assertEquals(LogicalQuantumServiceResponse.Outcome.valueOf(outcome.name()), failure.getOutcome());
+            assertEquals(outcome, failure.getOutcome());
             assertEquals(QuantumEntanglementBoundary.Status.OPEN, boundary.getStatus());
             assertEquals(failure.getOutcome(), boundary.getQuantumServiceOutcome());
             adapter.rollback(context(), boundary);
@@ -234,14 +234,14 @@ public class SettlementQuantumAccessAdapterTest {
                 record("Account.balance", "A", "-10"), record("Order.balance", "B", "10"));
         QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
                 () -> adapter(failing, 3).commit(context(), boundary));
-        assertEquals(LogicalQuantumServiceResponse.Outcome.UNKNOWN, failure.getOutcome());
-        assertEquals(LogicalQuantumServiceResponse.Outcome.UNKNOWN, boundary.getQuantumServiceOutcome());
+        assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN, failure.getOutcome());
+        assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN, boundary.getQuantumServiceOutcome());
 
         FakeService mismatch = new FakeService(Outcome.SUCCESS);
         mismatch.echoKey = command -> new SettlementKey("commerce", "OTHER");
         QuantumEntanglementBoundary other = boundary(
                 record("Account.balance", "A", "-10"), record("Order.balance", "B", "10"));
-        assertEquals(LogicalQuantumServiceResponse.Outcome.UNKNOWN, assertThrows(
+        assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN, assertThrows(
                 QuantumServiceOutcomeException.class, () -> adapter(mismatch, 0).commit(context(), other)).getOutcome());
         assertEquals(QuantumEntanglementBoundary.Status.OPEN, other.getStatus());
     }
@@ -259,7 +259,7 @@ public class SettlementQuantumAccessAdapterTest {
             } else {
                 QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
                         () -> adapter(service, 3).commit(context(), boundary));
-                assertEquals(LogicalQuantumServiceResponse.Outcome.BUSINESS_FAILED, failure.getOutcome());
+                assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.BUSINESS_FAILED, failure.getOutcome());
                 assertTrue(failure.getMessage(), failure.getMessage().contains("LOWER_BOUND"));
             }
             assertEquals(1, service.commands.size());
@@ -274,7 +274,7 @@ public class SettlementQuantumAccessAdapterTest {
         QuantumServiceOutcomeException failure = assertThrows(QuantumServiceOutcomeException.class,
                 () -> adapter(stuck, 3).commit(context(), boundary(
                         record("Account.balance", "A", "-10"), record("Order.balance", "B", "10"))));
-        assertEquals(LogicalQuantumServiceResponse.Outcome.UNKNOWN, failure.getOutcome());
+        assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN, failure.getOutcome());
         assertEquals(1, stuck.commands.size());
 
         FakeService lost = new FakeService(Outcome.UNKNOWN, Outcome.SUCCESS);
@@ -292,7 +292,7 @@ public class SettlementQuantumAccessAdapterTest {
         QuantumServiceOutcomeException notReceived = assertThrows(QuantumServiceOutcomeException.class,
                 () -> adapter(noRetry, 0).commit(context(), boundary(
                         record("Account.balance", "A", "-10"), record("Order.balance", "B", "10"))));
-        assertEquals(LogicalQuantumServiceResponse.Outcome.NOT_RECEIVED, notReceived.getOutcome());
+        assertEquals(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.NOT_RECEIVED, notReceived.getOutcome());
         assertEquals(1, noRetry.commands.size());
     }
 
