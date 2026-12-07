@@ -224,6 +224,13 @@ Web ingress uses a browser identifier to scope duplicate handling and
 authenticated customer identity. Authentication and business authorization
 remain the host application's responsibilities.
 
+Web ingress status codes separate business answers from infrastructure. A business rejection keeps its 4xx status
+and its SPP code. `503 SPP_INFRA_UNAVAILABLE` means a store, peer domain or coordinator could not be reached
+and nothing took effect. `503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be completing,
+for example while a saga compensation is in flight. Both carry `Retry-After`. Retry with the same
+`X-SPP-Request-Serial` and the same idempotency key, so that the retry meets the earlier attempt instead of acting
+twice. Other request failures stay `400`.
+
 Record-level value interceptors (`intercept Entity { insert: service -> field; }`, serial numbers and context
 identifiers) are described in the [user guide](user-guide.md#technical-values-serial-numbers-context-identifiers-and-interceptors).
 
