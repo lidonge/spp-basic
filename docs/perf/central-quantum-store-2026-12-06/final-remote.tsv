@@ -1,0 +1,88 @@
+# 2026-12-07T12:37:54+08:00 remote standard  12:37:54 up 21:37,  4 users,  load average: 17.58, 12.90, 12.08
+# db=pgr legs=2 dist=hot  12:37:54 up 21:37,  3 users,  load average: 16.66, 12.79, 12.05
+BENCH	pgr	remote-standard	pg	legs=2	hot	callers=1	ops=1069	tps=214	p50=4546.1	p99=7558.4	p999=14364.9	max=20818.0	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=2678)	load1=15.46
+BENCH	pgr	remote-standard	pg	legs=2	hot	callers=4	ops=2126	tps=425	p50=9028.9	p99=21333.9	p999=68780.2	max=123520.1	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=6262)	load1=14.30
+BENCH	pgr	remote-standard	pg	legs=2	hot	callers=16	ops=2004	tps=401	p50=43304.5	p99=168581.2	p999=207010.3	max=228925.3	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=5936)	load1=13.26
+BENCH	pgr	remote-standard	pg	legs=2	hot	callers=64	ops=1763	tps=353	p50=122788.7	p99=895719.2	p999=1396306.0	max=1400476.0	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=5674)	load1=12.98
+# db=pgr legs=2 dist=spread  12:38:37 up 21:37,  4 users,  load average: 12.98, 12.31, 11.92
+BENCH	pgr	remote-standard	pg	legs=2	spread	callers=1	ops=1016	tps=203	p50=4778.3	p99=7574.5	p999=14353.0	max=17515.4	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=2590)	load1=12.12
+BENCH	pgr	remote-standard	pg	legs=2	spread	callers=4	ops=7884	tps=1577	p50=2367.3	p99=4015.0	p999=8801.2	max=13150.2	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=20678)	load1=13.35
+BENCH	pgr	remote-standard	pg	legs=2	spread	callers=16	ops=27713	tps=5542	p50=2738.8	p99=5510.6	p999=16438.9	max=47414.2	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=69638)	load1=13.97
+BENCH	pgr	remote-standard	pg	legs=2	spread	callers=64	ops=24149	tps=4830	p50=12340.1	p99=32526.6	p999=83386.7	max=123320.1	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=67826)	load1=17.06
+# db=pgr legs=6 dist=hot  12:39:19 up 21:38,  4 users,  load average: 17.06, 13.25, 12.24
+BENCH	pgr	remote-standard	pg	legs=6	hot	callers=1	ops=654	tps=131	p50=7743.1	p99=12303.4	p999=19503.2	max=19503.2	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=5166)	load1=15.05
+BENCH	pgr	remote-standard	pg	legs=6	hot	callers=4	ops=875	tps=175	p50=22953.4	p99=29292.2	p999=35008.8	max=35008.8	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=7608)	load1=14.05
+BENCH	pgr	remote-standard	pg	legs=6	hot	callers=16	ops=839	tps=168	p50=96047.6	p99=107628.9	p999=111861.3	max=111861.3	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=7362)	load1=13.35
+BENCH	pgr	remote-standard	pg	legs=6	hot	callers=64	ops=719	tps=144	p50=345270.4	p99=2479388.5	p999=3150599.2	max=3150599.2	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=7224)	load1=11.80
+# db=pgr legs=6 dist=spread  12:40:05 up 21:39,  4 users,  load average: 11.80, 12.41, 12.01
+BENCH	pgr	remote-standard	pg	legs=6	spread	callers=1	ops=529	tps=106	p50=9336.7	p99=13328.7	p999=17914.7	max=17914.7	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=4194)	load1=11.21
+BENCH	pgr	remote-standard	pg	legs=6	spread	callers=4	ops=4309	tps=862	p50=4473.4	p99=7357.0	p999=12645.5	max=14243.1	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=34218)	load1=10.94
+BENCH	pgr	remote-standard	pg	legs=6	spread	callers=16	ops=12685	tps=2537	p50=6163.2	p99=9384.4	p999=14164.6	max=16698.5	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=101718)	load1=11.47
+BENCH	pgr	remote-standard	pg	legs=6	spread	callers=64	ops=10453	tps=2091	p50=29753.2	p99=55086.3	p999=87490.9	max=120459.9	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=94656)	load1=15.55
+# done 2026-12-07T12:40:52+08:00
+# 2026-12-07T12:41:04+08:00 remote pro  12:41:04 up 21:40,  3 users,  load average: 13.77, 12.76, 12.14
+# db=pgr legs=2 dist=hot  12:41:04 up 21:40,  3 users,  load average: 13.47, 12.71, 12.13
+BENCH	pgr	remote-pro	pg	legs=2	hot	callers=1	ops=1121	tps=224	p50=4209.0	p99=7420.3	p999=19465.4	max=25087.5	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=2888)	load1=12.48
+BENCH	pgr	remote-pro	pg	legs=2	hot	callers=4	ops=8678	tps=1736	p50=2238.6	p99=3603.4	p999=13602.7	max=33095.5	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=23626)	load1=12.26
+BENCH	pgr	remote-pro	pg	legs=2	hot	callers=16	ops=33755	tps=6751	p50=2254.3	p99=3497.4	p999=16098.2	max=48929.9	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=92192)	load1=12.55
+BENCH	pgr	remote-pro	pg	legs=2	hot	callers=64	ops=63794	tps=12759	p50=4488.9	p99=10733.4	p999=73594.3	max=78321.3	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=178368)	load1=11.77
+# db=pgr legs=2 dist=spread  12:41:48 up 21:40,  3 users,  load average: 11.77, 12.36, 12.03
+BENCH	pgr	remote-pro	pg	legs=2	spread	callers=1	ops=1168	tps=234	p50=4148.5	p99=6744.7	p999=18885.1	max=28395.4	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=3034)	load1=10.96
+BENCH	pgr	remote-pro	pg	legs=2	spread	callers=4	ops=7994	tps=1599	p50=2437.4	p99=3630.4	p999=22535.9	max=32205.4	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=21974)	load1=10.28
+BENCH	pgr	remote-pro	pg	legs=2	spread	callers=16	ops=28708	tps=5741	p50=2659.2	p99=3830.4	p999=25380.7	max=54876.7	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=78460)	load1=9.71
+BENCH	pgr	remote-pro	pg	legs=2	spread	callers=64	ops=44524	tps=8905	p50=6859.5	p99=13000.9	p999=63038.1	max=63745.8	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=126976)	load1=9.14
+# db=pgr legs=6 dist=hot  12:42:31 up 21:41,  4 users,  load average: 9.14, 11.58, 11.78
+BENCH	pgr	remote-pro	pg	legs=6	hot	callers=1	ops=1048	tps=210	p50=4535.8	p99=7571.8	p999=15895.6	max=31140.7	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=8106)	load1=8.88
+BENCH	pgr	remote-pro	pg	legs=6	hot	callers=4	ops=8207	tps=1641	p50=2369.7	p99=3441.9	p999=4860.4	max=35419.9	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=66126)	load1=8.62
+BENCH	pgr	remote-pro	pg	legs=6	hot	callers=16	ops=20407	tps=4081	p50=3815.9	p99=5231.8	p999=48040.5	max=81135.7	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=175356)	load1=9.23
+BENCH	pgr	remote-pro	pg	legs=6	hot	callers=64	ops=31428	tps=6285	p50=9596.9	p99=19592.0	p999=116850.1	max=117751.8	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=281010)	load1=11.45
+# db=pgr legs=6 dist=spread  12:43:19 up 21:42,  3 users,  load average: 11.45, 11.70, 11.80
+BENCH	pgr	remote-pro	pg	legs=6	spread	callers=1	ops=1122	tps=224	p50=4122.9	p99=6870.0	p999=13530.6	max=34735.4	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=8592)	load1=10.22
+BENCH	pgr	remote-pro	pg	legs=6	spread	callers=4	ops=7646	tps=1529	p50=2565.5	p99=3781.0	p999=5678.6	max=31647.9	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=63300)	load1=9.81
+BENCH	pgr	remote-pro	pg	legs=6	spread	callers=16	ops=13368	tps=2674	p50=5949.5	p99=7270.4	p999=28637.7	max=28987.3	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=114660)	load1=9.45
+BENCH	pgr	remote-pro	pg	legs=6	spread	callers=64	ops=16117	tps=3223	p50=19591.8	p99=29686.1	p999=59206.4	max=60136.0	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=148920)	load1=8.55
+# done 2026-12-07T12:44:07+08:00
+# 2026-12-07T13:15:40+08:00 remote standard  13:15:40 up 22:14,  3 users,  load average: 12.10, 9.75, 9.21
+# db=pgd legs=2 dist=hot  13:15:41 up 22:14,  3 users,  load average: 12.10, 9.75, 9.21
+BENCH	pgd	remote-standard	pg	legs=2	hot	callers=1	ops=556	tps=111	p50=8733.7	p99=15482.2	p999=24833.7	max=24833.7	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=1472)	load1=11.01
+BENCH	pgd	remote-standard	pg	legs=2	hot	callers=4	ops=883	tps=177	p50=16835.3	p99=145528.3	p999=354236.8	max=354236.8	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=2558)	load1=10.47
+BENCH	pgd	remote-standard	pg	legs=2	hot	callers=16	ops=865	tps=173	p50=17285.1	p99=1495869.3	p999=2135038.1	max=2135038.1	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=2512)	load1=9.71
+BENCH	pgd	remote-standard	pg	legs=2	hot	callers=64	ops=793	tps=159	p50=167730.8	p99=2555835.2	p999=3084259.2	max=3084259.2	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=2514)	load1=8.92
+# db=pgd legs=2 dist=spread  13:16:23 up 22:15,  3 users,  load average: 8.92, 9.23, 9.06
+BENCH	pgd	remote-standard	pg	legs=2	spread	callers=1	ops=544	tps=109	p50=8788.9	p99=15924.3	p999=22557.2	max=22557.2	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=1456)	load1=8.46
+BENCH	pgd	remote-standard	pg	legs=2	spread	callers=4	ops=2516	tps=503	p50=7738.3	p99=12819.8	p999=15666.0	max=17085.6	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=7290)	load1=8.72
+BENCH	pgd	remote-standard	pg	legs=2	spread	callers=16	ops=10304	tps=2061	p50=7980.6	p99=15075.0	p999=21655.7	max=22937.3	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=28806)	load1=8.54
+BENCH	pgd	remote-standard	pg	legs=2	spread	callers=64	ops=21556	tps=4311	p50=14464.0	p99=27996.1	p999=36768.0	max=55605.6	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=60176)	load1=8.32
+# db=pgd legs=6 dist=hot  13:17:06 up 22:16,  4 users,  load average: 8.14, 8.98, 8.98
+BENCH	pgd	remote-standard	pg	legs=6	hot	callers=1	ops=410	tps=82	p50=12000.5	p99=19367.4	p999=21114.8	max=21114.8	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=3288)	load1=8.05
+BENCH	pgd	remote-standard	pg	legs=6	hot	callers=4	ops=548	tps=110	p50=35976.9	p99=51575.0	p999=94262.3	max=94262.3	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=4818)	load1=7.80
+BENCH	pgd	remote-standard	pg	legs=6	hot	callers=16	ops=543	tps=109	p50=147026.1	p99=173933.0	p999=181607.9	max=181607.9	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=4794)	load1=7.37
+BENCH	pgd	remote-standard	pg	legs=6	hot	callers=64	ops=511	tps=102	p50=592873.5	p99=2694293.2	p999=3678176.6	max=3678176.6	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=5064)	load1=7.30
+# db=pgd legs=6 dist=spread  13:17:52 up 22:17,  4 users,  load average: 7.30, 8.64, 8.86
+BENCH	pgd	remote-standard	pg	legs=6	spread	callers=1	ops=366	tps=73	p50=13496.4	p99=19112.7	p999=21735.3	max=21735.3	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=3000)	load1=7.02
+BENCH	pgd	remote-standard	pg	legs=6	spread	callers=4	ops=1805	tps=361	p50=10760.0	p99=17349.6	p999=20003.6	max=20087.9	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=15624)	load1=6.96
+BENCH	pgd	remote-standard	pg	legs=6	spread	callers=16	ops=8057	tps=1611	p50=8906.1	p99=17899.2	p999=23770.4	max=25796.4	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=66144)	load1=7.69
+BENCH	pgd	remote-standard	pg	legs=6	spread	callers=64	ops=10953	tps=2191	p50=29110.4	p99=50620.1	p999=66315.1	max=85170.6	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=96930)	load1=12.94
+# done 2026-12-07T13:18:38+08:00
+# 2026-12-07T13:18:50+08:00 remote pro  13:18:50 up 22:18,  3 users,  load average: 10.66, 9.30, 9.07
+# db=pgd legs=2 dist=hot  13:18:51 up 22:18,  3 users,  load average: 10.66, 9.30, 9.07
+BENCH	pgd	remote-pro	pg	legs=2	hot	callers=1	ops=578	tps=116	p50=8386.3	p99=14889.2	p999=30334.7	max=30334.7	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=1608)	load1=10.72
+BENCH	pgd	remote-pro	pg	legs=2	hot	callers=4	ops=2201	tps=440	p50=8442.4	p99=16992.9	p999=25301.7	max=25495.2	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=6232)	load1=10.13
+BENCH	pgd	remote-pro	pg	legs=2	hot	callers=16	ops=7328	tps=1466	p50=10337.0	p99=19028.5	p999=35240.6	max=35410.2	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=22468)	load1=9.42
+BENCH	pgd	remote-pro	pg	legs=2	hot	callers=64	ops=22725	tps=4545	p50=13993.0	p99=23645.2	p999=60028.5	max=60548.1	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=70306)	load1=9.85
+# db=pgd legs=2 dist=spread  13:19:34 up 22:18,  3 users,  load average: 9.85, 9.25, 9.06
+BENCH	pgd	remote-pro	pg	legs=2	spread	callers=1	ops=610	tps=122	p50=7755.0	p99=14989.2	p999=23166.6	max=23166.6	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=1662)	load1=9.54
+BENCH	pgd	remote-pro	pg	legs=2	spread	callers=4	ops=1857	tps=371	p50=10461.2	p99=18043.1	p999=23627.9	max=23716.1	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=5498)	load1=8.68
+BENCH	pgd	remote-pro	pg	legs=2	spread	callers=16	ops=7146	tps=1429	p50=10925.8	p99=18603.1	p999=29856.7	max=33973.6	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=21358)	load1=8.04
+BENCH	pgd	remote-pro	pg	legs=2	spread	callers=64	ops=17976	tps=3595	p50=17804.5	p99=27260.9	p999=42491.4	max=42933.2	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=54952)	load1=8.92
+# db=pgd legs=6 dist=hot  13:20:16 up 22:19,  3 users,  load average: 8.92, 9.04, 9.00
+BENCH	pgd	remote-pro	pg	legs=6	hot	callers=1	ops=611	tps=122	p50=7990.7	p99=13698.0	p999=16059.4	max=16059.4	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=4956)	load1=8.37
+BENCH	pgd	remote-pro	pg	legs=6	hot	callers=4	ops=1870	tps=374	p50=10491.2	p99=18003.6	p999=43847.7	max=44588.8	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=16920)	load1=8.34
+BENCH	pgd	remote-pro	pg	legs=6	hot	callers=16	ops=6229	tps=1246	p50=12630.5	p99=20612.3	p999=47095.9	max=47214.8	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=55896)	load1=7.60
+BENCH	pgd	remote-pro	pg	legs=6	hot	callers=64	ops=14592	tps=2918	p50=22795.9	p99=30716.4	p999=35328.9	max=40102.3	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=142284)	load1=7.85
+# db=pgd legs=6 dist=spread  13:21:04 up 22:20,  4 users,  load average: 7.85, 8.73, 8.89
+BENCH	pgd	remote-pro	pg	legs=6	spread	callers=1	ops=614	tps=123	p50=7984.5	p99=13617.8	p999=32323.2	max=32323.2	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=4944)	load1=7.29
+BENCH	pgd	remote-pro	pg	legs=6	spread	callers=4	ops=1925	tps=385	p50=9503.4	p99=17870.7	p999=40303.2	max=40304.2	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=16854)	load1=7.84
+BENCH	pgd	remote-pro	pg	legs=6	spread	callers=16	ops=5091	tps=1018	p50=16410.6	p99=23339.7	p999=49869.3	max=50212.6	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=47064)	load1=7.65
+BENCH	pgd	remote-pro	pg	legs=6	spread	callers=64	ops=11750	tps=2350	p50=26502.0	p99=51313.7	p999=55402.6	max=55987.5	errors=0(warm 0)	conservation=OK(total=30000000000000 seeded=30000000000000 unbalancedTx=0 drift=0 journalRows=111144)	load1=8.16
+# done 2026-12-07T13:21:51+08:00
