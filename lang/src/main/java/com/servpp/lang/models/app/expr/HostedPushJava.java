@@ -1111,8 +1111,119 @@ public final class HostedPushJava {
         if (element.getField(field.getValue()) == null) return null;
         var target = element.getField(field.getValue());
         if (target.getArrayDimension() != 0 || target.isQuantum() || compact(target) || wide(target)
-                || !"String".equals(javaType(target.getType()))) return null;
+                || !"String".equals(javaType(target.getType())) || !immutableKey(element, target)) return null;
         return new Equality(array, target, bound);
+    }
+
+    private final Map<SppField, Boolean> immutableKeys = new java.util.IdentityHashMap<>();
+
+    /**
+     * The hash index trusts its misses, so the key may only be a field that never changes once its element is
+     * appended: no service of the domain writes it except on a freshly constructed local before that local is first
+     * used anywhere else, and no service receives the element type in its input layout (decoded input writes fields).
+     */
+    private boolean immutableKey(SppClass element, SppField key) {
+        return immutableKeys.computeIfAbsent(key, ignored -> {
+            for (var service : domain.getMapsOfClass().values()) {
+                if (!(service instanceof SppService candidate) || !candidate.hasBusinessImplementation()) continue;
+                for (var parameter : candidate.getServiceBody().getSppLocalVarList())
+                    if (reaches(parameter.getType(), element, new java.util.HashSet<>())) return false;
+                if (writesKey(candidate.getDeclaredJavaStatements(), key.getName(), new java.util.HashSet<>())) return false;
+            }
+            return true;
+        });
+    }
+
+    /** Whether a value of this type carries the element by plain (non-array) containment, so input decoding can write it. */
+    private static boolean reaches(Object type, SppClass element, Set<Object> seen) {
+        if (type == element) return true;
+        if (!(type instanceof SppClass owner) || !seen.add(type)) return false;
+        for (var field : owner.getSppFieldList())
+            if (field.getArrayDimension() == 0 && reaches(field.getType(), element, seen)) return true;
+        return false;
+    }
+
+    /** True when a statement may write the named field of an element that is already published. */
+    private static boolean writesKey(List<IJavaStatement> statements, String key, Set<String> fresh) {
+        for (var statement : statements) {
+            switch (statement) {
+                case CalculationRule rule -> {
+                    if (writesKey(rule.getWhenTrue(), key, new java.util.HashSet<>(fresh))
+                            || writesKey(rule.getWhenFalse(), key, new java.util.HashSet<>(fresh))) return true;
+                    escape(statement, fresh);
+                }
+                case CalculationControl control -> {
+                    if (control.kind == CalculationControl.Kind.LOCAL) {
+                        escape(statement, fresh);
+                        if (control.condition instanceof ParticipantConstruction construction && !construction.isCollection())
+                            fresh.add(control.local.getName());
+                        else fresh.remove(control.local.getName());
+                        if (writesKey(control.body, key, fresh)) return true;
+                    } else {
+                        var inner = control.kind == CalculationControl.Kind.BLOCK ? new java.util.HashSet<>(fresh)
+                                : new java.util.HashSet<String>();
+                        if (writesKey(control.children(), key, inner)) return true;
+                        escape(statement, fresh);
+                    }
+                }
+                case QuantumTransferStatement transfer -> {
+                    if (endsWith(transfer.source(), key) || endsWith(transfer.destination(), key)) return true;
+                    escape(statement, fresh);
+                }
+                case IOperationExpression operation when operation.getOperation() instanceof IAssignOperation -> {
+                    if (operation.getLeft() instanceof Reference target) {
+                        String[] path = target.getValue().split("\\.");
+                        if (path[path.length - 1].equals(key) && (path.length != 2 || !fresh.contains(path[0]))) return true;
+                    } else if (operation.getLeft() != null) return true;
+                    escape(statement, fresh);
+                }
+                default -> escape(statement, fresh);
+            }
+        }
+        return false;
+    }
+
+    private static boolean endsWith(Reference reference, String key) {
+        String[] path = reference.getValue().split("\\.");
+        return path[path.length - 1].equals(key);
+    }
+
+    /** Fresh locals that are mentioned bare (not as the base of a field access) anywhere in the statement escape. */
+    private static void escape(IJavaStatement statement, Set<String> fresh) {
+        if (fresh.isEmpty()) return;
+        var expressions = new ArrayList<IExpression>();
+        collectExpressions(statement, expressions);
+        try {
+            for (var expression : expressions) {
+                if (expression == null) continue;
+                if (expression == UNREADABLE) { fresh.clear(); return; }
+                String text = expression.getExpr();
+                fresh.removeIf(name -> java.util.regex.Pattern
+                        .compile("(?<![\\w.])" + java.util.regex.Pattern.quote(name) + "(?![\\w.])").matcher(text).find());
+            }
+        } catch (RuntimeException unreadable) {
+            fresh.clear();
+        }
+    }
+
+    private static final IExpression UNREADABLE = new Literal();
+
+    private static void collectExpressions(IJavaStatement statement, List<IExpression> out) {
+        switch (statement) {
+            case CalculationRule rule -> {
+                out.add(rule.getCondition());
+                rule.getWhenTrue().forEach(inner -> collectExpressions(inner, out));
+                rule.getWhenFalse().forEach(inner -> collectExpressions(inner, out));
+            }
+            case CalculationControl control -> {
+                out.add(control.condition);
+                control.children().forEach(inner -> collectExpressions(inner, out));
+            }
+            case CalculationServiceCall call -> out.addAll(call.resolvedArguments);
+            case QuantumTransferStatement transfer -> out.add(transfer.amount());
+            case IOperationExpression operation -> { out.add(operation.getLeft()); out.add(operation.getRight()); }
+            default -> out.add(UNREADABLE);
+        }
     }
 
     private String equalityLookup(ArrayExpression array, Equality equal, LinkedHashMap<String, SppLocalVar> scope,

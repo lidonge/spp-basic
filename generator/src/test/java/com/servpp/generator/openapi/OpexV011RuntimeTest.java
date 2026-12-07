@@ -126,6 +126,37 @@ public class OpexV011RuntimeTest {
                 && error.getMessage().contains("MarketAccount") && error.getMessage().contains("cancelOrder"));
     }
 
+    @Test public void hashIndexOnlyWhenTheKeyFieldIsNeverWrittenAfterAppend() throws Exception {
+        String immutable = generateOrderBook(null);
+        assertTrue(immutable, immutable.contains(".eqLookup("));
+        assertTrue(immutable.contains("hasEqLookup()"));
+        // A write to the key field of a published element in any service: back to the scan, no hash lookup at all.
+        String written = generateOrderBook(spp -> spp.replace(
+                "        QueueItem item = level.items[orderId = cancellation.orderId].first;\n",
+                "        QueueItem item = level.items[orderId = cancellation.orderId].first;\n"
+                        + "        if (item != null) item.orderId = cancellation.orderId;\n"));
+        assertFalse(written, written.contains(".eqLookup(") || written.contains("hasEqLookup()"));
+        assertTrue(written.contains("lookup_"));
+    }
+
+    private String generateOrderBook(java.util.function.UnaryOperator<String> edit) throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = copyFixture(root);
+        if (edit != null) {
+            Path spp = source.resolve("opexv11.spp");
+            String text = Files.readString(spp);
+            String edited = edit.apply(text);
+            assertNotEquals("fixture edit must apply", text, edited);
+            Files.writeString(spp, edited);
+        }
+        var inspected = new AtomicReference<SppDomain>();
+        GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), root.resolve("java").toFile(),
+                "generated", null, project -> inspected.set(project.getDomain("opexv11")));
+        var domain = inspected.get();
+        var group = CalcTree.map(CalcTree.map(PushGroupProjection.describe(domain), "groups"), "OrderBook");
+        return HostedPushJava.generate(domain, "OrderBook", group).java();
+    }
+
     private Path copyFixture(Path root) throws Exception {
         Path source = Files.createDirectory(root.resolve("source"));
         for (String filename : List.of("opexv11.spp", "opexv11.app", "opexv11.phy")) {
