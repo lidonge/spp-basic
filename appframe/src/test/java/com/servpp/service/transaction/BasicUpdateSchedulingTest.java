@@ -8,12 +8,10 @@ import java.util.concurrent.*;
 import static org.junit.Assert.*;
 
 public class BasicUpdateSchedulingTest {
-    @Test public void basicClasspathContainsNoOfficialSchedulingAlgorithm() {
-        assertFalse(UpdateScheduling.isAvailable());
-        assertThrows(ClassNotFoundException.class, () -> Class.forName("com.servpp.service.transaction.OfficialUpdateScheduling"));
-        assertThrows(ClassNotFoundException.class, () -> Class.forName("com.servpp.service.transaction.TransactionTasks"));
+    @Test public void officialSchedulerIsTheDefaultProvider() {
+        assertEquals(OfficialUpdateScheduling.class, UpdateScheduling.provider().getClass());
     }
-    @Test public void requestedAutomaticParallelUpdatesRemainSerialWithoutAProvider() {
+    @Test public void serialPolicyKeepsAutomaticUpdatesSerialOnTheOwnerThread() {
         var events = new ArrayList<Integer>(); Thread owner = Thread.currentThread();
         var calls = new ArrayList<IExecutor>();
         for (int index = 0; index < 3; index++) {
@@ -22,20 +20,20 @@ public class BasicUpdateSchedulingTest {
                 public Service getService() { return null; }
                 public boolean isPreparedOrdinaryUpdate() { return true; }
                 public Object[] getArguments() { return new Object[]{new Object()}; }
-                public void prepareForParallelExecution() { fail("No automatic scheduling provider is installed"); }
+                public void prepareForParallelExecution() { fail("Serial policy does not prepare parallel work"); }
                 public void execute() { assertSame(owner, Thread.currentThread()); assertEquals(expected, events.size()); events.add(expected); }
             });
         }
         new ITransactionGroup() {
             public boolean usesSourceTransactionPlan() { return true; }
-            public boolean parallelOrdinaryUpdates() { return true; }
+            public boolean parallelOrdinaryUpdates() { return false; }
             public TransactionMode getDeclaredTransactionMode() { return TransactionMode.LOCAL; }
             public IExecutor[] getServices() { return calls.toArray(IExecutor[]::new); }
         }.execute();
         assertEquals(List.of(0, 1, 2), events);
         DefaultTransactionManager.clearLastContext();
     }
-    @Test public void explicitBusinessParallelGroupStillExecutesConcurrently() {
+    @Test public void explicitParallelGroupExecutesConcurrentlyWithoutTheAppRequest() {
         var entered = new CountDownLatch(2);
         var threads = ConcurrentHashMap.<Thread>newKeySet();
         IExecutor call = new IExecutor() {

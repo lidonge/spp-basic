@@ -4,7 +4,6 @@ import com.servpp.lang.models.SppDomain;
 import com.servpp.service.idempotency.BusinessIdempotencyManager;
 import com.servpp.service.technical.SystemTechnicalServiceProvider;
 import com.servpp.service.technical.TechnicalService;
-import com.servpp.service.transaction.UpdateScheduling;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -53,9 +52,6 @@ final class OptionalEnhancements {
         if (rules.isSystemServiceEnabled("partialUpdate")
                 && !ServiceLoader.load(SystemTechnicalServiceProvider.class, loader).iterator().hasNext()) {
             warnings.add(warning(domain, "partialUpdate", "automatic partial updates are unavailable; basic full-fact updates and revision checks remain; explicit custom bindings are unchanged"));
-        }
-        if (rules.isParallelOrdinaryUpdates() && !UpdateScheduling.isAvailable()) {
-            warnings.add(warning(domain, "ordinaryUpdates", "automatic update scheduling uses serial execution; explicit SPP parallel semantics are unchanged"));
         }
         for (String name : omittedServices(domain)) {
             String implementation = rules.getTechnicalServices().implementations().get(name).className();
