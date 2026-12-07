@@ -95,6 +95,8 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     }
 
     private final Map<QuantumAttribute, String> createdIds = new LinkedHashMap<>();
+    /** Identities resolved from the call arguments during one execution; key facts do not change inside a quantum update. */
+    private final Map<QuantumAttribute, String> resolvedObjectIds = new java.util.HashMap<>();
     private int scalarAttributeCount;
     private List<QuantumValue> beforeValues = List.of();
     private Object[] arguments = new Object[0];
@@ -223,6 +225,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     public void beforeExecute(TransactionContext context) {
         bookedObjectIds.clear();
         createdIds.clear();
+        resolvedObjectIds.clear();
         if (graph != null) {
             if (!QuantumTransferExecution.usesLocalJournal(context.getQuantumJournalStore()))
                 throw new IllegalStateException("STRUCTURED_QUANTUM_REQUIRES_LOCAL_JOURNAL");
@@ -748,6 +751,14 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         if (temporary != null) return temporary;
         String booked = bookedObjectIds.get(attribute);
         if (booked != null) return booked;
+        String resolved = resolvedObjectIds.get(attribute);
+        if (resolved != null) return resolved;
+        resolved = resolveObjectId(attribute);
+        resolvedObjectIds.put(attribute, resolved);
+        return resolved;
+    }
+
+    private String resolveObjectId(QuantumAttribute attribute) {
         String objectType = objectType(attribute.attributeId());
         Object[] identityArguments = arguments;
         if (attribute.isArgumentProperty()) {
