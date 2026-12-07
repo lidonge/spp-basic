@@ -37,7 +37,24 @@ public final class HostedPushJava {
     private Set<SppLocalVar> assignedLocals = Set.of();
     private int temporary;
 
-    private HostedPushJava(SppDomain domain) {
+    /**
+     * Lanes (QService runs commands of different owner keys in parallel): the root type that owns the group's arrays
+     * orders its commands; every other root ("foreign": positions, resident configuration) may be shared by commands
+     * of different owners. A foreign quantum field may then only be read after {@code call.claim(row)} (debits) or
+     * changed by {@code call.credit(...)} (adds the command does not read), and foreign non-quantum fields must never
+     * be written. The generator emits that form only when the whole group satisfies it; otherwise it emits the
+     * ordinary code without {@code laneOwner()} and the group runs one command at a time.
+     */
+    private final boolean laneAttempt;
+    private String laneOwner;
+    private final java.util.Set<String> foreignTypes = new java.util.HashSet<>();
+    private boolean laneUnsafe;
+    private final List<String> laneSafe = new ArrayList<>();
+
+    private HostedPushJava(SppDomain domain) { this(domain, false); }
+
+    private HostedPushJava(SppDomain domain, boolean laneAttempt) {
+        this.laneAttempt = laneAttempt;
         this.domain = domain;
         this.decimalDefault = domain.getRuleBlock().getDecimalDefault();
         for (var unit : domain.getMapsOfClass().values()) {
@@ -47,13 +64,82 @@ public final class HostedPushJava {
     }
 
     public static Source generate(SppDomain domain, String group, Map<String, Object> projection) {
+        if (!Boolean.getBoolean("spp.hostedPush.noLanes")) {
+            var lanes = new HostedPushJava(domain, true);
+            var source = lanes.source(domain.getName(), group, projection);
+            if (lanes.laneOwner != null) return source;
+        }
         return new HostedPushJava(domain).source(domain.getName(), group, projection);
+    }
+
+    private void planLanes(Map<String, Object> members) {
+        if (!laneAttempt) return;
+        var keyedByService = new ArrayList<java.util.Set<String>>();
+        var keyed = new java.util.LinkedHashSet<String>();
+        for (var entry : members.entrySet()) {
+            var names = new java.util.LinkedHashSet<String>();
+            for (var input : CalcTree.<Map<String, Object>>list(CalcTree.map(entry.getValue()), "inputs"))
+                if (input.get("keyOf") instanceof String type) names.add(type);
+            keyedByService.add(names);
+            keyed.addAll(names);
+        }
+        String owner = null;
+        for (String name : keyed) {
+            if (!(domain.getMapsOfClass().get(name) instanceof SppClass type)) return;
+            if (type.getSppFieldList().stream().anyMatch(field -> field.getArrayDimension() != 0)) {
+                if (owner != null) return;
+                owner = name;
+            }
+        }
+        if (owner == null) return;
+        for (var names : keyedByService) if (!names.contains(owner)) return;
+        for (String name : keyed) if (!name.equals(owner)) foreignTypes.add(name);
+        for (var entry : members.entrySet()) {
+            var service = services.get(entry.getKey());
+            if (service == null) return;
+            for (var value : new PushSchedulePlan(service).values())
+                if (value.resident() != null) foreignTypes.add(value.resident().type());
+        }
+        laneOwner = owner;
+    }
+
+    private boolean foreign(SppField field) {
+        return laneOwner != null && field.getParent() != null && foreignTypes.contains(field.getParent().getName());
+    }
+
+    /** Text check of everything but row layouts and the claimed/credited transfer helpers. */
+    private void checkLanes(CharSequence... parts) {
+        if (laneOwner == null) return;
+        if (laneUnsafe) {
+            laneOwner = null;
+            return;
+        }
+        var text = new StringBuilder();
+        for (var part : parts) text.append(part).append('\n');
+        String body = text.toString();
+        for (String safe : laneSafe) body = body.replace(safe, "");
+        for (String name : foreignTypes) {
+            if (!(domain.getMapsOfClass().get(name) instanceof SppClass type)) {
+                laneOwner = null;
+                return;
+            }
+            for (var field : type.getSppFieldList()) {
+                String member = member(field);
+                boolean touched = field.isQuantum() ? body.contains("." + member)
+                        : body.contains(".write_" + member + "(") || body.contains("." + member + " =");
+                if (touched) {
+                    laneOwner = null;
+                    return;
+                }
+            }
+        }
     }
 
     private Source source(String domain, String group, Map<String, Object> projection) {
         String packageName = "spp.gen." + javaName(domain);
         String className = "Push_" + javaName(group);
         var members = CalcTree.map(projection, "services");
+        planLanes(members);
         var methods = new StringBuilder();
         var counts = new StringBuilder();
         var bindingCounts = new StringBuilder();
@@ -134,6 +220,9 @@ public final class HostedPushJava {
         numbers.forEach((value, name) -> constants.append("private static final BigDecimal ").append(name)
                 .append(" = HostedPushNumbers.literal(").append(quote(value)).append(");\n"));
         String badService = "throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");";
+        // bind only fills rows the command creates and links keyed rows into them (checked in bindRows)
+        checkLanes(dispatch, results, methods, retirement, helpers);
+        String laneMethod = laneOwner == null ? "" : "public String laneOwner() { return " + quote(laneOwner) + "; }\n";
         String bindingMethod = bindingCounts.isEmpty() ? "" : """
                     public int bindingCount(String service) {
                         %s
@@ -183,7 +272,7 @@ public final class HostedPushJava {
                 """.formatted(packageName,
                 decimalDefault == null ? "" : "import com.servpp.hosted.spi.HostedPushFixed;\n",
                 className, constants, layouts, counts, bindingMethod, bind, badService, dispatch, badService,
-                results, badService, methods, retirement, helpers);
+                results, badService, methods, retirement, helpers + laneMethod);
         return new Source(packageName + "." + className, java);
     }
 
@@ -223,7 +312,18 @@ public final class HostedPushJava {
         }
     }
 
+    private boolean binding;
+
     private void bind(StringBuilder out, List<SppLocalVar> parameters, List<Map<String, Object>> inputs) {
+        binding = true;
+        try {
+            bindRows(out, parameters, inputs);
+        } finally {
+            binding = false;
+        }
+    }
+
+    private void bindRows(StringBuilder out, List<SppLocalVar> parameters, List<Map<String, Object>> inputs) {
         var owners = new LinkedHashMap<String, List<String>>();
         var rows = new LinkedHashMap<String, SppClass>();
         for (var parameter : parameters) rows.put(parameter.getName(), (SppClass) parameter.getType());
@@ -270,6 +370,8 @@ public final class HostedPushJava {
             if (separator < 0 || CalcTree.integer(input, "dimensions") != 0) throw unsupported("projected input " + path);
             String parent = path.substring(0, separator);
             var field = field(rows.get(parent), path.substring(separator + 1));
+            // Inputs land in rows the command creates, except a non-key input of a keyed root: that row is shared.
+            if (owners.containsKey(parent) && foreign(field)) laneUnsafe = true;
             projectedInput = input;
             projectedIndex = indexOf(inputs, path);
             out.append(bindWrite(bindingVariable(parent), rows.get(parent), field, "call.input(" + indexOf(inputs, path) + ")"))
@@ -1376,6 +1478,7 @@ public final class HostedPushJava {
 
     private String write(String owner, SppField field, String value) {
         if (field.isQuantum()) throw unsupported("assignment to quantum field");
+        if (foreign(field) && !binding) laneUnsafe = true;
         String source = numeric(field.getType()) ? "HostedPushNumbers.decimal(" + value + ")" : value;
         if (compact(field))
             return owner + ".write_" + member(field) + "(call, " + word(field, source, rounding(field)) + ");";
@@ -1916,13 +2019,24 @@ public final class HostedPushJava {
 
     private void wideMove(StringBuilder out, String source, SppField debit, String target, SppField credit,
                           String high, String low, String condition) {
+        int mark = out.length();
         out.append("if (HostedPushNumbers.transferSign(").append(high).append(", ").append(low).append(") != 0")
                 .append(condition).append(") {\n");
+        boolean claimDebit = foreign(debit);
+        boolean creditLater = foreign(credit);
+        if (claimDebit) out.append("call.claim(").append(source).append(");\n");
         var nextDebit = wideMoveResult(out, source, debit, high, low, true);
-        var nextCredit = wideMoveResult(out, target, credit, high, low, false);
-        writeWide(out, source, debit, nextDebit);
-        writeWide(out, target, credit, nextCredit);
+        if (creditLater) {
+            writeWide(out, source, debit, nextDebit);
+            out.append("call.credit(").append(target).append(", ").append(slot(credit)).append(", ").append(high)
+                    .append(", ").append(low).append(", ").append(precision(credit)).append(");\n");
+        } else {
+            var nextCredit = wideMoveResult(out, target, credit, high, low, false);
+            writeWide(out, source, debit, nextDebit);
+            writeWide(out, target, credit, nextCredit);
+        }
         out.append("}\n");
+        if (claimDebit || creditLater) laneSafe.add(out.substring(mark));
     }
 
     private WideTerm wideMoveResult(StringBuilder out, String owner, SppField field, String high, String low,

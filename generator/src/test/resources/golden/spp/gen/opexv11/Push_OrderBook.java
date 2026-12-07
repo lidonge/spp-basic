@@ -1017,20 +1017,20 @@ call.clear(parameter_report, 1);
 call.clear(parameter_report, 2);
 { var $array76 = parameter_market.field_fresh; if ($array76 != null) for (var $at77 = $array76.first(); $at77 != null; $at77 = $array76.following($at77)) {
 Row_QueueItem local_incoming = $array76.value($at77);
-int $r198 = body_197(call, parameter_config, parameter_market, parameter_report, local_incoming);
-if (($r198 & 1) != 0) break;
+int $r194 = body_193(call, parameter_config, parameter_market, parameter_report, local_incoming);
+if (($r194 & 1) != 0) break;
 } }
 boolean local_done = false;
-{ var $array199 = parameter_market.field_asks; if ($array199 != null) for (var $at200 = $array199.first(); $at200 != null; $at200 = $array199.following($at200)) {
-Row_BookQueue local_al = $array199.value($at200);
-int $r383 = body_382(call, parameter_config, parameter_market, parameter_report, local_done, local_al);
-local_done = ($r383 & 2) != 0;
-if (($r383 & 1) != 0) break;
+{ var $array195 = parameter_market.field_asks; if ($array195 != null) for (var $at196 = $array195.first(); $at196 != null; $at196 = $array195.following($at196)) {
+Row_BookQueue local_al = $array195.value($at196);
+int $r375 = body_374(call, parameter_config, parameter_market, parameter_report, local_done, local_al);
+local_done = ($r375 & 2) != 0;
+if (($r375 & 1) != 0) break;
 } }
-{ var $array384 = parameter_market.field_fresh; if ($array384 != null) for (var $at385 = $array384.first(); $at385 != null; $at385 = $array384.following($at385)) {
-Row_QueueItem local_incoming = $array384.value($at385);
-int $r421 = body_420(call, parameter_config, parameter_market, parameter_report, local_done, local_incoming);
-if (($r421 & 1) != 0) break;
+{ var $array376 = parameter_market.field_fresh; if ($array376 != null) for (var $at377 = $array376.first(); $at377 != null; $at377 = $array376.following($at377)) {
+Row_QueueItem local_incoming = $array376.value($at377);
+int $r413 = body_412(call, parameter_config, parameter_market, parameter_report, local_done, local_incoming);
+if (($r413 & 1) != 0) break;
 } }
 call.clear(parameter_market, 6);
 if (call.fast()) call.retireWritten(); else {
@@ -1040,55 +1040,55 @@ retire_MarketAccount(call, parameter_market);
 }
 private static void run_cancelOrder(HostedPushInvocation call, Row_CancelRequest parameter_cancellation, Row_MarketAccount parameter_market, Row_CancelTicket parameter_ticket) {
 call.writeField(parameter_ticket, 0, null);
-Row_BookQueue local_level = first(filter_422(call, ((Objects.equals(parameter_cancellation.field_side, "BUY") ? HostedPushRow.elements(parameter_market.field_bids) : HostedPushRow.elements(parameter_market.field_asks))), parameter_cancellation, parameter_market, parameter_ticket));
+Row_BookQueue local_level = first(filter_414(call, ((Objects.equals(parameter_cancellation.field_side, "BUY") ? HostedPushRow.elements(parameter_market.field_bids) : HostedPushRow.elements(parameter_market.field_asks))), parameter_cancellation, parameter_market, parameter_ticket));
 if (!Objects.equals(local_level, null)) {
 {
-Row_QueueItem local_item = first(filter_423(call, HostedPushRow.elements(local_level.field_items), parameter_cancellation, parameter_market, parameter_ticket, local_level));
+Row_QueueItem local_item = first(filter_415(call, HostedPushRow.elements(local_level.field_items), parameter_cancellation, parameter_market, parameter_ticket, local_level));
 if (((!Objects.equals(local_item, null)) && (Objects.equals(local_item.field_pay.field_trader, parameter_cancellation.field_trader)))) {
 {
 if (Objects.equals(local_item.field_side, "BUY")) {
 {
 long local_remaining_hi, local_remaining_lo;
 {
-long $q424 = local_item.field_qty_hi;
-long $h425 = $q424 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q424; long $l426 = $q424 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_item.field_qty_lo;
-long $h427 = HostedPushNumbers.negateHighChecked($h425, $l426); long $l428 = -$l426;
-HostedPushNumbers.checkWideHigh($h427, $l428, 32);
-local_remaining_hi = $h427; local_remaining_lo = $l428;
+long $q416 = local_item.field_qty_hi;
+long $h417 = $q416 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q416; long $l418 = $q416 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_item.field_qty_lo;
+long $h419 = HostedPushNumbers.negateHighChecked($h417, $l418); long $l420 = -$l418;
+HostedPushNumbers.checkWideHigh($h419, $l420, 32);
+local_remaining_hi = $h419; local_remaining_lo = $l420;
 }
-{ var $source429 = local_item; var $target430 = local_item;
+{ var $source421 = local_item; var $target422 = local_item;
 if (local_remaining_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-transfer_Row_QueueItem_12_Row_QueueItem_11(call, $source429, $target430, local_remaining_hi, local_remaining_lo); }
-{ var $source431 = parameter_market; var $target432 = local_item.field_pay;
-long $w433 = local_level.field_price;
-long $h434 = $w433 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w433 >> 63; long $l435 = $w433;
+transfer_Row_QueueItem_12_Row_QueueItem_11(call, $source421, $target422, local_remaining_hi, local_remaining_lo); }
+{ var $source423 = parameter_market; var $target424 = local_item.field_pay;
+long $w425 = local_level.field_price;
+long $h426 = $w425 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w425 >> 63; long $l427 = $w425;
 if (local_remaining_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h434 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+if ($h426 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_remaining_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h434 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h436 = HostedPushNumbers.ABSENT_HIGH, $l437 = 0;
-{ long[] $s438 = call.wideScratch(); HostedPushFixed.multiplyW(local_remaining_hi, local_remaining_lo, $h434, $l435, -10, RoundingMode.UNNECESSARY, $s438); $h436 = $s438[0]; $l437 = $s438[1]; }
-transfer_Row_MarketAccount_1_Row_Position_2(call, $source431, $target432, $h436, $l437); }
+if ($h426 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h428 = HostedPushNumbers.ABSENT_HIGH, $l429 = 0;
+{ long[] $s430 = call.wideScratch(); HostedPushFixed.multiplyW(local_remaining_hi, local_remaining_lo, $h426, $l427, -10, RoundingMode.UNNECESSARY, $s430); $h428 = $s430[0]; $l429 = $s430[1]; }
+transfer_Row_MarketAccount_1_Row_Position_2(call, $source423, $target424, $h428, $l429); }
 if ((HostedPushNumbers.signWide(local_item.field_improvement_hi, local_item.field_improvement_lo) > 0)) {
 {
-{ var $source439 = local_item; var $target440 = local_item.field_pay;
-long $q441 = local_item.field_improvement_hi;
-long $h442 = $q441 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q441; long $l443 = $q441 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_item.field_improvement_lo;
-transfer_Row_QueueItem_13_Row_Position_2(call, $source439, $target440, $h442, $l443); }
+{ var $source431 = local_item; var $target432 = local_item.field_pay;
+long $q433 = local_item.field_improvement_hi;
+long $h434 = $q433 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q433; long $l435 = $q433 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_item.field_improvement_lo;
+transfer_Row_QueueItem_13_Row_Position_2(call, $source431, $target432, $h434, $l435); }
 }
 } else {
 }
 }
 } else {
 {
-{ var $source444 = local_item; var $target445 = local_item.field_pay;
-long $q446 = local_item.field_qty_hi;
-long $h447 = $q446 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q446; long $l448 = $q446 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_item.field_qty_lo;
-transfer_Row_QueueItem_11_Row_Position_2(call, $source444, $target445, $h447, $l448); }
-{ var $source449 = local_item; var $target450 = parameter_market;
-long $q451 = local_item.field_claim_hi;
-long $h452 = $q451 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q451; long $l453 = $q451 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_item.field_claim_lo;
-transfer_Row_QueueItem_12_Row_MarketAccount_1(call, $source449, $target450, $h452, $l453); }
+{ var $source436 = local_item; var $target437 = local_item.field_pay;
+long $q438 = local_item.field_qty_hi;
+long $h439 = $q438 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q438; long $l440 = $q438 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_item.field_qty_lo;
+transfer_Row_QueueItem_11_Row_Position_2(call, $source436, $target437, $h439, $l440); }
+{ var $source441 = local_item; var $target442 = parameter_market;
+long $q443 = local_item.field_claim_hi;
+long $h444 = $q443 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q443; long $l445 = $q443 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_item.field_claim_lo;
+transfer_Row_QueueItem_12_Row_MarketAccount_1(call, $source441, $target442, $h444, $l445); }
 }
 }
 call.writeField(parameter_ticket, 0, local_item.field_orderId);
@@ -1229,6 +1229,7 @@ if (ordered.hasOrderLookup()) return ordered.orderLookup(HostedPushNumbers.requi
 return first(filter_1(call, HostedPushRow.elements(parameter_market.field_bids), parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market)); }
 private static void transfer_Row_Position_2_Row_MarketAccount_1(HostedPushInvocation call, Row_Position source, Row_MarketAccount target, long high, long low) {
 if (HostedPushNumbers.transferSign(high, low) != 0) {
+call.claim(source);
 long $word18 = source.field_balance_lo - low;
 long $word19 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_balance_hi), source.field_balance_lo, high, low), $word18, 32);
 long $word20 = target.field_cash_lo + low;
@@ -1260,6 +1261,7 @@ if (ordered.hasOrderLookup()) return ordered.orderLookup(HostedPushNumbers.requi
 return first(filter_39(call, HostedPushRow.elements(parameter_market.field_asks), parameter_request, parameter_rates, parameter_pay, parameter_settlement, parameter_market)); }
 private static void transfer_Row_Position_2_Row_QueueItem_11(HostedPushInvocation call, Row_Position source, Row_QueueItem target, long high, long low) {
 if (HostedPushNumbers.transferSign(high, low) != 0) {
+call.claim(source);
 long $word56 = source.field_balance_lo - low;
 long $word57 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_balance_hi), source.field_balance_lo, high, low), $word56, 32);
 long $word58 = target.field_qty_lo + low;
@@ -1314,33 +1316,29 @@ private static void transfer_Row_MarketAccount_1_Row_Position_2(HostedPushInvoca
 if (HostedPushNumbers.transferSign(high, low) != 0) {
 long $word172 = source.field_cash_lo - low;
 long $word173 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_cash_hi), source.field_cash_lo, high, low), $word172, 32);
-long $word174 = target.field_balance_lo + low;
-long $word175 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.addHigh(HostedPushNumbers.zeroWideHigh(target.field_balance_hi), target.field_balance_lo, high, $word174), $word174, 32);
 source.write_field_cash(call, $word173, $word172);
-target.write_field_balance(call, $word175, $word174);
+call.credit(target, 2, high, low, 32);
 }
 }
 private static void transfer_Row_QueueItem_11_Row_Position_2(HostedPushInvocation call, Row_QueueItem source, Row_Position target, long high, long low) {
 if (HostedPushNumbers.transferSign(high, low) != 0) {
-long $word184 = source.field_qty_lo - low;
-long $word185 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_qty_hi), source.field_qty_lo, high, low), $word184, 32);
-long $word186 = target.field_balance_lo + low;
-long $word187 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.addHigh(HostedPushNumbers.zeroWideHigh(target.field_balance_hi), target.field_balance_lo, high, $word186), $word186, 32);
-source.write_field_qty(call, $word185, $word184);
-target.write_field_balance(call, $word187, $word186);
+long $word182 = source.field_qty_lo - low;
+long $word183 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_qty_hi), source.field_qty_lo, high, low), $word182, 32);
+source.write_field_qty(call, $word183, $word182);
+call.credit(target, 2, high, low, 32);
 }
 }
 private static void transfer_Row_QueueItem_12_Row_MarketAccount_1(HostedPushInvocation call, Row_QueueItem source, Row_MarketAccount target, long high, long low) {
 if (HostedPushNumbers.transferSign(high, low) != 0) {
-long $word190 = source.field_claim_lo - low;
-long $word191 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_claim_hi), source.field_claim_lo, high, low), $word190, 32);
-long $word192 = target.field_cash_lo + low;
-long $word193 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.addHigh(HostedPushNumbers.zeroWideHigh(target.field_cash_hi), target.field_cash_lo, high, $word192), $word192, 32);
-source.write_field_claim(call, $word191, $word190);
-target.write_field_cash(call, $word193, $word192);
+long $word186 = source.field_claim_lo - low;
+long $word187 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_claim_hi), source.field_claim_lo, high, low), $word186, 32);
+long $word188 = target.field_cash_lo + low;
+long $word189 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.addHigh(HostedPushNumbers.zeroWideHigh(target.field_cash_hi), target.field_cash_lo, high, $word188), $word188, 32);
+source.write_field_claim(call, $word187, $word186);
+target.write_field_cash(call, $word189, $word188);
 }
 }
-private static int body_197(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, Row_QueueItem local_incoming) {
+private static int body_193(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, Row_QueueItem local_incoming) {
 {
 if (((Objects.equals(local_incoming.field_tif, "FOK")) || (Objects.equals(local_incoming.field_tif, "FOK_BUDGET")))) {
 {
@@ -1524,25 +1522,25 @@ if (Objects.equals(local_incoming.field_side, "BUY")) {
 if (local_need_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 transfer_Row_QueueItem_12_Row_QueueItem_11(call, $source164, $target165, local_need_hi, local_need_lo); }
 { var $source170 = parameter_market; var $target171 = local_incoming.field_pay;
-long $w176 = local_incoming.field_price;
-long $h177 = $w176 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w176 >> 63; long $l178 = $w176;
+long $w174 = local_incoming.field_price;
+long $h175 = $w174 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w174 >> 63; long $l176 = $w174;
 if (local_need_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h177 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+if ($h175 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_need_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h177 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h179 = HostedPushNumbers.ABSENT_HIGH, $l180 = 0;
-{ long[] $s181 = call.wideScratch(); HostedPushFixed.multiplyW(local_need_hi, local_need_lo, $h177, $l178, -10, RoundingMode.UNNECESSARY, $s181); $h179 = $s181[0]; $l180 = $s181[1]; }
-transfer_Row_MarketAccount_1_Row_Position_2(call, $source170, $target171, $h179, $l180); }
+if ($h175 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h177 = HostedPushNumbers.ABSENT_HIGH, $l178 = 0;
+{ long[] $s179 = call.wideScratch(); HostedPushFixed.multiplyW(local_need_hi, local_need_lo, $h175, $l176, -10, RoundingMode.UNNECESSARY, $s179); $h177 = $s179[0]; $l178 = $s179[1]; }
+transfer_Row_MarketAccount_1_Row_Position_2(call, $source170, $target171, $h177, $l178); }
 }
 } else {
 {
-{ var $source182 = local_incoming; var $target183 = local_incoming.field_pay;
+{ var $source180 = local_incoming; var $target181 = local_incoming.field_pay;
 if (local_need_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-transfer_Row_QueueItem_11_Row_Position_2(call, $source182, $target183, local_need_hi, local_need_lo); }
-{ var $source188 = local_incoming; var $target189 = parameter_market;
-long $q194 = local_incoming.field_claim_hi;
-long $h195 = $q194 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q194; long $l196 = $q194 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_claim_lo;
-transfer_Row_QueueItem_12_Row_MarketAccount_1(call, $source188, $target189, $h195, $l196); }
+transfer_Row_QueueItem_11_Row_Position_2(call, $source180, $target181, local_need_hi, local_need_lo); }
+{ var $source184 = local_incoming; var $target185 = parameter_market;
+long $q190 = local_incoming.field_claim_hi;
+long $h191 = $q190 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q190; long $l192 = $q190 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_claim_lo;
+transfer_Row_QueueItem_12_Row_MarketAccount_1(call, $source184, $target185, $h191, $l192); }
 }
 }
 }
@@ -1554,58 +1552,54 @@ transfer_Row_QueueItem_12_Row_MarketAccount_1(call, $source188, $target189, $h19
 }
 return 0;
 }
-private static List<Row_BookQueue> filter_204(HostedPushInvocation call, List<Row_BookQueue> values, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_BookQueue local_al, Row_QueueItem local_ask, boolean local_askBudget) {
+private static List<Row_BookQueue> filter_200(HostedPushInvocation call, List<Row_BookQueue> values, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_BookQueue local_al, Row_QueueItem local_ask, boolean local_askBudget) {
 if (values.isEmpty()) return values;
 var range = parameter_market.field_bids.range(">=", HostedPushNumbers.decimal(local_al.field_price, 10), true);
 if (range != null) return range;
 var filtered = new ArrayList<Row_BookQueue>();
 for (Row_BookQueue parameter_$sppFilter_9171 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_9171.field_price) >= HostedPushNumbers.requiredWord(local_al.field_price))) filtered.add(parameter_$sppFilter_9171); } return filtered; }
-private static java.util.Iterator<Row_BookQueue> iterate_203(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_BookQueue local_al, Row_QueueItem local_ask, boolean local_askBudget) {
+private static java.util.Iterator<Row_BookQueue> iterate_199(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_BookQueue local_al, Row_QueueItem local_ask, boolean local_askBudget) {
 var ordered = parameter_market.field_bids;
 if (ordered == null || ordered.isEmpty()) return List.<Row_BookQueue>of().iterator();
 var cursor = ordered.orderIterator(">=", HostedPushNumbers.requiredWord(local_al.field_price), 10, true);
-return cursor == null ? filter_204(call, HostedPushRow.elements(parameter_market.field_bids), parameter_config, parameter_market, parameter_report, local_done, local_al, local_ask, local_askBudget).reversed().iterator() : cursor; }
+return cursor == null ? filter_200(call, HostedPushRow.elements(parameter_market.field_bids), parameter_config, parameter_market, parameter_report, local_done, local_al, local_ask, local_askBudget).reversed().iterator() : cursor; }
 private static void transfer_Row_QueueItem_11_Row_QueueItem_11(HostedPushInvocation call, Row_QueueItem source, Row_QueueItem target, long high, long low) {
 if (HostedPushNumbers.transferSign(high, low) != 0 && source != target) {
-long $word292 = source.field_qty_lo - low;
-long $word293 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_qty_hi), source.field_qty_lo, high, low), $word292, 32);
-long $word294 = target.field_qty_lo + low;
-long $word295 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.addHigh(HostedPushNumbers.zeroWideHigh(target.field_qty_hi), target.field_qty_lo, high, $word294), $word294, 32);
-source.write_field_qty(call, $word293, $word292);
-target.write_field_qty(call, $word295, $word294);
+long $word288 = source.field_qty_lo - low;
+long $word289 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_qty_hi), source.field_qty_lo, high, low), $word288, 32);
+long $word290 = target.field_qty_lo + low;
+long $word291 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.addHigh(HostedPushNumbers.zeroWideHigh(target.field_qty_hi), target.field_qty_lo, high, $word290), $word290, 32);
+source.write_field_qty(call, $word289, $word288);
+target.write_field_qty(call, $word291, $word290);
 }
 }
 private static void transfer_Row_QueueItem_12_Row_Position_2(HostedPushInvocation call, Row_QueueItem source, Row_Position target, long high, long low) {
 if (HostedPushNumbers.transferSign(high, low) != 0) {
-long $word298 = source.field_claim_lo - low;
-long $word299 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_claim_hi), source.field_claim_lo, high, low), $word298, 32);
-long $word300 = target.field_balance_lo + low;
-long $word301 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.addHigh(HostedPushNumbers.zeroWideHigh(target.field_balance_hi), target.field_balance_lo, high, $word300), $word300, 32);
-source.write_field_claim(call, $word299, $word298);
-target.write_field_balance(call, $word301, $word300);
+long $word294 = source.field_claim_lo - low;
+long $word295 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_claim_hi), source.field_claim_lo, high, low), $word294, 32);
+source.write_field_claim(call, $word295, $word294);
+call.credit(target, 2, high, low, 32);
 }
 }
 private static void transfer_Row_MarketAccount_1_Row_QueueItem_13(HostedPushInvocation call, Row_MarketAccount source, Row_QueueItem target, long high, long low) {
 if (HostedPushNumbers.transferSign(high, low) != 0) {
-long $word323 = source.field_cash_lo - low;
-long $word324 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_cash_hi), source.field_cash_lo, high, low), $word323, 32);
-long $word325 = target.field_improvement_lo + low;
-long $word326 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.addHigh(HostedPushNumbers.zeroWideHigh(target.field_improvement_hi), target.field_improvement_lo, high, $word325), $word325, 32);
-source.write_field_cash(call, $word324, $word323);
-target.write_field_improvement(call, $word326, $word325);
+long $word317 = source.field_cash_lo - low;
+long $word318 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_cash_hi), source.field_cash_lo, high, low), $word317, 32);
+long $word319 = target.field_improvement_lo + low;
+long $word320 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.addHigh(HostedPushNumbers.zeroWideHigh(target.field_improvement_hi), target.field_improvement_lo, high, $word319), $word319, 32);
+source.write_field_cash(call, $word318, $word317);
+target.write_field_improvement(call, $word320, $word319);
 }
 }
 private static void transfer_Row_QueueItem_13_Row_Position_2(HostedPushInvocation call, Row_QueueItem source, Row_Position target, long high, long low) {
 if (HostedPushNumbers.transferSign(high, low) != 0) {
-long $word339 = source.field_improvement_lo - low;
-long $word340 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_improvement_hi), source.field_improvement_lo, high, low), $word339, 32);
-long $word341 = target.field_balance_lo + low;
-long $word342 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.addHigh(HostedPushNumbers.zeroWideHigh(target.field_balance_hi), target.field_balance_lo, high, $word341), $word341, 32);
-source.write_field_improvement(call, $word340, $word339);
-target.write_field_balance(call, $word342, $word341);
+long $word333 = source.field_improvement_lo - low;
+long $word334 = HostedPushNumbers.checkWideHigh(HostedPushNumbers.subtractHigh(HostedPushNumbers.zeroWideHigh(source.field_improvement_hi), source.field_improvement_lo, high, low), $word333, 32);
+source.write_field_improvement(call, $word334, $word333);
+call.credit(target, 2, high, low, 32);
 }
 }
-private static int body_380(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_BookQueue local_al, Row_QueueItem local_ask, boolean local_askBudget, Row_BookQueue local_bl, Row_QueueItem local_bid) {
+private static int body_372(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_BookQueue local_al, Row_QueueItem local_ask, boolean local_askBudget, Row_BookQueue local_bl, Row_QueueItem local_bid) {
 {
 if ((HostedPushNumbers.signWide(local_ask.field_qty_hi, local_ask.field_qty_lo) == 0)) {
 {
@@ -1622,58 +1616,58 @@ return 0;
 boolean local_bidFirst = (((HostedPushNumbers.integerWord(local_bid.field_acceptTs) < HostedPushNumbers.integerWord(local_ask.field_acceptTs))) || (((((HostedPushNumbers.integerWord(local_bid.field_acceptTs) == HostedPushNumbers.integerWord(local_ask.field_acceptTs))) && ((HostedPushNumbers.integerWord(local_bid.field_acceptNo) < HostedPushNumbers.integerWord(local_ask.field_acceptNo)))))));
 long local_p_hi, local_p_lo;
 {
-long $h208, $l209;
+long $h204, $l205;
 if (local_bidFirst) {
-long $w210 = local_bl.field_price;
-long $h211 = $w210 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w210 >> 63; long $l212 = $w210;
-$h208 = $h211; $l209 = $l212;
+long $w206 = local_bl.field_price;
+long $h207 = $w206 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w206 >> 63; long $l208 = $w206;
+$h204 = $h207; $l205 = $l208;
 } else {
-long $w213 = local_al.field_price;
-long $h214 = $w213 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w213 >> 63; long $l215 = $w213;
-$h208 = $h214; $l209 = $l215;
+long $w209 = local_al.field_price;
+long $h210 = $w209 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w209 >> 63; long $l211 = $w209;
+$h204 = $h210; $l205 = $l211;
 }
-long $h216 = $h208, $l217 = $l209;
-if ($h208 != HostedPushNumbers.ABSENT_HIGH) { $h216 = HostedPushNumbers.productHigh($h208, $l209, 0, 10000L); $l217 = $l209 * 10000L; }
-if ($h216 != HostedPushNumbers.ABSENT_HIGH) HostedPushNumbers.checkWideHigh($h216, $l217, 32);
-local_p_hi = $h216; local_p_lo = $h216 == HostedPushNumbers.ABSENT_HIGH ? 0 : $l217;
+long $h212 = $h204, $l213 = $l205;
+if ($h204 != HostedPushNumbers.ABSENT_HIGH) { $h212 = HostedPushNumbers.productHigh($h204, $l205, 0, 10000L); $l213 = $l205 * 10000L; }
+if ($h212 != HostedPushNumbers.ABSENT_HIGH) HostedPushNumbers.checkWideHigh($h212, $l213, 32);
+local_p_hi = $h212; local_p_lo = $h212 == HostedPushNumbers.ABSENT_HIGH ? 0 : $l213;
 }
 long local_q_hi, local_q_lo;
 {
-long $q218 = local_bid.field_qty_hi;
-long $h219 = $q218 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q218; long $l220 = $q218 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_bid.field_qty_lo;
-long $h221 = HostedPushNumbers.negateHighChecked($h219, $l220); long $l222 = -$l220;
-long $q223 = local_ask.field_qty_hi;
-long $h224 = $q223 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q223; long $l225 = $q223 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_ask.field_qty_lo;
-boolean $c226 = HostedPushNumbers.compare128($h221, $l222, $h224, $l225) <= 0;
-long $h227 = $c226 ? $h221 : $h224; long $l228 = $c226 ? $l222 : $l225;
-HostedPushNumbers.checkWideHigh($h227, $l228, 32);
-local_q_hi = $h227; local_q_lo = $l228;
+long $q214 = local_bid.field_qty_hi;
+long $h215 = $q214 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q214; long $l216 = $q214 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_bid.field_qty_lo;
+long $h217 = HostedPushNumbers.negateHighChecked($h215, $l216); long $l218 = -$l216;
+long $q219 = local_ask.field_qty_hi;
+long $h220 = $q219 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q219; long $l221 = $q219 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_ask.field_qty_lo;
+boolean $c222 = HostedPushNumbers.compare128($h217, $l218, $h220, $l221) <= 0;
+long $h223 = $c222 ? $h217 : $h220; long $l224 = $c222 ? $l218 : $l221;
+HostedPushNumbers.checkWideHigh($h223, $l224, 32);
+local_q_hi = $h223; local_q_lo = $l224;
 }
 boolean local_bidBudget = ((Objects.equals(local_bid.field_tif, "IOC_BUDGET")) || (Objects.equals(local_bid.field_tif, "FOK_BUDGET")));
 if (local_bidBudget) {
 {
 {
-long $h229 = local_bid.field_budget_hi; long $l230 = local_bid.field_budget_lo;
-long $h231 = parameter_config.field_quantityTick_hi; long $l232 = parameter_config.field_quantityTick_lo;
+long $h225 = local_bid.field_budget_hi; long $l226 = local_bid.field_budget_lo;
+long $h227 = parameter_config.field_quantityTick_hi; long $l228 = parameter_config.field_quantityTick_lo;
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h231 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+if ($h227 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h231 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h233 = HostedPushNumbers.ABSENT_HIGH, $l234 = 0;
-{ long[] $s235 = call.wideScratch(); HostedPushFixed.multiplyW(local_p_hi, local_p_lo, $h231, $l232, -14, RoundingMode.UNNECESSARY, $s235); $h233 = $s235[0]; $l234 = $s235[1]; }
-if ($h229 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h236 = HostedPushNumbers.ABSENT_HIGH, $l237 = 0;
-{ long[] $s238 = call.wideScratch(); HostedPushFixed.roundedDivisionW($h229, $l230, $h233, $l234, 0, HostedPushFixed.integer(new PushDecimal.Int128(0L, 0L)), 14, RoundingMode.DOWN, $s238); $h236 = $s238[0]; $l237 = $s238[1]; }
-long $h239 = parameter_config.field_quantityTick_hi; long $l240 = parameter_config.field_quantityTick_lo;
-if ($h239 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h239 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h241 = HostedPushNumbers.ABSENT_HIGH, $l242 = 0;
-{ long[] $s243 = call.wideScratch(); HostedPushFixed.multiplyW($h236, $l237, $h239, $l240, -14, RoundingMode.UNNECESSARY, $s243); $h241 = $s243[0]; $l242 = $s243[1]; }
+if ($h227 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h229 = HostedPushNumbers.ABSENT_HIGH, $l230 = 0;
+{ long[] $s231 = call.wideScratch(); HostedPushFixed.multiplyW(local_p_hi, local_p_lo, $h227, $l228, -14, RoundingMode.UNNECESSARY, $s231); $h229 = $s231[0]; $l230 = $s231[1]; }
+if ($h225 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h232 = HostedPushNumbers.ABSENT_HIGH, $l233 = 0;
+{ long[] $s234 = call.wideScratch(); HostedPushFixed.roundedDivisionW($h225, $l226, $h229, $l230, 0, HostedPushFixed.integer(new PushDecimal.Int128(0L, 0L)), 14, RoundingMode.DOWN, $s234); $h232 = $s234[0]; $l233 = $s234[1]; }
+long $h235 = parameter_config.field_quantityTick_hi; long $l236 = parameter_config.field_quantityTick_lo;
+if ($h235 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+if ($h235 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h237 = HostedPushNumbers.ABSENT_HIGH, $l238 = 0;
+{ long[] $s239 = call.wideScratch(); HostedPushFixed.multiplyW($h232, $l233, $h235, $l236, -14, RoundingMode.UNNECESSARY, $s239); $h237 = $s239[0]; $l238 = $s239[1]; }
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-boolean $c244 = HostedPushNumbers.compare128(local_q_hi, local_q_lo, $h241, $l242) <= 0;
-long $h245 = $c244 ? local_q_hi : $h241; long $l246 = $c244 ? local_q_lo : $l242;
-HostedPushNumbers.checkWideHigh($h245, $l246, 32);
-local_q_hi = $h245; local_q_lo = $l246;
+boolean $c240 = HostedPushNumbers.compare128(local_q_hi, local_q_lo, $h237, $l238) <= 0;
+long $h241 = $c240 ? local_q_hi : $h237; long $l242 = $c240 ? local_q_lo : $l238;
+HostedPushNumbers.checkWideHigh($h241, $l242, 32);
+local_q_hi = $h241; local_q_lo = $l242;
 }
 }
 } else {
@@ -1681,27 +1675,27 @@ local_q_hi = $h245; local_q_lo = $l246;
 if (local_askBudget) {
 {
 {
-long $h247 = local_ask.field_budget_hi; long $l248 = local_ask.field_budget_lo;
-long $h249 = parameter_config.field_quantityTick_hi; long $l250 = parameter_config.field_quantityTick_lo;
+long $h243 = local_ask.field_budget_hi; long $l244 = local_ask.field_budget_lo;
+long $h245 = parameter_config.field_quantityTick_hi; long $l246 = parameter_config.field_quantityTick_lo;
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h249 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+if ($h245 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h249 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h251 = HostedPushNumbers.ABSENT_HIGH, $l252 = 0;
-{ long[] $s253 = call.wideScratch(); HostedPushFixed.multiplyW(local_p_hi, local_p_lo, $h249, $l250, -14, RoundingMode.UNNECESSARY, $s253); $h251 = $s253[0]; $l252 = $s253[1]; }
-if ($h247 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h254 = HostedPushNumbers.ABSENT_HIGH, $l255 = 0;
-{ long[] $s256 = call.wideScratch(); HostedPushFixed.roundedDivisionW($h247, $l248, $h251, $l252, 0, HostedPushFixed.integer(new PushDecimal.Int128(0L, 0L)), 14, RoundingMode.DOWN, $s256); $h254 = $s256[0]; $l255 = $s256[1]; }
-long $h257 = parameter_config.field_quantityTick_hi; long $l258 = parameter_config.field_quantityTick_lo;
-if ($h257 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h257 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h259 = HostedPushNumbers.ABSENT_HIGH, $l260 = 0;
-{ long[] $s261 = call.wideScratch(); HostedPushFixed.multiplyW($h254, $l255, $h257, $l258, -14, RoundingMode.UNNECESSARY, $s261); $h259 = $s261[0]; $l260 = $s261[1]; }
+if ($h245 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h247 = HostedPushNumbers.ABSENT_HIGH, $l248 = 0;
+{ long[] $s249 = call.wideScratch(); HostedPushFixed.multiplyW(local_p_hi, local_p_lo, $h245, $l246, -14, RoundingMode.UNNECESSARY, $s249); $h247 = $s249[0]; $l248 = $s249[1]; }
+if ($h243 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h250 = HostedPushNumbers.ABSENT_HIGH, $l251 = 0;
+{ long[] $s252 = call.wideScratch(); HostedPushFixed.roundedDivisionW($h243, $l244, $h247, $l248, 0, HostedPushFixed.integer(new PushDecimal.Int128(0L, 0L)), 14, RoundingMode.DOWN, $s252); $h250 = $s252[0]; $l251 = $s252[1]; }
+long $h253 = parameter_config.field_quantityTick_hi; long $l254 = parameter_config.field_quantityTick_lo;
+if ($h253 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+if ($h253 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h255 = HostedPushNumbers.ABSENT_HIGH, $l256 = 0;
+{ long[] $s257 = call.wideScratch(); HostedPushFixed.multiplyW($h250, $l251, $h253, $l254, -14, RoundingMode.UNNECESSARY, $s257); $h255 = $s257[0]; $l256 = $s257[1]; }
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-boolean $c262 = HostedPushNumbers.compare128(local_q_hi, local_q_lo, $h259, $l260) <= 0;
-long $h263 = $c262 ? local_q_hi : $h259; long $l264 = $c262 ? local_q_lo : $l260;
-HostedPushNumbers.checkWideHigh($h263, $l264, 32);
-local_q_hi = $h263; local_q_lo = $l264;
+boolean $c258 = HostedPushNumbers.compare128(local_q_hi, local_q_lo, $h255, $l256) <= 0;
+long $h259 = $c258 ? local_q_hi : $h255; long $l260 = $c258 ? local_q_lo : $l256;
+HostedPushNumbers.checkWideHigh($h259, $l260, 32);
+local_q_hi = $h259; local_q_lo = $l260;
 }
 }
 } else {
@@ -1714,22 +1708,22 @@ return 0;
 }
 long local_buyerFee_hi, local_buyerFee_lo;
 {
-long $h265, $l266;
+long $h261, $l262;
 if (local_bidFirst) {
-long $w267 = local_bid.field_makerRate;
-long $h268 = $w267 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w267 >> 63; long $l269 = $w267;
-$h265 = $h268; $l266 = $l269;
+long $w263 = local_bid.field_makerRate;
+long $h264 = $w263 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w263 >> 63; long $l265 = $w263;
+$h261 = $h264; $l262 = $l265;
 } else {
-long $w270 = local_bid.field_takerRate;
-long $h271 = $w270 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w270 >> 63; long $l272 = $w270;
-$h265 = $h271; $l266 = $l272;
+long $w266 = local_bid.field_takerRate;
+long $h267 = $w266 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w266 >> 63; long $l268 = $w266;
+$h261 = $h267; $l262 = $l268;
 }
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h265 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h273 = HostedPushNumbers.ABSENT_HIGH, $l274 = 0;
-{ long[] $s275 = call.wideScratch(); HostedPushFixed.roundedProductW(local_q_hi, local_q_lo, $h265, $l266, 20, parameter_config.field_baseScale.intValue(), 14, RoundingMode.UP, $s275); $h273 = $s275[0]; $l274 = $s275[1]; }
-HostedPushNumbers.checkWideHigh($h273, $l274, 32);
-local_buyerFee_hi = $h273; local_buyerFee_lo = $l274;
+if ($h261 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h269 = HostedPushNumbers.ABSENT_HIGH, $l270 = 0;
+{ long[] $s271 = call.wideScratch(); HostedPushFixed.roundedProductW(local_q_hi, local_q_lo, $h261, $l262, 20, parameter_config.field_baseScale.intValue(), 14, RoundingMode.UP, $s271); $h269 = $s271[0]; $l270 = $s271[1]; }
+HostedPushNumbers.checkWideHigh($h269, $l270, 32);
+local_buyerFee_hi = $h269; local_buyerFee_lo = $l270;
 }
 long local_sellerFee_hi, local_sellerFee_lo;
 {
@@ -1737,89 +1731,89 @@ if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException(
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h276 = HostedPushNumbers.ABSENT_HIGH, $l277 = 0;
-{ long[] $s278 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, local_p_hi, local_p_lo, -14, RoundingMode.UNNECESSARY, $s278); $h276 = $s278[0]; $l277 = $s278[1]; }
-long $h279, $l280;
+long $h272 = HostedPushNumbers.ABSENT_HIGH, $l273 = 0;
+{ long[] $s274 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, local_p_hi, local_p_lo, -14, RoundingMode.UNNECESSARY, $s274); $h272 = $s274[0]; $l273 = $s274[1]; }
+long $h275, $l276;
 if (local_bidFirst) {
-long $w281 = local_ask.field_takerRate;
-long $h282 = $w281 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w281 >> 63; long $l283 = $w281;
-$h279 = $h282; $l280 = $l283;
+long $w277 = local_ask.field_takerRate;
+long $h278 = $w277 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w277 >> 63; long $l279 = $w277;
+$h275 = $h278; $l276 = $l279;
 } else {
-long $w284 = local_ask.field_makerRate;
-long $h285 = $w284 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w284 >> 63; long $l286 = $w284;
-$h279 = $h285; $l280 = $l286;
+long $w280 = local_ask.field_makerRate;
+long $h281 = $w280 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w280 >> 63; long $l282 = $w280;
+$h275 = $h281; $l276 = $l282;
 }
-if ($h279 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h287 = HostedPushNumbers.ABSENT_HIGH, $l288 = 0;
-{ long[] $s289 = call.wideScratch(); HostedPushFixed.roundedProductW($h276, $l277, $h279, $l280, 20, parameter_config.field_quoteScale.intValue(), 14, RoundingMode.UP, $s289); $h287 = $s289[0]; $l288 = $s289[1]; }
-HostedPushNumbers.checkWideHigh($h287, $l288, 32);
-local_sellerFee_hi = $h287; local_sellerFee_lo = $l288;
+if ($h275 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h283 = HostedPushNumbers.ABSENT_HIGH, $l284 = 0;
+{ long[] $s285 = call.wideScratch(); HostedPushFixed.roundedProductW($h272, $l273, $h275, $l276, 20, parameter_config.field_quoteScale.intValue(), 14, RoundingMode.UP, $s285); $h283 = $s285[0]; $l284 = $s285[1]; }
+HostedPushNumbers.checkWideHigh($h283, $l284, 32);
+local_sellerFee_hi = $h283; local_sellerFee_lo = $l284;
 }
-{ var $source290 = local_ask; var $target291 = local_bid;
+{ var $source286 = local_ask; var $target287 = local_bid;
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-transfer_Row_QueueItem_11_Row_QueueItem_11(call, $source290, $target291, local_q_hi, local_q_lo); }
-{ var $source296 = local_bid; var $target297 = local_bid.field_receive;
+transfer_Row_QueueItem_11_Row_QueueItem_11(call, $source286, $target287, local_q_hi, local_q_lo); }
+{ var $source292 = local_bid; var $target293 = local_bid.field_receive;
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_buyerFee_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h303 = HostedPushNumbers.subtractHigh(local_q_hi, local_q_lo, local_buyerFee_hi, local_buyerFee_lo); long $l302 = local_q_lo - local_buyerFee_lo;
-transfer_Row_QueueItem_12_Row_Position_2(call, $source296, $target297, $h303, $l302); }
-{ var $source304 = local_bid; var $target305 = parameter_market.field_baseFee;
+long $h297 = HostedPushNumbers.subtractHigh(local_q_hi, local_q_lo, local_buyerFee_hi, local_buyerFee_lo); long $l296 = local_q_lo - local_buyerFee_lo;
+transfer_Row_QueueItem_12_Row_Position_2(call, $source292, $target293, $h297, $l296); }
+{ var $source298 = local_bid; var $target299 = parameter_market.field_baseFee;
 if (local_buyerFee_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-transfer_Row_QueueItem_12_Row_Position_2(call, $source304, $target305, local_buyerFee_hi, local_buyerFee_lo); }
+transfer_Row_QueueItem_12_Row_Position_2(call, $source298, $target299, local_buyerFee_hi, local_buyerFee_lo); }
 long local_askNotional_hi, local_askNotional_lo;
 {
-long $w306 = local_al.field_price;
-long $h307 = $w306 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w306 >> 63; long $l308 = $w306;
+long $w300 = local_al.field_price;
+long $h301 = $w300 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w300 >> 63; long $l302 = $w300;
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h307 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+if ($h301 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h307 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h309 = HostedPushNumbers.ABSENT_HIGH, $l310 = 0;
-{ long[] $s311 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, $h307, $l308, -10, RoundingMode.UNNECESSARY, $s311); $h309 = $s311[0]; $l310 = $s311[1]; }
-HostedPushNumbers.checkWideHigh($h309, $l310, 32);
-local_askNotional_hi = $h309; local_askNotional_lo = $l310;
+if ($h301 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h303 = HostedPushNumbers.ABSENT_HIGH, $l304 = 0;
+{ long[] $s305 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, $h301, $l302, -10, RoundingMode.UNNECESSARY, $s305); $h303 = $s305[0]; $l304 = $s305[1]; }
+HostedPushNumbers.checkWideHigh($h303, $l304, 32);
+local_askNotional_hi = $h303; local_askNotional_lo = $l304;
 }
 long local_feeFromClaim_hi, local_feeFromClaim_lo;
 {
 if (local_sellerFee_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_askNotional_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-boolean $c312 = HostedPushNumbers.compare128(local_sellerFee_hi, local_sellerFee_lo, local_askNotional_hi, local_askNotional_lo) <= 0;
-long $h313 = $c312 ? local_sellerFee_hi : local_askNotional_hi; long $l314 = $c312 ? local_sellerFee_lo : local_askNotional_lo;
-HostedPushNumbers.checkWideHigh($h313, $l314, 32);
-local_feeFromClaim_hi = $h313; local_feeFromClaim_lo = $l314;
+boolean $c306 = HostedPushNumbers.compare128(local_sellerFee_hi, local_sellerFee_lo, local_askNotional_hi, local_askNotional_lo) <= 0;
+long $h307 = $c306 ? local_sellerFee_hi : local_askNotional_hi; long $l308 = $c306 ? local_sellerFee_lo : local_askNotional_lo;
+HostedPushNumbers.checkWideHigh($h307, $l308, 32);
+local_feeFromClaim_hi = $h307; local_feeFromClaim_lo = $l308;
 }
-{ var $source315 = local_ask; var $target316 = local_ask.field_receive;
+{ var $source309 = local_ask; var $target310 = local_ask.field_receive;
 if (local_askNotional_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_feeFromClaim_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h318 = HostedPushNumbers.subtractHigh(local_askNotional_hi, local_askNotional_lo, local_feeFromClaim_hi, local_feeFromClaim_lo); long $l317 = local_askNotional_lo - local_feeFromClaim_lo;
-transfer_Row_QueueItem_12_Row_Position_2(call, $source315, $target316, $h318, $l317); }
-{ var $source319 = local_ask; var $target320 = parameter_market.field_quoteFee;
+long $h312 = HostedPushNumbers.subtractHigh(local_askNotional_hi, local_askNotional_lo, local_feeFromClaim_hi, local_feeFromClaim_lo); long $l311 = local_askNotional_lo - local_feeFromClaim_lo;
+transfer_Row_QueueItem_12_Row_Position_2(call, $source309, $target310, $h312, $l311); }
+{ var $source313 = local_ask; var $target314 = parameter_market.field_quoteFee;
 if (local_feeFromClaim_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-transfer_Row_QueueItem_12_Row_Position_2(call, $source319, $target320, local_feeFromClaim_hi, local_feeFromClaim_lo); }
+transfer_Row_QueueItem_12_Row_Position_2(call, $source313, $target314, local_feeFromClaim_hi, local_feeFromClaim_lo); }
 if ((HostedPushNumbers.compare128(HostedPushNumbers.requiredWideHigh(local_p_hi), local_p_lo, HostedPushNumbers.productHigh((HostedPushNumbers.requiredWord(local_bl.field_price) >> 63), local_bl.field_price, 0, 10000L), (local_bl.field_price * 10000L)) < 0)) {
 {
-{ var $source321 = parameter_market; var $target322 = local_bid;
-long $w327 = local_bl.field_price;
-long $h328 = $w327 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w327 >> 63; long $l329 = $w327;
-long $h330 = $h328, $l331 = $l329;
-if ($h328 != HostedPushNumbers.ABSENT_HIGH) { $h330 = HostedPushNumbers.productHigh($h328, $l329, 0, 10000L); $l331 = $l329 * 10000L; }
-if ($h330 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+{ var $source315 = parameter_market; var $target316 = local_bid;
+long $w321 = local_bl.field_price;
+long $h322 = $w321 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w321 >> 63; long $l323 = $w321;
+long $h324 = $h322, $l325 = $l323;
+if ($h322 != HostedPushNumbers.ABSENT_HIGH) { $h324 = HostedPushNumbers.productHigh($h322, $l323, 0, 10000L); $l325 = $l323 * 10000L; }
+if ($h324 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h333 = HostedPushNumbers.subtractHigh($h330, $l331, local_p_hi, local_p_lo); long $l332 = $l331 - local_p_lo;
+long $h327 = HostedPushNumbers.subtractHigh($h324, $l325, local_p_hi, local_p_lo); long $l326 = $l325 - local_p_lo;
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h334 = HostedPushNumbers.ABSENT_HIGH, $l335 = 0;
-{ long[] $s336 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, $h333, $l332, -14, RoundingMode.UNNECESSARY, $s336); $h334 = $s336[0]; $l335 = $s336[1]; }
-transfer_Row_MarketAccount_1_Row_QueueItem_13(call, $source321, $target322, $h334, $l335); }
+long $h328 = HostedPushNumbers.ABSENT_HIGH, $l329 = 0;
+{ long[] $s330 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, $h327, $l326, -14, RoundingMode.UNNECESSARY, $s330); $h328 = $s330[0]; $l329 = $s330[1]; }
+transfer_Row_MarketAccount_1_Row_QueueItem_13(call, $source315, $target316, $h328, $l329); }
 }
 } else {
 }
 if ((((HostedPushNumbers.signWide(local_bid.field_qty_hi, local_bid.field_qty_lo) == 0)) && ((HostedPushNumbers.signWide(local_bid.field_improvement_hi, local_bid.field_improvement_lo) > 0)))) {
 {
-{ var $source337 = local_bid; var $target338 = local_bid.field_pay;
-long $q343 = local_bid.field_improvement_hi;
-long $h344 = $q343 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q343; long $l345 = $q343 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_bid.field_improvement_lo;
-transfer_Row_QueueItem_13_Row_Position_2(call, $source337, $target338, $h344, $l345); }
+{ var $source331 = local_bid; var $target332 = local_bid.field_pay;
+long $q335 = local_bid.field_improvement_hi;
+long $h336 = $q335 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q335; long $l337 = $q335 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_bid.field_improvement_lo;
+transfer_Row_QueueItem_13_Row_Position_2(call, $source331, $target332, $h336, $l337); }
 }
 } else {
 }
@@ -1829,30 +1823,30 @@ long local_feeFromCash_hi, local_feeFromCash_lo;
 {
 if (local_sellerFee_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_feeFromClaim_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h347 = HostedPushNumbers.subtractHigh(local_sellerFee_hi, local_sellerFee_lo, local_feeFromClaim_hi, local_feeFromClaim_lo); long $l346 = local_sellerFee_lo - local_feeFromClaim_lo;
-HostedPushNumbers.checkWideHigh($h347, $l346, 32);
-local_feeFromCash_hi = $h347; local_feeFromCash_lo = $l346;
+long $h339 = HostedPushNumbers.subtractHigh(local_sellerFee_hi, local_sellerFee_lo, local_feeFromClaim_hi, local_feeFromClaim_lo); long $l338 = local_sellerFee_lo - local_feeFromClaim_lo;
+HostedPushNumbers.checkWideHigh($h339, $l338, 32);
+local_feeFromCash_hi = $h339; local_feeFromCash_lo = $l338;
 }
-{ var $source348 = parameter_market; var $target349 = local_ask.field_receive;
-long $w350 = local_al.field_price;
-long $h351 = $w350 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w350 >> 63; long $l352 = $w350;
-long $h353 = $h351, $l354 = $l352;
-if ($h351 != HostedPushNumbers.ABSENT_HIGH) { $h353 = HostedPushNumbers.productHigh($h351, $l352, 0, 10000L); $l354 = $l352 * 10000L; }
+{ var $source340 = parameter_market; var $target341 = local_ask.field_receive;
+long $w342 = local_al.field_price;
+long $h343 = $w342 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w342 >> 63; long $l344 = $w342;
+long $h345 = $h343, $l346 = $l344;
+if ($h343 != HostedPushNumbers.ABSENT_HIGH) { $h345 = HostedPushNumbers.productHigh($h343, $l344, 0, 10000L); $l346 = $l344 * 10000L; }
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h353 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h356 = HostedPushNumbers.subtractHigh(local_p_hi, local_p_lo, $h353, $l354); long $l355 = local_p_lo - $l354;
+if ($h345 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h348 = HostedPushNumbers.subtractHigh(local_p_hi, local_p_lo, $h345, $l346); long $l347 = local_p_lo - $l346;
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h357 = HostedPushNumbers.ABSENT_HIGH, $l358 = 0;
-{ long[] $s359 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, $h356, $l355, -14, RoundingMode.UNNECESSARY, $s359); $h357 = $s359[0]; $l358 = $s359[1]; }
+long $h349 = HostedPushNumbers.ABSENT_HIGH, $l350 = 0;
+{ long[] $s351 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, $h348, $l347, -14, RoundingMode.UNNECESSARY, $s351); $h349 = $s351[0]; $l350 = $s351[1]; }
 if (local_feeFromCash_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h361 = HostedPushNumbers.subtractHigh($h357, $l358, local_feeFromCash_hi, local_feeFromCash_lo); long $l360 = $l358 - local_feeFromCash_lo;
-transfer_Row_MarketAccount_1_Row_Position_2(call, $source348, $target349, $h361, $l360); }
+long $h353 = HostedPushNumbers.subtractHigh($h349, $l350, local_feeFromCash_hi, local_feeFromCash_lo); long $l352 = $l350 - local_feeFromCash_lo;
+transfer_Row_MarketAccount_1_Row_Position_2(call, $source340, $target341, $h353, $l352); }
 if ((HostedPushNumbers.compare128(HostedPushNumbers.requiredWideHigh(local_feeFromCash_hi), local_feeFromCash_lo, 0L, 0L) > 0)) {
 {
-{ var $source362 = parameter_market; var $target363 = parameter_market.field_quoteFee;
+{ var $source354 = parameter_market; var $target355 = parameter_market.field_quoteFee;
 if (local_feeFromCash_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-transfer_Row_MarketAccount_1_Row_Position_2(call, $source362, $target363, local_feeFromCash_hi, local_feeFromCash_lo); }
+transfer_Row_MarketAccount_1_Row_Position_2(call, $source354, $target355, local_feeFromCash_hi, local_feeFromCash_lo); }
 }
 } else {
 }
@@ -1862,17 +1856,17 @@ transfer_Row_MarketAccount_1_Row_Position_2(call, $source362, $target363, local_
 if (local_bidBudget) {
 {
 {
-long $h364 = local_bid.field_budget_hi; long $l365 = local_bid.field_budget_lo;
+long $h356 = local_bid.field_budget_hi; long $l357 = local_bid.field_budget_lo;
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h366 = HostedPushNumbers.ABSENT_HIGH, $l367 = 0;
-{ long[] $s368 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, local_p_hi, local_p_lo, -14, RoundingMode.UNNECESSARY, $s368); $h366 = $s368[0]; $l367 = $s368[1]; }
-if ($h364 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h370 = HostedPushNumbers.subtractHigh($h364, $l365, $h366, $l367); long $l369 = $l365 - $l367;
-HostedPushNumbers.checkWideHigh($h370, $l369, 32);
-local_bid.write_field_budget(call, $h370, $l369);
+long $h358 = HostedPushNumbers.ABSENT_HIGH, $l359 = 0;
+{ long[] $s360 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, local_p_hi, local_p_lo, -14, RoundingMode.UNNECESSARY, $s360); $h358 = $s360[0]; $l359 = $s360[1]; }
+if ($h356 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h362 = HostedPushNumbers.subtractHigh($h356, $l357, $h358, $l359); long $l361 = $l357 - $l359;
+HostedPushNumbers.checkWideHigh($h362, $l361, 32);
+local_bid.write_field_budget(call, $h362, $l361);
 }
 }
 } else {
@@ -1880,17 +1874,17 @@ local_bid.write_field_budget(call, $h370, $l369);
 if (local_askBudget) {
 {
 {
-long $h371 = local_ask.field_budget_hi; long $l372 = local_ask.field_budget_lo;
+long $h363 = local_ask.field_budget_hi; long $l364 = local_ask.field_budget_lo;
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_q_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
 if (local_p_hi == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h373 = HostedPushNumbers.ABSENT_HIGH, $l374 = 0;
-{ long[] $s375 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, local_p_hi, local_p_lo, -14, RoundingMode.UNNECESSARY, $s375); $h373 = $s375[0]; $l374 = $s375[1]; }
-if ($h371 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h377 = HostedPushNumbers.subtractHigh($h371, $l372, $h373, $l374); long $l376 = $l372 - $l374;
-HostedPushNumbers.checkWideHigh($h377, $l376, 32);
-local_ask.write_field_budget(call, $h377, $l376);
+long $h365 = HostedPushNumbers.ABSENT_HIGH, $l366 = 0;
+{ long[] $s367 = call.wideScratch(); HostedPushFixed.multiplyW(local_q_hi, local_q_lo, local_p_hi, local_p_lo, -14, RoundingMode.UNNECESSARY, $s367); $h365 = $s367[0]; $l366 = $s367[1]; }
+if ($h363 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h369 = HostedPushNumbers.subtractHigh($h363, $l364, $h365, $l366); long $l368 = $l364 - $l366;
+HostedPushNumbers.checkWideHigh($h369, $l368, 32);
+local_ask.write_field_budget(call, $h369, $l368);
 }
 }
 } else {
@@ -1899,9 +1893,9 @@ Row_Fill local_fill = call.create(new Row_Fill());
 call.writeField(local_fill, 0, local_bid.field_orderId);
 call.writeField(local_fill, 1, local_ask.field_orderId);
 {
-long $h378 = local_p_hi, $l379 = local_p_lo;
-if (local_p_hi != HostedPushNumbers.ABSENT_HIGH) { $h378 = HostedPushNumbers.divideWideHigh(local_p_hi, local_p_lo, 10000L); $l379 = HostedPushNumbers.divideWideLowExact(local_p_hi, local_p_lo, 10000L); }
-local_fill.write_field_price(call, HostedPushNumbers.narrowWord($h378, $l379, 1000000000000000000L));
+long $h370 = local_p_hi, $l371 = local_p_lo;
+if (local_p_hi != HostedPushNumbers.ABSENT_HIGH) { $h370 = HostedPushNumbers.divideWideHigh(local_p_hi, local_p_lo, 10000L); $l371 = HostedPushNumbers.divideWideLowExact(local_p_hi, local_p_lo, 10000L); }
+local_fill.write_field_price(call, HostedPushNumbers.narrowWord($h370, $l371, 1000000000000000000L));
 }
 {
 if (local_q_hi != HostedPushNumbers.ABSENT_HIGH) HostedPushNumbers.checkWideHigh(local_q_hi, local_q_lo, 32);
@@ -1919,7 +1913,7 @@ call.append(parameter_report, 0, local_fill, null, false, false);
 }
 return 0;
 }
-private static int body_382(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_BookQueue local_al) {
+private static int body_374(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_BookQueue local_al) {
 {
 if (local_done) {
 {
@@ -1927,8 +1921,8 @@ return 1 | (local_done ? 2 : 0);
 }
 } else {
 }
-{ var $array201 = local_al.field_items; if ($array201 != null) for (var $at202 = $array201.first(); $at202 != null; $at202 = $array201.following($at202)) {
-Row_QueueItem local_ask = $array201.value($at202);
+{ var $array197 = local_al.field_items; if ($array197 != null) for (var $at198 = $array197.first(); $at198 != null; $at198 = $array197.following($at198)) {
+Row_QueueItem local_ask = $array197.value($at198);
 {
 if ((HostedPushNumbers.signWide(local_ask.field_qty_hi, local_ask.field_qty_lo) == 0)) {
 {
@@ -1937,13 +1931,13 @@ continue;
 } else {
 }
 boolean local_askBudget = ((Objects.equals(local_ask.field_tif, "IOC_BUDGET")) || (Objects.equals(local_ask.field_tif, "FOK_BUDGET")));
-for (var $cursor205 = iterate_203(call, parameter_config, parameter_market, parameter_report, local_done, local_al, local_ask, local_askBudget); $cursor205.hasNext();) {
-var local_bl = $cursor205.next();
+for (var $cursor201 = iterate_199(call, parameter_config, parameter_market, parameter_report, local_done, local_al, local_ask, local_askBudget); $cursor201.hasNext();) {
+var local_bl = $cursor201.next();
 {
-{ var $array206 = local_bl.field_items; if ($array206 != null) for (var $at207 = $array206.first(); $at207 != null; $at207 = $array206.following($at207)) {
-Row_QueueItem local_bid = $array206.value($at207);
-int $r381 = body_380(call, parameter_config, parameter_market, parameter_report, local_done, local_al, local_ask, local_askBudget, local_bl, local_bid);
-if (($r381 & 1) != 0) break;
+{ var $array202 = local_bl.field_items; if ($array202 != null) for (var $at203 = $array202.first(); $at203 != null; $at203 = $array202.following($at203)) {
+Row_QueueItem local_bid = $array202.value($at203);
+int $r373 = body_372(call, parameter_config, parameter_market, parameter_report, local_done, local_al, local_ask, local_askBudget, local_bl, local_bid);
+if (($r373 & 1) != 0) break;
 } }
 if ((HostedPushNumbers.signWide(local_ask.field_qty_hi, local_ask.field_qty_lo) == 0)) {
 {
@@ -1965,7 +1959,7 @@ break;
 }
 return 0 | (local_done ? 2 : 0);
 }
-private static int body_420(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_QueueItem local_incoming) {
+private static int body_412(HostedPushInvocation call, Row_Market parameter_config, Row_MarketAccount parameter_market, Row_MatchReport parameter_report, boolean local_done, Row_QueueItem local_incoming) {
 {
 boolean local_ioc = ((Objects.equals(local_incoming.field_tif, "IOC")) || (Objects.equals(local_incoming.field_tif, "IOC_BUDGET")));
 boolean local_fok = ((Objects.equals(local_incoming.field_tif, "FOK")) || (Objects.equals(local_incoming.field_tif, "FOK_BUDGET")));
@@ -1974,12 +1968,12 @@ if ((((((local_ioc) || (local_fok)))) && ((HostedPushNumbers.signWide(local_inco
 Row_Remainder local_rest = call.create(new Row_Remainder());
 call.writeField(local_rest, 0, local_incoming.field_orderId);
 {
-long $q386 = local_incoming.field_qty_hi;
-long $h387 = $q386 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q386; long $l388 = $q386 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;
-boolean $n389 = $h387 < 0;
-long $h390 = $n389 ? HostedPushNumbers.negateHighChecked($h387, $l388) : $h387; long $l391 = $n389 ? -$l388 : $l388;
-HostedPushNumbers.checkWideHigh($h390, $l391, 32);
-local_rest.write_field_quantity(call, $h390, $l391);
+long $q378 = local_incoming.field_qty_hi;
+long $h379 = $q378 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q378; long $l380 = $q378 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;
+boolean $n381 = $h379 < 0;
+long $h382 = $n381 ? HostedPushNumbers.negateHighChecked($h379, $l380) : $h379; long $l383 = $n381 ? -$l380 : $l380;
+HostedPushNumbers.checkWideHigh($h382, $l383, 32);
+local_rest.write_field_quantity(call, $h382, $l383);
 }
 if (local_ioc) {
 {
@@ -1992,41 +1986,41 @@ call.append(parameter_report, 2, local_rest, null, false, false);
 }
 if (Objects.equals(local_incoming.field_side, "BUY")) {
 {
-{ var $source392 = local_incoming; var $target393 = local_incoming;
-long $h394 = local_rest.field_quantity_hi; long $l395 = local_rest.field_quantity_lo;
-if ($h394 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-transfer_Row_QueueItem_12_Row_QueueItem_11(call, $source392, $target393, $h394, $l395); }
-{ var $source396 = parameter_market; var $target397 = local_incoming.field_pay;
-long $h398 = local_rest.field_quantity_hi; long $l399 = local_rest.field_quantity_lo;
-long $w400 = local_incoming.field_price;
-long $h401 = $w400 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w400 >> 63; long $l402 = $w400;
-if ($h398 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h401 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h398 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-if ($h401 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-long $h403 = HostedPushNumbers.ABSENT_HIGH, $l404 = 0;
-{ long[] $s405 = call.wideScratch(); HostedPushFixed.multiplyW($h398, $l399, $h401, $l402, -10, RoundingMode.UNNECESSARY, $s405); $h403 = $s405[0]; $l404 = $s405[1]; }
-transfer_Row_MarketAccount_1_Row_Position_2(call, $source396, $target397, $h403, $l404); }
+{ var $source384 = local_incoming; var $target385 = local_incoming;
+long $h386 = local_rest.field_quantity_hi; long $l387 = local_rest.field_quantity_lo;
+if ($h386 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+transfer_Row_QueueItem_12_Row_QueueItem_11(call, $source384, $target385, $h386, $l387); }
+{ var $source388 = parameter_market; var $target389 = local_incoming.field_pay;
+long $h390 = local_rest.field_quantity_hi; long $l391 = local_rest.field_quantity_lo;
+long $w392 = local_incoming.field_price;
+long $h393 = $w392 == HostedPushNumbers.ABSENT ? HostedPushNumbers.ABSENT_HIGH : $w392 >> 63; long $l394 = $w392;
+if ($h390 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+if ($h393 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+if ($h390 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+if ($h393 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+long $h395 = HostedPushNumbers.ABSENT_HIGH, $l396 = 0;
+{ long[] $s397 = call.wideScratch(); HostedPushFixed.multiplyW($h390, $l391, $h393, $l394, -10, RoundingMode.UNNECESSARY, $s397); $h395 = $s397[0]; $l396 = $s397[1]; }
+transfer_Row_MarketAccount_1_Row_Position_2(call, $source388, $target389, $h395, $l396); }
 if ((HostedPushNumbers.signWide(local_incoming.field_improvement_hi, local_incoming.field_improvement_lo) > 0)) {
 {
-{ var $source406 = local_incoming; var $target407 = local_incoming.field_pay;
-long $q408 = local_incoming.field_improvement_hi;
-long $h409 = $q408 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q408; long $l410 = $q408 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_improvement_lo;
-transfer_Row_QueueItem_13_Row_Position_2(call, $source406, $target407, $h409, $l410); }
+{ var $source398 = local_incoming; var $target399 = local_incoming.field_pay;
+long $q400 = local_incoming.field_improvement_hi;
+long $h401 = $q400 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q400; long $l402 = $q400 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_improvement_lo;
+transfer_Row_QueueItem_13_Row_Position_2(call, $source398, $target399, $h401, $l402); }
 }
 } else {
 }
 }
 } else {
 {
-{ var $source411 = local_incoming; var $target412 = local_incoming.field_pay;
-long $h413 = local_rest.field_quantity_hi; long $l414 = local_rest.field_quantity_lo;
-if ($h413 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
-transfer_Row_QueueItem_11_Row_Position_2(call, $source411, $target412, $h413, $l414); }
-{ var $source415 = local_incoming; var $target416 = parameter_market;
-long $q417 = local_incoming.field_claim_hi;
-long $h418 = $q417 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q417; long $l419 = $q417 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_claim_lo;
-transfer_Row_QueueItem_12_Row_MarketAccount_1(call, $source415, $target416, $h418, $l419); }
+{ var $source403 = local_incoming; var $target404 = local_incoming.field_pay;
+long $h405 = local_rest.field_quantity_hi; long $l406 = local_rest.field_quantity_lo;
+if ($h405 == HostedPushNumbers.ABSENT_HIGH) throw new NullPointerException();
+transfer_Row_QueueItem_11_Row_Position_2(call, $source403, $target404, $h405, $l406); }
+{ var $source407 = local_incoming; var $target408 = parameter_market;
+long $q409 = local_incoming.field_claim_hi;
+long $h410 = $q409 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q409; long $l411 = $q409 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_claim_lo;
+transfer_Row_QueueItem_12_Row_MarketAccount_1(call, $source407, $target408, $h410, $l411); }
 }
 }
 }
@@ -2035,11 +2029,12 @@ transfer_Row_QueueItem_12_Row_MarketAccount_1(call, $source415, $target416, $h41
 }
 return 0;
 }
-private static List<Row_BookQueue> filter_422(HostedPushInvocation call, List<Row_BookQueue> values, Row_CancelRequest parameter_cancellation, Row_MarketAccount parameter_market, Row_CancelTicket parameter_ticket) {
+private static List<Row_BookQueue> filter_414(HostedPushInvocation call, List<Row_BookQueue> values, Row_CancelRequest parameter_cancellation, Row_MarketAccount parameter_market, Row_CancelTicket parameter_ticket) {
 var filtered = new ArrayList<Row_BookQueue>();
 for (Row_BookQueue parameter_$sppFilter_5408 : values) { if ((HostedPushNumbers.requiredWord(parameter_$sppFilter_5408.field_price) == HostedPushNumbers.requiredWord(parameter_cancellation.field_price))) filtered.add(parameter_$sppFilter_5408); } return filtered; }
-private static List<Row_QueueItem> filter_423(HostedPushInvocation call, List<Row_QueueItem> values, Row_CancelRequest parameter_cancellation, Row_MarketAccount parameter_market, Row_CancelTicket parameter_ticket, Row_BookQueue local_level) {
+private static List<Row_QueueItem> filter_415(HostedPushInvocation call, List<Row_QueueItem> values, Row_CancelRequest parameter_cancellation, Row_MarketAccount parameter_market, Row_CancelTicket parameter_ticket, Row_BookQueue local_level) {
 var filtered = new ArrayList<Row_QueueItem>();
 for (Row_QueueItem parameter_$sppFilter_5558 : values) { if (Objects.equals(parameter_$sppFilter_5558.field_orderId, parameter_cancellation.field_orderId)) filtered.add(parameter_$sppFilter_5558); } return filtered; }
+public String laneOwner() { return "MarketAccount"; }
 
 }
