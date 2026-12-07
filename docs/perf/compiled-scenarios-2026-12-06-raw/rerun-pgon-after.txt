@@ -1,0 +1,6 @@
+# rerun-pgon-after 2026-12-07T10:55:24+08:00 cli=~/sppj/perfcs/jars/opt5.jar suffix=-fin uptime:  10:55:24 up 19:54,  3 users,  load average: 27.41, 29.61, 36.12
+[rerun-pgon-after] RESULT wl=billpay mode=gen db=pg callers=1 ops=1088 ops_per_s=130 p50_us=7285.6 p99_us=15195.3 p999_us=22912.0 errors=0
+[rerun-pgon-after] RESULT wl=billpay mode=gen db=pg callers=4 ops=3584 ops_per_s=441 p50_us=8518.1 p99_us=17708.8 p999_us=27786.4 errors=0
+[rerun-pgon-after] RESULT wl=billpay mode=gen db=pg callers=16 ops=13312 ops_per_s=1619 p50_us=9182.1 p99_us=19977.3 p999_us=40668.4 errors=0
+[rerun-pgon-after] RESULT wl=billpay mode=gen db=pg callers=64 ops=24448 ops_per_s=2854 p50_us=17168.2 p99_us=89019.4 p999_us=157198.8 errors=0
+# end 2026-12-07T10:56:30+08:00 uptime:  10:56:30 up 19:55,  3 users,  load average: 26.35, 28.84, 35.40
