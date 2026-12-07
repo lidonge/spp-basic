@@ -469,6 +469,8 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             return;
         }
         List<QuantumConservationRecord> records = boundary.getRecords();
+        // A transaction without quantum movements has nothing to journal (an empty batch still costs a driver round).
+        if (records.isEmpty()) return;
         try (PreparedStatement statement = connection.prepareStatement(insert)) {
             for (int i = 0; i < records.size(); i++) {
                 QuantumConservationRecord record = records.get(i);
