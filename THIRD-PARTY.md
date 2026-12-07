@@ -19,6 +19,8 @@ license/NOTICE inventory; retaining one colliding `META-INF/LICENSE` is insuffic
 
 `appframe` depends on [MyBatis 3](https://github.com/mybatis/mybatis-3) (`org.mybatis:mybatis`, Apache-2.0) for the
 `mybatis` APP query provider; its optional PostgreSQL test uses `org.postgresql:postgresql` (BSD-2-Clause, test scope).
+`appframe` pools JDBC connections of URL-named resources with [HikariCP](https://github.com/brettwooldridge/HikariCP)
+(`com.zaxxer:HikariCP`, Apache-2.0).
 
 The generator uses `com.servpp:mustache:1.0-SNAPSHOT` and
 `com.servpp:multiexpr:1.0-SNAPSHOT`, both built from the included
