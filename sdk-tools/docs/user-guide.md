@@ -342,6 +342,18 @@ Use the [technical services manual](builtin-technical-services.md#installation-a
 when adding official runtime or generator extensions. Adding a runtime library
 alone does not retroactively regenerate tracked models.
 
+### Status codes and client retries
+
+The generated web server answers a business rejection with a 4xx status and its
+SPP rejection code; do not retry it unchanged. `503 SPP_INFRA_UNAVAILABLE` means
+a store, peer domain or coordinator could not be reached and nothing took effect.
+`503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be
+completing. Both carry `Retry-After` and `"retry": "same-request-key"`: retry
+with the same `X-SPP-Request-Serial` and the same idempotency key, so that the
+retry meets the earlier attempt instead of acting twice. Never issue a new key
+for a retry. Other request failures answer `400`. See
+[scenario duplicate submission protection](builtin-technical-services.md#scenario-duplicate-submission-protection).
+
 ## Troubleshooting
 
 | Symptom | What to check |
@@ -412,6 +424,54 @@ then `Priority.LOW < Priority.HIGH` is true for any wire codes declared for
 those members. The compiler emits informational diagnostic
 `SPP_ENUM_ORDER_COMPARE` at the operator. Mixed operands and different enum
 types fail compilation.
+
+### Text operators in practice
+
+The [tutorial](../../docs/tutorial/spp-tutorial.md#work-with-text) introduces
+the text operators; [string operators v1](../../docs/requirements/string-operators-v1.md)
+has the exact rules. These habits avoid the usual mistakes:
+
+- Guard `#s` with `s.isDigital` before the value is used: in a domain or
+  earlier `require`, an enclosing `if`, the left side of `&&` or the condition
+  of `?:`. Otherwise the compiler warns `SPP_TEXT_NUMBER_UNGUARDED`, and text
+  that is not a number rejects the scenario with `SPP_TEXT_NOT_NUMBER`.
+- Write a space between a one-character substring and `==` or `>=`:
+  `s<i> == t`. The lexer reads `>=` and `==` greedily, so `s<i>==t` is a
+  syntax error.
+- Test the length before you take a part: `s.length >= 3 && s<:3> == PREFIX`.
+  An index outside the text rejects with `SPP_TEXT_RANGE`; indexes are never
+  clipped or counted from the end.
+- Compare codes that differ only in letter case with `~=`, for example
+  `Order.currency ~= "usd"`. Only ASCII `A-Z` are folded.
+- Keep text in calculations, checks and scenario conditions. Text operators
+  are compile errors in quantum transfer amounts, quantum services and APP
+  expressions. Compute the amount in a calculation and pass the number to
+  the quantum update.
+- Format amounts for people in APP. Joining a `BigDecimal` with `+` warns
+  `SPP_TEXT_DECIMAL_CONCAT`, because the number keeps its scale and may use
+  exponent notation.
+
+`spp-basic explain SPP_TEXT_NUMBER_UNGUARDED` prints the explanation of a
+diagnostic code; the same works for the other `SPP_TEXT_*` codes.
+
+## Where each rule belongs
+
+The compiler enforces where business statements may appear. Keeping to these
+places also keeps the sources short enough to review.
+
+- A quantum transfer `a -> b : amount;` belongs in a `quantum update`. In an
+  `atomic calculate` the compiler reports `QUANTUM_TRANSFER_IN_CALCULATE`;
+  in a scenario a transfer is not valid syntax. Compute the amount in a
+  calculation, call the quantum update from the scenario transaction and put
+  the debit bounds on that call.
+- Statistics, history and summaries are atomic `query` services. The SPP
+  declares the result contract; the APP binds the query to SQL, for example
+  through the MyBatis provider. See
+  [bind a query to a query provider](../../docs/app-query-and-persist.md#bind-a-query-to-a-query-provider).
+  Do not loop over rows in a calculation to build an aggregate.
+- Performance is tuned in APP, PHY and the generator, never by rewriting the
+  business source. The same SPP runs in every deployment; a faster store,
+  pushdown or partitioning is chosen in APP/PHY.
 
 ## Legacy system interop
 
@@ -715,12 +775,33 @@ only ends its block.
 Use `,breakTransaction` to roll back the whole transaction from any depth,
 including from inside a nested bare block.
 
-## QService settlement
+## Quantum stores
 
-A PHY `quantumStore` with `adapter quantumService` (remote QService, `UNIFIED_SERVICE`)
-compiles in Basic but runs only with the closed module spp-distributed, which documents
-its transport security (mutual TLS, bearer token). Open Basic settles quanta in the
-same process with the `jdbcQuantum` store.
+S++ Community settles quanta in the same process with the `jdbcQuantum` store
+(journal settlement over the application's database). A PHY `quantumStore` with
+`adapter quantumService` (remote QService, `UNIFIED_SERVICE`) or another
+adapter that only a closed module implements compiles in S++ Community but runs
+only with the S++ Enterprise module spp-distributed, which documents its
+transport security (mutual TLS, bearer token).
+
+The runtime selects the quantum store in this order:
+
+1. The store named by a PHY backend `quantumStore`.
+2. Otherwise, the only declared store.
+3. Otherwise, when every declared store uses the same adapter family that S++
+   Community does not implement (for example one settlement store per
+   domain), the extension factory for that adapter installs it. Without the
+   module, the application still starts so that readiness can be inspected,
+   but every quantum operation fails with an error such as
+   `quantum store <name> adapter <adapter> requires spp-distributed on the classpath
+   (open Basic supports the single-process LOCAL deployment only).`
+
+A selected store of a kind that only a closed module implements is never
+settled silently in the same-process journal. When several stores are
+declared, a `localJdbc` backend that handles quantum semantics must name its
+`quantumStore`; catalog validation reports it otherwise. When stores of
+different kinds are mixed and no backend names one, the catalog selects no
+store, so name it on the backend.
 
 ## APP cross-domain role bindings
 
