@@ -170,6 +170,69 @@ public class DateOperatorsGenerationTest {
         }
     }
 
+    /** A Date (or other JDK-mapped) local keeps its JDK type when the generator has assigned the domain base package. */
+    @Test public void jdkMappedLocalsAreNotQualifiedWithTheDomainPackageAndCompile() throws Exception {
+        Path source = Files.createTempFile("spp-date-locals", ".spp");
+        Files.writeString(source, """
+                domain billing;
+                Role T short t { Date a; Date b; BigDecimal(12,2) amount; BigDecimal(12,2) total; int count; String note; }
+                atomic calculate f(T) {
+                    Date d = T.a + 1 day;
+                    BigDecimal(12,2) x = T.amount;
+                    int n = T.count;
+                    String s = T.note;
+                    T.b = d;
+                    T.total = x;
+                    T.count = n + 1;
+                    T.note = s;
+                }
+                """);
+        SppProject project = new SppProject();
+        new SppCompiler(source.toFile(), project).compile();
+        SppDomain domain = project.getSppDomainMap().get("billing");
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        SppService service = (SppService) domain.getSppClass("F");
+        // what OpenApiGenerator.setAdditionalPackage does to every compilation unit, built-in types included
+        for (var statement : service.getDeclaredJavaStatements()) {
+            if (statement instanceof com.servpp.lang.models.app.expr.CalculationControl control && control.local != null) {
+                control.local.getType().setBasePackage("demo.billing");
+                control.local.getType().setDomainName("billing");
+            }
+        }
+        String body = body(domain, "F");
+        assertFalse(body, body.contains("demo.billing"));
+        assertTrue(body, body.contains("java.time.LocalDate "));
+        Path root = Files.createTempDirectory("spp-date-locals-java");
+        Path fixture = root.resolve("LocalsFixture.java");
+        Files.writeString(fixture, """
+                import java.math.BigDecimal;
+                import java.time.LocalDate;
+                public class LocalsFixture {
+                    public static class T {
+                        LocalDate a, b; BigDecimal amount, total; Integer count = 0; String note;
+                        public LocalDate getA() { return a; } public void setA(LocalDate v) { a = v; }
+                        public LocalDate getB() { return b; } public void setB(LocalDate v) { b = v; }
+                        public BigDecimal getAmount() { return amount; } public void setAmount(BigDecimal v) { amount = v; }
+                        public BigDecimal getTotal() { return total; } public void setTotal(BigDecimal v) { total = v; }
+                        public Integer getCount() { return count; } public void setCount(Integer v) { count = v; }
+                        public String getNote() { return note; } public void setNote(String v) { note = v; }
+                    }
+                    public static String run() {
+                        T t = new T(); t.a = LocalDate.parse("2026-12-07"); t.amount = new BigDecimal("1.50"); t.note = "n";
+                        %s
+                        return t.b + "|" + t.total + "|" + t.count + "|" + t.note;
+                    }
+                }
+                """.formatted(body));
+        var out = new java.io.ByteArrayOutputStream();
+        int compiled = ToolProvider.getSystemJavaCompiler().run(null, out, out,
+                "-classpath", System.getProperty("java.class.path"), "-d", root.toString(), fixture.toString());
+        assertEquals(body + "\n" + out, 0, compiled);
+        try (URLClassLoader loader = new URLClassLoader(new java.net.URL[]{root.toUri().toURL()}, getClass().getClassLoader())) {
+            assertEquals("2026-12-08|1.50|1|n", loader.loadClass("LocalsFixture").getMethod("run").invoke(null));
+        }
+    }
+
     private static String accessors() {
         StringBuilder text = new StringBuilder();
         for (String name : new String[]{"start", "finish", "third", "shifted", "back", "later", "monthLast", "firstOfYear", "lastOfYear", "firstOfMonth"})

@@ -493,6 +493,10 @@ exact rules.
   `(end - start) / 1 day`, `a < b`, `d in [a, b]` (inclusive) and the read-only
   properties `d.year`, `d.dayOfWeek`, `d.monthEnd` and so on. Adding months
   clamps to the end of the month.
+  `(end - start) / 1 month` counts whole calendar months like java.time
+  `ChronoUnit.MONTHS.between` (31 Jan to 29 Feb is 0, not 1); if you need
+  clipped, end-of-month aware counting (Joda style), compute it from
+  `.year`, `.month`, `.day` and `.daysInMonth`.
 - A constant may be negative (`const int NOT_FOUND = -1;`) and `-x` works
   everywhere.
 - `lines += {amount: fee};` appends a new element with the listed fields set.

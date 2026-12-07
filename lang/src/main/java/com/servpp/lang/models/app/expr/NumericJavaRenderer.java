@@ -63,9 +63,11 @@ public final class NumericJavaRenderer {
                 if (reference.field != null && reference.field.isParticipantCollection())
                     return "com.servpp.service.runtime.ParticipantCollections.list(" + value + ")";
                 if (reference.field != null && reference.field.getArrayDimension() == 1 && reference.getValue().contains("."))
-                    return "(" + reference.field.getType().getPackageName() + "." + reference.field.getJavaType()
-                            + "[]) com.servpp.service.runtime.ParticipantCollections.array(" + value + ", "
-                            + reference.field.getType().getPackageName() + "." + reference.field.getJavaType() + ".class)";
+                {
+                    String element = reference.field.getJavaType().contains(".") ? reference.field.getJavaType()
+                            : reference.field.getType().getPackageName() + "." + reference.field.getJavaType();
+                    return "(" + element + "[]) com.servpp.service.runtime.ParticipantCollections.array(" + value + ", " + element + ".class)";
+                }
                 return value;
             }).toList();
             String receiver = "((" + type + ") com.servpp.service.server.DefaultServiceContainer.getInstance().getService(\""
@@ -251,7 +253,7 @@ public final class NumericJavaRenderer {
         }
         String type = local.getJavaType();
         if ((local.getType() instanceof SppClass || local.getType() instanceof com.servpp.lang.models.SppEnum) && local.getType().getBasePackage() != null
-                && !NumericBinding.isNumeric(local.getType().getName())) {
+                && !NumericBinding.isNumeric(local.getType().getName()) && !type.contains(".")) {
             type = local.getType().getPackageName() + "." + type;
         }
         return type + local.getArrayString();

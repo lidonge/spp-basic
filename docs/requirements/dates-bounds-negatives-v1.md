@@ -25,6 +25,14 @@ column in the database and `string` with format `date` in OpenAPI.
 | `d.daysInMonth` | int | 28 to 31. |
 | `d.monthStart`, `d.monthEnd`, `d.yearStart`, `d.yearEnd` | Date | First and last day of the month and the year. |
 
+Month and year differences count whole calendar units exactly as `java.time.temporal.ChronoUnit.MONTHS.between` and
+`ChronoUnit.YEARS.between` do: a unit is complete only when the later date has reached the earlier date's day of the
+month (or day of the year). So `(b - a) / 1 month` for 31 Jan to 29 Feb is 0 (the 29th is before the 31st), 31 Jan to
+28 Feb is 0 and 31 Jan to 31 Mar is 2. There is no end-of-month clipping in the difference, although `d + n months`
+does clip. A calculation that needs clipped, end-of-month aware counting (the Joda-Time convention, where 31 Jan to
+29 Feb is 1 month) computes it itself from `.year`, `.month`, `.day` and `.daysInMonth`. Counting days
+(`/ 1 day`) is exact and has no such edge.
+
 The unit words `day`, `days`, `month`, `months`, `year` and `years` are contextual: they are units only straight after
 an expression (`5 days`, `n days`, `(n + 1) days`) and remain usable as names (`T.start.day`). The count must
 be a number; a literal count must be a whole number. The date comes first: `5 days + d` is an error, as are `d + 5`,

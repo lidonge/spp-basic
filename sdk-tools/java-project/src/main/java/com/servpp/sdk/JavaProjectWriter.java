@@ -64,7 +64,7 @@ public final class JavaProjectWriter {
             if (Files.isDirectory(templates)) configuration.setTemplateDir(templates.toString());
             var generator = new DefaultGenerator();
             generator.setGenerateMetadata(false);
-            generator.opts(configuration.toClientOptInput()).generate();
+            for (java.io.File file : generator.opts(configuration.toClientOptInput()).generate()) dropSpringDateImport(file.toPath());
         }
         Files.writeString(root.resolve("pom.xml"), pom(basePackage, runtimeDependencies));
         MAPPER.writerWithDefaultPrettyPrinter().writeValue(root.resolve("spp-generation.json").toFile(),
@@ -83,6 +83,18 @@ public final class JavaProjectWriter {
                 Further conversion follows the selected compiler edition: the open basic
                 compiler works offline; official member components use their own authorization.
                 """);
+    }
+
+    /**
+     * The spring generator imports Spring's DateTimeFormat into every model with a date field. The pojo template (see
+     * OpenApiGenerator) states ISO dates with Jackson's JsonFormat instead, so drop the now unused import and keep Spring
+     * off the class path of the models.
+     */
+    private static void dropSpringDateImport(Path file) throws IOException {
+        if (!file.getFileName().toString().endsWith(".java") || !Files.isRegularFile(file)) return;
+        String source = Files.readString(file);
+        String line = "import org.springframework.format.annotation.DateTimeFormat;\n";
+        if (source.contains(line)) Files.writeString(file, source.replace(line, ""));
     }
 
     /** Fixed key order: Map.of iterates in a per-JVM random order, which made the file differ run to run. */

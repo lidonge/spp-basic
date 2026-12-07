@@ -224,6 +224,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             String pojo = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             if (trackingExtension != null) pojo = trackingExtension.decorateJavaSpringTemplate(pojo);
             pojo = upperCaseAccessors(pojo);
+            pojo = isoDatesWithoutSpring(pojo);
             java.nio.file.Path templates = yamlOutPath.toPath().resolve("JavaSpring");
             java.nio.file.Files.createDirectories(templates);
             java.nio.file.Files.writeString(templates.resolve("pojo.mustache"),pojo);
@@ -253,6 +254,19 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
      */
     static String upperCaseAccessors(String pojo) {
         return pojo.replace("{{getter}}", "get{{#lambda.titlecase}}{{name}}{{/lambda.titlecase}}").replace("{{setter}}", "set{{#lambda.titlecase}}{{name}}{{/lambda.titlecase}}");
+    }
+
+    /**
+     * The pinned OpenAPI template puts Spring's @DateTimeFormat on every date field, which forces spring-context onto the
+     * classpath of every generated model. The models are otherwise plain Jackson beans, so state the ISO-8601 wire format
+     * with Jackson's own @JsonFormat (a string, never a timestamp array, whatever the mapper's defaults).
+     */
+    static String isoDatesWithoutSpring(String pojo) {
+        String date = "@DateTimeFormat(iso = DateTimeFormat.ISO.DATE)";
+        String dateTime = "@DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME)";
+        if (!pojo.contains(date) || !pojo.contains(dateTime)) throw new IllegalStateException("Pinned OpenAPI JavaSpring pojo template changed");
+        String format = "@com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING";
+        return pojo.replace(date, format + ", pattern = \"yyyy-MM-dd\")").replace(dateTime, format + ")");
     }
 
     private void writeJavaSpringEnumTemplate(java.nio.file.Path templates) throws IOException {
