@@ -268,7 +268,7 @@ public class JdbcAppDdlObjectTableReader {
             if (values.get(i) == ObjectRepository.NullPredicate.IS_NULL) conditions.add(column + " is null");
             else {
                 conditions.add(column + " = ?");
-                parameters.add(queryValue(values.get(i)));
+                parameters.add(columnValue(table, paths.get(i), queryValue(values.get(i))));
             }
         }
         try {
@@ -693,6 +693,25 @@ public class JdbcAppDdlObjectTableReader {
             }
         }
         return Optional.empty();
+    }
+
+    /** Binds a textual identity to an integral key column as a number: strict databases reject integer = varchar. */
+    private Object columnValue(AppDdlCatalog.Table table, String path, Object value) {
+        if (!(value instanceof String text)) return value;
+        String name = columnForPath(table, path).orElse(null);
+        if (name == null) return value;
+        for (var column : table.columns()) {
+            if (!column.name().equals(name)) continue;
+            String type = column.type() == null ? "" : column.type().toUpperCase(java.util.Locale.ROOT);
+            try {
+                if (type.equals("INTEGER") || type.equals("INT") || type.equals("SMALLINT")) return Integer.valueOf(text.trim());
+                if (type.equals("BIGINT")) return Long.valueOf(text.trim());
+            } catch (NumberFormatException notNumeric) {
+                return value;
+            }
+            return value;
+        }
+        return value;
     }
 
     private Object queryValue(Object value) {
