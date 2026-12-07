@@ -50,13 +50,12 @@ public final class GeneratedRoleIdentityContextBinder {
         if (currentValue == null || !isTraversable(currentValue) || !visited.add(currentValue)) {
             return;
         }
-        for (Method roleGetter : roleGetters(currentValue.getClass())) {
-            Object roleValue = invoke(roleGetter, currentValue).orElse(null);
+        for (RoleGetter roleGetter : roleGetters(currentValue.getClass())) {
+            Object roleValue = invoke(roleGetter.method(), currentValue).orElse(null);
             if (roleValue == null) {
                 continue;
             }
-            String roleProperty = propertyName(roleGetter.getName());
-            String rolePath = propertyPath.isBlank() ? roleProperty : propertyPath + capitalize(roleProperty);
+            String rolePath = propertyPath.isBlank() ? roleGetter.property() : propertyPath + roleGetter.capitalized();
             if (roleValue instanceof Iterable<?> iterable) {
                 int index = 0;
                 for (Object item : iterable) {
@@ -372,18 +371,33 @@ public final class GeneratedRoleIdentityContextBinder {
         }
     }
 
-    private static final ClassValue<List<Method>> ROLE_GETTERS = new ClassValue<>() {
-        @Override protected List<Method> computeValue(Class<?> type) {
-            var getters = new ArrayList<Method>();
+    /** A role-candidate getter with its property name, computed once per class. */
+    private record RoleGetter(Method method, String property, String capitalized) { }
+
+    private static final ClassValue<List<RoleGetter>> ROLE_GETTERS = new ClassValue<>() {
+        @Override protected List<RoleGetter> computeValue(Class<?> type) {
+            var getters = new ArrayList<RoleGetter>();
             for (Method method : type.getMethods())
-                if (method.getParameterCount() == 0 && method.getName().startsWith("get") && !"getClass".equals(method.getName()))
-                    getters.add(method);
+                if (method.getParameterCount() == 0 && method.getName().startsWith("get") && !"getClass".equals(method.getName())
+                        && !scalarReturn(method.getReturnType())) {
+                    String property = propertyName(method.getName());
+                    getters.add(new RoleGetter(method, property, capitalize(property)));
+                }
             return List.copyOf(getters);
         }
     };
 
+    /**
+     * A getter whose declared type can only yield a scalar never carries a role: such a value is not traversable and
+     * no role type is named after it, so reading it cannot bind anything.
+     */
+    private static boolean scalarReturn(Class<?> type) {
+        return type.isPrimitive() || CharSequence.class.isAssignableFrom(type) || Number.class.isAssignableFrom(type)
+                || type == Boolean.class || type == Character.class || java.time.temporal.Temporal.class.isAssignableFrom(type);
+    }
+
     /** The public zero-argument {@code get*} methods of the class in {@code getMethods()} order, computed once per class. */
-    private static List<Method> roleGetters(Class<?> type) { return ROLE_GETTERS.get(type); }
+    private static List<RoleGetter> roleGetters(Class<?> type) { return ROLE_GETTERS.get(type); }
 
     private static final ClassMemo<Method> NAMED_GETTERS = new ClassMemo<>();
 
