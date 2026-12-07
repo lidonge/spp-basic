@@ -67,6 +67,20 @@ public class BusinessCalculationSemanticsTest {
                 .anyMatch(error -> error.contains("Enum type mismatch: Rejection and OtherCode")));
     }
 
+    @Test public void longConstantBeyondIntRangeIsEmittedAsLongLiteral() throws Exception {
+        var domain = compile("""
+                domain rules;
+                const long Big = 99999999999;
+                const long Edge = 2147483647;
+                const long Small = 5;
+                const int Plain = 7;
+                """);
+        assertEquals("99999999999L", domain.getConstants().get("Big").getJavaValue());
+        assertEquals("2147483647", domain.getConstants().get("Edge").getJavaValue());
+        assertEquals("5", domain.getConstants().get("Small").getJavaValue());
+        assertEquals("7", domain.getConstants().get("Plain").getJavaValue());
+    }
+
     @Test public void asciiIntegerTextHasDistinctBooleanAndExactNumericResults() throws Exception {
         var domain = compile("""
                 domain rules;
