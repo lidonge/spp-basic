@@ -152,6 +152,42 @@ public interface IServicesHandler extends IApplicationHandler, IJavaExprHandler 
     }
 
     @Override
+    default void enterSubstringExpr(AppParser.SubstringExprContext ctx) {
+        throw new IllegalArgumentException("APP expressions do not support s<i:j>; take substrings in an SPP calculation.");
+    }
+
+    @Override
+    default void exitSubstringExpr(AppParser.SubstringExprContext ctx) { }
+
+    @Override
+    default void enterInExpr(AppParser.InExprContext ctx) {
+        throw new IllegalArgumentException("APP expressions do not support in; test containment in an SPP calculation.");
+    }
+
+    @Override
+    default void exitInExpr(AppParser.InExprContext ctx) { }
+
+    @Override
+    default void enterTextReceiver(AppParser.TextReceiverContext ctx) { }
+
+    @Override
+    default void exitTextReceiver(AppParser.TextReceiverContext ctx) { }
+
+    @Override
+    default void enterTextIndex(AppParser.TextIndexContext ctx) { }
+
+    @Override
+    default void exitTextIndex(AppParser.TextIndexContext ctx) { }
+
+    @Override
+    default void enterTextNumberExpr(AppParser.TextNumberExprContext ctx) {
+        throw new IllegalArgumentException("APP expressions do not support #text; convert text to a number in an SPP calculation.");
+    }
+
+    @Override
+    default void exitTextNumberExpr(AppParser.TextNumberExprContext ctx) { }
+
+    @Override
     default void enterLeftIncDecAndSignExpr(AppParser.LeftIncDecAndSignExprContext ctx){
         if (java.util.Set.of("++", "--").contains(ctx.getChild(0).getText())) validateWrite(ctx, ctx.expression());
         _enterLeftIncDecAndSignExpr(ctx);
@@ -214,6 +250,8 @@ public interface IServicesHandler extends IApplicationHandler, IJavaExprHandler 
 
     @Override
     default void enterLogicEqualsExpr(AppParser.LogicEqualsExprContext ctx) {
+        if ("~=".equals(ctx.getChild(1).getText()))
+            throw new IllegalArgumentException("APP expressions do not support ~=; compare text case-insensitively in an SPP calculation.");
         _enterLogicEqualsExpr(ctx);
     }
 

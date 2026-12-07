@@ -301,11 +301,13 @@ public class BusinessCalculationSemanticsTest {
         assertTrue(repeated.validateAppDeclarations().stream().anyMatch(error -> error.contains("Duplicate switch case")));
     }
 
-    @Test public void stringConcatenationKeepsStringTypeAndRequiresExplicitNumericConversion() throws Exception {
+    @Test public void stringConcatenationKeepsStringTypeAndConvertsNumbersLikeJava() throws Exception {
         String declarations="domain rules; Role Names { String prefix; String suffix; String key; double amount; } ";
         var valid=compile(declarations+"atomic calculate concatenate(Names n) { n.key = n.prefix + n.suffix + \"-ID\"; }");
         assertTrue(valid.validateAppDeclarations().toString(),valid.validateAppDeclarations().isEmpty());
-        assertFalse(compile(declarations+"atomic calculate concatenate(Names n) { n.key = n.prefix + n.amount; }")
+        var numeric=compile(declarations+"atomic calculate concatenate(Names n) { n.key = n.prefix + n.amount; }");
+        assertTrue(numeric.validateAppDeclarations().toString(),numeric.validateAppDeclarations().isEmpty());
+        assertFalse(compile(declarations+"atomic calculate concatenate(Names n) { n.amount = n.prefix + n.amount; }")
                 .validateAppDeclarations().isEmpty());
         assertFalse(compile(declarations+"atomic calculate concatenate(Names n) { n.key = n.prefix - n.suffix; }")
                 .validateAppDeclarations().isEmpty());

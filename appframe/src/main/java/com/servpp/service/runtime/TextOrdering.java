@@ -10,7 +10,7 @@ public final class TextOrdering {
 
     public static int compareText(String left, String right, Collation collation) {
         if (left == null || right == null) {
-            throw new IllegalArgumentException("String ordering requires non-null operands.");
+            throw new TextRejection(TextRejection.NULL, "String ordering requires non-null operands.");
         }
         int leftOffset = 0;
         int rightOffset = 0;
