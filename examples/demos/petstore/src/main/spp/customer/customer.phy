@@ -8,7 +8,7 @@ phy {
 
             config appDdlTables = true;
             config datasourceUrl = "${spp.petstore.datasource-url:jdbc:h2:mem:petstore;DB_CLOSE_DELAY=-1}";
-            config driverClassName = "org.h2.Driver";
+            config driverClassName = "${spp.petstore.jdbc-driver:org.h2.Driver}";
             config table = "petstore_records";
         }
         backend shopDatabase {
@@ -16,7 +16,7 @@ phy {
             at shopRecordsResource;
             repository shopRecords;
             config datasourceUrl = "${spp.petstore.datasource-url:jdbc:h2:mem:petstore;DB_CLOSE_DELAY=-1}";
-            config driverClassName = "org.h2.Driver";
+            config driverClassName = "${spp.petstore.jdbc-driver:org.h2.Driver}";
         }
     }
     environment testing {
@@ -26,7 +26,7 @@ phy {
             config default = true;
             config appDdlTables = true;
             config datasourceUrl = "${spp.petstore.testing.customer-url:jdbc:h2:file:./demos/petstore/target/testing-customer;DB_CLOSE_DELAY=-1}";
-            config driverClassName = "org.h2.Driver";
+            config driverClassName = "${spp.petstore.testing.jdbc-driver:org.h2.Driver}";
             config table = "petstore_records";
         }
         backend shopDatabase {
@@ -34,7 +34,7 @@ phy {
             saga shopRecordsResource;
             repository shopRecords;
             config datasourceUrl = "${spp.petstore.testing.customer-url:jdbc:h2:file:./demos/petstore/target/testing-customer;DB_CLOSE_DELAY=-1}";
-            config driverClassName = "org.h2.Driver";
+            config driverClassName = "${spp.petstore.testing.jdbc-driver:org.h2.Driver}";
         }
     }
 }

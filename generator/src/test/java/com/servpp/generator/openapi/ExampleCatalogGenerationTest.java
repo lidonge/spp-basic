@@ -51,4 +51,25 @@ public class ExampleCatalogGenerationTest {
         assertEquals("save", catalog.getProperty("example.3.jdbcFault.service"));
         assertEquals("commitAfter", catalog.getProperty("example.3.jdbcFault.point"));
     }
+
+    /** Start entries name request properties by their wire names, which the web host sets reflectively:
+     *  a collection participant is {@code factss}, never the internal variable name {@code FactsArray}. */
+    @Test public void catalogNamesCollectionParticipantsByTheirRequestWireName() throws Exception {
+        Path root = Files.createTempDirectory("spp-example-catalog-array");
+        Path spp = root.resolve("sample.spp"), app = root.resolve("sample.app");
+        Files.writeString(spp, "domain sample; Contract Facts short facts { int value; } atomic calculate init(Facts) {} Scenario serial setup(Facts, Facts[]) { init(facts); }");
+        Files.writeString(app, "domain sample; scope { local { init; setup; } } web { start setup; }");
+        var project = new SppProject();
+        new SppCompiler(spp.toFile(), project).compile();
+        new AppCompiler(app.toFile(), project).compile();
+        var domain = project.getDomain("sample");
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        Path java = root.resolve("java"); Files.createDirectories(java);
+        var generator = new OpenApiGenerator();
+        generator.generate(domain, java.toFile(), "free.example.generated");
+        generator.createServicesProperties(java.toFile());
+        Properties web = new Properties();
+        try (var input = Files.newInputStream(root.resolve("resources/META-INF/spp/web.properties"))) { web.load(input); }
+        assertEquals("facts,factss", web.getProperty("start.0.participants"));
+    }
 }

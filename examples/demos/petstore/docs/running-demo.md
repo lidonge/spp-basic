@@ -36,3 +36,8 @@ Use an isolated demo database for experiments, never production data.
 SPP_DEMO_SKIP_BUILD=1 reuses a build and should not be used after changing source.
 
 [Development method](implementation-path.md) · [Validation](validation-guide.md)
+
+To run against PostgreSQL instead of H2, pass the driver and the datasource URL as system properties or
+environment variables, for example `-Dspp.petstore.jdbc-driver=org.postgresql.Driver
+-Dspp.petstore.datasource-url=jdbc:postgresql://localhost:5432/petstore?user=...`. The PostgreSQL driver is on the
+demo runtime classpath.
