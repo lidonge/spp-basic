@@ -187,9 +187,23 @@ public class JdbcAppDdlObjectTableWriter {
                     columnValues.add(normalizeJdbcValue(columnValue));
                 }
                 if (replace) {
-                    try (PreparedStatement delete = connection.prepareStatement(deleteSql(table))) {
-                        bind(delete, primaryKeyValues);
-                        delete.executeUpdate();
+                    // Rewrite the row in place; insert only when it does not exist. Same final row as delete + insert,
+                    // one statement instead of two, and no delete cascade or index churn on the key.
+                    String update = updateSql(table, columnNames);
+                    if (update != null) {
+                        try (PreparedStatement statement = connection.prepareStatement(update)) {
+                            List<Object> values = new ArrayList<>();
+                            for (int i = 0; i < columnNames.size(); i++)
+                                if (!table.primaryKeys().contains(columnNames.get(i))) values.add(columnValues.get(i));
+                            values.addAll(primaryKeyValues);
+                            bind(statement, values);
+                            if (statement.executeUpdate() == 1) return null;
+                        }
+                    } else {
+                        try (PreparedStatement delete = connection.prepareStatement(deleteSql(table))) {
+                            bind(delete, primaryKeyValues);
+                            delete.executeUpdate();
+                        }
                     }
                 }
                 try (PreparedStatement insert = connection.prepareStatement(insertSql(table, columnNames))) {
@@ -417,6 +431,16 @@ public class JdbcAppDdlObjectTableWriter {
                 return values;
             }
         }
+    }
+
+    /** Null when the table has no column besides its key. */
+    private String updateSql(AppDdlCatalog.Table table, List<String> columnNames) {
+        List<String> assignments = new ArrayList<>();
+        for (String columnName : columnNames)
+            if (!table.primaryKeys().contains(columnName)) assignments.add(safeIdentifier(columnName, "APP DDL column") + " = ?");
+        if (assignments.isEmpty() || table.primaryKeys().isEmpty()) return null;
+        return "update " + safeIdentifier(table.name(), "APP DDL table") + " set " + String.join(", ", assignments)
+                + " where " + wherePrimaryKeys(table);
     }
 
     private String deleteSql(AppDdlCatalog.Table table) {
