@@ -16,6 +16,8 @@ public class DriverManagerJdbcDataSource implements DataSource {
     private final String schema;
     private PrintWriter logWriter;
     private int loginTimeout;
+    private boolean pooled = true;
+    private int poolMaxSize;
 
     public DriverManagerJdbcDataSource(String driverClassName, String url, String username, String password) {
         this(driverClassName,url,username,password,null);
@@ -40,6 +42,13 @@ public class DriverManagerJdbcDataSource implements DataSource {
 
     @Override
     public Connection getConnection() throws SQLException {
+        javax.sql.DataSource pool = pooled ? PooledJdbcConnections.pool(url, username, password, schema, poolMaxSize) : null;
+        if (pool != null) return pool.getConnection();
+        return openConnection();
+    }
+
+    /** Opens one physical connection; the pool also uses this, so schema selection is confirmed per physical connection. */
+    Connection openConnection() throws SQLException {
         if (username == null || username.isBlank()) {
             return configureConnection(DriverManager.getConnection(url));
         }
@@ -101,6 +110,16 @@ public class DriverManagerJdbcDataSource implements DataSource {
     @Override
     public boolean isWrapperFor(Class<?> iface) {
         return iface.isInstance(this);
+    }
+
+    /**
+     * Applies the PHY technical settings {@code connectionPool} (default true) and {@code connectionPoolMaxSize}.
+     * A resource configured without a pool opens one physical connection per transaction, as before pooling existed.
+     */
+    public DriverManagerJdbcDataSource pooling(String enabled, String maxSize) {
+        if (enabled != null && !enabled.isBlank()) pooled = Boolean.parseBoolean(enabled.trim());
+        if (maxSize != null && !maxSize.isBlank()) poolMaxSize = Integer.parseInt(maxSize.trim());
+        return this;
     }
 
     public String getUrl() {
