@@ -77,7 +77,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
                     {{#responseSuffix}}{{name}}{{responseSuffix}} result = new {{name}}{{responseSuffix}}(); return result;{{/responseSuffix}}
                     {{^responseSuffix}}return null;{{/responseSuffix}}
                 });
-                SagaLogManager.appendCurrentTrace(getName(), "DONE", getName() + " completed");
+                {{^readonly}}SagaLogManager.appendCurrentTrace(getName(), "DONE", getName() + " completed");{{/readonly}}{{#readonly}}// A readonly scenario changes nothing: no saga audit row to write.{{/readonly}}
             } catch (RuntimeException | Error e) {
                 try {
                     SagaLogManager.appendCurrentTrace(getName(), "FAILED",
