@@ -32,6 +32,13 @@ public final class HostedPushJava {
     private final Map<String, SppClass> participants = new LinkedHashMap<>();
     private final Map<String, SppService> functions = new LinkedHashMap<>();
     private final StringBuilder helpers = new StringBuilder();
+    /** Services that start a command (members that no other member schedules): their transfers are entry transfers. */
+    private final java.util.Set<String> entryNames = new java.util.HashSet<>();
+    private boolean entryStep;
+    private final StringBuilder entryText = new StringBuilder();
+    /** Entry transfer fields as "Type_slot": the credited ones and the debited ones, and their member names. */
+    private final java.util.Map<String, String> entryCredits = new LinkedHashMap<>();
+    private final java.util.Set<String> entryDebits = new java.util.HashSet<>();
     private final Map<String, String> numbers = new LinkedHashMap<>();
     private final Map<SppLocalVar, WideLocal> wideLocals = new java.util.IdentityHashMap<>();
     private Set<SppLocalVar> assignedLocals = Set.of();
@@ -57,6 +64,12 @@ public final class HostedPushJava {
         var methods = new StringBuilder();
         var counts = new StringBuilder();
         var bindingCounts = new StringBuilder();
+        // Entry steps: services that start a scheduled chain (their 扎帐 steps follow on the round thread). A command
+        // without a schedule (a cancel) is processed on the round thread and keeps the plain transfers.
+        for (String name : members.keySet()) {
+            var candidate = services.get(name);
+            if (candidate != null && new PushSchedulePlan(candidate).steps().size() > 1) entryNames.add(name);
+        }
         var bind = new StringBuilder();
         var dispatch = new StringBuilder();
         var results = new StringBuilder();
@@ -124,11 +137,16 @@ public final class HostedPushJava {
         var generated = new java.util.HashSet<String>();
         while (generated.size() < functions.size()) {
             var next = functions.entrySet().stream().filter(entry -> !generated.contains(entry.getKey())).findFirst().orElseThrow();
+            int start = methods.length();
+            entryStep = entryNames.contains(next.getKey());
             method(methods, next.getValue());
+            if (entryStep) entryText.append(methods, start, methods.length());
+            entryStep = false;
             generated.add(next.getKey());
         }
         var retiring = retirementTypes();
         var retirement = retirementMethods(retiring);
+        resolveCreditCells(retirement);
         var layouts = layouts(retiring);
         var constants = new StringBuilder();
         numbers.forEach((value, name) -> constants.append("private static final BigDecimal ").append(name)
@@ -220,6 +238,7 @@ public final class HostedPushJava {
             out.append("run_").append(javaName(step.service().getFuncName())).append("(call");
             for (String name : step.arguments()) out.append(", ").append(variable(name, false));
             out.append(");\n");
+            if (step == plan.steps().get(0) && plan.steps().size() > 1) out.append("call.entryDone();\n");
         }
     }
 
@@ -1856,6 +1875,7 @@ public final class HostedPushJava {
         out.append("{ var ").append(source).append(" = ").append(from.owner).append("; var ")
                 .append(target).append(" = ").append(to.owner).append(";\n");
         String transfer = wideTransferHelper(from.field, to.field, sameSlot);
+        if (entryStep) transfer = entryTransferHelper(from.field, to.field, sameSlot, transfer);
         String call = transfer + "(call, " + source + ", " + target + ", ";
         if (decimalDefault != null) {
             if (!WIDE_OBJECTS) {
@@ -1884,6 +1904,61 @@ public final class HostedPushJava {
                     .append("); else ");
         }
         out.append(call).append(expression(expr, scope)).append("); }\n");
+    }
+
+    /**
+     * The entry form of a wide transfer: concurrency-safe through the host when it asks for atomic entry, otherwise
+     * the plain helper. The credit target may be accumulated in per-thread cells when entry only ever credits it.
+     */
+    private String entryTransferHelper(SppField debit, SppField credit, boolean sameSlot, String plain) {
+        String debitType = javaType(debit.getParent());
+        String creditType = javaType(credit.getParent());
+        String debitKey = debitType + "_" + slot(debit);
+        String creditKey = creditType + "_" + slot(credit);
+        entryDebits.add(debitKey);
+        entryCredits.putIfAbsent(creditKey, member(credit));
+        String name = "entry_" + plain;
+        String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType
+                + " source, " + creditType + " target, ";
+        if (helpers.indexOf(declaration) >= 0) return name;
+        helpers.append(declaration).append("long high, long low) {\n")
+                .append("if (!call.atomicEntry()) { ").append(plain).append("(call, source, target, high, low); return; }\n")
+                .append("if (HostedPushNumbers.transferSign(high, low) != 0")
+                .append(sameSlot ? " && source != target" : "").append(") call.atomicTransfer(source, ")
+                .append(slot(debit)).append(", target, ").append(slot(credit)).append(", high, low, ")
+                .append(precision(debit)).append(", ").append(precision(credit)).append(", @@CREDITCELL:")
+                .append(creditKey).append("@@);\n}\n");
+        if (decimalDefault == null)
+            helpers.append(declaration).append("BigDecimal decimal) { ").append(plain)
+                    .append("(call, source, target, decimal); }\n");
+        return name;
+    }
+
+    /**
+     * A target is a credit cell when entry transfers only ever credit it and no entry code reads it: then the
+     * order of concurrent credits is immaterial and the 扎帐 thread folds the cells before it reads the field.
+     */
+    private void resolveCreditCells(String retirement) {
+        var scanned = new StringBuilder(entryText).append(retirement);
+        int depth = 0;
+        boolean inside = false;
+        for (String line : helpers.toString().split("\n")) {
+            if (!inside && (line.startsWith("private static void transfer_")
+                    || line.startsWith("private static void entry_transfer_"))) inside = true;
+            if (inside) {
+                depth += line.chars().filter(c -> c == '{').count() - line.chars().filter(c -> c == '}').count();
+                if (depth <= 0) { inside = false; depth = 0; }
+                continue;
+            }
+            scanned.append(line).append('\n');
+        }
+        String text = scanned.toString();
+        for (var credit : entryCredits.entrySet()) {
+            boolean cell = !entryDebits.contains(credit.getKey()) && !text.contains(credit.getValue());
+            String token = "@@CREDITCELL:" + credit.getKey() + "@@";
+            int at;
+            while ((at = helpers.indexOf(token)) >= 0) helpers.replace(at, at + token.length(), Boolean.toString(cell));
+        }
     }
 
     private String wideTransferHelper(SppField debit, SppField credit, boolean sameSlot) {
@@ -2359,6 +2434,14 @@ public final class HostedPushJava {
                 out.append("case ").append(slot(field)).append(": ").append(member(field)).append("_hi = high; ")
                         .append(member(field)).append("_lo = low; return;\n");
             out.append("default: throw new IllegalArgumentException(); } }\n");
+            for (boolean high : new boolean[]{true, false}) {
+                String part = high ? "High" : "Low";
+                out.append("public long wide").append(part).append("(int slot) { switch (slot) {\n");
+                for (var field : fields) if (wide(field))
+                    out.append("case ").append(slot(field)).append(": return ").append(member(field))
+                            .append(high ? "_hi" : "_lo").append(";\n");
+                out.append("default: throw new IllegalArgumentException(); } }\n");
+            }
         }
         metadata(out, fields, "int", "precision", "0", field -> Integer.toString(precision(field)));
         metadata(out, fields, "int", "scale", "0", field -> Integer.toString(scale(field)));
