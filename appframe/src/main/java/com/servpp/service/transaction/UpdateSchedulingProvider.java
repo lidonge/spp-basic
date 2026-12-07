@@ -3,7 +3,10 @@ package com.servpp.service.transaction;
 import com.servpp.service.scenario.IExecutor;
 import java.util.List;
 
-/** Optional optimization. Each supplied operation already carries the owner's transaction context. */
+/**
+ * Replaceable automatic update scheduler; {@link OfficialUpdateScheduling} is the default.
+ * Register at most one implementation per assembly. Each supplied operation already carries the owner's transaction context.
+ */
 public interface UpdateSchedulingProvider {
     record Work(Object[] arguments, Runnable prepare, java.util.function.Supplier<Runnable> action) {
         public Work { arguments = arguments == null ? new Object[0] : arguments.clone(); }

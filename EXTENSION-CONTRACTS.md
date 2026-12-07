@@ -118,14 +118,23 @@ the boundary are unrestricted. A participant the scenario creates and moves in
 the same mixed boundary has its quantum read as zero, and a service-side store
 opens its position (provisioned at zero) before the quantum stage settles it.
 
-An optional [UpdateSchedulingProvider](appframe/src/main/java/com/servpp/service/transaction/UpdateSchedulingProvider.java)
+Automatic parallel updates (APP `ordinaryUpdates: PARALLEL`) run in parallel by
+default in Community: the official
+[OfficialUpdateScheduling](appframe/src/main/java/com/servpp/service/transaction/OfficialUpdateScheduling.java)
+is used when no provider is registered. A replacement
+[UpdateSchedulingProvider](appframe/src/main/java/com/servpp/service/transaction/UpdateSchedulingProvider.java)
+(at most one per assembly; several fail with `UPDATE_SCHEDULING_PROVIDER_AMBIGUOUS`)
 may reorder only the supplied ready segment. It must prepare on the owner thread,
 bind actions after preparation, execute each action once and join every started
 action even when another fails. It cannot cross a preparation/transaction barrier
-or let a writer outlive the owner's commit or recovery decision. Without a
-provider, automatic update scheduling is serial; explicit SPP parallel behavior
-and transaction grouping retain their semantics. See
-[BasicUpdateSchedulingTest](appframe/src/test/java/com/servpp/service/transaction/BasicUpdateSchedulingTest.java).
+or let a writer outlive the owner's commit or recovery decision. Checks,
+calculations, queries and explicit `serial { }` groups are barriers: only the
+contiguous update runs between them are grouped (the compiler warns with
+`SPP_PARALLEL_UPDATES_INTERLEAVED` when a check or calculation splits a run).
+Explicit SPP parallel behavior and transaction grouping retain their semantics.
+See [BasicUpdateSchedulingTest](appframe/src/test/java/com/servpp/service/transaction/BasicUpdateSchedulingTest.java),
+[AutomaticTransactionUpdatesTest](appframe/src/test/java/com/servpp/service/transaction/AutomaticTransactionUpdatesTest.java)
+and [ParallelUpdateGroupingTest](lang/src/test/java/com/servpp/lang/ParallelUpdateGroupingTest.java).
 
 Adapters need their own real commit, rollback and recovery evidence for the
 databases and topologies they support. Interface conformance and local H2 tests

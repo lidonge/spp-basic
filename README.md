@@ -56,8 +56,9 @@ predicates, explicit write keys and the syntax migration command.
 The [custom services example](sdk-tools/samples/custom-services/README.md)
 demonstrates generated persistence, complete-field updates, optimistic version
 conflict protection and an explicitly configured technical service. Official
-request coordination, property tracking, partial-update selection, automatic
-update scheduling and Seata adapters are supplied separately. Public interfaces
+request coordination, property tracking, partial-update selection and Seata
+adapters are supplied separately. Automatic parallel update scheduling is
+included and on by default when APP requests `ordinaryUpdates: PARALLEL`. Public interfaces
 allow other implementations. Basic concurrency protection remains active without
 those optional implementations.
 
