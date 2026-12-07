@@ -97,6 +97,8 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
     private final String selectValueForUpdate;
     private final String deleteAll;
     private final String deleteAllValues;
+    /** Conditional settle writes, indexed by (minimum present ? 1 : 0) + (maximum present ? 2 : 0). */
+    private final String[] conditionalUpdate = new String[4];
 
     public JdbcQuantumJournalStore(DataSource dataSource) {
         this(dataSource, DEFAULT_JOURNAL_TABLE, DEFAULT_VALUE_TABLE);
@@ -127,6 +129,12 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         selectValueForUpdate = selectValue + " for update";
         deleteAll = "delete from " + this.journalTable;
         deleteAllValues = "delete from " + this.valueTable;
+        for (int variant = 0; variant < 4; variant++) {
+            conditionalUpdate[variant] = "update " + this.valueTable
+                    + " set group_id = ?, boundary_service_id = ?, transaction_id = ?, current_value = ?"
+                    + " where attribute_id = ? and object_id = ? and current_value = ?"
+                    + ((variant & 1) != 0 ? " and ? >= ?" : "") + ((variant & 2) != 0 ? " and ? <= ?" : "");
+        }
         ensureTable();
     }
 
@@ -177,6 +185,34 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             context.settledQuantumRecords(records.size());
         } catch (SQLException failure) {
             throw new IllegalStateException("Cannot settle quantum values", failure);
+        }
+    }
+
+    /**
+     * Appends a boundary whose transaction id the caller has already looked up inside the same JDBC scope (under the
+     * row locks of its positions), so the idempotency lookup is not repeated.
+     */
+    void appendChecked(TransactionContext context, QuantumEntanglementBoundary boundary) {
+        try {
+            JdbcTransactionScope.execute(dataSource, connection -> {
+                insertJournal(connection, context, boundary);
+                upsertValues(connection, context, boundary, boundary.getRecords().subList(context.settledQuantumRecords(),
+                        boundary.getRecords().size()));
+                return null;
+            });
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot append quantum journal", e);
+        }
+    }
+
+    /** The journal entries of a transaction, read on the connection of the running JDBC scope when there is one. */
+    List<QuantumJournalEntry> findByTransactionIdInScope(String transactionId) {
+        Optional<Connection> current = JdbcTransactionScope.currentConnection(dataSource);
+        if (current.isEmpty()) return findByTransactionId(transactionId);
+        try {
+            return findByTransactionId(current.get(), transactionId);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot query quantum journal", e);
         }
     }
 
@@ -468,6 +504,13 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             QuantumJournalIdempotency.requireMatchingRetry(context, boundary, existingEntries);
             return;
         }
+        insertJournal(connection, context, boundary);
+        List<QuantumConservationRecord> records = boundary.getRecords();
+        upsertValues(connection, context, boundary, records.subList(context.settledQuantumRecords(), records.size()));
+    }
+
+    private void insertJournal(Connection connection, TransactionContext context,
+                               QuantumEntanglementBoundary boundary) throws SQLException {
         List<QuantumConservationRecord> records = boundary.getRecords();
         try (PreparedStatement statement = connection.prepareStatement(insert)) {
             for (int i = 0; i < records.size(); i++) {
@@ -486,14 +529,47 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             }
             statement.executeBatch();
         }
-        upsertValues(connection, context, boundary, records.subList(context.settledQuantumRecords(), records.size()));
     }
 
     private void upsertValues(Connection connection, TransactionContext context, QuantumEntanglementBoundary boundary,
                               List<QuantumConservationRecord> records) throws SQLException {
         for (QuantumConservationRecord record : records) {
+            // Decimal storage: one conditional write carries the before-value check and the bounds, so a position
+            // costs one statement; the diagnostic read runs only when the write matched no row.
+            if (!textDecimals && settleExisting(connection, context, boundary, record)) continue;
             boolean exists = verifyBeforeValue(connection, record);
             settleValue(connection, context, boundary, record, exists);
+        }
+    }
+
+    /**
+     * Writes the after-value of an existing position when its current value still equals the record's before-value
+     * and the after-value lies within the record's bounds. Returns false when no row matched, leaving the decision
+     * (absent position, concurrent change or bound rejection) to the checked path.
+     */
+    private boolean settleExisting(Connection connection, TransactionContext context, QuantumEntanglementBoundary boundary,
+                                   QuantumConservationRecord record) throws SQLException {
+        BigDecimal stored = record.getAfterValue().setScale(12, java.math.RoundingMode.UNNECESSARY);
+        if (stored.precision() > 38) throw new IllegalStateException("QUANTUM_DECIMAL_STORAGE_CAPACITY_EXCEEDED");
+        String sql = conditionalUpdate[(record.getMinimum() != null ? 1 : 0) + (record.getMaximum() != null ? 2 : 0)];
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, record.getGroupId());
+            statement.setString(2, boundary.getServiceId());
+            statement.setString(3, context.getId());
+            statement.setBigDecimal(4, record.getAfterValue());
+            statement.setString(5, record.getAttributeId());
+            statement.setString(6, normalizeObjectId(record.getObjectId()));
+            statement.setBigDecimal(7, record.getBeforeValue());
+            int index = 8;
+            if (record.getMinimum() != null) {
+                statement.setBigDecimal(index++, record.getAfterValue());
+                statement.setBigDecimal(index++, record.getMinimum());
+            }
+            if (record.getMaximum() != null) {
+                statement.setBigDecimal(index++, record.getAfterValue());
+                statement.setBigDecimal(index, record.getMaximum());
+            }
+            return statement.executeUpdate() == 1;
         }
     }
 
