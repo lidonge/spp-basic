@@ -1067,6 +1067,12 @@ public final class HostedPushJava {
                 if (ordered != null && "==".equals(ordered.comparison))
                     return orderLookup(filter, ordered, scope, "last".equals(array.member));
             }
+            if (("first".equals(array.member) || "last".equals(array.member))
+                    && array.source instanceof ArrayExpression filter && filter.member == null) {
+                var equal = equality(filter, scope);
+                if (equal != null)
+                    return equalityLookup(filter, equal, scope, "last".equals(array.member));
+            }
             String values = array.source instanceof ArrayExpression filter && filter.member == null
                     ? filter(filter, scope, false) : expression(array.source, scope);
             return switch (array.member) {
@@ -1079,6 +1085,50 @@ public final class HostedPushJava {
     }
 
     private record Range(Address array, String comparison, IExpression bound) { }
+
+    private record Equality(Address array, SppField field, IExpression bound) { }
+
+    /** An equality filter on a plain text field that is not the order key: served by a host hash index. */
+    private Equality equality(ArrayExpression filter, LinkedHashMap<String, SppLocalVar> scope) {
+        if (!(filter.source instanceof Reference source)
+                || !(filter.condition instanceof IOperationExpression condition)
+                || !"==".equals(condition.getOperation().getOperator())) return null;
+        var array = address(source, scope);
+        if (array.field == null || !(array.field.getType() instanceof SppClass element)) return null;
+        CalculationReference field;
+        IExpression bound;
+        if (condition.getLeft() instanceof CalculationReference left && filter.elementName.equals(left.filterReceiver)) {
+            field = left;
+            bound = condition.getRight();
+        } else if (condition.getRight() instanceof CalculationReference right
+                && filter.elementName.equals(right.filterReceiver)) {
+            field = right;
+            bound = condition.getLeft();
+        } else return null;
+        if (field.getValue().contains(".") || field.collectionMember != null || !independentBound(bound)
+                || bound instanceof Literal) return null;
+        if (field.getValue().equals(array.field.getArrayOrderKey())) return null;
+        if (element.getField(field.getValue()) == null) return null;
+        var target = element.getField(field.getValue());
+        if (target.getArrayDimension() != 0 || target.isQuantum() || compact(target) || wide(target)
+                || !"String".equals(javaType(target.getType()))) return null;
+        return new Equality(array, target, bound);
+    }
+
+    private String equalityLookup(ArrayExpression array, Equality equal, LinkedHashMap<String, SppLocalVar> scope,
+                                  boolean last) {
+        String method = "lookup_" + temporary++;
+        String fallback = first(filter(array, scope, false), last);
+        String type = javaType(array.getReturnType());
+        helpers.append("private static ").append(type).append(" ").append(method).append("(HostedPushInvocation call");
+        helperParameters(scope);
+        helpers.append(") {\nvar indexed = ").append(equal.array.owner).append(".").append(member(equal.array.field))
+                .append(";\nif (indexed == null || indexed.isEmpty()) return null;\nif (indexed.hasEqLookup()) { Object key = ")
+                .append(expression(equal.bound, scope)).append("; if (key != null) return indexed.eqLookup(")
+                .append(slot(equal.field)).append(", key, ").append(last).append("); }\nreturn ").append(fallback)
+                .append("; }\n");
+        return method + "(call, " + helperArguments(scope) + ")";
+    }
 
     private Range range(ArrayExpression filter, LinkedHashMap<String, SppLocalVar> scope) {
         if (!(filter.source instanceof Reference source)
