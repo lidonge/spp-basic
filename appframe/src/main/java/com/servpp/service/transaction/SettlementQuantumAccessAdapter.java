@@ -79,7 +79,7 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
 
     @Override
     public boolean locksRepositoryRows() {
-        return !(service instanceof QServiceQuantumSettlement);
+        return service.locksRepositoryRows();
     }
 
     /** Whether the committed value of a quantum can be read from the service. */
@@ -200,7 +200,7 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         }
         Optional<SettlementCommand> built = command(operation, context, boundary);
         if (built.isEmpty()) {
-            boundary.recordQuantumServiceOutcome(LogicalQuantumServiceResponse.Outcome.SUCCESS);
+            boundary.recordQuantumServiceOutcome(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.SUCCESS);
             mark(operation, boundary);
             return;
         }
@@ -220,8 +220,8 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 // Never resend after an UNKNOWN: ask under the same key. Only NOT_RECEIVED allows a retry.
                 SettlementResponse answer = queryQuietly(command);
                 if (answer == null || answer.outcome() == Outcome.UNKNOWN) {
-                    boundary.recordQuantumServiceOutcome(LogicalQuantumServiceResponse.Outcome.UNKNOWN);
-                    throw new QuantumServiceOutcomeException(LogicalQuantumServiceResponse.Outcome.UNKNOWN,
+                    boundary.recordQuantumServiceOutcome(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN);
+                    throw new QuantumServiceOutcomeException(com.servpp.service.quantum.settlement.SettlementResponse.Outcome.UNKNOWN,
                             "Quantum settlement " + operation + " result is UNKNOWN for request "
                                     + command.key().requestKey() + ".", cause);
                 }
@@ -231,8 +231,8 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 break;
             }
         }
-        LogicalQuantumServiceResponse.Outcome outcome =
-                LogicalQuantumServiceResponse.Outcome.valueOf(response.outcome().name());
+        com.servpp.service.quantum.settlement.SettlementResponse.Outcome outcome =
+                response.outcome();
         boundary.recordQuantumServiceOutcome(outcome);
         if (response.outcome() == Outcome.SUCCESS) {
             if (!response.balances().isEmpty() || context.getAttribute(SettledBalances.ATTRIBUTE) != null) {

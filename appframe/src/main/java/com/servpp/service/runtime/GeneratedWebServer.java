@@ -32,74 +32,18 @@ public final class GeneratedWebServer implements AutoCloseable {
         server = HttpServer.create(address, 0);
         server.setExecutor(executor);
         server.createContext("/api/", this::execute);
-        server.createContext("/spp/deployment", exchange -> {
-            if (!"GET".equals(exchange.getRequestMethod())) { json(exchange,405,Map.of("error","GET_REQUIRED")); return; }
-            if (DomainServiceRouter.manifest()==null) { json(exchange,404,Map.of("error","APP_DEPLOYMENT_CONTRACT_REQUIRED")); return; }
-            json(exchange,200,DomainServiceRouter.manifest());
-        });
         server.createContext("/spp/readiness", exchange -> {
             if (!"GET".equals(exchange.getRequestMethod())) { json(exchange,405,Map.of("error","GET_REQUIRED")); return; }
             json(exchange,DomainServiceRouter.isReady()?200:503,Map.of("ready",DomainServiceRouter.isReady()));
         });
-        server.createContext("/spp/atomic", this::atomic);
+        // Internal multi-process endpoints (/spp/atomic, /spp/deployment) are registered by spp-distributed.
+        for (var extension : com.servpp.service.extension.DistributedExtensions.load(
+                com.servpp.service.extension.WebServerExtension.class)) extension.register(server, mapper);
         server.createContext("/", this::staticResource);
     }
     public void start() { server.start(); }
     public int port() { return server.getAddress().getPort(); }
     @Override public void close() { server.stop(0); executor.shutdownNow(); }
-
-    private void atomic(HttpExchange exchange) throws IOException {
-        if (!"POST".equals(exchange.getRequestMethod())) { json(exchange,405,Map.of("error","POST_REQUIRED")); return; }
-        if (!DomainServiceRouter.isReady()) { json(exchange,503,Map.of("error","APP_DEPLOYMENT_NOT_READY")); return; }
-        if (!DomainServiceRouter.accepts(exchange.getRequestHeaders().getFirst("X-SPP-Domain-Token"))) {
-            json(exchange,403,Map.of("error","DOMAIN_CALLER_NOT_AUTHORIZED")); return;
-        }
-        try {
-            byte[] body=exchange.getRequestBody().readNBytes(1024*1024+1);
-            if (body.length>1024*1024) { json(exchange,413,Map.of("error","REQUEST_TOO_LARGE")); return; }
-            var call=mapper.readValue(body,DomainServiceProtocol.Call.class);
-            String blankKeys = exchange.getRequestHeaders().getFirst("X-SPP-Blank-Keys");
-            var keys = blankKeys == null ? null : mapper.readValue(
-                    java.util.Base64.getUrlDecoder().decode(blankKeys),
-                    com.servpp.service.repository.BlankReadKeys.Intent.class);
-            String traceId = exchange.getRequestHeaders().getFirst(ExecutionTrace.HEADER);
-            var provider = traceId == null || call.service() == null ? null
-                    : TraceSite.provider(DefaultServiceContainer.getInstance().getService(call.service()));
-            var level = provider == null ? ExecutionTrace.Level.OFF : ExecutionTrace.Level.configured(provider.sppTraceLevel());
-            try (var trace = ExecutionTrace.receive(traceId, level)) {
-                int status;
-                Object response;
-                try {
-                    var result = DomainServiceProtocol.execute(call, exchange.getRequestHeaders().getFirst("X-SPP-Caller"),
-                            exchange.getRequestHeaders().getFirst("X-SPP-Request-Serial"), keys);
-                    if (trace != null && result.check() != null && !result.check().passed())
-                        trace.complete(null, result.check().code());
-                    response = result;
-                    status = 200;
-                } catch (Exception failure) {
-                    if (trace != null) trace.complete(failure, null);
-                    response = atomicError(failure);
-                    status = 400;
-                }
-                if (trace != null) {
-                    trace.publish();
-                    if (level == ExecutionTrace.Level.FULL
-                            && "true".equals(exchange.getRequestHeaders().getFirst(ExecutionTrace.COLLECT_HEADER))) {
-                        com.fasterxml.jackson.databind.node.ObjectNode envelope = mapper.valueToTree(response);
-                        envelope.set("sppTrace", mapper.valueToTree(trace.trace()));
-                        response = envelope;
-                    }
-                }
-                json(exchange, status, response);
-            }
-        } catch (Exception failure) {
-            json(exchange, 400, atomicError(failure));
-        }
-    }
-    private static Map<String, String> atomicError(Exception failure) {
-        return Map.of("error", failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage(),
-                "outcome", com.servpp.service.transaction.TransactionOutcomes.outcome(failure).name());
-    }
 
     private void execute(HttpExchange exchange) throws IOException {
         if (!DomainServiceRouter.isReady()) { json(exchange,503,Map.of("error","APP_DEPLOYMENT_NOT_READY")); return; }

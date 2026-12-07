@@ -19,6 +19,7 @@ public final class DeploymentContracts {
         String system = applications.getProperty(prefix + "quantumSystem");
         String quantumResource = applications.getProperty(prefix + "quantumResource");
         boolean crossDomainQuantum = usesCrossDomainQuantumTransfer(domains);
+        boolean coordinatedStores = false;
         Set<String> localStores = new LinkedHashSet<>(), quantumStores = new LinkedHashSet<>(), coordinators = new LinkedHashSet<>();
         for (var domain : domains.entrySet()) {
             Properties physical = domain.getValue();
@@ -85,7 +86,13 @@ public final class DeploymentContracts {
                         + value(physical, root + "config.namespace", "") + "|"
                         + value(physical, root + "config.serviceProtocol", ""));
             }
-            if ("TCC".equals(system) && !list(physical, "quantumStores").isEmpty()) {
+            String extensionIdentity = list(physical, "quantumStores").isEmpty() ? null
+                    : extensionCoordinatorIdentity(system, physical, "quantumStore." + quantumResource + ".");
+            if (extensionIdentity != null) {
+                // A closed-module store (for example TCC on DTM): per-domain stores, the shared identity is the coordinator.
+                coordinatedStores = true;
+                quantumStores.add(extensionIdentity);
+            } else if ("TCC".equals(system) && !list(physical, "quantumStores").isEmpty()) {
                 String root = "quantumStore." + quantumResource + ".";
                 if (!"tccObjectStore".equals(physical.getProperty(root + "adapter")))
                     throw new IllegalStateException("QUANTUM_TCC_STORE_REQUIRED: " + domain.getKey());
@@ -101,9 +108,30 @@ public final class DeploymentContracts {
         // Cross-domain transfers whose endpoints all resolve to the one QService (same endpoint, namespace and
         // protocol in every domain) are one ONE_PHASE command on a central store, not a distributed transfer.
         boolean oneQService = "UNIFIED_SERVICE".equals(system) && !"LOCAL".equals(mode) && quantumStores.size() == 1;
-        if (crossDomainQuantum && !oneQService && (!"LOCAL".equals(mode) || quantumStores.size() != 1))
+        // Per-domain closed-module stores with one coordinator: a distributed transfer, one branch per domain.
+        boolean oneCoordinator = coordinatedStores && !"LOCAL".equals(mode) && quantumStores.size() == 1;
+        if (crossDomainQuantum && !oneQService && !oneCoordinator && (!"LOCAL".equals(mode) || quantumStores.size() != 1))
             throw new IllegalStateException("distributed cross-domain quantum transfer not yet supported (APP TCC pending)");
         if (quantumStores.size() > 1) throw new IllegalStateException("APP_QUANTUM_SYSTEM_IDENTITY_MISMATCH");
+    }
+
+    /**
+     * The coordinator identity of the quantum store at {@code root} when a closed module's
+     * {@link com.servpp.service.extension.QuantumStoreAdapterFactory} implements it under the APP quantum
+     * {@code system}; null otherwise.
+     */
+    public static String extensionCoordinatorIdentity(String system, Properties physical, String root) {
+        if (system == null) return null;
+        var capability = com.servpp.service.extension.QuantumStoreAdapterFactory.find(physical.getProperty(root + "adapter"))
+                .filter(found -> system.equals(found.quantumSystem()));
+        if (capability.isEmpty()) return null;
+        Map<String, String> config = new java.util.LinkedHashMap<>();
+        String prefix = root + "config.";
+        for (String key : physical.stringPropertyNames())
+            if (key.startsWith(prefix)) config.put(key.substring(prefix.length()),
+                    PhysicalRuntimeCatalog.resolveConfigValue(physical.getProperty(key)));
+        String identity = capability.get().coordinatorIdentity(config);
+        return identity == null ? "" : identity;
     }
 
     static boolean usesCrossDomainQuantumTransfer(Map<String, Properties> domains) {

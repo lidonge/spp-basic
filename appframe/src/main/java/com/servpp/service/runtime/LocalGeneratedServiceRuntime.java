@@ -56,13 +56,8 @@ import com.servpp.service.transaction.JdbcSagaLogStore;
 import com.servpp.service.transaction.JdbcTccBranchStore;
 import com.servpp.service.transaction.JdbcTccObjectStoreQuantumCoordinator;
 import com.servpp.service.transaction.JdbcTccReservationStore;
-import com.servpp.service.transaction.HttpLogicalQuantumServiceClient;
-import com.servpp.service.transaction.HttpLogicalQuantumProvisioningClient;
-import com.servpp.service.transaction.HttpJsonQuantumServiceClient;
 import com.servpp.service.transaction.QuantumAttributeValue;
 import com.servpp.service.transaction.QuantumJournalEntry;
-import com.servpp.service.transaction.QServiceQuantumSettlement;
-import com.servpp.service.transaction.QuantumServiceAccessAdapter;
 import com.servpp.service.transaction.SettlementQuantumAccessAdapter;
 import com.servpp.service.quantum.settlement.ProvisionResponse;
 import com.servpp.service.quantum.settlement.QuantumDefinition;
@@ -3258,9 +3253,9 @@ public class LocalGeneratedServiceRuntime {
                             configuration.getOrDefault("transactionBridge", ""),
                             configuration.getOrDefault("transactionBridgeClass", ""),
                             configuration.getOrDefault("transactionBridge."
-                                    + ReflectiveSeataGlobalTransactionBridge.TRANSACTION_TIMEOUT_MILLIS_CONFIG,
+                                    + PhysicalBackendRegistry.SEATA_TRANSACTION_TIMEOUT_MILLIS_CONFIG,
                                     configuration.getOrDefault(
-                                            ReflectiveSeataGlobalTransactionBridge.TRANSACTION_TIMEOUT_MILLIS_CONFIG,
+                                            PhysicalBackendRegistry.SEATA_TRANSACTION_TIMEOUT_MILLIS_CONFIG,
                                             "")),
                             "true".equalsIgnoreCase(configuration.getOrDefault("quantumSupported", "false").trim())
                                     || supportedTransactions.contains("quantum") && "seata".equals(backend.adapterName()),
@@ -6343,9 +6338,8 @@ public class LocalGeneratedServiceRuntime {
         if (selecting.size() == 1) {
             var backend = selecting.get(0);
             String name = backend.configuration().get("coordinator").trim();
-            var engine = com.servpp.service.transaction.distributed.TransactionEngines.find(name)
-                    .orElseThrow(() -> new IllegalStateException("Physical backend " + backend.name()
-                            + " selects unknown transaction engine " + name));
+            var engine = com.servpp.service.transaction.distributed.TransactionEngines.require(name,
+                    "physical backend " + backend.name() + " coordinator");
             var coordinator = engine.sagaCoordinator(Map.copyOf(backend.configuration()))
                     .orElseThrow(() -> new IllegalStateException("Transaction engine " + name + " offers no saga coordinator"));
             SagaTransactionGroupManager.useCoordinator(coordinator);
@@ -7340,6 +7334,9 @@ public class LocalGeneratedServiceRuntime {
         if (isObjectRepositoryRemoteAdapter(adapter.adapterName())) {
             return new ObjectRepositoryRemoteServiceAdapter(adapter, this::getRepository);
         }
+        for (var factory : com.servpp.service.extension.DistributedExtensions.load(
+                com.servpp.service.extension.RemoteServiceAdapterFactory.class))
+            if (factory.adapterName().equals(adapter.adapterName())) return factory.create(adapter);
         return new CatalogRemoteServiceAdapter(adapter);
     }
 
@@ -8696,11 +8693,14 @@ public class LocalGeneratedServiceRuntime {
         var stores = physicalRuntimeCatalog.quantumStores();
         if (stores.stream().allMatch(store -> Set.of("jdbcQuantum", "jdbc-quantum").contains(store.adapterName())))
             return physicalRuntime.getQuantumJournalStore();
-        if (stores.stream().allMatch(store -> "quantumService".equals(store.adapterName())
-                && usesLogicalQuantumServiceProtocol(store))
-                && physicalRuntime.getQuantumAccessAdapter() instanceof SettlementQuantumAccessAdapter settlement
-                && settlement.getService() instanceof QServiceQuantumSettlement)
-            return new com.servpp.service.transaction.QServiceQuantumFactLedger(settlement);
+        if (!stores.isEmpty() && stores.stream().allMatch(store -> "quantumService".equals(store.adapterName())
+                && usesLogicalQuantumServiceProtocol(store))) {
+            var installed = physicalRuntime.getQuantumAccessAdapter();
+            if (installed instanceof com.servpp.service.extension.MissingQuantumStoreAdapter missing) throw missing.failure();
+            var ledger = com.servpp.service.extension.QuantumStoreAdapterFactory.find("quantumService")
+                    .flatMap(factory -> factory.factLedger(installed));
+            if (ledger.isPresent()) return ledger.get();
+        }
         throw new IllegalStateException("REPOSITORY_QUANTUM_FACT_PROJECTION_BACKEND_UNSUPPORTED");
     }
 
@@ -8778,6 +8778,8 @@ public class LocalGeneratedServiceRuntime {
                     validateQuantumServiceHttpJsonBindings(store, errors);
                 }
             }
+            com.servpp.service.extension.QuantumStoreAdapterFactory.find(store.adapterName())
+                    .ifPresent(factory -> errors.addAll(factory.validate(store)));
         }
         validateRuntimeQuantumImplementationStrategyExclusivity(errors);
         validateQuantumStoreAttributeOwnership(errors);
@@ -8789,7 +8791,8 @@ public class LocalGeneratedServiceRuntime {
     private boolean isSupportedRuntimeQuantumStoreAdapter(String adapterName) {
         return isLocalJdbcQuantumStore(adapterName)
                 || "tccObjectStore".equals(adapterName)
-                || "quantumService".equals(adapterName);
+                || "quantumService".equals(adapterName)
+                || com.servpp.service.extension.QuantumStoreAdapterFactory.find(adapterName).isPresent();
     }
 
     private void validateRuntimeQuantumAccessContract(PhysicalRuntimeCatalog.QuantumStore store,
@@ -8909,7 +8912,7 @@ public class LocalGeneratedServiceRuntime {
 
     private void validateQuantumServiceLogicalBindings(PhysicalRuntimeCatalog.QuantumStore store,
                                                        List<String> errors) {
-        for (String problem : com.servpp.service.transaction.QServiceClientSecurity.configErrors(store.configuration()))
+        for (String problem : com.servpp.service.transaction.QServiceClientConfig.configErrors(store.configuration()))
             errors.add("Quantum store " + store.name() + " quantumService adapter " + problem);
         String endpoint = store.configuration().get("endpoint");
         if (endpoint != null && endpoint.trim().regionMatches(true, 0, "http://", 0, 7)
@@ -8947,7 +8950,7 @@ public class LocalGeneratedServiceRuntime {
 
     private void validateQuantumServiceHttpJsonBindings(PhysicalRuntimeCatalog.QuantumStore store,
                                                         List<String> errors) {
-        for (String key : com.servpp.service.transaction.QServiceClientSecurity.CONFIG_KEYS)
+        for (String key : com.servpp.service.transaction.QServiceClientConfig.CONFIG_KEYS)
             if (store.configuration().containsKey(key))
                 errors.add("Quantum store " + store.name() + " quantumService adapter config " + key
                         + " is only supported when serviceProtocol is LOGICAL_QSERVICE.");
@@ -9128,40 +9131,37 @@ public class LocalGeneratedServiceRuntime {
                         || !validQuantumServiceRuntimeConfig(store)) {
                     return;
                 }
-                if (!usesLogicalQuantumServiceProtocol(store)) {
-                    physicalRuntime.setQuantumAccessAdapter(new QuantumServiceAccessAdapter(store.name(),
-                            config.get("endpoint"), physicalQuantumReversalMode(config),
-                            new HttpJsonQuantumServiceClient(config.get("endpoint"),
-                                    quantumServiceTimeoutMillis(store.name(), config.get("timeoutMillis")))));
-                    return;
-                }
                 // One transaction is one entanglement: every logical-protocol store bound to the same
                 // QService (same endpoint and namespace) shares this adapter, so its quantum transfers
                 // are netted into one command instead of being split per store.
                 Map<String, QuantumDefinition> definitions = new LinkedHashMap<>();
-                for (var sibling : catalog.quantumStores()) {
-                    if (sibling != store && !sameQuantumService(store, sibling)) {
-                        continue;
-                    }
-                    for (var definition : sibling.definitions()) {
-                        if (definitions.putIfAbsent(definition.attributeId(), settlementDefinition(definition)) != null) {
-                            throw new IllegalStateException(
-                                    "Duplicate quantum service definition " + definition.attributeId() + ".");
+                if (usesLogicalQuantumServiceProtocol(store)) {
+                    for (var sibling : catalog.quantumStores()) {
+                        if (sibling != store && !sameQuantumService(store, sibling)) {
+                            continue;
+                        }
+                        for (var definition : sibling.definitions()) {
+                            if (definitions.putIfAbsent(definition.attributeId(), settlementDefinition(definition)) != null) {
+                                throw new IllegalStateException(
+                                        "Duplicate quantum service definition " + definition.attributeId() + ".");
+                            }
                         }
                     }
                 }
                 long timeoutMillis = quantumServiceTimeoutMillis(store.name(), config.get("timeoutMillis"));
-                var security = com.servpp.service.transaction.QServiceClientSecurity.fromConfig(config);
-                var secureHttp = security.newHttpClient();
-                var wireMapper = new com.fasterxml.jackson.databind.ObjectMapper()
-                        .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
-                physicalRuntime.setQuantumAccessAdapter(new SettlementQuantumAccessAdapter(
-                        new QServiceQuantumSettlement(store.name(),
-                                new HttpLogicalQuantumServiceClient(config.get("endpoint"), timeoutMillis,
-                                        wireMapper, secureHttp, security),
-                                new HttpLogicalQuantumProvisioningClient(config.get("endpoint"), timeoutMillis,
-                                        new com.fasterxml.jackson.databind.ObjectMapper(), secureHttp, security)),
-                        config.get("namespace"), definitions));
+                installExtensionQuantumStore(catalog, store, Map.copyOf(definitions), timeoutMillis,
+                        physicalQuantumReversalMode(config), "quantumService quantum store " + store.name() + " (QService client)");
+                return;
+            }
+            Optional<com.servpp.service.extension.QuantumStoreAdapterFactory> extensionStore =
+                    com.servpp.service.extension.QuantumStoreAdapterFactory.find(store.adapterName());
+            if (extensionStore.isPresent()) {
+                if (hasMalformedPhysicalConfigPlaceholder(config)) return;
+                Map<String, QuantumDefinition> definitions = new LinkedHashMap<>();
+                for (var definition : store.definitions()) definitions.put(definition.attributeId(), settlementDefinition(definition));
+                installExtensionQuantumStore(catalog, store, Map.copyOf(definitions),
+                        quantumServiceTimeoutMillis(store.name(), config.get("timeoutMillis")),
+                        physicalQuantumReversalMode(config), "quantum store " + store.name() + " adapter " + store.adapterName());
                 return;
             }
             if (!Set.of("jdbcQuantum", "jdbc-quantum").contains(store.adapterName())) {
@@ -9187,6 +9187,36 @@ public class LocalGeneratedServiceRuntime {
                     config.get("valueTable"),
                     config.getOrDefault("decimalStorage", "decimal")));
         });
+    }
+
+    /**
+     * Installs a quantum store supplied by a closed module (QService client, TCC settlement). Without the module the
+     * runtime keeps an adapter that fails every quantum operation with the clear "requires spp-distributed" error.
+     */
+    private void installExtensionQuantumStore(PhysicalRuntimeCatalog catalog, PhysicalRuntimeCatalog.QuantumStore store,
+                                              Map<String, QuantumDefinition> definitions, long timeoutMillis,
+                                              String reversalMode, String feature) {
+        var factory = com.servpp.service.extension.QuantumStoreAdapterFactory.find(store.adapterName());
+        if (factory.isEmpty()) {
+            physicalRuntime.setQuantumAccessAdapter(new com.servpp.service.extension.MissingQuantumStoreAdapter(feature));
+            return;
+        }
+        var context = new com.servpp.service.extension.QuantumStoreAdapterFactory.Context() {
+            public PhysicalRuntimeCatalog catalog() { return catalog; }
+            public PhysicalRuntimeCatalog.QuantumStore store() { return store; }
+            public Map<String, QuantumDefinition> definitions() { return definitions; }
+            public long timeoutMillis() { return timeoutMillis; }
+            public String reversalMode() { return reversalMode; }
+            public DataSource dataSource(PhysicalRuntimeCatalog.QuantumStore target) {
+                Optional<PhysicalRuntimeCatalog.PhysicalBackend> backend = catalog.backends().stream()
+                        .filter(item -> target.name().equals(item.quantumStoreName())).findFirst();
+                return physicalDataSource("quantumStore", target.name(), target.configuration(), backend);
+            }
+            public QuantumDefinition settlementDefinition(PhysicalRuntimeCatalog.QuantumDefinition definition) {
+                return LocalGeneratedServiceRuntime.this.settlementDefinition(definition);
+            }
+        };
+        factory.get().install(context).ifPresent(physicalRuntime::setQuantumAccessAdapter);
     }
 
     private boolean sameQuantumService(PhysicalRuntimeCatalog.QuantumStore store,
@@ -12289,7 +12319,7 @@ public class LocalGeneratedServiceRuntime {
                 + ":seataBridge=" + blankAsDash(configuration.get("transactionBridge"))
                 + ":seataBridgeClass=" + blankAsDash(configuration.get("transactionBridgeClass"))
                 + ":seataTimeout=" + blankAsDash(configuration.get(
-                        ReflectiveSeataGlobalTransactionBridge.TRANSACTION_TIMEOUT_MILLIS_CONFIG));
+                        PhysicalBackendRegistry.SEATA_TRANSACTION_TIMEOUT_MILLIS_CONFIG));
     }
 
     private static String missingPhysicalBackendComponentBindings(Set<String> backendNames,
@@ -27960,9 +27990,28 @@ public class LocalGeneratedServiceRuntime {
                         physicalRuntime, backend.configuration(), backend.quantumStoreName())));
             }
             if ("seata".equals(backend.adapterName())) {
-                registry.registerAdapter(configureTccPhaseTwoRecovery(
-                        SeataPhysicalBackendAdapter.from(backend)));
+                registry.registerAdapter(configureTccPhaseTwoRecovery(seataPhysicalBackendAdapter(backend)));
             }
+        }
+    }
+
+    /** The parked Seata AT backend adapter of spp-distributed (distributed-tx-seata); not part of open Basic. */
+    private static PhysicalBackendAdapter seataPhysicalBackendAdapter(PhysicalRuntimeCatalog.PhysicalBackend backend) {
+        Class<?> type;
+        try {
+            type = Class.forName(PhysicalBackendRegistry.SEATA_BACKEND_ADAPTER_CLASS);
+        } catch (ClassNotFoundException missing) {
+            throw com.servpp.service.extension.DistributedExtensions.required(
+                    "Physical backend " + backend.name() + " adapter seata (Seata AT)");
+        }
+        try {
+            return (PhysicalBackendAdapter) type.getMethod("from", PhysicalRuntimeCatalog.PhysicalBackend.class)
+                    .invoke(null, backend);
+        } catch (java.lang.reflect.InvocationTargetException failure) {
+            if (failure.getCause() instanceof RuntimeException runtime) throw runtime;
+            throw new IllegalStateException("SEATA_BACKEND_ADAPTER_FAILED", failure.getCause());
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("SEATA_BACKEND_ADAPTER_INVALID", failure);
         }
     }
 

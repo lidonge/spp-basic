@@ -12,6 +12,10 @@ import java.util.Set;
 import com.servpp.service.transaction.TransactionMode;
 
 public class PhysicalBackendRegistry {
+    /** PHY backend key of the Seata global transaction timeout; the parked Seata adapter is in spp-distributed. */
+    public static final String SEATA_TRANSACTION_TIMEOUT_MILLIS_CONFIG = "seataTransactionTimeoutMillis";
+    /** The parked Seata AT backend adapter (spp-distributed, distributed-tx-seata). */
+    static final String SEATA_BACKEND_ADAPTER_CLASS = "com.servpp.service.runtime.SeataPhysicalBackendAdapter";
     private final PhysicalRuntimeCatalog catalog;
     private final Map<String, PhysicalBackendAdapter> adapters = new LinkedHashMap<>();
 
@@ -296,7 +300,7 @@ public class PhysicalBackendRegistry {
         trimValue(values, "transactionServiceGroup");
         trimValue(values, "transactionBridge");
         trimValue(values, "transactionBridgeClass");
-        trimValue(values, ReflectiveSeataGlobalTransactionBridge.TRANSACTION_TIMEOUT_MILLIS_CONFIG);
+        trimValue(values, SEATA_TRANSACTION_TIMEOUT_MILLIS_CONFIG);
         trimValue(values, "quantumSupported");
         trimValue(values, "supportedTransactions");
     }

@@ -12,7 +12,7 @@ public class QuantumEntanglementBoundary {
     private final List<QuantumConservationRecord> records = new ArrayList<>();
     private final List<String[]> openings = new ArrayList<>();
     private Status status = Status.OPEN;
-    private LogicalQuantumServiceResponse.Outcome quantumServiceOutcome;
+    private com.servpp.service.quantum.settlement.SettlementResponse.Outcome quantumServiceOutcome;
 
     public QuantumEntanglementBoundary(String serviceId, List<String> resourceIds) {
         this.serviceId = serviceId;
@@ -97,11 +97,11 @@ public class QuantumEntanglementBoundary {
         return status == Status.COMMITTED;
     }
 
-    public LogicalQuantumServiceResponse.Outcome getQuantumServiceOutcome() {
+    public com.servpp.service.quantum.settlement.SettlementResponse.Outcome getQuantumServiceOutcome() {
         return quantumServiceOutcome;
     }
 
-    public void recordQuantumServiceOutcome(LogicalQuantumServiceResponse.Outcome outcome) {
+    public void recordQuantumServiceOutcome(com.servpp.service.quantum.settlement.SettlementResponse.Outcome outcome) {
         quantumServiceOutcome = outcome;
     }
 

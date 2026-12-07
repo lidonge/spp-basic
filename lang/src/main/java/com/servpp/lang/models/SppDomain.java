@@ -1361,7 +1361,13 @@ public class SppDomain {
         // environment's one service, whose stores are validated in the environment plan.
         boolean quantumSettlementService = "UNIFIED_SERVICE".equals(ruleBlock.getDeploymentQuantumSystem())
                 && ruleBlock.getAppQuantumStoreAdapters().stream()
-                    .allMatch(adapter -> "quantumService".equals(adapter.getAdapterName()));
+                    .allMatch(adapter -> "quantumService".equals(adapter.getAdapterName()))
+                // A closed-module store with a cross-domain system (TCC on DTM) settles the boundary the same way.
+                || !ruleBlock.getAppQuantumStoreAdapters().isEmpty()
+                && ruleBlock.getAppQuantumStoreAdapters().stream().allMatch(adapter -> com.servpp.lang.spi.QuantumStoreCapability
+                        .find(adapter.getAdapterName()).filter(capability -> capability.settlementService()
+                                && Objects.equals(capability.quantumSystem(), ruleBlock.getDeploymentQuantumSystem()))
+                        .isPresent());
         for (var unit : mapsOfClass.values()) {
             if (!(unit instanceof SppScenario scene)) continue;
             validateSourcePlanPhysicalCapabilities(scene,scene.getServiceBody().getSppServiceCallList(),
@@ -3260,6 +3266,7 @@ public class SppDomain {
 
     private boolean isSupportedQuantumStoreAdapter(String adapterName) {
         return isJdbcQuantumStoreAdapter(adapterName)
+                || com.servpp.lang.spi.QuantumStoreCapability.find(adapterName).isPresent()
                 || "tccObjectStore".equals(adapterName)
                 || "quantumService".equals(adapterName);
     }
@@ -3408,6 +3415,8 @@ public class SppDomain {
     }
 
     private String defaultQuantumImplementationStrategy(String adapterName) {
+        var capability = com.servpp.lang.spi.QuantumStoreCapability.find(adapterName);
+        if (capability.isPresent()) return capability.get().implementationStrategy();
         if (isJdbcQuantumStoreAdapter(adapterName)) {
             return "GLOBAL_QUANTUM_STORE";
         }
@@ -3449,6 +3458,8 @@ public class SppDomain {
     }
 
     private String defaultQuantumAccessMode(String adapterName) {
+        var capability = com.servpp.lang.spi.QuantumStoreCapability.find(adapterName);
+        if (capability.isPresent()) return capability.get().accessMode();
         if (isJdbcQuantumStoreAdapter(adapterName)) {
             return "GLOBAL_STORE_ADAPTER";
         }
@@ -3462,6 +3473,8 @@ public class SppDomain {
     }
 
     private String defaultQuantumIdempotencyMode(String adapterName) {
+        var capability = com.servpp.lang.spi.QuantumStoreCapability.find(adapterName);
+        if (capability.isPresent()) return capability.get().idempotencyMode();
         if (isJdbcQuantumStoreAdapter(adapterName)) {
             return "FRAMEWORK_IDEMPOTENCY";
         }
@@ -3479,6 +3492,8 @@ public class SppDomain {
         if (isJdbcQuantumStoreAdapter(adapterName) || "tccObjectStore".equals(adapterName)) {
             return "NEGATIVE_DELTA";
         }
+        var capability = com.servpp.lang.spi.QuantumStoreCapability.find(adapterName);
+        if (capability.isPresent()) return capability.get().reversalMode();
         if ("quantumService".equals(adapterName)) {
             return quantumServiceProtocolForStaticValidation(adapter)
                     .filter(protocol -> Set.of("HTTP_JSON", "LOGICAL_QSERVICE").contains(protocol))

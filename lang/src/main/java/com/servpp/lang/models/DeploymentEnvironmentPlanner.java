@@ -97,7 +97,8 @@ public final class DeploymentEnvironmentPlanner {
                     String storageMode = mode.equals("LOCAL") || mode.equals("SEATA_AT") ? "AT" : mode;
                     // UNIFIED_SERVICE: ordinary rows stay local `at` writes in the domain datasource; only the
                     // quantum stage is a separate service command (settled first, reversed if a later stage fails).
-                    if ("SAGA".equals(mode) && "UNIFIED_SERVICE".equals(environment.getQuantumSystem())
+                    if ("SAGA".equals(mode) && ("UNIFIED_SERVICE".equals(environment.getQuantumSystem())
+                            || com.servpp.lang.spi.QuantumStoreCapability.implementsSystem(environment.getQuantumSystem()))
                             && "AT".equals(member.getDefaultUpdateMode())) storageMode = "AT";
                     if (member.hasTransactionPolicy() && !Objects.equals(member.getDefaultUpdateMode(), storageMode)
                             && !Objects.equals(member.getDefaultUpdateMode(), mode))
@@ -163,6 +164,29 @@ public final class DeploymentEnvironmentPlanner {
                 && environment.getDomains().stream().map(project::getDomain).filter(Objects::nonNull)
                         .flatMap(member -> member.getRuleBlock().getAppQuantumStoreAdapters().stream())
                         .map(QuantumStoreIdentity::of).allMatch(identity::equals));
+    }
+
+    /**
+     * Endpoints whose owning domains all settle through one closed-module quantum store implementation with a
+     * cross-domain system (for example TCC on DTM: per-domain stores, one coordinator identity), in environments that
+     * select that {@code quantum { system: ... }}: a distributed cross-domain transfer is allowed, one branch per
+     * owning domain resource. See {@link com.servpp.lang.spi.QuantumStoreCapability}.
+     */
+    private static com.servpp.lang.spi.QuantumStoreCapability coordinatedEverywhere(SppProject project,
+            List<DeploymentEnvironment> environments, Collection<SppDomain> owners,
+            Collection<AppQuantumStoreAdapter> stores) {
+        if (stores.isEmpty() || stores.stream().anyMatch(Objects::isNull) || environments.isEmpty()) return null;
+        var capabilities = stores.stream().map(store -> com.servpp.lang.spi.QuantumStoreCapability
+                .find(store.getAdapterName()).orElse(null)).toList();
+        if (capabilities.stream().anyMatch(Objects::isNull)) return null;
+        var capability = capabilities.get(0);
+        String system = capability.quantumSystem();
+        if (system == null || capabilities.stream().anyMatch(other -> !system.equals(other.quantumSystem()))) return null;
+        var identities = stores.stream().map(store -> capability.coordinatorIdentity(store.getConfiguration()))
+                .collect(java.util.stream.Collectors.toSet());
+        if (identities.size() != 1 || identities.contains(null)) return null;
+        return environments.stream().allMatch(environment -> system.equals(environment.getQuantumSystem())
+                && owners.stream().allMatch(owner -> environment.getDomains().contains(owner.getName()))) ? capability : null;
     }
 
     static List<String> bindQuantumTransfers(SppProject project) {
@@ -318,6 +342,18 @@ public final class DeploymentEnvironmentPlanner {
                         .quantumStoreAdapter(position.owner().quantumStoreNameForAttribute(position.attributeId()))).toList();
         if (sameQServiceEverywhere(project, environments, positionOwners, storeAdapters)) {
             if (!checkUnifiedDeclarations(project, environments, prefix, errors)) return;
+            registerQuantumEndpoints(service, positions);
+            return;
+        }
+        var coordinated = coordinatedEverywhere(project, environments, positionOwners, storeAdapters);
+        if (coordinated != null) {
+            for (var position : positions.values().stream().flatMap(List::stream).toList()) {
+                var problems = coordinated.validatePosition(position.owner(), position.attributeId());
+                if (!problems.isEmpty()) {
+                    problems.forEach(problem -> errors.add(prefix + problem));
+                    return;
+                }
+            }
             registerQuantumEndpoints(service, positions);
             return;
         }
@@ -535,6 +571,7 @@ public final class DeploymentEnvironmentPlanner {
                             .map(field -> owner.quantumStoreAdapter(owner.quantumStoreNameForAttribute(
                                     performer.getName() + "." + field.getName()))).toList();
                     if (sameQServiceEverywhere(project, environments, List.of(owner), stores)) continue;
+                    if (coordinatedEverywhere(project, environments, List.of(owner), stores) != null) continue;
                     if (stores.isEmpty()) {
                         // A play that moves no quantum (a read of the provider record) needs no coordinator in any
                         // mode: it runs in the consumer transaction, which commits as plain JDBC. It only needs the
@@ -671,6 +708,14 @@ public final class DeploymentEnvironmentPlanner {
             if (stores.size() != 1) { errors.add("Domain " + domain.getName() + " needs the environment quantum resource " + environment.getQuantumResource()); continue; }
             var store = stores.get(0);
             var config = store.getConfiguration();
+            var capability = com.servpp.lang.spi.QuantumStoreCapability.find(store.getAdapterName())
+                    .filter(found -> environment.getQuantumSystem().equals(found.quantumSystem()));
+            if (capability.isPresent()) {
+                // A closed-module store (for example TCC on DTM): per-domain stores sharing one coordinator identity.
+                errors.addAll(capability.get().validateQuantumSystem(domain, store));
+                identities.add(String.valueOf(capability.get().coordinatorIdentity(config)));
+                continue;
+            }
             switch (environment.getQuantumSystem()) {
                 case "UNIFIED_STORE" -> {
                     if (!Set.of("jdbcQuantum", "jdbc-quantum").contains(store.getAdapterName())) errors.add("UNIFIED_STORE requires a JDBC quantum adapter in " + domain.getName());

@@ -109,7 +109,7 @@ public final class QuantumTransferExecution {
     static boolean storeEvaluatesAmounts() {
         Invocation invocation = CURRENT.get();
         return invocation != null && invocation.adapter instanceof SettlementQuantumAccessAdapter settlement
-                && settlement.getService() instanceof QServiceQuantumSettlement;
+                && settlement.getService().evaluatesAmountsInStore();
     }
 
     static boolean usesLocalJournal(QuantumJournalStore store) {

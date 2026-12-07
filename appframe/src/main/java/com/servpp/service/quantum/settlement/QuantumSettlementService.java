@@ -42,6 +42,15 @@ public interface QuantumSettlementService {
     /** A committed value and what it reflects (spaces agreeing / replicas for QService). */
     record CommittedValue(LogicalQuantumKey key, BigDecimal value, String reflects) { }
 
+    /**
+     * Whether the application locks repository rows for the quantum part of a command; false for a store that runs
+     * in its own process (QService) instead of the application's repository transaction.
+     */
+    default boolean locksRepositoryRows() { return true; }
+
+    /** Whether the store evaluates amount expressions after the body (QService) instead of the local participant. */
+    default boolean evaluatesAmountsInStore() { return false; }
+
     /** Same-resource atomicity for LOCAL and the central store's own side. */
     default void executeInAccessScope(Runnable action) { action.run(); }
 

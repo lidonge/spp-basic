@@ -1238,6 +1238,12 @@ public class DDLGenerator implements ISppErrorLogger {
         return false;
     }
 
+    private boolean quantumColumnInTable(AppTable appTable, String field) {
+        for (var hook : com.servpp.generator.extension.GeneratorArtifactHook.all())
+            if (hook.quantumColumnInTable(sppDomain, appTable, field)) return true;
+        return false;
+    }
+
     private void addEntityColumns(AppTable appTable, DbTableConfig configs, DbTable dbTable) {
         SppClass sppClass = appTable.getEntity();
         Set<String> nonObjectBackedColumns = nonObjectBackedAppColumnNames(appTable);
@@ -1251,6 +1257,12 @@ public class DDLGenerator implements ISppErrorLogger {
             if (!((com.servpp.lang.models.SppField)sppLocalVar).isStoredHere() || ((SppField)sppLocalVar).isPerformerRelation() || sppLocalVar.getArrayDimension() != 0)
                 continue;
             if (nonObjectBackedColumns.contains(sppLocalVar.getName())) {
+                continue;
+            }
+            if (sppLocalVar.isQuantum() && quantumColumnInTable(appTable, sppLocalVar.getName())) {
+                // A closed-module quantum store (TCC) keeps this quantum value in its domain table; only its generated
+                // code writes it, so it has no ordinary mapper field.
+                dbTable.addComponent(createDbColumn(configs, sppLocalVar));
                 continue;
             }
             if (isPersistedScalarDbField(sppLocalVar)) {

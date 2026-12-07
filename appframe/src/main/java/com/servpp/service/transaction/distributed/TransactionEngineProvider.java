@@ -6,7 +6,8 @@ import java.util.Optional;
 import java.util.Set;
 
 /**
- * A pluggable global-transaction engine (direction document: TransactionEngineProvider). This is the smallest
+ * A pluggable global-transaction engine (direction document: TransactionEngineProvider). The DTM saga and TCC settlement
+ * engines are in the closed module spp-distributed; open Basic keeps this SPI. This is the smallest
  * slice that a cross-domain scenario transaction needs: begin an AT global transaction for the ordinary writes of several
  * domains. SAGA, TCC and recovery kinds are reserved for the engine work on the saga branch.
  */

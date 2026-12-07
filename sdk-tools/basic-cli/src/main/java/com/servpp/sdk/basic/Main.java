@@ -72,8 +72,11 @@ public final class Main {
                     .orElseThrow(() -> invalid("Unknown diagnostic code.")));
         }
         if (arguments[0].equals("i18n")) return I18nExtract.run(arguments);
-        if (arguments[0].equals("calc")) return CalcDeploy.run(arguments);
-        if (arguments[0].equals("prefab")) return PrefabDeploy.run(arguments);
+        for (var extension : java.util.ServiceLoader.load(CliExtension.class))
+            if (extension.command().equals(arguments[0])) return extension.run(arguments);
+        if (Set.of("calc", "prefab").contains(arguments[0]))
+            throw new CompilationException("EXTENSION_REQUIRED", arguments[0]
+                    + " deploy publishes to QService and requires spp-distributed (QService tools) on the class path.");
         if (arguments[0].equals("migrate-app-syntax")) {
             if (arguments.length < 2 || arguments.length > 3
                     || arguments.length == 3 && !arguments[2].equals("--dry-run"))

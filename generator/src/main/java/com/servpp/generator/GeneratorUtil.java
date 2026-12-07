@@ -126,6 +126,7 @@ public class GeneratorUtil {
                         + String.join("\n", physicalCatalogErrors));
             }
         }
+        var generatorHooks = com.servpp.generator.extension.GeneratorArtifactHook.all();
         for(ParseTreeListener parseTreeListener: domainHandlers.values()){
             SppGeneralHandler sppGeneralHandler = (SppGeneralHandler) parseTreeListener;
             SppDomain sppDomain = sppGeneralHandler.getSppDomain();
@@ -143,6 +144,22 @@ public class GeneratorUtil {
                         , javaOutputDirectory,basePackage);
                 mybatisGenerator.generateMapper(GeneratorUtil.class.getResource("/mustache/mybatis/mapper.mustache")
                         ,javaOutputDirectory.getParentFile(),basePackage);
+                var domainContext = new com.servpp.generator.extension.GeneratorArtifactHook.DomainContext(project,
+                        sppDomain, ddlGenerator, javaOutputDirectory, new File(javaOutputDirectory.getParentFile(), "resources"),
+                        yamlOutputDirectory, basePackage, multipleDomains);
+                for (var hook : generatorHooks) {
+                    try {
+                        hook.generateDomain(domainContext);
+                    } catch (IllegalStateException invalid) {
+                        throw new MojoFailureException("S++ generation extension " + hook.getClass().getName()
+                                + " failed for domain " + sppDomain.getName() + ":\n" + invalid.getMessage());
+                    } catch (IOException | URISyntaxException | RuntimeException failure) {
+                        throw failure;
+                    } catch (Exception failure) {
+                        throw new MojoExecutionException("S++ generation extension " + hook.getClass().getName()
+                                + " failed for domain " + sppDomain.getName() + ".", failure);
+                    }
+                }
 
                 openApi(sppDomain, sppGeneralHandler.getAntlrFile(), yamlOutputDirectory, javaOutputDirectory,
                         basePackage, ddlGenerator, physicalProfile, physicalSourceFileNames, multipleDomains);
@@ -151,6 +168,16 @@ public class GeneratorUtil {
                         + sppDomain.getName() + " from " + sppGeneralHandler.getAntlrFile() + ".", e);
             }
 
+        }
+        var projectContext = new com.servpp.generator.extension.GeneratorArtifactHook.ProjectContext(project,
+                javaOutputDirectory, yamlOutputDirectory, basePackage);
+        for (var hook : generatorHooks) {
+            try {
+                hook.generateArtifacts(projectContext);
+            } catch (Exception failure) {
+                throw new MojoExecutionException("S++ generation extension " + hook.getClass().getName()
+                        + " failed to write deployment artefacts.", failure);
+            }
         }
     }
 

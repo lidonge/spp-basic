@@ -478,9 +478,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         if (projection.isEmpty()) java.nio.file.Files.deleteIfExists(manifest);
         else {
             java.nio.file.Files.write(manifest, com.servpp.calc.CanonicalJson.encode(projection));
-            String hostedSources = System.getProperty("spp.hostedPush.sources");
-            if (hostedSources != null) com.servpp.generator.hosted.HostedPushPublisher.writeSources(
-                    domain, projection, java.nio.file.Path.of(hostedSources).resolve(domain.getName()));
+            // Hosted push sources for QService (spp.hostedPush.sources) are written by the spp-distributed
+            // QService tools through GeneratorArtifactHook.
         }
     }
 
