@@ -67,6 +67,20 @@ public class BusinessCalculationSemanticsTest {
                 .anyMatch(error -> error.contains("Enum type mismatch: Rejection and OtherCode")));
     }
 
+    @Test public void longConstantBeyondIntRangeIsEmittedAsLongLiteral() throws Exception {
+        var domain = compile("""
+                domain rules;
+                const long Big = 99999999999;
+                const long Edge = 2147483647;
+                const long Small = 5;
+                const int Plain = 7;
+                """);
+        assertEquals("99999999999L", domain.getConstants().get("Big").getJavaValue());
+        assertEquals("2147483647", domain.getConstants().get("Edge").getJavaValue());
+        assertEquals("5", domain.getConstants().get("Small").getJavaValue());
+        assertEquals("7", domain.getConstants().get("Plain").getJavaValue());
+    }
+
     @Test public void asciiIntegerTextHasDistinctBooleanAndExactNumericResults() throws Exception {
         var domain = compile("""
                 domain rules;
@@ -287,11 +301,13 @@ public class BusinessCalculationSemanticsTest {
         assertTrue(repeated.validateAppDeclarations().stream().anyMatch(error -> error.contains("Duplicate switch case")));
     }
 
-    @Test public void stringConcatenationKeepsStringTypeAndRequiresExplicitNumericConversion() throws Exception {
+    @Test public void stringConcatenationKeepsStringTypeAndConvertsNumbersLikeJava() throws Exception {
         String declarations="domain rules; Role Names { String prefix; String suffix; String key; double amount; } ";
         var valid=compile(declarations+"atomic calculate concatenate(Names n) { n.key = n.prefix + n.suffix + \"-ID\"; }");
         assertTrue(valid.validateAppDeclarations().toString(),valid.validateAppDeclarations().isEmpty());
-        assertFalse(compile(declarations+"atomic calculate concatenate(Names n) { n.key = n.prefix + n.amount; }")
+        var numeric=compile(declarations+"atomic calculate concatenate(Names n) { n.key = n.prefix + n.amount; }");
+        assertTrue(numeric.validateAppDeclarations().toString(),numeric.validateAppDeclarations().isEmpty());
+        assertFalse(compile(declarations+"atomic calculate concatenate(Names n) { n.amount = n.prefix + n.amount; }")
                 .validateAppDeclarations().isEmpty());
         assertFalse(compile(declarations+"atomic calculate concatenate(Names n) { n.key = n.prefix - n.suffix; }")
                 .validateAppDeclarations().isEmpty());

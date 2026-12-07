@@ -10,6 +10,8 @@ public final class ArrayExpression extends Expression {
     public final String member;
     public final String elementName;
     SppLocalVar field;
+    /** {@code length} or {@code isDigital} of a String-valued source such as {@code s<i:j>}. */
+    String textMember;
 
     public ArrayExpression(IExpression source, IExpression condition, String member, String elementName) {
         this.source = source;

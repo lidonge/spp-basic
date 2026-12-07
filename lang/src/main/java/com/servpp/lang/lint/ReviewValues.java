@@ -22,11 +22,14 @@ final class ReviewValues {
     private final Map<String, String> constants = new HashMap<>();
     private final Map<String, Integer> occurrences = new HashMap<>();
     private final RedundancyLint.Reporter reporter;
+    /** Texts T with a require(... T.isDigital ...) anywhere in the domain sources: #T is guarded. */
+    private final java.util.Set<String> requiredDigital = new java.util.HashSet<>();
 
     ReviewValues(List<RedundancyLint.Source> sources, RedundancyLint.Reporter reporter) {
         fields = LocalRedundancy.typeMaps(sources);
         this.reporter = reporter;
         Map<String, List<Member>> owners = new HashMap<>();
+        for (var source : sources) collectRequiredDigital(source.tree());
         for (var source : sources) {
             if (!(source.tree() instanceof ProgramContext program)) continue;
             for (var unit : program.compilationUnits().compilationUnit()) {
@@ -78,6 +81,20 @@ final class ReviewValues {
     }
 
     private void checkNode(RedundancyLint.Source source, ParserRuleContext node, Map<String, String> variables, boolean calculation) {
+        if (node instanceof TextNumberExprContext number && !guarded(number))
+            reporter.warn(source, number.getStart(), "SPP_TEXT_NUMBER_UNGUARDED", "#" + number.expression().getText()
+                    + " fails with SPP_TEXT_NOT_NUMBER when the text is not a number. Guard it with "
+                    + "require(" + number.expression().getText() + ".isDigital, <your rejection code>) or an if.");
+        if (node instanceof PlusMinusExprContext sum && sum.getChild(1).getText().equals("+")
+                && "String".equals(expressionType(sum, variables))) {
+            for (var operand : sum.expression()) {
+                String type = expressionType(operand, variables);
+                if (type.startsWith("BigDecimal") || type.startsWith("decimal"))
+                    reporter.warn(source, operand.getStart(), "SPP_TEXT_DECIMAL_CONCAT", operand.getText()
+                            + " is a BigDecimal: + uses BigDecimal.toString, which can print exponent notation (1E+3). "
+                            + "Format amounts for display in an APP format template.");
+            }
+        }
         if (node instanceof RejectionCodeContext && !calculation) return;
         if (node instanceof CalculationBodyContext || node instanceof CalculationCaseContext
                 || node instanceof CalculationStatementContext && node.getStart().getText().equals("for"))
@@ -120,8 +137,50 @@ final class ReviewValues {
             if (node.getChild(i) instanceof ParserRuleContext child) checkNode(source, child, variables, calculation);
     }
 
+    private void collectRequiredDigital(org.antlr.v4.runtime.tree.ParseTree tree) {
+        if (tree instanceof CalculationStatementContext statement && statement.getStart().getText().equals("require")
+                && statement.expression() != null)
+            digitalTexts(statement.expression(), requiredDigital);
+        for (int i = 0; tree != null && i < tree.getChildCount(); i++) collectRequiredDigital(tree.getChild(i));
+    }
+
+    private static void digitalTexts(org.antlr.v4.runtime.tree.ParseTree tree, java.util.Set<String> into) {
+        String text = tree.getText();
+        if (tree instanceof ExpressionContext && text.endsWith(".isDigital")) into.add(text.substring(0, text.length() - ".isDigital".length()));
+        for (int i = 0; i < tree.getChildCount(); i++) digitalTexts(tree.getChild(i), into);
+    }
+
+    private static boolean mentionsDigital(org.antlr.v4.runtime.tree.ParseTree tree, String text) {
+        var found = new java.util.HashSet<String>();
+        digitalTexts(tree, found);
+        return found.contains(text);
+    }
+
+    /** #T is dominated by T.isDigital: a require anywhere in the domain, an enclosing if/&&/?: condition, or an earlier require. */
+    private boolean guarded(TextNumberExprContext number) {
+        String text = number.expression().getText();
+        if (requiredDigital.contains(text)) return true;
+        ParserRuleContext child = number;
+        for (var parent = number.getParent(); parent != null; child = parent, parent = parent.getParent()) {
+            if (parent instanceof LogicAndExprContext and && and.expression(1) == child && mentionsDigital(and.expression(0), text)) return true;
+            if (parent instanceof QuestionExprContext choice && choice.expression(1) == child && mentionsDigital(choice.expression(0), text)) return true;
+            if (parent instanceof CalculationStatementContext statement && statement.getStart().getText().equals("if")
+                    && !statement.calculationStatement().isEmpty() && statement.calculationStatement(0) == child
+                    && mentionsDigital(statement.expression(), text)) return true;
+            if (parent instanceof CalculationBodyContext body) {
+                for (var earlier : body.calculationStatement()) {
+                    if (earlier == child) break;
+                    if (earlier.getStart().getText().equals("require") && earlier.expression() != null && mentionsDigital(earlier.expression(), text))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private String expressionType(ExpressionContext expression, Map<String, String> variables) {
         return switch (expression) {
+            case SubstringExprContext substring -> "String";
             case PrimExprContext primary -> {
                 var value = primary.primaryExpr();
                 if (value.primaryExprQualified() != null)

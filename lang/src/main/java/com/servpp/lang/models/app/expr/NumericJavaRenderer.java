@@ -475,6 +475,7 @@ public final class NumericJavaRenderer {
     private static final String COLLECTIONS = "com.servpp.service.runtime.ParticipantCollections";
 
     private String arraySelection(ArrayExpression array) {
+        if (array.textMember != null) return TEXT + "." + array.textMember + "(" + expression(array.source) + ")";
         if (array.member != null)
             return COLLECTIONS + "." + array.member + "(" + expression(array.source) + ")";
         return COLLECTIONS + ".filter(" + expression(array.source) + ", " + array.elementName
@@ -560,6 +561,7 @@ public final class NumericJavaRenderer {
                 return "com.servpp.service.runtime.ParticipantCopies.copy(" + expression(function.getArguments().get(0)) + ")";
             }
             if (java.util.Set.of("isGregorianDate", "isAsciiDigits").contains(function.getName())) { return function(function, null); }
+            if (TEXT_VALUES.contains(function.getName())) return textValue(function);
             String adapter = findAdapter(function);
             return adapter == null ? decimal(function) : adapted(function, adapter);
         }
@@ -602,6 +604,9 @@ public final class NumericJavaRenderer {
                             ref == null ? null : ref.field, receiver(ref));
                 }
             }
+            if ("~=".equals(operator)) {
+                return TEXT + ".equalsAsciiIgnoreCase(" + expression(left) + ", " + expression(right) + ")";
+            }
             if (operation.getOperation() instanceof IAssignOperation assignment && numeric(left)) {
                 if (!(left instanceof Reference reference)) {
                     throw new IllegalArgumentException("PHY numeric assignment requires a field or parameter target.");
@@ -612,6 +617,11 @@ public final class NumericJavaRenderer {
                 String adapter = target.getNumericAdapter();
                 if (adapter == null) { adapter = findAdapter(right); }
                 String value = adapter == null ? decimal(right) : adapted(right, adapter);
+                if (containsTextNumber(right) && integralType(target)) {
+                    // #text into an integer target: a fractional value is not a number of that type.
+                    String exact = TEXT + ".integral(" + decimal(right) + ")";
+                    value = adapter == null ? exact : adapterCall(adapter) + ".literal((" + exact + ").toPlainString())";
+                }
                 String compound = assignment.getAssocOperation();
                 if (compound != null && !compound.isBlank()) {
                     value = adapter == null ? arithmetic(compound, decimal(left), value)
@@ -679,8 +689,8 @@ public final class NumericJavaRenderer {
                 return "(" + condition(left) + ") " + operator + " (" + condition(right) + ")";
             }
             if ("!".equals(operator)) { return "!(" + condition(right) + ")"; }
-            if ("+".equals(operator) && (!numeric(left) || !numeric(right))) {
-                return "(" + expression(left) + " + " + expression(right) + ")";
+            if ("+".equals(operator) && left != null && (!numeric(left) || !numeric(right))) {
+                return TEXT + ".concat(" + textPart(left) + ", " + textPart(right) + ")";
             }
             if (isComparison(operator) && (isNull(left) || isNull(right))) {
                 return "(" + expression(left) + " " + operator + " " + expression(right) + ")";
@@ -749,6 +759,45 @@ public final class NumericJavaRenderer {
         SppEnum enumeration = (SppEnum) BlankLiteral.unwrap(operand).getReturnType();
         String value = expression(BlankLiteral.unwrap(operand));
         return enumeration.preservesUnknownWireValues() ? "(" + value + ").kind()" : "(" + value + ")";
+    }
+
+    private static final String TEXT = "com.servpp.service.runtime.SppText";
+    private static final java.util.Set<String> TEXT_VALUES = java.util.Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_AT,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_SLICE, com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_IN);
+
+    /** s<i>, s<i:j> and a in b. */
+    private String textValue(CalculationFunction function) {
+        var args = function.getArguments();
+        return switch (function.getName()) {
+            case com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_AT -> TEXT + ".at(" + expression(args.get(0)) + ", " + decimal(args.get(1)) + ")";
+            case com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_SLICE -> TEXT + ".slice(" + expression(args.get(0)) + ", " + bound(args.get(1)) + ", " + bound(args.get(2)) + ")";
+            default -> {
+                IExpression part = args.get(0), whole = args.get(1);
+                boolean array = whole instanceof Reference reference && resolve(reference) != null && resolve(reference).getArrayDimension() == 1
+                        || !(whole instanceof Reference) && whole.getReturnType() != null && !"String".equals(whole.getReturnType().getName());
+                yield array ? TEXT + ".member(" + expression(whole) + ", " + (numeric(part) ? decimal(part) : expression(part)) + ")"
+                        : TEXT + ".contains(" + expression(whole) + ", " + expression(part) + ")";
+            }
+        };
+    }
+
+    private String bound(IExpression bound) { return isNull(bound) ? "(java.math.BigDecimal) null" : decimal(bound); }
+
+    /** An operand of String +: numbers by their exact decimal value (BigDecimal.toString), others as written. */
+    private String textPart(IExpression operand) { return numeric(operand) ? decimal(operand) : expression(operand); }
+
+    private static boolean integralType(SppLocalVar target) {
+        return target.getType() != null && java.util.Set.of("short", "int", "long", "BigInteger").contains(target.getType().getName());
+    }
+
+    private static boolean containsTextNumber(IExpression expression) {
+        if (expression instanceof CalculationFunction function)
+            return function.getName().equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER) || function.getArguments().stream().anyMatch(NumericJavaRenderer::containsTextNumber);
+        if (expression instanceof ConditionalExpression conditional)
+            return containsTextNumber(conditional.getWhenTrue()) || containsTextNumber(conditional.getWhenFalse());
+        if (expression instanceof IOperationExpression operation)
+            return operation.getLeft() != null && containsTextNumber(operation.getLeft()) || operation.getRight() != null && containsTextNumber(operation.getRight());
+        return false;
     }
 
     private String decimal(IExpression expression) {
@@ -888,7 +937,8 @@ public final class NumericJavaRenderer {
     private boolean numeric(IExpression expression) {
         if (expression instanceof ArrayExpression array)
             return array.field != null && NumericBinding.isNumeric(array.field.getType().getName());
-        if (expression instanceof CalculationFunction function) { return !java.util.Set.of("copy", "append", "isGregorianDate", "isAsciiDigits", "sameFacts").contains(function.getName()); }
+        if (expression instanceof CalculationFunction function) { return !java.util.Set.of("copy", "append", "isGregorianDate", "isAsciiDigits", "sameFacts").contains(function.getName())
+                && !TEXT_VALUES.contains(function.getName()); }
         if (expression instanceof ConditionalExpression conditional) {
             return numeric(conditional.getWhenTrue()) && numeric(conditional.getWhenFalse());
         }
@@ -965,6 +1015,10 @@ public final class NumericJavaRenderer {
             String value = "com.servpp.service.transaction.QuantumPrefabs." + method + "(\"" + name + "\", \""
                     + prefab.artifact().hash() + "\"" + (parameters.isEmpty() ? "" : ", " + parameters) + ")";
             return adapter == null ? bounded(value) : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
+        }
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER)) {
+            String value = TEXT + ".number(" + expression(args.get(0)) + ")";
+            return adapter == null ? value : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
         }
         if (java.util.Set.of("isAsciiDigits", "parseUnsignedInteger").contains(name)) {
             if (args.size() != 1) { throw new IllegalArgumentException(name + " requires one String argument."); }

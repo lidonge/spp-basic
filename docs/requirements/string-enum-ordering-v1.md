@@ -15,7 +15,8 @@ a legacy rule, including a legacy level comparison.
   the default. SPP expressions are independent of the deployment declaration.
 - An explicit BLANK operand represents spaces. Use the existing APP BLANK
   read policy when deciding whether a null compared with BLANK represents
-  spaces. Any remaining null String value causes a runtime error.
+  spaces. Any remaining null String value rejects the scenario with
+  `SPP_TEXT_NULL` (see [string operators v1](string-operators-v1.md)).
 - Two values of the same enum compare by member declaration order. Emit
   informational diagnostic `SPP_ENUM_ORDER_COMPARE` at the operator.
   Enum aliases and resolved fallback values have their member's order.

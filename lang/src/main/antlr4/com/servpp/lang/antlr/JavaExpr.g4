@@ -3,18 +3,21 @@ grammar JavaExpr;
 import Base;
 
 expression
-    :   primaryExpr # primExpr
+    :   textReceiver '<' (textIndex | textIndex? ':' textIndex?) '>' # substringExpr
+    |   primaryExpr # primExpr
     |   '(' expression ')' # parenthesesExpr
     |   expression '[' expression ']' # arrayExpr
     |   expression '.' Identifier # memberExpr
     |   expression ('++' | '--') # rightIncDecExpr
     |   ('+'|'-'|'++'|'--') expression # leftIncDecAndSignExpr
+    |   '#' expression # textNumberExpr
     |   ('~'|'!') expression # bitAndLogicNotExpr
     |   expression ('*'|'/'|'%') expression # devMultModeExpr
     |   expression ('+'|'-') expression # plusMinusExpr
     |   expression ('<' '<' | '>' '>' '>' | '>' '>') expression # shiftExpr
     |   expression ('<=' | '>=' | '>' | '<') expression # logicGreatLessExpr
-    |   expression ('==' | '!=') expression # logicEqualsExpr
+    |   expression {"in".equals(getCurrentToken().getText())}? Identifier expression # inExpr
+    |   expression ('==' | '!=' | '~=') expression # logicEqualsExpr
     |   expression '&' expression # bitAndExpr
     |   expression '^' expression # bitXorExpr
     |   expression '|' expression # bitOrExpr
@@ -36,6 +39,24 @@ expression
         |   '%='
         )
         expression # assignExpr
+    ;
+
+// A substring follows a primary: s<i>, s<i:j>, s<i:>, s<:j>. It is listed before primExpr so that, where both
+// readings parse (s<i> + t), the substring wins; the other reading would order a boolean, which SPP rejects.
+textReceiver
+    :   primaryExpr
+    |   '(' expression ')'
+    ;
+
+// Bounds of a substring s<i>, s<i:j>, s<i:>, s<:j>: additive arithmetic only. Anything else goes in parentheses,
+// so a<b && c>-1 stays two comparisons: every other reading orders a boolean, which SPP rejects.
+textIndex
+    :   '(' expression ')'
+    |   primaryExpr
+    |   ('+'|'-') textIndex
+    |   '#' textIndex
+    |   textIndex ('*'|'/'|'%') textIndex
+    |   textIndex ('+'|'-') textIndex
     ;
 
 primaryExpr

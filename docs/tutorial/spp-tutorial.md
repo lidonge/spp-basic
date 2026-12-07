@@ -457,6 +457,36 @@ If a calculation may lose fractional digits at a target with a scale and
 no rounding mode, the compiler warns and uses `DOWN`. Choose the mode in
 SPP so the same business rule applies across PHY representations.
 
+### Work with text
+
+SPP has no string functions. Text is handled with a few operators:
+
+```spp
+Enum RejectionCode { INVALID_PERCENTAGE }
+Role Pct { String text; BigDecimal(40,0,DOWN) base; BigDecimal(40,0,DOWN) amount; }
+atomic check validPercentage(Pct) {
+    require(Pct.text.isDigital, RejectionCode.INVALID_PERCENTAGE);
+    require(#Pct.text >= 0 && #Pct.text <= 100 && roundDown(#Pct.text, 2) == #Pct.text,
+            RejectionCode.INVALID_PERCENTAGE);
+}
+atomic calculate applyPercentage(Pct) { Pct.amount = ceil(Pct.base * #Pct.text / 100); }
+```
+
+- `s.isDigital` is true for plain ASCII decimals such as `-12.50`. `#s` is the
+  value of the text and takes part in arithmetic. Text that is not a number
+  rejects the scenario with `SPP_TEXT_NOT_NUMBER`, so guard it first.
+- `s.length` counts code points. `s<i>` is one character, `s<i:j>` the part
+  from i to j (exclusive), `s<:j>` a prefix and `s<i:>` a suffix. An index
+  outside the text rejects with `SPP_TEXT_RANGE`; test
+  `s.length >= 3 && s<:3> == PREFIX` for a prefix.
+- `a ~= b` compares with ASCII case ignored. `a in b` tests a part of a String
+  or a member of an array. `<` and `>` order text by code point.
+- `a + b` joins text; a number converts as in Java. Format amounts for people
+  in APP instead.
+
+See [string operators v1](../requirements/string-operators-v1.md) for the
+exact rules.
+
 ### Move a variable number of lines in one transaction
 
 A slip with several lines moves each line's units between two holders. Give the

@@ -9,7 +9,13 @@ public final class CalculationReference extends Reference {
     public boolean local;
     public String collectionMember;
     public String filterReceiver;
+    /** {@code length} or {@code isDigital} of a scalar String path. */
+    public String textMember;
     @Override public String getExpr() {
+        if (textMember != null) {
+            String path = getValue().substring(0, getValue().length() - textMember.length() - 1);
+            return "com.servpp.service.runtime.SppText." + textMember + "(" + com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + path : path) + ")";
+        }
         if (filterReceiver != null)
             return com.servpp.lang.general.NameUtil.getNameCall(filterReceiver + "." + getValue());
         if (collectionMember != null) {

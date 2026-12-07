@@ -1,0 +1,164 @@
+package com.servpp.lang;
+
+import com.servpp.lang.antlr.*;
+import com.servpp.lang.models.*;
+import java.nio.file.*;
+import org.antlr.v4.runtime.*;
+import org.antlr.v4.runtime.tree.*;
+import org.junit.Test;
+import static org.junit.Assert.*;
+
+/** String operators v1: grammar disambiguation and type rules. */
+public class StringOperatorsTest {
+    /** Shape of the expression assigned in {@code T.v = <expression>;}: Sub(...) substring, Lt/Gt comparisons, etc. */
+    private static String shape(String expression) {
+        String source = "domain rules; atomic calculate c(T) { T.v = " + expression + "; }";
+        var parser = new SppParser(new CommonTokenStream(new SppLexer(CharStreams.fromString(source))));
+        parser.removeErrorListeners();
+        var tree = parser.program();
+        if (parser.getNumberOfSyntaxErrors() > 0) return "SYNTAX_ERROR";
+        var assignment = find(tree, SppParser.CalculationAssignmentContext.class);
+        return shape(assignment.expression());
+    }
+
+    private static <T> T find(ParseTree tree, Class<T> type) {
+        if (type.isInstance(tree)) return type.cast(tree);
+        for (int i = 0; i < tree.getChildCount(); i++) { T found = find(tree.getChild(i), type); if (found != null) return found; }
+        return null;
+    }
+
+    private static String shape(ParseTree node) {
+        if (node instanceof SppParser.PrimExprContext || node instanceof SppParser.PrimaryExprContext) return node.getText();
+        if (node instanceof SppParser.TextReceiverContext || node instanceof SppParser.TextIndexContext && node.getChildCount() == 1)
+            return node.getChild(0) instanceof TerminalNode ? node.getText() : shape(node.getChild(0));
+        String name = switch (node) {
+            case SppParser.SubstringExprContext s -> "Sub";
+            case SppParser.LogicGreatLessExprContext c -> "Cmp" + c.getChild(1).getText();
+            case SppParser.LogicAndExprContext a -> "And";
+            case SppParser.QuestionExprContext q -> "If";
+            case SppParser.PlusMinusExprContext p -> p.getChild(1).getText().equals("+") ? "Add" : "Sub-";
+            case SppParser.TextNumberExprContext n -> "Num";
+            case SppParser.InExprContext i -> "In";
+            case SppParser.LogicEqualsExprContext e -> "Eq" + e.getChild(1).getText();
+            case SppParser.LeftIncDecAndSignExprContext u -> "Sign" + u.getChild(0).getText();
+            case SppParser.ParenthesesExprContext p -> "Par";
+            case SppParser.MemberExprContext m -> "Member";
+            case SppParser.TextIndexContext t -> "Idx";
+            default -> node.getClass().getSimpleName().replace("Context", "");
+        };
+        var parts = new java.util.ArrayList<String>();
+        for (int i = 0; i < node.getChildCount(); i++) {
+            var child = node.getChild(i);
+            if (child instanceof TerminalNode terminal) {
+                if (node instanceof SppParser.SubstringExprContext && terminal.getText().equals(":")) parts.add(":");
+                if (node instanceof SppParser.MemberExprContext && terminal.getSymbol().getType() == SppParser.Identifier) parts.add(terminal.getText());
+                continue;
+            }
+            parts.add(shape(child));
+        }
+        return name + "(" + String.join(" ", parts) + ")";
+    }
+
+    @Test public void substringsAndComparisonsParseUnambiguously() {
+        // comparisons on numbers keep their meaning
+        assertEquals("Cmp<(a b)", shape("a < b"));
+        assertEquals("And(Cmp<(a b) Cmp>(c Sign-(1)))", shape("a < b && c > -1"));
+        assertEquals("And(Cmp<(a b) Cmp>(c Par(Sign-(1))))", shape("a < b && c > (-1)"));
+        assertEquals("If(Cmp<(a b) c d)", shape("a < b ? c : d"));
+        assertEquals("If(y If(x Cmp<(a b) Cmp>(c Sign-(d))) e)", shape("y ? x ? a < b : c > -d : e"));
+        assertEquals("Eq==(Cmp<(a b) Cmp>(c Sign-(d)))", shape("a < b == c > -d"));
+        assertEquals("Cmp<(a Sub-(b 1))", shape("a < b - 1"));
+        // a < b > c and s<i> x: the only reading is a comparison chain, which the validator rejects (ordering a boolean)
+        assertEquals("Cmp>(Cmp<(a b) c)", shape("a < b > c"));
+        assertEquals("Cmp>(Cmp<(a b) c)", shape("a<b>c"));
+        // substrings
+        assertEquals("Sub(s i)", shape("s<i>"));
+        assertEquals("Sub(s i : j)", shape("s<i:j>"));
+        assertEquals("Sub(s i :)", shape("s<i:>"));
+        assertEquals("Sub(s : j)", shape("s<:j>"));
+        assertEquals("Add(Sub(s i) t)", shape("s<i> + t"));
+        assertEquals("Sub-(Sub(a b) c)", shape("a < b > - c"));
+        assertEquals("Cmp<(Sub(s i : j) Sub(t k : l))", shape("s<i:j> < t<k:l>"));
+        assertEquals("Cmp>(Sub(x i : j) y)", shape("x<i:j> > y"));
+        assertEquals("Cmp>(Sub(s i) t)", shape("s<i>>t"));
+        assertEquals("Eq==(Sub(s i) t)", shape("s<i> == t"));
+        assertEquals("If(c Sub(s 1 : 2) t)", shape("c ? s<1:2> : t"));
+        assertEquals("Sub(s 0 : Idx(s.length 1))", shape("s<0:s.length - 1>"));
+        assertEquals("Sub(s Idx(i 1))", shape("s<i + 1>"));
+        assertEquals("Sub(s Par(If(a 1 2)))".replace("Par(", "("), shape("s<(a ? 1 : 2)>").replace("Idx(", "("));
+        assertEquals("Member(Sub(s i) length)", shape("s<i>.length"));
+        assertEquals("Sub(R.f 0 : 3)", shape("R.f<0:3>"));
+        assertEquals("Sub((a+b) 1)", shape("(a + b)<1>"));
+        assertEquals("Eq~=(Sub(R.f 0 : 3) \"abc\")", shape("R.f<0:3> ~= \"abc\""));
+        // #text binds tighter than arithmetic
+        assertEquals("Add(Num(s) 10)", shape("#s + 10"));
+        assertEquals("DevMultModeExpr(Num(a) Num(b))", shape("#a * #b"));
+        assertEquals("Sign-(Num(s))", shape("-#s"));
+        assertEquals("Add(Num(Sub(s 0 : 2)) 1)", shape("#s<0:2> + 1"));
+        // in: a contextual word, between comparisons and equality
+        assertEquals("In(x s)", shape("x in s"));
+        assertEquals("And(In(x s) Cmp<(y 3))", shape("x in s && y < 3"));
+        // the lexer reads >= and == greedily: s<i>==t needs a space after >
+        assertEquals("SYNTAX_ERROR", shape("s<i>==t"));
+    }
+
+    private static final String TYPES = """
+            domain rules;
+            Enum Fault { BAD_TEXT } Enum Color { RED, BLUE }
+            Role T { String s; String t; String[] codes; int[] numbers; Color[] colors; Color color; BigDecimal(12,2) amount;
+                     int n; boolean flag; String out; Role2 peer; Role2[] peers; }
+            Role Role2 { int n; }
+            """;
+
+    private static java.util.List<String> errors(String body) throws Exception {
+        Path file = Files.createTempFile("spp-text", ".spp");
+        Files.writeString(file, TYPES + "atomic calculate c(T) { " + body + " }");
+        SppProject project = new SppProject();
+        new SppCompiler(file.toFile(), project).compile();
+        SppDomain domain = project.getSppDomainMap().get("rules");
+        domain.dealEntityToRoleMaps();
+        return domain.validateAppDeclarations();
+    }
+
+    @Test public void validOperatorsCompile() throws Exception {
+        for (String body : java.util.List.of(
+                "T.n = T.s.length;", "T.flag = T.s.isDigital;", "T.flag = T.s ~= T.t;", "T.flag = T.s ~= \"usd\";",
+                "T.out = T.s<T.n>;", "T.out = T.s<1:T.n>;", "T.out = T.s<:2>;", "T.out = T.s<2:>;", "T.n = T.s<1:3>.length;",
+                "T.flag = T.t in T.s;", "T.flag = T.t in T.codes;", "T.flag = T.n in T.numbers;", "T.flag = \"RED\" in T.colors;",
+                "T.flag = T.color in T.colors;", "T.amount = #T.s + 10;", "T.n = #T.s;", "if (T.s.isDigital) { T.amount = #T.s * #T.t; }",
+                "T.out = T.s + T.n;", "T.out = \"n=\" + T.amount;", "T.out = T.s + null;", "T.flag = T.s<0:2> < T.t;",
+                "T.flag = T.s.length >= 3 && T.s<:3> == \"ABC\";")) {
+            assertEquals(body, java.util.List.of(), errors(body));
+        }
+    }
+
+    @Test public void misuseIsRejected() throws Exception {
+        for (String body : java.util.List.of(
+                "T.flag = T.n ~= T.s;", "T.flag = T.s ~= BLANK;", "T.n = #T.n;", "T.out = T.n<1>;", "T.out = T.s<T.flag>;",
+                "T.flag = T.n in T.s;", "T.flag = T.s in T.numbers;", "T.flag = T.peer in T.peers;", "T.flag = T.n < T.s > T.n;",
+                "T.out = T.s + T.flag;", "T.out = T.s + T.codes;", "T.out = T.n;", "T.flag = T.codes.isDigital;")) {
+            assertNotEquals(body, java.util.List.of(), errors(body));
+        }
+    }
+
+    @Test public void quantumServicesRejectStringOperators() throws Exception {
+        String base = """
+                domain rules;
+                Entity Slot { String owner; String kind; quantum BigDecimal(16,0) pieces; }
+                Role Giving short giving; Role Receiving short receiving; Role Line short line { String units; String kind; }
+                take Slot as Giving; take Slot as Receiving;
+                """;
+        for (String body : java.util.List.of("giving.pieces -> receiving.pieces : #line.units;",
+                "if (giving.kind ~= line.kind) { giving.pieces -> receiving.pieces : 1; }",
+                "if (line.kind<0:1> == \"A\") { giving.pieces -> receiving.pieces : 1; }")) {
+            Path file = Files.createTempFile("spp-text-quantum", ".spp");
+            Files.writeString(file, base + "quantum update move(Giving, Receiving, Line) { " + body + " }");
+            SppProject project = new SppProject();
+            new SppCompiler(file.toFile(), project).compile();
+            SppDomain domain = project.getSppDomainMap().get("rules");
+            domain.dealEntityToRoleMaps();
+            var errors = domain.validateAppDeclarations();
+            assertTrue(body + " " + errors, errors.stream().anyMatch(e -> e.contains("String operator")));
+        }
+    }
+}

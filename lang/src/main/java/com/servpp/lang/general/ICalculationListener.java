@@ -69,6 +69,16 @@ public interface ICalculationListener extends SppListener {
     @Override default void exitArrayExpr(SppParser.ArrayExprContext ctx) { }
     @Override default void enterRightIncDecExpr(SppParser.RightIncDecExprContext ctx) { }
     @Override default void exitRightIncDecExpr(SppParser.RightIncDecExprContext ctx) { }
+    @Override default void enterSubstringExpr(SppParser.SubstringExprContext ctx) { }
+    @Override default void exitSubstringExpr(SppParser.SubstringExprContext ctx) { }
+    @Override default void enterInExpr(SppParser.InExprContext ctx) { }
+    @Override default void exitInExpr(SppParser.InExprContext ctx) { }
+    @Override default void enterTextIndex(SppParser.TextIndexContext ctx) { }
+    @Override default void exitTextIndex(SppParser.TextIndexContext ctx) { }
+    @Override default void enterTextReceiver(SppParser.TextReceiverContext ctx) { }
+    @Override default void exitTextReceiver(SppParser.TextReceiverContext ctx) { }
+    @Override default void enterTextNumberExpr(SppParser.TextNumberExprContext ctx) { }
+    @Override default void exitTextNumberExpr(SppParser.TextNumberExprContext ctx) { }
     @Override default void enterLeftIncDecAndSignExpr(SppParser.LeftIncDecAndSignExprContext ctx) { }
     @Override default void exitLeftIncDecAndSignExpr(SppParser.LeftIncDecAndSignExprContext ctx) { }
     @Override default void enterBitAndLogicNotExpr(SppParser.BitAndLogicNotExprContext ctx) { }

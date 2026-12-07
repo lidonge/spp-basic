@@ -630,6 +630,9 @@ public final class BusinessCalculationValidator {
                 ref.field = field; ref.root = lookupLocal(reference.getValue()); ref.local = ref.root != null;
                 ref.collectionMember = field != null && field.getName().startsWith("$collection.")
                         ? field.getName().substring("$collection.".length()) : null;
+                ref.textMember = field != null && field.getName().startsWith("$text.")
+                        ? field.getName().substring("$text.".length()) : null;
+                if (ref.textMember != null) textOnly("." + ref.textMember);
                 if (ref.root == null) { ref.root = service.getLocalVar(reference.getValue().split("\\.")[0]); }
             }
             if (field == null || field.getType() == null) { error("Undefined participant attribute " + reference.getValue()); return Kind.UNKNOWN; }
@@ -651,6 +654,9 @@ public final class BusinessCalculationValidator {
             conditional.setReturnType(conditional.getWhenTrue().getReturnType() != null
                     ? conditional.getWhenTrue().getReturnType() : conditional.getWhenFalse().getReturnType());
             return a == Kind.NULL ? b : a;
+        }
+        if (value instanceof CalculationFunction function && TEXT_OPERATORS.contains(function.getName())) {
+            return textOperator(function);
         }
         if (value instanceof CalculationFunction function) {
             if (service instanceof SppScenario && Set.of("copy", "append").contains(function.getName())) {
@@ -745,6 +751,15 @@ public final class BusinessCalculationValidator {
                 return Kind.BOOLEAN;
             }
         }
+        if (operator.equals("~=")) {
+            textOnly("~=");
+            for (IExpression operand : List.of(operation.getLeft(), operation.getRight())) {
+                if (BlankLiteral.unwrap(operand) instanceof BlankLiteral) { error("~= compares two Strings; compare BLANK with ==."); continue; }
+                Kind kind = type(operand);
+                if ((kind != Kind.STRING && kind != Kind.NULL) || dimensions(operand) != 0) error("~= requires two scalar String operands.");
+            }
+            return Kind.BOOLEAN;
+        }
         if (operator.equals("&&") || operator.equals("||")) {
             bool(operation.getLeft()); bool(operation.getRight());
             return Kind.BOOLEAN;
@@ -778,8 +793,12 @@ public final class BusinessCalculationValidator {
             reverse.setReturnType(operation.getRight().getReturnType());
             return Kind.OBJECT;
         }
-        if (operator.equals("+") && left == Kind.STRING && right == Kind.STRING) {
-            ((Expression)value).setReturnType(operation.getLeft().getReturnType());
+        if (operator.equals("+") && operation.getLeft() != null && (left == Kind.STRING || right == Kind.STRING)) {
+            for (var side : List.of(Map.entry(left, operation.getLeft()), Map.entry(right, operation.getRight()))) {
+                if (!Set.of(Kind.STRING, Kind.NUMBER, Kind.NULL, Kind.CHAR).contains(side.getKey()) || dimensions(side.getValue()) != 0)
+                    error("String + requires scalar String, number or char operands.");
+            }
+            ((Expression)value).setReturnType(new SppCompilationUnit("String"));
             return Kind.STRING;
         }
         if (left != Kind.NUMBER || right != Kind.NUMBER) { error("Operator " + operator + " requires numeric operands."); }
@@ -850,6 +869,16 @@ public final class BusinessCalculationValidator {
     }
 
     private Kind arrayType(ArrayExpression array) {
+        if (array.member != null && TEXT_PROPERTIES.contains(array.member) && !(array.source instanceof Reference)) {
+            Kind source = type(array.source);
+            if (source == Kind.STRING && dimensions(array.source) == 0) {
+                textOnly("." + array.member);
+                array.textMember = array.member;
+                array.setReturnType(new SppCompilationUnit("length".equals(array.member) ? "int" : "boolean"));
+                array.field = new SppLocalVar(array.getReturnType(), array.member);
+                return fieldKind(array.field);
+            }
+        }
         if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
         type(array.source);
         if (dimensions(array.source) != 1) {
@@ -924,6 +953,9 @@ public final class BusinessCalculationValidator {
         if (current == null) { current = service.getLocalVar(parts[0]); }
         if (current == null && parts.length == 1) current = service.getBusinessConstant(path);
         for (int i = 1; i < parts.length && current != null; i++) {
+            if (current.getArrayDimension() == 0 && i == parts.length - 1 && current.getType() != null
+                    && "String".equals(current.getType().getName()) && TEXT_PROPERTIES.contains(parts[i]))
+                return new SppLocalVar(new SppCompilationUnit("length".equals(parts[i]) ? "int" : "boolean"), "$text." + parts[i]);
             if (current.getArrayDimension() == 1 && i == parts.length - 1
                     && Set.of("length", "first", "last").contains(parts[i]))
                 return new SppLocalVar("length".equals(parts[i]) ? new SppCompilationUnit("int") : current.getType(),
@@ -999,5 +1031,68 @@ public final class BusinessCalculationValidator {
             error(diagnostic);
         }
     }
+    static final Set<String> TEXT_PROPERTIES = Set.of("length", "isDigital");
+    private static final Set<String> TEXT_OPERATORS = Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_AT, com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_SLICE,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_IN);
+
+    private static String textSpelling(String name) {
+        return switch (name) {
+            case "#" -> "#text";
+            case "<i>" -> "s<i>";
+            case "<i:j>" -> "s<i:j>";
+            default -> name.strip();
+        };
+    }
+
+    /** String operators compute in ordinary calculations; quantum transfers and quantum services move amounts only. */
+    private void textOnly(String spelling) {
+        if (inTransferAmount) error("String operator " + spelling + " is not allowed in a quantum transfer amount. Compute the amount in a calculate.");
+        else if (service.isDeclaredQuantumService()) error("String operator " + spelling + " is not allowed in a quantum service. Compute it in a calculate.");
+    }
+
+    private Kind textOperator(CalculationFunction function) {
+        String name = function.getName();
+        textOnly(textSpelling(name));
+        var args = function.getArguments();
+        String where = function.sourceLocation == null ? "" : function.sourceLocation + " ";
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_IN)) {
+            IExpression part = args.get(0), whole = args.get(1);
+            Kind wholeKind = type(whole), partKind = type(part);
+            if (dimensions(whole) == 1) {
+                if (wholeKind != Kind.OBJECT || whole.getReturnType() == null) { error(where + "in requires a String or an array on the right."); return Kind.BOOLEAN; }
+                var element = new SppLocalVar(whole.getReturnType(), "$sppElement");
+                Kind elementKind = fieldKind(element);
+                if (elementKind == Kind.OBJECT) error(where + "in tests membership in arrays of numbers, Strings, chars or enums, not participants.");
+                else if (dimensions(part) != 0 || partKind != elementKind && !(elementKind == Kind.ENUM && partKind == Kind.STRING)
+                        && !(elementKind == Kind.CHAR && partKind == Kind.STRING))
+                    error(where + "in requires a value of the array element type " + whole.getReturnType().getName() + ".");
+                if (elementKind == Kind.ENUM) validateEnumLiteral(new CalculationReferenceView(whole.getReturnType()), part);
+                return Kind.BOOLEAN;
+            }
+            if ((wholeKind != Kind.STRING && wholeKind != Kind.NULL) || (partKind != Kind.STRING && partKind != Kind.NULL) || dimensions(part) != 0)
+                error(where + "in requires two scalar Strings (substring) or a value and an array (membership).");
+            return Kind.BOOLEAN;
+        }
+        Kind text = type(args.get(0));
+        if ((text != Kind.STRING && text != Kind.NULL) || dimensions(args.get(0)) != 0) {
+            error(where + textSpelling(name) + (name.equals("#") ? " converts a scalar String to a number."
+                    : " takes a substring of a scalar String. To compare, write a < b without a following >, or use parentheses."));
+        }
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER)) return Kind.NUMBER;
+        for (int i = 1; i < args.size(); i++) {
+            IExpression bound = args.get(i);
+            if (bound instanceof Literal literal && "null".equals(literal.getValue()) && name.equals("<i:j>")) continue;
+            if (type(bound) != Kind.NUMBER) error(where + textSpelling(name) + " requires numeric indexes.");
+        }
+        function.setReturnType(new SppCompilationUnit("String"));
+        return Kind.STRING;
+    }
+
+    /** A typed operand used only to check an enum literal against an enum array's element type. */
+    private static final class CalculationReferenceView extends Reference {
+        CalculationReferenceView(com.servpp.lang.models.SppCompilationUnit type) { setReturnType(type); }
+    }
+
     private void error(String message) { errors.add("Business calculation " + service.getName() + ": " + message); }
 }

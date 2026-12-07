@@ -20,7 +20,7 @@ public class TextOrderingTest {
     }
 
     @Test public void rejectsOrdinaryNullOnEitherSide() {
-        assertThrows(IllegalArgumentException.class, () -> compareText(null, "A", BINARY));
-        assertThrows(IllegalArgumentException.class, () -> compareText("A", null, EBCDIC));
+        assertThrows(TextRejection.class, () -> compareText(null, "A", BINARY));
+        assertThrows(TextRejection.class, () -> compareText("A", null, EBCDIC));
     }
 }

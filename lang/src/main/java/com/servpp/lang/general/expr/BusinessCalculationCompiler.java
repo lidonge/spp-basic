@@ -238,19 +238,39 @@ public final class BusinessCalculationCompiler {
         return reference(name);
     }
 
-    public static IExpression expression(SppParser.ExpressionContext ctx, SppDomain domain) {
-        return expression(ctx, domain, java.util.function.UnaryOperator.identity(), false, false);
+    /** Internal names of the string operators; they cannot be written as SPP function names. */
+    public static final String TEXT_NUMBER = "#", TEXT_AT = "<i>", TEXT_SLICE = "<i:j>", TEXT_IN = " in";
+
+    private static Literal nullLiteral() { Literal result = new Literal(); result.setValue("null"); return result; }
+
+    private static IExpression textIndex(SppParser.TextIndexContext ctx, SppDomain domain,
+                                         java.util.function.UnaryOperator<String> referenceName, boolean filter) {
+        if (ctx.expression() != null) {
+            OperationExpression result = new OperationExpression();
+            BracketOperation brackets = new BracketOperation(); brackets.setRightBracket(")");
+            brackets.setOperator("("); brackets.setType(IOperation.Opers_Type.Left);
+            result.setOperation(brackets);
+            result.setRight(expression(ctx.expression(), domain, referenceName, false, filter));
+            return result;
+        }
+        if (ctx.primaryExpr() != null) return primary(ctx.primaryExpr(), domain, referenceName, false);
+        var operands = ctx.textIndex();
+        String operator = ctx.getChild(operands.size() == 1 ? 0 : 1).getText();
+        if (operator.equals("#")) {
+            return new CalculationFunction(TEXT_NUMBER, List.of(textIndex(operands.get(0), domain, referenceName, filter)));
+        }
+        OperationExpression result = new OperationExpression();
+        IOperation operation = new ArithmeticOperation();
+        operation.setOperator(operator);
+        operation.setType(operands.size() == 1 ? IOperation.Opers_Type.Left : IOperation.Opers_Type.Double);
+        result.setOperation(operation);
+        if (operands.size() == 2) result.setLeft(textIndex(operands.get(0), domain, referenceName, filter));
+        result.setRight(textIndex(operands.get(operands.size() - 1), domain, referenceName, filter));
+        return result;
     }
 
-    public static IExpression pureExpression(SppParser.ExpressionContext ctx, SppDomain domain,
-                                             java.util.function.UnaryOperator<String> referenceName) {
-        return expression(ctx, domain, referenceName, true, false);
-    }
-
-    private static IExpression expression(SppParser.ExpressionContext ctx, SppDomain domain,
-                                          java.util.function.UnaryOperator<String> referenceName, boolean pure, boolean filter) {
-        if (ctx instanceof SppParser.PrimExprContext primary) {
-            var p = primary.primaryExpr();
+    private static IExpression primary(SppParser.PrimaryExprContext p, SppDomain domain,
+                                       java.util.function.UnaryOperator<String> referenceName, boolean pure) {
             if (p.primaryExprQualified() != null) {
                 if (p.getText().equals("BLANK")) return new BlankLiteral(domain);
                 var value = enumOrReference(p.getText(), domain);
@@ -288,6 +308,53 @@ public final class BusinessCalculationCompiler {
             var call = new CalculationFunction(name, arguments);
             call.sourceLocation = sourceLocation(function.getStart());
             return call;
+            }
+
+    public static IExpression expression(SppParser.ExpressionContext ctx, SppDomain domain) {
+        return expression(ctx, domain, java.util.function.UnaryOperator.identity(), false, false);
+    }
+
+    public static IExpression pureExpression(SppParser.ExpressionContext ctx, SppDomain domain,
+                                             java.util.function.UnaryOperator<String> referenceName) {
+        return expression(ctx, domain, referenceName, true, false);
+    }
+
+    private static IExpression expression(SppParser.ExpressionContext ctx, SppDomain domain,
+                                          java.util.function.UnaryOperator<String> referenceName, boolean pure, boolean filter) {
+        if (ctx instanceof SppParser.SubstringExprContext substring) {
+            if (pure) throw new IllegalArgumentException("Take expressions cannot use string operators.");
+            var receiver = substring.textReceiver();
+            IExpression text = receiver.primaryExpr() != null ? primary(receiver.primaryExpr(), domain, referenceName, false)
+                    : expression(receiver.expression(), domain, referenceName, false, filter);
+            boolean range = substring.children.stream().anyMatch(c -> c.getText().equals(":"));
+            IExpression from = null, to = null;
+            boolean afterColon = false;
+            for (var child : substring.children) {
+                if (child.getText().equals(":")) afterColon = true;
+                if (child instanceof SppParser.TextIndexContext index) {
+                    if (afterColon) to = textIndex(index, domain, referenceName, filter); else from = textIndex(index, domain, referenceName, filter);
+                }
+            }
+            var call = new CalculationFunction(range ? TEXT_SLICE : TEXT_AT, range
+                    ? List.of(text, from == null ? nullLiteral() : from, to == null ? nullLiteral() : to) : List.of(text, from));
+            call.sourceLocation = sourceLocation(substring.getStart());
+            return call;
+        }
+        if (ctx instanceof SppParser.TextNumberExprContext number) {
+            if (pure) throw new IllegalArgumentException("Take expressions cannot use string operators.");
+            var call = new CalculationFunction(TEXT_NUMBER, List.of(expression(number.expression(), domain, referenceName, false, filter)));
+            call.sourceLocation = sourceLocation(number.getStart());
+            return call;
+        }
+        if (ctx instanceof SppParser.InExprContext in) {
+            if (pure) throw new IllegalArgumentException("Take expressions cannot use string operators.");
+            var call = new CalculationFunction(TEXT_IN, List.of(expression(in.expression(0), domain, referenceName, false, filter),
+                    expression(in.expression(1), domain, referenceName, false, filter)));
+            call.sourceLocation = sourceLocation(in.Identifier().getSymbol());
+            return call;
+        }
+        if (ctx instanceof SppParser.PrimExprContext primary) {
+            return primary(primary.primaryExpr(), domain, referenceName, pure);
         }
         if (ctx instanceof SppParser.QuestionExprContext conditional) {
             return new ConditionalExpression(expression(conditional.expression(0), domain, referenceName, pure, filter),

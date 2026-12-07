@@ -366,7 +366,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 String prefix = kind + "." + n++ + ".";
                 web.setProperty(prefix + "service", service.getDeploymentServiceName());
                 web.setProperty(prefix + "request", service.getBasePackage() + "." + service.getDomainName() + ".model." + service.getName() + service.getRequestSuffix());
-                web.setProperty(prefix + "participants", service.getServiceBody().getSppLocalVarList().stream().map(SppLocalVar::getName).collect(java.util.stream.Collectors.joining(",")));
+                web.setProperty(prefix + "participants", service.getServiceBody().getSppLocalVarList().stream().map(SppLocalVar::getParticipantWireName).collect(java.util.stream.Collectors.joining(",")));
             }
             web.setProperty(kind + ".count", Integer.toString(n));
         }
@@ -395,7 +395,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 examples.setProperty(prefix + "restart.service", next.getFuncName());
                 examples.setProperty(prefix + "restart.request", next.getBasePackage() + "." + next.getDomainName() + ".model." + next.getName() + "Request");
                 examples.setProperty(prefix + "restart.participants", next.getServiceBody().getSppLocalVarList().stream()
-                    .map(value -> value.getName()).collect(java.util.stream.Collectors.joining(",")));
+                    .map(SppLocalVar::getParticipantWireName).collect(java.util.stream.Collectors.joining(",")));
                 examples.setProperty(prefix + "restart.datasourceProperty", restart.datasourceProperty());
             }
             if (barrier != null) {
@@ -411,7 +411,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 }
             }
             examples.setProperty(prefix + "participants", service.getServiceBody().getSppLocalVarList().stream()
-                    .map(SppLocalVar::getName).collect(java.util.stream.Collectors.joining(",")));
+                    .map(SppLocalVar::getParticipantWireName).collect(java.util.stream.Collectors.joining(",")));
         }
         examples.setProperty("example.count", Integer.toString(index));
         try (var out = new FileOutputStream(catalogFile(resources, "examples.properties"))) {
