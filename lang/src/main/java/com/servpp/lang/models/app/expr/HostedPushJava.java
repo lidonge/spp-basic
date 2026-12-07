@@ -35,6 +35,12 @@ public final class HostedPushJava {
     /** Services that start a command (members that no other member schedules): their transfers are entry transfers. */
     private final java.util.Set<String> entryNames = new java.util.HashSet<>();
     private boolean entryStep;
+    /** Set for exactly the next LOCAL declaration: emit the declaration only, its body is flattened by the caller. */
+    private boolean flatLocals;
+    private record SplitInfo(List<SppLocalVar> parameters, PushSchedulePlan plan, Map<String, SppLocalVar> scope) { }
+    private final Map<String, SplitInfo> splitInfo = new LinkedHashMap<>();
+    private final Map<String, Integer> splitCarry = new LinkedHashMap<>();
+    private boolean bookDispatch;
     private final StringBuilder entryText = new StringBuilder();
     /** Entry transfer fields as "Type_slot": the credited ones and the debited ones, and their member names. */
     private final java.util.Map<String, String> entryCredits = new LinkedHashMap<>();
@@ -115,6 +121,7 @@ public final class HostedPushJava {
             for (int i = 0; i < parameters.size(); i++) bind.append("arguments[").append(i).append("] = ")
                     .append(variable(parameters.get(i).getName(), false)).append(";\n");
             bind.append("return arguments;\n}\n");
+            if (plan.explicit() && entryNames.contains(name)) splitInfo.put(name, new SplitInfo(parameters, plan, new LinkedHashMap<>(scope)));
             dispatch.append("if (").append(quote(name)).append(".equals(service)) {");
             if (plan.explicit()) {
                 dispatch.append("\n");
@@ -140,13 +147,44 @@ public final class HostedPushJava {
             int start = methods.length();
             entryStep = entryNames.contains(next.getKey());
             method(methods, next.getValue());
+            if (entryStep && splitInfo.containsKey(next.getKey())) splitMethods(methods, next.getValue());
             if (entryStep) entryText.append(methods, start, methods.length());
             entryStep = false;
             generated.add(next.getKey());
         }
+        var splitText = new StringBuilder();
+        var entryDispatch = new StringBuilder();
+        var bookDispatchText = new StringBuilder();
+        var splitNames = new StringBuilder();
+        for (var split : splitCarry.keySet()) {
+            var info = splitInfo.get(split);
+            var args = new StringJoiner(", ");
+            args.add("call");
+            for (int i = 0; i < info.parameters().size(); i++) {
+                var parameter = info.parameters().get(i);
+                args.add("(" + javaType(parameter.getType()) + ") arguments[" + i + "]");
+            }
+            splitNames.append("if (").append(quote(split)).append(".equals(service)) return true;\n");
+            entryDispatch.append("if (").append(quote(split)).append(".equals(service)) return entry_")
+                    .append(javaName(split)).append("(").append(args).append(");\n");
+            bookDispatchText.append("if (").append(quote(split)).append(".equals(service)) {\n");
+            bookDispatch = true;
+            dispatch(bookDispatchText, info.parameters(), info.plan(), info.scope());
+            bookDispatch = false;
+            bookDispatchText.append("return; }\n");
+        }
+        if (!splitCarry.isEmpty()) {
+            splitText.append("    public boolean splitEntry(String service) {\n").append(splitNames)
+                    .append("return false;\n}\n")
+                    .append("    public Object[] executeEntry(String service, Object[] arguments, HostedPushInvocation call) {\n")
+                    .append(entryDispatch).append("throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n")
+                    .append("    public void executeBook(String service, Object[] arguments, Object[] carry, HostedPushInvocation call) {\n")
+                    .append(bookDispatchText).append("throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n");
+        }
         var retiring = retirementTypes();
         var retirement = retirementMethods(retiring);
         resolveCreditCells(retirement);
+        resolveSharedTransfers();
         var layouts = layouts(retiring);
         var constants = new StringBuilder();
         numbers.forEach((value, name) -> constants.append("private static final BigDecimal ").append(name)
@@ -197,11 +235,12 @@ public final class HostedPushJava {
                     %s
                     %s
                     %s
+                    %s
                 }
                 """.formatted(packageName,
                 decimalDefault == null ? "" : "import com.servpp.hosted.spi.HostedPushFixed;\n",
                 className, constants, layouts, counts, bindingMethod, bind, badService, dispatch, badService,
-                results, badService, methods, retirement, helpers);
+                results, badService, splitText, methods, retirement, helpers);
         return new Source(packageName + "." + className, java);
     }
 
@@ -235,10 +274,11 @@ public final class HostedPushJava {
                             .append(", ").append(key).append(");\n");
                 }
             }
-            out.append("run_").append(javaName(step.service().getFuncName())).append("(call");
+            boolean first = step == plan.steps().get(0);
+            out.append(bookDispatch && first ? "book_" : "run_").append(javaName(step.service().getFuncName())).append("(call");
             for (String name : step.arguments()) out.append(", ").append(variable(name, false));
-            out.append(");\n");
-            if (step == plan.steps().get(0) && plan.steps().size() > 1) out.append("call.entryDone();\n");
+            out.append(bookDispatch && first ? ", carry);\n" : ");\n");
+            if (first && plan.steps().size() > 1 && !bookDispatch) out.append("call.entryDone();\n");
         }
     }
 
@@ -558,6 +598,8 @@ public final class HostedPushJava {
                 out.append("}\n");
             }
             case LOCAL -> {
+                boolean flat = flatLocals;
+                flatLocals = false;
                 String name = variable(control.local.getName(), true);
                 var local = control.local.getArrayDimension() == 0 ? localStorage(control, scope) : control.local;
                 if (control.local.getArrayDimension() == 1) {
@@ -610,7 +652,7 @@ public final class HostedPushJava {
                     out.append(";\n");
                 }
                 scope.put(name, local);
-                statements(out, control.body, scope);
+                if (!flat) statements(out, control.body, scope);
             }
             case EACH -> {
                 String name = variable(control.local.getName(), true);
@@ -1961,6 +2003,108 @@ public final class HostedPushJava {
         }
     }
 
+    private void resolveSharedTransfers() {
+        int at;
+        while ((at = helpers.indexOf("@@SHARED:")) >= 0) {
+            int end = helpers.indexOf("@@", at + 2);
+            String[] keys = helpers.substring(at + "@@SHARED:".length(), end).split(":");
+            boolean shared = false;
+            for (String key : keys) shared |= entryDebits.contains(key) || entryCredits.containsKey(key);
+            helpers.replace(at, end + 2, Boolean.toString(shared));
+        }
+    }
+
+    private record Piece(String text, String declared, boolean participantDecl, boolean book) { }
+
+    /**
+     * Splits an entry service into the part that runs on the caller thread (decode-side writes and the entry transfers)
+     * and the book part (level lookup and creation, ring insertion) that the 扎帐 thread runs. Statements are classified by
+     * the code they generate; a service whose locals do not separate cleanly is left unsplit.
+     */
+    private void splitMethods(StringBuilder out, SppService service) {
+        if (domain.getRuleBlock().getPushRollbackChecks().get(service.getFuncName()) != null) return;
+        var scope = new LinkedHashMap<String, SppLocalVar>();
+        var parameters = new StringBuilder();
+        var names = new ArrayList<String>();
+        for (var parameter : service.getServiceBody().getSppLocalVarList()) {
+            String name = variable(parameter.getName(), false);
+            parameters.append(", ").append(javaType(parameter.getType())).append(" ").append(name);
+            scope.put(name, parameter);
+            names.add(name);
+        }
+        var statements = service.getDeclaredJavaStatements();
+        assignedLocals = new java.util.HashSet<>();
+        collectLocalAssignments(statements, assignedLocals);
+        var raw = new ArrayList<Piece>();
+        flatten(statements, scope, raw);
+        var bookLocals = new java.util.HashSet<String>();
+        var pieces = new ArrayList<Piece>();
+        for (var piece : raw) {
+            boolean book = piece.text().contains("call.append(") || piece.text().contains("call.appendWord(")
+                    || piece.text().contains("lookup_");
+            for (String local : bookLocals) book |= mentions(piece.text(), local);
+            if (book && piece.declared() != null) bookLocals.add(piece.declared());
+            pieces.add(new Piece(piece.text(), piece.declared(), piece.participantDecl(), book));
+        }
+        var carry = new ArrayList<String>();
+        var carryType = new LinkedHashMap<String, String>();
+        for (var piece : pieces) {
+            if (piece.book() || piece.declared() == null) continue;
+            for (var later : pieces) {
+                if (!later.book() || !mentions(later.text(), piece.declared())) continue;
+                if (!piece.participantDecl()) return;
+                if (!carry.contains(piece.declared())) {
+                    carry.add(piece.declared());
+                    carryType.put(piece.declared(), piece.text().substring(0, piece.text().indexOf(' ')));
+                }
+            }
+        }
+        if (pieces.stream().noneMatch(Piece::book) || pieces.stream().allMatch(Piece::book)) return;
+        String methodName = javaName(service.getFuncName());
+        out.append("private static Object[] entry_").append(methodName).append("(HostedPushInvocation call").append(parameters).append(") {\n");
+        for (var piece : pieces) if (!piece.book()) out.append(piece.text());
+        out.append(carry.isEmpty() ? "return null;\n" : "return new Object[]{" + String.join(", ", carry) + "};\n").append("}\n");
+        out.append("private static void book_").append(methodName).append("(HostedPushInvocation call").append(parameters)
+                .append(", Object[] carry) {\n");
+        for (int i = 0; i < carry.size(); i++)
+            out.append(carryType.get(carry.get(i))).append(" ").append(carry.get(i)).append(" = (")
+                    .append(carryType.get(carry.get(i))).append(") carry[").append(i).append("];\n");
+        for (var piece : pieces) if (piece.book()) out.append(piece.text());
+        var typed = new ArrayList<>(scope.entrySet());
+        boolean retires = typed.stream().anyMatch(parameter -> parameter.getValue().getType() instanceof SppClass type
+                && participant(type) && mayRetire(type, new java.util.HashSet<>()));
+        if (retires) out.append("if (call.fast()) call.retireWritten(); else {\ncall.beginRetirement();\n");
+        for (var parameter : typed) {
+            if (parameter.getValue().getType() instanceof SppClass type && participant(type)
+                    && mayRetire(type, new java.util.HashSet<>()))
+                out.append("retire_").append(javaName(type.getName())).append("(call, ").append(parameter.getKey()).append(");\n");
+        }
+        if (retires) out.append("}\n");
+        out.append("}\n");
+        splitCarry.put(service.getFuncName(), carry.size());
+    }
+
+    private static boolean mentions(String text, String name) {
+        return java.util.regex.Pattern.compile("(?<![\\w$])" + java.util.regex.Pattern.quote(name) + "(?![\\w$])").matcher(text).find();
+    }
+
+    private void flatten(List<IJavaStatement> statements, LinkedHashMap<String, SppLocalVar> scope, List<Piece> pieces) {
+        for (var statement : statements) {
+            var text = new StringBuilder();
+            if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.LOCAL) {
+                flatLocals = true;
+                statements(text, List.of(statement), scope);
+                flatLocals = false;
+                pieces.add(new Piece(text.toString(), variable(control.local.getName(), true),
+                        control.local.getArrayDimension() == 0 && participant(control.local.getType()), false));
+                flatten(control.body, scope, pieces);
+            } else {
+                statements(text, List.of(statement), scope);
+                pieces.add(new Piece(text.toString(), null, false, false));
+            }
+        }
+    }
+
     private String wideTransferHelper(SppField debit, SppField credit, boolean sameSlot) {
         String debitType = javaType(debit.getParent());
         String creditType = javaType(credit.getParent());
@@ -1970,6 +2114,11 @@ public final class HostedPushJava {
         if (helpers.indexOf(declaration) >= 0) return name;
         String condition = sameSlot ? " && source != target" : "";
         helpers.append(declaration).append("long high, long low) {\n");
+        helpers.append("if (call.atomicEntry() && @@SHARED:").append(javaType(debit.getParent())).append('_').append(slot(debit))
+                .append(':').append(javaType(credit.getParent())).append('_').append(slot(credit)).append("@@) {\n")
+                .append("if (HostedPushNumbers.transferSign(high, low) != 0").append(condition).append(") call.atomicTransfer(source, ")
+                .append(slot(debit)).append(", target, ").append(slot(credit)).append(", high, low, ")
+                .append(precision(debit)).append(", ").append(precision(credit)).append(", false);\nreturn;\n}\n");
         wideMove(helpers, "source", debit, "target", credit, "high", "low", condition);
         helpers.append("}\n");
         if (decimalDefault != null) return name;
