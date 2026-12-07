@@ -41,7 +41,10 @@ public class SppParameter {
     public String getNumericAdapter() { return numericAdapter; }
     public void setNumericAdapter(String adapter) { numericAdapter = adapter; }
 
-    public String getJavaType() { return physicalJavaType == null ? type.getName() : physicalJavaType; }
+    public String getJavaType() {
+        if (physicalJavaType != null) return physicalJavaType;
+        return "Date".equals(type.getName()) && type.getType() == null ? "java.time.LocalDate" : type.getName();
+    }
     public void setPhysicalJavaType(String value) { physicalJavaType = value; }
     public String getPhysicalJavaType() { return physicalJavaType; }
 

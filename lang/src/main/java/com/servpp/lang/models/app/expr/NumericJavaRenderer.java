@@ -212,6 +212,10 @@ public final class NumericJavaRenderer {
             return "(" + reference.getExpr() + " == null ? null : " + value + ")";
         return value;
     }
+    /** Java class of a participant type, as the generated model names it. */
+    public String elementJavaType(SppClass type) {
+        return (type.getBasePackage() == null ? "" : type.getPackageName() + ".") + type.getName();
+    }
     public String boundAdapter(SppLocalVar field) {
         return field.getNumericAdapter() == null ? "null" : adapterCall(field.getNumericAdapter());
     }
@@ -476,6 +480,7 @@ public final class NumericJavaRenderer {
 
     private String arraySelection(ArrayExpression array) {
         if (array.textMember != null) return TEXT + "." + array.textMember + "(" + expression(array.source) + ")";
+        if (array.dateMember != null) return DATES + "." + array.dateMember + "(" + expression(array.source) + ")";
         if (array.member != null)
             return COLLECTIONS + "." + array.member + "(" + expression(array.source) + ")";
         return COLLECTIONS + ".filter(" + expression(array.source) + ", " + array.elementName
@@ -562,12 +567,14 @@ public final class NumericJavaRenderer {
             }
             if (java.util.Set.of("isGregorianDate", "isAsciiDigits").contains(function.getName())) { return function(function, null); }
             if (TEXT_VALUES.contains(function.getName())) return textValue(function);
+            if (DATE_VALUES.contains(function.getName())) return dateValue(function);
             String adapter = findAdapter(function);
             return adapter == null ? decimal(function) : adapted(function, adapter);
         }
         if (expression instanceof IOperationExpression operation) {
             String operator = operation.getOperation().getOperator();
             IExpression left = operation.getLeft(), right = operation.getRight();
+            if (operation instanceof OperationExpression date && date.dateOp != null) return dateOperation(date);
             if (operation instanceof OperationExpression array && array.collectionDimension == 1) {
                 if (left == null) return COLLECTIONS + ".reverse(" + expression(right) + ")";
                 return arrayChange(left, right, operator, array.collectionPolicy);
@@ -673,6 +680,8 @@ public final class NumericJavaRenderer {
             }
             if (operation instanceof OperationExpression comparison && comparison.ordering != null) {
                 if (comparison.ordering == OperationExpression.Ordering.TEXT) return textOrdering(left, right, operator);
+                if (comparison.ordering == OperationExpression.Ordering.DATE)
+                    return DATES + ".compare(" + expression(left) + ", " + expression(right) + ") " + operator + " 0";
                 return enumOrderOperand(left) + ".compareTo(" + enumOrderOperand(right) + ") " + operator + " 0";
             }
             if (isComparison(operator) && numeric(left) && numeric(right)) {
@@ -761,6 +770,32 @@ public final class NumericJavaRenderer {
         return enumeration.preservesUnknownWireValues() ? "(" + value + ").kind()" : "(" + value + ")";
     }
 
+    private static final String DATES = "com.servpp.service.runtime.SppDates";
+    private static final java.util.Set<String> DATE_VALUES = java.util.Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_DAYS,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_MONTHS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_YEARS,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN);
+
+    /** {@code n days} and {@code d in [a, b]}. */
+    private String dateValue(CalculationFunction function) {
+        var args = function.getArguments();
+        String name = function.getName();
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN))
+            return DATES + ".between(" + expression(args.get(0)) + ", " + expression(args.get(1)) + ", " + expression(args.get(2)) + ")";
+        return DATES + ".quantity(" + decimal(args.get(0)) + ", " + DATES + ".Unit." + name.substring(1).toUpperCase(java.util.Locale.ROOT) + ")";
+    }
+
+    /** d + q, d - q, d - d, span / q and d == d, as chosen by the validator. */
+    private String dateOperation(OperationExpression date) {
+        String left = expression(date.getLeft()), right = expression(date.getRight());
+        return switch (date.dateOp) {
+            case PLUS -> DATES + ".plus(" + left + ", " + right + ")";
+            case MINUS -> DATES + ".minus(" + left + ", " + right + ")";
+            case DIFFERENCE -> DATES + ".difference(" + left + ", " + right + ")";
+            case DIVIDE -> DATES + ".div(" + left + ", " + right + ")";
+            case EQUALITY -> ("!=".equals(date.getOperation().getOperator()) ? "!" : "") + DATES + ".same(" + left + ", " + right + ")";
+        };
+    }
+
     private static final String TEXT = "com.servpp.service.runtime.SppText";
     private static final java.util.Set<String> TEXT_VALUES = java.util.Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_AT,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_SLICE, com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_IN);
@@ -824,6 +859,8 @@ public final class NumericJavaRenderer {
         if (expression instanceof CalculationFunction function) { return function(function, null); }
         IOperationExpression operation = (IOperationExpression) expression;
         String operator = operation.getOperation().getOperator();
+        if (operation instanceof OperationExpression date && date.dateOp == OperationExpression.DateOp.DIVIDE)
+            return "java.math.BigDecimal.valueOf(" + dateOperation(date) + ")";
         if ("(".equals(operator)) { return "(" + decimal(operation.getRight()) + ")"; }
         if (operation.getLeft() == null && ("+".equals(operator) || "-".equals(operator))) {
             String value = decimal(operation.getRight());
@@ -938,7 +975,7 @@ public final class NumericJavaRenderer {
         if (expression instanceof ArrayExpression array)
             return array.field != null && NumericBinding.isNumeric(array.field.getType().getName());
         if (expression instanceof CalculationFunction function) { return !java.util.Set.of("copy", "append", "isGregorianDate", "isAsciiDigits", "sameFacts").contains(function.getName())
-                && !TEXT_VALUES.contains(function.getName()); }
+                && !TEXT_VALUES.contains(function.getName()) && !DATE_VALUES.contains(function.getName()); }
         if (expression instanceof ConditionalExpression conditional) {
             return numeric(conditional.getWhenTrue()) && numeric(conditional.getWhenFalse());
         }
@@ -953,6 +990,7 @@ public final class NumericJavaRenderer {
         if (expression instanceof IOperationExpression operation) {
             String operator = operation.getOperation().getOperator();
             if ("(".equals(operator)) { return numeric(operation.getRight()); }
+            if (operation instanceof OperationExpression date && date.dateOp != null) return date.dateOp == OperationExpression.DateOp.DIVIDE;
             return java.util.Set.of("+", "-", "*", "/", "%").contains(operator)
                     && (operation.getLeft() == null || numeric(operation.getLeft())) && numeric(operation.getRight());
         }

@@ -68,9 +68,10 @@ public class StringOperatorsTest {
         assertEquals("If(y If(x Cmp<(a b) Cmp>(c Sign-(d))) e)", shape("y ? x ? a < b : c > -d : e"));
         assertEquals("Eq==(Cmp<(a b) Cmp>(c Sign-(d)))", shape("a < b == c > -d"));
         assertEquals("Cmp<(a Sub-(b 1))", shape("a < b - 1"));
-        // a < b > c and s<i> x: the only reading is a comparison chain, which the validator rejects (ordering a boolean)
-        assertEquals("Cmp>(Cmp<(a b) c)", shape("a < b > c"));
-        assertEquals("Cmp>(Cmp<(a b) c)", shape("a<b>c"));
+        // a < b > c: the only reading is a comparison chain, which orders a boolean. Since date quantities (n days) follow
+        // any expression, the parser now rejects the chain itself instead of the validator rejecting it.
+        assertEquals("SYNTAX_ERROR", shape("a < b > c"));
+        assertEquals("SYNTAX_ERROR", shape("a<b>c"));
         // substrings
         assertEquals("Sub(s i)", shape("s<i>"));
         assertEquals("Sub(s i : j)", shape("s<i:j>"));
@@ -137,7 +138,9 @@ public class StringOperatorsTest {
                 "T.flag = T.n ~= T.s;", "T.flag = T.s ~= BLANK;", "T.n = #T.n;", "T.out = T.n<1>;", "T.out = T.s<T.flag>;",
                 "T.flag = T.n in T.s;", "T.flag = T.s in T.numbers;", "T.flag = T.peer in T.peers;", "T.flag = T.n < T.s > T.n;",
                 "T.out = T.s + T.flag;", "T.out = T.s + T.codes;", "T.out = T.n;", "T.flag = T.codes.isDigital;")) {
-            assertNotEquals(body, java.util.List.of(), errors(body));
+            java.util.List<String> found;
+            try { found = errors(body); } catch (java.io.IOException syntax) { found = java.util.List.of(syntax.getMessage()); }
+            assertNotEquals(body, java.util.List.of(), found);
         }
     }
 

@@ -160,6 +160,22 @@ public interface IServicesHandler extends IApplicationHandler, IJavaExprHandler 
     default void exitSubstringExpr(AppParser.SubstringExprContext ctx) { }
 
     @Override
+    default void enterQuantityExpr(AppParser.QuantityExprContext ctx) {
+        throw new IllegalArgumentException("APP expressions do not support date quantities (n days); compute dates in an SPP calculation.");
+    }
+
+    @Override
+    default void exitQuantityExpr(AppParser.QuantityExprContext ctx) { }
+
+    @Override
+    default void enterRangeExpr(AppParser.RangeExprContext ctx) {
+        throw new IllegalArgumentException("APP expressions do not support [a, b] ranges; test dates in an SPP calculation.");
+    }
+
+    @Override
+    default void exitRangeExpr(AppParser.RangeExprContext ctx) { }
+
+    @Override
     default void enterInExpr(AppParser.InExprContext ctx) {
         throw new IllegalArgumentException("APP expressions do not support in; test containment in an SPP calculation.");
     }

@@ -85,7 +85,7 @@ public interface IHeaderHandler extends IApplicationHandler {
     default void enterDefaultValueliteral(AppParser.DefaultValueliteralContext ctx){
         AppHeader appHeader = getCurrentHeader();
         SppExtendField sppExtendField = getLastElement(appHeader.getSppExtendFields());
-        sppExtendField.setDefaultValue(ctx.getChild(0).getText());
+        sppExtendField.setDefaultValue(ctx.getText());
     }
 
     @Override

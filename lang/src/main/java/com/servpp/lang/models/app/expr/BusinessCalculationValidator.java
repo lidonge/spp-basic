@@ -23,7 +23,7 @@ public final class BusinessCalculationValidator {
     private final Set<String> pickLocals = new HashSet<>();
     private final Set<SppLocalVar> graphLocals = Collections.newSetFromMap(new IdentityHashMap<>());
     private boolean reportOrderingInfo = true;
-    private enum Kind { NUMBER, BOOLEAN, STRING, CHAR, ENUM, OBJECT, NULL, UNKNOWN }
+    private enum Kind { NUMBER, BOOLEAN, STRING, CHAR, ENUM, OBJECT, NULL, DATE, QUANTITY, SPAN, UNKNOWN }
     public BusinessCalculationValidator(SppService service) { this.service = service; }
     public List<String> validateTakeValue(SppField target, IExpression value) {
         scopes.push(new HashMap<>());
@@ -50,6 +50,53 @@ public final class BusinessCalculationValidator {
         Kind kind = type(expression);
         if (kind != Kind.NUMBER && kind != Kind.NULL) error("Quantum interval endpoint must be a number or null.");
         scopes.pop(); return errors;
+    }
+    /**
+     * Endpoint of a bound on a collection participant: {@code accounts.balance: [accounts.floor, null]} reads the
+     * numeric field of the member being checked. Returns the errors; sets {@code perMember} through the caller's flag.
+     */
+    public List<String> validateBoundEndpoint(IExpression expression, com.servpp.lang.models.QuantumCallBound bound, boolean minimum) {
+        if (bound.participant != null && bound.participant.getArrayDimension() == 1
+                && bound.participant.getType() instanceof SppClass element) {
+            boolean[] found = {false};
+            memberReferences(expression, bound.participantPath, element, found);
+            if (minimum) bound.perMemberMinimum = found[0]; else bound.perMemberMaximum = found[0];
+        }
+        return validateBoundEndpoint(expression);
+    }
+
+    private void memberReferences(IExpression expression, String path, SppClass element, boolean[] found) {
+        switch (expression) {
+            case null -> { }
+            case CalculationReference reference -> {
+                String prefix = path + ".";
+                String value = reference.getValue();
+                if (value.startsWith(prefix) && value.indexOf('.', prefix.length()) < 0) {
+                    String name = value.substring(prefix.length());
+                    SppLocalVar field = element.getField(name);
+                    if (field == null || field.getArrayDimension() != 0)
+                        error("Bound endpoint " + value + ": " + element.getName() + " has no scalar field " + name + ".");
+                    else if (!NumericBinding.isNumeric(field.getType().getName()))
+                        error("Bound endpoint " + value + ": field " + name + " of " + element.getName() + " is not numeric.");
+                    else {
+                        reference.boundMemberField = field;
+                        reference.setValue(name);
+                        found[0] = true;
+                    }
+                }
+            }
+            case ConditionalExpression choice -> {
+                memberReferences(choice.getCondition(), path, element, found);
+                memberReferences(choice.getWhenTrue(), path, element, found);
+                memberReferences(choice.getWhenFalse(), path, element, found);
+            }
+            case CalculationFunction function -> function.getArguments().forEach(argument -> memberReferences(argument, path, element, found));
+            case IOperationExpression operation -> {
+                memberReferences(operation.getLeft(), path, element, found);
+                memberReferences(operation.getRight(), path, element, found);
+            }
+            default -> { }
+        }
     }
     public List<String> validate() { return validate(true); }
 
@@ -136,6 +183,8 @@ public final class BusinessCalculationValidator {
                 boolean local = assignment.getLeft() instanceof CalculationReference ref && lookupLocal(ref.getValue()) != null && !ref.getValue().contains(".");
                 if (service.getServiceType() == IConstance.ServiceType.check && !local) { error("Check services cannot assign business attributes."); }
                 Kind left = type(assignment.getLeft());
+                if (assignment.getLeft() instanceof CalculationReference property && property.dateMember != null)
+                    error("Date property ." + property.dateMember + " is read-only.");
                 Kind right = assignmentType(assignment.getRight(), assignment.getLeft() instanceof CalculationReference ref ? ref.field : null);
                 if (migrationWarnings != null && assignment.getLeft() instanceof CalculationReference ref
                         && ref.root != null && operator.getAssocOperation() == null) {
@@ -420,12 +469,38 @@ public final class BusinessCalculationValidator {
                 && service.getLocalVar(ref.getValue()) == collection)
             elementCollections.put(pick.local.getName(), collection);
     }
+    /** xs += {a: x}: the element type is the type of xs; the listed fields must exist, be scalar and not be quantum. */
+    private boolean appendLiteral(CalculationControl block) {
+        String where = block.sourceLocation == null ? "" : block.sourceLocation + " ";
+        SppLocalVar collection = resolve(block.appendTarget);
+        if (collection == null || collection.getArrayDimension() != 1 || !(collection.getType() instanceof SppClass element)
+                || element.getType() == null || element instanceof SppService || collection.getType() instanceof SppEnum) {
+            error(where + "xs += {...} appends to a one-dimensional collection of participants; " + block.appendTarget
+                    + " is not one. For numbers or Strings write xs += value.");
+            return false;
+        }
+        var declaration = (CalculationControl) block.body.get(0);
+        declaration.local.setType(element);
+        ((ParticipantConstruction) declaration.condition).setReturnType(element);
+        boolean valid = true;
+        for (String name : block.literalFields) {
+            SppLocalVar field = element.getField(name);
+            if (field == null) { error(where + "Unknown field " + name + " in the object literal for " + element.getName() + "."); valid = false; }
+            else if (field.isQuantum()) {
+                error(where + "Quantum field " + name + " cannot be set in an object literal; it starts at 0. Move quantity with a -> b : x.");
+                valid = false;
+            }
+        }
+        return valid;
+    }
     private void scoped(List<IJavaStatement> body) {
         scopes.push(new HashMap<>()); statements(body); scopes.pop();
     }
     private void control(CalculationControl control) {
         switch (control.kind) {
-            case BLOCK -> scoped(control.body);
+            case BLOCK -> {
+                if (control.appendTarget == null || appendLiteral(control)) scoped(control.body);
+            }
             case LOCAL -> {
                 if (control.condition != null) {
                     Kind actual;
@@ -440,6 +515,7 @@ public final class BusinessCalculationValidator {
                     String name = control.local.getType().getName();
                     Kind expected = control.local.getArrayDimension() > 0 ? Kind.OBJECT : NumericBinding.isNumeric(name) ? Kind.NUMBER : switch (name) {
                         case "boolean" -> Kind.BOOLEAN; case "String" -> Kind.STRING; case "char" -> Kind.CHAR;
+                        case "Date" -> control.local.getType().getType() == null ? Kind.DATE : Kind.OBJECT;
                         default -> control.local.getType() instanceof SppEnum ? Kind.ENUM : Kind.OBJECT;
                     };
                     if (!compatible(expected, actual)) { error("Local initializer type mismatch for " + control.local.getName()); }
@@ -569,7 +645,7 @@ public final class BusinessCalculationValidator {
     }
     private boolean compatible(Kind a, Kind b) {
         return a == b || a == Kind.UNKNOWN || b == Kind.UNKNOWN || a == Kind.ENUM && b == Kind.STRING
-                || b == Kind.NULL && (a == Kind.OBJECT || a == Kind.STRING || a == Kind.ENUM);
+                || b == Kind.NULL && (a == Kind.OBJECT || a == Kind.STRING || a == Kind.ENUM || a == Kind.DATE);
     }
     private Kind assignmentType(IExpression value, SppLocalVar target) {
         if (BlankLiteral.unwrap(value) instanceof BlankLiteral blank) {
@@ -612,6 +688,12 @@ public final class BusinessCalculationValidator {
             }
             return Kind.OBJECT;
         }
+        if (value instanceof CalculationReference member && member.boundMemberField != null) {
+            member.field = member.boundMemberField;
+            member.filterReceiver = BOUND_MEMBER;
+            member.setReturnType(member.field.getType());
+            return fieldKind(member.field);
+        }
         if (value instanceof Reference reference) {
             if (!(service instanceof SppScenario) && (reference.getValue().startsWith("ResultInfo")
                     || reference.getValue().contains(".resultInfo")))
@@ -633,6 +715,9 @@ public final class BusinessCalculationValidator {
                 ref.textMember = field != null && field.getName().startsWith("$text.")
                         ? field.getName().substring("$text.".length()) : null;
                 if (ref.textMember != null) textOnly("." + ref.textMember);
+                ref.dateMember = field != null && field.getName().startsWith("$date.")
+                        ? field.getName().substring("$date.".length()) : null;
+                if (ref.dateMember != null) dateOnly("." + ref.dateMember);
                 if (ref.root == null) { ref.root = service.getLocalVar(reference.getValue().split("\\.")[0]); }
             }
             if (field == null || field.getType() == null) { error("Undefined participant attribute " + reference.getValue()); return Kind.UNKNOWN; }
@@ -657,6 +742,9 @@ public final class BusinessCalculationValidator {
         }
         if (value instanceof CalculationFunction function && TEXT_OPERATORS.contains(function.getName())) {
             return textOperator(function);
+        }
+        if (value instanceof CalculationFunction function && DATE_FUNCTIONS.contains(function.getName())) {
+            return dateFunction(function);
         }
         if (value instanceof CalculationFunction function) {
             if (service instanceof SppScenario && Set.of("copy", "append").contains(function.getName())) {
@@ -771,12 +859,17 @@ public final class BusinessCalculationValidator {
         Kind right = type(operation.getRight());
         Kind left = operation.getLeft() == null ? right : type(operation.getLeft());
         if (Set.of("==", "!=").contains(operator)) {
+            if (left == Kind.DATE || right == Kind.DATE) return dateOperation((OperationExpression) operation, operator, left, right);
             validateEnumLiteral(operation.getLeft(), operation.getRight());
             validateEnumLiteral(operation.getRight(), operation.getLeft());
             boolean boxedNullComparison = left == Kind.NULL && nullableReference(operation.getRight())
                     || right == Kind.NULL && nullableReference(operation.getLeft());
             if (!boxedNullComparison && !compatible(left, right) && !compatible(right, left)) { error("Equality operands have incompatible types."); }
             return Kind.BOOLEAN;
+        }
+        if (Set.of(Kind.DATE, Kind.QUANTITY, Kind.SPAN).contains(left) || Set.of(Kind.DATE, Kind.QUANTITY, Kind.SPAN).contains(right)) {
+            if (!(operator.equals("+") && (left == Kind.STRING || right == Kind.STRING)))
+                return dateOperation((OperationExpression) operation, operator, left, right);
         }
         if (operation instanceof OperationExpression array && Set.of("+", "-").contains(operator)
                 && operation.getLeft() != null && dimensions(operation.getLeft()) == 1) {
@@ -795,8 +888,8 @@ public final class BusinessCalculationValidator {
         }
         if (operator.equals("+") && operation.getLeft() != null && (left == Kind.STRING || right == Kind.STRING)) {
             for (var side : List.of(Map.entry(left, operation.getLeft()), Map.entry(right, operation.getRight()))) {
-                if (!Set.of(Kind.STRING, Kind.NUMBER, Kind.NULL, Kind.CHAR).contains(side.getKey()) || dimensions(side.getValue()) != 0)
-                    error("String + requires scalar String, number or char operands.");
+                if (!Set.of(Kind.STRING, Kind.NUMBER, Kind.NULL, Kind.CHAR, Kind.DATE).contains(side.getKey()) || dimensions(side.getValue()) != 0)
+                    error("String + requires scalar String, number, char or date operands.");
             }
             ((Expression)value).setReturnType(new SppCompilationUnit("String"));
             return Kind.STRING;
@@ -812,6 +905,11 @@ public final class BusinessCalculationValidator {
         Kind right = orderingOperand(rhs);
         operation.ordering = null;
         if (left == Kind.NUMBER && right == Kind.NUMBER) return;
+        if (left == Kind.DATE && right == Kind.DATE) {
+            dateOnly(operator);
+            operation.ordering = OperationExpression.Ordering.DATE;
+            return;
+        }
         if (left == Kind.STRING && right == Kind.STRING) {
             operation.ordering = OperationExpression.Ordering.TEXT;
             return;
@@ -827,7 +925,7 @@ public final class BusinessCalculationValidator {
         var location = operation.getOperatorLocation();
         String source = location == null ? "" : location.file() + ":" + location.line() + ":" + location.column() + " ";
         error(source + "Operator " + operator + " cannot order " + orderingType(lhs, left) + " and "
-                + orderingType(rhs, right) + ". Use two numbers, two scalar strings, or two values of the same enum type.");
+                + orderingType(rhs, right) + ". Use two numbers, two scalar strings, two dates, or two values of the same enum type.");
     }
 
     private Kind orderingOperand(IExpression expression) {
@@ -864,11 +962,22 @@ public final class BusinessCalculationValidator {
         if (name.equals("boolean")) return Kind.BOOLEAN;
         if (name.equals("String")) return Kind.STRING;
         if (name.equals("char")) return Kind.CHAR;
+        if (name.equals("Date") && field.getType().getType() == null) return Kind.DATE;
         if (field.getType() instanceof SppEnum) return Kind.ENUM;
         return Kind.OBJECT;
     }
 
     private Kind arrayType(ArrayExpression array) {
+        if (array.member != null && DATE_PROPERTIES.contains(array.member) && !(array.source instanceof Reference)) {
+            Kind source = type(array.source);
+            if (source == Kind.DATE && dimensions(array.source) == 0) {
+                dateOnly("." + array.member);
+                array.dateMember = array.member;
+                array.setReturnType(new SppCompilationUnit(dateProperty(array.member)));
+                array.field = new SppLocalVar(array.getReturnType(), array.member);
+                return fieldKind(array.field);
+            }
+        }
         if (array.member != null && TEXT_PROPERTIES.contains(array.member) && !(array.source instanceof Reference)) {
             Kind source = type(array.source);
             if (source == Kind.STRING && dimensions(array.source) == 0) {
@@ -956,6 +1065,10 @@ public final class BusinessCalculationValidator {
             if (current.getArrayDimension() == 0 && i == parts.length - 1 && current.getType() != null
                     && "String".equals(current.getType().getName()) && TEXT_PROPERTIES.contains(parts[i]))
                 return new SppLocalVar(new SppCompilationUnit("length".equals(parts[i]) ? "int" : "boolean"), "$text." + parts[i]);
+            if (current.getArrayDimension() == 0 && i == parts.length - 1 && current.getType() != null
+                    && "Date".equals(current.getType().getName()) && current.getType().getType() == null
+                    && DATE_PROPERTIES.contains(parts[i]))
+                return new SppLocalVar(new SppCompilationUnit(dateProperty(parts[i])), "$date." + parts[i]);
             if (current.getArrayDimension() == 1 && i == parts.length - 1
                     && Set.of("length", "first", "last").contains(parts[i]))
                 return new SppLocalVar("length".equals(parts[i]) ? new SppCompilationUnit("int") : current.getType(),
@@ -1087,6 +1200,87 @@ public final class BusinessCalculationValidator {
         }
         function.setReturnType(new SppCompilationUnit("String"));
         return Kind.STRING;
+    }
+
+    /** Lambda parameter naming the collection member in a per-member quantum bound endpoint. */
+    public static final String BOUND_MEMBER = "$sppMember";
+    static final Set<String> DATE_PROPERTIES = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear", "isLeapYear",
+            "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
+    private static final Set<String> DATE_FUNCTIONS = Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_DAYS,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_MONTHS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_YEARS,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN);
+
+    private static String dateProperty(String name) {
+        return switch (name) {
+            case "isLeapYear" -> "boolean";
+            case "monthStart", "monthEnd", "yearStart", "yearEnd" -> "Date";
+            default -> "int";
+        };
+    }
+
+    /** Date operators compute in ordinary calculations; quantum transfers and quantum services move amounts only. */
+    private void dateOnly(String spelling) {
+        if (inTransferAmount) error("Date operator " + spelling + " is not allowed in a quantum transfer amount. Compute the amount in a calculate.");
+        else if (service.isDeclaredQuantumService()) error("Date operator " + spelling + " is not allowed in a quantum service. Compute it in a calculate.");
+    }
+
+    /** {@code n days} (also months, years) and {@code d in [a, b]}. */
+    private Kind dateFunction(CalculationFunction function) {
+        String name = function.getName();
+        String where = function.sourceLocation == null ? "" : function.sourceLocation + " ";
+        var args = function.getArguments();
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN)) {
+            dateOnly("in [a, b]");
+            boolean dates = true;
+            for (IExpression argument : args) dates &= type(argument) == Kind.DATE && dimensions(argument) == 0;
+            if (!dates) error(where + "d in [a, b] requires three scalar Date values.");
+            return Kind.BOOLEAN;
+        }
+        String unit = name.substring(1, name.length() - 1);
+        dateOnly("n " + unit + "s");
+        IExpression count = args.get(0);
+        if (type(count) != Kind.NUMBER || dimensions(count) != 0) error(where + "A date quantity needs a number: n " + unit + "s.");
+        else if (count instanceof Literal literal && !literal.getValue().matches("[0-9]+"))
+            error(where + "A date quantity is a whole number of " + unit + "s: " + literal.getValue() + ".");
+        return Kind.QUANTITY;
+    }
+
+    private Kind dateOperation(OperationExpression operation, String operator, Kind left, Kind right) {
+        dateOnly(operator);
+        operation.dateOp = null;
+        if (operation.getLeft() != null) {
+            switch (operator) {
+                case "+", "-" -> {
+                    if (left == Kind.DATE && right == Kind.QUANTITY) {
+                        operation.dateOp = operator.equals("+") ? OperationExpression.DateOp.PLUS : OperationExpression.DateOp.MINUS;
+                        operation.setReturnType(new SppCompilationUnit("Date"));
+                        return Kind.DATE;
+                    }
+                    if (operator.equals("-") && left == Kind.DATE && right == Kind.DATE) {
+                        operation.dateOp = OperationExpression.DateOp.DIFFERENCE;
+                        return Kind.SPAN;
+                    }
+                }
+                case "/" -> {
+                    if (left == Kind.SPAN && right == Kind.QUANTITY) {
+                        operation.dateOp = OperationExpression.DateOp.DIVIDE;
+                        return Kind.NUMBER;
+                    }
+                }
+                case "==", "!=" -> {
+                    if (left == Kind.DATE && (right == Kind.DATE || right == Kind.NULL)
+                            || right == Kind.DATE && left == Kind.NULL) {
+                        operation.dateOp = OperationExpression.DateOp.EQUALITY;
+                        return Kind.BOOLEAN;
+                    }
+                }
+                default -> { }
+            }
+        }
+        error("Operator " + operator + " cannot combine " + left.name().toLowerCase(Locale.ROOT) + " and "
+                + right.name().toLowerCase(Locale.ROOT) + ". Dates support d + n days, d - n months, d - d, (d - d) / 1 day, == != < <= > >=, d in [a, b] and the properties "
+                + "year, month, day, dayOfWeek, dayOfYear, isLeapYear, daysInMonth, monthStart, monthEnd, yearStart, yearEnd.");
+        return Kind.UNKNOWN;
     }
 
     /** A typed operand used only to check an enum literal against an enum array's element type. */

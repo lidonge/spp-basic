@@ -6,9 +6,11 @@ expression
     :   textReceiver '<' (textIndex | textIndex? ':' textIndex?) '>' # substringExpr
     |   primaryExpr # primExpr
     |   '(' expression ')' # parenthesesExpr
+    |   '[' expression ',' expression ']' # rangeExpr
     |   expression '[' expression ']' # arrayExpr
     |   expression '.' Identifier # memberExpr
     |   expression ('++' | '--') # rightIncDecExpr
+    |   expression {java.util.Set.of("day", "days", "month", "months", "year", "years").contains(getCurrentToken().getText())}? Identifier # quantityExpr
     |   ('+'|'-'|'++'|'--') expression # leftIncDecAndSignExpr
     |   '#' expression # textNumberExpr
     |   ('~'|'!') expression # bitAndLogicNotExpr

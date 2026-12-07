@@ -12,6 +12,15 @@ public final class QuantumInvocationBounds {
     private QuantumInvocationBounds() { }
     public record Bound(Object participant, String property, Object minimum, Object maximum,
                         com.servpp.service.numeric.NumericAdapter<?> adapter) { }
+    /**
+     * An endpoint that depends on the member it is checked for ({@code accounts.balance: [accounts.floor, null]}).
+     * Applied to each member of a collection participant when the bounds are captured; it may return null (no limit).
+     */
+    public record PerMember<T>(java.util.function.Function<T, Object> endpoint) {
+        @SuppressWarnings("unchecked")
+        Object at(Object member) { return ((java.util.function.Function<Object, Object>) (java.util.function.Function<?, Object>) endpoint).apply(member); }
+    }
+    public static <T> PerMember<T> perMember(java.util.function.Function<T, Object> endpoint) { return new PerMember<>(endpoint); }
     public static List<Bound> current() {
         List<Bound> bounds = CURRENT.get();
         return bounds == null ? List.of() : bounds;
@@ -53,15 +62,21 @@ public final class QuantumInvocationBounds {
     private static List<Bound> expand(List<Bound> bounds) {
         List<Bound> captured = new ArrayList<>();
         for (Bound bound : bounds) {
-            if (bound.minimum() != null && bound.maximum() != null
-                    && compare(bound.minimum(), bound.maximum(), bound.adapter()) > 0)
-                SourceTransactionBoundary.rejectCurrent("QUANTUM_INTERVAL_INVALID");
+            boolean perMember = bound.minimum() instanceof PerMember<?> || bound.maximum() instanceof PerMember<?>;
+            if (!perMember) checkInterval(bound.minimum(), bound.maximum(), bound.adapter());
             for (Object member : members(bound.participant())) {
                 if (member == null) throw new IllegalStateException("QUANTUM_PARTICIPANT_REQUIRED");
-                captured.add(new Bound(member, bound.property(), bound.minimum(), bound.maximum(), bound.adapter()));
+                Object minimum = bound.minimum() instanceof PerMember<?> function ? function.at(member) : bound.minimum();
+                Object maximum = bound.maximum() instanceof PerMember<?> function ? function.at(member) : bound.maximum();
+                if (perMember) checkInterval(minimum, maximum, bound.adapter());
+                captured.add(new Bound(member, bound.property(), minimum, maximum, bound.adapter()));
             }
         }
         return List.copyOf(captured);
+    }
+    private static void checkInterval(Object minimum, Object maximum, com.servpp.service.numeric.NumericAdapter<?> adapter) {
+        if (minimum != null && maximum != null && compare(minimum, maximum, adapter) > 0)
+            SourceTransactionBoundary.rejectCurrent("QUANTUM_INTERVAL_INVALID");
     }
     private static List<Object> members(Object participant) {
         if (participant == null) throw new IllegalStateException("QUANTUM_PARTICIPANT_REQUIRED");

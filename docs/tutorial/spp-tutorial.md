@@ -487,6 +487,20 @@ atomic calculate applyPercentage(Pct) { Pct.amount = ceil(Pct.base * #Pct.text /
 See [string operators v1](../requirements/string-operators-v1.md) for the
 exact rules.
 
+### Work with dates, negative numbers and object literals
+
+- `Date` fields use operators: `due = start + 30 days`, `start + 2 months`,
+  `(end - start) / 1 day`, `a < b`, `d in [a, b]` (inclusive) and the read-only
+  properties `d.year`, `d.dayOfWeek`, `d.monthEnd` and so on. Adding months
+  clamps to the end of the month.
+- A constant may be negative (`const int NOT_FOUND = -1;`) and `-x` works
+  everywhere.
+- `lines += {amount: fee};` appends a new element with the listed fields set.
+- On a collection, a call bound may read each member's own field:
+  `bounds { accounts.balance: [accounts.floor, null]; }`.
+
+See [dates, bounds, negatives v1](../requirements/dates-bounds-negatives-v1.md).
+
 ### Move a variable number of lines in one transaction
 
 A slip with several lines moves each line's units between two holders. Give the

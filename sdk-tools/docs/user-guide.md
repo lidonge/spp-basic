@@ -458,6 +458,10 @@ has the exact rules. These habits avoid the usual mistakes:
 `spp-basic explain SPP_TEXT_NUMBER_UNGUARDED` prints the explanation of a
 diagnostic code; the same works for the other `SPP_TEXT_*` codes.
 
+`spp-basic explain SPP_NUMERIC_UNASSIGNED` explains the warning for a numeric
+variable or field that is read before it is assigned. It never changes the
+generated code.
+
 ## Where each rule belongs
 
 The compiler enforces where business statements may appear. Keeping to these

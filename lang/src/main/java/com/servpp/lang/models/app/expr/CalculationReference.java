@@ -11,10 +11,18 @@ public final class CalculationReference extends Reference {
     public String filterReceiver;
     /** {@code length} or {@code isDigital} of a scalar String path. */
     public String textMember;
+    /** {@code year}, {@code monthEnd}, ... of a scalar Date path. */
+    public String dateMember;
+    /** A quantum bound endpoint's {@code collection.field}: the member field, read from each member of the bound collection. */
+    public SppLocalVar boundMemberField;
     @Override public String getExpr() {
         if (textMember != null) {
             String path = getValue().substring(0, getValue().length() - textMember.length() - 1);
             return "com.servpp.service.runtime.SppText." + textMember + "(" + com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + path : path) + ")";
+        }
+        if (dateMember != null) {
+            String path = getValue().substring(0, getValue().length() - dateMember.length() - 1);
+            return "com.servpp.service.runtime.SppDates." + dateMember + "(" + com.servpp.lang.general.NameUtil.getNameCall(local ? "$sppLocal_" + path : path) + ")";
         }
         if (filterReceiver != null)
             return com.servpp.lang.general.NameUtil.getNameCall(filterReceiver + "." + getValue());

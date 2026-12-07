@@ -111,6 +111,8 @@ public final class BusinessCalculationCompiler {
             }
             return control;
         }
+        if (ctx.calculationAssignment() != null && ctx.calculationAssignment().objectLiteral() != null)
+            return appendLiteral(ctx.calculationAssignment(), domain);
         if (ctx.calculationAssignment() != null) { return assignment(ctx.calculationAssignment(), domain); }
         if (ctx.calculationLocal() != null) { return local(ctx.calculationLocal(), domain); }
         return new CalculationControl(keyword.equals("break") ? CalculationControl.Kind.BREAK
@@ -178,7 +180,46 @@ public final class BusinessCalculationCompiler {
         }
         return result;
     }
+    /**
+     * xs += {a: x, b: y} is a block that builds the element (new T(), so unlisted fields keep their defaults and
+     * quantum fields start at 0), sets the listed fields with ordinary assignments and appends it with xs += element.
+     * The validator resolves T from xs, so field names and types are checked by the ordinary assignment rules.
+     */
+    private static CalculationControl appendLiteral(SppParser.CalculationAssignmentContext ctx, com.servpp.lang.models.SppDomain domain) {
+        String name = "$sppNew" + ctx.getStart().getStartIndex();
+        String location = sourceLocation(ctx.getStart());
+        var block = new CalculationControl(CalculationControl.Kind.BLOCK);
+        block.appendTarget = ctx.qualifiedName().getText();
+        block.sourceLocation = location;
+        var placeholder = new com.servpp.lang.models.SppClass("?");
+        var declaration = new CalculationControl(CalculationControl.Kind.LOCAL);
+        declaration.sourceLocation = location;
+        declaration.local = new com.servpp.lang.models.SppLocalVar(placeholder, name);
+        declaration.condition = new ParticipantConstruction(placeholder);
+        block.body.add(declaration);
+        var seen = new java.util.HashSet<String>();
+        for (var field : ctx.objectLiteral().objectField()) {
+            String fieldName = field.Identifier().getText();
+            if (!seen.add(fieldName))
+                throw new IllegalArgumentException(sourceLocation(field.getStart()) + " Field " + fieldName + " appears twice in the object literal.");
+            block.literalFields.add(fieldName);
+            var assign = mappedAssignment(name + "." + fieldName, expression(field.expression(), domain), sourceLocation(field.getStart()));
+            block.body.add(assign);
+        }
+        AssignOperation append = new AssignOperation();
+        append.setAssoc("+");
+        append.setType(IOperation.Opers_Type.Double);
+        AssignExpression add = new AssignExpression();
+        add.setOperation(append);
+        add.sourceLocation = location;
+        add.setLeft(reference(block.appendTarget));
+        add.setRight(reference(name));
+        block.body.add(add);
+        return block;
+    }
     private static AssignExpression assignment(SppParser.CalculationAssignmentContext ctx, com.servpp.lang.models.SppDomain domain) {
+        if (ctx.objectLiteral() != null)
+            throw new IllegalArgumentException(sourceLocation(ctx.getStart()) + " xs += {...} is a statement of its own, not a loop update.");
         AssignOperation operator = new AssignOperation();
         String text = ctx.getChild(1).getText();
         if (ctx.expression() == null) { text = ctx.getText().contains("++") ? "+=" : "-="; }
@@ -240,6 +281,9 @@ public final class BusinessCalculationCompiler {
 
     /** Internal names of the string operators; they cannot be written as SPP function names. */
     public static final String TEXT_NUMBER = "#", TEXT_AT = "<i>", TEXT_SLICE = "<i:j>", TEXT_IN = " in";
+
+    /** Internal names of the date operators: {@code n days} (also @months, @years) and {@code d in [a, b]}. */
+    public static final String DATE_DAYS = "@days", DATE_MONTHS = "@months", DATE_YEARS = "@years", DATE_IN = "@in";
 
     private static Literal nullLiteral() { Literal result = new Literal(); result.setValue("null"); return result; }
 
@@ -344,6 +388,25 @@ public final class BusinessCalculationCompiler {
             if (pure) throw new IllegalArgumentException("Take expressions cannot use string operators.");
             var call = new CalculationFunction(TEXT_NUMBER, List.of(expression(number.expression(), domain, referenceName, false, filter)));
             call.sourceLocation = sourceLocation(number.getStart());
+            return call;
+        }
+        if (ctx instanceof SppParser.QuantityExprContext quantity) {
+            if (pure) throw new IllegalArgumentException("Take expressions cannot use date operators.");
+            String unit = quantity.Identifier().getText();
+            var call = new CalculationFunction("@" + (unit.endsWith("s") ? unit : unit + "s"),
+                    List.of(expression(quantity.expression(), domain, referenceName, false, filter)));
+            call.sourceLocation = sourceLocation(quantity.Identifier().getSymbol());
+            return call;
+        }
+        if (ctx instanceof SppParser.RangeExprContext range) {
+            throw new IllegalArgumentException(sourceLocation(range.getStart()) + " A range [a, b] is only valid after in: d in [a, b].");
+        }
+        if (ctx instanceof SppParser.InExprContext in && in.expression(1) instanceof SppParser.RangeExprContext range) {
+            if (pure) throw new IllegalArgumentException("Take expressions cannot use date operators.");
+            var call = new CalculationFunction(DATE_IN, List.of(expression(in.expression(0), domain, referenceName, false, filter),
+                    expression(range.expression(0), domain, referenceName, false, filter),
+                    expression(range.expression(1), domain, referenceName, false, filter)));
+            call.sourceLocation = sourceLocation(in.Identifier().getSymbol());
             return call;
         }
         if (ctx instanceof SppParser.InExprContext in) {

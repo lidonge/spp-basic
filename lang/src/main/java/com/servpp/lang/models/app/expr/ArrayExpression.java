@@ -12,6 +12,8 @@ public final class ArrayExpression extends Expression {
     SppLocalVar field;
     /** {@code length} or {@code isDigital} of a String-valued source such as {@code s<i:j>}. */
     String textMember;
+    /** A date property (year, monthEnd, ...) of a Date-valued source such as {@code (d + 1 month).year}. */
+    String dateMember;
 
     public ArrayExpression(IExpression source, IExpression condition, String member, String elementName) {
         this.source = source;

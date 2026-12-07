@@ -58,7 +58,7 @@ prefabStatement
 prefabReturn : {getCurrentToken().getText().equals("return")}? Identifier;
 
 constantDeclaration
-    : 'const' primitiveType Identifier '=' literal ';'
+    : 'const' primitiveType Identifier '=' constantSign=('-' | '+')? literal ';'
     ;
 enumeration
     : 'Enum' Identifier '{' enumBody '}'
@@ -246,7 +246,8 @@ calculationUpdates
     ;
 
 calculationAssignment
-    : qualifiedName ('=' | '+=' | '-=' | '*=' | '/=' | '%=') expression
+    : qualifiedName '+=' objectLiteral
+    | qualifiedName ('=' | '+=' | '-=' | '*=' | '/=' | '%=') expression
     | qualifiedName ('++' | '--')
     | ('++' | '--') qualifiedName
     ;
@@ -260,6 +261,15 @@ primaryExpr
 
 participantConstruction
     : 'new' Identifier ('(' ')' | '[' ']' '{' (expression (',' expression)*)? '}')
+    ;
+
+// xs += {amount: fee}; appends a new element with the listed fields set; the other fields keep their defaults.
+objectLiteral
+    : '{' (objectField (',' objectField)*)? '}'
+    ;
+
+objectField
+    : Identifier ':' expression
     ;
 
 calculationFunction

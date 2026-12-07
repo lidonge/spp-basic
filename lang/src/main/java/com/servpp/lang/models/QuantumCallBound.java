@@ -8,6 +8,8 @@ public final class QuantumCallBound {
     public final IExpression minimum, maximum;
     public SppLocalVar participant;
     public String participantPath, property;
+    /** An endpoint that reads a field of each member of a collection participant (accounts.floor) is evaluated per member. */
+    public boolean perMemberMinimum, perMemberMaximum;
     public QuantumCallBound(String path, IExpression minimum, IExpression maximum) {
         this.path = path; this.minimum = minimum; this.maximum = maximum;
     }

@@ -94,6 +94,9 @@ public interface IFileGenerator extends IConstance {
             case "date":
                 ret = "date-time";
                 break;
+            case "Date":
+                ret = "date";
+                break;
             case "short":
             case "int":
                 ret = "int32";

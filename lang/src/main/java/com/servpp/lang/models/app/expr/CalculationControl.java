@@ -23,6 +23,9 @@ public final class CalculationControl implements IJavaStatement {
     public PickMode pickMode = PickMode.ONE;
     public final List<PickKey> pickKeys = new ArrayList<>();
     public String collectionName;
+    /** For a block built from {@code xs += {a: x}}: the collection path and the listed field names. */
+    public String appendTarget;
+    public final List<String> literalFields = new ArrayList<>();
     private IContainer parent;
     public CalculationControl(Kind kind) { this.kind = kind; }
     public List<IJavaStatement> children() {

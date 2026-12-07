@@ -78,6 +78,67 @@ final class ReviewValues {
             }
         }
         checkNode(source, body, variables, body instanceof CalculationBodyContext);
+        if (body instanceof CalculationBodyContext) checkUnassigned(source, body, new HashMap<>(), new java.util.HashSet<>());
+    }
+
+    private static final java.util.Set<String> NUMERIC_TYPES = java.util.Set.of("short", "int", "long", "float", "double",
+            "decimal", "BigDecimal", "BigInteger");
+
+    private static boolean numericType(String type) {
+        if (type == null || type.startsWith("quantum") || type.endsWith("[]")) return false;
+        int paren = type.indexOf('(');
+        return NUMERIC_TYPES.contains(paren < 0 ? type : type.substring(0, paren));
+    }
+
+    /**
+     * Lint only: a numeric local declared without a value, or a numeric field of a local created with new T(), that is
+     * read before any assignment in the text. It then holds 0 (or null for a field of a stored model), which is rarely meant.
+     * Any earlier assignment, even one in a branch, counts as an assignment, so the warning never fires on a guarded path.
+     */
+    private void checkUnassigned(RedundancyLint.Source source, org.antlr.v4.runtime.tree.ParseTree node,
+                                 Map<String, String> fresh, java.util.Set<String> pending) {
+        if (node instanceof CalculationLocalContext local) {
+            String type = local.getChild(0).getText();
+            boolean array = local.children.stream().anyMatch(c -> c.getText().equals("["));
+            for (int i = 0; i < local.getChildCount(); i++) {
+                if (!(local.getChild(i) instanceof org.antlr.v4.runtime.tree.TerminalNode id)
+                        || id.getSymbol().getType() != SppParser.Identifier || id == local.getChild(0)) continue;
+                boolean initialised = i + 1 < local.getChildCount() && local.getChild(i + 1).getText().equals("=");
+                String name = id.getText();
+                pending.remove(name);
+                if (initialised) {
+                    var value = (ExpressionContext) local.getChild(i + 2);
+                    checkUnassigned(source, value, fresh, pending);
+                    if (!array && local.primitiveType() == null && value instanceof PrimExprContext primary
+                            && primary.primaryExpr().participantConstruction() != null
+                            && primary.primaryExpr().participantConstruction().getChildCount() == 4) {
+                        fresh.put(name, type);
+                        for (var field : fields.getOrDefault(type, Map.of()).entrySet())
+                            if (numericType(field.getValue())) pending.add(name + "." + field.getKey());
+                    }
+                } else if (!array && numericType(type)) pending.add(name);
+            }
+            return;
+        }
+        if (node instanceof CalculationAssignmentContext assignment) {
+            String target = assignment.qualifiedName().getText();
+            boolean plain = assignment.getChild(1).getText().equals("=");
+            var rhs = assignment.expression();
+            if (rhs != null) checkUnassigned(source, rhs, fresh, pending);
+            if (assignment.objectLiteral() != null) checkUnassigned(source, assignment.objectLiteral(), fresh, pending);
+            if (!plain && pending.remove(target))
+                warnUnassigned(source, assignment.qualifiedName().getStart(), target);
+            if (plain) pending.remove(target);
+            return;
+        }
+        if (node instanceof PrimaryExprQualifiedContext qualified && pending.remove(qualified.getText()))
+            warnUnassigned(source, qualified.getStart(), qualified.getText());
+        for (int i = 0; i < node.getChildCount(); i++) checkUnassigned(source, node.getChild(i), fresh, pending);
+    }
+
+    private void warnUnassigned(RedundancyLint.Source source, Token token, String name) {
+        reporter.warn(source, token, "SPP_NUMERIC_UNASSIGNED", name + " is read before it is assigned, so it still holds its default "
+                + "(0 for a variable, 0 or null for a field). Assign it first, or give the variable a value where it is declared.");
     }
 
     private void checkNode(RedundancyLint.Source source, ParserRuleContext node, Map<String, String> variables, boolean calculation) {

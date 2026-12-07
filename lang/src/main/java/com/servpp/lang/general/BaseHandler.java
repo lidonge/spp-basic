@@ -38,7 +38,13 @@ public abstract class BaseHandler implements
     @Override public void enterConstantDeclaration(SppParser.ConstantDeclarationContext ctx) {
         String name = ctx.Identifier().getText();
         var type = getSppDomain().getSppClass(null, ctx.primitiveType().getText());
-        var constant = new com.servpp.lang.models.SppConstant(type, name, getSppDomain().getName(), ctx.literal().getText());
+        String literalText = ctx.literal().getText();
+        if (ctx.constantSign != null) {
+            if (ctx.literal().IntegerLiteral() == null && ctx.literal().FloatingPointLiteral() == null)
+                logSppError(ctx, "A sign is only allowed before a numeric constant literal.");
+            else if (ctx.constantSign.getText().equals("-")) literalText = "-" + literalText;
+        }
+        var constant = new com.servpp.lang.models.SppConstant(type, name, getSppDomain().getName(), literalText);
         if (getSppDomain().getConstants().putIfAbsent(name, constant) != null)
             logSppError(ctx, "Duplicate business constant " + name);
     }

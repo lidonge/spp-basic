@@ -1098,13 +1098,23 @@ public class SppService extends SppClass{
                 + getParameterNamesJava() + " })) return;";
     }
 
+    /** An endpoint that reads {@code collection.field} becomes a function of the member; the runtime applies it to each member. */
+    private static String perMember(com.servpp.lang.models.app.expr.NumericJavaRenderer renderer, QuantumCallBound bound,
+                                    com.servpp.lang.models.app.expr.IExpression endpoint, boolean perMember) {
+        var element = (SppClass) bound.participant.getType();
+        String value = renderer.boundEndpoint(endpoint, element.getField(bound.property));
+        if (!perMember) return value;
+        return "com.servpp.service.transaction.QuantumInvocationBounds.perMember((" + renderer.elementJavaType(element) + " "
+                + com.servpp.lang.models.app.expr.BusinessCalculationValidator.BOUND_MEMBER + ") -> (Object) (" + value + "))";
+    }
+
     private String quantumBoundsExpression(SppServiceCall call) {
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(this);
         String intervals = call.getQuantumBounds().stream().map(bound ->
             "new com.servpp.service.transaction.QuantumInvocationBounds.Bound("
             + NameUtil.getNameCall(bound.participantPath) + ", \"" + bound.property + "\", "
-            + renderer.boundEndpoint(bound.minimum, ((SppClass) bound.participant.getType()).getField(bound.property))
-            + ", " + renderer.boundEndpoint(bound.maximum, ((SppClass) bound.participant.getType()).getField(bound.property))
+            + perMember(renderer, bound, bound.minimum, bound.perMemberMinimum)
+            + ", " + perMember(renderer, bound, bound.maximum, bound.perMemberMaximum)
             + ", " + renderer.boundAdapter(((SppClass) bound.participant.getType()).getField(bound.property)) + ")")
             .collect(Collectors.joining(", "));
         return "java.util.List.of(" + intervals + ")";

@@ -15,9 +15,10 @@ public final class SppConstant extends SppLocalVar {
         String value = literal;
         if ("java.math.BigDecimal".equals(getJavaType())) value = "new java.math.BigDecimal(\"" + literal + "\")";
         if ("java.math.BigInteger".equals(getJavaType())) value = "new java.math.BigInteger(\"" + literal + "\")";
-        if (needsLongSuffix()) value = literal + "L";
+        if (needsLongSuffix()) value = literal.startsWith("-") ? "(" + literal + "L)" : literal + "L";
         if ("String".equals(getType().getName()))
             return "com.servpp.service.runtime.InternationalizedConstants.stringValue(\"" + getQualifiedName() + "\", " + value + ")";
+        else if (value.startsWith("-")) value = "(" + value + ")";
         return value;
     }
     /** An integer literal outside the int range is not a valid Java int literal; it must carry L. */

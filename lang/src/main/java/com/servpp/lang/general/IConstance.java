@@ -17,12 +17,12 @@ public interface IConstance {
     static final String[] primaryTypes = new String[]{
             "boolean", "char", "String"
             , "short", "int", "long"
-            , "float", "double","decimal","BigDecimal","BigInteger","DateTime"};
+            , "float", "double","decimal","BigDecimal","BigInteger","DateTime","Date"};
 
     static final JDBCType[] jdbcTypes = new JDBCType[]{
             JDBCType.BOOLEAN, JDBCType.CHAR, JDBCType.VARCHAR
             , JDBCType.SMALLINT, JDBCType.INTEGER, JDBCType.BIGINT
-            , JDBCType.FLOAT, JDBCType.DOUBLE,JDBCType.DECIMAL,JDBCType.DECIMAL,JDBCType.NUMERIC,JDBCType.TIMESTAMP};
+            , JDBCType.FLOAT, JDBCType.DOUBLE,JDBCType.DECIMAL,JDBCType.DECIMAL,JDBCType.NUMERIC,JDBCType.TIMESTAMP,JDBCType.DATE};
 
     public static enum ServiceType {
         query, check, calculate, update, unknown

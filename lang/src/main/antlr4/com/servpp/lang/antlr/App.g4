@@ -673,7 +673,7 @@ defaultValue
     ;
 
 defaultValueliteral
-    : literal
+    : '-'? literal
     ;
 override
     : '=' Identifier

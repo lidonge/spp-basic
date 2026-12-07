@@ -14,8 +14,11 @@ public class OperationExpression extends Expression implements IOperationExpress
     IExpression right;
     IOperation operation;
 
-    enum Ordering { TEXT, ENUM }
+    enum Ordering { TEXT, ENUM, DATE }
     Ordering ordering;
+    /** Date arithmetic and equality chosen by the validator: d + q, d - q, d - d, span / q, d == d. */
+    enum DateOp { PLUS, MINUS, DIFFERENCE, DIVIDE, EQUALITY }
+    DateOp dateOp;
     int collectionDimension;
     com.servpp.lang.models.SppField collectionPolicy;
     private com.servpp.lang.lint.RepairDiagnostic.Location operatorLocation;

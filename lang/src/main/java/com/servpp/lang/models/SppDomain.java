@@ -955,8 +955,8 @@ public class SppDomain {
                         break;
                     }
                     if (bound.participant == null) errors.add(label + "interval must target a quantum attribute of a passed participant: " + bound.path);
-                    errors.addAll(new com.servpp.lang.models.app.expr.BusinessCalculationValidator(scene).validateBoundEndpoint(bound.minimum));
-                    errors.addAll(new com.servpp.lang.models.app.expr.BusinessCalculationValidator(scene).validateBoundEndpoint(bound.maximum));
+                    errors.addAll(new com.servpp.lang.models.app.expr.BusinessCalculationValidator(scene).validateBoundEndpoint(bound.minimum, bound, true));
+                    errors.addAll(new com.servpp.lang.models.app.expr.BusinessCalculationValidator(scene).validateBoundEndpoint(bound.maximum, bound, false));
                 }
             }
             for (var children : statementChildren(statement)) validateQuantumCallBounds(scene, children, errors);

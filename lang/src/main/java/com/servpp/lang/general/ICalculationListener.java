@@ -71,6 +71,14 @@ public interface ICalculationListener extends SppListener {
     @Override default void exitRightIncDecExpr(SppParser.RightIncDecExprContext ctx) { }
     @Override default void enterSubstringExpr(SppParser.SubstringExprContext ctx) { }
     @Override default void exitSubstringExpr(SppParser.SubstringExprContext ctx) { }
+    @Override default void enterQuantityExpr(SppParser.QuantityExprContext ctx) { }
+    @Override default void exitQuantityExpr(SppParser.QuantityExprContext ctx) { }
+    @Override default void enterRangeExpr(SppParser.RangeExprContext ctx) { }
+    @Override default void exitRangeExpr(SppParser.RangeExprContext ctx) { }
+    @Override default void enterObjectLiteral(SppParser.ObjectLiteralContext ctx) { }
+    @Override default void exitObjectLiteral(SppParser.ObjectLiteralContext ctx) { }
+    @Override default void enterObjectField(SppParser.ObjectFieldContext ctx) { }
+    @Override default void exitObjectField(SppParser.ObjectFieldContext ctx) { }
     @Override default void enterInExpr(SppParser.InExprContext ctx) { }
     @Override default void exitInExpr(SppParser.InExprContext ctx) { }
     @Override default void enterTextIndex(SppParser.TextIndexContext ctx) { }

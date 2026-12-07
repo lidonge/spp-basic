@@ -66,7 +66,7 @@ public final class DomainDeploymentValidator {
                 boolean valid = "String".equals(type) ? value.startsWith("\"")
                         : "boolean".equals(type) ? value.equals("true") || value.equals("false")
                         : "char".equals(type) ? value.startsWith("'")
-                        : com.servpp.lang.models.app.NumericBinding.isNumeric(type) && value.matches("[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
+                        : com.servpp.lang.models.app.NumericBinding.isNumeric(type) && value.matches("-?[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?");
                 if (!valid) errors.add(domain.getName() + ": incompatible literal for constant " + constant.getName());
             }
             domain.getRuleBlock().getApplicationDeployments().forEach((name, deployed) -> {
