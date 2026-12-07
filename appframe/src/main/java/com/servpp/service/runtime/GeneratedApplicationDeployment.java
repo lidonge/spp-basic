@@ -30,7 +30,8 @@ public final class GeneratedApplicationDeployment {
         var allPhysical = new java.util.LinkedHashMap<String,Properties>(domainPhysical);
         for (String domain : applications.getProperty("sourceDomains",String.join(",",domains)).split(","))
             allPhysical.putIfAbsent(domain,read("/META-INF/spp/domains/"+domain+"/physical.properties",true));
-        if (DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical))
+        boolean perDomainStores = extensionCoordinated(applications, prefix, domainPhysical);
+        if (DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical) && !perDomainStores)
             unifyLocalQuantumStores(domainPhysical);
         Properties ddl = new Properties(), physical = new Properties(), services = new Properties(), roles = new Properties(), web = new Properties();
         roles.setProperty("roleParticipant.count", "0");
@@ -38,7 +39,9 @@ public final class GeneratedApplicationDeployment {
         for (String domain : domains) {
             String root = "/META-INF/spp/domains/" + domain + "/";
             merge(ddl, read(root + "app-ddl.properties", true));
-            merge(physical, domainPhysical.get(domain));
+            merge(physical, perDomainStores
+                    ? perDomainStore(domainPhysical.get(domain), applications.getProperty(prefix + "quantumResource"), domain)
+                    : domainPhysical.get(domain));
             merge(services, read(root + "services.properties", true));
             appendIndexed(roles, read(root + "role-participants.properties", true), "roleParticipant");
             Properties entries = read(root + "web.properties", true);
@@ -89,6 +92,44 @@ public final class GeneratedApplicationDeployment {
             } else throw new IllegalStateException("APP_SHARED_RESOURCE_CONFIGURATION_CONFLICT: " + name);
         }
     }
+    /**
+     * True when every quantum-owning domain's store is a closed-module store that settles a cross-domain transfer itself
+     * under the APP quantum system (for example per-domain TCC stores on one DTM coordinator): those stores stay per
+     * domain and are not unified into one LOCAL store.
+     */
+    static boolean extensionCoordinated(Properties applications, String prefix, Map<String, Properties> domains) {
+        String system = applications.getProperty(prefix + "quantumSystem");
+        String resource = applications.getProperty(prefix + "quantumResource");
+        if (system == null || resource == null) return false;
+        boolean any = false;
+        for (Properties domain : domains.values()) {
+            if (domain.getProperty("quantumStores", "").isBlank()) continue;
+            if (DeploymentContracts.extensionCoordinatorIdentity(system, domain, "quantumStore." + resource + ".") == null) return false;
+            any = true;
+        }
+        return any;
+    }
+
+    /**
+     * The domain's physical catalog with its quantum store {@code resource} renamed {@code resource_domain}: each domain
+     * keeps its own store (its own database) in the merged process catalog, and the closed module binds them together.
+     */
+    static Properties perDomainStore(Properties domain, String resource, String domainName) {
+        String renamed = resource + "_" + domainName, root = "quantumStore." + resource + ".";
+        Properties result = new Properties();
+        for (String key : domain.stringPropertyNames()) {
+            String value = domain.getProperty(key);
+            if (key.startsWith(root)) result.setProperty("quantumStore." + renamed + "." + key.substring(root.length()), value);
+            else if (key.equals("quantumStores"))
+                result.setProperty(key, String.join(",", java.util.Arrays.stream(value.split(","))
+                        .map(name -> name.trim().equals(resource) ? renamed : name.trim()).toList()));
+            else if (key.startsWith("backend.") && (key.endsWith(".quantumStore") || key.endsWith(".config.quantumStore"))
+                    && resource.equals(value.trim())) result.setProperty(key, renamed);
+            else result.setProperty(key, value);
+        }
+        return result;
+    }
+
     /** The deployment contract has already checked that these aliases share one JDBC store or one QService. */
     static void unifyLocalQuantumStores(Map<String, Properties> domains) {
         Properties owner = domains.values().stream()

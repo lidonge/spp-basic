@@ -8702,6 +8702,15 @@ public class LocalGeneratedServiceRuntime {
                     .flatMap(factory -> factory.factLedger(installed));
             if (ledger.isPresent()) return ledger.get();
         }
+        // Stores of one closed-module adapter (for example TCC settlement): its factory supplies the committed reads.
+        if (!stores.isEmpty() && stores.stream().map(PhysicalRuntimeCatalog.QuantumStore::adapterName).distinct().count() == 1) {
+            var factory = com.servpp.service.extension.QuantumStoreAdapterFactory.find(stores.get(0).adapterName());
+            var installed = physicalRuntime.getQuantumAccessAdapter();
+            if (factory.isPresent() && !(installed instanceof com.servpp.service.extension.MissingQuantumStoreAdapter)) {
+                var ledger = factory.get().factLedger(installed);
+                if (ledger.isPresent()) return ledger.get();
+            }
+        }
         throw new IllegalStateException("REPOSITORY_QUANTUM_FACT_PROJECTION_BACKEND_UNSUPPORTED");
     }
 
