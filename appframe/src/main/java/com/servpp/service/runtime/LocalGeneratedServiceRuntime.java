@@ -9284,7 +9284,8 @@ public class LocalGeneratedServiceRuntime {
                     configuration.get("driverClassName"),
                     configuration.get("datasourceUrl"),
                     firstNonBlank(configuration.get("username"), configuration.get("user")),
-                    configuration.get("password"),configuration.get("schema"));
+                    configuration.get("password"),configuration.get("schema"))
+                    .pooling(configuration.get("connectionPool"), configuration.get("connectionPoolMaxSize"));
             return backend
                     .flatMap(item -> physicalBackendRegistry.adapterFor(item.adapterName()))
                     .map(adapter -> adapter.wrapDataSource(backendName, resourceKind, resourceName, rawDataSource))

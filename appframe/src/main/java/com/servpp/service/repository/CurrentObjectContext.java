@@ -92,7 +92,7 @@ public final class CurrentObjectContext {
 
     private static void find(Object value, String objectType, String objectIdPath, Map<Object, Boolean> visited,
                              List<Object> matches) {
-        if (value == null || isLeafType(value.getClass()) || visited.put(value, Boolean.TRUE) != null) {
+        if (value == null || PLANS.get(value.getClass()).leaf() || visited.put(value, Boolean.TRUE) != null) {
             return;
         }
         Class<?> type = value.getClass();
@@ -116,15 +116,44 @@ public final class CurrentObjectContext {
         findFromFields(value, objectType, objectIdPath, visited, matches);
     }
 
+    /** Per-class traversal plan: the public bean accessors and instance fields, looked up and opened once. */
+    private record Plan(boolean leaf, Method[] accessors, Field[] fields) { }
+
+    private static final ClassValue<Plan> PLANS = new ClassValue<>() {
+        @Override
+        protected Plan computeValue(Class<?> type) {
+            if (isLeafType(type)) return new Plan(true, new Method[0], new Field[0]);
+            List<Method> accessors = new ArrayList<>();
+            for (Method method : type.getMethods()) {
+                if (method.getParameterCount() != 0
+                        || method.getReturnType() == Void.TYPE
+                        || method.getDeclaringClass() == Object.class
+                        || Modifier.isStatic(method.getModifiers())) {
+                    continue;
+                }
+                accessors.add(method);
+            }
+            List<Field> fields = new ArrayList<>();
+            Class<?> current = type;
+            while (current != null && current != Object.class) {
+                for (Field field : current.getDeclaredFields()) {
+                    if (Modifier.isStatic(field.getModifiers())) continue;
+                    try {
+                        field.setAccessible(true);
+                    } catch (RuntimeException inaccessible) {
+                        continue; // Reading such a field always failed and was skipped.
+                    }
+                    fields.add(field);
+                }
+                current = current.getSuperclass();
+            }
+            return new Plan(false, accessors.toArray(Method[]::new), fields.toArray(Field[]::new));
+        }
+    };
+
     private static void findFromAccessors(Object value, String objectType, String objectIdPath,
                                           Map<Object, Boolean> visited, List<Object> matches) {
-        for (Method method : value.getClass().getMethods()) {
-            if (method.getParameterCount() != 0
-                    || method.getReturnType() == Void.TYPE
-                    || method.getDeclaringClass() == Object.class
-                    || Modifier.isStatic(method.getModifiers())) {
-                continue;
-            }
+        for (Method method : PLANS.get(value.getClass()).accessors()) {
             try {
                 find(method.invoke(value), objectType, objectIdPath, visited, matches);
             } catch (ReflectiveOperationException ignored) {
@@ -135,20 +164,12 @@ public final class CurrentObjectContext {
 
     private static void findFromFields(Object value, String objectType, String objectIdPath,
                                        Map<Object, Boolean> visited, List<Object> matches) {
-        Class<?> current = value.getClass();
-        while (current != null && current != Object.class) {
-            for (Field field : current.getDeclaredFields()) {
-                if (Modifier.isStatic(field.getModifiers())) {
-                    continue;
-                }
-                try {
-                    field.setAccessible(true);
-                    find(field.get(value), objectType, objectIdPath, visited, matches);
-                } catch (ReflectiveOperationException | RuntimeException ignored) {
-                    // Continue scanning other fields.
-                }
+        for (Field field : PLANS.get(value.getClass()).fields()) {
+            try {
+                find(field.get(value), objectType, objectIdPath, visited, matches);
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Continue scanning other fields.
             }
-            current = current.getSuperclass();
         }
     }
 
