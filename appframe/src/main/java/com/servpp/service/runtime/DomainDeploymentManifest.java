@@ -52,11 +52,16 @@ public record DomainDeploymentManifest(String environment, String transactionMod
         return PhysicalRuntimeCatalog.resolveConfigValue(values.getProperty(key,""));
     }
     public void requireCompatible(DomainDeploymentManifest peer,String domain) {
-        if (!Objects.equals(environment,peer.environment) || !Objects.equals(transactionMode,peer.transactionMode)
-                || !Objects.equals(quantumSystem,peer.quantumSystem) || !Objects.equals(quantumResource,peer.quantumResource)
-                || !Objects.equals(quantumIdentity,peer.quantumIdentity) || !Objects.equals(transactionIdentity,peer.transactionIdentity)
-                || !peer.domains.contains(domain))
-            throw new IllegalStateException("REMOTE_DOMAIN_DEPLOYMENT_CONTRACT_MISMATCH: "+domain);
+        String field = !Objects.equals(environment,peer.environment) ? "environment"
+                : !Objects.equals(transactionMode,peer.transactionMode) ? "transactionMode"
+                : !Objects.equals(quantumSystem,peer.quantumSystem) ? "quantumSystem"
+                : !Objects.equals(quantumResource,peer.quantumResource) ? "quantumResource"
+                : !Objects.equals(quantumIdentity,peer.quantumIdentity) ? "quantumIdentity"
+                : !Objects.equals(transactionIdentity,peer.transactionIdentity) ? "transactionIdentity"
+                : !peer.domains.contains(domain) ? "domains" : null;
+        if (field != null)
+            // Name the differing contract field (never its value: identities may carry datasource credentials).
+            throw new IllegalStateException("REMOTE_DOMAIN_DEPLOYMENT_CONTRACT_MISMATCH: "+domain+" ("+field+")");
         for (String service : DomainServiceRouter.catalog(domain).stringPropertyNames()) {
             Service expected = DomainServiceRouter.prototype(service);
             if (expected instanceof GeneratedServiceKindProvider kind && kind.getGeneratedServiceKind() != GeneratedServiceKind.SCENARIO
