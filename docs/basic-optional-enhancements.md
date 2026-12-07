@@ -26,8 +26,10 @@ Other optional configurations have explicit basic behavior:
   adapters are not substituted.
 - Missing automatic partial-update provider: retain basic full-fact updates and
   revision protection. Explicit custom technical bindings remain authoritative.
-- Missing automatic update scheduler: serial automatic updates; explicit SPP
-  parallel semantics are unchanged.
+- Automatic update scheduler: not optional any more. The official scheduler
+  is part of Community and is the default; a registered
+  `UpdateSchedulingProvider` replaces it. Explicit SPP parallel semantics are
+  unchanged.
 - Missing official `InvocationTraceService` or `PartialUpdateService`: warn and
   omit only these allowlisted bindings and catalog entries. Present compatible
   services remain bound. Unknown/custom implementations are not ignored.

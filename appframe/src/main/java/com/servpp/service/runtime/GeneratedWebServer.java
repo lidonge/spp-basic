@@ -81,7 +81,21 @@ public final class GeneratedWebServer implements AutoCloseable {
         } catch (Exception failure) {
             Throwable cause = failure;
             while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
-            json(exchange, 400, Map.of("error", cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage()));
+            String detail = cause.getMessage() == null ? cause.getClass().getSimpleName() : cause.getMessage();
+            switch (FailureClassification.classify(failure)) {
+                case OUTCOME_UNKNOWN -> {
+                    // The attempt may have taken effect or may still be completing: only a retry with the same key is safe.
+                    exchange.getResponseHeaders().set("Retry-After", "1");
+                    json(exchange, 503, Map.of("error", FailureClassification.OUTCOME_UNKNOWN, "detail", detail,
+                            "retry", "same-request-key"));
+                }
+                case INFRA_UNAVAILABLE -> {
+                    exchange.getResponseHeaders().set("Retry-After", "1");
+                    json(exchange, 503, Map.of("error", FailureClassification.INFRA_UNAVAILABLE, "detail", detail,
+                            "retry", "same-request-key"));
+                }
+                default -> json(exchange, 400, Map.of("error", detail));
+            }
         }
     }
     private String browserCaller(HttpExchange exchange) {

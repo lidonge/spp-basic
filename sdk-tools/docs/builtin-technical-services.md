@@ -21,7 +21,7 @@ through the public interfaces.
 | Property change tracking | `generator-enhanced` + `appframe-enhanced` | `propertyTracking`; regenerate models | Public model-extension contracts |
 | Partial-update field selection | `appframe-enhanced` | `partialUpdate`; update `before` interceptor | Full-field updates; custom selection possible |
 | Native MyBatis writes | `appframe-mybatis` | PHY `nativeUpdateExecutor` | Basic JDBC native writer |
-| Automatic update scheduling | `appframe-enhanced` | APP `ordinaryUpdates: PARALLEL` | Serial fallback; explicit SPP parallel remains available |
+| Automatic update scheduling | Public `appframe` (Community, default) | APP `ordinaryUpdates: PARALLEL` | Included: official scheduler runs updates in parallel; replaceable via `UpdateSchedulingProvider` |
 | Seata transaction integration | `appframe-seata` | Deployment/resource configuration | Public transaction interfaces and local runtime |
 | Basic optimistic conflict protection | Public `appframe` | `optimisticConcurrency`, enabled by default | Included; independent of paid optimizations |
 
@@ -224,6 +224,13 @@ Web ingress uses a browser identifier to scope duplicate handling and
 authenticated customer identity. Authentication and business authorization
 remain the host application's responsibilities.
 
+Web ingress status codes separate business answers from infrastructure. A business rejection keeps its 4xx status
+and its SPP code. `503 SPP_INFRA_UNAVAILABLE` means a store, peer domain or coordinator could not be reached
+and nothing took effect. `503 SPP_OUTCOME_UNKNOWN` means the attempt may have taken effect or may still be completing,
+for example while a saga compensation is in flight. Both carry `Retry-After`. Retry with the same
+`X-SPP-Request-Serial` and the same idempotency key, so that the retry meets the earlier attempt instead of acting
+twice. Other request failures stay `400`.
+
 Record-level value interceptors (`intercept Entity { insert: service -> field; }`, serial numbers and context
 identifiers) are described in the [user guide](user-guide.md#technical-values-serial-numbers-context-identifiers-and-interceptors).
 
@@ -355,9 +362,37 @@ application basicLedger {
 ```
 
 `ledgerResource` must already identify a compatible PHY backend. `SERIAL` is the
-default. Without an `UpdateSchedulingProvider`, the basic runtime falls back to
-serial automatic scheduling. Explicit SPP parallel constructs retain their own
-semantics; the optional optimizer is not their license gate.
+APP default. When APP requests `PARALLEL`, S++ Community runs automatic updates
+in parallel by default with the official scheduler (`OfficialUpdateScheduling`
+in the open `appframe`); no extra component is needed. To replace it, register
+exactly one `UpdateSchedulingProvider` under
+`META-INF/services/com.servpp.service.transaction.UpdateSchedulingProvider`; two
+registered providers fail with `UPDATE_SCHEDULING_PROVIDER_AMBIGUOUS`. Explicit
+SPP parallel constructs retain their own semantics.
+
+Automatic grouping applies only to contiguous runs of unannotated ordinary
+updates. A check or calculation between two updates is a barrier: the updates
+before it finish, it runs, and only then does the next run start, so updates on
+either side are never parallelised across it. Keep checks and calculations
+before or after the update run; interleaving them disables parallelism at that
+point, and the compiler warns with `SPP_PARALLEL_UPDATES_INTERLEAVED`. Queries,
+conditionals and nested or `REQUIRES_NEW` boundaries are barriers too.
+
+Explicit groups are honoured exactly. An explicit `serial { }` group inside a
+transaction is never parallelised and is a boundary: automatic grouping never
+reorders or merges updates across it. An explicit `parallel { }` group runs its
+members concurrently whether or not APP requests `ordinaryUpdates: PARALLEL`
+(it is not accepted inside a `transaction { }` block). For example, with
+`ordinaryUpdates: PARALLEL`:
+
+```spp
+transaction {
+    updateFirst; updateSecond;        // automatic run: in parallel
+    serial { updateThird; }           // explicit group: serial, a boundary
+    valid;                            // check: a barrier
+    updateFourth;                     // runs alone after the check
+}
+```
 
 The official scheduler operates on prepared built-in ordinary updates. Quantum
 work completes first within the applicable prepared segment. Updates touching

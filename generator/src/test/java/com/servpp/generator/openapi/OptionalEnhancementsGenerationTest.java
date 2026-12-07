@@ -84,7 +84,7 @@ public class OptionalEnhancementsGenerationTest {
         }
         assertEquals("jdbc", catalog(generated, "physical.properties").getProperty("config.requestIdempotencyAdapter"));
         generated.domain().getRuleBlock().setOrdinaryUpdates("PARALLEL");
-        assertTrue(new OptionalEnhancements().warnings(generated.domain()).toString().contains("automatic update scheduling uses serial execution"));
+        assertFalse(new OptionalEnhancements().warnings(generated.domain()).toString().contains("feature=ordinaryUpdates"));
         assertEquals("example.RequiredRequestStore", new OptionalEnhancements().requestAdapter("example.RequiredRequestStore"));
     }
 
