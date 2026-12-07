@@ -81,14 +81,19 @@ public final class GeneratedRoleIdentityContextBinder {
         if (roleValue == null) {
             return;
         }
-        String roleType = roleValue.getClass().getSimpleName();
-        List<RoleBindingPlan> rolePlans = plans.stream()
-                .filter(plan -> plan.roleType().equals(roleType))
-                .toList();
-        List<RoleBindingPlan> bindableRolePlans = rolePlans.stream()
-                .filter(plan -> roleBindingApplies(rootRequest, rolePath, roleType, plan))
-                .filter(plan -> roleBindingSidecarsDeclared(rootRequest, rolePath, plan))
-                .toList();
+        String roleType = SIMPLE_NAMES.get(roleValue.getClass());
+        List<RoleBindingPlan> rolePlans = plansFor(plans, roleType);
+        if (rolePlans.isEmpty()) {
+            // No take of this type: only its nested roles can bind.
+            attach(rootRequest, roleValue, rolePath, plans, visited);
+            return;
+        }
+        List<RoleBindingPlan> bindableRolePlans = BINDABLE.computeIfAbsent(
+                new BindableKey(rootRequest.getClass(), rolePath, roleType, rolePlans),
+                key -> rolePlans.stream()
+                        .filter(plan -> roleBindingApplies(rootRequest, rolePath, roleType, plan))
+                        .filter(plan -> roleBindingSidecarsDeclared(rootRequest, rolePath, plan))
+                        .toList());
         if (!bindableRolePlans.isEmpty()) {
             if (bindableRolePlans.stream()
                     .anyMatch(plan -> roleBindingSidecarContainersAvailable(rootRequest, rolePath, plan))) {
@@ -198,13 +203,45 @@ public final class GeneratedRoleIdentityContextBinder {
         return index == 0 ? value : null;
     }
 
+    /** Which takes can bind at a role path depends only on the request class (its sidecar getters), not on values. */
+    private record BindableKey(Class<?> requestType, String rolePath, String roleType, List<RoleBindingPlan> plans) { }
+
+    private static final java.util.concurrent.ConcurrentHashMap<BindableKey, List<RoleBindingPlan>> BINDABLE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static final ClassValue<String> SIMPLE_NAMES = new ClassValue<>() {
+        @Override protected String computeValue(Class<?> type) { return type.getSimpleName(); }
+    };
+
+    private static final ClassValue<Boolean> TRAVERSABLE = new ClassValue<>() {
+        @Override protected Boolean computeValue(Class<?> type) { return traversable(type); }
+    };
+
+    /** Plans grouped by role type, for the plan list last seen (the deployed catalog does not change per call). */
+    private static volatile java.util.Map.Entry<List<RoleBindingPlan>, java.util.Map<String, List<RoleBindingPlan>>> plansByType;
+
+    private static List<RoleBindingPlan> plansFor(List<RoleBindingPlan> plans, String roleType) {
+        var cached = plansByType;
+        if (cached == null || cached.getKey() != plans) {
+            var grouped = new java.util.HashMap<String, List<RoleBindingPlan>>();
+            for (RoleBindingPlan plan : plans) grouped.computeIfAbsent(plan.roleType(), ignored -> new ArrayList<>()).add(plan);
+            grouped.replaceAll((type, list) -> List.copyOf(list));
+            cached = java.util.Map.entry(plans, java.util.Map.copyOf(grouped));
+            plansByType = cached;
+        }
+        return cached.getValue().getOrDefault(roleType, List.of());
+    }
+
     private static boolean isTraversable(Object value) {
-        Class<?> type = value.getClass();
+        return TRAVERSABLE.get(value.getClass());
+    }
+
+    private static boolean traversable(Class<?> type) {
         if (type.isPrimitive() || type.isEnum() || WireMappedEnum.class.isAssignableFrom(type) || type.isArray()) {
             return false;
         }
-        if (value instanceof CharSequence || value instanceof Number || value instanceof Boolean
-                || value instanceof Character || value instanceof Iterable<?> || value instanceof java.util.Map<?, ?>) {
+        if (CharSequence.class.isAssignableFrom(type) || Number.class.isAssignableFrom(type) || type == Boolean.class
+                || type == Character.class || Iterable.class.isAssignableFrom(type) || java.util.Map.class.isAssignableFrom(type)) {
             return false;
         }
         Package valuePackage = type.getPackage();
