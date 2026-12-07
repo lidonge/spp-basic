@@ -98,6 +98,9 @@ public class Gen implements Bench.Workload {
             var req = new PostCardTransactionRequest();
             var f = new PostingFacts(); f.setPositionId(account); f.setCardFound(true); f.setAccountFound(true); f.setExpired(false);
             f.setAmount(1L); f.setCreditLimit(Long.MAX_VALUE / 4);
+            // the front end supplies the facts decidePosting reads (as the CardDemo scenario runner does)
+            long seed = SEED.longValueExact();
+            f.setBalance(seed); f.setCycleCredit(seed); f.setCycleDebit(seed); f.setCategoryBalance(seed);
             var l = new PostingLegs(); l.setPositionId(leg);
             req.setPostingFacts(f); req.setPostingPlan(new PostingPlan()); req.setPostingLegs(l);
             runtime.executeGeneratedService("carddemo.postCardTransaction", req);

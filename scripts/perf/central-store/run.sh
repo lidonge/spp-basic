@@ -31,7 +31,8 @@ build)
     java -jar "$CLI" generate --source "$src" --output "$WORK/gen-$db" --package demo.carddemo --environment testing
   done
   mkdir -p "$WORK/gen-h2/classes" "$WORK/bench"
-  javac -nowarn -cp "$DEPS" -d "$WORK/gen-h2/classes" $(find "$WORK/gen-h2" -name '*.java')
+  # the in-process runtime only: leave out the generated Spring web layer (controllers, OpenAPI configuration)
+  javac -nowarn -cp "$DEPS" -d "$WORK/gen-h2/classes" $(grep -rL org.springframework "$WORK/gen-h2/src/main/java" --include=*.java)
   javac -nowarn -cp "$WORK/gen-h2/classes:$DEPS" -d "$WORK/bench" "$HERE"/*.java ;;
 sweep)
   impl=$2; tag=$3; edition=${4:-standard}; out=$WORK/results/$tag.tsv

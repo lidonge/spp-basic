@@ -113,6 +113,7 @@ public class Bench {
             System.out.println("FIRST_ERROR " + firstError.get());
             Throwable c = firstError.get().getCause();
             while (c != null) { System.out.println("  CAUSE " + c); c = c.getCause(); }
+            if (Boolean.getBoolean("bench.trace")) firstError.get().printStackTrace(System.out);
         }
     }
 
