@@ -274,7 +274,7 @@ public final class SourceTransactionPlan {
         var plan = stages(calls);
         for (int index = 0; index < plan.size();) {
             Stage stage = plan.get(index);
-            if (!parallelUpdates || !UpdateScheduling.isAvailable() || stage.mode() != TransactionMode.SAGA || !stage.calls().stream().allMatch(IExecutor::isPreparedOrdinaryUpdate)) {
+            if (!parallelUpdates || stage.mode() != TransactionMode.SAGA || !stage.calls().stream().allMatch(IExecutor::isPreparedOrdinaryUpdate)) {
                 executeStage(stage, completed, parallelUpdates); index++; continue;
             }
             var batch = new ArrayList<Stage>();

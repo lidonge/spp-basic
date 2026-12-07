@@ -715,6 +715,40 @@ only ends its block.
 Use `,breakTransaction` to roll back the whole transaction from any depth,
 including from inside a nested bare block.
 
+### Automatic parallel updates
+
+With APP `transactions { ordinaryUpdates: PARALLEL; }` the updates in a
+transaction run in parallel by default in S++ Community: the official scheduler
+is built in, orders quantum updates first, runs updates on disjoint
+participants concurrently and waits for every started update before commit or
+rollback. Updates on the same participant keep their order. A third party may
+replace the scheduler through the `UpdateSchedulingProvider` SPI (see
+[built-in technical services](builtin-technical-services.md#automatic-update-scheduling)).
+
+Automatic grouping applies only to contiguous runs of unannotated ordinary
+updates. A check or calculation between two updates is a barrier: the updates
+before it finish, it runs, and only then does the next run start, so updates on
+either side are never parallelised across it. Keep checks and calculations
+before or after the update run; interleaving them disables parallelism at that
+point, and the compiler warns with `SPP_PARALLEL_UPDATES_INTERLEAVED`. Queries,
+conditionals and nested or `REQUIRES_NEW` boundaries are barriers too.
+
+Explicit groups are honoured exactly. An explicit `serial { }` group inside a
+transaction is never parallelised and is a boundary: automatic grouping never
+reorders or merges updates across it. An explicit `parallel { }` group runs its
+members concurrently whether or not APP requests `ordinaryUpdates: PARALLEL`
+(it is not accepted inside a `transaction { }` block). For example, with
+`ordinaryUpdates: PARALLEL`:
+
+```spp
+transaction {
+    updateFirst; updateSecond;        // automatic run: in parallel
+    serial { updateThird; }           // explicit group: serial, a boundary
+    valid;                            // check: a barrier
+    updateFourth;                     // runs alone after the check
+}
+```
+
 ## QService settlement: TLS and bearer token
 
 A `quantumService` store that speaks `LOGICAL_QSERVICE` reaches QService through

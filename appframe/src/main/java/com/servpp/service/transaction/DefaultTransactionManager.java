@@ -266,7 +266,7 @@ public class DefaultTransactionManager {
             var entry = entries.get(index);
             if (ordinaryUpdate(entry.executor())) settleLocalQuantum(context, executed);
             if (!parallelUpdates || context.settledQuantumRecords() != 0 || CreatedQuantumPositions.hasPending(context)
-                    || !UpdateScheduling.isAvailable() || !entry.executor().isPreparedOrdinaryUpdate()) {
+                    || !entry.executor().isPreparedOrdinaryUpdate()) {
                 executeEntry(entry, context, executed); index++; continue;
             }
             var batch = new ArrayList<UpdateSchedulingProvider.Work>();

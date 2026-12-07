@@ -759,6 +759,32 @@ public class SppDomain {
         return warnings.stream().sorted().toList();
     }
 
+    /** Automatic parallel updates group only contiguous update runs; a check or calculation between two updates splits them. */
+    private void interleavedUpdateWarnings(SppScenario scene,List<IServiceBodyStatement> statements,List<String> warnings) {
+        if (statements == null) return;
+        String previousUpdate = null, barrier = null;
+        for (var statement : statements) {
+            if (statement instanceof ConditionalBlock conditional) {
+                interleavedUpdateWarnings(scene,conditional.getThenStatements(),warnings);
+                interleavedUpdateWarnings(scene,conditional.getElseStatements(),warnings);
+            }
+            SppService callee = statement instanceof SppServiceCall call ? call.getCallee() : null;
+            boolean check = statement instanceof SppServiceCall call && (call.getIdentityTarget() != null
+                    || callee != null && callee.getServiceType() == IConstance.ServiceType.check);
+            if (!check && callee != null && callee.getServiceType() == IConstance.ServiceType.update) {
+                if (callee.isDeclaredQuantumService() || !callee.getQuantumServiceAttributes().isEmpty()) continue;
+                if (previousUpdate != null && barrier != null)
+                    warnings.add("[SPP_PARALLEL_UPDATES_INTERLEAVED] Scenario " + scene.getFuncName() + ": " + barrier
+                            + " between updates " + previousUpdate + " and " + callee.getFuncName()
+                            + " splits automatic parallel updates; keep checks/calculations before or after the update run.");
+                previousUpdate = callee.getFuncName(); barrier = null;
+            } else if (check || callee != null && callee.getServiceType() == IConstance.ServiceType.calculate) {
+                if (previousUpdate != null && barrier == null)
+                    barrier = (check ? "check " : "calculate ") + (callee == null ? "identify" : callee.getFuncName());
+            } else { previousUpdate = null; barrier = null; }
+        }
+    }
+
     private void transactionPlanWarnings(SppScenario scene,List<IServiceBodyStatement> statements,List<String> warnings) {
         if (statements == null) return;
         for (var statement : statements) {
@@ -770,6 +796,7 @@ public class SppDomain {
                     warnings.add("Scenario " + scene.getFuncName() + " mixed transaction: Saga stages " + String.join(" -> ",plan)
                             + "; quantum commits first; prepared updates may be reordered; REQUIRES_NEW is an independent barrier.");
                 }
+                if (ruleBlock.isParallelOrdinaryUpdates()) interleavedUpdateWarnings(scene,block.getTransactionCallList(),warnings);
             }
             for (var children : statementChildren(statement)) transactionPlanWarnings(scene,children,warnings);
         }
