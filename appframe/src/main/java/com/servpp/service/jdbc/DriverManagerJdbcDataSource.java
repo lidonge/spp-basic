@@ -16,7 +16,7 @@ public class DriverManagerJdbcDataSource implements DataSource {
     private final String schema;
     private PrintWriter logWriter;
     private int loginTimeout;
-    private boolean pooled = true;
+    private boolean pooled;
     private int poolMaxSize;
 
     public DriverManagerJdbcDataSource(String driverClassName, String url, String username, String password) {
@@ -115,9 +115,11 @@ public class DriverManagerJdbcDataSource implements DataSource {
     /**
      * Applies the PHY technical settings {@code connectionPool} (default true) and {@code connectionPoolMaxSize}.
      * A resource configured without a pool opens one physical connection per transaction, as before pooling existed.
+     * A data source constructed directly (without this call) is not pooled, so callers that manage the database
+     * lifecycle themselves (for example H2 {@code SHUTDOWN}) keep plain DriverManager semantics.
      */
     public DriverManagerJdbcDataSource pooling(String enabled, String maxSize) {
-        if (enabled != null && !enabled.isBlank()) pooled = Boolean.parseBoolean(enabled.trim());
+        pooled = enabled == null || enabled.isBlank() || Boolean.parseBoolean(enabled.trim());
         if (maxSize != null && !maxSize.isBlank()) poolMaxSize = Integer.parseInt(maxSize.trim());
         return this;
     }
