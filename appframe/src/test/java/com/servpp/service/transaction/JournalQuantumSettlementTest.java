@@ -163,4 +163,45 @@ public class JournalQuantumSettlementTest {
         assertFalse(memory.capabilities().contains(Capability.INVOCATION_BOUNDS));
         assertThrows(UnsupportedOperationException.class, () -> memory.settle(command("s", null, "1", null)));
     }
+
+    @Test
+    public void concurrentSameKeyCommandsSettleOnceAndBothSucceed() throws Exception {
+        SettlementCommand settle = command("race", null, "7", null);
+        SettlementResponse[] answers = new SettlementResponse[8];
+        Thread[] threads = new Thread[answers.length];
+        for (int t = 0; t < threads.length; t++) {
+            int index = t;
+            threads[t] = new Thread(() -> answers[index] = journal.settle(settle));
+            threads[t].start();
+        }
+        for (Thread thread : threads) thread.join();
+        for (SettlementResponse answer : answers) assertEquals(Outcome.SUCCESS, answer.outcome());
+        assertEquals(0, value("A").compareTo(new BigDecimal("93")));
+        assertEquals(0, value("B").compareTo(new BigDecimal("12")));
+        assertEquals(2, store.findByTransactionId("ns/race").size());
+    }
+
+    @Test
+    public void theConditionalWriteKeepsBoundsAndTheBeforeValueCheck() throws Exception {
+        // The bound is a predicate of the single conditional UPDATE: a rejection changes nothing.
+        SettlementResponse rejected = journal.settle(command("low", null, "101", new QuantumMutation.Interval("0", null)));
+        assertEquals(Outcome.BUSINESS_FAILED, rejected.outcome());
+        assertEquals("QUANTUM_BOUND_REJECTED", rejected.failureReason().orElseThrow().code());
+        assertEquals(0, value("A").compareTo(new BigDecimal("100")));
+        assertTrue(store.findByTransactionId("ns/low").isEmpty());
+        // A position changed behind the journal: the write matches no row and the checked path reports it.
+        QuantumEntanglementBoundary boundary = new QuantumEntanglementBoundary("res", List.of("res"));
+        boundary.addRecord(new QuantumConservationRecord("g", "Account.balance", "A", new BigDecimal("99"),
+                new BigDecimal("-1"), new BigDecimal("98")));
+        boundary.addRecord(new QuantumConservationRecord("g", "Account.balance", "B", new BigDecimal("5"),
+                new BigDecimal("1"), new BigDecimal("6")));
+        boundary.markCommitted();
+        IllegalStateException stale = assertThrows(IllegalStateException.class, () -> store.append(
+                TransactionContext.reversal("stale", null, List.of("res"), store), boundary));
+        assertTrue(String.valueOf(stale.getMessage()) + stale.getCause(),
+                String.valueOf(stale.getCause() == null ? stale.getMessage() : stale.getCause().getMessage()).contains("does not match before value")
+                        || stale.getMessage().contains("does not match before value"));
+        assertEquals(0, value("A").compareTo(new BigDecimal("100")));
+        assertEquals(0, value("B").compareTo(new BigDecimal("5")));
+    }
 }

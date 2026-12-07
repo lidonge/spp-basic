@@ -95,13 +95,7 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
         command.requireForward();
         JdbcQuantumJournalStore jdbc = jdbc();
         String transactionId = transactionId(command.key());
-        List<QuantumJournalEntry> prior = jdbc.findByTransactionId(transactionId);
-        if (!prior.isEmpty()) {
-            return response(command, Operation.SETTLE, sameDeltas(prior, command.mutations())
-                    && prior.get(0).getStatus() == QuantumEntanglementBoundary.Status.COMMITTED
-                    ? Outcome.SUCCESS : Outcome.BUSINESS_FAILED, transactionId,
-                    reason("IDEMPOTENCY_PAYLOAD_MISMATCH"));
-        }
+        SettlementResponse[] replay = new SettlementResponse[1];
         QuantumEntanglementBoundary boundary = new QuantumEntanglementBoundary(
                 command.resourceName(), List.of(command.resourceName()));
         TransactionContext context = context(transactionId, command);
@@ -113,6 +107,15 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
                     LogicalQuantumKey key = mutation.key();
                     start.put(key, jdbc.findCurrentValueForUpdate(key.attributeId(), key.objectId())
                             .orElseThrow(() -> new NotProvisioned(key)));
+                }
+                // The idempotency lookup runs once, under the row locks: a concurrent same-key command waits here.
+                List<QuantumJournalEntry> prior = jdbc.findByTransactionIdInScope(transactionId);
+                if (!prior.isEmpty()) {
+                    replay[0] = response(command, Operation.SETTLE, sameDeltas(prior, command.mutations())
+                            && prior.get(0).getStatus() == QuantumEntanglementBoundary.Status.COMMITTED
+                            ? Outcome.SUCCESS : Outcome.BUSINESS_FAILED, transactionId,
+                            reason("IDEMPOTENCY_PAYLOAD_MISMATCH"));
+                    return;
                 }
                 // The store evaluates the amount transfers itself, with the evaluator QService uses, on the locked balances.
                 Map<String, BigDecimal> evaluated = new HashMap<>();
@@ -143,7 +146,7 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
                 }
                 boundary.validateConservation();
                 boundary.markCommitted();
-                jdbc.append(context, boundary);
+                jdbc.appendChecked(context, boundary);
             });
         } catch (QuantumBoundRejection rejected) {
             failure[0] = SettlementResponse.FailureReason.of("QUANTUM_BOUND_REJECTED", rejected.getFailureReason());
@@ -153,6 +156,7 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
             failure[0] = new SettlementResponse.FailureReason("QUANTUM_NOT_PROVISIONED",
                     Optional.of(missing.key), "Quantum is not provisioned: " + missing.key);
         }
+        if (replay[0] != null) return replay[0];
         return failure[0] == null
                 ? response(command, Operation.SETTLE, Outcome.SUCCESS, transactionId, null)
                 : response(command, Operation.SETTLE, Outcome.BUSINESS_FAILED, null, failure[0]);
