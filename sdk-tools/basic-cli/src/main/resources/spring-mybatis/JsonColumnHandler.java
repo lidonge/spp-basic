@@ -1,4 +1,5 @@
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JavaType;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;
@@ -10,10 +11,11 @@ import java.sql.SQLException;
 
 public abstract class JsonColumnHandler<T> extends BaseTypeHandler<T> {
     private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
-    private final Class<T> type;
+    private final JavaType type;
 
-    protected JsonColumnHandler(Class<T> type) {
-        this.type = type;
+    protected JsonColumnHandler(Class<?> model, boolean collection) {
+        var types = JSON.getTypeFactory();
+        this.type = collection ? types.constructCollectionType(java.util.List.class, model) : types.constructType(model);
     }
 
     @Override

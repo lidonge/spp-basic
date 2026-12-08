@@ -137,176 +137,199 @@ java -cp sdk-tools/basic-cli/target/test-classes:sdk-tools/basic-cli/target/spp-
   com.servpp.sdk.basic.SpringInventory examples/demos
 ```
 
-Status is a review of the baseline lowerers at `ab890c5`. Supported denotes an
+Status compares the baseline at `ab890c5` with phase 1d. Supported denotes an
 existing lowering. Partial denotes restrictions on argument, storage, expression
 or execution shapes, or missing semantics within the listed feature. This is a
 static inventory, so passing a lowering check does not establish runtime parity.
 
-| Construct | Petstore | Bank Deposit | Baseline |
+| Construct | Petstore | Bank Deposit | Before → after |
 | --- | ---: | ---: | --- |
-| `.spptest Accepted` | 56 | 0 | Supported |
-| `.spptest Array` | 23 | 0 | Supported |
-| `.spptest Compare` | 101 | 0 | Partial |
-| `.spptest Fake` | 27 | 0 | Unsupported |
-| `.spptest Fixture` | 8 | 0 | Supported |
-| `.spptest Given` | 9 | 0 | Partial |
-| `.spptest Journal` | 10 | 0 | Supported |
-| `.spptest Locale` | 1 | 0 | Supported |
-| `.spptest Object` | 272 | 0 | Supported |
-| `.spptest Reference` | 113 | 0 | Supported |
-| `.spptest Rejected` | 9 | 0 | Supported |
-| `.spptest ReplyValue` | 16 | 0 | Unsupported |
-| `.spptest Request` | 63 | 0 | Partial |
-| `.spptest Suite` | 3 | 0 | Supported |
-| `.spptest Test` | 27 | 0 | Partial |
-| `.spptest Transfer` | 6 | 0 | Supported |
-| `.spptest Use` | 70 | 0 | Supported |
-| `.spptest database comparison` | 51 | 0 | Partial |
-| `.spptest executable case` | 28 | 0 | Partial |
-| `.spptest reply comparison` | 50 | 0 | Supported |
-| `.spptest scenario declaration` | 23 | 0 | Partial |
-| `.spptest unit declaration` | 4 | 0 | Unsupported |
-| `APP REST projection` | 1 | 0 | Supported |
-| `APP application` | 1 | 1 | Supported |
-| `APP business number` | 5 | 3 | Supported |
-| `APP column mapping` | 2 | 0 | Unsupported |
-| `APP deployment environment` | 4 | 2 | Partial |
-| `APP foreign key` | 7 | 8 | Unsupported |
-| `APP header` | 8 | 2 | Supported |
-| `APP index` | 3 | 0 | Supported |
-| `APP local service binding` | 18 | 0 | Partial |
-| `APP mapped storage current` | 1 | 0 | Unsupported |
-| `APP mapped storage snapshot` | 2 | 3 | Unsupported |
-| `APP mapper` | 1 | 0 | Partial |
-| `APP physical backend` | 4 | 1 | Partial |
-| `APP primary key` | 13 | 20 | Partial |
-| `APP quantum store adapter` | 2 | 1 | Partial |
-| `APP reply format` | 1 | 0 | Supported |
-| `APP repository adapter` | 4 | 1 | Partial |
-| `APP request policy` | 2 | 2 | Unsupported |
-| `APP role provider play` | 3 | 0 | Unsupported |
-| `APP startup` | 3 | 0 | Partial |
-| `APP table` | 15 | 17 | Partial |
-| `APP technical hook after` | 256 | 175 | Supported |
-| `APP technical hook before` | 256 | 175 | Supported |
-| `APP technical hook failure` | 256 | 175 | Supported |
-| `APP web entry` | 28 | 8 | Partial |
-| `Atomic calculate` | 72 | 36 | Partial |
-| `Atomic check` | 32 | 34 | Partial |
-| `Atomic delete` | 1 | 0 | Partial |
-| `Atomic find` | 21 | 17 | Partial |
-| `Atomic insert` | 18 | 17 | Partial |
-| `Atomic node AssignExpression` | 286 | 253 | Partial |
-| `Atomic node CalculationControl` | 173 | 178 | Partial |
-| `Atomic node CalculationRule` | 26 | 65 | Partial |
-| `Atomic node CalculationServiceCall` | 2 | 12 | Unsupported |
-| `Atomic node QuantumTransferStatement` | 11 | 13 | Partial |
-| `Atomic node RequireStatement` | 48 | 97 | Partial |
-| `Atomic null` | 14 | 9 | Partial |
-| `Atomic quantum` | 18 | 3 | Partial |
-| `Atomic query` | 58 | 16 | Partial |
-| `Atomic update` | 58 | 16 | Partial |
-| `Calculation BLOCK` | 72 | 97 | Supported |
-| `Calculation BREAK` | 14 | 17 | Unsupported |
-| `Calculation CASE` | 16 | 16 | Unsupported |
-| `Calculation EACH` | 45 | 13 | Supported |
-| `Calculation LOCAL` | 22 | 33 | Supported |
-| `Calculation SWITCH` | 4 | 2 | Unsupported |
-| `Call calculate collection` | 20 | 10 | Partial |
-| `Call calculate collection cross-domain` | 1 | 0 | Unsupported |
-| `Call calculate scalar` | 71 | 47 | Partial |
-| `Call check collection` | 7 | 7 | Partial |
-| `Call check scalar` | 62 | 65 | Partial |
-| `Call delete collection` | 5 | 0 | Unsupported |
-| `Call find collection cross-domain` | 8 | 0 | Unsupported |
-| `Call find scalar` | 50 | 39 | Partial |
-| `Call find scalar cross-domain` | 3 | 0 | Partial |
-| `Call identify` | 56 | 37 | Supported |
-| `Call insert collection` | 10 | 2 | Partial |
-| `Call insert collection cross-domain` | 2 | 0 | Unsupported |
-| `Call insert scalar` | 22 | 16 | Partial |
-| `Call insert scalar cross-domain` | 1 | 0 | Partial |
-| `Call quantum bound` | 22 | 15 | Partial |
-| `Call quantum collection cross-domain` | 6 | 0 | Unsupported |
-| `Call quantum scalar` | 4 | 3 | Partial |
-| `Call quantum scalar cross-domain` | 1 | 0 | Unsupported |
-| `Call query collection` | 6 | 4 | Partial |
-| `Call query collection cross-domain` | 1 | 0 | Unsupported |
-| `Call role adapter` | 3 | 2 | Partial |
-| `Call update scalar` | 18 | 5 | Partial |
-| `Call update scalar cross-domain` | 1 | 0 | Partial |
-| `Collection formal` | 80 | 27 | Supported |
-| `Declaration Enum` | 11 | 6 | Partial |
-| `Declaration SppClass` | 52 | 13 | Supported |
-| `Declaration contract` | 24 | 6 | Supported |
-| `Declaration entity` | 3 | 1 | Supported |
-| `Declaration reference` | 17 | 0 | Partial |
-| `Declaration role` | 11 | 48 | Partial |
-| `Execution block parallel` | 11 | 5 | Partial |
-| `Execution block serial` | 37 | 31 | Supported |
-| `Expression AssignExpression` | 286 | 253 | Partial |
-| `Expression BlankLiteral` | 19 | 19 | Supported |
-| `Expression CalculationFunction` | 19 | 35 | Partial |
-| `Expression CalculationReference` | 684 | 1067 | Partial |
-| `Expression EnumValue` | 87 | 121 | Supported |
-| `Expression Literal` | 101 | 321 | Supported |
-| `Expression OperationExpression` | 97 | 656 | Partial |
-| `Expression ParticipantConstruction` | 45 | 12 | Supported |
-| `Field collection participant` | 6 | 1 | Supported |
-| `Field quantum scalar BigDecimal` | 3 | 10 | Supported |
-| `Field quantum scalar int` | 8 | 0 | Partial |
-| `Field scalar BigDecimal` | 27 | 81 | Supported |
-| `Field scalar String` | 93 | 67 | Supported |
-| `Field scalar boolean` | 4 | 21 | Supported |
-| `Field scalar enum` | 11 | 6 | Supported |
-| `Field scalar int` | 19 | 54 | Supported |
-| `Field scalar participant` | 89 | 23 | Supported |
-| `Function append` | 12 | 2 | Supported |
-| `Function copy` | 4 | 0 | Unsupported |
-| `Function dateDay` | 0 | 1 | Unsupported |
-| `Function dateEpochDay` | 0 | 1 | Unsupported |
-| `Function dateMonth` | 0 | 1 | Unsupported |
-| `Function dateYear` | 0 | 1 | Unsupported |
-| `Function isGregorianDate` | 0 | 5 | Unsupported |
-| `Function max` | 0 | 8 | Unsupported |
-| `Function min` | 0 | 7 | Unsupported |
-| `Function roundDown` | 0 | 7 | Unsupported |
-| `Function roundHalfUp` | 3 | 1 | Unsupported |
-| `Function variableDepositFee` | 0 | 1 | Supported |
-| `Operator !` | 5 | 23 | Supported |
-| `Operator !=` | 24 | 56 | Supported |
-| `Operator &&` | 5 | 127 | Supported |
-| `Operator (` | 0 | 22 | Supported |
-| `Operator *` | 2 | 19 | Supported |
-| `Operator +` | 2 | 35 | Partial |
-| `Operator -` | 2 | 39 | Partial |
-| `Operator /` | 0 | 7 | Supported |
-| `Operator <` | 1 | 5 | Partial |
-| `Operator <=` | 0 | 18 | Partial |
-| `Operator =` | 286 | 253 | Supported |
-| `Operator ==` | 38 | 169 | Supported |
-| `Operator >` | 7 | 24 | Partial |
-| `Operator >=` | 7 | 45 | Partial |
-| `Operator \|\|` | 4 | 67 | Supported |
-| `PHY executionTrace` | 2 | 0 | Partial |
-| `PHY numeric binding` | 3 | 1 | Supported |
-| `PHY requestIdempotencyAdapter` | 1 | 1 | Unsupported |
-| `Prefab` | 0 | 1 | Supported |
-| `Repository hydration` | 18 | 19 | Partial |
-| `Repository predicate EQ` | 15 | 18 | Partial |
-| `Repository predicate EQ nested` | 5 | 4 | Partial |
-| `Repository query` | 2 | 0 | Partial |
-| `Repository write delete` | 1 | 0 | Partial |
-| `Repository write insert` | 15 | 17 | Partial |
-| `Repository write update` | 7 | 3 | Partial |
-| `Role hydration` | 13 | 4 | Partial |
-| `Scalar formal` | 442 | 452 | Supported |
-| `Scenario conditional` | 4 | 4 | Supported |
-| `Scenario serial` | 34 | 18 | Partial |
-| `Scenario serial readonly` | 1 | 9 | Partial |
-| `Scenario system result` | 1 | 2 | Unsupported |
-| `Transaction REQUIRED` | 28 | 8 | Supported |
-| `Transaction parallel update plan` | 28 | 8 | Partial |
+| `.spptest Accepted` | 56 | 0 | Supported → Supported |
+| `.spptest Array` | 23 | 0 | Supported → Supported |
+| `.spptest Compare` | 101 | 0 | Partial → Partial |
+| `.spptest Fake` | 27 | 0 | Unsupported → Unsupported |
+| `.spptest Fixture` | 8 | 0 | Supported → Supported |
+| `.spptest Given` | 9 | 0 | Partial → Partial |
+| `.spptest Journal` | 10 | 0 | Supported → Supported |
+| `.spptest Locale` | 1 | 0 | Supported → Supported |
+| `.spptest Object` | 272 | 0 | Supported → Supported |
+| `.spptest Reference` | 113 | 0 | Supported → Supported |
+| `.spptest Rejected` | 9 | 0 | Supported → Supported |
+| `.spptest ReplyValue` | 16 | 0 | Unsupported → Supported |
+| `.spptest Request` | 63 | 0 | Partial → Partial |
+| `.spptest Suite` | 3 | 0 | Supported → Supported |
+| `.spptest Test` | 27 | 0 | Partial → Partial |
+| `.spptest Transfer` | 6 | 0 | Supported → Supported |
+| `.spptest Use` | 70 | 0 | Supported → Supported |
+| `.spptest case table` | 1 | 0 | Unsupported → Unsupported |
+| `.spptest database comparison` | 51 | 0 | Partial → Partial |
+| `.spptest executable case` | 28 | 0 | Partial → Partial |
+| `.spptest reply comparison` | 50 | 0 | Partial → Partial |
+| `.spptest scenario declaration` | 23 | 0 | Partial → Partial |
+| `.spptest unit declaration` | 4 | 0 | Unsupported → Unsupported |
+| `APP REST input body` | 4 | 0 | Supported → Supported |
+| `APP REST input path` | 1 | 0 | Supported → Supported |
+| `APP REST projection` | 1 | 0 | Supported → Supported |
+| `APP application` | 1 | 1 | Supported → Supported |
+| `APP business number` | 5 | 3 | Supported → Supported |
+| `APP column mapping` | 2 | 0 | Unsupported → Unsupported |
+| `APP composite primary key` | 0 | 3 | Unsupported → Supported |
+| `APP deployment environment` | 4 | 2 | Partial → Partial |
+| `APP duplicate window` | 1 | 2 | Unsupported → Unsupported |
+| `APP foreign key` | 7 | 8 | Unsupported → Partial |
+| `APP header` | 8 | 2 | Supported → Supported |
+| `APP idempotency key` | 17 | 2 | Unsupported → Unsupported |
+| `APP independent identity` | 1 | 0 | Unsupported → Unsupported |
+| `APP index` | 3 | 0 | Supported → Supported |
+| `APP inline performer` | 1 | 0 | Partial → Partial |
+| `APP local service binding` | 18 | 0 | Partial → Partial |
+| `APP mapped storage current` | 1 | 0 | Unsupported → Unsupported |
+| `APP mapped storage snapshot` | 2 | 3 | Unsupported → Partial |
+| `APP mapper` | 1 | 0 | Partial → Partial |
+| `APP performer relationship table` | 1 | 0 | Unsupported → Unsupported |
+| `APP physical backend` | 4 | 1 | Partial → Partial |
+| `APP primary key` | 13 | 20 | Partial → Partial |
+| `APP quantum store` | 2 | 1 | Supported → Supported |
+| `APP quantum store adapter` | 2 | 1 | Partial → Partial |
+| `APP reply format` | 1 | 0 | Supported → Supported |
+| `APP repository adapter` | 4 | 1 | Partial → Partial |
+| `APP request policy` | 2 | 2 | Unsupported → Unsupported |
+| `APP role provider play` | 3 | 0 | Unsupported → Unsupported |
+| `APP startup` | 3 | 0 | Partial → Partial |
+| `APP table` | 15 | 17 | Partial → Partial |
+| `APP technical hook after` | 256 | 175 | Supported → Supported |
+| `APP technical hook before` | 256 | 175 | Supported → Supported |
+| `APP technical hook failure` | 256 | 175 | Supported → Supported |
+| `APP web entry` | 28 | 8 | Partial → Partial |
+| `Atomic calculate` | 72 | 36 | Partial → Partial |
+| `Atomic check` | 32 | 34 | Partial → Partial |
+| `Atomic delete` | 1 | 0 | Partial → Partial |
+| `Atomic find` | 21 | 17 | Partial → Partial |
+| `Atomic insert` | 18 | 17 | Partial → Partial |
+| `Atomic node AssignExpression` | 286 | 253 | Partial → Partial |
+| `Atomic node CalculationControl` | 173 | 178 | Partial → Partial |
+| `Atomic node CalculationRule` | 26 | 65 | Partial → Partial |
+| `Atomic node CalculationServiceCall` | 2 | 12 | Unsupported → Partial |
+| `Atomic node QuantumTransferStatement` | 11 | 13 | Partial → Partial |
+| `Atomic node RequireStatement` | 48 | 97 | Partial → Partial |
+| `Atomic null` | 14 | 9 | Partial → Partial |
+| `Atomic quantum` | 18 | 3 | Partial → Partial |
+| `Atomic query` | 58 | 16 | Partial → Partial |
+| `Atomic update` | 58 | 16 | Partial → Partial |
+| `Calculation BLOCK` | 72 | 97 | Supported → Supported |
+| `Calculation BREAK` | 14 | 17 | Unsupported → Unsupported |
+| `Calculation CASE` | 16 | 16 | Unsupported → Unsupported |
+| `Calculation EACH` | 45 | 13 | Supported → Supported |
+| `Calculation LOCAL` | 22 | 33 | Supported → Supported |
+| `Calculation SWITCH` | 4 | 2 | Unsupported → Unsupported |
+| `Call calculate collection` | 20 | 10 | Partial → Partial |
+| `Call calculate collection cross-domain` | 1 | 0 | Unsupported → Unsupported |
+| `Call calculate scalar` | 71 | 47 | Partial → Partial |
+| `Call check collection` | 7 | 7 | Partial → Partial |
+| `Call check scalar` | 62 | 65 | Partial → Partial |
+| `Call delete collection` | 5 | 0 | Unsupported → Partial |
+| `Call find collection cross-domain` | 8 | 0 | Unsupported → Unsupported |
+| `Call find scalar` | 50 | 39 | Partial → Partial |
+| `Call find scalar cross-domain` | 3 | 0 | Partial → Partial |
+| `Call identify` | 56 | 37 | Supported → Supported |
+| `Call insert collection` | 10 | 2 | Partial → Partial |
+| `Call insert collection cross-domain` | 2 | 0 | Unsupported → Unsupported |
+| `Call insert scalar` | 22 | 16 | Partial → Partial |
+| `Call insert scalar cross-domain` | 1 | 0 | Partial → Partial |
+| `Call quantum bound` | 22 | 15 | Partial → Partial |
+| `Call quantum collection cross-domain` | 6 | 0 | Unsupported → Unsupported |
+| `Call quantum scalar` | 4 | 3 | Partial → Partial |
+| `Call quantum scalar cross-domain` | 1 | 0 | Unsupported → Supported |
+| `Call query collection` | 6 | 4 | Partial → Partial |
+| `Call query collection cross-domain` | 1 | 0 | Unsupported → Unsupported |
+| `Call role adapter` | 3 | 2 | Partial → Partial |
+| `Call update scalar` | 18 | 5 | Partial → Partial |
+| `Call update scalar cross-domain` | 1 | 0 | Partial → Partial |
+| `Collection formal` | 80 | 27 | Supported → Supported |
+| `Declaration Enum` | 11 | 6 | Partial → Partial |
+| `Declaration SppClass` | 52 | 13 | Supported → Supported |
+| `Declaration contract` | 24 | 6 | Supported → Supported |
+| `Declaration entity` | 3 | 1 | Supported → Supported |
+| `Declaration reference` | 17 | 0 | Partial → Partial |
+| `Declaration role` | 11 | 48 | Partial → Partial |
+| `Execution block parallel` | 11 | 5 | Partial → Partial |
+| `Execution block serial` | 36 | 29 | Supported → Supported |
+| `Expression AssignExpression` | 286 | 253 | Partial → Partial |
+| `Expression BlankLiteral` | 19 | 19 | Supported → Supported |
+| `Expression CalculationFunction` | 19 | 35 | Partial → Partial |
+| `Expression CalculationReference` | 684 | 1067 | Partial → Partial |
+| `Expression EnumValue` | 87 | 121 | Supported → Supported |
+| `Expression Literal` | 101 | 321 | Supported → Supported |
+| `Expression OperationExpression` | 97 | 656 | Partial → Partial |
+| `Expression ParticipantConstruction` | 45 | 12 | Supported → Supported |
+| `Field borrowed storage` | 23 | 22 | Partial → Partial |
+| `Field collection participant` | 6 | 1 | Supported → Supported |
+| `Field performer relation` | 6 | 0 | Partial → Partial |
+| `Field quantum scalar BigDecimal` | 3 | 10 | Supported → Supported |
+| `Field quantum scalar int` | 8 | 0 | Partial → Supported |
+| `Field scalar BigDecimal` | 27 | 81 | Supported → Supported |
+| `Field scalar String` | 93 | 67 | Supported → Supported |
+| `Field scalar boolean` | 4 | 21 | Supported → Supported |
+| `Field scalar enum` | 11 | 6 | Supported → Supported |
+| `Field scalar int` | 19 | 54 | Supported → Supported |
+| `Field scalar participant` | 89 | 23 | Supported → Supported |
+| `Field snapshot` | 2 | 3 | Unsupported → Partial |
+| `Field stored collection` | 6 | 1 | Unsupported → Partial |
+| `Function append` | 12 | 2 | Supported → Supported |
+| `Function copy` | 4 | 0 | Unsupported → Unsupported |
+| `Function dateDay` | 0 | 1 | Unsupported → Supported |
+| `Function dateEpochDay` | 0 | 1 | Unsupported → Supported |
+| `Function dateMonth` | 0 | 1 | Unsupported → Supported |
+| `Function dateYear` | 0 | 1 | Unsupported → Supported |
+| `Function isGregorianDate` | 0 | 5 | Unsupported → Supported |
+| `Function max` | 0 | 8 | Unsupported → Supported |
+| `Function min` | 0 | 7 | Unsupported → Supported |
+| `Function roundDown` | 0 | 7 | Unsupported → Supported |
+| `Function roundHalfUp` | 3 | 1 | Unsupported → Supported |
+| `Function variableDepositFee` | 0 | 1 | Supported → Supported |
+| `Operator !` | 5 | 23 | Supported → Supported |
+| `Operator !=` | 24 | 56 | Supported → Supported |
+| `Operator &&` | 5 | 127 | Supported → Supported |
+| `Operator (` | 0 | 22 | Supported → Supported |
+| `Operator *` | 2 | 19 | Supported → Supported |
+| `Operator +` | 2 | 35 | Partial → Partial |
+| `Operator -` | 2 | 39 | Partial → Partial |
+| `Operator /` | 0 | 7 | Supported → Supported |
+| `Operator <` | 1 | 5 | Partial → Partial |
+| `Operator <=` | 0 | 18 | Partial → Partial |
+| `Operator =` | 286 | 253 | Supported → Supported |
+| `Operator ==` | 38 | 169 | Supported → Supported |
+| `Operator >` | 7 | 24 | Partial → Partial |
+| `Operator >=` | 7 | 45 | Partial → Partial |
+| `Operator \|\|` | 4 | 67 | Supported → Supported |
+| `PHY executionTrace` | 2 | 0 | Partial → Partial |
+| `PHY numeric binding` | 3 | 1 | Supported → Supported |
+| `PHY requestIdempotencyAdapter` | 1 | 1 | Unsupported → Unsupported |
+| `Prefab` | 0 | 1 | Supported → Supported |
+| `Reference collection length` | 1 | 0 | Supported → Supported |
+| `Reference local` | 195 | 174 | Supported → Supported |
+| `Reference nested` | 79 | 10 | Partial → Partial |
+| `Repository hydration` | 17 | 17 | Partial → Partial |
+| `Repository inferred key-participant query` | 1 | 2 | Unsupported → Partial |
+| `Repository predicate EQ` | 15 | 18 | Partial → Partial |
+| `Repository predicate EQ nested` | 5 | 4 | Partial → Partial |
+| `Repository query` | 2 | 0 | Partial → Partial |
+| `Repository write delete` | 1 | 0 | Partial → Partial |
+| `Repository write insert` | 15 | 17 | Partial → Partial |
+| `Repository write update` | 7 | 3 | Partial → Partial |
+| `Role hydration` | 13 | 4 | Partial → Partial |
+| `Scalar formal` | 442 | 452 | Supported → Supported |
+| `Scenario conditional` | 4 | 4 | Supported → Supported |
+| `Scenario serial` | 34 | 18 | Partial → Partial |
+| `Scenario serial readonly` | 1 | 9 | Partial → Partial |
+| `Scenario system result` | 1 | 2 | Unsupported → Unsupported |
+| `Scenario transaction failure handler` | 1 | 2 | Unsupported → Unsupported |
+| `Take mapping` | 14 | 9 | Partial → Partial |
+| `Take mapsame` | 4 | 5 | Partial → Partial |
+| `Take takeall` | 2 | 3 | Partial → Partial |
+| `Take value projection` | 5 | 8 | Unsupported → Unsupported |
+| `Transaction REQUIRED` | 28 | 8 | Supported → Supported |
+| `Transaction parallel update plan` | 28 | 8 | Partial → Partial |
 
 ### Petstore parity scope
 
@@ -321,3 +344,50 @@ native-only (N/A) cases leave **68 total** for each Spring database, comprising
 | `PetstoreExecutionTraceTest` | `recordsRejectedRequireAndSkipsTransfer` |
 | `PetstoreExecutionTraceTest` | `formatsRejectedAndExceptionalSppStacks` |
 | `PetstoreExecutionTraceTest` | `aFailedNativeAssertionComparesWithTheLastPassingTrace` |
+
+
+### Phase 1d verification and open parity gate
+
+The Spring emitter calls a scalar quantum provider through its Spring bean with
+mandatory transaction propagation. The provider locks rows in table and primary
+key order, applies both guarded writes and checks each returned row count. The
+cross-domain regression verifies both stored balances after a successful transfer
+and after a rejected credit. The caller and provider use one DataSource.
+
+APP LOCAL transaction groups use the compiler's existing participant and storage
+dependency ordering. Spring executes that order sequentially on the transaction's
+connection, within the local scheduling boundary in [EXT-4](../../EXTENSION-CONTRACTS.md#ext-4-transaction-stages-and-optional-scheduling). Explicit groups containing queries execute in declared order. Other
+parallel group shapes and combined quantum settlement remain compile errors.
+
+Single-key local associations lower to MyBatis XML joins for inferred repository
+queries. Result rows preserve nested key properties and composite primary key
+order. The nested-query regression checks association filtering, key order, a
+stored collection snapshot, and an enum wire code. Generated test requests can
+use values from the previous reply.
+
+| Suite | Native H2 | Spring H2 | Spring PostgreSQL 16 | Domain Java LOC, native → Spring |
+| --- | ---: | --- | --- | ---: |
+| Petstore | 68/68 eligible, 5 native-only (N/A) | 0/68 run | 0/68 run | 125,952 → unavailable |
+| Bank Deposit | 90/90 | 0/90 run | Outside this phase | 81,219 → unavailable |
+
+On JDK 25, the generator passed 266 tests and the CLI passed 29, including
+the existing 27 and two new Spring regressions. The emitted regression projects
+passed Maven verification with Java 21 output.
+
+Native LOC uses physical lines in the same generated domain Java paths as phase
+1c, excluding tests, shared bootstrap code and runtime libraries. The build
+commands still reject both demos, so case-by-case comparison of HTTP statuses,
+response bodies, stored facts and error outcomes is pending.
+
+| Demo | Current build diagnostic |
+| --- | --- |
+| Petstore | `SPRING_TARGET_UNSUPPORTED` for the multi-leg collection quantum service `inventory.releasePaidInventory` |
+| Bank Deposit | `SPRING_TARGET_UNSUPPORTED` for APP request idempotency or duplicate policy on `bankdeposit.reverseCash` |
+
+Petstore still needs collection settlement, combined quantum boundaries,
+collection and projected cross-domain providers, platform identities, performer
+relationship storage, failure handlers, and test fakes and unit dispatch. Bank
+Deposit still needs APP idempotency, combined quantum settlement, same-domain
+performer hydration, failure handlers, and the remaining calculation and scope
+shapes. Native Java cases for both demos also need Spring equivalents or a
+shared harness before their parity counts can be established.

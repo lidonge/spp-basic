@@ -32,7 +32,7 @@ public class SpringTargetTest {
                     expect accepted;
                     expect journal count 1;
                     expect transfer DebitAccount "D1".balance -> CreditAccount "C1".balance : 5.50;
-                    request { debit = { accountId = "D1" }; credit = { accountId = "C1" }; payment = { amount = 5.00 } }
+                    request { debit = { accountId = reply.debit.accountId }; credit = { accountId = reply.credit.accountId }; payment = { amount = 5.00 } }
                     expect rejected QUANTUM_BOUND_REJECTED;
                     expect journal count 0;
                 }
@@ -119,6 +119,202 @@ public class SpringTargetTest {
             }
             verify(output);
         }
+    }
+
+    @Test public void delegatesScalarQuantumTransferInTheCallerTransaction() throws Exception {
+        Path source = temporary.newFolder("cross-domain-transfer").toPath();
+        for (String name : List.of("transfercase.spp", "transfercase.app", "transfercase.phy")) {
+            try (var input = getClass().getResourceAsStream("/spring-mybatis/transfer/" + name)) {
+                String content = new String(Objects.requireNonNull(input, name).readAllBytes(),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                if (name.endsWith(".app")) content = content
+                        .replace("deploy transfercase;", "deploy transfercase; deploy checkout;")
+                        .replace("expose previewPayment;", "expose openAccounts; expose previewPayment;");
+                Files.writeString(source.resolve(name), content);
+            }
+        }
+        Files.writeString(source.resolve("checkout.spp"), """
+                domain checkout;
+                Reference DebitAccount from transfercase.DebitAccount {
+                    business("Source account number") String accountId;
+                    quantum BigDecimal(18,2) balance;
+                }
+                Reference CreditAccount from transfercase.CreditAccount {
+                    business("Destination account number") String accountId;
+                    quantum BigDecimal(18,2) balance;
+                }
+                Reference Payment from transfercase.Payment {
+                    BigDecimal(18,2) gross;
+                    BigDecimal(18,2) amount;
+                }
+                atomic update settle(DebitAccount, CreditAccount, Payment);
+                Scenario serial pay(DebitAccount, CreditAccount, Payment) {
+                    transaction {
+                        settle bounds { debitAccount.balance: [0, null]; creditAccount.balance: [null, 100]; };
+                    }
+                }
+                """);
+        Files.writeString(source.resolve("checkout.app"), """
+                domain checkout;
+                bind settle to transfercase.moveBalance;
+                scope { local { pay; } }
+                web { expose pay; }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("cross-domain");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.client"});
+        String caller = Files.readString(output.resolve("src/main/java/example/client/checkout/CheckoutService.java"));
+        assertTrue(caller.contains(".getObject().$quantum_moveBalance("));
+        String provider = Files.readString(output.resolve("src/main/java/example/client/transfercase/TransfercaseService.java"));
+        assertTrue(provider.contains("Propagation.MANDATORY"));
+        assertTrue(provider.contains("creditAccountMapper.findForUpdate("));
+        assertTrue(provider.contains("debitAccountMapper.findForUpdate("));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            Path test = output.resolve("src/test/java/example/client/CrossDomainTransferTest.java");
+            Files.createDirectories(test.getParent());
+            Files.writeString(test, """
+                    package example.client;
+
+                    import java.math.BigDecimal;
+                    import org.junit.jupiter.api.Test;
+                    import org.springframework.beans.factory.annotation.Autowired;
+                    import org.springframework.boot.test.context.SpringBootTest;
+                    import org.springframework.jdbc.core.JdbcTemplate;
+                    import example.client.checkout.CheckoutService;
+                    import example.client.checkout.CreditAccount;
+                    import example.client.checkout.DebitAccount;
+                    import example.client.checkout.Payment;
+
+                    import static org.junit.jupiter.api.Assertions.*;
+
+                    @SpringBootTest
+                    class CrossDomainTransferTest {
+                        @Autowired CheckoutService checkout;
+                        @Autowired JdbcTemplate db;
+
+                        @Test void boundsFailureRollsBackBothDomains() {
+                            db.update("INSERT INTO SOURCE_ACCOUNTS (ACCOUNTID, BALANCE) VALUES ('D1', 12.50)");
+                            db.update("INSERT INTO DESTINATION_ACCOUNTS (ACCOUNTID, BALANCE) VALUES ('C1', 90.00)");
+                            var debit = new DebitAccount();
+                            debit.setAccountId("D1");
+                            var credit = new CreditAccount();
+                            credit.setAccountId("C1");
+                            var payment = new Payment();
+                            payment.setAmount(new BigDecimal("5.50"));
+                            checkout.pay(debit, credit, payment);
+                            assertEquals(new BigDecimal("7.00"), debit.getBalance());
+                            assertEquals(new BigDecimal("95.50"), credit.getBalance());
+                            assertEquals(new BigDecimal("7.00"), balance("SOURCE_ACCOUNTS", "D1"));
+                            assertEquals(new BigDecimal("95.50"), balance("DESTINATION_ACCOUNTS", "C1"));
+                            assertThrows(BusinessException.class, () -> checkout.pay(debit, credit, payment));
+                            assertEquals(new BigDecimal("7.00"), balance("SOURCE_ACCOUNTS", "D1"));
+                            assertEquals(new BigDecimal("95.50"), balance("DESTINATION_ACCOUNTS", "C1"));
+                        }
+
+                        private BigDecimal balance(String table, String account) {
+                            return db.queryForObject("SELECT BALANCE FROM " + table + " WHERE ACCOUNTID = ?",
+                                    BigDecimal.class, account);
+                        }
+                    }
+                    """);
+            verify(output);
+        }
+    }
+
+    @Test public void joinsInferredKeyParticipantQueriesOverCompositeKeys() throws Exception {
+        Path source = temporary.newFolder("nested-key-query").toPath();
+        Files.writeString(source.resolve("records.spp"), """
+                domain records;
+                Contract Agreement {
+                    business("Agreement identifier") String agreementId;
+                }
+                Enum EntryState { INITIAL:"new", FINAL:"posted" }
+                Role Evidence {
+                    String comment;
+                }
+                Contract Entry {
+                    Agreement agreement;
+                    int slot;
+                    String detail;
+                    EntryState state;
+                    Evidence[] evidence;
+                }
+                atomic query listEntries(key Agreement, Entry[]);
+                readonly Scenario serial readEntries(Agreement, Entry[]) { listEntries; }
+                Scenario serial addAgreement(Agreement) { transaction { insertAgreement; } }
+                Scenario serial addEntry(Entry) { transaction { insertEntry; } }
+                """);
+        Files.writeString(source.resolve("records.app"), """
+                domain records;
+                application recordsApp {
+                    environment develop {
+                        deploy records;
+                        transactions { mode: LOCAL; resource: localDatabase; }
+                    }
+                }
+                tables contracts {
+                    table AGREEMENTS(Agreement) { primarykey(Agreement.agreementId); }
+                    table ENTRIES(Entry) {
+                        primarykey(Entry.agreement, Entry.slot);
+                        foreignkey(Entry.agreement) references Agreement;
+                        snapshot(Entry.evidence);
+                    }
+                }
+                scope { local { listEntries; } }
+                web { expose readEntries; expose addAgreement; expose addEntry; }
+                """);
+        Files.writeString(source.resolve("records.phy"), """
+                domain records;
+                phy {
+                    repository records {
+                        adapter jdbcObjectRepository;
+                        config default = true;
+                        config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:spring_nested_keys;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                        config table = "records";
+                    }
+                    backend localRecords {
+                        adapter localJdbc;
+                        at localDatabase;
+                        repository records;
+                        config datasourceUrl = "jdbc:h2:mem:spring_nested_keys;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                    }
+                }
+                """);
+        Files.writeString(source.resolve("records.spptest"), """
+                domain records;
+                application recordsApp;
+                test "Read the slots for a single agreement in key order" scenario readEntries {
+                    request addAgreement { agreement = { agreementId = "A" } }
+                    expect accepted;
+                    request addAgreement { agreement = { agreementId = "B" } }
+                    expect accepted;
+                    request addEntry { entry = { agreement = { agreementId = "A" }; slot = 2; detail = "second" } }
+                    expect accepted;
+                    request addEntry { entry = { agreement = { agreementId = "A" }; slot = 1; detail = "first"; state = "posted"; evidence = [{ comment = "saved" }] } }
+                    expect accepted;
+                    request addEntry { entry = { agreement = { agreementId = "B" }; slot = 1; detail = "other" } }
+                    expect accepted;
+                    request { agreement = { agreementId = "A" } }
+                    expect accepted;
+                    expect reply.entrys[0].detail == "first";
+                    expect reply.entrys[0].agreement.agreementId == "A";
+                    expect reply.entrys[0].state == "posted";
+                    expect reply.entrys[0].evidence[0].comment == "saved";
+                    expect reply.entrys[1].detail == "second";
+                    expect reply.entrys.size == 2;
+                }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("nested-query");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.client"});
+        String mapper = Files.readString(output.resolve("src/main/resources/mappers/EntryMapper.xml"));
+        assertTrue(mapper.contains("LEFT JOIN"));
+        assertTrue(mapper.contains("ORDER BY r."));
+        assertTrue(Files.readString(output.resolve("src/main/resources/schema.sql")).contains("PRIMARY KEY ("));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
     private void verify(Path project) throws Exception {
@@ -231,11 +427,15 @@ public class SpringTargetTest {
                 prefab decimal(18,2) feeFor(decimal amount) {
                     return roundHalfUp(amount / 8, 2);
                 }
-                atomic calculate priceQuote(PricedQuote) {
+                atomic calculate computeFee(PricedQuote) {
                     if (price.amount > 0) {
                         BigDecimal fee = feeFor(price.amount);
+                        fee += 0.01;
                         price.fee = fee;
                     }
+                }
+                atomic calculate priceQuote(PricedQuote) {
+                    computeFee(price);
                 }
                 readonly Scenario serial preview(Quote) { priceQuote(quote); }
                 """);
@@ -311,7 +511,7 @@ public class SpringTargetTest {
                 test "An APP local call uses the provider bean" scenario fetchRemotePrice {
                     request { remotePrice = { amount = 1.00 } }
                     expect accepted;
-                    expect reply.remotePrice.fee == 0.13;
+                    expect reply.remotePrice.fee == 0.14;
                 }
                 """);
         Files.writeString(source.resolve("preview.spptest"), """
@@ -319,22 +519,22 @@ public class SpringTargetTest {
                 test "Prefab rounds a quotient and writes back its projected role" scenario preview {
                     request { quote = { reference = "Q-1"; amount = 1.00 } }
                     expect accepted;
-                    expect reply.result.fee == 0.13;
+                    expect reply.result.fee == 0.14;
                     expect reply.reference == "Q-1";
-                    expect reply.label == "Fee: USD 0.13.";
+                    expect reply.label == "Fee: USD 0.14.";
                 }
                 test "The response uses the requested APP locale" scenario preview {
                     locale "zh-CN";
                     request { quote = { reference = "Q-2"; amount = 1.00 } }
                     expect accepted;
-                    expect reply.label == "费用：0.13 美元。";
+                    expect reply.label == "费用：0.14 美元。";
                 }
                 """);
         Path output = temporary.getRoot().toPath().resolve("multidomain-app");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString(), "--package", "example.storefront"});
         String mapper = Files.readString(output.resolve("src/main/resources/mappers/catalogue/OfferMapper.xml"));
-        assertTrue(mapper.contains("WHERE \"ACTIVE\" = #{value0} ORDER BY \"OFFERID\""));
+        assertTrue(mapper.contains("WHERE r.\"ACTIVE\" = #{value0} ORDER BY r.\"OFFERID\""));
         Path catalogue = output.resolve("src/main/java/example/storefront/catalogue");
         assertTrue(Files.readString(catalogue.resolve("CatalogueStartup.java"))
                 .contains("service.browse(new java.util.ArrayList<>(), new SearchCriteria());"));

@@ -69,6 +69,7 @@ public final class SpringInventory {
         app.getRequestPolicies().forEach((name, policy) -> count("APP request policy"));
         app.getAppPhysicalBackends().forEach(backend -> count("APP physical backend"));
         app.getAppRepositoryAdapters().forEach(adapter -> count("APP repository adapter"));
+        app.getAppQuantumStores().forEach(store -> count("APP quantum store"));
         app.getAppQuantumStoreAdapters().forEach(adapter -> count("APP quantum store adapter"));
         app.getLocalServiceBindings().forEach(binding -> count("APP local service binding"));
         app.getRolePlays().forEach(play -> count("APP role provider play"));
@@ -78,6 +79,10 @@ public final class SpringInventory {
         app.getAllTables().values().forEach(table -> {
             count("APP table");
             table.getPrimaryKeys().forEach(key -> count("APP primary key"));
+            if (table.getPrimaryKeys().size() > 1) count("APP composite primary key");
+            if (table.isIndependentIdentity()) count("APP independent identity");
+            if (table.getPerformerTable() != null)
+                count(table.getPerformerTable().isBlank() ? "APP inline performer" : "APP performer relationship table");
             table.getForeignKeys().forEach(key -> count("APP foreign key"));
             table.getAppIndexes().forEach(index -> count("APP index"));
             table.getAppColumns().forEach(column -> count("APP column mapping"));
@@ -90,6 +95,12 @@ public final class SpringInventory {
             expression(prefab.getReturnExpression());
         });
         for (var unit : domain.getMapsOfClass().values()) {
+            if (unit instanceof SppRoleMapper take) {
+                count("Take mapping");
+                if (take.isMapSame()) count("Take mapsame");
+                if (take.isTakeAll()) count("Take takeall");
+                if (take.getValueProjection()) count("Take value projection");
+            }
             if (!unit.isReal() || unit instanceof SppClass model && model.isSystemBuiltin()) continue;
             if (unit instanceof SppService service) service(service);
             else {
@@ -98,6 +109,10 @@ public final class SpringInventory {
                 count("Declaration " + kind);
                 if (unit instanceof SppClass model) {
                     model.getSppFieldList().forEach(field -> {
+                        if (field.isStoredArray()) count("Field stored collection");
+                        if (field.isSnapshotStorageFact()) count("Field snapshot");
+                        if (field.isBorrowedStorageFact()) count("Field borrowed storage");
+                        if (field.isPerformerRelation()) count("Field performer relation");
                         String type = field.getType() instanceof SppEnum ? "enum"
                                 : field.getType() instanceof SppClass participant && participant.getType() != null
                                 ? "participant" : field.getType().getName();
@@ -115,8 +130,11 @@ public final class SpringInventory {
             if (scenario.isUsesSystemResult()) count("Scenario system result");
             statements(scenario.getServiceBody().getSppServiceCallList());
             var domain = service.getDeclaringDomain();
-            if (InterfaceDeclarations.operation(scenario) != null)
+            var operation = InterfaceDeclarations.operation(scenario);
+            if (operation != null) {
                 count("APP REST projection");
+                operation.request().forEach(field -> count("APP REST input " + field.kind()));
+            }
             domain.getRuleBlock().getReplyFormats().bindings(domain, scenario).forEach(binding -> count("APP reply format"));
         } else {
             count("Atomic " + serviceKind(service));
@@ -129,10 +147,18 @@ public final class SpringInventory {
         service.getOwnedRoleWrites().forEach(write -> count("Owned role write"));
         var scope = service.getScopeItem();
         if (scope == null) return;
+        if (!scope.getIdempotencyKeyPaths().isEmpty()) count("APP idempotency key");
+        if (scope.isBusinessManagedIdempotency()) count("APP business-managed idempotency");
+        if (scope.getDuplicateWindow() != null) count("APP duplicate window");
+        if (scope.isRepositoryReadLocked()) count("Repository read lock");
+        scope.getObjectSnapshotRules().forEach(rule -> count("APP object snapshot rule"));
+        scope.getPersistenceVersions().forEach(version -> count("APP persistence version rule"));
         scope.getBusinessNumbers().forEach(number -> count("APP business number"));
         scope.getPersistenceRules().forEach(rule -> count("Repository write " + rule.operation()));
         scope.getRepositoryHydrationRules().forEach(rule -> {
-            count(rule.queryForm() ? "Repository query" : "Repository hydration");
+            count(rule.queryForm() ? "Repository query"
+                    : "SPP_KEY_PARTICIPANT".equals(rule.sourceHint()) ? "Repository inferred key-participant query"
+                    : "Repository hydration");
             for (var key : rule.keyTargets())
                 count("Repository predicate " + key.op() + (key.getRepositoryObjectIdPath().contains(".") ? " nested" : ""));
         });
@@ -183,6 +209,10 @@ public final class SpringInventory {
                     statements(block.getTryStatements());
                     statements(block.getCatchStatements());
                 }
+                case TransactionFailureBlock block -> {
+                    count("Scenario transaction failure handler");
+                    statements(block.getExecuteCallList());
+                }
                 case ExecuteBlock block -> {
                     count("Execution block " + block.getScenarioType());
                     statements(block.getSppServiceCallList());
@@ -232,6 +262,13 @@ public final class SpringInventory {
                 expression(operation.getLeft());
                 expression(operation.getRight());
             }
+            case CalculationReference reference -> {
+                if (reference.local) count("Reference local");
+                if (reference.getValue().indexOf('.') != reference.getValue().lastIndexOf('.'))
+                    count("Reference nested");
+                if (reference.collectionMember != null) count("Reference collection " + reference.collectionMember);
+                if (reference.dateMember != null) count("Reference date " + reference.dateMember);
+            }
             case CalculationFunction call -> {
                 count("Function " + call.getName());
                 call.getArguments().forEach(this::expression);
@@ -258,6 +295,7 @@ public final class SpringInventory {
         if (node instanceof TestContext test) {
             boolean unit = "unit".equals(test.getStart().getText());
             count(unit ? ".spptest unit declaration" : ".spptest scenario declaration");
+            if (test.cases() != null) count(".spptest case table");
             int cases = test.cases() == null ? 1 : test.cases().row().size();
             counts.merge(".spptest executable case", cases, Integer::sum);
         }

@@ -18,6 +18,13 @@ final class SppParticipants {
         return hydrateCopy(target, source);
     }
 
+    static void copyBoundFact(com.fasterxml.jackson.databind.ObjectMapper json, Object source, Object target, String fact) {
+        var from = new BeanWrapperImpl(source);
+        var to = new BeanWrapperImpl(target);
+        Object value = json.convertValue(from.getPropertyValue(fact), to.getPropertyType(fact));
+        to.setPropertyValue(fact, hydrateCopy(to.getPropertyValue(fact), value));
+    }
+
     @SuppressWarnings("unchecked")
     static <T> T hydrateCopy(T target, T source) {
         return (T) copy(target, source, new IdentityHashMap<>());

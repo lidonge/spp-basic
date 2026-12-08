@@ -41,13 +41,20 @@ final class SpringExpressions {
 
     String assignment(AssignExpression assignment) throws CompilationException {
         if (!(assignment.getLeft() instanceof Reference target)
-                || !(assignment.getOperation() instanceof IAssignOperation operation)
-                || (operation.getAssocOperation() != null && !operation.getAssocOperation().isEmpty()))
-            throw unsupported("compound or indirect assignment in " + service.getFuncName());
+                || !(assignment.getOperation() instanceof IAssignOperation operation))
+            throw unsupported("indirect assignment in " + service.getFuncName());
         var field = field(target);
         if (field.isQuantum())
             throw unsupported("ordinary assignment to quantum fact " + target.getValue());
-        String result = assignedValue(field, assignment.getRight());
+        String operator = operation.getAssocOperation();
+        String result;
+        if (operator == null || operator.isEmpty()) {
+            result = assignedValue(field, assignment.getRight());
+        } else {
+            if (!numeric(target) || !numeric(assignment.getRight()))
+                throw unsupported("non-numeric compound assignment in " + service.getFuncName());
+            result = convertNumber(field, decimalOperation(operator, decimal(target), decimal(assignment.getRight())));
+        }
         if (target instanceof CalculationReference ref && ref.local && !target.getValue().contains("."))
             return path(target, false) + " = " + result + ";";
         if (field.isParticipantCollection()) {
@@ -65,21 +72,33 @@ final class SpringExpressions {
         boolean number = field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !isNull(right);
         String result = number ? decimal(right)
                 : right instanceof BlankLiteral ? "\"\"" : value(right);
-        if (number) {
-            String mode = field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
-            String physical = field.getPhysicalNumericSpecification();
-            var dimensions = NumericBinding.dimensions(physical == null ? field.getDeclaredNumericSpecification() : physical);
-            Integer scale = field.getDeclaredRoundingMode() == null
-                    ? (dimensions == null ? null : Integer.valueOf(dimensions[1])) : field.getDeclaredNumericScale();
-            if (scale != null) result += ".setScale(" + scale + ", RoundingMode." + mode + ")";
-            if (dimensions != null) result = "SppMath.capacity(" + result + ", " + dimensions[0] + ")";
-            result += switch (field.getType().getName()) {
-                case "int" -> ".intValueExact()";
-                case "long" -> ".longValueExact()";
-                default -> "";
-            };
-        }
-        return result;
+        return number ? convertNumber(field, result) : result;
+    }
+
+    private String convertNumber(SppParameter field, String result) {
+        String mode = field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
+        String physical = field.getPhysicalNumericSpecification();
+        var dimensions = NumericBinding.dimensions(physical == null ? field.getDeclaredNumericSpecification() : physical);
+        Integer scale = field.getDeclaredRoundingMode() == null
+                ? (dimensions == null ? null : Integer.valueOf(dimensions[1])) : field.getDeclaredNumericScale();
+        if (scale != null) result += ".setScale(" + scale + ", RoundingMode." + mode + ")";
+        if (dimensions != null) result = "SppMath.capacity(" + result + ", " + dimensions[0] + ")";
+        return result + switch (field.getType().getName()) {
+            case "int" -> ".intValueExact()";
+            case "long" -> ".longValueExact()";
+            default -> "";
+        };
+    }
+
+    private static String decimalOperation(String operator, String left, String right) throws CompilationException {
+        return switch (operator) {
+            case "+" -> left + ".add(" + right + ")";
+            case "-" -> left + ".subtract(" + right + ")";
+            case "*" -> left + ".multiply(" + right + ")";
+            case "%" -> left + ".remainder(" + right + ")";
+            case "/" -> "SppMath.divide(" + left + ", " + right + ")";
+            default -> throw unsupported("decimal operator " + operator);
+        };
     }
 
     String condition(IExpression expression) throws CompilationException {
@@ -100,7 +119,12 @@ final class SpringExpressions {
     String value(IExpression expression) throws CompilationException {
         return switch (expression) {
             case Literal literal -> literal(literal);
-            case EnumValue member -> identifier(member.getReturnType().getName()) + "." + identifier(member.getValue());
+            case EnumValue member -> {
+                var type = (com.servpp.lang.models.SppEnum) member.getReturnType();
+                var item = type.getWireItem(member.getValue());
+                if (item == null) throw unsupported("unresolved enum member " + member.getValue());
+                yield identifier(type.getName()) + "." + identifier(item.getName());
+            }
             case CalculationReference reference when "monthEnd".equals(reference.dateMember) -> {
                 var base = new Reference();
                 base.setValue(reference.getValue().substring(0, reference.getValue().lastIndexOf('.')));
@@ -108,12 +132,14 @@ final class SpringExpressions {
             }
             case Reference reference -> path(reference, false);
             case ParticipantConstruction constructor -> construct(constructor);
+            case CalculationFunction function when function.getName().equals("isGregorianDate") ->
+                    "SppDates.isGregorianDate(" + decimal(function.getArguments().getFirst()) + ")";
             case CalculationFunction function when function.getName().equals("append") && function.getArguments().size() == 2 ->
                     "SppCollections.append(" + value(function.getArguments().getFirst()) + ", "
                             + value(function.getArguments().getLast()) + ")";
             case ConditionalExpression choice -> "(" + value(choice.getCondition()) + " ? "
                     + value(choice.getWhenTrue()) + " : " + value(choice.getWhenFalse()) + ")";
-            case OperationExpression operation -> operation(operation);
+            case OperationExpression operation -> numeric(operation) ? decimal(operation) : operation(operation);
             default -> throw unsupported("expression " + expression.getClass().getSimpleName() + " in " + service.getFuncName());
         };
     }
@@ -191,29 +217,21 @@ final class SpringExpressions {
                             + ".intValueExact(), RoundingMode.HALF_EVEN)";
                     default -> decimalFunction(function);
                 };
-            case OperationExpression operation:
+            case OperationExpression operation: {
                 String operator = operation.getOperation().getOperator();
                 String right = decimal(operation.getRight());
                 if ("(".equals(operator)) return "(" + right + ")";
                 if (operation.getLeft() == null && Set.of("+", "-").contains(operator))
                     return "-".equals(operator) ? right + ".negate()" : right;
                 String left = decimal(operation.getLeft());
-                return checkedPrefab(switch (operator) {
-                    case "+" -> left + ".add(" + right + ")";
-                    case "-" -> left + ".subtract(" + right + ")";
-                    case "*" -> left + ".multiply(" + right + ")";
-                    case "%" -> left + ".remainder(" + right + ")";
-                    case "/" -> "SppMath.divide(" + left + ", " + right + ")";
-                    case "^" -> {
-                        var exponent = operation.getRight();
-                        String exponentType = exponent.getReturnType() == null ? "" : exponent.getReturnType().getName();
-                        if (!(exponent instanceof Literal literal && literal.getValue().matches("-?[0-9]+"))
-                                && !Set.of("int", "long", "short", "BigInteger").contains(exponentType))
-                            throw unsupported("power with a potentially fractional exponent in " + service.getFuncName());
-                        yield "SppMath.power(" + left + ", " + right + ")";
-                    }
-                    default -> throw unsupported("decimal operator " + operator);
-                });
+                if (!"^".equals(operator)) return checkedPrefab(decimalOperation(operator, left, right));
+                var exponent = operation.getRight();
+                String exponentType = exponent.getReturnType() == null ? "" : exponent.getReturnType().getName();
+                if (!(exponent instanceof Literal literal && literal.getValue().matches("-?[0-9]+"))
+                        && !Set.of("int", "long", "short", "BigInteger").contains(exponentType))
+                    throw unsupported("power with a potentially fractional exponent in " + service.getFuncName());
+                return checkedPrefab("SppMath.power(" + left + ", " + right + ")");
+            }
             default:
                 throw unsupported("decimal expression " + expression.getClass().getSimpleName());
         }
@@ -228,27 +246,34 @@ final class SpringExpressions {
             for (var argument : args) arguments.add(decimal(argument));
             return "$prefab_" + identifier(name) + "(" + String.join(", ", arguments) + ")";
         }
-        if (prefabParameters == null) throw unsupported("decimal function " + name);
         return switch (name) {
             case "min", "max" -> decimal(args.getFirst()) + "." + name + "(" + decimal(args.get(1)) + ")";
-            case "floor", "ceil" -> decimal(args.getFirst()) + ".setScale(0, RoundingMode."
-                    + (name.equals("floor") ? "FLOOR" : "CEILING") + ")";
-            case "roundHalfUp", "roundHalfEven", "roundDown", "roundUp" -> prefabRound(name, args.getFirst(), args.get(1));
-            default -> throw unsupported("prefab function " + name);
+            case "floor", "ceil" -> round(name, args.getFirst(), null);
+            case "roundHalfUp", "roundHalfEven", "roundDown", "roundUp" -> round(name, args.getFirst(), args.get(1));
+            case "dateYear", "dateMonth", "dateDay", "dateEpochDay" -> {
+                if (prefabParameters != null) throw unsupported("prefab function " + name);
+                yield "SppDates." + name + "(" + decimal(args.getFirst()) + ")";
+            }
+            default -> throw unsupported((prefabParameters == null ? "decimal" : "prefab") + " function " + name);
         };
     }
 
-    private String prefabRound(String name, IExpression number, IExpression places) throws CompilationException {
+    private String round(String name, IExpression number, IExpression places) throws CompilationException {
         String mode = switch (name) {
             case "roundHalfUp" -> "HALF_UP";
             case "roundHalfEven" -> "HALF_EVEN";
             case "roundDown" -> "DOWN";
+            case "floor" -> "FLOOR";
+            case "ceil" -> "CEILING";
             default -> "UP";
         };
-        String scale = "SppMath.prefabPlaces(" + decimal(places) + ")";
+        String scale;
+        if (places == null) scale = "0";
+        else if (prefabParameters == null) scale = "(" + decimal(places) + ").intValueExact()";
+        else scale = "SppMath.prefabPlaces(" + decimal(places) + ")";
         if (number instanceof OperationExpression operation) {
             String operator = operation.getOperation().getOperator();
-            if (operator.equals("(")) return prefabRound(name, operation.getRight(), places);
+            if (operator.equals("(")) return round(name, operation.getRight(), places);
             if (operator.equals("/"))
                 return checkedPrefab(decimal(operation.getLeft()) + ".divide(" + decimal(operation.getRight())
                         + ", " + scale + ", RoundingMode." + mode + ")");
@@ -313,10 +338,26 @@ final class SpringExpressions {
 
     private boolean numeric(IExpression expression) throws CompilationException {
         if (prefabParameters != null) return !prefabBoolean(expression);
-        if (expression instanceof Reference reference) return numeric(field(reference).getType().getName());
+        if (expression instanceof Reference reference) {
+            var field = field(reference);
+            return field.getArrayDimension() == 0 && numeric(field.getType().getName());
+        }
         if (expression instanceof Literal literal) {
             if (literal.getValue() == null) return false;
             return literal.getValue().matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?");
+        }
+        if (expression instanceof OperationExpression operation) {
+            String operator = operation.getOperation().getOperator();
+            return (operator.equals("(") || Set.of("+", "-", "*", "/", "%", "^").contains(operator))
+                    && (operation.getLeft() == null || numeric(operation.getLeft())) && numeric(operation.getRight());
+        }
+        if (expression instanceof ConditionalExpression choice)
+            return numeric(choice.getWhenTrue()) && numeric(choice.getWhenFalse());
+        if (expression instanceof CalculationFunction function) {
+            String name = function.getName();
+            return Set.of("abs", ".abs", ".ln", ".round", "min", "max", "floor", "ceil", "roundDown", "roundUp",
+                    "roundHalfUp", "roundHalfEven", "dateYear", "dateMonth", "dateDay", "dateEpochDay").contains(name)
+                    || service.getDeclaringDomain() != null && service.getDeclaringDomain().findPrefab(name) != null;
         }
         return expression != null && expression.getReturnType() != null && numeric(expression.getReturnType().getName());
     }

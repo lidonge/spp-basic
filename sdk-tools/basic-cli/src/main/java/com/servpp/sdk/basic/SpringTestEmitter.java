@@ -71,6 +71,7 @@ final class SpringTestEmitter {
         line(java, 1, "@Autowired ObjectMapper json;");
         line(java, 1, "@Autowired JdbcTemplate db;");
         int count = 0;
+        boolean dynamicRequests = false;
         for (var test : suite.test()) {
             String scenario;
             try {
@@ -100,7 +101,9 @@ final class SpringTestEmitter {
                             if (journal && project.hasTransfers())
                                 line(java, 2, "journalStart = db.queryForObject("
                                         + quote("SELECT COALESCE(MAX(\"ID\"), 0) FROM " + SpringProjectEmitter.JOURNAL) + ", Long.class);");
-                            projected = emitRequest(java, name, locale, request);
+                            var replyValues = new IdentityHashMap<JsonNode, String>();
+                            projected = emitRequest(java, name, locale, request, projected, replyValues);
+                            dynamicRequests |= !replyValues.isEmpty();
                         }
                         case AcceptedContext ignored -> line(java, 2, "assertEquals(200, response.getResponse().getStatus());");
                         case RejectedContext rejected -> {
@@ -151,8 +154,38 @@ final class SpringTestEmitter {
                         return json.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                                 .readTree(value);
                     }
-                }
                 """);
+        java.append("""
+
+                    private JsonNode replyValue(org.springframework.test.web.servlet.MvcResult response, String path)
+                            throws Exception {
+                        assertNotNull(response, "No previous reply for " + path);
+                        JsonNode value = body(response);
+                        for (var pointer = com.fasterxml.jackson.core.JsonPointer.compile(path);
+                             !pointer.matches(); pointer = pointer.tail()) {
+                            String member = pointer.getMatchingProperty();
+                            if (value.isNull()) break;
+                            if (value.isArray() && "size".equals(member))
+                                value = json.getNodeFactory().numberNode(value.size());
+                            else if (value.isArray()) value = value.path(pointer.getMatchingIndex());
+                            else value = value.path(member);
+                        }
+                        assertFalse(value.isMissingNode(), "No previous reply value at " + path);
+                        return value;
+                    }
+                """);
+        if (dynamicRequests) java.append("""
+
+                    private void replaceValue(JsonNode payload, String path, JsonNode value) {
+                        var pointer = com.fasterxml.jackson.core.JsonPointer.compile(path);
+                        JsonNode parent = payload.at(pointer.head());
+                        if (parent instanceof com.fasterxml.jackson.databind.node.ArrayNode array)
+                            array.set(pointer.last().getMatchingIndex(), value);
+                        else ((com.fasterxml.jackson.databind.node.ObjectNode) parent)
+                                .set(pointer.last().getMatchingProperty(), value);
+                    }
+                """);
+        java.append("}\n");
         project.write("src/test/java/" + pkg.replace('.', '/') + "/" + className + ".java", java.toString());
         return count;
     }
@@ -181,10 +214,12 @@ final class SpringTestEmitter {
                 + quote(amount.asText()) + ")) == 0));");
     }
 
-    private boolean emitRequest(StringBuilder java, String name, String locale, RequestContext request)
+    private boolean emitRequest(StringBuilder java, String name, String locale, RequestContext request,
+                                boolean previousProjected, Map<JsonNode, String> replyValues)
             throws IOException, CompilationException {
         var operation = emitter.webOperation(name);
-        var participants = object(request.object());
+        var participants = object(request.object(), replyValues);
+        String previousRoot = previousProjected ? "" : "/participants";
         String method = "POST";
         String path = emitter.webPath(name, operation);
         var body = participants;
@@ -199,8 +234,8 @@ final class SpringTestEmitter {
                 var value = participants.path(binding.participant().getParticipantWireName()).path(binding.field().getName());
                 if (value.isMissingNode() || value.isNull()) continue;
                 switch (input.kind()) {
-                    case "path" -> pathParameters.put(input.name(), value.asText());
-                    case "query" -> query.put(input.name(), value.asText());
+                    case "path" -> pathParameters.put(input.name(), requestParameter(value, replyValues, previousRoot));
+                    case "query" -> query.put(input.name(), requestParameter(value, replyValues, previousRoot));
                     case "body" -> {
                         int dot = input.name().lastIndexOf('.');
                         var parent = dot < 0 ? body : body.withObject(SpringDomainEmitter.jsonPointer(input.name().substring(0, dot)));
@@ -214,15 +249,46 @@ final class SpringTestEmitter {
             while (placeholders.find()) {
                 String value = pathParameters.get(placeholders.group(1));
                 if (value == null) throw limitation(request, "missing REST path value " + placeholders.group(1));
-                pathValues.add(", " + quote(value));
+                pathValues.add(", " + value);
             }
         }
-        line(java, 2, "response = http.perform(request(HttpMethod." + method + ", " + quote(path) + String.join("", pathValues) + ")");
+        boolean computed = !replyValues.isEmpty();
+        line(java, 2, "{");
+        String payload = quote(body.toString());
+        if (computed) {
+            line(java, 3, "JsonNode payload = expected(" + payload + ");");
+            emitReplyValues(java, body, "", replyValues, previousRoot);
+            payload = "payload.toString()";
+        }
+        line(java, 3, "response = http.perform(request(HttpMethod." + method + ", " + quote(path) + String.join("", pathValues) + ")");
         for (var parameter : query.entrySet())
-            line(java, 3, ".queryParam(" + quote(parameter.getKey()) + ", " + quote(parameter.getValue()) + ")");
-        line(java, 3, ".contentType(\"application/json\").header(\"Accept-Language\", " + quote(locale) + ")");
-        line(java, 3, ".content(" + quote(body.toString()) + ")).andReturn();");
+            line(java, 4, ".queryParam(" + quote(parameter.getKey()) + ", " + parameter.getValue() + ")");
+        line(java, 4, ".contentType(\"application/json\").header(\"Accept-Language\", " + quote(locale) + ")");
+        line(java, 4, ".content(" + payload + ")).andReturn();");
+        line(java, 2, "}");
         return operation != null;
+    }
+
+    private static String requestParameter(JsonNode value, Map<JsonNode, String> replyValues, String previousRoot) {
+        String path = replyValues.get(value);
+        return path == null ? quote(value.asText()) : "replyValue(response, "
+                + quote(previousRoot + path) + ").asText()";
+    }
+
+    private static void emitReplyValues(StringBuilder java, JsonNode value, String target,
+                                        Map<JsonNode, String> replyValues, String previousRoot) {
+        String origin = replyValues.get(value);
+        if (origin != null) {
+            line(java, 3, "replaceValue(payload, " + quote(target) + ", replyValue(response, "
+                    + quote(previousRoot + origin) + "));");
+            return;
+        }
+        value.properties().forEach(field -> emitReplyValues(java, field.getValue(),
+                target + "/" + field.getKey().replace("~", "~0").replace("/", "~1"), replyValues, previousRoot));
+        if (value.isArray()) {
+            for (int index = 0; index < value.size(); index++)
+                emitReplyValues(java, value.get(index), target + "/" + index, replyValues, previousRoot);
+        }
     }
 
     private void flatten(List<StatementContext> statements, List<StatementContext> steps, Set<String> active)
@@ -276,7 +342,7 @@ final class SpringTestEmitter {
         String actual;
         if ("reply".equals(subject) && reference.key() == null) {
             String pointer = path.replace(".", "/").replace("[", "/").replace("]", "");
-            actual = "body(response).at(" + quote((projected ? "/" : "/participants/") + pointer) + ")";
+            actual = "replyValue(response, " + quote((projected ? "/" : "/participants/") + pointer) + ")";
         } else if (reference.key() != null) {
             var table = table(subject, compare);
             var column = table.column(path);
@@ -293,7 +359,7 @@ final class SpringTestEmitter {
 
     private SpringDomainEmitter.Table table(String name, ParserRuleContext location) throws CompilationException {
         var table = tables.get(name);
-        if (table == null) throw limitation(location, "fixture table " + name);
+        if (table == null || table.keys().size() != 1) throw limitation(location, "fixture table without a single key " + name);
         return table;
     }
 
@@ -314,20 +380,35 @@ final class SpringTestEmitter {
     }
 
     private com.fasterxml.jackson.databind.node.ObjectNode object(ObjectContext object) throws IOException, CompilationException {
+        return object(object, null);
+    }
+
+    private com.fasterxml.jackson.databind.node.ObjectNode object(ObjectContext object, Map<JsonNode, String> replyValues)
+            throws IOException, CompilationException {
         var node = json.createObjectNode();
         for (var field : object.field()) {
             String name = field.STRING() == null ? field.identifier().getText() : readString(field.STRING().getText());
-            node.set(name, value(field.value()));
+            node.set(name, value(field.value(), replyValues));
         }
         return node;
     }
 
     private JsonNode value(ValueContext value) throws IOException, CompilationException {
-        if (value.replyValue() != null) throw limitation(value, "reply-dependent test values");
-        if (value.object() != null) return object(value.object());
+        return value(value, null);
+    }
+
+    private JsonNode value(ValueContext value, Map<JsonNode, String> replyValues) throws IOException, CompilationException {
+        if (value.replyValue() != null) {
+            if (replyValues == null) throw limitation(value, "reply-dependent values outside a test request");
+            var placeholder = new com.fasterxml.jackson.databind.node.TextNode("");
+            String path = value.replyValue().path().getText().replace(".", "/").replace("[", "/").replace("]", "");
+            replyValues.put(placeholder, "/" + path);
+            return placeholder;
+        }
+        if (value.object() != null) return object(value.object(), replyValues);
         if (value.array() != null) {
             var values = json.createArrayNode();
-            for (var item : value.array().value()) values.add(value(item));
+            for (var item : value.array().value()) values.add(value(item, replyValues));
             return values;
         }
         if (value.identifier() != null) return json.getNodeFactory().textNode(value.getText());

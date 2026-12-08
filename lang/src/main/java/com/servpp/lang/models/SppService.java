@@ -1443,6 +1443,12 @@ public class SppService extends SppClass{
         return ordered;
     }
 
+    /** Resolved order shared by backends that execute a source transaction on one local connection. */
+    public List<IServiceBodyStatement> transactionStatementsInSourceOrder(TransactionBlock boundary) {
+        return "LOCAL".equals(boundary.getDeclaredMode())
+                ? localTransactionStatements(boundary) : boundary.getTransactionCallList();
+    }
+
     private List<IServiceBodyStatement> localTransactionStatements(TransactionBlock boundary) {
         var statements = new ArrayList<IServiceBodyStatement>();
         for (var statement : boundary.getTransactionCallList()) {
@@ -1669,8 +1675,7 @@ public class SppService extends SppClass{
         }
         indent(java, indent + 4).append("@Override public com.servpp.service.transaction.TransactionPropagation getPropagation() { return com.servpp.service.transaction.TransactionPropagation.")
                 .append(block.getPropagation()).append("; }\n");
-        var statements = "LOCAL".equals(block.getDeclaredMode())
-                ? localTransactionStatements(block) : block.getTransactionCallList();
+        var statements = transactionStatementsInSourceOrder(block);
         if (containsChecks(statements)) {
             indent(java, indent + 4).append("public IExecutor[] getServices() { return new IExecutor[]{\n");
             appendBlockExecutor(java, statements, indent + 8);
