@@ -63,6 +63,12 @@ public final class SppPrefab {
     public String getResultType() { return resultType; }
     public List<Parameter> getParameters() { return parameters; }
 
+    /** The verified return expression shared by compiler targets. */
+    public IExpression getReturnExpression() {
+        if (artifact() == null) throw new IllegalStateException("Invalid prefab " + name);
+        return statements.getFirst().expression();
+    }
+
     /** The artifact, or null when the declaration has errors (see {@link #diagnostics()}). */
     public synchronized PrefabArtifact artifact() { compile(); return artifact; }
 

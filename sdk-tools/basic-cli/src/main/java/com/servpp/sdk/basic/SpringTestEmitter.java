@@ -5,15 +5,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.servpp.lang.antlr.SppTestParser.*;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.app.expr.EnumValue;
-import com.servpp.lang.test.SppTestCompiler;
 import com.servpp.sdk.CompilationException;
 import org.antlr.v4.runtime.ParserRuleContext;
 
 import java.io.IOException;
 import java.math.BigDecimal;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static com.servpp.sdk.basic.SpringDomainEmitter.line;
@@ -38,19 +37,11 @@ final class SpringTestEmitter {
         this.tables = tables;
     }
 
-    int emit(Path source, int index) throws IOException, CompilationException {
+    int emit(Path source, SuiteContext suite, int index) throws IOException, CompilationException {
         file = source.getFileName().toString();
-        SuiteContext suite;
-        try {
-            String text = Files.readString(source);
-            SppTestCompiler.compile(file, text); // Reuse the native suite's structural validation.
-            suite = SppTestCompiler.parse(file, text);
-        } catch (IllegalArgumentException invalid) {
-            throw new CompilationException("INVALID_SPPTEST", invalid.getMessage());
-        }
         if (!suite.ID(0).getText().equals(domain.getName()) || suite.STRING() != null)
             throw limitation(suite, "external test domains or datasources");
-        if (suite.ID().size() == 2 && !domain.getRuleBlock().getApplicationDeployments().containsKey(suite.ID(1).getText()))
+        if (suite.ID().size() == 2 && !project.applicationContains(suite.ID(1).getText(), domain.getName()))
             throw limitation(suite, "unknown test application");
         for (var fixture : suite.fixture()) fixtures.put(fixture.ID().getText(), fixture);
         String className = "Scenario" + index + "Test";
@@ -60,6 +51,7 @@ final class SpringTestEmitter {
                 import com.fasterxml.jackson.databind.ObjectMapper;
                 import org.junit.jupiter.api.DisplayName;
                 import org.junit.jupiter.api.Test;
+                import org.springframework.http.HttpMethod;
                 import org.springframework.beans.factory.annotation.Autowired;
                 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
                 import org.springframework.boot.test.context.SpringBootTest;
@@ -68,9 +60,9 @@ final class SpringTestEmitter {
                 import org.springframework.test.web.servlet.MockMvc;
 
                 import static org.junit.jupiter.api.Assertions.*;
-                import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+                import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
-                @SpringBootTest
+                @SpringBootTest(properties = "spp.web-startup.enabled=false")
                 @AutoConfigureMockMvc
                 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
                 """);
@@ -89,24 +81,33 @@ final class SpringTestEmitter {
             line(java, 2, "org.springframework.test.web.servlet.MvcResult response = null;");
             var steps = new ArrayList<StatementContext>();
             flatten(test.statement(), steps, new HashSet<>());
+            boolean journal = steps.stream().anyMatch(step -> step instanceof JournalContext || step instanceof TransferContext);
+            if (journal && project.hasTransfers()) line(java, 2, "long journalStart = 0;");
             String locale = "en-US";
+            boolean projected = false;
             for (var statement : steps) {
                 switch (statement) {
                     case LocaleContext next -> locale = readString(next.STRING().getText());
                     case RequestContext request -> {
                         String name = request.qualified() == null ? scenario : scenario(request.qualified());
-                        line(java, 2, "response = http.perform(post(" + quote("/api/" + emitter.route(name)) + ")");
-                        line(java, 3, ".contentType(\"application/json\").header(\"Accept-Language\", " + quote(locale) + ")");
-                        line(java, 3, ".content(" + quote(object(request.object()).toString()) + ")).andReturn();");
+                        if (journal && project.hasTransfers())
+                            line(java, 2, "journalStart = db.queryForObject("
+                                    + quote("SELECT COALESCE(MAX(\"ID\"), 0) FROM " + SpringProjectEmitter.JOURNAL) + ", Long.class);");
+                        projected = emitRequest(java, name, locale, request);
                     }
                     case AcceptedContext ignored -> line(java, 2, "assertEquals(200, response.getResponse().getStatus());");
                     case RejectedContext rejected -> {
-                        line(java, 2, "assertEquals(400, response.getResponse().getStatus());");
+                        if (projected)
+                            line(java, 2, "assertTrue(response.getResponse().getStatus() >= 400);");
+                        else line(java, 2, "assertEquals(400, response.getResponse().getStatus());");
                         if (rejected.ID() != null)
-                            line(java, 2, "assertEquals(" + quote(rejected.ID().getText()) + ", body(response).path(\"error\").asText());");
+                            line(java, 2, "assertEquals(" + quote(rejected.ID().getText()) + ", body(response).path("
+                                    + quote(projected ? "code" : "error") + ").asText());");
                     }
                     case GivenContext given -> seed(java, given);
-                    case CompareContext compare -> compare(java, compare);
+                    case CompareContext compare -> compare(java, compare, projected);
+                    case JournalContext expected -> emitJournalCount(java, expected);
+                    case TransferContext transfer -> emitTransferAssertion(java, transfer);
                     default -> throw limitation(statement, "test statement " + statement.getStart().getText());
                 }
             }
@@ -144,6 +145,74 @@ final class SpringTestEmitter {
                 """);
         project.write("src/test/java/" + pkg.replace('.', '/') + "/" + className + ".java", java.toString());
         return count;
+    }
+
+    private void emitJournalCount(StringBuilder java, JournalContext expected) {
+        String count = project.hasTransfers() ? "db.queryForObject("
+                + quote("SELECT COUNT(*) FROM " + SpringProjectEmitter.JOURNAL + " WHERE \"ID\" > ?")
+                + ", Long.class, journalStart)" : "0L";
+        line(java, 2, "assertEquals(" + Long.parseLong(expected.NUMBER().getText()) + "L, " + count + ");");
+    }
+
+    private void emitTransferAssertion(StringBuilder java, TransferContext transfer) throws IOException, CompilationException {
+        var source = transfer.reference(0);
+        var destination = transfer.reference(1);
+        var amount = value(transfer.value());
+        if (!project.hasTransfers() || source.key() == null || destination.key() == null || !amount.isNumber())
+            throw limitation(transfer, "nonliteral transfer assertion or an application without transfers");
+        String sql = "SELECT \"AMOUNT\" FROM " + SpringProjectEmitter.JOURNAL + " WHERE \"ID\" > ?"
+                + " AND UPPER(\"SOURCE_ATTRIBUTE\") = UPPER(?) AND \"SOURCE_KEY\" = ?"
+                + " AND UPPER(\"DESTINATION_ATTRIBUTE\") = UPPER(?) AND \"DESTINATION_KEY\" = ?";
+        line(java, 2, "assertTrue(db.queryForList(" + quote(sql) + ", String.class, journalStart,");
+        line(java, 3, quote(source.identifier().getText() + "." + source.path().getText()) + ", " + quote(key(source.key()).asText()) + ",");
+        line(java, 3, quote(destination.identifier().getText() + "." + destination.path().getText()) + ", "
+                + quote(key(destination.key()).asText()) + ")");
+        line(java, 3, ".stream().map(BigDecimal::new).anyMatch(amount -> amount.compareTo(new BigDecimal("
+                + quote(amount.asText()) + ")) == 0));");
+    }
+
+    private boolean emitRequest(StringBuilder java, String name, String locale, RequestContext request)
+            throws IOException, CompilationException {
+        var operation = emitter.webOperation(name);
+        var participants = object(request.object());
+        String method = "POST";
+        String path = emitter.webPath(name, operation);
+        var body = participants;
+        var query = new LinkedHashMap<String, String>();
+        var pathValues = new ArrayList<String>();
+        if (operation != null) {
+            method = Objects.toString(operation.method(), "PUT");
+            body = json.createObjectNode();
+            var pathParameters = new LinkedHashMap<String, String>();
+            for (var input : operation.request()) {
+                var binding = emitter.webBinding(name, input.participant(), input.field());
+                var value = participants.path(binding.participant().getParticipantWireName()).path(binding.field().getName());
+                if (value.isMissingNode() || value.isNull()) continue;
+                switch (input.kind()) {
+                    case "path" -> pathParameters.put(input.name(), value.asText());
+                    case "query" -> query.put(input.name(), value.asText());
+                    case "body" -> {
+                        int dot = input.name().lastIndexOf('.');
+                        var parent = dot < 0 ? body : body.withObject(SpringDomainEmitter.jsonPointer(input.name().substring(0, dot)));
+                        parent.set(input.name().substring(dot + 1), value);
+                    }
+                    case "generate" -> { }
+                    default -> throw limitation(request, "REST request source " + input.kind());
+                }
+            }
+            var placeholders = Pattern.compile("\\{([^}]+)}").matcher(path);
+            while (placeholders.find()) {
+                String value = pathParameters.get(placeholders.group(1));
+                if (value == null) throw limitation(request, "missing REST path value " + placeholders.group(1));
+                pathValues.add(", " + quote(value));
+            }
+        }
+        line(java, 2, "response = http.perform(request(HttpMethod." + method + ", " + quote(path) + String.join("", pathValues) + ")");
+        for (var parameter : query.entrySet())
+            line(java, 3, ".queryParam(" + quote(parameter.getKey()) + ", " + quote(parameter.getValue()) + ")");
+        line(java, 3, ".contentType(\"application/json\").header(\"Accept-Language\", " + quote(locale) + ")");
+        line(java, 3, ".content(" + quote(body.toString()) + ")).andReturn();");
+        return operation != null;
     }
 
     private void flatten(List<StatementContext> statements, List<StatementContext> steps, Set<String> active)
@@ -190,14 +259,14 @@ final class SpringTestEmitter {
         line(java, 2, "db.update(" + quote(sql) + ", " + String.join(", ", args) + ");");
     }
 
-    private void compare(StringBuilder java, CompareContext compare) throws IOException, CompilationException {
+    private void compare(StringBuilder java, CompareContext compare, boolean projected) throws IOException, CompilationException {
         var reference = compare.reference();
         String subject = reference.identifier().getText();
         String path = reference.path().getText();
         String actual;
         if ("reply".equals(subject) && reference.key() == null) {
             String pointer = path.replace(".", "/").replace("[", "/").replace("]", "");
-            actual = "body(response).at(" + quote("/participants/" + pointer) + ")";
+            actual = "body(response).at(" + quote((projected ? "/" : "/participants/") + pointer) + ")";
         } else if (reference.key() != null) {
             var table = table(subject, compare);
             var column = table.column(path);

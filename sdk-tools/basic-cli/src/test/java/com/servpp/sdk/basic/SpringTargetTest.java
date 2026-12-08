@@ -22,6 +22,21 @@ public class SpringTargetTest {
                 Files.copy(Objects.requireNonNull(input, name), source.resolve(name));
             }
         }
+        Files.writeString(source.resolve("z-journal.spptest"), """
+                domain transfercase;
+                application transferApp;
+                test "Only a committed transfer appears in the request journal" scenario submitPayment {
+                    given DebitAccount "D1" { balance = 12.50 }
+                    given CreditAccount "C1" { balance = 90.00 }
+                    request { debit = { accountId = "D1" }; credit = { accountId = "C1" }; payment = { amount = 5.50 } }
+                    expect accepted;
+                    expect journal count 1;
+                    expect transfer DebitAccount "D1".balance -> CreditAccount "C1".balance : 5.50;
+                    request { debit = { accountId = "D1" }; credit = { accountId = "C1" }; payment = { amount = 5.00 } }
+                    expect rejected QUANTUM_BOUND_REJECTED;
+                    expect journal count 0;
+                }
+                """);
         Path output = temporary.getRoot().toPath().resolve("emitted");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString(), "--package", "example.client", "--group-id", "example.group"});
@@ -38,6 +53,203 @@ public class SpringTargetTest {
         String tests = Files.readString(output.resolve("src/test/java/example/client/transfercase/Scenario1Test.java"));
         assertTrue(tests.contains("Destination ceiling rolls the debit back"));
         assertTrue(tests.contains("SELECT \\\"BALANCE\\\" FROM \\\"SOURCE_ACCOUNTS\\\""));
+        assertTrue(service.contains(".recordTransfer("));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            Path test = output.resolve("src/test/java/example/client/transfercase/TransferWireFormatTest.java");
+            try (var input = getClass().getResourceAsStream("/spring-mybatis/TransferWireFormatTest.java")) {
+                Files.copy(Objects.requireNonNull(input), test);
+            }
+            verify(output);
+        }
+    }
+
+    @Test public void emitsSameTableTransferWithKeyOrderedLocks() throws Exception {
+        Path source = temporary.newFolder("concurrent-source").toPath();
+        Files.writeString(source.resolve("ledger.spp"), """
+                domain ledger;
+                Entity Account {
+                    business("Account number") String accountId;
+                    quantum BigDecimal(18,2) balance;
+                }
+                Role SourceAccount short debit {
+                    business("Debit account number") String accountId;
+                    quantum BigDecimal(18,2) balance;
+                }
+                Role DestinationAccount short credit {
+                    business("Credit account number") String accountId;
+                    quantum BigDecimal(18,2) balance;
+                }
+                take Account as SourceAccount { mapsame; }
+                take Account as DestinationAccount { mapsame; }
+                Contract TransferOrder short order { BigDecimal(18,2) amount; }
+                quantum update move(SourceAccount, DestinationAccount, TransferOrder) {
+                    debit.balance -> credit.balance : order.amount;
+                }
+                Scenario serial transfer(SourceAccount, DestinationAccount, TransferOrder) {
+                    transaction { move bounds { debit.balance: [0, null]; credit.balance: [null, 2000]; }; }
+                }
+                """);
+        Files.writeString(source.resolve("ledger.app"), """
+                domain ledger;
+                application ledgerApp {
+                    environment develop {
+                        deploy ledger;
+                        transactions { mode: LOCAL; resource: localDatabase; }
+                    }
+                }
+                tables entities { table ACCOUNTS(Account) { primarykey(Account.accountId); } }
+                scope { local { move; transfer; } }
+                web { expose transfer; }
+                """);
+        try (var input = getClass().getResourceAsStream("/spring-mybatis/transfer/transfercase.phy")) {
+            String physics = new String(Objects.requireNonNull(input).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            Files.writeString(source.resolve("ledger.phy"), physics.replace("domain transfercase;", "domain ledger;"));
+        }
+        Path output = temporary.getRoot().toPath().resolve("concurrent");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.client"});
+        String service = Files.readString(output.resolve("src/main/java/example/client/ledger/LedgerService.java"));
+        assertTrue(service.contains(".compare(debit.getAccountId(), credit.getAccountId())"));
+        assertTrue(service.contains("if ($rowOrder == 0)"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            Path test = output.resolve("src/test/java/example/client/ledger/ConcurrentTransferTest.java");
+            Files.createDirectories(test.getParent());
+            try (var input = getClass().getResourceAsStream("/spring-mybatis/ConcurrentTransferTest.java")) {
+                Files.copy(Objects.requireNonNull(input), test);
+            }
+            verify(output);
+        }
+    }
+
+    private void verify(Path project) throws Exception {
+        String repository = System.getProperty("maven.repo.local");
+        var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify"));
+        if (repository != null) command.add("-Dmaven.repo.local=" + repository);
+        Path log = project.resolve("verify.log");
+        Process maven = new ProcessBuilder(command).directory(project.toFile()).redirectErrorStream(true)
+                .redirectOutput(log.toFile()).start();
+        try {
+            assertTrue("Emitted Maven project timed out", maven.waitFor(5, java.util.concurrent.TimeUnit.MINUTES));
+            assertEquals(Files.readString(log), 0, maven.exitValue());
+        } finally {
+            if (maven.isAlive()) maven.destroyForcibly();
+        }
+    }
+
+    @Test public void emitsMultidomainCollectionQueryAndPrefabRoleCall() throws Exception {
+        Path source = temporary.newFolder("multidomain").toPath();
+        Files.writeString(source.resolve("catalogue.spp"), """
+                domain catalogue;
+                Entity Offer {
+                    business("Offer identifier") String offerId;
+                    boolean active;
+                }
+                Role SearchCriteria short criteria { boolean active; }
+                Contract OfferRegistration short registration { boolean confirmed; }
+                atomic query lookupOffers(Offer[], SearchCriteria);
+                readonly Scenario serial browse(Offer[], SearchCriteria) {
+                    serial { serial { lookupOffers; } }
+                }
+                Scenario serial addOffer(Offer, OfferRegistration) { transaction { insertOffer; } }
+                """);
+        Files.writeString(source.resolve("catalogue.app"), """
+                domain catalogue;
+                application storefront {
+                    environment develop {
+                        deploy catalogue;
+                        deploy pricing;
+                        transactions { mode: LOCAL; resource: localDatabase; }
+                    }
+                }
+                tables entities {
+                    table OFFERS(Offer) {
+                        primarykey(Offer.offerId);
+                        index byActive(Offer.active);
+                    }
+                }
+                scope {
+                    local {
+                        repository offerArray where (active == criteria.active) using records lookupOffers;
+                    }
+                }
+                web { start browse; expose browse; }
+                """);
+        Files.writeString(source.resolve("catalogue.phy"), """
+                domain catalogue;
+                phy {
+                    repository records {
+                        adapter jdbcObjectRepository;
+                        config default = true;
+                        config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:spring_repository_fixture;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                        config table = "offer_records";
+                    }
+                    backend localRecords {
+                        adapter localJdbc;
+                        at localDatabase;
+                        repository records;
+                        config datasourceUrl = "jdbc:h2:mem:spring_repository_fixture;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                    }
+                }
+                """);
+        Files.writeString(source.resolve("pricing.spp"), """
+                domain pricing;
+                Contract Quote short quote { String reference; BigDecimal(18,2) amount; BigDecimal(18,2) fee; }
+                Role PricedQuote short price { BigDecimal(18,2) amount; BigDecimal(18,2) fee; }
+                take Quote as PricedQuote { mapsame; }
+                prefab decimal(18,2) feeFor(decimal amount) {
+                    return roundHalfUp(amount / 8, 2);
+                }
+                atomic calculate priceQuote(PricedQuote) {
+                    if (price.amount > 0) {
+                        BigDecimal fee = feeFor(price.amount);
+                        price.fee = fee;
+                    }
+                }
+                readonly Scenario serial preview(Quote) { priceQuote(quote); }
+                """);
+        Files.writeString(source.resolve("pricing.app"), """
+                domain pricing;
+                scope { local { priceQuote; preview; } }
+                @parameter(path="quotes/{ref}", method="PUT")
+                @payload(request="quote.reference=path.ref, quote.amount=body.amount",
+                         response="result.fee=quote.fee, reference=quote.reference")
+                { preview; }
+                web { expose preview; }
+                """);
+        Files.writeString(source.resolve("browse.spptest"), """
+                domain catalogue;
+                application storefront;
+                test "Catalogue query returns only the matching row" scenario browse {
+                    given Offer "inactive" { active = false }
+                    given Offer "active" { active = true }
+                    request { offers = []; criteria = { active = true } }
+                    expect accepted;
+                    expect reply.offers[0].offerId == "active";
+                }
+                """);
+        Files.writeString(source.resolve("preview.spptest"), """
+                domain pricing;
+                test "Prefab rounds a quotient and writes back its projected role" scenario preview {
+                    request { quote = { reference = "Q-1"; amount = 1.00 } }
+                    expect accepted;
+                    expect reply.result.fee == 0.13;
+                    expect reply.reference == "Q-1";
+                }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("multidomain-app");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.storefront"});
+        String mapper = Files.readString(output.resolve("src/main/resources/mappers/catalogue/OfferMapper.xml"));
+        assertTrue(mapper.contains("WHERE \"ACTIVE\" = #{value0} ORDER BY \"OFFERID\""));
+        assertTrue(Files.readString(output.resolve("src/main/java/example/storefront/catalogue/CatalogueStartup.java"))
+                .contains("service.browse(new java.util.ArrayList<>(), new SearchCriteria());"));
+        String service = Files.readString(output.resolve("src/main/java/example/storefront/pricing/PricingService.java"));
+        assertTrue(service.contains("$prefab_feeFor"));
+        assertTrue(service.contains("quote.setFee($role0.getFee());"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
     @Test public void rejectsParallelScenariosWithoutPublishingOutput() throws Exception {

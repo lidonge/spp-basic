@@ -1,12 +1,15 @@
 package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.SppLocalVar;
+import com.servpp.lang.models.SppParameter;
+import com.servpp.lang.models.SppPrefab;
 import com.servpp.lang.models.SppService;
 import com.servpp.lang.models.app.NumericBinding;
 import com.servpp.lang.models.app.expr.*;
 import com.servpp.sdk.CompilationException;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Set;
 
@@ -18,10 +21,21 @@ import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
 final class SpringExpressions {
     private final SppService service;
     private final Map<String, String> aliases;
+    private final Set<String> prefabParameters;
 
     SpringExpressions(SppService service, Map<String, String> aliases) {
+        this(service, aliases, null);
+    }
+
+    private SpringExpressions(SppService service, Map<String, String> aliases, Set<String> prefabParameters) {
         this.service = service;
         this.aliases = aliases;
+        this.prefabParameters = prefabParameters;
+    }
+
+    static String prefabBody(SppService context, SppPrefab prefab) throws CompilationException {
+        return new SpringExpressions(context, Map.of(), Set.copyOf(prefab.artifact().parameters()))
+                .decimal(prefab.getReturnExpression());
     }
 
     String assignment(AssignExpression assignment) throws CompilationException {
@@ -30,12 +44,20 @@ final class SpringExpressions {
                 || (operation.getAssocOperation() != null && !operation.getAssocOperation().isEmpty()))
             throw unsupported("compound or indirect assignment in " + service.getFuncName());
         var field = field(target);
-        if (field.isQuantum()) throw unsupported("ordinary assignment to quantum fact " + target.getValue());
-        String path = path(target, true);
-        var right = assignment.getRight();
-        String result = numeric(field.getType().getName()) && !isNull(right) ? decimal(right)
+        if (field.isQuantum())
+            throw unsupported("ordinary assignment to quantum fact " + target.getValue());
+        String result = assignedValue(field, assignment.getRight());
+        if (target instanceof CalculationReference ref && ref.local && !target.getValue().contains("."))
+            return path(target, false) + " = " + result + ";";
+        return path(target, true) + "(" + result + ");";
+    }
+
+    String assignedValue(SppParameter field, IExpression right) throws CompilationException {
+        if (right == null) return "null";
+        boolean number = field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !isNull(right);
+        String result = number ? decimal(right)
                 : right instanceof BlankLiteral ? "\"\"" : value(right);
-        if (numeric(field.getType().getName()) && !isNull(right)) {
+        if (number) {
             String mode = field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
             String physical = field.getPhysicalNumericSpecification();
             var dimensions = NumericBinding.dimensions(physical == null ? field.getDeclaredNumericSpecification() : physical);
@@ -49,7 +71,16 @@ final class SpringExpressions {
                 default -> "";
             };
         }
-        return path + "(" + result + ");";
+        return result;
+    }
+
+    String condition(IExpression expression) throws CompilationException {
+        if (expression instanceof Reference ref) {
+            if (Set.of("boolean", "Boolean").contains(field(ref).getType().getName()))
+                return "Boolean.TRUE.equals(" + value(ref) + ")";
+            return "(" + value(ref) + " != null)";
+        }
+        return value(expression);
     }
 
     String bound(IExpression expression) throws CompilationException {
@@ -85,9 +116,9 @@ final class SpringExpressions {
             return "SppDates.shift(" + value(left) + ", " + decimal(quantity.getArguments().getFirst())
                     + ", LocalDate::" + method + ")";
         }
-        if (operator.equals("!")) return "!(" + value(right) + ")";
+        if (operator.equals("!")) return "!(" + condition(right) + ")";
         if (Set.of("&&", "||").contains(operator))
-            return "(" + value(left) + " " + operator + " " + value(right) + ")";
+            return "(" + condition(left) + " " + operator + " " + condition(right) + ")";
         if (Set.of("==", "!=", "<", ">", "<=", ">=").contains(operator)) {
             boolean equality = operator.equals("==") || operator.equals("!=");
             if (left instanceof BlankLiteral || right instanceof BlankLiteral)
@@ -105,11 +136,15 @@ final class SpringExpressions {
         switch (expression) {
             case Literal literal:
                 try {
-                    return "new BigDecimal(" + EnumValue.javaLiteral(new BigDecimal(literal.getValue()).toString()) + ")";
+                    String number = prefabParameters == null ? literal.getValue()
+                            : literal.getValue().replace("_", "").replaceAll("[lLfFdD]$", "");
+                    return "new BigDecimal(" + EnumValue.javaLiteral(new BigDecimal(number).toString()) + ")";
                 } catch (NumberFormatException invalid) {
                     throw unsupported("decimal literal " + literal.getValue());
                 }
             case Reference reference:
+                if (prefabParameters != null && prefabParameters.contains(reference.getValue()))
+                    return "SppMath.prefabArgument(" + identifier(reference.getValue()) + ")";
                 String value = path(reference, false);
                 String type = field(reference).getType().getName();
                 return switch (type) {
@@ -122,13 +157,16 @@ final class SpringExpressions {
                         + " : " + decimal(choice.getWhenFalse()) + ")";
             case CalculationFunction function:
                 if (function.useQualifiedReference) return decimal(function.qualifiedReference);
+                if (prefabParameters != null && function.qualifiedReference != null
+                        && prefabParameters.contains(function.qualifiedReference.getValue()))
+                    return decimal(function.qualifiedReference);
                 var args = function.getArguments();
                 return switch (function.getName()) {
                     case ".abs", "abs" -> decimal(args.getFirst()) + ".abs()";
-                    case ".ln" -> "SppMath.log(" + decimal(args.getFirst()) + ")";
+                    case ".ln" -> checkedPrefab("SppMath.log(" + decimal(args.getFirst()) + ")");
                     case ".round" -> decimal(args.getFirst()) + ".setScale(" + decimal(args.get(1))
                             + ".intValueExact(), RoundingMode.HALF_EVEN)";
-                    default -> throw unsupported("decimal function " + function.getName());
+                    default -> decimalFunction(function);
                 };
             case OperationExpression operation:
                 String operator = operation.getOperation().getOperator();
@@ -137,7 +175,7 @@ final class SpringExpressions {
                 if (operation.getLeft() == null && Set.of("+", "-").contains(operator))
                     return "-".equals(operator) ? right + ".negate()" : right;
                 String left = decimal(operation.getLeft());
-                return switch (operator) {
+                return checkedPrefab(switch (operator) {
                     case "+" -> left + ".add(" + right + ")";
                     case "-" -> left + ".subtract(" + right + ")";
                     case "*" -> left + ".multiply(" + right + ")";
@@ -152,10 +190,59 @@ final class SpringExpressions {
                         yield "SppMath.power(" + left + ", " + right + ")";
                     }
                     default -> throw unsupported("decimal operator " + operator);
-                };
+                });
             default:
                 throw unsupported("decimal expression " + expression.getClass().getSimpleName());
         }
+    }
+
+    private String decimalFunction(CalculationFunction function) throws CompilationException {
+        String name = function.getName();
+        var args = function.getArguments();
+        var domain = service.getDeclaringDomain();
+        if (prefabParameters == null && domain != null && domain.findPrefab(name) != null) {
+            var arguments = new ArrayList<String>();
+            for (var argument : args) arguments.add(decimal(argument));
+            return "$prefab_" + identifier(name) + "(" + String.join(", ", arguments) + ")";
+        }
+        if (prefabParameters == null) throw unsupported("decimal function " + name);
+        return switch (name) {
+            case "min", "max" -> decimal(args.getFirst()) + "." + name + "(" + decimal(args.get(1)) + ")";
+            case "floor", "ceil" -> decimal(args.getFirst()) + ".setScale(0, RoundingMode."
+                    + (name.equals("floor") ? "FLOOR" : "CEILING") + ")";
+            case "roundHalfUp", "roundHalfEven", "roundDown", "roundUp" -> prefabRound(name, args.getFirst(), args.get(1));
+            default -> throw unsupported("prefab function " + name);
+        };
+    }
+
+    private String prefabRound(String name, IExpression number, IExpression places) throws CompilationException {
+        String mode = switch (name) {
+            case "roundHalfUp" -> "HALF_UP";
+            case "roundHalfEven" -> "HALF_EVEN";
+            case "roundDown" -> "DOWN";
+            default -> "UP";
+        };
+        String scale = "SppMath.prefabPlaces(" + decimal(places) + ")";
+        if (number instanceof OperationExpression operation) {
+            String operator = operation.getOperation().getOperator();
+            if (operator.equals("(")) return prefabRound(name, operation.getRight(), places);
+            if (operator.equals("/"))
+                return checkedPrefab(decimal(operation.getLeft()) + ".divide(" + decimal(operation.getRight())
+                        + ", " + scale + ", RoundingMode." + mode + ")");
+        }
+        return checkedPrefab(decimal(number) + ".setScale(" + scale + ", RoundingMode." + mode + ")");
+    }
+
+    private String checkedPrefab(String expression) {
+        return prefabParameters == null ? expression : "SppMath.prefabIntermediate(" + expression + ")";
+    }
+
+    private static boolean prefabBoolean(IExpression expression) {
+        if (expression instanceof ConditionalExpression choice) return prefabBoolean(choice.getWhenTrue());
+        if (!(expression instanceof OperationExpression operation)) return false;
+        String operator = operation.getOperation().getOperator();
+        return operator.equals("(") ? prefabBoolean(operation.getRight())
+                : Set.of("!", "&&", "||", "<", "<=", ">", ">=", "==", "!=").contains(operator);
     }
 
     private String path(Reference reference, boolean setter) throws CompilationException {
@@ -167,10 +254,22 @@ final class SpringExpressions {
             return numeric(resolved.getType().getName()) && Set.of("decimal", "BigDecimal").contains(resolved.getType().getName())
                     ? decimal(literal) : literal(literal);
         }
-        String[] parts = reference.getValue().split("\\.");
+        String path = reference.getValue();
+        if (reference instanceof CalculationReference ref && ref.collectionMember != null) {
+            if (setter || !Set.of("length", "first", "last").contains(ref.collectionMember))
+                throw unsupported("collection member " + path);
+            String collection = path.substring(0, path.lastIndexOf('.'));
+            return "SppCollections." + ref.collectionMember + "(" + pathAccess(reference, collection, false) + ")";
+        }
+        return pathAccess(reference, path, setter);
+    }
+
+    private String pathAccess(Reference reference, String path, boolean setter) throws CompilationException {
+        String[] parts = path.split("\\.");
         if (parts.length == 0 || (setter && parts.length < 2))
             throw unsupported("participant reassignment " + reference.getValue());
-        String result = variable(aliases.getOrDefault(parts[0], parts[0]));
+        String result = reference instanceof CalculationReference ref && ref.local
+                ? "$local_" + identifier(parts[0]) : variable(aliases.getOrDefault(parts[0], parts[0]));
         for (int index = 1; index < parts.length; index++) {
             String name = upper(identifier(parts[index]));
             result += setter && index == parts.length - 1 ? ".set" + name : ".get" + name + "()";
@@ -180,7 +279,7 @@ final class SpringExpressions {
 
     private SppLocalVar field(Reference reference) throws CompilationException {
         if (reference instanceof CalculationReference ref) {
-            if (ref.local || ref.textMember != null || ref.dateMember != null || ref.collectionMember != null)
+            if (ref.filterReceiver != null || ref.textMember != null || ref.dateMember != null)
                 throw unsupported("local or derived reference " + reference.getValue());
             if (ref.field != null) return ref.field;
         }
@@ -190,7 +289,12 @@ final class SpringExpressions {
     }
 
     private boolean numeric(IExpression expression) throws CompilationException {
+        if (prefabParameters != null) return !prefabBoolean(expression);
         if (expression instanceof Reference reference) return numeric(field(reference).getType().getName());
+        if (expression instanceof Literal literal) {
+            if (literal.getValue() == null) return false;
+            return literal.getValue().matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?");
+        }
         return expression != null && expression.getReturnType() != null && numeric(expression.getReturnType().getName());
     }
 

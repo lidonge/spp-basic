@@ -20,6 +20,23 @@ final class SppMath {
         return value;
     }
 
+    static BigDecimal prefabArgument(BigDecimal value) {
+        if (value == null) throw new ArithmeticException("Missing prefab argument");
+        return value;
+    }
+
+    static BigDecimal prefabIntermediate(BigDecimal value) {
+        if (value.precision() > 100 || Math.abs((long) value.scale()) > 100)
+            throw new ArithmeticException("Prefab intermediate exceeds 100 digits");
+        return value;
+    }
+
+    static int prefabPlaces(BigDecimal value) {
+        int places = value.intValueExact();
+        if (places < 0 || places > 100) throw new ArithmeticException("Prefab rounding places must be in 0..100");
+        return places;
+    }
+
     static BigDecimal divide(BigDecimal dividend, BigDecimal divisor) {
         try {
             return dividend.divide(divisor);

@@ -2,7 +2,9 @@ package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.AppTable;
+import com.servpp.lang.models.app.InterfaceDeclarations;
 import com.servpp.lang.models.app.NumericBinding;
+import com.servpp.lang.models.app.RepositoryHydrationRule;
 import com.servpp.lang.models.app.expr.*;
 import com.servpp.sdk.CompilationException;
 
@@ -22,8 +24,9 @@ final class SpringDomainEmitter {
     private final String serviceName;
     private final List<SppScenario> scenarios;
     private final Map<String, Table> tables = new LinkedHashMap<>();
+    private final Map<SppService, RepositoryQuery> repositoryQueries = new LinkedHashMap<>();
+    private final Set<Table> transferSources = new HashSet<>();
     private final Set<SppService> atomics = new LinkedHashSet<>();
-    private final Set<String> rejectionCodes = new TreeSet<>();
 
     SpringDomainEmitter(SpringProjectEmitter project, SppDomain domain, String basePackage) throws CompilationException {
         this.project = project;
@@ -39,10 +42,12 @@ final class SpringDomainEmitter {
         return scenarios.size();
     }
 
-    void emit() throws IOException, CompilationException {
+    void emit(StringBuilder schema, Set<String> physicalTables) throws IOException, CompilationException {
         validateDomain();
         for (var appTable : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
             var table = table(appTable);
+            if (!physicalTables.add(table.name()))
+                throw unsupported("multiple bindings for physical table " + table.name());
             if (tables.putIfAbsent(table.model().getName(), table) != null)
                 throw unsupported("multiple tables for " + table.model().getName());
         }
@@ -50,12 +55,14 @@ final class SpringDomainEmitter {
         var members = new StringBuilder();
         for (var scenario : scenarios) emitScenario(members, scenario);
         for (var atomic : atomics) emitAtomic(members, atomic);
+        for (var prefab : domain.getPrefabs()) emitPrefab(members, prefab);
         var service = new StringBuilder();
         Map.of("BigDecimal", "java.math.BigDecimal", "RoundingMode", "java.math.RoundingMode",
                 "LocalDate", "java.time.LocalDate", "Objects", "java.util.Objects").entrySet().stream()
                 .filter(entry -> members.indexOf(entry.getKey()) >= 0).map(Map.Entry::getValue).sorted()
                 .forEach(type -> service.append("import ").append(type).append(";\n"));
         if (!service.isEmpty()) service.append('\n');
+        service.append("import ").append(project.basePackage()).append(".BusinessException;\n");
         service.append("""
                 import org.springframework.stereotype.Service;
                 import org.springframework.transaction.annotation.Transactional;
@@ -80,22 +87,18 @@ final class SpringDomainEmitter {
                 emitModel(model);
             if (unit instanceof SppEnum enumeration && enumeration.isReal()) emitEnum(enumeration);
         }
-        if (!tables.isEmpty()) {
-            var schema = new StringBuilder();
-            for (var table : tables.values()) emitMapper(table, schema);
-            project.resource("schema.sql", schema.toString());
-        }
+        for (var table : tables.values()) emitMapper(table, schema);
         if (members.indexOf("SppMath.") >= 0) project.helper(pkg, "SppMath");
         if (members.indexOf("SppDates.") >= 0) project.helper(pkg, "SppDates");
+        if (members.indexOf("SppCollections.") >= 0) project.helper(pkg, "SppCollections");
         emitWeb();
+        emitStartup();
     }
 
     private void validateDomain() throws CompilationException {
         var rules = domain.getRuleBlock();
-        if (scenarios.isEmpty()) throw unsupported("a project without a scenario");
         if (!rules.getReplyFormats().formats().isEmpty() || !rules.getForms().isEmpty())
-            throw unsupported("APP request projections and reply formatting");
-        if (!rules.getWebStartupNames().isEmpty()) throw unsupported("APP web startup scenarios");
+            throw unsupported("APP record forms or localized reply formatting");
         if (!rules.getRolePlays().isEmpty() || !rules.getLocalServiceBindings().isEmpty() || !rules.getDomainRoutes().isEmpty())
             throw unsupported("APP provider, role, or remote bindings");
         if (!rules.getSchedules().isEmpty() || !rules.getPushdowns().isEmpty() || !rules.getPushGroups().isEmpty())
@@ -109,9 +112,7 @@ final class SpringDomainEmitter {
         if (explicitDistributed || (!rules.getAllTables().isEmpty()
                 && Set.of("AT", "XA", "TCC", "SAGA").contains(Objects.toString(rules.getDeploymentTransactionMode(), ""))))
             throw unsupported("distributed APP transaction mode " + rules.getDeploymentTransactionMode());
-        if (!domain.getPrefabs().isEmpty()) throw unsupported("prefabs");
         for (var unit : domain.getMapsOfClass().values()) {
-            if (unit instanceof SppRoleMapper && unit.isReal()) throw unsupported("take mapping " + unit.getName());
             if (unit instanceof SppClass model && (model.getReferenceSource() != null || model.getRetireCondition() != null))
                 throw unsupported("reference or retirement rules on " + model.getName());
             if (unit instanceof SppService service && unit.isReal()) validateBinding(service);
@@ -126,7 +127,8 @@ final class SpringDomainEmitter {
                 || !scope.getCompensationServiceNames().isEmpty() || !scope.getRemoteCompensationServiceNames().isEmpty()
                 || !scope.getTccReservationRules().isEmpty() || !service.getTechnicalBindings().isEmpty()
                 || !scope.getPersistenceVersions().isEmpty() || !scope.getObjectSnapshotRules().isEmpty()
-                || (!service.isImplicitParticipantCrud() && !scope.getRepositoryHydrationRules().isEmpty())
+                || (!service.isImplicitParticipantCrud() && !scope.getRepositoryHydrationRules().isEmpty()
+                    && !isRepositoryQuery(service))
                 || !scope.getBusinessNumbers().isEmpty()
                 || !scope.getRecordValues().isEmpty() || service.hasLocalServiceBinding()
                 || (!service.isImplicitParticipantCrud() && !scope.getPersistenceRules().isEmpty()))
@@ -149,8 +151,8 @@ final class SpringDomainEmitter {
         var types = new LinkedHashMap<SppField, String>();
         for (var field : model.getSppFieldList()) types.put(field, javaType(field));
         var java = new StringBuilder();
-        if (types.containsValue("BigDecimal")) java.append("import java.math.BigDecimal;\n");
-        if (types.containsValue("LocalDate")) java.append("import java.time.LocalDate;\n");
+        if (types.values().stream().anyMatch(type -> type.contains("BigDecimal"))) java.append("import java.math.BigDecimal;\n");
+        if (types.values().stream().anyMatch(type -> type.contains("LocalDate"))) java.append("import java.time.LocalDate;\n");
         if (!java.isEmpty()) java.append('\n');
         java.append("public class ").append(name).append(" {\n");
         for (var entry : types.entrySet()) {
@@ -188,7 +190,9 @@ final class SpringDomainEmitter {
         String parameter() { return "#{" + property() + "}"; }
     }
 
-    record Table(SppClass model, String name, List<Column> columns, Column key) {
+    private record Index(String name, boolean unique, List<String> columns) { }
+
+    record Table(SppClass model, String name, List<Column> columns, Column key, List<Index> indexes) {
         String mapper() { return model.getName() + "Mapper"; }
         String variable() { return lower(mapper()); }
         Column column(String property) { return columns.stream().filter(c -> c.property().equals(property)).findFirst().orElse(null); }
@@ -198,8 +202,8 @@ final class SpringDomainEmitter {
     private Table table(AppTable table) throws CompilationException {
         if (table.getPrimaryKeys().size() != 1 || !table.getAutoNumbers().isEmpty() || !table.getRecordAutos().isEmpty()
                 || !table.getMappedStorageModes().isEmpty() || !table.getForeignKeys().isEmpty()
-                || !table.getAppIndexes().isEmpty() || !table.getIndexes().isEmpty() || !table.getAppColumns().isEmpty())
-            throw unsupported("non-scalar, generated, indexed, or custom constraints on table " + table.getName());
+                || !table.getAppColumns().isEmpty())
+            throw unsupported("non-scalar, generated, or custom constraints on table " + table.getName());
         var mappings = new LinkedHashMap<String, com.servpp.lang.models.app.MapperItem>();
         for (var mapper : domain.getRuleBlock().getAppMappers()) {
             if (!mapper.getName().equals(table.getName())) continue;
@@ -226,10 +230,23 @@ final class SpringDomainEmitter {
             throw unsupported("nested or unmapped columns in " + table.getName());
         if (columns.stream().map(Column::name).map(name -> name.toUpperCase(Locale.ROOT)).distinct().count() != columns.size())
             throw unsupported("case-insensitive column collision in " + table.getName());
-        return new Table(table.getEntity(), sqlIdentifier(table.getName()), columns, key);
+        var indexes = new ArrayList<Index>();
+        String prefix = table.getEntity().getName() + ".";
+        for (var index : table.getAppIndexes()) {
+            var indexedColumns = new ArrayList<String>();
+            for (var path : index.getPaths()) {
+                var column = columns.stream().filter(c -> (prefix + c.property()).equals(path)).findFirst().orElse(null);
+                if (column == null) throw unsupported("index path " + path + " on " + table.getName());
+                indexedColumns.add(column.name());
+            }
+            String suffix = Objects.toString(index.getName(), Integer.toString(indexes.size() + 1));
+            indexes.add(new Index(sqlIdentifier("idx_" + table.getName() + "_" + suffix), index.isUnique(), indexedColumns));
+        }
+        return new Table(table.getEntity(), sqlIdentifier(table.getName()), columns, key, indexes);
     }
 
     private static String sqlType(SppField field, com.servpp.lang.models.app.SQlType mapping) throws CompilationException {
+        if (field.getArrayDimension() != 0) throw unsupported("stored collection " + field.getName());
         String type = javaType(field);
         String physical = Objects.toString(field.getPhysicalNumericSpecification(), field.getDeclaredNumericSpecification());
         return switch (type) {
@@ -261,9 +278,8 @@ final class SpringDomainEmitter {
     }
 
     private static String javaType(SppParameter value) throws CompilationException {
-        if (value.getArrayDimension() != 0 || value.getNumericAdapter() != null)
-            throw unsupported("collection or custom numeric value " + value.getName());
-        return switch (value.getType().getName()) {
+        if (value.getNumericAdapter() != null) throw unsupported("custom numeric value " + value.getName());
+        String scalar = switch (value.getType().getName()) {
             case "Date" -> "LocalDate";
             case "decimal", "BigDecimal" -> "BigDecimal";
             case "int" -> "Integer";
@@ -276,6 +292,7 @@ final class SpringDomainEmitter {
                 yield identifier(value.getType().getName());
             }
         };
+        return value.isParticipantCollection() ? "java.util.List<" + scalar + ">" : scalar + value.getArrayString();
     }
 
     private void emitMapper(Table table, StringBuilder schema) throws IOException, CompilationException {
@@ -288,6 +305,10 @@ final class SpringDomainEmitter {
         var definitions = table.columns().stream().map(c -> "    " + c.name() + " " + c.type()
                 + (c == table.key() ? " PRIMARY KEY" : c.required() ? " NOT NULL" : "")).toList();
         schema.append(String.join(",\n", definitions)).append("\n);\n\n");
+        for (var index : table.indexes()) {
+            schema.append("CREATE ").append(index.unique() ? "UNIQUE " : "").append("INDEX ").append(index.name())
+                    .append(" ON ").append(table.name()).append(" (").append(String.join(", ", index.columns())).append(");\n\n");
+        }
 
         var mapper = new StringBuilder("""
                 import java.math.BigDecimal;
@@ -297,6 +318,9 @@ final class SpringDomainEmitter {
 
                 @Mapper
                 """);
+        if (project.isMultiDomain())
+            mapper.append("@org.springframework.stereotype.Component(\"").append(domain.getName()).append('.')
+                    .append(table.mapper()).append("\")\n");
         mapper.append("public interface ").append(table.mapper()).append(" {\n");
         line(mapper, 1, model + " findById(@Param(\"id\") " + keyType + " id);");
         line(mapper, 1, model + " findForUpdate(@Param(\"id\") " + keyType + " id);");
@@ -338,8 +362,19 @@ final class SpringDomainEmitter {
                         + delta + " &lt;= #{maximum,jdbcType=DECIMAL})");
             }
         }
+        for (var query : repositoryQueries.values()) {
+            if (query.table() == table) emitRepositorySelect(mapper, xml, query, names);
+        }
+        if (transferSources.contains(table)) {
+            line(mapper, 1, "void recordTransfer(@Param(\"source\") String source, @Param(\"sourceKey\") String sourceKey,");
+            line(mapper, 2, "@Param(\"destination\") String destination, @Param(\"destinationKey\") String destinationKey,");
+            line(mapper, 2, "@Param(\"amount\") String amount);");
+            sql(xml, "insert", "recordTransfer", "", "INSERT INTO " + SpringProjectEmitter.JOURNAL
+                    + " (\"SOURCE_ATTRIBUTE\", \"SOURCE_KEY\", \"DESTINATION_ATTRIBUTE\", \"DESTINATION_KEY\", \"AMOUNT\")"
+                    + " VALUES (#{source}, #{sourceKey}, #{destination}, #{destinationKey}, #{amount})");
+        }
         project.javaFile(pkg, table.mapper(), mapper.append("}\n").toString());
-        project.resource("mappers/" + table.mapper() + ".xml", xml.append("</mapper>\n").toString());
+        project.resource(project.mapperDirectory(domain.getName()) + table.mapper() + ".xml", xml.append("</mapper>\n").toString());
     }
 
     private static String movement(Column column, boolean debit) {
@@ -364,23 +399,17 @@ final class SpringDomainEmitter {
         var participants = scenario.getServiceBody().getSppLocalVarList();
         String signature = signature(participants);
         String request = upper(name) + "Request";
-        var statements = scenario.getServiceBody().getSppServiceCallList();
-        if (statements != null && statements.size() == 1 && statements.getFirst() instanceof ExecuteBlock serialBlock
-                && serialBlock.getScenarioType() == serial)
-            statements = serialBlock.getSppServiceCallList();
-        boolean transaction = statements != null && statements.size() == 1 && statements.getFirst() instanceof TransactionBlock;
+        var statements = serialStatements(scenario.getServiceBody().getSppServiceCallList());
+        boolean transaction = statements.size() == 1 && statements.getFirst() instanceof TransactionBlock;
         if (transaction) {
             var block = (TransactionBlock) statements.getFirst();
             if (block.isParallelOrdinaryUpdates()
                     || !Set.of("", "required", "REQUIRED").contains(Objects.toString(block.getPropagation(), ""))
                     || !Set.of("", "db", "local", "LOCAL").contains(Objects.toString(block.getDeclaredMode(), "")))
                 throw unsupported("non-default transaction on " + name);
-            statements = block.getSppServiceCallList();
-            if (statements != null && statements.size() == 1 && statements.getFirst() instanceof ExecuteBlock serialBlock
-                    && serialBlock.getScenarioType() == serial)
-                statements = serialBlock.getSppServiceCallList();
+            statements = serialStatements(block.getSppServiceCallList());
         }
-        if (statements == null || statements.isEmpty()) throw unsupported("empty scenario " + name);
+        if (statements.isEmpty()) throw unsupported("empty scenario " + name);
         java.append('\n');
         line(java, 1, "public record " + request + "(" + wireSignature(participants) + ") { }");
         java.append('\n');
@@ -394,7 +423,7 @@ final class SpringDomainEmitter {
             throw unsupported("combined quantum settlement on " + name);
         for (var statement : statements) {
             if (!(statement instanceof SppServiceCall call) || call.getGuardStatements() != null
-                    || call.getResultTarget() != null || !call.getSharedPlayerBindings().isEmpty()
+                    || call.getResultTarget() != null
                     || !call.getReadKeys().isEmpty() || call.isBreaksTransaction())
                 throw unsupported("scenario statement " + statement.getClass().getSimpleName() + " in " + name);
             if (call.getIdentityTarget() != null)
@@ -402,20 +431,180 @@ final class SpringDomainEmitter {
             var callee = call.getCallee();
             if (callee == null || callee instanceof SppScenario) throw unsupported("unresolved atomic call in " + name);
             if (callee.isDeclaredQuantumService()) {
+                if (!call.getSharedPlayerBindings().isEmpty())
+                    throw unsupported("mapped quantum call arguments in " + name);
                 emitTransfer(java, scenario, call);
             } else if (callee.isImplicitParticipantCrud()) {
+                if (!call.getSharedPlayerBindings().isEmpty())
+                    throw unsupported("mapped CRUD call arguments in " + name);
                 emitCrud(java, call, transaction && !scenario.isReadonly(), locked);
+            } else if (isRepositoryQuery(callee)) {
+                emitRepositoryQueryCall(java, call, transaction && !scenario.isReadonly());
             } else {
                 if (callee.getServiceType() != calculate && callee.getServiceType() != check)
                     throw unsupported("custom query or update " + callee.getFuncName());
                 if (!locked.isEmpty() && callee.getServiceType() == calculate)
                     throw unsupported("calculation after a locked read in " + name);
                 atomics.add(callee);
-                line(java, 2, identifier(callee.getFuncName()) + "(" + arguments(call.getSppParameterList()) + ");");
+                emitCalculationCall(java, call);
             }
         }
         line(java, 2, "return new " + request + "(" + arguments(participants) + ");");
         line(java, 1, "}");
+    }
+
+    private record QueryInput(int argument, String property, Column column) { }
+    private record RepositoryQuery(Table table, String method, int result, List<QueryInput> inputs) { }
+
+    private static boolean isRepositoryQuery(SppService service) {
+        if (service.getServiceType() != query || service.hasBusinessImplementation() || service.getScopeItem() == null) return false;
+        var bindings = service.getScopeItem().getRepositoryHydrationRules();
+        return bindings.size() == 1 && bindings.getFirst().queryForm();
+    }
+
+    private void emitRepositoryQueryCall(StringBuilder java, SppServiceCall call, boolean writable) throws CompilationException {
+        var callee = call.getCallee();
+        if (writable || !call.getSharedPlayerBindings().isEmpty() || callee.getScopeItem().isRepositoryReadLocked())
+            throw unsupported("locked or projected APP query " + callee.getFuncName());
+        var query = repositoryQueries.get(callee);
+        if (query == null) {
+            query = repositoryQuery(callee);
+            repositoryQueries.put(callee, query);
+        }
+        var actuals = call.getSppParameterList();
+        var args = new ArrayList<String>();
+        for (var input : query.inputs()) {
+            String argument = variable(actuals.get(input.argument()).getName());
+            args.add(argument + " == null ? null : " + argument + ".get" + upper(input.property()) + "()");
+        }
+        String result = variable(actuals.get(query.result()).getName());
+        line(java, 2, result + " = " + query.table().variable() + "." + query.method() + "(" + String.join(", ", args) + ");");
+    }
+
+    private RepositoryQuery repositoryQuery(SppService service) throws CompilationException {
+        var binding = service.getScopeItem().getRepositoryHydrationRules().getFirst();
+        String name = service.getFuncName();
+        var table = tables.get(binding.objectType());
+        if (table == null || binding.limit() != 0 || binding.descending() || !binding.keyRewrites().isEmpty())
+            throw unsupported("non-local, ordered, limited, or intercepted APP query " + name);
+        var repositories = domain.getRuleBlock().getAppRepositoryAdapters();
+        if (repositories.size() != 1 || repositories.stream().noneMatch(repository ->
+                (binding.repositoryName() == null || binding.repositoryName().equals(repository.getName()))
+                        && Set.of("jdbcObjectRepository", "jdbc-object-repository").contains(repository.getAdapterName())
+                        && "true".equals(repository.getConfiguration().get("appDdlTables"))))
+            throw unsupported("repository adapter for APP query " + name);
+        var formals = service.getServiceBody().getSppLocalVarList();
+        int result = -1;
+        for (int index = 0; index < formals.size(); index++) {
+            var formal = formals.get(index);
+            if (formal.getName().equals(binding.responseMethodName()) && formal.isParticipantCollection()
+                    && formal.getType() == table.model()) result = index;
+        }
+        if (result < 0) throw unsupported("scalar, nested, or role APP query result on " + name);
+        var inputs = new ArrayList<QueryInput>();
+        for (var key : binding.keyTargets()) {
+            int index = key.argumentIndex();
+            String property = key.getObjectIdPath();
+            var column = table.column(key.getRepositoryObjectIdPath());
+            if (column == null || column.field().isQuantum() || key.tuple() || key.op() != RepositoryHydrationRule.Op.EQ
+                    || index < 0 || index >= formals.size() || formals.get(index).getArrayDimension() != 0
+                    || !(formals.get(index).getType() instanceof SppClass model) || model.getField(property) == null)
+                throw unsupported("non-scalar or non-equality APP query predicate on " + name);
+            inputs.add(new QueryInput(index, identifier(property), column));
+        }
+        return new RepositoryQuery(table, "select" + upper(identifier(name)), result, inputs);
+    }
+
+    private void emitRepositorySelect(StringBuilder mapper, StringBuilder xml, RepositoryQuery query, String columns)
+            throws CompilationException {
+        var arguments = new ArrayList<String>();
+        var predicates = new ArrayList<String>();
+        for (var input : query.inputs()) {
+            String name = "value" + arguments.size();
+            arguments.add("@Param(\"" + name + "\") " + javaType(input.column().field()) + " " + name);
+            predicates.add(input.column().name() + " = #{" + name + "}");
+        }
+        line(mapper, 1, "java.util.List<" + query.table().model().getName() + "> " + query.method()
+                + "(" + String.join(", ", arguments) + ");");
+        String where = predicates.isEmpty() ? "" : " WHERE " + String.join(" AND ", predicates);
+        sql(xml, "select", query.method(), " resultMap=\"row\"", "SELECT " + columns + " FROM " + query.table().name()
+                + where + " ORDER BY " + query.table().key().name());
+    }
+
+    private record RoleArgument(String source, String target, Map<String, String> fields) { }
+
+    private void emitCalculationCall(StringBuilder java, SppServiceCall call) throws CompilationException {
+        var bindings = call.getSharedPlayerBindings();
+        var actuals = call.getSppParameterList();
+        String method = identifier(call.getCallee().getFuncName());
+        if (bindings.isEmpty()) {
+            line(java, 2, method + "(" + arguments(actuals) + ");");
+            return;
+        }
+        // The native engine merges role arguments back after a successful invocation.
+        line(java, 2, "{");
+        var roles = new ArrayList<RoleArgument>();
+        var arguments = new ArrayList<String>();
+        var formals = call.getCallee().getServiceBody().getSppLocalVarList();
+        boolean writes = call.getCallee().getServiceType() == calculate;
+        for (int index = 0; index < actuals.size(); index++) {
+            var actual = actuals.get(index);
+            String source = variable(actual.getName());
+            var binding = bindings.get(index);
+            if (binding == null) {
+                arguments.add(source);
+                continue;
+            }
+            var formal = formals.get(index);
+            var type = (SppClass) formal.getType();
+            if (binding.projection() != null || formal.getArrayDimension() != 0)
+                throw unsupported("calculated or collection role projection on " + method);
+            String target = "$role" + index;
+            line(java, 3, "var " + target + " = " + source + " == null ? null : new " + javaType(formal) + "();");
+            line(java, 3, "if (" + target + " != null) {");
+            for (var entry : binding.fields().entrySet()) {
+                var to = type.getField(entry.getKey());
+                var from = binding.source().getField(entry.getValue());
+                if (to.isQuantum() || to.getArrayDimension() != 0 || to.getType() instanceof SppClass && to.getType().getType() != null
+                        || !javaType(to).equals(javaType(from))
+                        || !Objects.equals(to.getJavaType(), from.getJavaType()))
+                    throw unsupported("non-scalar or converted role fact " + type.getName() + "." + to.getName());
+                line(java, 4, target + ".set" + upper(entry.getKey()) + "(" + source + ".get" + upper(entry.getValue()) + "());");
+            }
+            line(java, 3, "}");
+            if (writes) {
+                for (var field : binding.fields().keySet())
+                    line(java, 3, "var " + target + "_" + field + " = " + target + " == null ? null : "
+                            + target + ".get" + upper(field) + "();");
+            }
+            arguments.add(target);
+            roles.add(new RoleArgument(source, target, binding.fields()));
+        }
+        line(java, 3, method + "(" + String.join(", ", arguments) + ");");
+        if (writes) {
+            for (var role : roles) {
+                line(java, 3, "if (" + role.target() + " != null) {");
+                for (var field : role.fields().entrySet()) {
+                    String value = role.target() + ".get" + upper(field.getKey()) + "()";
+                    line(java, 4, "if (!Objects.equals(" + role.target() + "_" + field.getKey() + ", " + value + ")) {");
+                    line(java, 5, role.source() + ".set" + upper(field.getValue()) + "(" + value + ");");
+                    line(java, 4, "}");
+                }
+                line(java, 3, "}");
+            }
+        }
+        line(java, 2, "}");
+    }
+
+    private static List<IServiceBodyStatement> serialStatements(List<IServiceBodyStatement> statements) {
+        if (statements == null) return List.of();
+        var flattened = new ArrayList<IServiceBodyStatement>();
+        for (var statement : statements) {
+            if (statement instanceof ExecuteBlock block && block.getScenarioType() == serial)
+                flattened.addAll(serialStatements(block.getSppServiceCallList()));
+            else flattened.add(statement);
+        }
+        return flattened;
     }
 
     private void emitCrud(StringBuilder java, SppServiceCall call, boolean writable, Map<String, String> locked)
@@ -452,11 +641,12 @@ final class SpringDomainEmitter {
                 + ("delete".equals(operation) ? key : argument) + ") != 1", "PERSISTENCE_NOT_FOUND");
     }
 
-    private record Endpoint(Table table, Column column, SppParameter argument) {
-        String key() throws CompilationException { return getter(variable(argument.getName()), table.key()); }
+    private record Endpoint(Table table, Column column, SppParameter argument, String keyProperty, String balanceProperty) {
+        String key() throws CompilationException { return receiver() + ".get" + upper(keyProperty) + "()"; }
         String receiver() throws CompilationException { return variable(argument.getName()); }
-        String path() { return argument.getName() + "." + column.property(); }
+        String path() { return argument.getName() + "." + balanceProperty; }
         String mapper() { return table.variable(); }
+        String attribute() { return table.model().getName() + "." + column.property(); }
     }
 
     private Endpoint endpoint(SppServiceCall call, Reference reference) throws CompilationException {
@@ -466,10 +656,27 @@ final class SpringDomainEmitter {
             for (int index = 0; index < formals.size(); index++) {
                 if (!formals.get(index).getName().equals(path[0])) continue;
                 var argument = call.getSppParameterList().get(index);
-                var table = tables.get(argument.getType().getName());
-                var column = table == null ? null : table.column(path[1]);
+                if (!(argument.getType() instanceof SppClass type) || argument.getArrayDimension() != 0) break;
+                var table = tables.get(type.getName());
+                String balanceProperty = path[1];
+                if (table == null) {
+                    var player = SharedPlayerBinding.player(domain, type);
+                    table = tables.get(player.getName());
+                    if (table == null || table.model() != player) break;
+                    var binding = SharedPlayerBinding.resolve(domain, player, type);
+                    if (binding == null || binding.projection() != null) break;
+                    String playerBalance = binding.fields().get(balanceProperty);
+                    String playerKey = table.key().property();
+                    var keys = binding.fields().entrySet().stream()
+                            .filter(entry -> entry.getValue().equals(playerKey)).map(Map.Entry::getKey).toList();
+                    var column = playerBalance == null ? null : table.column(playerBalance);
+                    if (keys.size() == 1 && column != null && column.field().isQuantum() && column.type().startsWith("DECIMAL("))
+                        return new Endpoint(table, column, argument, keys.getFirst(), balanceProperty);
+                    break;
+                }
+                var column = table.column(balanceProperty);
                 if (column != null && column.field().isQuantum() && column.type().startsWith("DECIMAL("))
-                    return new Endpoint(table, column, argument);
+                    return new Endpoint(table, column, argument, table.key().property(), balanceProperty);
             }
         }
         throw unsupported("quantum endpoint without a fixed-scale decimal column at " + reference.getValue());
@@ -484,10 +691,6 @@ final class SpringDomainEmitter {
         Endpoint destination = endpoint(call, transfer.destination());
         if (!source.column().type().equals(destination.column().type()))
             throw unsupported("transfer across different decimal representations in " + atomic.getFuncName());
-        // Bound predicates are checked against final balances. A dynamic alias could
-        // turn the two writes into a net-zero movement of the same column.
-        if (source.table() == destination.table())
-            throw unsupported("possibly identical transfer endpoints in " + atomic.getFuncName());
         var aliases = new LinkedHashMap<String, String>();
         var formals = atomic.getServiceBody().getSppLocalVarList();
         for (int index = 0; index < formals.size(); index++)
@@ -495,34 +698,81 @@ final class SpringDomainEmitter {
         var expressions = new SpringExpressions(atomic, aliases);
         String amount = expressions.decimal(transfer.amount());
         var dimensions = NumericBinding.dimensions(source.column().field().getDeclaredNumericSpecification());
-        if (dimensions == null) throw unsupported("unsized transfer column in " + atomic.getFuncName());
-        if (source.table().name().compareTo(destination.table().name()) < 0) {
-            hydrateBalance(java, source, "sourceAccount");
-            hydrateBalance(java, destination, "destinationAccount");
+        boolean jdbcQuantum = domain.getRuleBlock().getAppQuantumStoreAdapters().stream()
+                .anyMatch(adapter -> Set.of("jdbcQuantum", "jdbc-quantum").contains(adapter.getAdapterName()));
+        if (dimensions == null || jdbcQuantum && dimensions[1] > 12)
+            throw unsupported("transfer column outside local JDBC quantum store scale in " + atomic.getFuncName());
+        int tableOrder = source.table().name().compareTo(destination.table().name());
+        if (tableOrder == 0) {
+            String keyType = javaType(source.table().key().field());
+            line(java, 2, "int $rowOrder = java.util.Comparator.nullsFirst(java.util.Comparator.<" + keyType
+                    + ">naturalOrder()).compare(" + source.key() + ", " + destination.key() + ");");
+            String model = source.table().model().getName();
+            line(java, 2, model + " $sourceRow;");
+            line(java, 2, model + " $destinationRow;");
+            line(java, 2, "if ($rowOrder <= 0) {");
+            lockBalance(java, 3, source, "$sourceRow", false);
+            lockBalance(java, 3, destination, "$destinationRow", false);
+            line(java, 2, "} else {");
+            lockBalance(java, 3, destination, "$destinationRow", false);
+            lockBalance(java, 3, source, "$sourceRow", false);
+            line(java, 2, "}");
+        } else if (tableOrder < 0) {
+            lockBalance(java, 2, source, "$sourceRow", true);
+            lockBalance(java, 2, destination, "$destinationRow", true);
         } else {
-            hydrateBalance(java, destination, "destinationAccount");
-            hydrateBalance(java, source, "sourceAccount");
+            lockBalance(java, 2, destination, "$destinationRow", true);
+            lockBalance(java, 2, source, "$sourceRow", true);
         }
-        line(java, 2, "var transferAmount = " + amount + ".setScale(" + dimensions[1] + ", RoundingMode.UNNECESSARY);");
+        hydrateBalance(java, source, "$sourceRow", jdbcQuantum);
+        hydrateBalance(java, destination, "$destinationRow", jdbcQuantum);
+        line(java, 2, "var $stagedAmount = " + amount + ";");
+        rejectIf(java, 2, "$stagedAmount == null || $stagedAmount.signum() < 0", "QUANTUM_TRANSFER_INVALID_AMOUNT");
+        if (tableOrder == 0 && source.column() == destination.column()) {
+            if (atomic.usesBoundTransferEndpoints() || atomic.usesQuantumParticipantGraph())
+                throw unsupported("aggregated transfer to a possibly identical endpoint in " + atomic.getFuncName());
+            line(java, 2, "if ($rowOrder == 0) {");
+            line(java, 3, "throw BusinessException.executionFailure("
+                    + quote("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position") + ");");
+            line(java, 2, "}");
+        }
+        line(java, 2, "var $transferAmount = $stagedAmount.setScale(" + dimensions[1] + ", RoundingMode.UNNECESSARY);");
         var bounds = new LinkedHashMap<String, QuantumCallBound>();
         for (var bound : call.getQuantumBounds()) {
             if (bound.perMemberMinimum || bound.perMemberMaximum || bounds.putIfAbsent(bound.path, bound) != null)
                 throw unsupported("collection or repeated transfer bound in " + scenario.getFuncName());
         }
-        emitMovement(java, source, bounds.remove(source.path()), scenario, true);
-        emitMovement(java, destination, bounds.remove(destination.path()), scenario, false);
+        var sourceBound = bounds.get(source.path());
+        var destinationBound = bounds.get(destination.path());
+        bounds.remove(source.path());
+        bounds.remove(destination.path());
         if (!bounds.isEmpty()) throw unsupported("bound on a fact outside the transfer in " + scenario.getFuncName());
-        line(java, 2, source.receiver() + ".set" + upper(source.column().property()) + "("
-                + getter("sourceAccount", source.column()) + ".subtract(transferAmount));");
-        line(java, 2, destination.receiver() + ".set" + upper(destination.column().property()) + "("
-                + getter("destinationAccount", destination.column()) + ".add(transferAmount));");
+        emitMovement(java, source, sourceBound, scenario, true);
+        emitMovement(java, destination, destinationBound, scenario, false);
+        transferSources.add(source.table());
+        project.useTransferJournal();
+        line(java, 2, "if ($transferAmount.signum() != 0) {");
+        line(java, 3, source.mapper() + ".recordTransfer(" + quote(source.attribute()) + ", " + source.key() + ".toString(),");
+        line(java, 4, quote(destination.attribute()) + ", " + destination.key() + ".toString(), $transferAmount.toPlainString());");
+        line(java, 2, "}");
+        line(java, 2, setter(source, getter("$sourceRow", source.column()) + ".subtract($transferAmount)"));
+        line(java, 2, setter(destination, getter("$destinationRow", destination.column()) + ".add($transferAmount)"));
     }
 
-    private void hydrateBalance(StringBuilder java, Endpoint endpoint, String row) throws CompilationException {
-        line(java, 2, "var " + row + " = " + endpoint.mapper() + ".findForUpdate(" + endpoint.key() + ");");
+    private static void lockBalance(StringBuilder java, int depth, Endpoint endpoint, String row, boolean declare)
+            throws CompilationException {
+        line(java, depth, (declare ? "var " : "") + row + " = " + endpoint.mapper() + ".findForUpdate(" + endpoint.key() + ");");
+    }
+
+    private void hydrateBalance(StringBuilder java, Endpoint endpoint, String row, boolean jdbcQuantum) throws CompilationException {
         rejectIf(java, 2, row + " == null", "PERSISTENCE_NOT_FOUND");
-        line(java, 2, endpoint.receiver() + ".set" + upper(endpoint.column().property()) + "("
-                + getter(row, endpoint.column()) + ");");
+        // The native JDBC quantum store exposes its DECIMAL(38,12) read image on rejection.
+        String balance = getter(row, endpoint.column());
+        line(java, 2, setter(endpoint, jdbcQuantum ? balance + ".setScale(12, RoundingMode.UNNECESSARY)" : balance));
+    }
+
+    private static String setter(Endpoint endpoint, String value) throws CompilationException {
+        return endpoint.receiver() + ".set" + upper(endpoint.balanceProperty()) + "(" + value + ");";
     }
 
     private void emitMovement(StringBuilder java, Endpoint endpoint, QuantumCallBound bound, SppScenario scenario, boolean debit)
@@ -531,7 +781,7 @@ final class SpringDomainEmitter {
         String minimum = expressions.bound(bound == null ? null : bound.minimum);
         String maximum = expressions.bound(bound == null ? null : bound.maximum);
         rejectIf(java, 2, endpoint.mapper() + "." + movement(endpoint.column(), debit) + "(" + endpoint.key()
-                + ", transferAmount, " + minimum + ", " + maximum + ") != 1", "QUANTUM_BOUND_REJECTED");
+                + ", $transferAmount, " + minimum + ", " + maximum + ") != 1", "QUANTUM_BOUND_REJECTED");
     }
 
     private void emitAtomic(StringBuilder java, SppService atomic) throws CompilationException {
@@ -541,59 +791,132 @@ final class SpringDomainEmitter {
         java.append('\n');
         line(java, 1, "private static void " + identifier(atomic.getFuncName())
                 + "(" + signature(atomic.getServiceBody().getSppLocalVarList()) + ") {");
+        emitAtomicStatements(java, 2, atomic, expressions, body);
+        line(java, 1, "}");
+    }
+
+    private void emitAtomicStatements(StringBuilder java, int depth, SppService atomic, SpringExpressions expressions,
+                                      List<IJavaStatement> body) throws CompilationException {
         for (var statement : body) {
             if (statement instanceof RequireStatement require && atomic.getServiceType() == check) {
                 if (!(require.getRejectionCode() instanceof EnumValue code) || require.isQuantumConstraint())
                     throw unsupported("dynamic or quantum rejection code in " + atomic.getFuncName());
-                rejectIf(java, 2, "!(" + expressions.value(require.getCondition()) + ")", code.getValue());
+                rejectIf(java, depth, "!(" + expressions.condition(require.getCondition()) + ")", code.getValue());
             } else if (statement instanceof AssignExpression assignment && atomic.getServiceType() == calculate) {
-                line(java, 2, expressions.assignment(assignment));
+                line(java, depth, expressions.assignment(assignment));
+            } else if (statement instanceof CalculationRule rule) {
+                line(java, depth, "if (" + expressions.condition(rule.getCondition()) + ") {");
+                emitAtomicStatements(java, depth + 1, atomic, expressions, rule.getWhenTrue());
+                if (!rule.getWhenFalse().isEmpty()) {
+                    line(java, depth, "} else {");
+                    emitAtomicStatements(java, depth + 1, atomic, expressions, rule.getWhenFalse());
+                }
+                line(java, depth, "}");
+            } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.LOCAL) {
+                if (!control.body.isEmpty()) throw unsupported("compound local declaration in " + atomic.getFuncName());
+                line(java, depth, javaType(control.local) + " $local_" + identifier(control.local.getName())
+                        + " = " + expressions.assignedValue(control.local, control.condition) + ";");
+            } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.BLOCK
+                    && control.appendTarget == null) {
+                line(java, depth, "{");
+                emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
+                line(java, depth, "}");
+            } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.EACH
+                    && control.local.getType() == control.condition.getReturnType()) {
+                line(java, depth, "for (var $local_" + identifier(control.local.getName()) + " : SppCollections.iterable("
+                        + expressions.value(control.condition) + ")) {");
+                emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
+                line(java, depth, "}");
             } else {
                 throw unsupported("atomic statement " + statement.getClass().getSimpleName() + " in " + atomic.getFuncName());
             }
         }
+    }
+
+    private void emitPrefab(StringBuilder java, SppPrefab prefab) throws CompilationException {
+        var parameters = new ArrayList<String>();
+        for (var parameter : prefab.getParameters())
+            parameters.add("BigDecimal " + identifier(parameter.name()));
+        var context = new SppService(prefab.getName());
+        context.setFuncName(prefab.getName());
+        context.setDeclaringDomain(domain);
+        java.append('\n');
+        line(java, 1, "private static BigDecimal $prefab_" + identifier(prefab.getName())
+                + "(" + String.join(", ", parameters) + ") {");
+        line(java, 2, "return " + SpringExpressions.prefabBody(context, prefab) + ";");
         line(java, 1, "}");
     }
 
     String route(String scenario) {
-        return domain.getRuleBlock().getApplicationDeployments().isEmpty() ? scenario : domain.getName() + "." + scenario;
+        return project.qualifiesRoutes() ? domain.getName() + "." + scenario : scenario;
     }
 
-    int emitTests(java.nio.file.Path tests) throws IOException, CompilationException {
-        try (var files = java.nio.file.Files.walk(tests)) {
-            int total = 0;
-            int suiteNumber = 0;
-            for (var suite : files.filter(path -> path.toString().endsWith(".spptest")).sorted().toList()) {
-                total += new SpringTestEmitter(project, this, domain, pkg, tables).emit(suite, ++suiteNumber);
+    record WebBinding(SppParameter participant, SppField field) { }
+
+    InterfaceDeclarations.Operation webOperation(String name) {
+        return scenarios.stream().filter(scenario -> scenario.getFuncName().equals(name)).findFirst()
+                .map(InterfaceDeclarations::operation).orElse(null);
+    }
+
+    String webPath(String name, InterfaceDeclarations.Operation operation) {
+        return operation == null ? "/api/" + route(name) : "/" + domain.getName() + "/" + operation.path();
+    }
+
+    WebBinding webBinding(String scenario, String participant, String field) throws CompilationException {
+        var service = scenarios.stream().filter(unit -> unit.getFuncName().equals(scenario)).findFirst().orElseThrow();
+        for (var parameter : service.getServiceBody().getSppLocalVarList()) {
+            if (parameter.getArrayDimension() == 0 && parameter.getType() instanceof SppClass model
+                    && (parameter.getParticipantWireName().equalsIgnoreCase(participant) || model.getName().equals(participant))) {
+                var member = model.getField(field);
+                if (member != null) return new WebBinding(parameter, member);
             }
-            return total;
         }
+        throw unsupported("nested or unknown REST projection " + participant + "." + field + " on " + scenario);
     }
 
+    int emitTest(java.nio.file.Path path, com.servpp.lang.antlr.SppTestParser.SuiteContext suite, int index)
+            throws IOException, CompilationException {
+        return new SpringTestEmitter(project, this, domain, pkg, tables).emit(path, suite, index);
+    }
 
     private void emitWeb() throws IOException, CompilationException {
         String controller = upper(domain.getName()) + "Controller";
-        var java = new StringBuilder("""
+        var exposed = new HashSet<>(domain.getRuleBlock().getWebServiceNames());
+        boolean usesProjection = exposed.stream().anyMatch(name -> webOperation(name) != null);
+        var java = new StringBuilder("import " + project.basePackage() + ".BusinessException;\n\n").append("""
                 import org.springframework.web.bind.annotation.PostMapping;
                 import org.springframework.web.bind.annotation.RequestBody;
                 import org.springframework.web.bind.annotation.RestController;
-
-                @RestController
                 """);
-        java.append("public class ").append(controller).append(" {\n");
+        if (usesProjection) java.append("""
+                import com.fasterxml.jackson.databind.JsonNode;
+                import com.fasterxml.jackson.databind.ObjectMapper;
+                import org.springframework.http.ResponseEntity;
+                import org.springframework.web.bind.annotation.PathVariable;
+                import org.springframework.web.bind.annotation.RequestMapping;
+                import org.springframework.web.bind.annotation.RequestMethod;
+                import org.springframework.web.bind.annotation.RequestParam;
+                """);
+        java.append("\n@RestController\npublic class ").append(controller).append(" {\n");
         line(java, 1, "private final " + serviceName + " service;");
+        if (usesProjection) line(java, 1, "private final ObjectMapper json;");
         java.append('\n');
-        line(java, 1, "public " + controller + "(" + serviceName + " service) {");
+        line(java, 1, "public " + controller + "(" + serviceName + " service" + (usesProjection ? ", ObjectMapper json" : "") + ") {");
         line(java, 2, "this.service = service;");
+        if (usesProjection) line(java, 2, "this.json = json;");
         line(java, 1, "}");
         java.append('\n');
         line(java, 1, "public record Result(String technicalStatus) { }");
         line(java, 1, "public record Response<T>(T participants, Result result, boolean replayed) { }");
-        var exposed = new HashSet<>(domain.getRuleBlock().getWebServiceNames());
         for (var scenario : scenarios) {
             String name = scenario.getFuncName();
             if (!exposed.remove(name)) continue;
             String request = serviceName + "." + upper(name) + "Request";
+            var operation = webOperation(name);
+            if (operation != null) {
+                emitProjectedEndpoint(java, scenario, request, operation);
+                continue;
+            }
             java.append('\n');
             line(java, 1, "@PostMapping(\"/api/" + route(name) + "\")");
             line(java, 1, "public Response<" + request + "> " + name + "(@RequestBody " + request + " request) {");
@@ -610,63 +933,136 @@ final class SpringDomainEmitter {
         }
         if (!exposed.isEmpty()) throw unsupported("web exposure " + exposed);
         project.javaFile(pkg, controller, java.append("}\n").toString());
-        project.javaFile(pkg, "BusinessException", """
-                public class BusinessException extends RuntimeException {
-                    private Object participants;
+    }
 
-                    public BusinessException(String code) {
-                        super(code);
-                    }
+    private void emitStartup() throws IOException, CompilationException {
+        var names = domain.getRuleBlock().getWebStartupNames();
+        if (names.isEmpty()) return;
+        String type = upper(domain.getName()) + "Startup";
+        var java = new StringBuilder("""
+                import org.springframework.boot.ApplicationArguments;
+                import org.springframework.boot.ApplicationRunner;
+                import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+                import org.springframework.core.annotation.Order;
+                import org.springframework.stereotype.Component;
 
-                    public Object getParticipants() {
-                        return participants;
-                    }
-
-                    public BusinessException withParticipants(Object participants) {
-                        this.participants = participants;
-                        return this;
-                    }
-                }
+                @Component
+                @ConditionalOnProperty(name = "spp.web-startup.enabled", matchIfMissing = true)
                 """);
-        project.javaFile(pkg, "BusinessErrorAdvice", """
-                import java.util.LinkedHashMap;
-                import java.util.Map;
+        line(java, 0, "@Order(" + project.startupOrder(domain.getName()) + ")");
+        line(java, 0, "public class " + type + " implements ApplicationRunner {");
+        line(java, 1, "private final " + serviceName + " service;");
+        line(java, 1, "public " + type + "(" + serviceName + " service) { this.service = service; }");
+        line(java, 1, "@Override");
+        line(java, 1, "public void run(ApplicationArguments args) {");
+        for (String name : names) {
+            var scenario = scenarios.stream().filter(candidate -> candidate.getFuncName().equals(name)).findFirst()
+                    .orElseThrow(() -> unsupported("APP startup target " + name));
+            var arguments = new ArrayList<String>();
+            for (var parameter : scenario.getServiceBody().getSppLocalVarList()) {
+                if (parameter.isParticipantCollection()) arguments.add("new java.util.ArrayList<>()");
+                else if (parameter.getArrayDimension() == 0 && parameter.getType() instanceof SppClass model && model.getType() != null)
+                    arguments.add("new " + javaType(parameter) + "()");
+                else throw unsupported("non-participant APP startup parameter on " + name);
+            }
+            line(java, 2, "service." + name + "(" + String.join(", ", arguments) + ");");
+        }
+        line(java, 1, "}");
+        line(java, 0, "}");
+        project.javaFile(pkg, type, java.toString());
+    }
 
-                import org.springframework.context.MessageSource;
-                import org.springframework.context.i18n.LocaleContextHolder;
-                import org.springframework.http.ResponseEntity;
-                import org.springframework.web.bind.annotation.ExceptionHandler;
-                import org.springframework.web.bind.annotation.RestControllerAdvice;
+    private void emitProjectedEndpoint(StringBuilder java, SppScenario scenario, String request,
+                                       InterfaceDeclarations.Operation operation) throws CompilationException {
+        String name = scenario.getFuncName();
+        if (operation.path() == null || !operation.hasRequestMapping())
+            throw unsupported("REST declaration without an explicit path and request mapping on " + name);
+        String method = Objects.toString(operation.method(), "PUT");
+        java.append('\n');
+        line(java, 1, "@RequestMapping(method = RequestMethod." + method + ", path = " + quote(webPath(name, operation)) + ")");
+        line(java, 1, "public ResponseEntity<?> " + name + "(@PathVariable java.util.Map<String, String> path,");
+        line(java, 2, "@RequestParam java.util.Map<String, String> query, @RequestBody(required = false) JsonNode body) {");
+        line(java, 2, "try {");
+        var parameters = scenario.getServiceBody().getSppLocalVarList();
+        for (var parameter : parameters) {
+            if (!(parameter.getType() instanceof SppClass model) || model.getType() == null || parameter.getArrayDimension() != 0)
+                throw unsupported("collection or scalar REST participant on " + name);
+            line(java, 3, "var $" + variable(parameter.getName()) + " = new " + javaType(parameter) + "();");
+        }
+        int nextValue = 0;
+        for (var input : operation.request()) {
+            var target = webBinding(name, input.participant(), input.field());
+            var type = target.field();
+            if (type.getArrayDimension() != 0 || type.getType() instanceof SppClass model && model.getType() != null)
+                throw unsupported("structured REST field " + input.field() + " on " + name);
+            String value = "$value" + nextValue++;
+            String source = switch (input.kind()) {
+                case "body" -> "body == null ? null : body.at(" + quote(jsonPointer(input.name())) + ")";
+                case "path", "query" -> "json.getNodeFactory().textNode(" + input.kind() + ".get(" + quote(input.name()) + "))";
+                case "generate" -> "json.getNodeFactory().textNode(java.util.UUID.randomUUID().toString())";
+                default -> throw unsupported("REST input source " + input.kind() + " on " + name);
+            };
+            line(java, 3, "var " + value + " = " + source + ";");
+            line(java, 3, "if (" + value + " != null && !" + value + ".isNull() && !" + value + ".isMissingNode()) {");
+            line(java, 4, "$" + variable(target.participant().getName()) + ".set" + upper(type.getName()) + "(json.treeToValue("
+                    + value + ", " + qualifiedType(type) + ".class));");
+            line(java, 3, "}");
+        }
+        var arguments = new ArrayList<String>();
+        for (var parameter : parameters) arguments.add("$" + variable(parameter.getName()));
+        line(java, 3, "var result = service." + name + "(" + String.join(", ", arguments) + ");");
+        if (operation.response().isEmpty()) {
+            line(java, 3, "return ResponseEntity.ok(result);");
+        } else {
+            line(java, 3, "var response = json.createObjectNode();");
+            for (var output : operation.response()) {
+                var source = webBinding(name, output.participant(), output.field());
+                String read = "result." + identifier(source.participant().getParticipantWireName())
+                        + "().get" + upper(source.field().getName()) + "()";
+                int lastDot = output.wireName().lastIndexOf('.');
+                String target = lastDot < 0 ? "response"
+                        : "response.withObject(" + quote(jsonPointer(output.wireName().substring(0, lastDot))) + ")";
+                line(java, 3, target + ".set(" + quote(output.wireName().substring(lastDot + 1)) + ", json.valueToTree(" + read + "));");
+            }
+            line(java, 3, "return ResponseEntity.ok(response);");
+        }
+        line(java, 2, "} catch (BusinessException rejected) {");
+        var statuses = InterfaceDeclarations.rejectionStatuses(domain);
+        int fallback = Objects.requireNonNullElse(InterfaceDeclarations.fallbackStatus(domain), 400);
+        line(java, 3, "String code = rejected.getMessage();");
+        if (statuses.isEmpty()) {
+            line(java, 3, "int status = " + fallback + ";");
+        } else {
+            line(java, 3, "int status = switch (code) {");
+            for (var status : statuses.entrySet()) line(java, 4, "case " + quote(status.getKey()) + " -> " + status.getValue() + ";");
+            line(java, 4, "default -> " + fallback + ";");
+            line(java, 3, "};");
+        }
+        line(java, 3, "return ResponseEntity.status(status).body(java.util.Map.of(\"code\", code, \"message\", \"Business rejection \" + code));");
+        line(java, 2, "} catch (com.fasterxml.jackson.core.JsonProcessingException invalid) {");
+        line(java, 3, "return ResponseEntity.badRequest().body(java.util.Map.of(\"code\", \"MALFORMED_REQUEST\", \"message\",");
+        line(java, 4, "\"Request does not fit the declared fields: \" + invalid.getMessage()));");
+        line(java, 2, "}");
+        line(java, 1, "}");
+    }
 
-                @RestControllerAdvice
-                public class BusinessErrorAdvice {
-                    private final MessageSource messages;
+    static String jsonPointer(String dotted) {
+        return "/" + dotted.replace("~", "~0").replace("/", "~1").replace('.', '/');
+    }
 
-                    public BusinessErrorAdvice(MessageSource messages) {
-                        this.messages = messages;
-                    }
+    private static String qualifiedType(SppParameter field) throws CompilationException {
+        return switch (javaType(field)) {
+            case "BigDecimal" -> "java.math.BigDecimal";
+            case "LocalDate" -> "java.time.LocalDate";
+            default -> javaType(field);
+        };
+    }
 
-                    @ExceptionHandler(BusinessException.class)
-                    public ResponseEntity<Map<String, Object>> businessError(BusinessException failure) {
-                        String code = failure.getMessage();
-                        String message = messages.getMessage(code, null, code, LocaleContextHolder.getLocale());
-                        Map<String, Object> response = new LinkedHashMap<>();
-                        response.put("participants", failure.getParticipants());
-                        response.put("result", new RESULT_TYPE.Result(null));
-                        response.put("replayed", false);
-                        response.put("error", code);
-                        if (!message.equals(code)) response.put("message", message);
-                        return ResponseEntity.badRequest().body(response);
-                    }
-                }
-                """.replace("RESULT_TYPE", controller));
-        var messages = new StringBuilder("QUANTUM_AMOUNT_ARITHMETIC=QUANTUM_AMOUNT_ARITHMETIC\n");
-        for (var code : rejectionCodes) messages.append(code).append('=').append(code).append('\n');
-        project.resource("messages.properties", messages.toString());
+    private static String quote(String value) {
+        return EnumValue.javaLiteral(value);
     }
 
     private void rejectIf(StringBuilder java, int depth, String condition, String code) {
-        rejectionCodes.add(code);
         line(java, depth, "if (" + condition + ") {");
         line(java, depth + 1, "throw new BusinessException(" + EnumValue.javaLiteral(code) + ");");
         line(java, depth, "}");
