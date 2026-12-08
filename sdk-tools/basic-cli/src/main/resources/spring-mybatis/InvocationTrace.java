@@ -34,6 +34,13 @@ public class InvocationTrace {
             }
         }
 
+        public void run(Runnable invocation) {
+            supply(() -> {
+                invocation.run();
+                return null;
+            });
+        }
+
         public void completed() {
             log("after", "OK", null);
         }

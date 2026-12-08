@@ -48,7 +48,8 @@ public final class BasicCompilerWorker {
                             throw new CompilationException("INVALID_SOURCE", "Choose an existing .spptest directory.");
                         tests = SourceSnapshot.capture(testSource.toRealPath(), staging.resolve(".spp-tests"));
                     }
-                    new SpringProjectEmitter(staging, basePackage, request.path("groupId").asText()).emit(parsed, tests, project);
+                    new SpringProjectEmitter(staging, basePackage, request.path("groupId").asText())
+                            .withSource(snapshot).emit(parsed, tests, project);
                     if (parsed.getSppDomainMap().values().stream()
                             .anyMatch(domain -> !domain.getRuleBlock().getWebServiceNames().isEmpty())) {
                         Path web = source.resolveSibling("resources").resolve("web");

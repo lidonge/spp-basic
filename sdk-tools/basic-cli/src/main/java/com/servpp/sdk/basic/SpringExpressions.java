@@ -282,7 +282,7 @@ final class SpringExpressions {
         if (prefabParameters == null && domain != null && domain.findPrefab(name) != null) {
             var arguments = new ArrayList<String>();
             for (var argument : args) arguments.add(decimal(argument));
-            return "$prefab_" + identifier(name) + "(" + String.join(", ", arguments) + ")";
+            return "Formulas." + identifier(name) + "(" + String.join(", ", arguments) + ")";
         }
         return switch (name) {
             case "min", "max" -> decimal(args.getFirst()) + "." + name + "(" + decimal(args.get(1)) + ")";

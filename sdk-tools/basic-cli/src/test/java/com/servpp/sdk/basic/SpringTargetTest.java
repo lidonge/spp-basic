@@ -44,16 +44,18 @@ public class SpringTargetTest {
         assertTrue(pom.contains("<groupId>example.group</groupId>"));
         assertTrue(pom.contains("<java.version>21</java.version>"));
         assertFalse(pom.contains("appframe"));
-        String service = Files.readString(output.resolve("src/main/java/example/client/transfercase/TransfercaseService.java"));
-        assertTrue(service.contains("@Transactional\n    public SubmitPaymentRequest submitPayment"));
-        assertTrue(service.indexOf(".debitBalance(") < service.indexOf(".creditBalance("));
+        String service = Files.readString(output.resolve("src/main/java/example/client/transfercase/SubmitPaymentService.java"));
+        assertTrue(service.replaceAll("\\s+", " ").contains("@Transactional public SubmitPaymentRequest submitPayment"));
+        String settlement = Files.readString(output.resolve("src/main/java/example/client/transfercase/SubmitPaymentSettlement.java"));
+        assertTrue(settlement.indexOf(".debitBalance(") >= 0);
+        assertTrue(settlement.indexOf(".debitBalance(") < settlement.indexOf(".creditBalance("));
         String xml = Files.readString(output.resolve("src/main/resources/mappers/DebitAccountMapper.xml"));
         assertTrue(xml.contains("WHERE \"ACCOUNTID\" = #{id}"));
         assertTrue(xml.contains("\"BALANCE\" - #{amount} >= #{minimum"));
-        String tests = Files.readString(output.resolve("src/test/java/example/client/transfercase/Scenario1Test.java"));
+        String tests = Files.readString(output.resolve("src/test/java/example/client/transfercase/TransferDestinationCeilingRollsTheDebitBackTest.java"));
         assertTrue(tests.contains("Destination ceiling rolls the debit back"));
         assertTrue(tests.contains("SELECT \\\"BALANCE\\\" FROM \\\"SOURCE_ACCOUNTS\\\""));
-        assertTrue(service.contains(".recordTransfer("));
+        assertTrue(settlement.contains(".recordTransfer("));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             Path test = output.resolve("src/test/java/example/client/transfercase/TransferWireFormatTest.java");
             try (var input = getClass().getResourceAsStream("/spring-mybatis/TransferWireFormatTest.java")) {
@@ -85,6 +87,7 @@ public class SpringTargetTest {
                 quantum update move(SourceAccount, DestinationAccount, TransferOrder) {
                     debit.balance -> credit.balance : order.amount;
                 }
+                /** Transfer between two accounts using source bounds. */
                 Scenario serial transfer(SourceAccount, DestinationAccount, TransferOrder) {
                     transaction { move bounds { debit.balance: [0, null]; credit.balance: [null, 2000]; }; }
                 }
@@ -108,9 +111,11 @@ public class SpringTargetTest {
         Path output = temporary.getRoot().toPath().resolve("concurrent");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString(), "--package", "example.client"});
-        String service = Files.readString(output.resolve("src/main/java/example/client/ledger/LedgerService.java"));
-        assertTrue(service.contains(".compare(debit.getAccountId(), credit.getAccountId())"));
-        assertTrue(service.contains("if ($rowOrder == 0)"));
+        String entry = Files.readString(output.resolve("src/main/java/example/client/ledger/TransferService.java"));
+        assertTrue(entry.contains("/** Transfer between two accounts using source bounds. */"));
+        String service = Files.readString(output.resolve("src/main/java/example/client/ledger/TransferSettlement.java"));
+        assertTrue(service.contains("compare(debit.getAccountId(), credit.getAccountId())"));
+        assertTrue(service.contains("if (rowOrder == 0)"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             Path test = output.resolve("src/test/java/example/client/ledger/ConcurrentTransferTest.java");
             Files.createDirectories(test.getParent());
@@ -163,9 +168,9 @@ public class SpringTargetTest {
         Path output = temporary.getRoot().toPath().resolve("cross-domain");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString(), "--package", "example.client"});
-        String caller = Files.readString(output.resolve("src/main/java/example/client/checkout/CheckoutService.java"));
-        assertTrue(caller.contains(".getObject().$quantum_moveBalance("));
-        String provider = Files.readString(output.resolve("src/main/java/example/client/transfercase/TransfercaseService.java"));
+        String caller = Files.readString(output.resolve("src/main/java/example/client/checkout/PayService.java"));
+        assertTrue(caller.contains(".moveBalance("));
+        String provider = Files.readString(output.resolve("src/main/java/example/client/transfercase/TransfercaseProviders.java"));
         assertTrue(provider.contains("Propagation.MANDATORY"));
         assertTrue(provider.contains("creditAccountMapper.findForUpdate("));
         assertTrue(provider.contains("debitAccountMapper.findForUpdate("));
@@ -180,7 +185,7 @@ public class SpringTargetTest {
                     import org.springframework.beans.factory.annotation.Autowired;
                     import org.springframework.boot.test.context.SpringBootTest;
                     import org.springframework.jdbc.core.JdbcTemplate;
-                    import example.client.checkout.CheckoutService;
+                    import example.client.checkout.PayService;
                     import example.client.checkout.CreditAccount;
                     import example.client.checkout.DebitAccount;
                     import example.client.checkout.Payment;
@@ -189,7 +194,7 @@ public class SpringTargetTest {
 
                     @SpringBootTest
                     class CrossDomainTransferTest {
-                        @Autowired CheckoutService checkout;
+                        @Autowired PayService checkout;
                         @Autowired JdbcTemplate db;
 
                         @Test void boundsFailureRollsBackBothDomains() {
@@ -290,9 +295,9 @@ public class SpringTargetTest {
         Path output = temporary.getRoot().toPath().resolve("batch");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString(), "--package", "example.client"});
-        String provider = Files.readString(output.resolve("src/main/java/example/client/warehouse/WarehouseService.java"));
+        String provider = Files.readString(output.resolve("src/main/java/example/client/warehouse/WarehouseProviders.java"));
         assertTrue(provider.contains("Propagation.MANDATORY"));
-        assertTrue(provider.indexOf("$settlement.lock()") < provider.indexOf("$settlement.apply("));
+        assertTrue(provider.indexOf("settlement.lock()") < provider.indexOf("settlement.apply("));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             Path test = output.resolve("src/test/java/example/client/CollectionSettlementTest.java");
             Files.createDirectories(test.getParent());
@@ -300,7 +305,8 @@ public class SpringTargetTest {
                     package example.client;
 
                     import java.util.List;
-                    import example.client.checkout.CheckoutService;
+                    import example.client.checkout.ShipService;
+                    import example.client.checkout.TryShipService;
                     import example.client.checkout.Disposition;
                     import example.client.checkout.Order;
                     import example.client.checkout.Outcome;
@@ -315,7 +321,8 @@ public class SpringTargetTest {
 
                     @SpringBootTest
                     class CollectionSettlementTest {
-                        @Autowired CheckoutService checkout;
+                        @Autowired ShipService checkout;
+                        @Autowired TryShipService tryShip;
                         @Autowired JdbcTemplate db;
 
                         @Test void aggregatesMatchesAndRollsBackEarlierRowsWhenALaterGuardFails() {
@@ -337,7 +344,7 @@ public class SpringTargetTest {
                             assertEquals(2, journalSize());
 
                             var disposition = new Disposition();
-                            checkout.tryShip(List.of(b, a), order, disposition);
+                            tryShip.tryShip(List.of(b, a), order, disposition);
                             assertEquals(Outcome.REJECTED, disposition.getOutcome());
                             var result = disposition.getResultInfo();
                             assertEquals("FAILED", result.getStatus());
@@ -468,7 +475,8 @@ public class SpringTargetTest {
 
                     @SpringBootTest
                     class StoredRoleTest {
-                        @Autowired CatalogueService catalogue;
+                        @Autowired StoreBasketService storeBasket;
+                        @Autowired ClearBasketService clearBasket;
                         @Autowired JdbcTemplate db;
                         @Autowired ObjectMapper json;
 
@@ -484,7 +492,7 @@ public class SpringTargetTest {
                             var basket = new Basket();
                             basket.setBasketId("basket");
                             basket.setLines(new ArrayList<>(List.of(line)));
-                            catalogue.storeBasket(basket);
+                            storeBasket.storeBasket(basket);
                             assertNotNull(line.getSppStorageIdentity());
                             assertFalse(json.valueToTree(basket).toString().contains("sppStorageIdentity"));
                             assertEquals(2, count("LINE_PLAYERS"));
@@ -492,7 +500,7 @@ public class SpringTargetTest {
 
                             var empty = new Basket();
                             empty.setBasketId("basket");
-                            catalogue.clearBasket(empty);
+                            clearBasket.clearBasket(empty);
                             assertEquals(0, count("LINE_PLAYERS"));
                             assertEquals(0, count("LINES"));
                         }
@@ -819,16 +827,18 @@ public class SpringTargetTest {
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString(), "--package", "example.storefront"});
         String mapper = Files.readString(output.resolve("src/main/resources/mappers/catalogue/OfferMapper.xml"));
-        assertTrue(mapper.contains("WHERE r.\"ACTIVE\" = #{value0} ORDER BY r.\"OFFERID\""));
+        assertTrue(mapper.replaceAll("\\s+", " ").contains("WHERE r.\"ACTIVE\" = #{value0} ORDER BY r.\"OFFERID\""));
         Path catalogue = output.resolve("src/main/java/example/storefront/catalogue");
-        assertTrue(Files.readString(catalogue.resolve("CatalogueStartup.java"))
-                .contains("service.browse(new java.util.ArrayList<>(), new SearchCriteria());"));
-        assertTrue(Files.readString(catalogue.resolve("CatalogueService.java"))
-                .contains("offer.setOfferId(NumberService.assign(offer.getOfferId(), \"OFFER\"));"));
-        String service = Files.readString(output.resolve("src/main/java/example/storefront/pricing/PricingService.java"));
-        assertTrue(service.contains("$prefab_feeFor"));
-        assertTrue(service.contains("quote.setFee($role0.getFee());"));
-        assertTrue(service.contains("$invocationTrace.begin(\"pricing.preview\", \"SCENARIO\""));
+        assertTrue(Files.readString(catalogue.resolve("BrowseStartup.java"))
+                .contains("service.browse(new ArrayList<>(), new SearchCriteria());"));
+        assertTrue(Files.readString(catalogue.resolve("OfferStore.java"))
+                .contains("participant.setOfferId(NumberService.assign(participant.getOfferId(), \"OFFER\"));"));
+        String service = Files.readString(output.resolve("src/main/java/example/storefront/pricing/PreviewService.java"));
+        Path pricing = output.resolve("src/main/java/example/storefront/pricing");
+        String rules = Files.readString(pricing.resolve("BusinessRules.java"));
+        assertTrue(rules.contains("Formulas.feeFor("));
+        assertTrue(service.contains("quote.setFee(role0.getFee());"));
+        assertTrue(service.contains("\"pricing.preview\","));
         assertTrue(service.contains("InvocationTrace.Hook(\"failure\", \"spp.spring.pricing\")"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }

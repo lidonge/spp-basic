@@ -30,6 +30,11 @@ confirmed ownership and authorized both modules for Apache-2.0 distribution on
 in `vendor/antlrmustache/ORIGIN.json`; local changes and original author notices
 are preserved. No sibling checkout or preinstalled template JAR is required.
 
+The Basic CLI uses Google Java Format
+(`com.google.googlejavaformat:google-java-format:1.28.0`, Apache-2.0) in the
+Spring/MyBatis generator worker. Emitted applications do not depend on it.
+[Google Java Format source distribution](https://repo.maven.apache.org/maven2/com/google/googlejavaformat/google-java-format/1.28.0/google-java-format-1.28.0-sources.jar)
+
 ## Optional module `appframe-serial-cosid`
 
 The optional `appframe-serial-cosid` module depends on [CosId](https://github.com/Ahoo-Wang/CosId)

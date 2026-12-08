@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.servpp.generated.Application;
-import com.servpp.generated.bankdeposit.BankdepositService;
 import java.lang.reflect.InvocationTargetException;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -15,7 +14,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -23,7 +21,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 final class BankDepositTestSupport implements AutoCloseable {
     final ObjectMapper mapper;
     private final ConfigurableApplicationContext spring;
-    private final BankdepositService service;
     private final String url;
     private final String user;
     private final String password;
@@ -68,7 +65,6 @@ final class BankDepositTestSupport implements AutoCloseable {
                         "spring.main.banner-mode", "off", "logging.level.root", "ERROR", "server.port", "0"))
                 .run("--spring.sql.init.mode=" + (init ? "always" : "never"));
         mapper = spring.getBean(ObjectMapper.class);
-        service = spring.getBean(BankdepositService.class);
     }
 
     int port() {
@@ -84,7 +80,7 @@ final class BankDepositTestSupport implements AutoCloseable {
     JsonNode remote(String name, Map<String, ?> input, String caller, String serial) throws Exception {
         var type = requestType(name);
         var body = mapper.convertValue(request(name, input), type);
-        var controller = spring.getBean(com.servpp.generated.bankdeposit.BankdepositController.class);
+        var controller = spring.getBean(Class.forName(entryClass(name) + "Controller"));
         var http = new org.springframework.mock.web.MockHttpServletRequest();
         http.addHeader("X-SPP-Request-Serial", serial);
         http.setUserPrincipal(() -> caller);
@@ -180,8 +176,15 @@ final class BankDepositTestSupport implements AutoCloseable {
     }
 
     private static Class<?> requestType(String name) throws ClassNotFoundException {
-        return Class.forName(BankdepositService.class.getName() + "$"
-                + Character.toUpperCase(name.charAt(0)) + name.substring(1) + "Request");
+        return Class.forName(entryClass(name) + "Service$" + typeName(name) + "Request");
+    }
+
+    private static String entryClass(String name) {
+        return "com.servpp.generated.bankdeposit." + typeName(name);
+    }
+
+    private static String typeName(String name) {
+        return Character.toUpperCase(name.charAt(0)) + name.substring(1);
     }
 
     private static Object fieldValue(java.lang.reflect.RecordComponent field, Object input) throws ReflectiveOperationException {
@@ -240,8 +243,9 @@ final class BankDepositTestSupport implements AutoCloseable {
             arguments.add(value);
         }
         try {
-            var result = BankdepositService.class.getMethod(name, types.toArray(Class<?>[]::new))
-                    .invoke(service, arguments.toArray());
+            var service = type.getDeclaringClass();
+            var result = service.getMethod(name, types.toArray(Class<?>[]::new))
+                    .invoke(spring.getBean(service), arguments.toArray());
             data.setAll((ObjectNode) mapper.valueToTree(result));
         } catch (InvocationTargetException failure) {
             var returned = mapper.createObjectNode();
@@ -259,27 +263,26 @@ final class BankDepositTestSupport implements AutoCloseable {
 
     void atomic(String qualified, Object request) throws Exception {
         String name = qualified.substring(qualified.indexOf('.') + 1);
-        var method = java.util.Arrays.stream(BankdepositService.class.getDeclaredMethods())
+        var method = java.util.Arrays.stream(Class.forName("com.servpp.generated.bankdeposit.DepositKernelRules").getDeclaredMethods())
                 .filter(candidate -> candidate.getName().equals(name) && candidate.getParameterCount() > 0
-                        && candidate.getParameterTypes()[0] == java.util.Set.class)
+                        && candidate.getParameterTypes()[1] == java.util.Set.class)
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("Atomic calculation required"));
-        Object target = AopProxyUtils.getSingletonTarget(service);
-        if (target == null) target = service;
         var input = (ObjectNode) request;
         var arguments = new ArrayList<>();
         var keys = new ArrayList<String>();
+        arguments.add(spring.getBean(com.servpp.generated.InvocationTrace.class));
         arguments.add(Collections.newSetFromMap(new IdentityHashMap<>()));
-        for (var parameter : java.util.Arrays.copyOfRange(method.getParameters(), 1, method.getParameterCount())) {
+        for (var parameter : java.util.Arrays.copyOfRange(method.getParameters(), 2, method.getParameterCount())) {
             keys.add(parameter.getName());
             JsonNode fact = input.path(parameter.getName());
             arguments.add(fact.isMissingNode() ? parameter.getType().getConstructor().newInstance()
                     : mapper.treeToValue(fact, parameter.getType()));
         }
-        for (Object argument : arguments.subList(1, arguments.size()))
+        for (Object argument : arguments.subList(2, arguments.size()))
             defaults(argument, Collections.newSetFromMap(new IdentityHashMap<>()));
         method.setAccessible(true);
-        method.invoke(target, arguments.toArray());
-        for (int i = 0; i < keys.size(); i++) input.set(keys.get(i), mapper.valueToTree(arguments.get(i + 1)));
+        method.invoke(null, arguments.toArray());
+        for (int i = 0; i < keys.size(); i++) input.set(keys.get(i), mapper.valueToTree(arguments.get(i + 2)));
     }
 
     JsonNode readAccounts() throws Exception {

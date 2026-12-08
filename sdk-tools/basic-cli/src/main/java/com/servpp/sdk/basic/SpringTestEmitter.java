@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
 
 import static com.servpp.sdk.basic.SpringDomainEmitter.line;
 import static com.servpp.sdk.basic.SpringDomainEmitter.upper;
+import static com.servpp.sdk.basic.SpringDomainEmitter.typeWords;
 import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
 
 final class SpringTestEmitter {
@@ -50,8 +51,14 @@ final class SpringTestEmitter {
         if (suite.ID().size() == 2 && !project.applicationContains(suite.ID(1).getText(), domain.getName()))
             throw limitation(suite, "unknown test application");
         for (var fixture : suite.fixture()) fixtures.put(fixture.ID().getText(), fixture);
-        String className = "Scenario" + index + "Test";
-        var java = new StringBuilder("package ").append(pkg).append(";\n\n").append("""
+        String suiteName = typeWords(file.substring(0, file.lastIndexOf('.')));
+        if (suiteName.isEmpty()) suiteName = "Scenario";
+        String fixtureClass = suiteName + "TestFixture";
+        if (project.hasTestJavaFile(pkg, fixtureClass)) {
+            suiteName += index;
+            fixtureClass = suiteName + "TestFixture";
+        }
+        String imports = """
                 import java.math.BigDecimal;
                 import com.fasterxml.jackson.databind.JsonNode;
                 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -68,32 +75,39 @@ final class SpringTestEmitter {
                 import static org.junit.jupiter.api.Assertions.*;
                 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 
-                @SpringBootTest(properties = "spp.web-startup.enabled=false")
-                @AutoConfigureMockMvc
-                @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
-                """);
+                """;
         boolean fakes = suite.fixture().stream().flatMap(fixture -> fixture.statement().stream()).anyMatch(FakeContext.class::isInstance)
                 || suite.test().stream().flatMap(test -> test.statement().stream()).anyMatch(FakeContext.class::isInstance);
         if (fakes) project.emitTestFakes();
-        if (project.hasTestServiceVariants())
-            line(java, 0, "@org.springframework.context.annotation.Import({" + project.testServiceImports() + "})");
-        java.append("class ").append(className).append(" {\n");
-        line(java, 1, "@Autowired MockMvc http;");
-        line(java, 1, "@Autowired ObjectMapper json;");
-        line(java, 1, "@Autowired JdbcTemplate db;");
-        if (fakes) line(java, 1, "@Autowired " + project.basePackage() + ".ProviderFakes fakes;");
+        var fixtureCode = new StringBuilder(imports);
+        line(fixtureCode, 0, "abstract class " + fixtureClass + " {");
+        line(fixtureCode, 1, "@Autowired MockMvc http;");
+        line(fixtureCode, 1, "@Autowired ObjectMapper json;");
+        line(fixtureCode, 1, "@Autowired JdbcTemplate db;");
+        if (fakes) line(fixtureCode, 1, "@Autowired " + project.basePackage() + ".ProviderFakes fakes;");
         boolean units = suite.test().stream().anyMatch(test -> test.getStart().getText().equals("unit"));
         if (units) {
-            line(java, 1, "@Autowired " + upper(domain.getName()) + "ServiceTestVariant unitService;");
-            line(java, 1, "@Autowired org.springframework.transaction.PlatformTransactionManager tx;");
+            line(fixtureCode, 1, "@Autowired org.springframework.context.ApplicationContext context;");
+            line(fixtureCode, 1, "@Autowired org.springframework.transaction.PlatformTransactionManager tx;");
         }
         int count = 0;
         boolean dynamicRequests = false;
+        var testClasses = new LinkedHashMap<String, String>();
         for (var test : suite.test()) {
+            String displayName = readString(test.STRING().getText());
+            String stem = typeWords(displayName);
+            if (stem.length() > 70) stem = stem.substring(0, 70);
+            if (stem.isEmpty()) stem = "Case";
+            String testName = suiteName + stem + "Test";
+            for (int suffix = 2; testClasses.containsKey(testName); suffix++)
+                testName = suiteName + stem + suffix + "Test";
+            var java = new StringBuilder();
             String scenario;
             try {
                 if (test.getStart().getText().equals("unit")) {
+                    int priorCount = count;
                     count = emitUnit(java, test, count);
+                    if (count > priorCount) testClasses.put(testName, java.toString());
                     continue;
                 }
                 scenario = scenario(test.qualified());
@@ -103,8 +117,9 @@ final class SpringTestEmitter {
             }
             java.append('\n');
             line(java, 1, "@Test");
-            line(java, 1, "@DisplayName(" + quote(readString(test.STRING().getText())) + ")");
-            line(java, 1, "void scenario" + ++count + "() throws Exception {");
+            line(java, 1, "@DisplayName(" + quote(displayName) + ")");
+            count++;
+            line(java, 1, "void verifiesScenario() throws Exception {");
             line(java, 2, "org.springframework.test.web.servlet.MvcResult response = null;");
             var steps = new ArrayList<StatementContext>();
             flatten(test.statement(), steps, new HashSet<>());
@@ -146,15 +161,16 @@ final class SpringTestEmitter {
                 }
             }
             line(java, 1, "}");
+            testClasses.put(testName, java.toString());
         }
-        java.append("""
+        fixtureCode.append("""
 
-                    private JsonNode body(org.springframework.test.web.servlet.MvcResult result) throws Exception {
+                    protected JsonNode body(org.springframework.test.web.servlet.MvcResult result) throws Exception {
                         return json.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                                 .readTree(result.getResponse().getContentAsString());
                     }
 
-                    private static void compare(JsonNode actual, String operator, JsonNode expected) {
+                    protected static void compare(JsonNode actual, String operator, JsonNode expected) {
                         boolean missing = actual.isMissingNode() || actual.isNull();
                         Integer order = null;
                         if (expected.isNull() && missing) order = 0;
@@ -182,14 +198,14 @@ final class SpringTestEmitter {
                         assertTrue(match, () -> actual + " " + operator + " " + expected);
                     }
 
-                    private JsonNode expected(String value) throws Exception {
+                    protected JsonNode expected(String value) throws Exception {
                         return json.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                                 .readTree(value);
                     }
                 """);
-        java.append("""
+        fixtureCode.append("""
 
-                    private JsonNode replyValue(org.springframework.test.web.servlet.MvcResult response, String path)
+                    protected JsonNode replyValue(org.springframework.test.web.servlet.MvcResult response, String path)
                             throws Exception {
                         assertNotNull(response, "No previous reply for " + path);
                         JsonNode value = body(response);
@@ -206,9 +222,9 @@ final class SpringTestEmitter {
                         return value;
                     }
                 """);
-        if (dynamicRequests) java.append("""
+        if (dynamicRequests) fixtureCode.append("""
 
-                    private void replaceValue(JsonNode payload, String path, JsonNode value) {
+                    protected void replaceValue(JsonNode payload, String path, JsonNode value) {
                         var pointer = com.fasterxml.jackson.core.JsonPointer.compile(path);
                         JsonNode parent = payload.at(pointer.head());
                         if (parent instanceof com.fasterxml.jackson.databind.node.ArrayNode array)
@@ -217,32 +233,46 @@ final class SpringTestEmitter {
                                 .set(pointer.last().getMatchingProperty(), value);
                     }
                 """);
-        emitConfiguration(java, fakes);
-        java.append("}\n");
-        project.write("src/test/java/" + pkg.replace('.', '/') + "/" + className + ".java", java.toString());
+        String testImports = project.testServiceImports();
+        boolean hasConfiguration = fakes || !privateScenarios.isEmpty() || !testImports.isEmpty();
+        if (hasConfiguration) emitConfiguration(fixtureCode, fakes, testImports);
+        fixtureCode.append("}\n");
+        project.testJavaFile(pkg, fixtureClass, fixtureCode.toString());
+        String configuration = project.basePackage() + ".Application.class";
+        if (hasConfiguration) configuration += ", " + fixtureClass + ".TestBeans.class";
+        for (var testClass : testClasses.entrySet()) {
+            var java = new StringBuilder(imports);
+            line(java, 0, "@SpringBootTest(classes = {" + configuration + "}, properties = \"spp.web-startup.enabled=false\")");
+            line(java, 0, "@AutoConfigureMockMvc");
+            line(java, 0, "@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)");
+            line(java, 0, "class " + testClass.getKey() + " extends " + fixtureClass + " {");
+            java.append(testClass.getValue()).append("}\n");
+            project.testJavaFile(pkg, testClass.getKey(), java.toString());
+        }
         return count;
     }
 
-    private void emitConfiguration(StringBuilder java, boolean fakes) throws CompilationException {
-        if (!fakes && privateScenarios.isEmpty()) return;
+    private void emitConfiguration(StringBuilder java, boolean fakes, String testImports) throws CompilationException {
         line(java, 1, "@org.springframework.boot.test.context.TestConfiguration");
+        if (!testImports.isEmpty())
+            line(java, 1, "@org.springframework.context.annotation.Import({" + testImports + "})");
         line(java, 1, "static class TestBeans {");
         if (fakes)
             line(java, 2, "@org.springframework.context.annotation.Bean " + project.basePackage()
                     + ".ProviderFakes providerFakes(ObjectMapper json) { return new " + project.basePackage()
                     + ".ProviderFakes(json, " + quote(domain.getName()) + "); }");
-        String service = upper(domain.getName()) + "Service";
         if (!privateScenarios.isEmpty())
             line(java, 2, "@org.springframework.context.annotation.Bean TestScenarioEndpoint testScenarioEndpoint("
-                    + service + " service) { return new TestScenarioEndpoint(service); }");
+                    + "org.springframework.context.ApplicationContext context) { return new TestScenarioEndpoint(context); }");
         line(java, 1, "}");
         if (privateScenarios.isEmpty()) return;
         line(java, 1, "@org.springframework.boot.test.context.TestComponent");
         line(java, 1, "@org.springframework.web.bind.annotation.RestController");
         line(java, 1, "static class TestScenarioEndpoint {");
-        line(java, 2, "private final " + service + " service;");
-        line(java, 2, "TestScenarioEndpoint(" + service + " service) { this.service = service; }");
+        line(java, 2, "private final org.springframework.context.ApplicationContext context;");
+        line(java, 2, "TestScenarioEndpoint(org.springframework.context.ApplicationContext context) { this.context = context; }");
         for (String name : privateScenarios) {
+            String service = SpringDomainEmitter.scenarioClass(name);
             var scenario = emitter.namedScenario(name);
             String request = service + "." + upper(name) + "Request";
             line(java, 2, "@org.springframework.web.bind.annotation.PostMapping(" + quote(emitter.webPath(name, null)) + ")");
@@ -251,7 +281,7 @@ final class SpringTestEmitter {
             String args = scenario.getServiceBody().getSppLocalVarList().stream()
                     .map(participant -> "request." + participant.getParticipantWireName() + "()")
                     .collect(Collectors.joining(", "));
-            line(java, 3, "return java.util.Map.of(\"participants\", service." + name + "(" + args + "), \"replayed\", false);");
+            line(java, 3, "return java.util.Map.of(\"participants\", context.getBean(" + service + ".class)." + name + "(" + args + "), \"replayed\", false);");
             line(java, 2, "}");
         }
         line(java, 1, "}");
@@ -287,7 +317,8 @@ final class SpringTestEmitter {
         flatten(test.statement(), steps, new HashSet<>());
         var cases = test.cases();
         if (cases == null) {
-            emitUnitCase(java, test, service, steps, ++count, "");
+            emitUnitCase(java, test, service, steps, 0, "");
+            count++;
         } else {
             int index = 0;
             for (var row : cases.row()) {
@@ -296,7 +327,9 @@ final class SpringTestEmitter {
                     bindings.put(cases.ID(column).getText(), value(row.value(column)));
                 caseValues = bindings;
                 try {
-                    emitUnitCase(java, test, service, steps, ++count, " [" + ++index + "]");
+                    index++;
+                    emitUnitCase(java, test, service, steps, index, " [" + index + "]");
+                    count++;
                 } finally {
                     caseValues = Map.of();
                 }
@@ -306,7 +339,7 @@ final class SpringTestEmitter {
     }
 
     private void emitUnitCase(StringBuilder java, TestContext test, SppService service, List<StatementContext> steps,
-                              int count, String suffix) throws IOException, CompilationException {
+                              int row, String suffix) throws IOException, CompilationException {
         var parameters = service.getServiceBody().getSppLocalVarList();
         var bodies = new LinkedHashMap<String, JsonNode>();
         for (var step : steps) {
@@ -321,7 +354,8 @@ final class SpringTestEmitter {
         var javaCase = new StringBuilder();
         line(javaCase, 1, "@Test");
         line(javaCase, 1, "@DisplayName(" + quote(readString(test.STRING().getText()) + suffix) + ")");
-        line(javaCase, 1, "void scenario" + count + "() throws Exception {");
+        String method = row == 0 ? "verifiesRule" : "verifiesRuleCase" + row;
+        line(javaCase, 1, "void " + method + "() throws Exception {");
         var args = new ArrayList<String>();
         for (var parameter : parameters) {
             String variable = "argument" + args.size();
@@ -345,9 +379,13 @@ final class SpringTestEmitter {
         }
         line(javaCase, 2, "var confirmed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Object, Boolean>());");
         String arguments = String.join(", ", args);
-        String invoke = "unitService." + service.getFuncName() + "(confirmed" + (arguments.isEmpty() ? "" : ", " + arguments) + ")";
+        String owner = emitter.unitOwner(service);
+        String unit = owner.endsWith("Rules") ? owner : "context.getBean(" + owner + ".class)";
+        String trace = emitter.unitNeedsTrace(service)
+                ? "context.getBean(" + project.basePackage() + ".InvocationTrace.class), " : "";
+        String invoke = unit + "." + service.getFuncName() + "(" + trace + "confirmed" + (arguments.isEmpty() ? "" : ", " + arguments) + ")";
         if (service.isImplicitParticipantCrud()) {
-            invoke = "new org.springframework.transaction.support.TransactionTemplate(tx).executeWithoutResult(status -> unitService.$crud_"
+            invoke = "new org.springframework.transaction.support.TransactionTemplate(tx).executeWithoutResult(status -> " + unit + "."
                     + service.getFuncName() + "(confirmed, new java.util.IdentityHashMap<>(), new java.util.IdentityHashMap<>(), true, "
                     + arguments + "))";
         }

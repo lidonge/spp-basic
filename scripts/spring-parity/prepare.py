@@ -94,10 +94,10 @@ template = (scripts / 'PetstoreTestSupport.java.template').read_text()
 generated = project / 'src/test/java/com/servpp/generated'
 generated.mkdir(parents=True, exist_ok=True)
 shutil.copy2(scripts / 'PostgresCaseDatabase.java', generated)
-for suite in generated.rglob('Scenario*Test.java'):
+for suite in generated.rglob('*TestFixture.java'):
     text = suite.read_text()
     if 'DynamicPropertySource' not in text:
-        text = re.sub(r'(class Scenario\d+Test \{\n)', r'\1' + '''
+        text = re.sub(r'(abstract class \w+TestFixture \{\n)', r'\1' + '''
     @org.springframework.test.context.DynamicPropertySource
     static void isolatedDatabase(org.springframework.test.context.DynamicPropertyRegistry registry) throws Exception {
         com.servpp.generated.PostgresCaseDatabase.configure(registry);

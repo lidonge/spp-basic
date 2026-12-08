@@ -20,11 +20,16 @@ public final class LocalCompiler {
         this.limit=limit;this.launcher=Objects.requireNonNull(launcher);
     }
     public static Process startWorker(Class<?> workerClass,Path staging)throws IOException {
+        return startWorker(workerClass, staging, List.of());
+    }
+
+    public static Process startWorker(Class<?> workerClass, Path staging, List<String> jvmOptions) throws IOException {
         String javaExecutable=Path.of(System.getProperty("java.home"),"bin","java").toString();
         String own;
         try{own=Path.of(workerClass.getProtectionDomain().getCodeSource().getLocation().toURI()).toString();}
         catch(java.net.URISyntaxException invalid){throw new IOException("Cannot locate the compiler worker.",invalid);}
         var command = new ArrayList<>(List.of(javaExecutable));
+        command.addAll(jvmOptions);
         for (String key : List.of("spp.lint.maxParticipants", "spp.lint.maxCalculateStatements", "spp.lint.maxNesting")) {
             String value = System.getProperty(key);
             if (value != null) command.add("-D" + key + "=" + value);

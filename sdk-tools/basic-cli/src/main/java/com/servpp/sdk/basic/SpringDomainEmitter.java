@@ -28,7 +28,6 @@ final class SpringDomainEmitter {
     private final SpringProjectEmitter project;
     private final SppDomain domain;
     private final String pkg;
-    private final String serviceName;
     private final List<SppScenario> scenarios;
     private final Map<String, Table> tables = new LinkedHashMap<>();
     private final Map<SppService, RepositoryQuery> repositoryQueries = new LinkedHashMap<>();
@@ -36,18 +35,23 @@ final class SpringDomainEmitter {
     private final LinkedHashSet<SppService> atomics = new LinkedHashSet<>();
     private final Set<AppHeader> inputHeaders = new LinkedHashSet<>();
     private final Map<String, String> localServices = new TreeMap<>();
-    private boolean usesTransactionBoundary;
-    private boolean usesInvocationTrace;
-    private boolean needsObjectMapper;
     private boolean testService;
-    private Set<String> inheritedDependencies = Set.of();
+    private final Map<String, String> scenarioRequests = new HashMap<>();
+    private final Map<String, ServiceClass> serviceClasses = new LinkedHashMap<>();
+    private final List<String> testImports = new ArrayList<>();
+    private final Map<String, String> unitOwners = new HashMap<>();
+    private final Set<String> tracedUnits = new HashSet<>();
+    private SpringDomainEmitter production;
+    private final Map<String, StringBuilder> storage = new LinkedHashMap<>();
+    private final Map<String, StringBuilder> scenarioStages = new LinkedHashMap<>();
+    private final Map<String, StringBuilder> settlements = new LinkedHashMap<>();
+    private final Set<String> storedOperations = new HashSet<>();
     private int queryOrdinal;
 
     SpringDomainEmitter(SpringProjectEmitter project, SppDomain domain, String basePackage) throws CompilationException {
         this.project = project;
         this.domain = domain;
         this.pkg = basePackage + "." + identifier(domain.getName());
-        this.serviceName = upper(domain.getName()) + "Service";
         scenarios = domain.getMapsOfClass().values().stream().filter(SppScenario.class::isInstance)
                 .map(SppScenario.class::cast).filter(SppScenario::isReal)
                 .sorted(Comparator.comparing(SppScenario::getFuncName)).toList();
@@ -103,13 +107,36 @@ final class SpringDomainEmitter {
     void emitTestService() throws IOException, CompilationException {
         var variant = new SpringDomainEmitter(project, domain, project.basePackage());
         variant.testService = true;
+        variant.production = this;
         variant.tables.putAll(tables);
-        variant.inheritedDependencies = inheritedDependencies;
         variant.emitService();
+        testImports.addAll(variant.testImports);
+        unitOwners.putAll(variant.unitOwners);
+        tracedUnits.addAll(variant.tracedUnits);
     }
 
-    String testServiceClass() {
-        return pkg + "." + serviceName + "TestVariant";
+    Stream<String> testServiceImports() {
+        return testImports.stream();
+    }
+
+    String unitOwner(SppService service) {
+        return unitOwners.get(service.getFuncName());
+    }
+
+    boolean unitNeedsTrace(SppService service) {
+        return tracedUnits.contains(service.getFuncName());
+    }
+
+    static String scenarioClass(String name) {
+        return upper(name) + "Service";
+    }
+
+    private String providersClass() {
+        return providersClass(domain.getName());
+    }
+
+    private static String providersClass(String domain) {
+        return upper(domain) + "Providers";
     }
 
     private boolean isUnitService(SppService service) {
@@ -120,102 +147,258 @@ final class SpringDomainEmitter {
         return testService && project.hasProviderFakes();
     }
 
-    private void serviceHelper(String name) throws IOException {
-        if (testService) project.testHelper(pkg, name);
-        else project.helper(pkg, name);
-    }
+    private record ServiceClass(String members, Map<String, String> dependencies) { }
+
+    private record AtomicMethod(SppService service, String body) { }
 
     private void emitService() throws IOException, CompilationException {
-        var members = new StringBuilder();
-        for (var scenario : scenarios)
-            project.lower(domain.getName() + "." + scenario.getFuncName(), () -> emitScenario(members, scenario));
-        for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
-            if (unit instanceof SppService provider && unit.isReal()
-                    && (project.isLocalProvider(domain.getName(), provider.getFuncName())
-                        || isUnitService(provider))) {
-                project.lower(domain.getName() + "." + provider.getFuncName(), () -> {
-                    if (provider.isDeclaredQuantumService())
-                        emitTransferProvider(members, provider);
-                    else if (provider.hasBusinessImplementation() && Set.of(calculate, check).contains(provider.getServiceType()))
-                        atomics.add(provider);
-                    else if (provider.isImplicitParticipantCrud() && !provider.hasLocalServiceBinding())
-                        emitCrudProvider(members, provider);
-                    else if (isRepositoryQuery(provider) && !provider.hasLocalServiceBinding())
-                        emitRepositoryProvider(members, provider);
-                    else throw unsupported("APP local provider " + provider.getFuncName() + " with "
-                            + provider.getServiceType() + " binding");
-                });
-            }
+        var members = new LinkedHashMap<String, StringBuilder>();
+        for (var scenario : scenarios) {
+            var body = new StringBuilder();
+            project.lower(domain.getName() + "." + scenario.getFuncName(), () -> emitScenario(body, scenario));
+            members.put(scenarioClass(scenario.getFuncName()), body);
         }
-        var emittedAtomics = new HashSet<SppService>();
+        for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
+            if (!(unit instanceof SppService provider) || !unit.isReal() || !isProvider(provider) && !isUnitService(provider))
+                continue;
+            project.lower(domain.getName() + "." + provider.getFuncName(), () -> {
+                if (provider.hasBusinessImplementation() && Set.of(calculate, check).contains(provider.getServiceType())
+                        && !provider.isDeclaredQuantumService()) {
+                    atomics.add(provider);
+                    return;
+                }
+                String owner = isProvider(provider) ? providersClass() : upper(provider.getFuncName()) + "Unit";
+                var body = members.computeIfAbsent(owner, unused -> new StringBuilder());
+                if (provider.isDeclaredQuantumService())
+                    emitTransferProvider(body, provider);
+                else if (provider.isImplicitParticipantCrud() && !provider.hasLocalServiceBinding())
+                    emitCrudProvider(body, provider);
+                else if (isRepositoryQuery(provider) && !provider.hasLocalServiceBinding())
+                    emitRepositoryProvider(body, provider);
+                else throw unsupported("APP local provider " + provider.getFuncName() + " with "
+                        + provider.getServiceType() + " binding");
+                if (isUnitService(provider)) unitOwners.put(provider.getFuncName(), owner);
+            });
+        }
+
+        var methods = new LinkedHashMap<String, AtomicMethod>();
         while (!atomics.isEmpty()) {
             var atomic = atomics.removeFirst();
-            if (emittedAtomics.add(atomic))
-                project.lower(domain.getName() + "." + atomic.getFuncName(), () -> emitAtomic(members, atomic));
+            if (methods.containsKey(atomic.getFuncName())) continue;
+            var body = new StringBuilder();
+            queryOrdinal = 0;
+            project.lower(domain.getName() + "." + atomic.getFuncName(), () -> emitAtomic(body, atomic));
+            methods.put(atomic.getFuncName(), new AtomicMethod(atomic, body.toString()));
         }
+
+        members.putAll(storage);
+        members.putAll(settlements);
+        members.putAll(scenarioStages);
+        var injected = dependencies();
+        var beans = new LinkedHashSet<String>();
+        methods.forEach((name, method) -> {
+            if (isProvider(method.service()) || injected.keySet().stream().filter(dep -> !dep.equals("$invocationTrace")).anyMatch(dep -> uses(method.body(), dep)))
+                beans.add(name);
+        });
+        boolean changed;
+        do {
+            changed = false;
+            for (var entry : methods.entrySet())
+                if (beans.stream().anyMatch(name -> uses(entry.getValue().body(), atomicCall(name))))
+                    changed |= beans.add(entry.getKey());
+        } while (changed);
+
+        var tracedRules = new HashSet<String>();
+        methods.forEach((name, method) -> {
+            if (!beans.contains(name) && uses(method.body(), "$invocationTrace")) tracedRules.add(name);
+        });
+        do {
+            changed = false;
+            for (var entry : methods.entrySet()) {
+                if (!beans.contains(entry.getKey()) && tracedRules.stream()
+                        .anyMatch(name -> uses(entry.getValue().body(), atomicCall(name))))
+                    changed |= tracedRules.add(entry.getKey());
+            }
+        } while (changed);
+
+        var owners = new LinkedHashMap<String, String>();
+        methods.forEach((name, method) -> {
+            String owner = isProvider(method.service()) ? providersClass()
+                    : beans.contains(name) ? operationsClass(method.service()) : ruleClass(method.service());
+            if (testService && !beans.contains(name) && !production.atomicNames.contains(name))
+                owner = upper(name) + "UnitRules";
+            owners.put(name, owner);
+            if (isUnitService(method.service())) {
+                unitOwners.put(name, owner);
+                if (tracedRules.contains(name)) tracedUnits.add(name);
+            }
+            String body = beans.contains(name) ? method.body() : method.body().replaceFirst("(?m)^    public void ", "    static void ");
+            if (tracedRules.contains(name))
+                body = body.replaceFirst("(?m)^    static void " + name + "\\(",
+                        java.util.regex.Matcher.quoteReplacement("    static void " + name + "("
+                                + project.basePackage() + ".InvocationTrace $invocationTrace, "));
+            members.computeIfAbsent(owner, unused -> new StringBuilder()).append(body);
+        });
+        atomicNames.addAll(methods.keySet());
+
+        var formulas = new StringBuilder();
         for (var prefab : domain.getPrefabs())
-            project.lower(domain.getName() + "." + prefab.getName(), () -> emitPrefab(members, prefab));
-        var service = new StringBuilder();
-        Map.of("BigDecimal", "java.math.BigDecimal", "RoundingMode", "java.math.RoundingMode",
-                "LocalDate", "java.time.LocalDate", "Objects", "java.util.Objects").entrySet().stream()
-                .filter(entry -> members.indexOf(entry.getKey()) >= 0).map(Map.Entry::getValue).sorted()
-                .forEach(type -> service.append("import ").append(type).append(";\n"));
-        if (!service.isEmpty()) service.append('\n');
-        service.append("import ").append(project.basePackage()).append(".BusinessException;\n");
-        if (!testService) service.append("import org.springframework.stereotype.Service;\n");
-        service.append("import org.springframework.transaction.annotation.Transactional;\n\n");
-        String className = serviceName;
-        if (testService) {
-            className += "TestVariant";
-            service.append("@org.springframework.context.annotation.Primary\n");
-            service.append("public class ").append(className).append(" extends ").append(serviceName).append(" {\n");
-        } else {
-            service.append("@Service\npublic class ").append(className).append(" {\n");
+            project.lower(domain.getName() + "." + prefab.getName(), () -> emitPrefab(formulas, prefab));
+        if (!formulas.isEmpty()) members.put("Formulas", formulas);
+
+        for (var entry : members.entrySet()) {
+            String name = entry.getKey();
+            String body = entry.getValue().toString();
+            if (storage.containsKey(name))
+                body = SpringJava.replaceCode(body, "$" + lower(name), "this");
+            var available = new LinkedHashMap<>(injected);
+            for (var atomic : owners.entrySet()) {
+                String token = atomicCall(atomic.getKey());
+                if (!uses(body, token)) continue;
+                String owner = atomic.getValue();
+                String receiver;
+                if (!beans.contains(atomic.getKey())) receiver = owner + ".";
+                else if (owner.equals(name)) receiver = "this.";
+                else {
+                    String dependency = "$" + lower(owner);
+                    available.put(dependency, "org.springframework.beans.factory.ObjectProvider<" + owner + ">");
+                    receiver = dependency + ".getObject().";
+                }
+                body = SpringJava.replaceInvocation(body, token, receiver + atomic.getKey(),
+                        tracedRules.contains(atomic.getKey()) ? "$invocationTrace, " : "");
+            }
+            if (testService && name.endsWith("Rules") && !name.endsWith("UnitRules")) continue;
+            boolean component = !name.equals("Formulas") && !name.endsWith("Rules");
+            emitServiceClass(name, body, available, component);
         }
+    }
+
+    private final Set<String> atomicNames = new HashSet<>();
+
+    private boolean isProvider(SppService service) {
+        return project.isLocalProvider(domain.getName(), service.getFuncName());
+    }
+
+    private String operationsClass(SppService service) {
+        var position = domain.sourceOf(service);
+        String[] path = position == null ? new String[0] : position.file().split("/");
+        String group = path.length > 2 ? typeWords(path[path.length - 2]) : "";
+        return group.isEmpty() ? upper(service.getFuncName()) + "Operation" : group + "Operations";
+    }
+
+    private String ruleClass(SppService service) {
+        var position = domain.sourceOf(service);
+        if (position == null) return "BusinessRules";
+        String file = position.file().substring(position.file().lastIndexOf('/') + 1);
+        String stem = file.substring(0, file.lastIndexOf('.'));
+        String prefix = domain.getName() + "-";
+        if (stem.startsWith(prefix)) stem = stem.substring(prefix.length());
+        String name = typeWords(stem);
+        String[] path = position.file().split("/");
+        if (Set.of("Agreements", "Checks", "Model", "Postings", "Rules", "Services").contains(name)
+                && path.length > 2) {
+            String group = typeWords(path[path.length - 2]);
+            return group + (name.equals("Rules") ? "" : name) + "Rules";
+        }
+        return (name.isEmpty() || name.equalsIgnoreCase(domain.getName()) ? "Business" : name) + "Rules";
+    }
+
+    static String typeWords(String text) {
+        return Arrays.stream(text.split("[^A-Za-z0-9]+"))
+                .filter(word -> !word.isEmpty() && Character.isLetter(word.charAt(0)))
+                .map(SpringDomainEmitter::upper).collect(Collectors.joining());
+    }
+
+    private static boolean uses(String code, String name) {
+        return SpringJava.hasCode(code, name);
+    }
+
+    private Map<String, String> dependencies() {
         var dependencies = new LinkedHashMap<String, String>();
-        if (usesTransactionBoundary) {
-            dependencies.put("$transactions", project.basePackage() + ".SourceTransactions");
-            project.useSourceTransactions();
-        }
-        if (usesInvocationTrace) {
-            dependencies.put("$invocationTrace", project.basePackage() + ".InvocationTrace");
-            project.useInvocationTrace();
-        }
-        if (members.indexOf(".SppCollectionSettlement<") >= 0) {
-            dependencies.put("$jdbc", "org.springframework.jdbc.core.JdbcTemplate");
-            project.useCollectionSettlement();
-        }
-        if (needsObjectMapper) dependencies.put("$providerJson", "com.fasterxml.jackson.databind.ObjectMapper");
-        if (members.indexOf("$providerOverrides") >= 0)
-            dependencies.put("$providerOverrides", "org.springframework.beans.factory.ObjectProvider<"
-                    + project.basePackage() + ".ProviderOverrides>");
+        dependencies.put("$invocationTrace", project.basePackage() + ".InvocationTrace");
+        dependencies.put("$transactions", project.basePackage() + ".SourceTransactions");
+        dependencies.put("$jdbc", "org.springframework.jdbc.core.JdbcTemplate");
+        dependencies.put("$providerJson", "com.fasterxml.jackson.databind.ObjectMapper");
+        dependencies.put("$providerOverrides", "org.springframework.beans.factory.ObjectProvider<"
+                + project.basePackage() + ".ProviderOverrides>");
         dependencies.putAll(localServices);
-        for (var table : tables.values()) {
-            dependencies.put(table.variable(), table.mapper());
+        for (var table : tables.values()) dependencies.put(table.variable(), table.mapper());
+        storage.keySet().forEach(name -> dependencies.put("$" + lower(name), name));
+        settlements.keySet().forEach(name -> dependencies.put("$" + lower(name), name));
+        scenarioStages.keySet().forEach(name -> dependencies.put("$" + lower(name), name));
+        return dependencies;
+    }
+
+    private void emitServiceClass(String name, String body, Map<String, String> candidates, boolean component)
+            throws IOException {
+        var dependencies = new LinkedHashMap<String, String>();
+        candidates.forEach((variable, type) -> {
+            if (component && uses(body, variable)) dependencies.put(variable, type);
+        });
+        if (dependencies.containsKey("$transactions")) project.useSourceTransactions();
+        if (dependencies.containsKey("$jdbc")) project.useCollectionSettlement();
+
+        var original = testService ? production.serviceClasses.get(name) : null;
+        if (original != null && body.equals(original.members())) return;
+        serviceClasses.put(name, new ServiceClass(body, dependencies));
+        var java = new StringBuilder("""
+                import java.math.BigDecimal;
+                import java.math.RoundingMode;
+                import java.time.LocalDate;
+                import java.util.Objects;
+                import org.springframework.stereotype.Service;
+                import org.springframework.transaction.annotation.Transactional;
+
+                """);
+        java.append("import ").append(project.basePackage()).append(".BusinessException;\n\n");
+        for (String helper : List.of("SppMath", "SppDates", "SppCollections", "SppParticipants", "NumberService")) {
+            if (uses(body, helper)) {
+                java.append("import ").append(project.basePackage()).append('.').append(helper).append(";\n");
+                project.domainUtility(helper, testService);
+            }
         }
-        if (!testService) inheritedDependencies = new LinkedHashSet<>(dependencies.keySet());
-        dependencies.forEach((variable, type) -> line(service, 1, "private final " + type + " " + variable + ";"));
+        java.append('\n');
+        String className = original == null ? name : name + "WithProviderOverrides";
+        line(java, 0, "/** " + description(name) + " for " + domain.getName() + ". */");
+        if (testService && component) {
+            line(java, 0, "@org.springframework.boot.test.context.TestComponent");
+            testImports.add(pkg + "." + className + ".class");
+        } else if (name.endsWith("Store")) line(java, 0, "@org.springframework.stereotype.Repository");
+        else if (scenarioStages.containsKey(name) || settlements.containsKey(name))
+            line(java, 0, "@org.springframework.stereotype.Component");
+        else if (component) line(java, 0, "@Service");
+        if (original != null) line(java, 0, "@org.springframework.context.annotation.Primary");
+        line(java, 0, (component ? "public class " : "final class ") + className
+                + (original == null ? "" : " extends " + name) + " {");
+        if (original != null) original.dependencies().forEach(dependencies::putIfAbsent);
+        dependencies.forEach((variable, type) -> line(java, 1, "private final " + type + " " + variable + ";"));
         if (!dependencies.isEmpty()) {
-            service.append('\n');
-            line(service, 1, "public " + className + "(");
-            line(service, 3, dependencies.entrySet().stream()
+            line(java, 1, "public " + className + "(" + dependencies.entrySet().stream()
                     .map(entry -> entry.getValue() + " " + entry.getKey())
-                    .collect(Collectors.joining(",\n            ")) + ") {");
-            if (testService && !inheritedDependencies.isEmpty())
-                line(service, 2, "super(" + String.join(", ", inheritedDependencies) + ");");
-            dependencies.keySet().forEach(variable -> line(service, 2, "this." + variable + " = " + variable + ";"));
-            line(service, 1, "}");
-        }
-        service.append(members).append("}\n");
-        if (testService) project.testJavaFile(pkg, className, service.toString());
-        else project.javaFile(pkg, className, service.toString());
-        if (members.indexOf("SppMath.") >= 0) serviceHelper("SppMath");
-        if (members.indexOf("SppDates.") >= 0) serviceHelper("SppDates");
-        boolean usesCollections = members.indexOf("SppCollections.") >= 0;
-        if (usesCollections) serviceHelper("SppCollections");
-        if (members.indexOf("SppParticipants.") >= 0 || usesCollections)
-            serviceHelper("SppParticipants");
-        if (members.indexOf("NumberService.") >= 0) serviceHelper("NumberService");
+                    .collect(Collectors.joining(", ")) + ") {");
+            if (original != null && !original.dependencies().isEmpty())
+                line(java, 2, "super(" + String.join(", ", original.dependencies().keySet()) + ");");
+            dependencies.keySet().forEach(variable -> line(java, 2, "this." + variable + " = " + variable + ";"));
+            line(java, 1, "}");
+        } else if (!component) line(java, 1, "private " + className + "() {}");
+        if (original == null) java.append(scenarioRequests.getOrDefault(name, ""));
+        java.append(body).append("}\n");
+        if (testService) project.testJavaFile(pkg, className, java.toString());
+        else project.javaFile(pkg, className, java.toString());
+
+    }
+
+    private String sourceDoc(Object unit, String name) throws IOException {
+        return project.sourceDoc(domain.sourceOf(unit), description(name) + ".");
+    }
+
+    static String description(String name) {
+        String words = name.replaceAll("([a-z0-9])([A-Z])", "$1 $2").replace('_', ' ');
+        return upper(words.toLowerCase(Locale.ROOT));
+    }
+
+    private static String atomicCall(String name) {
+        return "$atomic_" + name;
     }
 
     private void validateDomain() throws CompilationException {
@@ -361,6 +544,7 @@ final class SpringDomainEmitter {
         if (types.values().stream().anyMatch(type -> type.contains("BigDecimal"))) java.append("import java.math.BigDecimal;\n");
         if (types.values().stream().anyMatch(type -> type.contains("LocalDate"))) java.append("import java.time.LocalDate;\n");
         if (!java.isEmpty()) java.append('\n');
+        java.append("/** ").append(sourceDoc(model, name)).append(" */\n");
         java.append("public class ").append(name).append(" {\n");
         for (var entry : types.entrySet()) {
             String property = identifier(entry.getKey().getName());
@@ -781,11 +965,11 @@ final class SpringDomainEmitter {
         }
         String keyParameters = String.join(", ", arguments);
         String where = String.join(" AND ", conditions);
-        String names = table.columns().stream().map(Column::name).collect(Collectors.joining(", "));
-        String parameters = table.columns().stream().map(column -> {
+        var names = new ArrayList<>(table.columns().stream().map(Column::name).toList());
+        var parameters = new ArrayList<>(table.columns().stream().map(column -> {
             String binding = parameter(column, column.property());
             return column.field().isQuantum() ? "COALESCE(" + binding + ", 0)" : binding;
-        }).collect(Collectors.joining(", "));
+        }).toList());
         schema.append("CREATE TABLE ").append(table.name()).append(" (\n");
         var definitions = new ArrayList<>(table.columns().stream().map(c -> "    " + c.name() + " " + c.type()
                 + (table.keys().size() == 1 && c == table.key() ? " PRIMARY KEY"
@@ -793,8 +977,8 @@ final class SpringDomainEmitter {
         if (table.keys().size() > 1)
             definitions.add("    PRIMARY KEY (" + keyColumns(table) + ")");
         if (table.hasRevision()) {
-            names += ", " + REVISION_COLUMN;
-            parameters += ", COALESCE(#{sppRevision,jdbcType=VARCHAR}, '0')";
+            names.add(REVISION_COLUMN);
+            parameters.add("COALESCE(#{sppRevision,jdbcType=VARCHAR}, '0')");
             definitions.add("    " + REVISION_COLUMN + " VARCHAR(36) DEFAULT '0' NOT NULL");
         }
         for (var column : table.columns()) {
@@ -803,8 +987,8 @@ final class SpringDomainEmitter {
         }
         var inline = table.performer();
         if (inline != null) {
-            names += ", " + inline.column();
-            parameters += ", #{" + inline.property() + ",jdbcType=VARCHAR,typeHandler=" + pkg + "." + inline.handler() + "}";
+            names.add(inline.column());
+            parameters.add("#{" + inline.property() + ",jdbcType=VARCHAR,typeHandler=" + pkg + "." + inline.handler() + "}");
             definitions.add("    " + inline.column() + " TEXT");
             emitJsonHandler(inline.type(), inline.handler(), false);
         }
@@ -854,21 +1038,22 @@ final class SpringDomainEmitter {
             line(xml, 2, "<result property=\"" + inline.property() + "\" column=\""
                     + inline.column().substring(1, inline.column().length() - 1) + "\" typeHandler=\""
                     + pkg + "." + inline.handler() + "\"/>");
-        String selected = names;
-        if (table.relationships() != null) selected += emitRelationshipResults(xml, table);
+        var selected = new ArrayList<>(names);
+        if (table.relationships() != null) selected.addAll(emitRelationshipResults(xml, table));
         line(xml, 1, "</resultMap>");
         if (table.relationships() != null) emitRelationshipWrites(mapper, xml, table);
-        String selectByKey = "SELECT " + selected + "\nFROM " + table.name() + "\nWHERE " + where;
+        String selectByKey = "SELECT" + sqlList(selected, "    ") + "\nFROM " + table.name() + "\nWHERE " + where;
         sql(xml, "select", "findById", " resultMap=\"row\"", selectByKey);
         sql(xml, "select", "findForUpdate", " resultMap=\"row\"", selectByKey + "\nFOR UPDATE");
-        sql(xml, "insert", "insert", "", "INSERT INTO " + table.name() + " (" + names + ") VALUES (" + parameters + ")");
-        sql(xml, "delete", "delete", "", "DELETE FROM " + table.name() + " WHERE " + where);
+        sql(xml, "insert", "insert", "", "INSERT INTO " + table.name()
+                + "\n    " + sqlTuple(names) + "\nVALUES\n    " + sqlTuple(parameters));
+        sql(xml, "delete", "delete", "", "DELETE FROM " + table.name() + "\nWHERE " + where);
         if (!table.ordinary().isEmpty()) {
             line(mapper, 1, "int update(" + model + " row);");
-            String assignments = table.ordinary().stream().map(c -> c.name() + " = " + parameter(c, c.property())).collect(Collectors.joining(", "));
-            assignments += ", " + REVISION_COLUMN + " = #{sppRevision}";
-            sql(xml, "update", "update", "", "UPDATE " + table.name() + " SET " + assignments
-                    + " WHERE " + table.keys().stream().map(key -> key.name() + " = " + parameter(key, key.property()))
+            String assignments = table.ordinary().stream().map(c -> c.name() + " = " + parameter(c, c.property())).collect(Collectors.joining(",\n    "));
+            assignments += ",\n    " + REVISION_COLUMN + " = #{sppRevision}";
+            sql(xml, "update", "update", "", "UPDATE " + table.name() + "\nSET " + assignments
+                    + "\nWHERE " + table.keys().stream().map(key -> key.name() + " = " + parameter(key, key.property()))
                             .collect(Collectors.joining(" AND ")));
         }
         for (var column : table.columns()) {
@@ -878,7 +1063,7 @@ final class SpringDomainEmitter {
                 line(mapper, 1, "int " + method + "(" + keyParameters + ", @Param(\"amount\") BigDecimal amount,");
                 line(mapper, 2, "@Param(\"minimum\") BigDecimal minimum, @Param(\"maximum\") BigDecimal maximum);");
                 String delta = column.name() + (debit ? " - " : " + ") + "#{amount}";
-                sql(xml, "update", method, "", "UPDATE " + table.name() + " SET " + column.name() + " = " + delta
+                sql(xml, "update", method, "", "UPDATE " + table.name() + "\nSET " + column.name() + " = " + delta
                         + "\nWHERE " + where + "\nAND (#{minimum,jdbcType=DECIMAL} IS NULL OR " + delta
                         + " >= #{minimum,jdbcType=DECIMAL})\nAND (#{maximum,jdbcType=DECIMAL} IS NULL OR "
                         + delta + " &lt;= #{maximum,jdbcType=DECIMAL})");
@@ -892,26 +1077,27 @@ final class SpringDomainEmitter {
             line(mapper, 2, "@Param(\"destination\") String destination, @Param(\"destinationKey\") String destinationKey,");
             line(mapper, 2, "@Param(\"amount\") String amount);");
             sql(xml, "insert", "recordTransfer", "", "INSERT INTO " + SpringProjectEmitter.JOURNAL
-                    + " (\"SOURCE_ATTRIBUTE\", \"SOURCE_KEY\", \"DESTINATION_ATTRIBUTE\", \"DESTINATION_KEY\", \"AMOUNT\")"
-                    + " VALUES (#{source}, #{sourceKey}, #{destination}, #{destinationKey}, #{amount})");
+                    + "\n    (\"SOURCE_ATTRIBUTE\", \"SOURCE_KEY\", \"DESTINATION_ATTRIBUTE\", \"DESTINATION_KEY\", \"AMOUNT\")"
+                    + "\nVALUES\n    (#{source}, #{sourceKey}, #{destination}, #{destinationKey}, #{amount})");
         }
         project.javaFile(pkg, table.mapper(), mapper.append("}\n").toString());
         project.resource(project.mapperDirectory(domain.getName()) + table.mapper() + ".xml", xml.append("</mapper>\n").toString());
     }
 
-    private String emitRelationshipResults(StringBuilder xml, Table table) throws IOException {
-        var selects = new StringBuilder();
+    private List<String> emitRelationshipResults(StringBuilder xml, Table table) throws IOException {
+        var selects = new ArrayList<String>();
         for (var link : table.relationships().links()) {
             emitJsonHandler(link.type(), link.handler(), false);
             String alias = "spp_link_" + link.property();
             line(xml, 2, "<result property=\"" + link.property() + "\" column=\"" + alias
                     + "\" typeHandler=\"" + pkg + "." + link.handler() + "\"/>");
-            selects.append(", (SELECT rel.PERFORMER_KEY FROM ").append(table.relationships().table())
-                    .append(" rel WHERE rel.ROLE_TYPE = '").append(table.model().getName())
-                    .append("' AND rel.ROLE_ID = ").append(table.name()).append('.').append(table.key().name())
-                    .append(" AND rel.PERFORMER_TYPE = '").append(link.slot()).append("') AS ").append(alias);
+            selects.add("(SELECT rel.PERFORMER_KEY\n"
+                    + "     FROM " + table.relationships().table() + " rel\n"
+                    + "     WHERE rel.ROLE_TYPE = '" + table.model().getName() + "'\n"
+                    + "       AND rel.ROLE_ID = " + table.name() + "." + table.key().name() + "\n"
+                    + "       AND rel.PERFORMER_TYPE = '" + link.slot() + "') AS " + alias);
         }
-        return selects.toString();
+        return selects;
     }
 
     private static void emitRelationshipWrites(StringBuilder mapper, StringBuilder xml, Table table) {
@@ -920,8 +1106,8 @@ final class SpringDomainEmitter {
         line(mapper, 1, "int insertPerformer(@Param(\"id\") String id, @Param(\"slot\") String slot, @Param(\"key\") String key);");
         line(mapper, 1, "int deletePerformers(@Param(\"id\") String id);");
         sql(xml, "insert", "insertPerformer", "", "INSERT INTO " + relation
-                + " (ROLE_TYPE, ROLE_ID, PERFORMER_TYPE, PERFORMER_KEY) VALUES (" + role + ", #{id}, #{slot}, #{key})");
-        sql(xml, "delete", "deletePerformers", "", "DELETE FROM " + relation + " WHERE ROLE_TYPE = "
+                + "\n    (ROLE_TYPE, ROLE_ID, PERFORMER_TYPE, PERFORMER_KEY)\nVALUES\n    (" + role + ", #{id}, #{slot}, #{key})");
+        sql(xml, "delete", "deletePerformers", "", "DELETE FROM " + relation + "\nWHERE ROLE_TYPE = "
                 + role + " AND ROLE_ID = #{id}");
     }
 
@@ -958,12 +1144,24 @@ final class SpringDomainEmitter {
     }
 
     private static void sql(StringBuilder xml, String tag, String id, String attributes, String sql) {
+        xml.append('\n');
         line(xml, 1, "<" + tag + " id=\"" + id + "\"" + attributes + ">");
         for (var part : sql.split("\n")) line(xml, 2, part);
         line(xml, 1, "</" + tag + ">");
     }
 
-    private void emitScenario(StringBuilder java, SppScenario scenario) throws CompilationException {
+    private static String sqlList(List<String> items, String indent) {
+        String compact = String.join(", ", items);
+        return compact.length() <= 88 && !compact.contains("\n")
+                ? " " + compact : "\n" + indent + String.join(",\n" + indent, items);
+    }
+
+    private static String sqlTuple(List<String> items) {
+        String values = sqlList(items, "        ");
+        return values.startsWith("\n") ? "(" + values + "\n    )" : "(" + values.stripLeading() + ")";
+    }
+
+    private void emitScenario(StringBuilder java, SppScenario scenario) throws IOException, CompilationException {
         String name = identifier(scenario.getFuncName());
         var rawStatements = scenario.getServiceBody().getSppServiceCallList();
         boolean readOnlyParallel = scenario.getScenarioType() == parallel && scenario.isReadonly()
@@ -993,13 +1191,11 @@ final class SpringDomainEmitter {
         }
         if (statements.isEmpty()) throw unsupported("empty scenario " + name);
         java.append('\n');
-        if (!testService) {
-            line(java, 1, "public record " + request + "(" + wire + ") { }");
-            java.append('\n');
-        }
+        scenarioRequests.put(scenarioClass(name), "\n    public record " + request + "(" + wire + ") { }\n");
+        line(java, 1, "/** " + sourceDoc(scenario, name) + " */");
         if (traced) {
             line(java, 1, "public " + request + " " + name + "(" + signature + ") {");
-            line(java, 2, "return " + traceStart(scenario) + ".supply(() -> $execute_" + name + "(" + arguments(participants) + "));");
+            line(java, 2, "return " + traceStart(scenario) + ".supply(() -> execute" + upper(name) + "(" + arguments(participants) + "));");
             line(java, 1, "}");
             java.append('\n');
         }
@@ -1010,7 +1206,7 @@ final class SpringDomainEmitter {
             String argument = variable(participant.getName());
             workingSignature.add(javaType(participant) + " " + (isScenarioParticipant(participant) ? "$input_" : "") + argument);
         }
-        line(java, 1, (traced ? "private " + request + " $execute_" : "public " + request + " ") + name + "("
+        line(java, 1, (traced ? "private " + request + " execute" + upper(name) : "public " + request + " " + name) + "("
                 + String.join(", ", workingSignature) + ") {");
         for (var participant : participants) {
             if (isScenarioParticipant(participant)) {
@@ -1018,14 +1214,12 @@ final class SpringDomainEmitter {
                 String input = "$input_" + argument;
                 String fresh = participant.isParticipantCollection() ? "java.util.ArrayList<"
                         + identifier(participant.getType().getName()) + ">" : javaType(participant);
-                line(java, 2, "var " + argument + " = " + input + " == null ? new " + fresh + "() : " + input + ";");
+                line(java, 2, "var " + argument + " = SppParticipants.orNew(" + input + ", " + fresh + "::new);");
             }
         }
-        line(java, 2, "var $confirmed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Object, Boolean>());");
-        line(java, 2, "var $baselines = new java.util.IdentityHashMap<Object, Object>();");
-        line(java, 2, "var $views = new java.util.IdentityHashMap<Object, java.util.Map<Class<?>, Object>>();");
-        if (nestedOutcome)
-            line(java, 2, "var $sourceRejection = new java.util.concurrent.atomic.AtomicReference<BusinessException>();");
+        var execution = new StringBuilder();
+        var entry = java;
+        java = execution;
         if (scenario.isUsesSystemResult()) {
             line(java, 2, "var " + variable("ResultInfo") + " = new ResultInfo();");
             line(java, 2, variable("ResultInfo") + ".setStatus(\"PENDING\");");
@@ -1038,12 +1232,27 @@ final class SpringDomainEmitter {
             }
         }
         queryOrdinal = 0;
-        emitScenarioStatements(java, scenario, statements, transaction, false);
+        if (transaction && statements.size() >= 5) {
+            var steps = new StringBuilder();
+            emitScenarioStatements(steps, scenario, statements, true, false);
+            emitScenarioStage(java, scenario, statements, steps, "Transaction");
+        } else emitScenarioStatements(java, scenario, statements, transaction, false);
         if (scenario.isUsesSystemResult()) {
             String system = variable("ResultInfo");
             line(java, 2, "if (\"PENDING\".equals(" + system + ".getStatus())) " + system + ".setStatus(\"SUCCEEDED\");");
         }
-        if (nestedOutcome) line(java, 2, "if ($sourceRejection.get() != null) throw $sourceRejection.get();");
+        if (uses(execution.toString(), "$sourceRejection"))
+            line(java, 2, "if ($sourceRejection.get() != null) throw $sourceRejection.get();");
+        String body = execution.toString();
+        if (uses(body, "$confirmed"))
+            line(entry, 2, "var $confirmed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Object, Boolean>());");
+        if (uses(body, "$baselines"))
+            line(entry, 2, "var $baselines = new java.util.IdentityHashMap<Object, Object>();");
+        if (uses(body, "$views"))
+            line(entry, 2, "var $views = new java.util.IdentityHashMap<Object, java.util.Map<Class<?>, Object>>();");
+        if (uses(body, "$sourceRejection"))
+            line(entry, 2, "var $sourceRejection = new java.util.concurrent.atomic.AtomicReference<BusinessException>();");
+        java = entry.append(body);
         String result = arguments(participants);
         if (header != null) result += result.isEmpty() ? "null" : ", null";
         line(java, 2, "return new " + request + "(" + result + ");");
@@ -1056,7 +1265,7 @@ final class SpringDomainEmitter {
     }
 
     private String traceStart(SppService service) {
-        usesInvocationTrace = true;
+        project.useInvocationTrace();
         String kind = service instanceof SppScenario ? "SCENARIO"
                 : "ATOMIC_" + service.getServiceType().name().toUpperCase(Locale.ROOT);
         String hooks = service.getTechnicalBindings().stream().map(binding ->
@@ -1072,16 +1281,9 @@ final class SpringDomainEmitter {
             java.append(body);
             return;
         }
-        line(java, 2, "{");
-        line(java, 3, "var $invocation = " + traceStart(service) + ";");
-        line(java, 3, "try {");
-        java.append(body.toString().indent(8));
-        line(java, 3, "} catch (RuntimeException | Error failure) {");
-        line(java, 4, "$invocation.failed(failure);");
-        line(java, 4, "throw failure;");
-        line(java, 3, "}");
-        line(java, 3, "$invocation.completed();");
-        line(java, 2, "}");
+        line(java, 2, traceStart(service) + ".run(() -> {");
+        java.append(body.toString().indent(4));
+        line(java, 2, "});");
     }
 
     private void validateTransaction(SppScenario scenario, TransactionBlock block) throws CompilationException {
@@ -1148,7 +1350,12 @@ final class SpringDomainEmitter {
                 if (writable || !queryCalls(group.getSppServiceCallList()))
                     throw unsupported("parallel group outside the read-only query subset on " + name);
             });
-            emitScenarioStatements(java, scenario, group.getSppServiceCallList(), transaction, branch);
+            var queries = group.getSppServiceCallList();
+            var body = new StringBuilder();
+            emitScenarioStatements(body, scenario, queries, transaction, branch);
+            if (queries.size() >= 2)
+                emitScenarioStage(java, scenario, queries, body, "Lookups");
+            else java.append(body);
             return;
         }
         if (statement instanceof ConditionalBlock conditional) {
@@ -1172,7 +1379,6 @@ final class SpringDomainEmitter {
             if (scenario.isReadonly())
                 throw unsupported("source transaction in readonly scenario " + name);
             project.lower(domain.getName() + "." + name, () -> validateTransaction(scenario, block));
-            usesTransactionBoundary = true;
             String method = switch (propagation(block)) {
                 case "REQUIRES_NEW" -> "requiresNew";
                 case "NESTED" -> "nested";
@@ -1181,9 +1387,12 @@ final class SpringDomainEmitter {
             var body = new StringBuilder();
             line(body, 2, "$transactions." + method + "(() -> {");
             var transactionBody = new StringBuilder();
-            emitScenarioStatements(transactionBody, scenario, serialStatements(scenarioBody(scenario.transactionStatementsInSourceOrder(block))),
-                    true, false);
-            body.append(transactionBody.toString().indent(4));
+            var steps = serialStatements(scenarioBody(scenario.transactionStatementsInSourceOrder(block)));
+            emitScenarioStatements(transactionBody, scenario, steps, true, false);
+            var stage = new StringBuilder();
+            if (steps.size() >= 5) emitScenarioStage(stage, scenario, steps, transactionBody, "Transaction");
+            else stage.append(transactionBody);
+            body.append(stage.toString().indent(4));
             line(body, 2, "});");
             if (transaction && !method.equals("required")) {
                 line(java, 2, "try {");
@@ -1210,15 +1419,19 @@ final class SpringDomainEmitter {
         if (callee == null || callee instanceof SppScenario) throw unsupported("unresolved atomic call in " + name);
         var atomicCall = new StringBuilder();
         if (callee.hasLocalServiceBinding()) {
-            emitLocalProviderCall(atomicCall, scenario, call, writable);
+            var providerCall = new StringBuilder();
+            emitLocalProviderCall(providerCall, scenario, call, writable);
+            if (uses(providerCall.toString(), "$providerJson"))
+                emitScenarioSupport(atomicCall, scenario, providerCall, "Partners", identifier(callee.getFuncName()));
+            else atomicCall.append(providerCall);
         } else if (callee.isDeclaredQuantumService()) {
             if (!call.getSharedPlayerBindings().isEmpty())
                 throw unsupported("mapped quantum call arguments in " + name);
-            emitTransfer(atomicCall, scenario, call);
+            emitScenarioTransfer(atomicCall, scenario, call);
         } else if (callee.isImplicitParticipantCrud()) {
             if (!call.getSharedPlayerBindings().isEmpty())
                 throw unsupported("mapped CRUD call arguments in " + name);
-            emitCrud(atomicCall, call, writable,
+            emitStorageCall(atomicCall, call, Boolean.toString(writable),
                     participantArgument(scenario, call.getSppParameterList().getFirst().getName()));
         } else if (isRepositoryQuery(callee)) {
             if (branch) throw unsupported("collection APP query inside a scenario branch on " + name);
@@ -1235,16 +1448,49 @@ final class SpringDomainEmitter {
             emitTrace(invocation, callee, atomicCall);
         else invocation.append(atomicCall);
         if (scenario.isUsesSystemResult() && transaction) {
-            line(java, 2, "try {");
-            java.append(invocation.toString().indent(4));
-            line(java, 2, "} catch (BusinessException $stepFailure) {");
+
             var scope = callee.getScopeItem();
             String resource = scope == null ? "" : Objects.toString(scope.getResourceId(), "");
             if (resource.isEmpty() && isQuantumCall(callee)) resource = domain.getRuleBlock().getAppQuantumStores().stream()
                     .map(store -> store.getName()).findFirst().orElse("");
-            line(java, 3, "throw $stepFailure.atStep(" + quote(callee.getFuncName()) + ", " + quote(resource) + ");");
-            line(java, 2, "}");
+            line(java, 2, "BusinessException.runAtStep(" + quote(callee.getFuncName()) + ", " + quote(resource) + ", () -> {");
+            java.append(invocation.toString().indent(4));
+            line(java, 2, "});");
         } else java.append(invocation);
+    }
+
+    private void emitScenarioStage(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> steps,
+                                   StringBuilder lowered, String suffix) throws CompilationException {
+        String method = steps.stream().filter(SppServiceCall.class::isInstance).map(SppServiceCall.class::cast)
+                .map(SppServiceCall::getCallee).filter(Objects::nonNull).map(SppService::getFuncName)
+                .findFirst().map(name -> "run" + upper(name)).orElse("execute");
+        emitScenarioSupport(java, scenario, lowered, suffix, method);
+    }
+
+    private void emitScenarioSupport(StringBuilder java, SppScenario scenario, StringBuilder lowered,
+                                     String suffix, String method) throws CompilationException {
+        String body = lowered.toString();
+        String owner = upper(scenario.getFuncName()) + suffix;
+        var methods = scenarioStages.computeIfAbsent(owner, unused -> new StringBuilder());
+        if (uses(methods.toString(), method)) {
+            java.append(lowered);
+            return;
+        }
+        var parameters = new LinkedHashMap<String, String>();
+        for (var participant : scenario.getServiceBody().getSppLocalVarList())
+            parameters.put(variable(participant.getName()), javaType(participant));
+        parameters.put("$confirmed", "java.util.Set<Object>");
+        parameters.put("$baselines", "java.util.IdentityHashMap<Object, Object>");
+        parameters.put("$views", "java.util.IdentityHashMap<Object, java.util.Map<Class<?>, Object>>");
+        parameters.put("$sourceRejection", "java.util.concurrent.atomic.AtomicReference<BusinessException>");
+        if (scenario.isUsesSystemResult()) parameters.put(variable("ResultInfo"), "ResultInfo");
+        parameters.keySet().removeIf(parameter -> !uses(body, parameter));
+        methods.append('\n');
+        line(methods, 1, "void " + method + "(" + parameters.entrySet().stream()
+                .map(parameter -> parameter.getValue() + " " + parameter.getKey()).collect(Collectors.joining(", ")) + ") {");
+        methods.append(body);
+        line(methods, 1, "}");
+        line(java, 2, "$" + lower(owner) + "." + method + "(" + String.join(", ", parameters.keySet()) + ");");
     }
 
     private void emitTransactionFailureHandler(StringBuilder java, SppScenario scenario, TransactionFailureBlock handler)
@@ -1254,7 +1500,6 @@ final class SpringDomainEmitter {
         if (!"REQUIRED".equals(propagation(block)) || handler.getContractTarget() == null)
             throw unsupported("transaction failure handler without a REQUIRED boundary and result contract on "
                     + scenario.getFuncName());
-        usesTransactionBoundary = true;
         String contract = participantArgument(scenario, handler.getContractTarget());
         String result = variable("ResultInfo");
         line(java, 2, "{");
@@ -1266,9 +1511,12 @@ final class SpringDomainEmitter {
         line(java, 3, "try {");
         line(java, 4, "$transactions.withOutcome($outcome::set, () -> {");
         var body = new StringBuilder();
-        emitScenarioStatements(body, scenario,
-                serialStatements(scenarioBody(scenario.transactionStatementsInSourceOrder(block))), true, false);
-        java.append(body.toString().indent(12));
+        var steps = serialStatements(scenarioBody(scenario.transactionStatementsInSourceOrder(block)));
+        emitScenarioStatements(body, scenario, steps, true, false);
+        var stage = new StringBuilder();
+        if (steps.size() >= 5) emitScenarioStage(stage, scenario, steps, body, "Transaction");
+        else stage.append(body);
+        java.append(stage.toString().indent(12));
         line(java, 4, "});");
         line(java, 3, "} catch (RuntimeException $failed) {");
         line(java, 4, "boolean $rolledBack = \"ROLLED_BACK\".equals($outcome.get());");
@@ -1330,7 +1578,7 @@ final class SpringDomainEmitter {
         var bounds = provider != null && provider.isDeclaredQuantumService()
                 ? transferBounds(scenario, call, provider) : List.<TransferBounds>of();
         if (call.getSharedPlayerBindings().isEmpty()) {
-            emitProviderCall(java, callee.getFuncName(), binding, provider, actuals, arguments, writable, bounds);
+            emitProviderCall(java, callee.getFuncName(), binding, provider, actuals, arguments, Boolean.toString(writable), bounds);
             return;
         }
         var adapters = call.getSharedPlayerBindings();
@@ -1348,10 +1596,8 @@ final class SpringDomainEmitter {
             if (formal.getArrayDimension() != 0 || adapter.projection() != null
                     || provider == null || provider.isDeclaredQuantumService() || !(formal.getType() instanceof SppClass viewType))
                 throw unsupported(diagnostic);
-            rejectPersistenceIf(java, 3, original + " == null", "ROLE_PARTICIPANT_REQUIRED");
-            line(java, 3, "var " + view + " = (" + javaType(formal) + ") $views.computeIfAbsent(" + original
-                    + ", unused -> new java.util.HashMap<>()).computeIfAbsent(" + javaType(formal)
-                    + ".class, unused -> new " + javaType(formal) + "());");
+            line(java, 3, "var " + view + " = SppParticipants.view($views, " + original
+                    + ", " + javaType(formal) + ".class, " + javaType(formal) + "::new);");
             for (var field : adapter.fields().entrySet()) {
                 var source = adapter.source().getField(field.getValue());
                 var destination = viewType.getField(field.getKey());
@@ -1364,7 +1610,7 @@ final class SpringDomainEmitter {
             arguments.set(index, view);
             actuals.set(index, formal);
         }
-        emitProviderCall(invoke, callee.getFuncName(), binding, provider, actuals, arguments, writable, bounds);
+        emitProviderCall(invoke, callee.getFuncName(), binding, provider, actuals, arguments, Boolean.toString(writable), bounds);
         java.append(invoke.toString().indent(4)).append(copies);
         line(java, 2, "}");
     }
@@ -1387,7 +1633,7 @@ final class SpringDomainEmitter {
     }
 
     private void emitProviderCall(StringBuilder java, String caller, LocalServiceBinding binding, SppService provider,
-                                  List<SppParameter> actuals, List<String> arguments, boolean writable,
+                                  List<SppParameter> actuals, List<String> arguments, String writable,
                                   List<TransferBounds> bounds) throws CompilationException {
         String target = binding.getTarget();
         String limitation = "APP local call " + domain.getName() + "." + caller + " -> " + target;
@@ -1398,23 +1644,23 @@ final class SpringDomainEmitter {
             throw unsupported(limitation + " without distinct domains in the same Spring application");
         var kind = provider.getServiceType();
         boolean quantum = provider.isDeclaredQuantumService();
-        if ((kind == update || quantum) && !writable)
+        if ((kind == update || quantum) && !writable.equals("true"))
             throw unsupported(limitation + " without a writable source transaction");
         var formals = provider.getServiceBody().getSppLocalVarList();
         if (formals.size() != actuals.size()) throw unsupported(limitation + " with mismatched arguments");
         String service = "$local_" + owner;
         String ownerPackage = project.basePackage() + "." + owner;
-        localServices.put(service, "org.springframework.beans.factory.ObjectProvider<" + ownerPackage + "." + upper(owner) + "Service>");
+        localServices.put(service, "org.springframework.beans.factory.ObjectProvider<" + ownerPackage + "." + providersClass(owner) + ">");
         var parameters = new ArrayList<String>();
         if (!quantum) parameters.add("$confirmed");
         boolean crud = provider.isImplicitParticipantCrud();
         boolean repository = isRepositoryQuery(provider);
-        if (repository && writable)
+        if (repository && !writable.equals("false"))
             throw unsupported(limitation + " with a locked collection repository query");
         if (crud || repository) {
             parameters.add("$baselines");
             parameters.add("$views");
-            parameters.add(Boolean.toString(writable));
+            parameters.add(writable);
         } else if (!quantum && !Set.of(calculate, check).contains(provider.getServiceType())) {
             throw unsupported(limitation + " with a non-scalar CRUD or business provider");
         }
@@ -1491,7 +1737,7 @@ final class SpringDomainEmitter {
             parameters.add(bound.minimum());
             parameters.add(bound.maximum());
         }
-        String invocation = service + ".getObject()." + (quantum ? "$quantum_" : crud ? "$crud_" : repository ? "$repository_" : "")
+        String invocation = service + ".getObject()."
                 + identifier(provider.getFuncName()) + "(" + String.join(", ", parameters) + ");";
         if (hasProviderFakes() && !quantum) {
             line(java, 3, "var $override = $providerOverrides.getIfAvailable();");
@@ -1506,17 +1752,14 @@ final class SpringDomainEmitter {
 
     private void emitProviderView(StringBuilder java, int depth, String participant, String view,
                                   String providerType, SppClass source, SppClass destination, List<String> facts) {
-        rejectPersistenceIf(java, depth, participant + " == null", "ROLE_PARTICIPANT_REQUIRED");
-        line(java, depth, "var " + view + " = (" + providerType + ") $views.computeIfAbsent(" + participant
-                + ", unused -> new java.util.HashMap<>()).computeIfAbsent(" + providerType
-                + ".class, unused -> new " + providerType + "());");
+        line(java, depth, "var " + view + " = SppParticipants.view($views, " + participant
+                + ", " + providerType + ".class, " + providerType + "::new);");
         emitProviderCopy(java, depth, participant, view, source, destination, facts);
         emitConfirmation(java, depth, participant, view);
     }
 
     private static void emitConfirmation(StringBuilder java, int depth, String source, String target) {
-        line(java, depth, "if ($confirmed.contains(" + source + ")) $confirmed.add(" + target + ");");
-        line(java, depth, "else $confirmed.remove(" + target + ");");
+        line(java, depth, "SppParticipants.copyConfirmation($confirmed, " + source + ", " + target + ");");
     }
 
     private record ProviderFactTypes(SppClass from, SppClass to) { }
@@ -1551,8 +1794,7 @@ final class SpringDomainEmitter {
         line(java, depth, "org.springframework.beans.BeanUtils.copyProperties(" + source + ", " + destination
                 + ", " + ignored + ");");
         for (var fact : structured) {
-            needsObjectMapper = true;
-            line(java, depth, "SppParticipants.copyBoundFact($providerJson, " + source + ", " + destination
+                line(java, depth, "SppParticipants.copyBoundFact($providerJson, " + source + ", " + destination
                     + ", " + quote(to.getField(fact).getName()) + ");");
         }
     }
@@ -1568,25 +1810,13 @@ final class SpringDomainEmitter {
         java.append('\n');
         if (provider.getServiceType() == update)
             line(java, 1, "@Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)");
-        line(java, 1, "public void $crud_" + identifier(provider.getFuncName())
+        line(java, 1, "public void " + identifier(provider.getFuncName())
                 + "(java.util.Set<Object> $confirmed, java.util.IdentityHashMap<Object, Object> $baselines, "
                 + "java.util.IdentityHashMap<Object, java.util.Map<Class<?>, Object>> $views, boolean $writable, "
                 + signature(parameters) + ") {");
         var calls = new StringBuilder();
         String argument = variable(parameters.getFirst().getName());
-        if (provider.getServiceType() == query) {
-            line(calls, 2, "if ($writable) {");
-            var body = new StringBuilder();
-            emitCrud(body, call, true, argument);
-            calls.append(body.toString().indent(4));
-            line(calls, 2, "} else {");
-            body.setLength(0);
-            emitCrud(body, call, false, argument);
-            calls.append(body.toString().indent(4));
-            line(calls, 2, "}");
-        } else {
-            emitCrud(calls, call, true, argument);
-        }
+        emitStorageCall(calls, call, provider.getServiceType() == query ? "$writable" : "true", argument);
         emitTrace(java, provider, calls);
         line(java, 1, "}");
     }
@@ -1597,7 +1827,7 @@ final class SpringDomainEmitter {
         call.setCallee(provider);
         for (var parameter : parameters) call.addParameter(parameter);
         java.append('\n');
-        line(java, 1, "public void $repository_" + identifier(provider.getFuncName())
+        line(java, 1, "public void " + identifier(provider.getFuncName())
                 + "(java.util.Set<Object> $confirmed, java.util.IdentityHashMap<Object, Object> $baselines, "
                 + "java.util.IdentityHashMap<Object, java.util.Map<Class<?>, Object>> $views, boolean $writable, "
                 + signature(parameters) + ") {");
@@ -1644,7 +1874,7 @@ final class SpringDomainEmitter {
             for (var step : callee.getRoleHydrations()) {
                 if (step.participantIndex() != query.result())
                     throw unsupported("APP query hydration of a non-result participant on " + callee.getFuncName());
-                emitRoleHydration(hydrations, callee, step, "$member", false);
+                emitRoleHydration(hydrations, callee, step, "$member", "false");
             }
             java.append(hydrations.toString().indent(4));
             line(java, 2, "}");
@@ -1706,7 +1936,7 @@ final class SpringDomainEmitter {
                 int next = joins.size();
                 String prefix = "ref" + next;
                 String foreignColumn = prefix + "." + targetKey.name();
-                joins.putIfAbsent(association, " LEFT JOIN " + target.name() + " " + prefix + " ON " + column + " = " + foreignColumn);
+                joins.putIfAbsent(association, "\nLEFT JOIN " + target.name() + " " + prefix + " ON " + column + " = " + foreignColumn);
                 if (joins.size() == next)
                     throw unsupported("repeated association predicate on " + query.method());
                 // APP associations retain a key even if the corresponding record is absent.
@@ -1716,10 +1946,10 @@ final class SpringDomainEmitter {
         }
         line(mapper, 1, "java.util.List<" + query.table().model().getName() + "> " + query.method()
                 + "(" + String.join(", ", arguments) + ");");
-        String where = predicates.isEmpty() ? "" : " WHERE " + String.join(" AND ", predicates);
+        String where = predicates.isEmpty() ? "" : "\nWHERE " + String.join("\n  AND ", predicates);
         String order = query.table().keys().stream().map(key -> "r." + key.name()).collect(Collectors.joining(", "));
-        sql(xml, "select", query.method(), " resultMap=\"row\"", "SELECT r.* FROM " + query.table().name() + " r"
-                + String.join("", joins.values()) + where + " ORDER BY " + order);
+        sql(xml, "select", query.method(), " resultMap=\"row\"", "SELECT r.*\nFROM " + query.table().name() + " r"
+                + String.join("", joins.values()) + where + "\nORDER BY " + order);
     }
 
     private record RoleArgument(String source, String target, Map<String, String> fields) { }
@@ -1727,10 +1957,10 @@ final class SpringDomainEmitter {
     private void emitCalculationCall(StringBuilder java, SppServiceCall call) throws CompilationException {
         var bindings = call.getSharedPlayerBindings();
         var actuals = call.getSppParameterList();
-        String method = identifier(call.getCallee().getFuncName());
+        String method = atomicCall(identifier(call.getCallee().getFuncName()));
         if (bindings.isEmpty()) {
             String parameters = arguments(actuals);
-            line(java, 2, method + "($confirmed" + (parameters.isEmpty() ? "" : ", " + parameters) + ");");
+            line(java, 2, method + "($traceArgument, $confirmed" + (parameters.isEmpty() ? "" : ", " + parameters) + ");");
             return;
         }
         var sources = new ArrayList<String>();
@@ -1746,6 +1976,7 @@ final class SpringDomainEmitter {
         line(java, 2, "{");
         var roles = new ArrayList<RoleArgument>();
         var arguments = new ArrayList<String>();
+        arguments.add("$traceArgument");
         arguments.add("$confirmed");
         var formals = callee.getServiceBody().getSppLocalVarList();
         boolean writes = callee.getServiceType() == calculate;
@@ -1763,7 +1994,7 @@ final class SpringDomainEmitter {
             String target = "$role" + index;
             line(java, 3, "var " + target + " = " + source + " == null ? null : new " + javaType(formal) + "();");
             line(java, 3, "if (" + target + " != null) {");
-            line(java, 4, "if ($confirmed.contains(" + source + ")) $confirmed.add(" + target + ");");
+            emitConfirmation(java, 4, source, target);
             for (var entry : binding.fields().entrySet()) {
                 var to = type.getField(entry.getKey());
                 var from = binding.source().getField(entry.getValue());
@@ -1785,6 +2016,7 @@ final class SpringDomainEmitter {
         line(java, 3, method + "(" + String.join(", ", arguments) + ");");
         if (writes) {
             for (var role : roles) {
+                if (role.fields().isEmpty()) continue;
                 line(java, 3, "if (" + role.target() + " != null) {");
                 for (var field : role.fields().entrySet()) {
                     String value = role.target() + ".get" + upper(field.getKey()) + "()";
@@ -1836,7 +2068,64 @@ final class SpringDomainEmitter {
         return false;
     }
 
-    private void emitCrud(StringBuilder java, SppServiceCall call, boolean writable, String argument)
+    private String storageClass(SppClass model) {
+        var position = domain.sourceOf(model);
+        String[] path = position == null ? new String[0] : position.file().split("/");
+        // Domain subdirectories group related persistence models.
+        if (path.length <= 2) return upper(model.getName()) + "Store";
+        String directory = position.file().substring(0, position.file().lastIndexOf('/') + 1);
+        long groupSize = tables.values().stream().filter(table -> {
+            var location = domain.sourceOf(table.model());
+            return location != null && location.file().startsWith(directory);
+        }).count();
+        String group = typeWords(path[path.length - 2]);
+        if (groupSize > 7) {
+            String file = path[path.length - 1].replaceFirst("\\.spp$", "");
+            String prefix = domain.getName() + "-";
+            if (file.startsWith(prefix)) file = file.substring(prefix.length());
+            String name = typeWords(file);
+            if (!name.isEmpty()) group = group + name;
+        }
+        return (group.isEmpty() ? upper(model.getName()) : group) + "Store";
+    }
+
+    private void emitStorageCall(StringBuilder java, SppServiceCall call, String writable, String argument)
+            throws CompilationException {
+        var service = call.getCallee();
+        boolean read = service.getServiceType() == query;
+        if (!read && !writable.equals("true"))
+            throw unsupported("write without a source transaction in " + service.getFuncName());
+        if (call.getSppParameterList().size() != 1)
+            throw unsupported("CRUD without a single participant argument on " + service.getFuncName());
+        var parameter = call.getSppParameterList().getFirst();
+        String type = javaType(parameter);
+        String owner = storageClass(service.getImplicitCrudTarget());
+        String method = identifier(service.getFuncName());
+        String identity = owner + "." + method + "(" + type + ")";
+        if (storedOperations.add(identity)) {
+            var body = new StringBuilder();
+            int ordinal = queryOrdinal;
+            queryOrdinal = 0;
+            try {
+                emitCrud(body, call, read ? "$writable" : "true", "$participant");
+            } finally {
+                queryOrdinal = ordinal;
+            }
+            var methods = storage.computeIfAbsent(owner, unused -> new StringBuilder());
+            methods.append('\n');
+            line(methods, 1, "/** " + description(method) + ". */");
+            line(methods, 1, "void " + method + "(java.util.Set<Object> $confirmed, "
+                    + "java.util.IdentityHashMap<Object, Object> $baselines, "
+                    + "java.util.IdentityHashMap<Object, java.util.Map<Class<?>, Object>> $views, "
+                    + (read ? "boolean $writable, " : "") + type + " $participant) {");
+            methods.append(body);
+            line(methods, 1, "}");
+        }
+        line(java, 2, "$" + lower(owner) + "." + method + "($confirmed, $baselines, $views, "
+                + (read ? writable + ", " : "") + argument + ");");
+    }
+
+    private void emitCrud(StringBuilder java, SppServiceCall call, String writable, String argument)
             throws CompilationException {
         var callee = call.getCallee();
         if (call.getSppParameterList().size() != 1)
@@ -1849,7 +2138,7 @@ final class SpringDomainEmitter {
         Table table = tables.get(model.getName());
         if (participant.getArrayDimension() != 0) {
             boolean query = callee.getServiceType() == com.servpp.lang.general.IConstance.ServiceType.query;
-            if (!participant.isParticipantCollection() || table == null || !query && !writable)
+            if (!participant.isParticipantCollection() || table == null || !query && !writable.equals("true"))
                 throw unsupported("collection CRUD on " + callee.getFuncName());
             line(java, 2, "for (var $member : SppCollections.iterable(" + argument + ")) {");
             var body = new StringBuilder();
@@ -1870,7 +2159,7 @@ final class SpringDomainEmitter {
         emitCrudRow(java, callee, writable, table, argument);
     }
 
-    private void emitCrudRow(StringBuilder java, SppService callee, boolean writable, Table table, String argument)
+    private void emitCrudRow(StringBuilder java, SppService callee, String writable, Table table, String argument)
             throws CompilationException {
         String key = table.keys().stream().map(column -> getter(argument, column)).collect(Collectors.joining(", "));
         String mapper = table.variable();
@@ -1881,7 +2170,7 @@ final class SpringDomainEmitter {
             return;
         }
         String operation = Objects.toString(callee.getPersistenceOperation(), "update");
-        if (!writable || !Set.of("insert", "update", "delete").contains(operation))
+        if (!writable.equals("true") || !Set.of("insert", "update", "delete").contains(operation))
             throw unsupported("write without a source transaction in " + callee.getFuncName());
         if ("update".equals(operation) && table.ordinary().isEmpty())
             throw unsupported("update with no ordinary fields in " + callee.getFuncName());
@@ -1934,7 +2223,6 @@ final class SpringDomainEmitter {
     }
 
     private void emitPerformerLinks(StringBuilder java, Table table, String argument, String roleKey) {
-        needsObjectMapper = true;
         for (var link : table.relationships().links()) {
             String key = getter(argument, link.property() + "." + link.key());
             line(java, 2, "if (" + key + " != null) {");
@@ -1960,7 +2248,7 @@ final class SpringDomainEmitter {
     }
 
     private void emitRoleHydration(StringBuilder java, SppService service, SppService.RoleHydration step,
-                                   String role, boolean writable) throws CompilationException {
+                                   String role, String writable) throws CompilationException {
         if (service.isQueryFromPerformers())
             throw unsupported("role query without a local persistence row on " + service.getFuncName());
         String target = step.binding().getTarget();
@@ -2002,20 +2290,30 @@ final class SpringDomainEmitter {
             emitSimpleRoleFact(body, 2, role, performer, from, to, diagnostic);
         }
         if (local) {
-            line(body, 2, "$crud_" + identifier(provider.getFuncName()) + "($confirmed, $baselines, $views, "
-                    + writable + ", " + performer + ");");
+            var lookup = new SppServiceCall();
+            lookup.setCallee(provider);
+            lookup.addParameter(provider.getServiceBody().getSppLocalVarList().getFirst());
+            var invocation = new StringBuilder();
+            emitStorageCall(invocation, lookup, writable, performer);
+            emitTrace(body, provider, invocation);
         } else {
             emitProviderCall(body, service.getFuncName(), step.binding(), provider,
                     List.of(new SppParameter(performerType, performer)), List.of(performer), writable, List.of());
         }
-        line(body, 2, "if ($confirmed.contains(" + performer + ")) {");
+        var copiedFacts = new StringBuilder();
         for (var field : fields.entrySet()) {
             var to = roleType.getField(field.getKey());
             var from = performerType.getField(field.getValue());
             if (to.isSnapshotStorageFact() || !nested.isEmpty() && to.isPerformerRelation()) continue;
-            emitSimpleRoleFact(body, 3, performer, role, from, to, diagnostic);
+            emitSimpleRoleFact(copiedFacts, 3, performer, role, from, to, diagnostic);
         }
-        line(body, 2, "} else {");
+        if (copiedFacts.isEmpty()) {
+            line(body, 2, "if (!$confirmed.contains(" + performer + ")) {");
+        } else {
+            line(body, 2, "if ($confirmed.contains(" + performer + ")) {");
+            body.append(copiedFacts);
+            line(body, 2, "} else {");
+        }
         line(body, 3, "$confirmed.remove(" + role + ");");
         line(body, 2, "}");
         java.append(body.toString().indent(nested.isEmpty() ? 4 : 8));
@@ -2046,7 +2344,6 @@ final class SpringDomainEmitter {
         stale.add("!Objects.equals(" + expected + ".getSppRevision(), " + current + ".getSppRevision())");
         for (var column : table.ordinary()) {
             if (snapshotColumn(column)) {
-                needsObjectMapper = true;
                 stale.add("!$providerJson.valueToTree(" + getter(expected, column) + ").equals($providerJson.valueToTree("
                         + getter(current, column) + "))");
             } else {
@@ -2062,7 +2359,7 @@ final class SpringDomainEmitter {
         line(java, depth, "}");
     }
 
-    private void emitLocalRoleFind(StringBuilder java, SppServiceCall call, boolean writable, SppClass role,
+    private void emitLocalRoleFind(StringBuilder java, SppServiceCall call, String writable, SppClass role,
                                    String argument) throws CompilationException {
         var callee = call.getCallee();
         var scope = callee.getScopeItem();
@@ -2083,9 +2380,10 @@ final class SpringDomainEmitter {
         emitFind(java, table, argument, getter(argument, table.key()), writable);
     }
 
-    private String emitFind(StringBuilder java, Table table, String argument, String key, boolean writable) {
+    private String emitFind(StringBuilder java, Table table, String argument, String key, String writable) {
         String row = "$row" + queryOrdinal++;
-        line(java, 2, "var " + row + " = " + table.variable() + (writable ? ".findForUpdate(" : ".findById(") + key + ");");
+        line(java, 2, "var " + row + " = " + writable + " ? " + table.variable() + ".findForUpdate(" + key
+                + ") : " + table.variable() + ".findById(" + key + ");");
         line(java, 2, "if (" + row + " != null) {");
         line(java, 3, "SppParticipants.hydrateCopy(" + argument + ", " + row + ");");
         line(java, 3, "$confirmed.add(" + argument + ");");
@@ -2160,7 +2458,7 @@ final class SpringDomainEmitter {
         else emitCollectionTransfer(body, provider, collection, bounds);
         java.append('\n');
         line(java, 1, "@Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)");
-        line(java, 1, "public void $quantum_" + identifier(provider.getFuncName()) + "(" + signature(parameters)
+        line(java, 1, "public void " + identifier(provider.getFuncName()) + "(" + signature(parameters)
                 + ", BigDecimal $sourceMinimum, BigDecimal $sourceMaximum, "
                 + "BigDecimal $destinationMinimum, BigDecimal $destinationMaximum) {");
         emitTrace(java, provider, body);
@@ -2307,6 +2605,29 @@ final class SpringDomainEmitter {
                 line(java, depth, "}");
             }
         }
+    }
+
+    private void emitScenarioTransfer(StringBuilder java, SppScenario scenario, SppServiceCall call)
+            throws CompilationException {
+        var transfer = new StringBuilder();
+        emitTransfer(transfer, scenario, call);
+        var participants = new ArrayList<SppParameter>();
+        for (var participant : scenario.getServiceBody().getSppLocalVarList())
+            if (uses(transfer.toString(), variable(participant.getName()))) participants.add(participant);
+        String owner = upper(scenario.getFuncName()) + "Settlement";
+        String method = identifier(call.getCallee().getFuncName());
+        var methods = settlements.computeIfAbsent(owner, unused -> new StringBuilder());
+        if (uses(methods.toString(), method)) {
+            // Another call site may have different bounds even when it uses the same source service.
+            java.append(transfer);
+            return;
+        }
+        methods.append('\n');
+        line(methods, 1, "/** " + description(method) + ". */");
+        line(methods, 1, "void " + method + "(" + signature(participants) + ") {");
+        methods.append(transfer);
+        line(methods, 1, "}");
+        line(java, 2, "$" + lower(owner) + "." + method + "(" + arguments(participants) + ");");
     }
 
     private void emitTransfer(StringBuilder java, SppScenario scenario, SppServiceCall call) throws CompilationException {
@@ -2560,19 +2881,18 @@ final class SpringDomainEmitter {
                 + ", $transferAmount, " + bounds.minimum() + ", " + bounds.maximum() + ") != 1", "QUANTUM_BOUND_REJECTED");
     }
 
-    private void emitAtomic(StringBuilder java, SppService atomic) throws CompilationException {
+    private void emitAtomic(StringBuilder java, SppService atomic) throws IOException, CompilationException {
         var expressions = new SpringExpressions(atomic, Map.of());
         var body = atomic.getDeclaredJavaStatements();
         if (body == null || body.isEmpty()) throw unsupported("external or empty atomic " + atomic.getFuncName());
         java.append('\n');
         String parameters = signature(atomic.getServiceBody().getSppLocalVarList());
-        boolean provider = project.isLocalProvider(domain.getName(), atomic.getFuncName());
-        boolean unit = isUnitService(atomic);
         var emitted = new StringBuilder();
         emitAtomicStatements(emitted, 2, atomic, expressions, body);
-        line(java, 1, (provider || unit ? "public void " : "private void ") + identifier(atomic.getFuncName())
+        line(java, 1, "/** " + sourceDoc(atomic, atomic.getFuncName()) + " */");
+        line(java, 1, "public void " + identifier(atomic.getFuncName())
                 + "(java.util.Set<Object> $confirmed" + (parameters.isEmpty() ? "" : ", " + parameters) + ") {");
-        if (emitted.indexOf("$views.") >= 0)
+        if (uses(emitted.toString(), "$views"))
             line(java, 2, "var $views = new java.util.IdentityHashMap<Object, java.util.Map<Class<?>, Object>>();");
         emitTrace(java, atomic, emitted);
         line(java, 1, "}");
@@ -2612,13 +2932,14 @@ final class SpringDomainEmitter {
                     throw unsupported("unresolved calculation provider on " + atomic.getFuncName());
                 var invocation = new StringBuilder();
                 emitProviderCall(invocation, callee.getFuncName(), callee.getLocalServiceBinding(), provider,
-                        new ArrayList<>(callee.getServiceBody().getSppLocalVarList()), arguments, false, List.of());
+                        new ArrayList<>(callee.getServiceBody().getSppLocalVarList()), arguments, "false", List.of());
                 java.append(invocation.toString().indent(4 * (depth - 2)));
             } else {
                 atomics.add(callee);
-                String name = identifier(callee.getFuncName());
+                String name = atomicCall(identifier(callee.getFuncName()));
                 if (call.roleBindings.isEmpty()) {
                     arguments.addFirst("$confirmed");
+                    arguments.addFirst("$traceArgument");
                     line(java, depth, name + "(" + String.join(", ", arguments) + ");");
                 } else {
                     emitRoleCalculation(java, name, callee, arguments, call.roleBindings, depth);
@@ -2694,7 +3015,7 @@ final class SpringDomainEmitter {
         context.setFuncName(prefab.getName());
         context.setDeclaringDomain(domain);
         java.append('\n');
-        line(java, 1, "private static BigDecimal $prefab_" + identifier(prefab.getName())
+        line(java, 1, "static BigDecimal " + identifier(prefab.getName())
                 + "(" + String.join(", ", parameters) + ") {");
         line(java, 2, "return " + SpringExpressions.prefabBody(context, prefab) + ";");
         line(java, 1, "}");
@@ -2780,27 +3101,31 @@ final class SpringDomainEmitter {
     }
 
     private void emitWeb() throws IOException, CompilationException {
-        String controller = upper(domain.getName()) + "Controller";
-        var exposed = new HashSet<>(domain.getRuleBlock().getWebServiceNames());
-        boolean usesProjection = exposed.stream().anyMatch(name -> webOperation(name) != null);
-        var formats = new HashMap<SppService, List<ReplyFormats.Binding>>();
+        var exposed = new TreeSet<>(domain.getRuleBlock().getWebServiceNames());
         for (var scenario : scenarios) {
-            if (!exposed.contains(scenario.getFuncName())) continue;
-            var bindings = domain.getRuleBlock().getReplyFormats().bindings(domain, scenario);
-            if (!bindings.isEmpty()) formats.put(scenario, bindings);
+            if (exposed.remove(scenario.getFuncName())) emitController(scenario);
         }
-        boolean localized = !formats.isEmpty();
-        boolean coordinates = scenarios.stream().anyMatch(scenario ->
-                exposed.contains(scenario.getFuncName()) && coordinated(scenario));
-        boolean tracesReplay = scenarios.stream().anyMatch(scenario -> exposed.contains(scenario.getFuncName())
-                && coordinated(scenario) && !scenario.getTechnicalBindings().isEmpty());
+        if (!exposed.isEmpty()) throw unsupported("web exposure " + exposed);
+    }
+
+    private void emitController(SppScenario scenario) throws IOException, CompilationException {
+        String name = scenario.getFuncName();
+        String serviceName = scenarioClass(name);
+        String controller = upper(name) + "Controller";
+        var bindings = domain.getRuleBlock().getReplyFormats().bindings(domain, scenario);
+        var operation = webOperation(name);
+        var header = inputHeader(scenario);
+        boolean usesProjection = operation != null;
+        boolean localized = !bindings.isEmpty();
+        boolean coordinates = coordinated(scenario);
+        boolean tracesReplay = coordinates && !scenario.getTechnicalBindings().isEmpty();
         if (localized) project.useReplyMessages(domain);
         var java = new StringBuilder("import " + project.basePackage() + ".BusinessException;\n\n").append("""
                 import org.springframework.web.bind.annotation.PostMapping;
                 import org.springframework.web.bind.annotation.RequestBody;
                 import org.springframework.web.bind.annotation.RestController;
                 """);
-        if (!inputHeaders.isEmpty()) {
+        if (header != null) {
             java.append("import ").append(project.basePackage()).append(".WebCallContext;\n");
             java.append("import jakarta.servlet.http.HttpServletRequest;\nimport jakarta.servlet.http.HttpServletResponse;\n");
         }
@@ -2819,7 +3144,8 @@ final class SpringDomainEmitter {
                 import org.springframework.web.bind.annotation.RequestMethod;
                 import org.springframework.web.bind.annotation.RequestParam;
                 """);
-        java.append("\n@RestController\npublic class ").append(controller).append(" {\n");
+        java.append("\n/** HTTP endpoint for ").append(description(name).toLowerCase(Locale.ROOT)).append(". */\n");
+        java.append("@RestController\npublic class ").append(controller).append(" {\n");
         line(java, 1, "private final " + serviceName + " service;");
         if (usesProjection || localized) line(java, 1, "private final ObjectMapper json;");
         if (localized) line(java, 1, "private final LocalizedReplies replies;");
@@ -2838,29 +3164,20 @@ final class SpringDomainEmitter {
         if (tracesReplay) line(java, 2, "this.$invocationTrace = invocationTrace;");
         line(java, 1, "}");
         java.append('\n');
-        line(java, 1, "public record Result(String technicalStatus) { }");
-        if (scenarios.stream().anyMatch(SpringDomainEmitter::hasOutputHeader))
-            line(java, 1, "public record AppResult(@com.fasterxml.jackson.annotation.JsonProperty(\"AppHeader\") Object appHeader) { }");
-        line(java, 1, "public record Response<T>(T participants, Object result, boolean replayed) { }");
-        for (var scenario : scenarios) {
-            String name = scenario.getFuncName();
-            if (!exposed.remove(name)) continue;
-            String request = serviceName + "." + upper(name) + "Request";
-            var bindings = formats.getOrDefault(scenario, List.of());
-            var operation = webOperation(name);
-            boolean coordinate = coordinated(scenario);
-            var header = inputHeader(scenario);
-            if (coordinate && (operation != null || header == null))
-                throw unsupported("APP request coordination without a technical header on " + name);
-            if (operation != null) {
-                project.lower(domain.getName() + "." + name, () -> emitProjectedEndpoint(java, scenario, operation, bindings));
-                continue;
-            }
+
+        String request = serviceName + "." + upper(name) + "Request";
+        boolean coordinate = coordinates;
+        if (coordinate && (operation != null || header == null))
+            throw unsupported("APP request coordination without a technical header on " + name);
+        if (operation != null) {
+            project.lower(domain.getName() + "." + name, () -> emitProjectedEndpoint(java, scenario, operation, bindings));
+        } else {
+            project.useScenarioResponses();
             java.append('\n');
             line(java, 1, "@PostMapping(\"/api/" + route(name) + "\")");
             String ingress = header == null ? "" : ", HttpServletRequest http, HttpServletResponse response";
             String replyType = bindings.isEmpty() ? request : "JsonNode";
-            String responseType = "Response<" + replyType + ">";
+            String responseType = project.basePackage() + ".ScenarioResponse<" + replyType + ">";
             line(java, 1, "public " + (coordinate ? "JsonNode" : responseType) + " " + name + "(@RequestBody " + request + " request"
                     + ingress + acceptLanguage(bindings) + ") {");
             var accessors = scenario.getServiceBody().getSppLocalVarList().stream()
@@ -2885,36 +3202,33 @@ final class SpringDomainEmitter {
                     line(java, 2, "return requests.execute(context, " + quote(route(name)) + ", input,");
                     line(java, 3, requestPointers(scenario, scope.getIdempotencyKeyPaths()) + ", "
                             + requestPointers(scenario, scope.getIdempotencyFactsPaths()) + ",");
-                    line(java, 3, retention + ", " + window + ", () -> $dispatch_" + name
+                    line(java, 3, retention + ", " + window + ", () -> dispatch" + upper(name)
                             + "(input" + (bindings.isEmpty() ? "" : ", language") + "),");
                     line(java, 3, scenario.getTechnicalBindings().isEmpty() ? "() -> {});"
                             : "() -> " + traceStart(scenario) + ".completed());");
                     line(java, 1, "}");
                     java.append('\n');
-                    line(java, 1, "private " + responseType + " $dispatch_" + name + "(" + request
+                    line(java, 1, "private " + responseType + " dispatch" + upper(name) + "(" + request
                             + " request" + (bindings.isEmpty() ? "" : ", String language") + ") {");
                     line(java, 2, "var header = request.appHeader();");
                 } else {
-                    line(java, 2, "request = " + headed + ";");
+                    line(java, 2, "var input = " + headed + ";");
                 }
             }
-            String result = hasOutputHeader(scenario) ? "new AppResult(null)" : "new Result(null)";
-            line(java, 2, "try {");
+            String original = "request";
+            if (header != null && !coordinate) original = "input";
+            line(java, 2, "return " + project.basePackage() + ".ScenarioResponse.dispatch(" + original + ", "
+                    + hasOutputHeader(scenario) + ", () -> {");
             line(java, 3, "var participants = service." + name + "(" + parameters + ");");
             if (header != null) {
                 String fields = accessors.stream().map(p -> "participants." + p).collect(Collectors.joining(", "));
                 line(java, 3, "participants = new " + request + "(" + appendHeader(fields) + ");");
             }
             String participants = bindings.isEmpty() ? "participants" : localizedReply(scenario, "participants", bindings);
-            line(java, 3, "return new Response<>(" + participants + ", " + result + ", false);");
-            line(java, 2, "} catch (BusinessException rejected) {");
-            line(java, 3, "throw rejected.withParticipants(request).withResult(" + result + ");");
-            line(java, 2, "} catch (ArithmeticException rejected) {");
-            line(java, 3, "throw new BusinessException(\"QUANTUM_AMOUNT_ARITHMETIC\").withParticipants(request).withResult(" + result + ");");
-            line(java, 2, "}");
+            line(java, 3, "return " + participants + ";");
+            line(java, 2, "});");
             line(java, 1, "}");
         }
-        if (!exposed.isEmpty()) throw unsupported("web exposure " + exposed);
         project.javaFile(pkg, controller, java.append("}\n").toString());
     }
 
@@ -2961,10 +3275,20 @@ final class SpringDomainEmitter {
         throw unsupported("localized reply participant " + root + " on " + scenario.getFuncName());
     }
 
+    int startupCount() {
+        return domain.getRuleBlock().getWebStartupNames().size();
+    }
+
     private void emitStartup() throws IOException, CompilationException {
         var names = domain.getRuleBlock().getWebStartupNames();
         if (names.isEmpty()) return;
-        String type = upper(domain.getName()) + "Startup";
+        int index = 0;
+        for (String name : names) emitStartup(name, index++);
+    }
+
+    private void emitStartup(String name, int index) throws IOException, CompilationException {
+        String type = upper(name) + "Startup";
+        String serviceName = scenarioClass(name);
         var java = new StringBuilder("""
                 import org.springframework.boot.ApplicationArguments;
                 import org.springframework.boot.ApplicationRunner;
@@ -2975,13 +3299,13 @@ final class SpringDomainEmitter {
                 @Component
                 @ConditionalOnProperty(name = "spp.web-startup.enabled", matchIfMissing = true)
                 """);
-        line(java, 0, "@Order(" + project.startupOrder(domain.getName()) + ")");
+        line(java, 0, "@Order(" + project.startupOrder(domain.getName(), index) + ")");
         line(java, 0, "public class " + type + " implements ApplicationRunner {");
         line(java, 1, "private final " + serviceName + " service;");
         line(java, 1, "public " + type + "(" + serviceName + " service) { this.service = service; }");
         line(java, 1, "@Override");
         line(java, 1, "public void run(ApplicationArguments args) {");
-        for (String name : names) {
+        {
             var scenario = scenarios.stream().filter(candidate -> candidate.getFuncName().equals(name)).findFirst()
                     .orElseThrow(() -> unsupported("APP startup target " + name));
             var arguments = new ArrayList<String>();

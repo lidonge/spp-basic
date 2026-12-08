@@ -123,16 +123,19 @@ final class PetstoreTestSupport implements AutoCloseable {
     }
 
     private JsonNode invoke(String domain, String name, JsonNode payload, boolean useWeb) {
-        String prefix = "com.servpp.generated." + domain + "." + upper(domain);
+        String prefix = "com.servpp.generated." + domain + "." + upper(name);
         try {
             Class<?> service = Class.forName(prefix + "Service");
             Class<?> requestType = Class.forName(service.getName() + "$" + upper(name) + "Request");
             Object request = mapper.convertValue(payload, requestType);
             if (useWeb) {
-                Class<?> controller = Class.forName(prefix + "Controller");
-                for (var method : controller.getMethods()) {
-                    if (method.getName().equals(name) && method.getParameterTypes()[0] == requestType)
-                        return invokeWeb(method, controller, request, payload);
+                var candidates = spring.getBeansWithAnnotation(org.springframework.web.bind.annotation.RestController.class);
+                for (var controller : candidates.values()) {
+                    if (!controller.getClass().getName().equals(prefix + "Controller")) continue;
+                    for (var method : controller.getClass().getMethods()) {
+                        if (method.getName().equals(name) && method.getParameterTypes()[0] == requestType)
+                            return invokeWeb(method, controller.getClass(), request, payload);
+                    }
                 }
             }
             PetstoreSpring.recordReply(null);

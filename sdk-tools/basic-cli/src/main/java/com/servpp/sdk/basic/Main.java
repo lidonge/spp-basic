@@ -113,7 +113,8 @@ public final class Main {
         try{seconds=Long.parseLong(options.getOrDefault("--timeout-seconds","120"));}
         catch(NumberFormatException invalid){throw invalid("Timeout must be an integer from 1 to 120 seconds.");}
         if(seconds<1 || seconds>120)throw invalid("Timeout must be an integer from 1 to 120 seconds.");
-        var compiler=new LocalCompiler(Duration.ofSeconds(seconds),staging -> LocalCompiler.startWorker(BasicCompilerWorker.class,staging));
+        var compiler=new LocalCompiler(Duration.ofSeconds(seconds),staging -> LocalCompiler.startWorker(
+                BasicCompilerWorker.class, staging, build ? SpringJava.workerOptions() : java.util.List.of()));
         String format = options.getOrDefault("--format", "text");
         if (!Set.of("text","json").contains(format)) throw invalid("Choose text or json format.");
         if (fix && options.containsKey("--code") == options.containsKey("--all-safe"))

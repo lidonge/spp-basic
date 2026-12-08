@@ -2,20 +2,20 @@ import java.math.BigDecimal;
 import java.time.DateTimeException;
 import java.time.LocalDate;
 
-final class SppDates {
+public final class SppDates {
     private SppDates() { }
 
     @FunctionalInterface
-    interface Shift {
+    public interface Shift {
         LocalDate apply(LocalDate date, long count);
     }
 
-    static LocalDate required(LocalDate date) {
+    public static LocalDate required(LocalDate date) {
         if (date == null) throw new BusinessException("SPP_DATE_NULL");
         return date;
     }
 
-    static LocalDate shift(LocalDate date, BigDecimal count, Shift shift) {
+    public static LocalDate shift(LocalDate date, BigDecimal count, Shift shift) {
         if (count == null) throw new BusinessException("SPP_DATE_NULL");
         long number;
         try {
@@ -42,7 +42,7 @@ final class SppDates {
         }
     }
 
-    static boolean isGregorianDate(BigDecimal encoded) {
+    public static boolean isGregorianDate(BigDecimal encoded) {
         try {
             decode(encoded);
             return true;
@@ -51,8 +51,8 @@ final class SppDates {
         }
     }
 
-    static BigDecimal dateYear(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).getYear()); }
-    static BigDecimal dateMonth(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).getMonthValue()); }
-    static BigDecimal dateDay(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).getDayOfMonth()); }
-    static BigDecimal dateEpochDay(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).toEpochDay()); }
+    public static BigDecimal dateYear(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).getYear()); }
+    public static BigDecimal dateMonth(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).getMonthValue()); }
+    public static BigDecimal dateDay(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).getDayOfMonth()); }
+    public static BigDecimal dateEpochDay(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).toEpochDay()); }
 }

@@ -3,6 +3,7 @@ package com.servpp.sdk.basic;
 import com.servpp.lang.models.SppProject;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.SppService;
+import com.servpp.lang.models.SppSourcePosition;
 import com.servpp.lang.models.app.ReplyFormats;
 import com.servpp.lang.test.SppTestCompiler;
 import com.servpp.sdk.CompilationException;
@@ -22,6 +23,8 @@ import java.util.Set;
 
 final class SpringProjectEmitter {
     private final Path output;
+    private Path source;
+    private final Map<String, List<String>> sourceLines = new java.util.HashMap<>();
     private final String basePackage;
     private final String groupId;
     private final java.util.function.Consumer<String> diagnostics;
@@ -31,6 +34,7 @@ final class SpringProjectEmitter {
     private boolean scalarSettlement;
     private boolean hasTransfers;
     private boolean webCallContext;
+    private boolean scenarioResponses;
     private boolean sourceTransactions;
     private boolean jsonColumns;
     private final Set<String> storageIdentities = new TreeSet<>();
@@ -43,6 +47,8 @@ final class SpringProjectEmitter {
     private final HashSet<String> localProviders = new HashSet<>();
     private final Map<String, Map<String, String>> messageBundles = new TreeMap<>();
     private List<String> startupOrder;
+    private final Set<String> domainUtilities = new HashSet<>();
+    private final Set<String> testDomainUtilities = new HashSet<>();
     static final String JOURNAL = "\"SPP_TRANSFER_JOURNAL\"";
 
     SpringProjectEmitter(Path output, String basePackage, String groupId) {
@@ -55,6 +61,40 @@ final class SpringProjectEmitter {
         this.basePackage = basePackage;
         this.groupId = groupId;
         this.diagnostics = diagnostics;
+    }
+
+    SpringProjectEmitter withSource(Path source) {
+        this.source = source;
+        return this;
+    }
+
+    String sourceDoc(SppSourcePosition position, String fallback) throws IOException {
+        if (source == null || position == null) return fallback;
+        var lines = sourceLines.get(position.file());
+        if (lines == null) {
+            var file = source.resolve(position.file()).normalize();
+            if (!file.startsWith(source) || !Files.isRegularFile(file)) return fallback;
+            lines = Files.readAllLines(file);
+            sourceLines.put(position.file(), lines);
+        }
+        int previous = position.line() - 2;
+        while (previous >= 0 && lines.get(previous).isBlank()) previous--;
+        if (previous < 0 || !lines.get(previous).stripTrailing().endsWith("*/")) return fallback;
+        var text = new java.util.ArrayDeque<String>();
+        for (int index = previous; index >= 0; index--) {
+            String line = lines.get(index).strip().replaceFirst("\\*/$", "").strip();
+            if (line.startsWith("/**")) {
+                String first = line.substring(3).strip();
+                if (!first.isEmpty()) text.addFirst(first);
+                return text.stream().takeWhile(part -> !part.startsWith("@")).findFirst()
+                        .map(part -> part.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                        .orElse(fallback);
+            }
+            if (!line.isEmpty() && !line.startsWith("*")) return fallback;
+            String part = line.replaceFirst("^\\*", "").strip();
+            if (!part.isEmpty()) text.addFirst(part);
+        }
+        return fallback;
     }
 
     @FunctionalInterface
@@ -104,14 +144,15 @@ final class SpringProjectEmitter {
         var schema = new StringBuilder();
         var physicalTables = new HashSet<String>();
         int scenarios = 0;
+        for (var domain : domains.values())
+            emitters.put(domain.getName(), new SpringDomainEmitter(this, domain, basePackage));
         for (var domain : domains.values()) {
-            var emitter = new SpringDomainEmitter(this, domain, basePackage);
+            var emitter = emitters.get(domain.getName());
             try {
                 emitter.emit(schema, physicalTables);
             } catch (CompilationException limitation) {
                 throw new CompilationException(limitation.code(), domain.getName() + ": " + limitation.getMessage());
             }
-            emitters.put(domain.getName(), emitter);
             scenarios += emitter.scenarioCount();
         }
         if (scenarios == 0) throw unsupported("a project without a scenario");
@@ -145,6 +186,7 @@ final class SpringProjectEmitter {
         if (!schema.isEmpty()) resource("schema.sql", schema.toString());
         emitBusinessErrors();
         if (webCallContext) helper(basePackage, "WebCallContext");
+        if (scenarioResponses) helper(basePackage, "ScenarioResponse");
         if (collectionSettlement) helper(basePackage, "SppCollectionSettlement");
         if (scalarSettlement) helper(basePackage, "SppScalarSettlement");
         if (sourceTransactions) helper(basePackage, "SourceTransactions");
@@ -328,8 +370,13 @@ final class SpringProjectEmitter {
         });
     }
 
-    int startupOrder(String domain) {
-        return startupOrder.indexOf(domain);
+    int startupOrder(String domain, int index) {
+        int order = index;
+        for (String preceding : startupOrder) {
+            if (preceding.equals(domain)) return order;
+            order += emitters.get(preceding).startupCount();
+        }
+        return order;
     }
 
     private void findUnitServices(Path tests) throws IOException, CompilationException {
@@ -366,7 +413,7 @@ final class SpringProjectEmitter {
     }
 
     String testServiceImports() {
-        return emitters.values().stream().map(emitter -> emitter.testServiceClass() + ".class")
+        return emitters.values().stream().flatMap(SpringDomainEmitter::testServiceImports)
                 .collect(java.util.stream.Collectors.joining(", "));
     }
 
@@ -518,6 +565,14 @@ final class SpringProjectEmitter {
                         return value == null ? null : value.stripTrailingZeros().toPlainString();
                     }
 
+                    public static void runAtStep(String step, String resource, Runnable action) {
+                        try {
+                            action.run();
+                        } catch (BusinessException rejected) {
+                            throw rejected.atStep(step, resource);
+                        }
+                    }
+
                     public BusinessException atStep(String service, String resource) {
                         if (serviceName.isEmpty()) {
                             serviceName = service;
@@ -624,6 +679,19 @@ final class SpringProjectEmitter {
         }
     }
 
+    void useScenarioResponses() {
+        scenarioResponses = true;
+    }
+
+    void domainUtility(String name, boolean test) throws IOException {
+        if ("SppCollections".equals(name)) domainUtility("SppParticipants", test);
+        if (test) {
+            if (testDomainUtilities.add(name)) testHelper(basePackage, name);
+        } else if (domainUtilities.add(name)) {
+            helper(basePackage, name);
+        }
+    }
+
     void helper(String pkg, String name) throws IOException {
         javaFile(pkg, name, helperBody(pkg, name));
     }
@@ -637,8 +705,6 @@ final class SpringProjectEmitter {
         try (var template = SpringProjectEmitter.class.getResourceAsStream("/spring-mybatis/" + name + ".java")) {
             if (template == null) throw new IOException("Missing Spring target template " + name);
             String body = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-            if ("SppDates".equals(name) && !basePackage.equals(pkg))
-                body = "import " + basePackage + ".BusinessException;\n\n" + body;
             if ("JsonColumnHandler".equals(name)) {
                 String registrations = storageIdentities.stream()
                         .map(model -> "        json.addMixIn(" + model + ".class, StorageIdentity.class);")
@@ -651,6 +717,10 @@ final class SpringProjectEmitter {
 
     void javaFile(String pkg, String name, String body) throws IOException {
         write(javaPath("main", pkg, name), "package " + pkg + ";\n\n" + body);
+    }
+
+    boolean hasTestJavaFile(String pkg, String name) {
+        return diagnostics == null && Files.exists(output.resolve(javaPath("test", pkg, name)));
     }
 
     void testJavaFile(String pkg, String name, String body) throws IOException {
@@ -669,6 +739,7 @@ final class SpringProjectEmitter {
         if (diagnostics != null) return;
         Path file = output.resolve(relative);
         Files.createDirectories(file.getParent());
+        if (relative.endsWith(".java")) content = SpringJava.format(relative, content);
         Files.writeString(file, content, java.nio.file.StandardOpenOption.CREATE_NEW);
     }
 

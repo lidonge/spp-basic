@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest
 class ConcurrentTransferTest {
-    @Autowired LedgerService ledger;
+    @Autowired TransferService ledger;
     @Autowired JdbcTemplate db;
 
     @Test

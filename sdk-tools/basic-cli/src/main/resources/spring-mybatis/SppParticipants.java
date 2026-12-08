@@ -1,18 +1,36 @@
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.BeanWrapperImpl;
 
-final class SppParticipants {
+public final class SppParticipants {
     private SppParticipants() { }
 
-    static Runnable checkpoint(Set<Object> confirmed, IdentityHashMap<Object, Object> baselines,
+    public static <T> T orNew(T input, Supplier<T> factory) {
+        return input == null ? factory.get() : input;
+    }
+
+    public static void copyConfirmation(Set<Object> confirmed, Object source, Object target) {
+        if (confirmed.contains(source)) confirmed.add(target);
+        else confirmed.remove(target);
+    }
+
+    public static <T> T view(IdentityHashMap<Object, Map<Class<?>, Object>> views, Object participant,
+                      Class<T> type, Supplier<T> factory) {
+        if (participant == null) throw BusinessException.executionFailure("ROLE_PARTICIPANT_REQUIRED");
+        return type.cast(views.computeIfAbsent(participant, unused -> new HashMap<>())
+                .computeIfAbsent(type, unused -> factory.get()));
+    }
+
+    public static Runnable checkpoint(Set<Object> confirmed, IdentityHashMap<Object, Object> baselines,
                                IdentityHashMap<Object, Map<Class<?>, Object>> views, Object... participants) {
         var seen = java.util.Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
         var restore = new ArrayList<Runnable>();
@@ -71,7 +89,7 @@ final class SppParticipants {
         previous.forEach(member -> checkpointFacts(member, seen, restore));
     }
 
-    static boolean sameIdentity(Object left, Object right, String... paths) {
+    public static boolean sameIdentity(Object left, Object right, String... paths) {
         if (left == null || right == null || left.getClass() != right.getClass()) return false;
         var from = new BeanWrapperImpl(left);
         var to = new BeanWrapperImpl(right);
@@ -83,7 +101,7 @@ final class SppParticipants {
         return true;
     }
 
-    static boolean sameFacts(Object left, Object right, Map<Class<?>, List<String>> schema) {
+    public static boolean sameFacts(Object left, Object right, Map<Class<?>, List<String>> schema) {
         return sameFacts(left, right, schema, new IdentityHashMap<>());
     }
 
@@ -118,7 +136,7 @@ final class SppParticipants {
         return true;
     }
 
-    static <T> T assign(T target, T source, Set<Object> confirmation) {
+    public static <T> T assign(T target, T source, Set<Object> confirmation) {
         if (source == null && target != null) {
             if (confirmation.contains(target)) confirmation.remove(target);
             return target;
@@ -126,7 +144,7 @@ final class SppParticipants {
         return hydrateCopy(target, source);
     }
 
-    static <T, R> void mergeProviderCollection(List<T> participants, List<R> reply, List<String> paths,
+    public static <T, R> void mergeProviderCollection(List<T> participants, List<R> reply, List<String> paths,
                                                 boolean existingOnly, java.util.function.Supplier<T> create,
                                                 java.util.function.BiConsumer<R, T> copy) {
         var index = new java.util.LinkedHashMap<List<Object>, T>();
@@ -163,7 +181,7 @@ final class SppParticipants {
         return paths.stream().map(path -> bean.isReadableProperty(path) ? bean.getPropertyValue(path) : null).toList();
     }
 
-    static void copyBoundFact(com.fasterxml.jackson.databind.ObjectMapper json, Object source, Object target, String fact) {
+    public static void copyBoundFact(com.fasterxml.jackson.databind.ObjectMapper json, Object source, Object target, String fact) {
         var from = new BeanWrapperImpl(source);
         var to = new BeanWrapperImpl(target);
         var type = to.getPropertyTypeDescriptor(fact);
@@ -173,7 +191,7 @@ final class SppParticipants {
     }
 
     @SuppressWarnings("unchecked")
-    static <T> T hydrateCopy(T target, T source) {
+    public static <T> T hydrateCopy(T target, T source) {
         return (T) copy(target, source, new IdentityHashMap<>());
     }
 

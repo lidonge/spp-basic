@@ -674,3 +674,40 @@ bootstrap code and runtime libraries are excluded. Maven verified Java release
 
 The canonical leadkit triage command found no difftest descriptor for either
 demo. It produced zero K2 proposals, edits or replacements.
+
+## Phase 1h readability review
+
+Phase 1h starts from `5bfad74` and preserves the persistence and transaction
+behavior covered by [CORE-1 and EXT-2, revision 1](../../EXTENSION-CONTRACTS.md).
+The Spring target emits a service per scenario and a controller per exposed
+scenario. Source directories and files guide the placement of repositories and
+shared rules. Scenario lookup, transaction and settlement components keep each
+step near the code that owns its dependencies. SQL and mapper interfaces remain
+ordinary MyBatis resources.
+
+The CLI runs Google Java Format before publishing Spring output. The formatter
+is a dependency of the generator worker. Scenario entries, source rules and
+participant classes use a short Javadoc description from the S++ declaration
+name or an adjacent source documentation comment. Generated tests share one
+fixture per suite and emit a test class per test declaration.
+
+| Production domain Java | Petstore before | Petstore after | Bank Deposit before | Bank Deposit after |
+| --- | ---: | ---: | ---: | ---: |
+| Largest top-level class, physical lines | 6,790 | 533 | 4,839 | 588 |
+| Most constructor dependencies | 16 | 7 | 20 | 7 |
+| Total physical Java lines | 13,208 | 17,522 | 8,869 | 14,973 |
+| Top-level Java types | 114 | 228 | 91 | 158 |
+
+The counts use `src/main/java/com/servpp/generated/<domain>` with the default
+package. They include models, mappers, controllers, and services and exclude
+test sources and shared application infrastructure. Long participant signatures
+still mirror the S++ contracts, particularly for cash deposit and reversal.
+Petstore has two test-only overrides with eight constructor parameters each.
+
+| Spring acceptance | H2 | PostgreSQL 16.14 |
+| --- | ---: | ---: |
+| Petstore | 68/68 | 68/68 |
+| Bank Deposit | 90/90 | 90/90 |
+
+Recursive comparisons of the native `generate` output against `5bfad74`
+matched all 1,178 Petstore files and 785 Bank Deposit files byte for byte.

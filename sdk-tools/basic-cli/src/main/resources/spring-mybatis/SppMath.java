@@ -6,7 +6,7 @@ import static java.math.BigDecimal.ONE;
 import static java.math.BigDecimal.TWO;
 import static java.math.BigDecimal.ZERO;
 
-final class SppMath {
+public final class SppMath {
     private static final MathContext WORK = new MathContext(64, RoundingMode.HALF_EVEN);
     private static final BigDecimal HALF = new BigDecimal("0.5");
     private static final BigDecimal LN_TWO = logSeries(TWO);
@@ -15,29 +15,29 @@ final class SppMath {
 
     private SppMath() { }
 
-    static BigDecimal capacity(BigDecimal value, int precision) {
+    public static BigDecimal capacity(BigDecimal value, int precision) {
         if (value.precision() > precision) throw new ArithmeticException("PHYSICAL_NUMERIC_CAPACITY_EXCEEDED");
         return value;
     }
 
-    static BigDecimal prefabArgument(BigDecimal value) {
+    public static BigDecimal prefabArgument(BigDecimal value) {
         if (value == null) throw new ArithmeticException("Missing prefab argument");
         return value;
     }
 
-    static BigDecimal prefabIntermediate(BigDecimal value) {
+    public static BigDecimal prefabIntermediate(BigDecimal value) {
         if (value.precision() > 100 || Math.abs((long) value.scale()) > 100)
             throw new ArithmeticException("Prefab intermediate exceeds 100 digits");
         return value;
     }
 
-    static int prefabPlaces(BigDecimal value) {
+    public static int prefabPlaces(BigDecimal value) {
         int places = value.intValueExact();
         if (places < 0 || places > 100) throw new ArithmeticException("Prefab rounding places must be in 0..100");
         return places;
     }
 
-    static BigDecimal divide(BigDecimal dividend, BigDecimal divisor) {
+    public static BigDecimal divide(BigDecimal dividend, BigDecimal divisor) {
         try {
             return dividend.divide(divisor);
         } catch (ArithmeticException nonTerminating) {
@@ -45,7 +45,7 @@ final class SppMath {
         }
     }
 
-    static BigDecimal power(BigDecimal base, BigDecimal exponent) {
+    public static BigDecimal power(BigDecimal base, BigDecimal exponent) {
         int n = exponent.intValueExact();
         if (n == 0) return ONE;
         if (base.signum() == 0 && n > 0) return ZERO;
@@ -54,7 +54,7 @@ final class SppMath {
         return ONE.divide(normalized.pow(Math.negateExact(n)), MathContext.DECIMAL128);
     }
 
-    static BigDecimal log(BigDecimal value) {
+    public static BigDecimal log(BigDecimal value) {
         if (value.signum() <= 0) throw new ArithmeticException("A logarithm requires a positive value");
         return logarithm(value).round(MathContext.DECIMAL128);
     }
