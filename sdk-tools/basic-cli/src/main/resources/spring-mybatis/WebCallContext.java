@@ -5,9 +5,13 @@ import jakarta.servlet.http.HttpServletResponse;
 
 public record WebCallContext(String callerId, String requestSerialNumber) {
     public static WebCallContext from(HttpServletRequest request, HttpServletResponse response) {
+        String attribute = WebCallContext.class.getName();
+        if (request.getAttribute(attribute) instanceof WebCallContext existing) return existing;
         String serial = request.getHeader("X-SPP-Request-Serial");
         if (serial == null || serial.isBlank()) serial = UUID.randomUUID().toString();
-        return new WebCallContext("browser:" + browserId(request, response), serial);
+        var context = new WebCallContext("browser:" + browserId(request, response), serial);
+        request.setAttribute(attribute, context);
+        return context;
     }
 
     public String uniqueKey(String supplied, String service) {

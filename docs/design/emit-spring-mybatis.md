@@ -110,3 +110,8 @@ APP business-number prefixes retain the native UUID format and preserve supplied
 values. The web layer establishes APP request metadata and uses Spring
 `MessageSource` for declared reply formats. Scalar APP delegation calls the
 provider's Spring bean in the caller's transaction.
+
+An explicit `InvocationTraceService` binding emits a Spring service for the
+configured before, after, and failure hooks. The Basic native build can omit
+this optional provider. The Spring implementation logs invocation metadata
+through the declared logger.

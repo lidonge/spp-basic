@@ -243,6 +243,12 @@ public class SpringTargetTest {
                 domain pricing;
                 i18n { defaultLocale "en-US"; supportedLocales "en-US", "zh-CN"; }
                 template QUOTED = "Fee: USD {amount}.";
+                technical services { invocationTrace; }
+                intercept services {
+                    before: invocationTrace;
+                    after: invocationTrace;
+                    failure: invocationTrace;
+                }
                 scope { local { priceQuote; preview; } }
                 @parameter(path="quotes/{ref}", method="PUT")
                 @payload(request="quote.reference=path.ref, quote.amount=body.amount",
@@ -252,7 +258,13 @@ public class SpringTargetTest {
                 """);
         Files.writeString(source.resolve("pricing.phy"), """
                 domain pricing;
-                phy { i18n { resources: "pricing-i18n"; defaultLocale: "en-US"; } }
+                phy {
+                    i18n { resources: "pricing-i18n"; defaultLocale: "en-US"; }
+                    technical service invocationTrace {
+                        implementation: "com.servpp.service.technical.InvocationTraceService";
+                        config logger = "spp.spring.pricing";
+                    }
+                }
                 """);
         Files.createDirectory(source.resolve("pricing-i18n"));
         Files.writeString(source.resolve("pricing-i18n/zh-CN.properties"), "QUOTED=费用：{amount} 美元。\n");
@@ -331,6 +343,8 @@ public class SpringTargetTest {
         String service = Files.readString(output.resolve("src/main/java/example/storefront/pricing/PricingService.java"));
         assertTrue(service.contains("$prefab_feeFor"));
         assertTrue(service.contains("quote.setFee($role0.getFee());"));
+        assertTrue(service.contains("$invocationTrace.begin(\"pricing.preview\", \"SCENARIO\""));
+        assertTrue(service.contains("InvocationTrace.Hook(\"failure\", \"spp.spring.pricing\")"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 

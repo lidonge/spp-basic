@@ -28,6 +28,7 @@ final class SpringProjectEmitter {
     private boolean webCallContext;
     private boolean sourceTransactions;
     private boolean jsonColumns;
+    private boolean invocationTrace;
     private final Map<String, List<String>> applications = new TreeMap<>();
     private final HashSet<String> localProviders = new HashSet<>();
     private final Map<String, Map<String, String>> messageBundles = new TreeMap<>();
@@ -95,6 +96,7 @@ final class SpringProjectEmitter {
         if (webCallContext) helper(basePackage, "WebCallContext");
         if (sourceTransactions) helper(basePackage, "SourceTransactions");
         if (jsonColumns) helper(basePackage, "JsonColumnHandler");
+        if (invocationTrace) helper(basePackage, "InvocationTrace");
         if (!messageBundles.isEmpty()) helper(basePackage, "LocalizedReplies");
         emitMessages();
         report.put("domainCount", emitters.size());
@@ -301,6 +303,11 @@ final class SpringProjectEmitter {
 
     void useJsonColumns() {
         jsonColumns = true;
+    }
+
+    void useInvocationTrace() {
+        invocationTrace = true;
+        useWebCallContext();
     }
 
     String mapperDirectory(String domain) {
