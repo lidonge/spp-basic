@@ -17,6 +17,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.Set;
 
 final class SpringProjectEmitter {
     private final Path output;
@@ -25,10 +27,12 @@ final class SpringProjectEmitter {
     private final java.util.function.Consumer<String> diagnostics;
     private boolean multiDomain;
     private boolean qualifiesRoutes;
+    private boolean collectionSettlement;
     private boolean hasTransfers;
     private boolean webCallContext;
     private boolean sourceTransactions;
     private boolean jsonColumns;
+    private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
     private final Map<String, List<String>> applications = new TreeMap<>();
     private final HashSet<String> localProviders = new HashSet<>();
@@ -122,6 +126,7 @@ final class SpringProjectEmitter {
         if (!schema.isEmpty()) resource("schema.sql", schema.toString());
         emitBusinessErrors();
         if (webCallContext) helper(basePackage, "WebCallContext");
+        if (collectionSettlement) helper(basePackage, "SppCollectionSettlement");
         if (sourceTransactions) helper(basePackage, "SourceTransactions");
         if (jsonColumns) helper(basePackage, "JsonColumnHandler");
         if (invocationTrace) helper(basePackage, "InvocationTrace");
@@ -313,6 +318,10 @@ final class SpringProjectEmitter {
         return multiDomain;
     }
 
+    void useCollectionSettlement() {
+        collectionSettlement = true;
+    }
+
     void useTransferJournal() {
         hasTransfers = true;
     }
@@ -327,6 +336,10 @@ final class SpringProjectEmitter {
 
     void useSourceTransactions() {
         sourceTransactions = true;
+    }
+
+    void addStorageIdentity(String model) {
+        storageIdentities.add(model);
     }
 
     void useJsonColumns() {
@@ -437,7 +450,14 @@ final class SpringProjectEmitter {
     void helper(String pkg, String name) throws IOException {
         try (var template = SpringProjectEmitter.class.getResourceAsStream("/spring-mybatis/" + name + ".java")) {
             if (template == null) throw new IOException("Missing Spring target template " + name);
-            javaFile(pkg, name, new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            String body = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            if ("JsonColumnHandler".equals(name)) {
+                String registrations = storageIdentities.stream()
+                        .map(model -> "        json.addMixIn(" + model + ".class, StorageIdentity.class);")
+                        .collect(java.util.stream.Collectors.joining("\n"));
+                body = body.replace("        // SPP_STORAGE_MIXINS", registrations);
+            }
+            javaFile(pkg, name, body);
         }
     }
 

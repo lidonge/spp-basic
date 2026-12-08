@@ -10,7 +10,22 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 
 public abstract class JsonColumnHandler<T> extends BaseTypeHandler<T> {
-    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private static final ObjectMapper JSON = storageMapper();
+
+    private static ObjectMapper storageMapper() {
+        var json = new ObjectMapper().findAndRegisterModules();
+        // SPP_STORAGE_MIXINS
+        return json;
+    }
+
+    private abstract static class StorageIdentity {
+        @com.fasterxml.jackson.annotation.JsonIgnore(false)
+        @com.fasterxml.jackson.annotation.JsonProperty("$sppStorageIdentity")
+        abstract String getSppStorageIdentity();
+
+        @com.fasterxml.jackson.annotation.JsonProperty("$sppStorageIdentity")
+        abstract void setSppStorageIdentity(String value);
+    }
     private final JavaType type;
 
     protected JsonColumnHandler(Class<?> model, boolean collection) {

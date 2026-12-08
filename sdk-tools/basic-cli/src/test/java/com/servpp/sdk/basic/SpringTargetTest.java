@@ -221,6 +221,266 @@ public class SpringTargetTest {
         }
     }
 
+    @Test public void batchesCollectionQuantumRowsInsideTheCallerTransaction() throws Exception {
+        Path source = temporary.newFolder("collection-transfer").toPath();
+        Files.writeString(source.resolve("warehouse.spp"), """
+                domain warehouse;
+                Role Stock {
+                    business("Stock identifier") String sku;
+                    quantum int available;
+                    quantum int reserved;
+                }
+                Contract Shipment { String sku; int quantity; }
+                Contract Order { Shipment[] lines; }
+                quantum update reserveStock(Stock[], Order) {
+                    for (Stock item : stocks) {
+                        for (Shipment shipment : order.lines) {
+                            if (item.sku == shipment.sku) {
+                                item.available -> item.reserved : shipment.quantity;
+                            }
+                        }
+                    }
+                }
+                """);
+        Files.writeString(source.resolve("warehouse.app"), """
+                domain warehouse;
+                application warehouseApp {
+                    environment develop {
+                        deploy warehouse;
+                        deploy checkout;
+                        transactions { mode: LOCAL; resource: localDatabase; }
+                    }
+                }
+                tables roles { table STOCK(Stock) { primarykey(Stock.sku); } }
+                scope { local { reserveStock; } }
+                """);
+        try (var input = getClass().getResourceAsStream("/spring-mybatis/transfer/transfercase.phy")) {
+            String physics = new String(Objects.requireNonNull(input).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            Files.writeString(source.resolve("warehouse.phy"), physics.replace("domain transfercase;", "domain warehouse;"));
+        }
+        Files.writeString(source.resolve("checkout.spp"), """
+                domain checkout;
+                Reference Stock from warehouse.Stock {
+                    business("Stock identifier") String sku;
+                    quantum int available;
+                    quantum int reserved;
+                }
+                Reference Shipment from warehouse.Shipment { String sku; int quantity; }
+                Reference Order from warehouse.Order { Shipment[] lines; }
+                atomic update reserveStock(Stock[], Order);
+                Scenario serial ship(Stock[], Order) {
+                    transaction { reserveStock bounds { stocks.available: [0, null]; stocks.reserved: [0, null]; }; }
+                }
+                """);
+        Files.writeString(source.resolve("checkout.app"), """
+                domain checkout;
+                bind reserveStock to warehouse.reserveStock;
+                scope { local { ship; } }
+                web { expose ship; }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("batch");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.client"});
+        String provider = Files.readString(output.resolve("src/main/java/example/client/warehouse/WarehouseService.java"));
+        assertTrue(provider.contains("Propagation.MANDATORY"));
+        assertTrue(provider.indexOf("$settlement.lock()") < provider.indexOf("$settlement.apply("));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            Path test = output.resolve("src/test/java/example/client/CollectionSettlementTest.java");
+            Files.createDirectories(test.getParent());
+            Files.writeString(test, """
+                    package example.client;
+
+                    import java.util.List;
+                    import example.client.checkout.CheckoutService;
+                    import example.client.checkout.Order;
+                    import example.client.checkout.Shipment;
+                    import example.client.checkout.Stock;
+                    import org.junit.jupiter.api.Test;
+                    import org.springframework.beans.factory.annotation.Autowired;
+                    import org.springframework.boot.test.context.SpringBootTest;
+                    import org.springframework.jdbc.core.JdbcTemplate;
+
+                    import static org.junit.jupiter.api.Assertions.*;
+
+                    @SpringBootTest
+                    class CollectionSettlementTest {
+                        @Autowired CheckoutService checkout;
+                        @Autowired JdbcTemplate db;
+
+                        @Test void aggregatesMatchesAndRollsBackEarlierRowsWhenALaterGuardFails() {
+                            db.update("INSERT INTO STOCK (SKU, AVAILABLE, RESERVED) VALUES ('A', 12, 0), ('B', 9, 0)");
+                            var a = stock("A");
+                            var b = stock("B");
+                            var order = new Order();
+                            order.setLines(List.of(shipment("A", 2), shipment("A", 3), shipment("B", 4)));
+                            checkout.ship(List.of(b, a), order);
+                            assertEquals(7, a.getAvailable());
+                            assertEquals(4, b.getReserved());
+                            assertEquals(List.of(7, 5), balances());
+                            assertEquals(2, journalSize());
+
+                            order.setLines(List.of(shipment("A", 2), shipment("B", 6)));
+                            var failure = assertThrows(BusinessException.class, () -> checkout.ship(List.of(b, a), order));
+                            assertEquals("QUANTUM_BOUND_REJECTED", failure.getMessage());
+                            assertEquals(List.of(7, 5), balances());
+                            assertEquals(2, journalSize());
+                        }
+
+                        private List<Integer> balances() {
+                            return db.queryForList("SELECT AVAILABLE FROM STOCK ORDER BY SKU", Integer.class);
+                        }
+
+                        private int journalSize() {
+                            return db.queryForObject("SELECT COUNT(*) FROM SPP_TRANSFER_JOURNAL", Integer.class);
+                        }
+
+                        private static Stock stock(String sku) {
+                            var stock = new Stock();
+                            stock.setSku(sku);
+                            return stock;
+                        }
+
+                        private static Shipment shipment(String sku, int quantity) {
+                            var shipment = new Shipment();
+                            shipment.setSku(sku);
+                            shipment.setQuantity(quantity);
+                            return shipment;
+                        }
+                    }
+                    """);
+            verify(output);
+        }
+    }
+
+    @Test public void preservesIndependentRoleIdentityThroughStoredCollections() throws Exception {
+        Path source = temporary.newFolder("role-relationships").toPath();
+        Files.writeString(source.resolve("catalogue.spp"), """
+                domain catalogue;
+                Entity Owner { business("Owner key") String ownerId; }
+                Entity Goods { business("Goods key") String sku; }
+                Role Line {
+                    Owner;
+                    Goods;
+                    int quantity;
+                }
+                Contract Basket {
+                    business("Basket key") String basketId;
+                    Line[] lines;
+                }
+                Scenario serial storeBasket(Basket) {
+                    transaction { insertLine(basket.lines); insertBasket; }
+                }
+                Scenario serial clearBasket(Basket) {
+                    findBasket;
+                    identify(basket);
+                    transaction { deleteLine(basket.lines); }
+                }
+                """);
+        Files.writeString(source.resolve("catalogue.app"), """
+                domain catalogue;
+                application catalogueApp {
+                    environment develop {
+                        deploy catalogue;
+                        transactions { mode: LOCAL; resource: localDatabase; }
+                    }
+                }
+                tables entities {
+                    table OWNERS(Owner) { primarykey(Owner.ownerId); }
+                    table GOODS(Goods) { primarykey(Goods.sku); }
+                }
+                tables roles {
+                    table LINES(Line) {
+                        primarykey notnull String lineId;
+                        identity independent;
+                        performers in LINE_PLAYERS;
+                    }
+                }
+                tables contracts {
+                    table BASKETS(Basket) { primarykey(Basket.basketId); }
+                }
+                scope { local { storeBasket; clearBasket; } }
+                web { expose storeBasket; expose clearBasket; }
+                """);
+        Files.writeString(source.resolve("catalogue.phy"), """
+                domain catalogue;
+                phy {
+                    repository records {
+                        adapter jdbcObjectRepository;
+                        config default = true;
+                        config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:spring_relationships;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                        config table = "spare_records";
+                    }
+                    backend recordsDatabase {
+                        adapter localJdbc;
+                        at localDatabase;
+                        repository records;
+                        config datasourceUrl = "jdbc:h2:mem:spring_relationships;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                    }
+                }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("relationships");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.client"});
+        String schema = Files.readString(output.resolve("src/main/resources/schema.sql"));
+        assertTrue(schema.contains("CREATE TABLE IF NOT EXISTS \"LINE_PLAYERS\""));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
+            Path test = output.resolve("src/test/java/example/client/catalogue/StoredRoleTest.java");
+            Files.createDirectories(test.getParent());
+            Files.writeString(test, """
+                    package example.client.catalogue;
+
+                    import java.util.ArrayList;
+                    import java.util.List;
+                    import com.fasterxml.jackson.databind.ObjectMapper;
+                    import org.junit.jupiter.api.Test;
+                    import org.springframework.beans.factory.annotation.Autowired;
+                    import org.springframework.boot.test.context.SpringBootTest;
+                    import org.springframework.jdbc.core.JdbcTemplate;
+                    import static org.junit.jupiter.api.Assertions.*;
+
+                    @SpringBootTest
+                    class StoredRoleTest {
+                        @Autowired CatalogueService catalogue;
+                        @Autowired JdbcTemplate db;
+                        @Autowired ObjectMapper json;
+
+                        @Test void cleansLinksUsingIdentityLoadedFromSnapshot() {
+                            var owner = new Owner();
+                            owner.setOwnerId("owner");
+                            var goods = new Goods();
+                            goods.setSku("goods");
+                            var line = new Line();
+                            line.setOwner(owner);
+                            line.setGoods(goods);
+                            line.setQuantity(2);
+                            var basket = new Basket();
+                            basket.setBasketId("basket");
+                            basket.setLines(new ArrayList<>(List.of(line)));
+                            catalogue.storeBasket(basket);
+                            assertNotNull(line.getSppStorageIdentity());
+                            assertFalse(json.valueToTree(basket).toString().contains("sppStorageIdentity"));
+                            assertEquals(2, count("LINE_PLAYERS"));
+                            assertEquals(1, count("LINES"));
+
+                            var empty = new Basket();
+                            empty.setBasketId("basket");
+                            catalogue.clearBasket(empty);
+                            assertEquals(0, count("LINE_PLAYERS"));
+                            assertEquals(0, count("LINES"));
+                        }
+
+                        private int count(String table) {
+                            return db.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
+                        }
+                    }
+                    """);
+            verify(output);
+        }
+    }
+
     @Test public void joinsInferredKeyParticipantQueriesOverCompositeKeys() throws Exception {
         Path source = temporary.newFolder("nested-key-query").toPath();
         Files.writeString(source.resolve("records.spp"), """

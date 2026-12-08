@@ -11,8 +11,10 @@ import com.servpp.sdk.CompilationException;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import static com.servpp.sdk.basic.SpringDomainEmitter.identifier;
 import static com.servpp.sdk.basic.SpringDomainEmitter.upper;
@@ -23,19 +25,25 @@ final class SpringExpressions {
     private final SppService service;
     private final Map<String, String> aliases;
     private final Set<String> prefabParameters;
+    private final boolean collectionSettlement;
 
     SpringExpressions(SppService service, Map<String, String> aliases) {
-        this(service, aliases, null);
+        this(service, aliases, null, false);
     }
 
-    private SpringExpressions(SppService service, Map<String, String> aliases, Set<String> prefabParameters) {
+    private SpringExpressions(SppService service, Map<String, String> aliases, Set<String> prefabParameters, boolean collectionSettlement) {
         this.service = service;
         this.aliases = aliases;
         this.prefabParameters = prefabParameters;
+        this.collectionSettlement = collectionSettlement;
+    }
+
+    static SpringExpressions collectionSettlement(SppService service) {
+        return new SpringExpressions(service, Map.of(), null, true);
     }
 
     static String prefabBody(SppService context, SppPrefab prefab) throws CompilationException {
-        return new SpringExpressions(context, Map.of(), Set.copyOf(prefab.artifact().parameters()))
+        return new SpringExpressions(context, Map.of(), Set.copyOf(prefab.artifact().parameters()), false)
                 .decimal(prefab.getReturnExpression());
     }
 
@@ -134,6 +142,9 @@ final class SpringExpressions {
             case ParticipantConstruction constructor -> construct(constructor);
             case CalculationFunction function when function.getName().equals("isGregorianDate") ->
                     "SppDates.isGregorianDate(" + decimal(function.getArguments().getFirst()) + ")";
+            case CalculationFunction function when function.getName().equals("copy") && function.getArguments().size() == 1
+                    && function.getReturnType() instanceof SppClass model && model.getType() != null ->
+                    "SppParticipants.hydrateCopy(null, " + value(function.getArguments().getFirst()) + ")";
             case CalculationFunction function when function.getName().equals("append") && function.getArguments().size() == 2 ->
                     "SppCollections.append(" + value(function.getArguments().getFirst()) + ", "
                             + value(function.getArguments().getLast()) + ")";
@@ -175,10 +186,37 @@ final class SpringExpressions {
                         + value(left instanceof BlankLiteral ? right : left) + ", \"\").isEmpty()";
             if (numeric(left) && numeric(right))
                 return "(" + decimal(left) + ".compareTo(" + decimal(right) + ") " + operator + " 0)";
+            if (equality && left.getReturnType() instanceof SppClass model && model.getType() != null
+                    && right.getReturnType() instanceof SppClass other && other.getType() != null) {
+                String negate = operator.equals("!=") ? "!" : "";
+                if (model.getIdentityPaths().isEmpty()) {
+                    var types = new LinkedHashMap<String, String>();
+                    factSchema(model, types);
+                    return negate + "SppParticipants.sameFacts(" + value(left) + ", " + value(right)
+                            + ", java.util.Map.ofEntries(" + String.join(", ", types.values()) + "))";
+                }
+                String keys = model.getIdentityPaths().stream().map(EnumValue::javaLiteral)
+                        .collect(Collectors.joining(", "));
+                return negate + "SppParticipants.sameIdentity(" + value(left) + ", "
+                        + value(right) + ", " + keys + ")";
+            }
             if (equality)
                 return (operator.equals("!=") ? "!" : "") + "Objects.equals(" + value(left) + ", " + value(right) + ")";
         }
         throw unsupported("operator " + operator + " in " + service.getFuncName());
+    }
+
+    private void factSchema(SppClass model, Map<String, String> types) throws CompilationException {
+        String type = identifier(model.getName());
+        if (types.containsKey(type)) return;
+        var fields = model.getSppFieldList().stream().filter(field -> !field.isSyntheticRolePerformer()).toList();
+        String names = fields.stream().map(field -> EnumValue.javaLiteral(field.getName())).collect(Collectors.joining(", "));
+        types.put(type, "java.util.Map.entry(" + type + ".class, java.util.List.of(" + names + "))");
+        for (var field : fields) {
+            if (field.getNumericAdapter() != null)
+                throw unsupported("adapted fact equality for " + model.getName() + "." + field.getName());
+            if (field.getType() instanceof SppClass nested && nested.getType() != null) factSchema(nested, types);
+        }
     }
 
     String decimal(IExpression expression) throws CompilationException {
@@ -295,6 +333,9 @@ final class SpringExpressions {
 
     private String path(Reference reference, boolean setter) throws CompilationException {
         var resolved = field(reference);
+        if (collectionSettlement && resolved instanceof com.servpp.lang.models.SppField fact && fact.isQuantum())
+            throw unsupported("balance-dependent collection quantum transfer at " + reference.getValue()
+                    + " in " + service.getFuncName());
         if (reference instanceof CalculationReference ref && ref.field instanceof com.servpp.lang.models.SppConstant constant) {
             if (setter) throw unsupported("constant assignment " + reference.getValue());
             var literal = new Literal();
