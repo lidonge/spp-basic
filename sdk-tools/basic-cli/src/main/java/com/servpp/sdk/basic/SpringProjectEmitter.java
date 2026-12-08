@@ -22,6 +22,7 @@ final class SpringProjectEmitter {
     private final Path output;
     private final String basePackage;
     private final String groupId;
+    private final java.util.function.Consumer<String> diagnostics;
     private boolean multiDomain;
     private boolean qualifiesRoutes;
     private boolean hasTransfers;
@@ -36,11 +37,36 @@ final class SpringProjectEmitter {
     static final String JOURNAL = "\"SPP_TRANSFER_JOURNAL\"";
 
     SpringProjectEmitter(Path output, String basePackage, String groupId) {
+        this(output, basePackage, groupId, null);
+    }
+
+    SpringProjectEmitter(Path output, String basePackage, String groupId,
+                         java.util.function.Consumer<String> diagnostics) {
         this.output = output;
         this.basePackage = basePackage;
         this.groupId = groupId;
+        this.diagnostics = diagnostics;
     }
 
+    @FunctionalInterface
+    interface Lowering<E extends Exception> {
+        void run() throws CompilationException, E;
+    }
+
+    <E extends Exception> void lower(String location, Lowering<E> lowering) throws CompilationException, E {
+        try {
+            lowering.run();
+        } catch (CompilationException failure) {
+            reportUnsupported(location, failure);
+        }
+    }
+
+    void reportUnsupported(String location, CompilationException failure) throws CompilationException {
+        if (diagnostics == null || !"SPRING_TARGET_UNSUPPORTED".equals(failure.code())) throw failure;
+        diagnostics.accept(location + ": " + failure.getMessage());
+    }
+
+    // Collection mode exercises the real lowering paths but never publishes output.
     void emit(SppProject project, Path tests, Map<String, Object> report) throws IOException, CompilationException {
         var domains = new TreeMap<>(project.getSppDomainMap());
         var datasources = new HashSet<List<String>>();
@@ -55,7 +81,9 @@ final class SpringProjectEmitter {
             rules.getAppPhysicalBackends().forEach(backend -> addDatasource(datasources, backend.getConfiguration()));
             rules.getAppQuantumStoreAdapters().forEach(store -> addDatasource(datasources, store.getConfiguration()));
         }
-        if (datasources.size() > 1) throw unsupported("APP deployment using multiple JDBC datasources or schemas");
+        lower("project", () -> {
+            if (datasources.size() > 1) throw unsupported("APP deployment using multiple JDBC datasources or schemas");
+        });
         var order = new LinkedHashSet<String>();
         applications.values().stream().filter(members -> members.containsAll(domains.keySet())).findFirst().ifPresent(order::addAll);
         order.addAll(domains.keySet());
@@ -422,6 +450,7 @@ final class SpringProjectEmitter {
     }
 
     void write(String relative, String content) throws IOException {
+        if (diagnostics != null) return;
         Path file = output.resolve(relative);
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, java.nio.file.StandardOpenOption.CREATE_NEW);

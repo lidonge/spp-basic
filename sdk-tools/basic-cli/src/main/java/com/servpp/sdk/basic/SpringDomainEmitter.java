@@ -55,32 +55,39 @@ final class SpringDomainEmitter {
     }
 
     void emit(StringBuilder schema, Set<String> physicalTables) throws IOException, CompilationException {
-        validateDomain();
+        project.lower(domain.getName(), this::validateDomain);
         for (var appTable : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
-            var table = table(appTable);
-            if (!physicalTables.add(table.name()))
-                throw unsupported("multiple bindings for physical table " + table.name());
-            if (tables.putIfAbsent(table.model().getName(), table) != null)
-                throw unsupported("multiple tables for " + table.model().getName());
+            project.lower(domain.getName() + " table " + appTable.getName(), () -> {
+                var table = table(appTable);
+                if (!physicalTables.add(table.name()))
+                    throw unsupported("multiple bindings for physical table " + table.name());
+                if (tables.putIfAbsent(table.model().getName(), table) != null)
+                    throw unsupported("multiple tables for " + table.model().getName());
+            });
         }
 
         var members = new StringBuilder();
-        for (var scenario : scenarios) emitScenario(members, scenario);
+        for (var scenario : scenarios)
+            project.lower(domain.getName() + "." + scenario.getFuncName(), () -> emitScenario(members, scenario));
         for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
             if (unit instanceof SppService provider && unit.isReal()
                     && project.isLocalProvider(domain.getName(), provider.getFuncName())) {
-                if (provider.isDeclaredQuantumService())
-                    throw unsupported("cross-domain APP quantum provider " + domain.getName() + "." + provider.getFuncName());
-                if (provider.hasBusinessImplementation() && Set.of(calculate, check).contains(provider.getServiceType()))
-                    atomics.add(provider);
-                else if (provider.isImplicitParticipantCrud() && !provider.hasLocalServiceBinding())
-                    emitCrudProvider(members, provider);
-                else throw unsupported("APP local provider " + provider.getFuncName() + " with "
-                        + provider.getServiceType() + " binding");
+                project.lower(domain.getName() + "." + provider.getFuncName(), () -> {
+                    if (provider.isDeclaredQuantumService())
+                        throw unsupported("cross-domain APP quantum provider " + domain.getName() + "." + provider.getFuncName());
+                    if (provider.hasBusinessImplementation() && Set.of(calculate, check).contains(provider.getServiceType()))
+                        atomics.add(provider);
+                    else if (provider.isImplicitParticipantCrud() && !provider.hasLocalServiceBinding())
+                        emitCrudProvider(members, provider);
+                    else throw unsupported("APP local provider " + provider.getFuncName() + " with "
+                            + provider.getServiceType() + " binding");
+                });
             }
         }
-        for (var atomic : atomics) emitAtomic(members, atomic);
-        for (var prefab : domain.getPrefabs()) emitPrefab(members, prefab);
+        for (var atomic : atomics)
+            project.lower(domain.getName() + "." + atomic.getFuncName(), () -> emitAtomic(members, atomic));
+        for (var prefab : domain.getPrefabs())
+            project.lower(domain.getName() + "." + prefab.getName(), () -> emitPrefab(members, prefab));
         var service = new StringBuilder();
         Map.of("BigDecimal", "java.math.BigDecimal", "RoundingMode", "java.math.RoundingMode",
                 "LocalDate", "java.time.LocalDate", "Objects", "java.util.Objects").entrySet().stream()
@@ -120,10 +127,12 @@ final class SpringDomainEmitter {
         for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
             if (unit instanceof SppClass model && !(unit instanceof SppService)
                     && model.isReal() && !model.isSystemBuiltin() && model.getType() != null)
-                emitModel(model);
-            if (unit instanceof SppEnum enumeration && enumeration.isReal()) emitEnum(enumeration);
+                project.lower(domain.getName() + "." + model.getName(), () -> emitModel(model));
+            if (unit instanceof SppEnum enumeration && enumeration.isReal())
+                project.lower(domain.getName() + "." + enumeration.getName(), () -> emitEnum(enumeration));
         }
-        for (var table : tables.values()) emitMapper(table, schema);
+        for (var table : tables.values())
+            project.lower(domain.getName() + "." + table.name(), () -> emitMapper(table, schema));
         if (members.indexOf("SppMath.") >= 0) project.helper(pkg, "SppMath");
         if (members.indexOf("SppDates.") >= 0) project.helper(pkg, "SppDates");
         boolean usesCollections = members.indexOf("SppCollections.") >= 0;
@@ -131,9 +140,10 @@ final class SpringDomainEmitter {
         if (members.indexOf("SppParticipants.") >= 0 || usesCollections)
             project.helper(pkg, "SppParticipants");
         if (members.indexOf("NumberService.") >= 0) project.helper(pkg, "NumberService");
-        for (var header : inputHeaders) emitInputHeader(header);
-        emitWeb();
-        emitStartup();
+        for (var header : inputHeaders)
+            project.lower(domain.getName() + "." + header.getName(), () -> emitInputHeader(header));
+        project.lower(domain.getName() + " web", this::emitWeb);
+        project.lower(domain.getName() + " startup", this::emitStartup);
     }
 
     private void validateDomain() throws CompilationException {
@@ -155,7 +165,8 @@ final class SpringDomainEmitter {
         for (var unit : domain.getMapsOfClass().values()) {
             if (unit instanceof SppClass model && model.getRetireCondition() != null)
                 throw unsupported("retirement rules on " + model.getName());
-            if (unit instanceof SppService service && unit.isReal()) validateBinding(service);
+            if (unit instanceof SppService service && unit.isReal())
+                project.lower(domain.getName() + "." + service.getFuncName(), () -> validateBinding(service));
         }
     }
 
@@ -579,8 +590,10 @@ final class SpringDomainEmitter {
         var rawStatements = scenario.getServiceBody().getSppServiceCallList();
         boolean readOnlyParallel = scenario.getScenarioType() == parallel && scenario.isReadonly()
                 && independentReads(rawStatements);
-        if (scenario.getScenarioType() != serial && !readOnlyParallel || scenario.isUsesSystemResult())
-            throw unsupported("scenario execution mode on " + name);
+        project.lower(domain.getName() + "." + name, () -> {
+            if (scenario.getScenarioType() != serial && !readOnlyParallel || scenario.isUsesSystemResult())
+                throw unsupported("scenario execution mode on " + name);
+        });
         var participants = scenario.getServiceBody().getSppLocalVarList();
         String signature = signature(participants);
         String request = upper(name) + "Request";
@@ -597,7 +610,7 @@ final class SpringDomainEmitter {
         boolean transaction = !traced && !nestedOutcome && statements.size() == 1 && statements.getFirst() instanceof TransactionBlock;
         if (transaction) {
             var block = (TransactionBlock) statements.getFirst();
-            validateTransaction(scenario, block);
+            project.lower(domain.getName() + "." + name, () -> validateTransaction(scenario, block));
             statements = serialStatements(scenarioBody(block.getSppServiceCallList()));
         }
         if (statements.isEmpty()) throw unsupported("empty scenario " + name);
@@ -713,91 +726,103 @@ final class SpringDomainEmitter {
         boolean writable = transaction && !scenario.isReadonly();
         var quantumCount = statements.stream().filter(s -> s instanceof SppServiceCall call
                 && call.getCallee() != null && call.getCallee().isDeclaredQuantumService()).count();
-        if (quantumCount > 0 && (!writable || branch || statements.size() != 1))
-            throw unsupported("combined quantum settlement on " + name);
+        project.lower(domain.getName() + "." + name, () -> {
+            if (quantumCount > 0 && (!writable || branch || statements.size() != 1))
+                throw unsupported("combined quantum settlement on " + name);
+        });
         for (var statement : statements) {
-            if (statement instanceof ExecuteBlock group && group.getScenarioType() == parallel) {
+            project.lower(domain.getName() + "." + name,
+                    () -> emitScenarioStatement(java, scenario, statement, transaction, branch));
+        }
+    }
+
+    private void emitScenarioStatement(StringBuilder java, SppScenario scenario, IServiceBodyStatement statement,
+                                       boolean transaction, boolean branch) throws CompilationException {
+        String name = scenario.getFuncName();
+        boolean writable = transaction && !scenario.isReadonly();
+        if (statement instanceof ExecuteBlock group && group.getScenarioType() == parallel) {
+            project.lower(domain.getName() + "." + name, () -> {
                 if (writable || !independentReads(group.getSppServiceCallList()))
                     throw unsupported("parallel execution with dependent or writable calls on " + name);
-                emitScenarioStatements(java, scenario, group.getSppServiceCallList(), false, branch);
-                continue;
-            }
-            if (statement instanceof ConditionalBlock conditional) {
-                var expressions = new SpringExpressions(scenario, Map.of());
-                line(java, 2, "if (" + expressions.condition(conditional.getCondition()) + ") {");
-                emitScenarioBranch(java, scenario, conditional.getThenStatements(), transaction);
-                if (!conditional.getElseStatements().isEmpty()) {
-                    line(java, 2, "} else {");
-                    emitScenarioBranch(java, scenario, conditional.getElseStatements(), transaction);
-                }
-                line(java, 2, "}");
-                continue;
-            }
-            if (statement instanceof TransactionBlock block) {
-                if (scenario.isReadonly())
-                    throw unsupported("source transaction in readonly scenario " + name);
-                validateTransaction(scenario, block);
-                usesTransactionBoundary = true;
-                String method = switch (propagation(block)) {
-                    case "REQUIRES_NEW" -> "requiresNew";
-                    case "NESTED" -> "nested";
-                    default -> "required";
-                };
-                var body = new StringBuilder();
-                line(body, 2, "$transactions." + method + "(() -> {");
-                var transactionBody = new StringBuilder();
-                emitScenarioStatements(transactionBody, scenario, serialStatements(scenarioBody(block.getSppServiceCallList())),
-                        true, transaction);
-                body.append(transactionBody.toString().indent(4));
-                line(body, 2, "});");
-                if (transaction && !method.equals("required")) {
-                    line(java, 2, "try {");
-                    java.append(body.toString().indent(4));
-                    line(java, 2, "} catch (BusinessException rejected) {");
-                    line(java, 3, "if (!rejected.isBusinessRejection()) throw rejected;");
-                    line(java, 3, "$sourceRejection.set(rejected);");
-                    line(java, 2, "}");
-                } else java.append(body);
-                continue;
-            }
-            if (!(statement instanceof SppServiceCall call) || call.getGuardStatements() != null
-                    || call.getResultTarget() != null
-                    || !call.getReadKeys().isEmpty() || call.isBreaksTransaction())
-                throw unsupported("scenario statement " + statement.getClass().getSimpleName() + " in " + name);
-            if (call.getIdentityTarget() != null) {
-                var identity = new Reference();
-                identity.setValue(call.getIdentityTarget());
-                String participant = new SpringExpressions(scenario, Map.of()).value(identity);
-                rejectIf(java, 2, "!$confirmed.contains(" + participant + ")", "PARTICIPANT_NOT_IDENTIFIED");
-                continue;
-            }
-            var callee = call.getCallee();
-            if (callee == null || callee instanceof SppScenario) throw unsupported("unresolved atomic call in " + name);
-            var atomicCall = new StringBuilder();
-            if (callee.hasLocalServiceBinding()) {
-                emitLocalProviderCall(atomicCall, call, writable);
-            } else if (callee.isDeclaredQuantumService()) {
-                if (!call.getSharedPlayerBindings().isEmpty())
-                    throw unsupported("mapped quantum call arguments in " + name);
-                emitTransfer(atomicCall, scenario, call);
-            } else if (callee.isImplicitParticipantCrud()) {
-                if (!call.getSharedPlayerBindings().isEmpty())
-                    throw unsupported("mapped CRUD call arguments in " + name);
-                emitCrud(atomicCall, call, writable);
-            } else if (isRepositoryQuery(callee)) {
-                if (branch) throw unsupported("collection APP query inside a scenario branch on " + name);
-                emitRepositoryQueryCall(atomicCall, call, writable);
-            } else {
-                if (callee.getServiceType() != calculate && callee.getServiceType() != check)
-                    throw unsupported("custom query or update " + callee.getFuncName());
-                atomics.add(callee);
-                emitCalculationCall(atomicCall, call);
-            }
-            if (callee.hasLocalServiceBinding() || callee.getServiceType() == query
-                    || callee.getServiceType() == update || callee.isDeclaredQuantumService())
-                emitTrace(java, callee, atomicCall);
-            else java.append(atomicCall);
+            });
+            emitScenarioStatements(java, scenario, group.getSppServiceCallList(), transaction, branch);
+            return;
         }
+        if (statement instanceof ConditionalBlock conditional) {
+            var expressions = new SpringExpressions(scenario, Map.of());
+            line(java, 2, "if (" + expressions.condition(conditional.getCondition()) + ") {");
+            emitScenarioBranch(java, scenario, conditional.getThenStatements(), transaction);
+            if (!conditional.getElseStatements().isEmpty()) {
+                line(java, 2, "} else {");
+                emitScenarioBranch(java, scenario, conditional.getElseStatements(), transaction);
+            }
+            line(java, 2, "}");
+            return;
+        }
+        if (statement instanceof TransactionBlock block) {
+            if (scenario.isReadonly())
+                throw unsupported("source transaction in readonly scenario " + name);
+            project.lower(domain.getName() + "." + name, () -> validateTransaction(scenario, block));
+            usesTransactionBoundary = true;
+            String method = switch (propagation(block)) {
+                case "REQUIRES_NEW" -> "requiresNew";
+                case "NESTED" -> "nested";
+                default -> "required";
+            };
+            var body = new StringBuilder();
+            line(body, 2, "$transactions." + method + "(() -> {");
+            var transactionBody = new StringBuilder();
+            emitScenarioStatements(transactionBody, scenario, serialStatements(scenarioBody(block.getSppServiceCallList())),
+                    true, transaction);
+            body.append(transactionBody.toString().indent(4));
+            line(body, 2, "});");
+            if (transaction && !method.equals("required")) {
+                line(java, 2, "try {");
+                java.append(body.toString().indent(4));
+                line(java, 2, "} catch (BusinessException rejected) {");
+                line(java, 3, "if (!rejected.isBusinessRejection()) throw rejected;");
+                line(java, 3, "$sourceRejection.set(rejected);");
+                line(java, 2, "}");
+            } else java.append(body);
+            return;
+        }
+        if (!(statement instanceof SppServiceCall call) || call.getGuardStatements() != null
+                || call.getResultTarget() != null
+                || !call.getReadKeys().isEmpty() || call.isBreaksTransaction())
+            throw unsupported("scenario statement " + statement.getClass().getSimpleName() + " in " + name);
+        if (call.getIdentityTarget() != null) {
+            var identity = new Reference();
+            identity.setValue(call.getIdentityTarget());
+            String participant = new SpringExpressions(scenario, Map.of()).value(identity);
+            rejectIf(java, 2, "!$confirmed.contains(" + participant + ")", "PARTICIPANT_NOT_IDENTIFIED");
+            return;
+        }
+        var callee = call.getCallee();
+        if (callee == null || callee instanceof SppScenario) throw unsupported("unresolved atomic call in " + name);
+        var atomicCall = new StringBuilder();
+        if (callee.hasLocalServiceBinding()) {
+            emitLocalProviderCall(atomicCall, call, writable);
+        } else if (callee.isDeclaredQuantumService()) {
+            if (!call.getSharedPlayerBindings().isEmpty())
+                throw unsupported("mapped quantum call arguments in " + name);
+            emitTransfer(atomicCall, scenario, call);
+        } else if (callee.isImplicitParticipantCrud()) {
+            if (!call.getSharedPlayerBindings().isEmpty())
+                throw unsupported("mapped CRUD call arguments in " + name);
+            emitCrud(atomicCall, call, writable);
+        } else if (isRepositoryQuery(callee)) {
+            if (branch) throw unsupported("collection APP query inside a scenario branch on " + name);
+            emitRepositoryQueryCall(atomicCall, call, writable);
+        } else {
+            if (callee.getServiceType() != calculate && callee.getServiceType() != check)
+                throw unsupported("custom query or update " + callee.getFuncName());
+            atomics.add(callee);
+            emitCalculationCall(atomicCall, call);
+        }
+        if (callee.hasLocalServiceBinding() || callee.getServiceType() == query
+                || callee.getServiceType() == update || callee.isDeclaredQuantumService())
+            emitTrace(java, callee, atomicCall);
+        else java.append(atomicCall);
     }
 
     private void emitScenarioBranch(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> statements,
@@ -1446,38 +1471,44 @@ final class SpringDomainEmitter {
     private void emitAtomicStatements(StringBuilder java, int depth, SppService atomic, SpringExpressions expressions,
                                       List<IJavaStatement> body) throws CompilationException {
         for (var statement : body) {
-            if (statement instanceof RequireStatement require && atomic.getServiceType() == check) {
-                if (!(require.getRejectionCode() instanceof EnumValue code) || require.isQuantumConstraint())
-                    throw unsupported("dynamic or quantum rejection code in " + atomic.getFuncName());
-                rejectIf(java, depth, "!(" + expressions.condition(require.getCondition()) + ")", code.getValue());
-            } else if (statement instanceof AssignExpression assignment && atomic.getServiceType() == calculate) {
-                line(java, depth, expressions.assignment(assignment));
-            } else if (statement instanceof CalculationRule rule) {
-                line(java, depth, "if (" + expressions.condition(rule.getCondition()) + ") {");
-                emitAtomicStatements(java, depth + 1, atomic, expressions, rule.getWhenTrue());
-                if (!rule.getWhenFalse().isEmpty()) {
-                    line(java, depth, "} else {");
-                    emitAtomicStatements(java, depth + 1, atomic, expressions, rule.getWhenFalse());
-                }
-                line(java, depth, "}");
-            } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.LOCAL) {
-                if (!control.body.isEmpty()) throw unsupported("compound local declaration in " + atomic.getFuncName());
-                line(java, depth, javaType(control.local) + " $local_" + identifier(control.local.getName())
-                        + " = " + expressions.assignedValue(control.local, control.condition) + ";");
-            } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.BLOCK
-                    && control.appendTarget == null) {
-                line(java, depth, "{");
-                emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
-                line(java, depth, "}");
-            } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.EACH
-                    && control.local.getType() == control.condition.getReturnType()) {
-                line(java, depth, "for (var $local_" + identifier(control.local.getName()) + " : SppCollections.iterable("
-                        + expressions.value(control.condition) + ")) {");
-                emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
-                line(java, depth, "}");
-            } else {
-                throw unsupported("atomic statement " + statement.getClass().getSimpleName() + " in " + atomic.getFuncName());
+            project.lower(domain.getName() + "." + atomic.getFuncName(),
+                    () -> emitAtomicStatement(java, depth, atomic, expressions, statement));
+        }
+    }
+
+    private void emitAtomicStatement(StringBuilder java, int depth, SppService atomic,
+                                     SpringExpressions expressions, IJavaStatement statement) throws CompilationException {
+        if (statement instanceof RequireStatement require && atomic.getServiceType() == check) {
+            if (!(require.getRejectionCode() instanceof EnumValue code) || require.isQuantumConstraint())
+                throw unsupported("dynamic or quantum rejection code in " + atomic.getFuncName());
+            rejectIf(java, depth, "!(" + expressions.condition(require.getCondition()) + ")", code.getValue());
+        } else if (statement instanceof AssignExpression assignment && atomic.getServiceType() == calculate) {
+            line(java, depth, expressions.assignment(assignment));
+        } else if (statement instanceof CalculationRule rule) {
+            line(java, depth, "if (" + expressions.condition(rule.getCondition()) + ") {");
+            emitAtomicStatements(java, depth + 1, atomic, expressions, rule.getWhenTrue());
+            if (!rule.getWhenFalse().isEmpty()) {
+                line(java, depth, "} else {");
+                emitAtomicStatements(java, depth + 1, atomic, expressions, rule.getWhenFalse());
             }
+            line(java, depth, "}");
+        } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.LOCAL) {
+            if (!control.body.isEmpty()) throw unsupported("compound local declaration in " + atomic.getFuncName());
+            line(java, depth, javaType(control.local) + " $local_" + identifier(control.local.getName())
+                    + " = " + expressions.assignedValue(control.local, control.condition) + ";");
+        } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.BLOCK
+                && control.appendTarget == null) {
+            line(java, depth, "{");
+            emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
+            line(java, depth, "}");
+        } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.EACH
+                && control.local.getType() == control.condition.getReturnType()) {
+            line(java, depth, "for (var $local_" + identifier(control.local.getName()) + " : SppCollections.iterable("
+                    + expressions.value(control.condition) + ")) {");
+            emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
+            line(java, depth, "}");
+        } else {
+            throw unsupported("atomic statement " + statement.getClass().getSimpleName() + " in " + atomic.getFuncName());
         }
     }
 
@@ -1585,7 +1616,7 @@ final class SpringDomainEmitter {
             var bindings = formats.getOrDefault(scenario, List.of());
             var operation = webOperation(name);
             if (operation != null) {
-                emitProjectedEndpoint(java, scenario, operation, bindings);
+                project.lower(domain.getName() + "." + name, () -> emitProjectedEndpoint(java, scenario, operation, bindings));
                 continue;
             }
             java.append('\n');

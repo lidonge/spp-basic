@@ -72,8 +72,14 @@ final class SpringTestEmitter {
         line(java, 1, "@Autowired JdbcTemplate db;");
         int count = 0;
         for (var test : suite.test()) {
-            if (test.getStart().getText().equals("unit")) throw limitation(test, "unit tests");
-            String scenario = scenario(test.qualified());
+            String scenario;
+            try {
+                if (test.getStart().getText().equals("unit")) throw limitation(test, "unit tests");
+                scenario = scenario(test.qualified());
+            } catch (CompilationException failure) {
+                project.reportUnsupported(file, failure);
+                continue;
+            }
             java.append('\n');
             line(java, 1, "@Test");
             line(java, 1, "@DisplayName(" + quote(readString(test.STRING().getText())) + ")");
@@ -86,29 +92,33 @@ final class SpringTestEmitter {
             String locale = "en-US";
             boolean projected = false;
             for (var statement : steps) {
-                switch (statement) {
-                    case LocaleContext next -> locale = readString(next.STRING().getText());
-                    case RequestContext request -> {
-                        String name = request.qualified() == null ? scenario : scenario(request.qualified());
-                        if (journal && project.hasTransfers())
-                            line(java, 2, "journalStart = db.queryForObject("
-                                    + quote("SELECT COALESCE(MAX(\"ID\"), 0) FROM " + SpringProjectEmitter.JOURNAL) + ", Long.class);");
-                        projected = emitRequest(java, name, locale, request);
+                try {
+                    switch (statement) {
+                        case LocaleContext next -> locale = readString(next.STRING().getText());
+                        case RequestContext request -> {
+                            String name = request.qualified() == null ? scenario : scenario(request.qualified());
+                            if (journal && project.hasTransfers())
+                                line(java, 2, "journalStart = db.queryForObject("
+                                        + quote("SELECT COALESCE(MAX(\"ID\"), 0) FROM " + SpringProjectEmitter.JOURNAL) + ", Long.class);");
+                            projected = emitRequest(java, name, locale, request);
+                        }
+                        case AcceptedContext ignored -> line(java, 2, "assertEquals(200, response.getResponse().getStatus());");
+                        case RejectedContext rejected -> {
+                            if (projected)
+                                line(java, 2, "assertTrue(response.getResponse().getStatus() >= 400);");
+                            else line(java, 2, "assertEquals(400, response.getResponse().getStatus());");
+                            if (rejected.ID() != null)
+                                line(java, 2, "assertEquals(" + quote(rejected.ID().getText()) + ", body(response).path("
+                                        + quote(projected ? "code" : "error") + ").asText());");
+                        }
+                        case GivenContext given -> seed(java, given);
+                        case CompareContext compare -> compare(java, compare, projected);
+                        case JournalContext expected -> emitJournalCount(java, expected);
+                        case TransferContext transfer -> emitTransferAssertion(java, transfer);
+                        default -> throw limitation(statement, "test statement " + statement.getStart().getText());
                     }
-                    case AcceptedContext ignored -> line(java, 2, "assertEquals(200, response.getResponse().getStatus());");
-                    case RejectedContext rejected -> {
-                        if (projected)
-                            line(java, 2, "assertTrue(response.getResponse().getStatus() >= 400);");
-                        else line(java, 2, "assertEquals(400, response.getResponse().getStatus());");
-                        if (rejected.ID() != null)
-                            line(java, 2, "assertEquals(" + quote(rejected.ID().getText()) + ", body(response).path("
-                                    + quote(projected ? "code" : "error") + ").asText());");
-                    }
-                    case GivenContext given -> seed(java, given);
-                    case CompareContext compare -> compare(java, compare, projected);
-                    case JournalContext expected -> emitJournalCount(java, expected);
-                    case TransferContext transfer -> emitTransferAssertion(java, transfer);
-                    default -> throw limitation(statement, "test statement " + statement.getStart().getText());
+                } catch (CompilationException failure) {
+                    project.reportUnsupported(file + " " + test.STRING().getText(), failure);
                 }
             }
             line(java, 1, "}");
