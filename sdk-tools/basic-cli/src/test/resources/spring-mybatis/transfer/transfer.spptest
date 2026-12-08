@@ -1,0 +1,37 @@
+domain transfercase;
+application transferApp;
+
+fixture accounts {
+    given DebitAccount "D1" { balance = 12.50 }
+    given CreditAccount "C1" { balance = 90.00 }
+}
+
+test "Calculation uses decimal arithmetic" scenario previewPayment {
+    request { payment = { gross = -5.50 } }
+    expect accepted;
+    expect reply.payment.amount == 4.95;
+}
+
+test "Two legs conserve the source amount" scenario submitPayment {
+    use accounts;
+    request { debit = { accountId = "D1" }; credit = { accountId = "C1" }; payment = { amount = 5.50 } }
+    expect accepted;
+    expect DebitAccount "D1".balance == 7.00;
+    expect CreditAccount "C1".balance == 95.50;
+}
+
+test "Source floor rejects a debit" scenario submitPayment {
+    use accounts;
+    request { debit = { accountId = "D1" }; credit = { accountId = "C1" }; payment = { amount = 13.00 } }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    expect DebitAccount "D1".balance == 12.50;
+    expect CreditAccount "C1".balance == 90.00;
+}
+
+test "Destination ceiling rolls the debit back" scenario submitPayment {
+    use accounts;
+    request { debit = { accountId = "D1" }; credit = { accountId = "C1" }; payment = { amount = 11.00 } }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    expect DebitAccount "D1".balance == 12.50;
+    expect CreditAccount "C1".balance == 90.00;
+}

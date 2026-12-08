@@ -1,0 +1,75 @@
+import java.math.BigDecimal;
+import java.math.MathContext;
+import java.math.RoundingMode;
+
+import static java.math.BigDecimal.ONE;
+import static java.math.BigDecimal.TWO;
+import static java.math.BigDecimal.ZERO;
+
+final class SppMath {
+    private static final MathContext WORK = new MathContext(64, RoundingMode.HALF_EVEN);
+    private static final BigDecimal HALF = new BigDecimal("0.5");
+    private static final BigDecimal LN_TWO = logSeries(TWO);
+    private static final BigDecimal LN_TEN = logSeries(new BigDecimal("1.25"))
+            .add(LN_TWO.multiply(BigDecimal.valueOf(3), WORK), WORK);
+
+    private SppMath() { }
+
+    static BigDecimal capacity(BigDecimal value, int precision) {
+        if (value.precision() > precision) throw new ArithmeticException("PHYSICAL_NUMERIC_CAPACITY_EXCEEDED");
+        return value;
+    }
+
+    static BigDecimal divide(BigDecimal dividend, BigDecimal divisor) {
+        try {
+            return dividend.divide(divisor);
+        } catch (ArithmeticException nonTerminating) {
+            return dividend.divide(divisor, MathContext.DECIMAL128);
+        }
+    }
+
+    static BigDecimal power(BigDecimal base, BigDecimal exponent) {
+        int n = exponent.intValueExact();
+        if (n == 0) return ONE;
+        if (base.signum() == 0 && n > 0) return ZERO;
+        BigDecimal normalized = base.stripTrailingZeros();
+        if (n > 0) return normalized.pow(n);
+        return ONE.divide(normalized.pow(Math.negateExact(n)), MathContext.DECIMAL128);
+    }
+
+    static BigDecimal log(BigDecimal value) {
+        if (value.signum() <= 0) throw new ArithmeticException("A logarithm requires a positive value");
+        return logarithm(value).round(MathContext.DECIMAL128);
+    }
+
+    // Argument reduction and series from the S++ DecimalMath implementation.
+    private static BigDecimal logarithm(BigDecimal x) {
+        if (x.compareTo(ONE) == 0) return ZERO;
+        // Keep x close to one on either side, so subtraction preserves small logarithms.
+        if (x.compareTo(HALF) >= 0 && x.compareTo(TWO) <= 0) return logSeries(x);
+        long shift = (long) x.precision() - x.scale() - 1;
+        BigDecimal mantissa = new BigDecimal(x.unscaledValue(), x.precision() - 1).round(WORK);
+        int twos = 0;
+        while (mantissa.compareTo(TWO) > 0) {
+            mantissa = mantissa.divide(TWO, WORK);
+            twos++;
+        }
+        return logSeries(mantissa).add(LN_TWO.multiply(BigDecimal.valueOf(twos), WORK), WORK)
+                .add(LN_TEN.multiply(BigDecimal.valueOf(shift), WORK), WORK);
+    }
+
+    // ln(x) = 2(z + z^3/3 + z^5/5 + ...), z = (x-1)/(x+1).
+    private static BigDecimal logSeries(BigDecimal x) {
+        BigDecimal z = x.subtract(ONE).divide(x.add(ONE, WORK), WORK);
+        BigDecimal square = z.multiply(z, WORK);
+        BigDecimal sum = z;
+        BigDecimal term = z;
+        for (int k = 3; ; k += 2) {
+            term = term.multiply(square, WORK);
+            BigDecimal next = sum.add(term.divide(BigDecimal.valueOf(k), WORK), WORK);
+            if (next.compareTo(sum) == 0) return next.multiply(TWO, WORK);
+            sum = next;
+        }
+    }
+
+}

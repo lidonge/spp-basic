@@ -32,11 +32,25 @@ public final class BasicCompilerWorker {
             try(var files=Files.walk(snapshot)){if(files.noneMatch(path->path.toString().endsWith(".spp") && Files.isRegularFile(path)))throw new CompilationException("INVALID_SOURCE","Source contains no .spp files.");}
             var project=new java.util.LinkedHashMap<String,Object>();
             Path assets=staging.resolve(".spp-assets");
+            boolean spring = request.path("target").asText().equals("spring-mybatis");
             boolean structured = request.path("diagnostics").asBoolean();
             var diagnostics = new DiagnosticReport(snapshot);
             try(var resources=SourceSnapshot.resources(source,snapshot,assets);
                 var errors=com.servpp.lang.lint.CompilerDiagnostics.observe(structured ? diagnostics::add : null)) {
-                GeneratorUtil.execute(snapshot.toFile(),staging.resolve("openapi").toFile(),staging.resolve("src/main/java").toFile(),basePackage,request.path("profile").isNull()?null:request.path("profile").asText(),parsed -> {
+                if (spring) {
+                    var parsed = GeneratorUtil.compileProject(snapshot.toFile(),
+                            request.path("profile").isNull() ? null : request.path("profile").asText());
+                    String testOption = request.path("tests").asText();
+                    Path tests = snapshot;
+                    if (!testOption.isEmpty()) {
+                        Path testSource = Path.of(testOption).toAbsolutePath().normalize();
+                        if (!Files.isDirectory(testSource))
+                            throw new CompilationException("INVALID_SOURCE", "Choose an existing .spptest directory.");
+                        tests = SourceSnapshot.capture(testSource.toRealPath(), staging.resolve(".spp-tests"));
+                    }
+                    new SpringProjectEmitter(staging, basePackage, request.path("groupId").asText()).emit(parsed, tests, project);
+                    if (!testOption.isEmpty()) SourceSnapshot.remove(tests);
+                } else GeneratorUtil.execute(snapshot.toFile(),staging.resolve("openapi").toFile(),staging.resolve("src/main/java").toFile(),basePackage,request.path("profile").isNull()?null:request.path("profile").asText(),parsed -> {
                     project.put("domainCount",parsed.getSppDomainMap().size());
                     long scenarios=parsed.getSppDomainMap().values().stream().flatMap(d -> d.getMapsOfClass().values().stream())
                         .filter(u -> u instanceof com.servpp.lang.models.SppScenario && u.isReal()).count();
@@ -49,7 +63,7 @@ public final class BasicCompilerWorker {
             }
             if (structured) diagnostics.write(staging.resolve(".diagnostics.json"));
             SourceSnapshot.remove(snapshot);if(Files.exists(assets))SourceSnapshot.remove(assets);
-            if(operation.equals("generate")) {
+            if(operation.equals("generate") && !spring) {
                 new JavaProjectWriter().write(staging,basePackage);
                 var provenance=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(staging.resolve("spp-generation.json").toFile());
                 provenance.set("project",json.valueToTree(project));

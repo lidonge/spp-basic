@@ -56,76 +56,14 @@ public class GeneratorUtil {
                                String basePackage, String physicalProfile, java.util.function.Consumer<SppProject> inspection,
                                java.util.function.BiConsumer<List<RedundancyLint.Source>, RedundancyLint.Finding> diagnostics)
             throws MojoExecutionException, MojoFailureException {
-        var parsed = parseProject(sppSourceDirectory, physicalProfile);
-        var project = parsed.project();
-        var sources = parsed.sources();
-        var sppHandlers = parsed.handlers();
-        var findings = RedundancyLint.analyze(sources, diagnostics);
-        var log = new org.apache.maven.plugin.logging.SystemStreamLog();
-        boolean strict = Boolean.getBoolean("spp.lint.strict");
-        var counts = findings.stream().collect(java.util.stream.Collectors.groupingBy(
-                RedundancyLint.Finding::code, java.util.stream.Collectors.counting()));
-        String previousCode = "";
-        for (var finding : findings) {
-            if (!finding.code().equals(previousCode)) {
-                previousCode = finding.code();
-                String heading = previousCode + " (" + counts.get(previousCode) + ")";
-                if (strict) log.error(heading); else log.warn(heading);
-            }
-            if (strict || RedundancyLint.ERROR_CODES.contains(finding.code())) log.error(finding.format());
-            else log.warn(finding.format());
-        }
-        long hardErrors = findings.stream().filter(finding -> RedundancyLint.ERROR_CODES.contains(finding.code())).count();
-        if (hardErrors > 0)
-            throw new MojoFailureException("S++ participant rules reported " + hardErrors + " error(s); see the "
-                    + String.join(", ", RedundancyLint.ERROR_CODES) + " findings above.");
-        if (strict && diagnostics == null && !findings.isEmpty())
-            throw new MojoFailureException("Strict redundancy checks reported " + findings.size() + " error(s).");
+        var compiled = compileProject(sppSourceDirectory, physicalProfile, inspection, diagnostics);
+        var project = compiled.project();
+        var domainHandlers = compiled.handlers();
         List<String> physicalSourceFileNames = physicalSourceFileNames(sppSourceDirectory, physicalProfile);
-        List<String> deploymentErrors = com.servpp.lang.models.DomainDeploymentValidator.validate(project);
-        if (!deploymentErrors.isEmpty()) throw new MojoFailureException("S++ domain deployment validation failed:\n"
-                + String.join("\n", deploymentErrors));
-
-        java.util.Objects.requireNonNull(inspection,"inspection").accept(project);
-
         URL ddlMustacheUrl = SppPlugin.class.getResource("/ddl.mustache");
-        java.util.Set<String> reportedParticipantWarnings = new java.util.HashSet<>();
-        // Split sources share one domain model; validate and emit that model once.
-        // Standalone specs retain the final source basename; application specs use the domain name.
-        java.util.Map<String, SppGeneralHandler> domainHandlers = new java.util.LinkedHashMap<>();
-        sppHandlers.forEach((domain, handler) -> domainHandlers.put(domain.getName(), handler));
         boolean multipleDomains = domainHandlers.size() > 1 || project.getSppDomainMap().values().stream()
                 .anyMatch(domain -> !domain.getRuleBlock().getApplicationDeployments().isEmpty());
         if (multipleDomains) writeApplicationDeployments(project, javaOutputDirectory);
-        // Resolve and validate every domain before any domain is generated: generation rewrites its domain's model
-        // (table entities, default services), and a domain that plays or calls another must see that one as declared.
-        for(ParseTreeListener parseTreeListener: domainHandlers.values()){
-            SppGeneralHandler sppGeneralHandler = (SppGeneralHandler) parseTreeListener;
-            SppDomain sppDomain = sppGeneralHandler.getSppDomain();
-            sppDomain.dealAnnotations(sppDomain.getRuleBlock().getAppAnnotationList());
-            sppDomain.checkSemanticFinally(sppGeneralHandler);
-            List<String> validationErrors = sppDomain.validateAppDeclarations();
-            if (!validationErrors.isEmpty()) {
-                throw new MojoFailureException("S++ transaction validation failed:\n"
-                        + String.join("\n", validationErrors));
-            }
-            for (String warning : sppDomain.unusedParticipantWarnings()) {
-                if (reportedParticipantWarnings.add(sppDomain.getName() + ":" + warning)) {
-                    modelWarning(sources, sppDomain.getName(), warning, "SPP_MODEL_WARNING");
-                }
-            }
-            for (String warning : sppDomain.migrationWarnings()) {
-                modelWarning(sources, sppDomain.getName(), warning, "SPP_MIGRATION_WARNING");
-            }
-            for (String warning : sppDomain.numericRoundingWarnings()) {
-                modelWarning(sources, sppDomain.getName(), warning, "SPP_NUMERIC_ROUNDING");
-            }
-            List<String> physicalCatalogErrors = sppDomain.validatePhysicalRuntimeCatalogGeneration();
-            if (!physicalCatalogErrors.isEmpty()) {
-                throw new MojoFailureException("S++ physical runtime catalog validation failed:\n"
-                        + String.join("\n", physicalCatalogErrors));
-            }
-        }
         var generatorHooks = com.servpp.generator.extension.GeneratorArtifactHook.all();
         for(ParseTreeListener parseTreeListener: domainHandlers.values()){
             SppGeneralHandler sppGeneralHandler = (SppGeneralHandler) parseTreeListener;
@@ -179,6 +117,86 @@ public class GeneratorUtil {
                         + " failed to write deployment artefacts.", failure);
             }
         }
+    }
+
+    /** Resolve and validate the shared front end without emitting the runtime backend. */
+    public static SppProject compileProject(File source, String physicalProfile)
+            throws MojoExecutionException, MojoFailureException {
+        return compileProject(source, physicalProfile, project -> {}, null).project();
+    }
+
+    private record CompiledProject(SppProject project, java.util.Map<String, SppGeneralHandler> handlers) { }
+
+    private static CompiledProject compileProject(File sppSourceDirectory, String physicalProfile,
+            java.util.function.Consumer<SppProject> inspection,
+            java.util.function.BiConsumer<List<RedundancyLint.Source>, RedundancyLint.Finding> diagnostics)
+            throws MojoExecutionException, MojoFailureException {
+        var parsed = parseProject(sppSourceDirectory, physicalProfile);
+        var project = parsed.project();
+        var sources = parsed.sources();
+        var sppHandlers = parsed.handlers();
+        var findings = RedundancyLint.analyze(sources, diagnostics);
+        var log = new org.apache.maven.plugin.logging.SystemStreamLog();
+        boolean strict = Boolean.getBoolean("spp.lint.strict");
+        var counts = findings.stream().collect(java.util.stream.Collectors.groupingBy(
+                RedundancyLint.Finding::code, java.util.stream.Collectors.counting()));
+        String previousCode = "";
+        for (var finding : findings) {
+            if (!finding.code().equals(previousCode)) {
+                previousCode = finding.code();
+                String heading = previousCode + " (" + counts.get(previousCode) + ")";
+                if (strict) log.error(heading); else log.warn(heading);
+            }
+            if (strict || RedundancyLint.ERROR_CODES.contains(finding.code())) log.error(finding.format());
+            else log.warn(finding.format());
+        }
+        long hardErrors = findings.stream().filter(finding -> RedundancyLint.ERROR_CODES.contains(finding.code())).count();
+        if (hardErrors > 0)
+            throw new MojoFailureException("S++ participant rules reported " + hardErrors + " error(s); see the "
+                    + String.join(", ", RedundancyLint.ERROR_CODES) + " findings above.");
+        if (strict && diagnostics == null && !findings.isEmpty())
+            throw new MojoFailureException("Strict redundancy checks reported " + findings.size() + " error(s).");
+        List<String> deploymentErrors = com.servpp.lang.models.DomainDeploymentValidator.validate(project);
+        if (!deploymentErrors.isEmpty()) throw new MojoFailureException("S++ domain deployment validation failed:\n"
+                + String.join("\n", deploymentErrors));
+
+        java.util.Objects.requireNonNull(inspection,"inspection").accept(project);
+
+        java.util.Set<String> reportedParticipantWarnings = new java.util.HashSet<>();
+        // Split sources share one domain model; validate and emit that model once.
+        // Standalone specs retain the final source basename; application specs use the domain name.
+        java.util.Map<String, SppGeneralHandler> domainHandlers = new java.util.LinkedHashMap<>();
+        sppHandlers.forEach((domain, handler) -> domainHandlers.put(domain.getName(), handler));
+        // Resolve and validate every domain before any domain is generated: generation rewrites its domain's model
+        // (table entities, default services), and a domain that plays or calls another must see that one as declared.
+        for(ParseTreeListener parseTreeListener: domainHandlers.values()){
+            SppGeneralHandler sppGeneralHandler = (SppGeneralHandler) parseTreeListener;
+            SppDomain sppDomain = sppGeneralHandler.getSppDomain();
+            sppDomain.dealAnnotations(sppDomain.getRuleBlock().getAppAnnotationList());
+            sppDomain.checkSemanticFinally(sppGeneralHandler);
+            List<String> validationErrors = sppDomain.validateAppDeclarations();
+            if (!validationErrors.isEmpty()) {
+                throw new MojoFailureException("S++ transaction validation failed:\n"
+                        + String.join("\n", validationErrors));
+            }
+            for (String warning : sppDomain.unusedParticipantWarnings()) {
+                if (reportedParticipantWarnings.add(sppDomain.getName() + ":" + warning)) {
+                    modelWarning(sources, sppDomain.getName(), warning, "SPP_MODEL_WARNING");
+                }
+            }
+            for (String warning : sppDomain.migrationWarnings()) {
+                modelWarning(sources, sppDomain.getName(), warning, "SPP_MIGRATION_WARNING");
+            }
+            for (String warning : sppDomain.numericRoundingWarnings()) {
+                modelWarning(sources, sppDomain.getName(), warning, "SPP_NUMERIC_ROUNDING");
+            }
+            List<String> physicalCatalogErrors = sppDomain.validatePhysicalRuntimeCatalogGeneration();
+            if (!physicalCatalogErrors.isEmpty()) {
+                throw new MojoFailureException("S++ physical runtime catalog validation failed:\n"
+                        + String.join("\n", physicalCatalogErrors));
+            }
+        }
+        return new CompiledProject(project, domainHandlers);
     }
 
     private record ParsedProject(SppProject project, List<RedundancyLint.Source> sources,

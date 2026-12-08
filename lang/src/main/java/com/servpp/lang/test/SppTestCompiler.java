@@ -40,6 +40,11 @@ public final class SppTestCompiler {
     }
 
     public static GeneratedTest compile(String file, String source) {
+        return new SppTestCompiler(file).generate(parse(file, source));
+    }
+
+    /** Parse one suite for a test backend. */
+    public static SuiteContext parse(String file, String source) {
         var errorListener = new BaseErrorListener() {
             @Override public void syntaxError(Recognizer<?, ?> recognizer, Object symbol, int line, int column,
                                               String message, RecognitionException cause) {
@@ -52,7 +57,7 @@ public final class SppTestCompiler {
         var parser = new SppTestParser(new CommonTokenStream(lexer));
         parser.removeErrorListeners();
         parser.addErrorListener(errorListener);
-        return new SppTestCompiler(file).generate(parser.suite());
+        return parser.suite();
     }
 
     private GeneratedTest generate(SuiteContext suite) {

@@ -61,6 +61,7 @@ public final class Main {
                     + " | calc deploy --url URL [--token-file FILE] [--insecure]"
                     + " | prefab deploy --url URL [--token-file FILE] [--insecure]"
                     + " | migrate-app-syntax DIR [--dry-run] | fix (--code CODE|--all-safe)"
+                    + " | build --target spring-mybatis --out DIR [--group-id NAME] [--tests DIR]"
                     + " | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR]"
                     + " [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");
             return info;
@@ -85,19 +86,29 @@ public final class Main {
             if (!java.nio.file.Files.isDirectory(source)) throw invalid("Choose an existing source directory.");
             return AppSyntaxMigration.run(source, arguments.length == 3);
         }
+        boolean build = arguments[0].equals("build");
         boolean fix = arguments[0].equals("fix");
-        if(!Set.of("check","generate","fix").contains(arguments[0]))throw invalid("Unknown command; use --help.");
+        if(!Set.of("check","generate","fix","build").contains(arguments[0]))throw invalid("Unknown command; use --help.");
         var options=new LinkedHashMap<String,String>();
         for(int i=1;i<arguments.length;i++) {
             String option=arguments[i];
             if ((option.equals("--strict") || (fix && option.equals("--all-safe"))) && options.put(option, "true") == null) continue;
             if ((option.equals("--format") && !arguments[0].equals("check")) || (option.equals("--code") && !fix))
                 throw invalid("Invalid option for this command.");
-            if(!Set.of("--format","--code","--source","--output","--package","--profile","--environment","--timeout-seconds").contains(option)
+            if (!build && Set.of("--target", "--out", "--group-id", "--tests").contains(option))
+                throw invalid("Use --target, --out, --group-id and --tests with build.");
+            if(!Set.of("--target","--out","--group-id","--tests","--format","--code","--source","--output","--package","--profile","--environment","--timeout-seconds").contains(option)
                     || options.containsKey(option) || i+1==arguments.length || arguments[i+1].startsWith("--"))
                 throw invalid("Unknown, duplicate option or missing value.");
             options.put(option,arguments[++i]);
         }
+        if (build && (!"spring-mybatis".equals(options.get("--target"))
+                || !options.containsKey("--out") || options.containsKey("--output")))
+            throw invalid("Use build --target spring-mybatis --out DIR.");
+        String basePackage = options.getOrDefault("--package", "com.servpp.generated");
+        String groupId = options.getOrDefault("--group-id", basePackage);
+        if (build && !groupId.matches("[A-Za-z0-9_]+(?:[.][A-Za-z0-9_-]+)*"))
+            throw invalid("Choose a Maven group ID, such as com.example.");
         long seconds;
         try{seconds=Long.parseLong(options.getOrDefault("--timeout-seconds","120"));}
         catch(NumberFormatException invalid){throw invalid("Timeout must be an integer from 1 to 120 seconds.");}
@@ -110,11 +121,12 @@ public final class Main {
         if (fix && options.containsKey("--code") && com.servpp.lang.lint.DiagnosticPages.explain(options.get("--code")).isEmpty())
             throw invalid("Unknown diagnostic code.");
         Path source = Path.of(options.getOrDefault("--source","src/main/spp"));
-        SafeFix.Check check = () -> compiler.execute(fix ? "check" : arguments[0], source,
-                Path.of(options.getOrDefault("--output","target/spp-basic")),options.getOrDefault("--package","com.servpp.generated"),
+        SafeFix.Check check = () -> compiler.execute(fix ? "check" : build ? "generate" : arguments[0], source,
+                Path.of(build ? options.get("--out") : options.getOrDefault("--output","target/spp-basic")),basePackage,
                 options.get("--profile"),options.getOrDefault("--environment",System.getProperty("spp.environment","develop")),
                 Map.of("releaseVersion","1.0-SNAPSHOT","strict",options.containsKey("--strict") || Boolean.getBoolean("spp.lint.strict"),
-                        "diagnostics",fix || format.equals("json")));
+                        "diagnostics",fix || format.equals("json"), "target", build ? "spring-mybatis" : "runtime",
+                        "groupId", groupId, "tests", options.getOrDefault("--tests", "")));
         var report = new LinkedHashMap<>(fix ? SafeFix.apply(source.toRealPath(), options.get("--code"), check) : check.run());
         report.put("edition","basic");return report;
     }

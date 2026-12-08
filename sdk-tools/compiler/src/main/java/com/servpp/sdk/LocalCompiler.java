@@ -99,7 +99,14 @@ public final class LocalCompiler {
                     catch(AtomicMoveNotSupportedException unsupported){throw new CompilationException("ATOMIC_OUTPUT_UNSUPPORTED","Choose a local filesystem supporting atomic directory publication.");}
                 }
             }
-            return Map.of("generated",true,"output",destination.toString(),"releaseVersion",release,"environment",environment,"project",report.path("project"),"artifacts",new String[]{"pom.xml","src/main/java","src/main/resources","openapi","spp-generation.json"});
+            List<String> artifacts;
+            if ("spring-mybatis".equals(workerOptions.get("target"))) {
+                artifacts = new ArrayList<>(List.of("pom.xml", "src/main/java", "src/main/resources", "README.md"));
+                if (report.path("project").path("testCount").asInt() > 0) artifacts.add("src/test/java");
+            } else {
+                artifacts = List.of("pom.xml", "src/main/java", "src/main/resources", "openapi", "spp-generation.json");
+            }
+            return Map.of("generated",true,"output",destination.toString(),"releaseVersion",release,"environment",environment,"project",report.path("project"),"artifacts",artifacts);
         }catch(InterruptedException cancelled){interrupted=true;throw new CompilationException("CANCELLED","Conversion cancelled.");}
         finally {
             if(worker!=null)stop(worker);
