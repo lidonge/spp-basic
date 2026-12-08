@@ -12,6 +12,65 @@ import org.springframework.beans.BeanWrapperImpl;
 final class SppParticipants {
     private SppParticipants() { }
 
+    static Runnable checkpoint(Set<Object> confirmed, IdentityHashMap<Object, Object> baselines,
+                               IdentityHashMap<Object, Map<Class<?>, Object>> views, Object... participants) {
+        var seen = java.util.Collections.newSetFromMap(new IdentityHashMap<Object, Boolean>());
+        var restore = new ArrayList<Runnable>();
+        for (Object participant : participants) checkpointFacts(participant, seen, restore);
+        var priorViews = new IdentityHashMap<Object, Map<Class<?>, Object>>();
+        views.forEach((participant, byType) -> {
+            priorViews.put(participant, new java.util.HashMap<>(byType));
+            byType.values().forEach(view -> checkpointFacts(view, seen, restore));
+        });
+        var priorBaselines = new IdentityHashMap<>(baselines);
+        var priorConfirmation = new ArrayList<>(confirmed);
+        return () -> {
+            restore.forEach(Runnable::run);
+            views.clear();
+            views.putAll(priorViews);
+            baselines.clear();
+            baselines.putAll(priorBaselines);
+            confirmed.clear();
+            confirmed.addAll(priorConfirmation);
+        };
+    }
+
+    private static void checkpointFacts(Object value, Set<Object> seen, List<Runnable> restore) {
+        if (value == null || value instanceof Enum<?> || !seen.add(value)) return;
+        if (value instanceof List<?> list) {
+            checkpointList(list, seen, restore);
+        } else if (value.getClass().isArray()) {
+            int length = Array.getLength(value);
+            Object copy = Array.newInstance(value.getClass().getComponentType(), length);
+            System.arraycopy(value, 0, copy, 0, length);
+            restore.add(() -> System.arraycopy(copy, 0, value, 0, length));
+            for (int index = 0; index < length; index++) checkpointFacts(Array.get(value, index), seen, restore);
+        } else if (!value.getClass().getName().startsWith("java.")) {
+            var bean = new BeanWrapperImpl(value);
+            for (var property : bean.getPropertyDescriptors()) {
+                if (property.getReadMethod() == null || property.getWriteMethod() == null) continue;
+                String name = property.getName();
+                Object previous = bean.getPropertyValue(name);
+                restore.add(() -> bean.setPropertyValue(name, previous));
+                checkpointFacts(previous, seen, restore);
+            }
+        }
+    }
+
+    private static <T> void checkpointList(List<T> list, Set<Object> seen, List<Runnable> restore) {
+        var previous = new ArrayList<>(list);
+        restore.add(() -> {
+            boolean changed = list.size() != previous.size();
+            for (int index = 0; !changed && index < list.size(); index++)
+                changed = list.get(index) != previous.get(index);
+            if (changed) {
+                list.clear();
+                list.addAll(previous);
+            }
+        });
+        previous.forEach(member -> checkpointFacts(member, seen, restore));
+    }
+
     static boolean sameIdentity(Object left, Object right, String... paths) {
         if (left == null || right == null || left.getClass() != right.getClass()) return false;
         var from = new BeanWrapperImpl(left);

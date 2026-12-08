@@ -52,17 +52,20 @@ public final class SppCollectionSettlement<T> {
     }
 
     public void apply(String sql, BigDecimal sourceMinimum, BigDecimal sourceMaximum,
-               BigDecimal destinationMinimum, BigDecimal destinationMaximum) {
+               BigDecimal destinationMinimum, BigDecimal destinationMaximum, String sourceAttribute,
+               String destinationAttribute) {
         checkInterval(sourceMinimum, sourceMaximum);
         checkInterval(destinationMinimum, destinationMaximum);
         if (rows.isEmpty()) return;
 
         var parameters = new ArrayList<Object[]>(rows.size());
+        var results = new ArrayList<Balances>(rows.size());
         rows.forEach((key, movement) -> {
             long amount = movement.amount.longValueExact();
             int debit = Math.toIntExact(Math.subtractExact(movement.before.source(), amount));
             int credit = Math.toIntExact(Math.addExact(movement.before.destination(), amount));
             movement.after = new Balances(debit, credit);
+            results.add(movement.after);
             parameters.add(new Object[] { debit, credit, key,
                     bound(sourceMinimum), amount, bound(sourceMinimum),
                     bound(sourceMaximum), amount, bound(sourceMaximum),
@@ -72,10 +75,24 @@ public final class SppCollectionSettlement<T> {
         int[] counts = jdbc.batchUpdate(sql, parameters);
         if (counts.length != parameters.size())
             throw BusinessException.executionFailure("QUANTUM_BATCH_COUNT_MISMATCH");
-        for (int count : counts) {
-            if (count == 0) throw new BusinessException("QUANTUM_BOUND_REJECTED");
-            if (count != 1) throw BusinessException.executionFailure("QUANTUM_BATCH_COUNT_MISMATCH");
+        for (int index = 0; index < counts.length; index++) {
+            if (counts[index] == 0) {
+                var row = results.get(index);
+                var sourceValue = BigDecimal.valueOf(row.source());
+                if (outside(sourceValue, sourceMinimum, sourceMaximum))
+                    throw BusinessException.quantumBound(sourceAttribute, sourceValue, sourceMinimum, sourceMaximum);
+                var destinationValue = BigDecimal.valueOf(row.destination());
+                if (outside(destinationValue, destinationMinimum, destinationMaximum))
+                    throw BusinessException.quantumBound(destinationAttribute, destinationValue,
+                            destinationMinimum, destinationMaximum);
+                throw BusinessException.executionFailure("QUANTUM_BATCH_GUARD_MISMATCH");
+            }
+            if (counts[index] != 1) throw BusinessException.executionFailure("QUANTUM_BATCH_COUNT_MISMATCH");
         }
+    }
+
+    private static boolean outside(BigDecimal value, BigDecimal min, BigDecimal max) {
+        return min != null && value.compareTo(min) < 0 || max != null && value.compareTo(max) > 0;
     }
 
     private static SqlParameterValue bound(BigDecimal value) {

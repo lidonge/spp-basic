@@ -358,6 +358,14 @@ final class SpringProjectEmitter {
     private void emitBusinessErrors() throws IOException {
         javaFile(basePackage, "BusinessException", """
                 public class BusinessException extends RuntimeException {
+                    private String serviceName = "";
+                    private String resourceName = "";
+                    private String phase = "EXECUTION";
+                    private String attribute;
+                    private String actualValue;
+                    private String minimum;
+                    private String maximum;
+                    private String reason;
                     private final boolean includeParticipants;
                     private Object participants;
                     private Object result = java.util.Collections.singletonMap("technicalStatus", null);
@@ -373,6 +381,58 @@ final class SpringProjectEmitter {
 
                     public static BusinessException executionFailure(String detail) {
                         return new BusinessException(detail, false);
+                    }
+
+                    public static BusinessException quantumBound(String attribute, java.math.BigDecimal value,
+                            java.math.BigDecimal minimum, java.math.BigDecimal maximum) {
+                        var error = new BusinessException("QUANTUM_BOUND_REJECTED");
+                        error.attribute = attribute;
+                        error.actualValue = number(value);
+                        error.minimum = number(minimum);
+                        error.maximum = number(maximum);
+                        error.phase = "QUANTUM_SETTLEMENT";
+                        error.reason = "Proposed value " + error.actualValue + " is outside ["
+                                + java.util.Objects.toString(error.minimum, "unbounded") + ", "
+                                + java.util.Objects.toString(error.maximum, "unbounded") + "] for " + attribute;
+                        return error;
+                    }
+
+                    private static String number(java.math.BigDecimal value) {
+                        return value == null ? null : value.stripTrailingZeros().toPlainString();
+                    }
+
+                    public BusinessException atStep(String service, String resource) {
+                        if (serviceName.isEmpty()) {
+                            serviceName = service;
+                            resourceName = resource;
+                        }
+                        return this;
+                    }
+
+                    public record Failure(String code, String reason, String serviceName, String resourceName,
+                                          String phase, String attribute, String actualValue, String minimum,
+                                          String maximum, String[] causes, String[] suppressedCodes) { }
+
+                    public static Failure failureOf(Throwable failure) {
+                        var seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Throwable, Boolean>());
+                        seen.add(failure);
+                        var causes = new java.util.ArrayList<String>();
+                        for (var cause = failure.getCause(); cause != null && seen.add(cause); cause = cause.getCause())
+                            causes.add(message(cause));
+                        var suppressed = java.util.Arrays.stream(failure.getSuppressed())
+                                .map(BusinessException::message).toArray(String[]::new);
+                        String code = message(failure);
+                        if (!(failure instanceof BusinessException business))
+                            return new Failure(code, code, "", "", "TRANSACTION", null, null, null, null,
+                                    causes.toArray(String[]::new), suppressed);
+                        return new Failure(code, java.util.Objects.toString(business.reason, code), business.serviceName,
+                                business.resourceName, business.phase, business.attribute, business.actualValue,
+                                business.minimum, business.maximum, causes.toArray(String[]::new), suppressed);
+                    }
+
+                    private static String message(Throwable failure) {
+                        var code = failure.getMessage();
+                        return code == null || code.isBlank() ? "TRANSACTION_FAILED" : code;
                     }
 
                     public Object getParticipants() {

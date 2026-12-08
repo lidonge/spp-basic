@@ -141,6 +141,10 @@ final class SpringDomainEmitter {
             if (unit instanceof SppEnum enumeration && enumeration.isReal())
                 project.lower(domain.getName() + "." + enumeration.getName(), () -> emitEnum(enumeration));
         }
+        if (scenarios.stream().anyMatch(SppScenario::isUsesSystemResult)) {
+            emitModel((SppClass) domain.getSppClass("ResultInfo"));
+            emitModel((SppClass) domain.getSppClass("FailureInfo"));
+        }
         for (var table : tables.values())
             project.lower(domain.getName() + "." + table.name(), () -> emitMapper(table, schema));
         if (members.indexOf("SppMath.") >= 0) project.helper(pkg, "SppMath");
@@ -902,7 +906,7 @@ final class SpringDomainEmitter {
         boolean readOnlyParallel = scenario.getScenarioType() == parallel && scenario.isReadonly()
                 && queryCalls(rawStatements);
         project.lower(domain.getName() + "." + name, () -> {
-            if (scenario.getScenarioType() != serial && !readOnlyParallel || scenario.isUsesSystemResult())
+            if (scenario.getScenarioType() != serial && !readOnlyParallel)
                 throw unsupported("scenario execution mode on " + name);
         });
         var participants = scenario.getServiceBody().getSppLocalVarList();
@@ -946,8 +950,23 @@ final class SpringDomainEmitter {
         line(java, 2, "var $views = new java.util.IdentityHashMap<Object, java.util.Map<Class<?>, Object>>();");
         if (nestedOutcome)
             line(java, 2, "var $sourceRejection = new java.util.concurrent.atomic.AtomicReference<BusinessException>();");
+        if (scenario.isUsesSystemResult()) {
+            line(java, 2, "var " + variable("ResultInfo") + " = new ResultInfo();");
+            line(java, 2, variable("ResultInfo") + ".setStatus(\"PENDING\");");
+            line(java, 2, variable("ResultInfo") + ".setHandled(false);");
+            line(java, 2, "$confirmed.add(" + variable("ResultInfo") + ");");
+            for (var participant : participants) {
+                if (participant.getArrayDimension() == 0 && participant.getType() instanceof SppClass model
+                        && model.getField("resultInfo") != null && model.getField("resultInfo").isSystemResult())
+                    line(java, 2, variable(participant.getName()) + ".setResultInfo(" + variable("ResultInfo") + ");");
+            }
+        }
         queryOrdinal = 0;
         emitScenarioStatements(java, scenario, statements, transaction, false);
+        if (scenario.isUsesSystemResult()) {
+            String system = variable("ResultInfo");
+            line(java, 2, "if (\"PENDING\".equals(" + system + ".getStatus())) " + system + ".setStatus(\"SUCCEEDED\");");
+        }
         if (nestedOutcome) line(java, 2, "if ($sourceRejection.get() != null) throw $sourceRejection.get();");
         String result = arguments(participants);
         if (header != null) result += result.isEmpty() ? "null" : ", null";
@@ -1061,6 +1080,12 @@ final class SpringDomainEmitter {
             line(java, 2, "}");
             return;
         }
+        if (statement instanceof TransactionFailureBlock handler) {
+            if (transaction || scenario.isReadonly())
+                throw unsupported("transaction failure handler inside another source transaction on " + name);
+            emitTransactionFailureHandler(java, scenario, handler);
+            return;
+        }
         if (statement instanceof TransactionBlock block) {
             if (scenario.isReadonly())
                 throw unsupported("source transaction in readonly scenario " + name);
@@ -1122,10 +1147,78 @@ final class SpringDomainEmitter {
             atomics.add(callee);
             emitCalculationCall(atomicCall, call);
         }
+        var invocation = new StringBuilder();
         if (callee.hasLocalServiceBinding() || callee.getServiceType() == query
                 || callee.getServiceType() == update || callee.isDeclaredQuantumService())
-            emitTrace(java, callee, atomicCall);
-        else java.append(atomicCall);
+            emitTrace(invocation, callee, atomicCall);
+        else invocation.append(atomicCall);
+        if (scenario.isUsesSystemResult() && transaction) {
+            line(java, 2, "try {");
+            java.append(invocation.toString().indent(4));
+            line(java, 2, "} catch (BusinessException $stepFailure) {");
+            var scope = callee.getScopeItem();
+            String resource = scope == null ? "" : Objects.toString(scope.getResourceId(), "");
+            if (resource.isEmpty() && isQuantumCall(callee)) resource = domain.getRuleBlock().getAppQuantumStores().stream()
+                    .map(store -> store.getName()).findFirst().orElse("");
+            line(java, 3, "throw $stepFailure.atStep(" + quote(callee.getFuncName()) + ", " + quote(resource) + ");");
+            line(java, 2, "}");
+        } else java.append(invocation);
+    }
+
+    private void emitTransactionFailureHandler(StringBuilder java, SppScenario scenario, TransactionFailureBlock handler)
+            throws CompilationException {
+        var block = handler.getTransaction();
+        validateTransaction(scenario, block);
+        if (!"REQUIRED".equals(propagation(block)) || handler.getContractTarget() == null)
+            throw unsupported("transaction failure handler without a REQUIRED boundary and result contract on "
+                    + scenario.getFuncName());
+        usesTransactionBoundary = true;
+        String contract = participantArgument(scenario, handler.getContractTarget());
+        String result = variable("ResultInfo");
+        line(java, 2, "{");
+        line(java, 3, contract + ".setResultInfo(" + result + ");");
+        String participants = arguments(scenario.getServiceBody().getSppLocalVarList());
+        line(java, 3, "var $checkpoint = SppParticipants.checkpoint($confirmed, $baselines, $views"
+                + (participants.isEmpty() ? "" : ", " + participants) + ");");
+        line(java, 3, "var $outcome = new java.util.concurrent.atomic.AtomicReference<>(\"UNKNOWN\");");
+        line(java, 3, "try {");
+        line(java, 4, "$transactions.withOutcome($outcome::set, () -> {");
+        var body = new StringBuilder();
+        emitScenarioStatements(body, scenario,
+                serialStatements(scenarioBody(scenario.transactionStatementsInSourceOrder(block))), true, false);
+        java.append(body.toString().indent(12));
+        line(java, 4, "});");
+        line(java, 3, "} catch (RuntimeException $failed) {");
+        line(java, 4, "boolean $rolledBack = \"ROLLED_BACK\".equals($outcome.get());");
+        line(java, 4, "try {");
+        line(java, 5, "if ($rolledBack) $checkpoint.run();");
+        line(java, 5, contract + ".setResultInfo(" + result + ");");
+        line(java, 5, "var $details = BusinessException.failureOf($failed);");
+        line(java, 5, "var $failure = new FailureInfo();");
+        line(java, 5, result + ".setStatus(\"FAILED\");");
+        line(java, 5, result + ".setHandled(false);");
+        line(java, 5, result + ".setFailure($failure);");
+        for (String field : List.of("code", "reason", "serviceName", "resourceName", "phase", "attribute",
+                "actualValue", "minimum", "maximum", "causes", "suppressedCodes")) {
+            line(java, 5, "$failure.set" + upper(field) + "($details." + field + "());");
+        }
+        line(java, 5, "$failure.setTransactionOutcome($outcome.get());");
+        line(java, 5, "$failure.setRecoveryStatus($rolledBack ? \"ROLLED_BACK\" : \"RECOVERY_REQUIRED\");");
+        line(java, 5, "$confirmed.add($failure);");
+        var disposition = new StringBuilder();
+        emitScenarioStatements(disposition, scenario, serialStatements(handler.getFailureHandler().getExecuteCallList()),
+                false, false);
+        java.append(disposition.toString().indent(12));
+        line(java, 5, "if ($rolledBack) " + result + ".setHandled(true);");
+        line(java, 4, "} catch (RuntimeException | Error $dispositionFailure) {");
+        line(java, 5, "if ($dispositionFailure != $failed) $failed.addSuppressed($dispositionFailure);");
+        line(java, 5, "if (" + result + ".getFailure() != null) " + result
+                + ".getFailure().setSuppressedCodes(BusinessException.failureOf($failed).suppressedCodes());");
+        line(java, 5, "throw $failed;");
+        line(java, 4, "}");
+        line(java, 4, "if (!$rolledBack) throw $failed;");
+        line(java, 3, "}");
+        line(java, 2, "}");
     }
 
     private void emitScenarioBranch(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> statements,
@@ -1981,7 +2074,9 @@ final class SpringDomainEmitter {
                 + collectionGuard("CAST(" + source.name() + " AS BIGINT) - ?")
                 + collectionGuard("CAST(" + destination.name() + " AS BIGINT) + ?");
         line(java, 2, "$settlement.apply(" + quote(sql) + ", " + bounds.getFirst().minimum() + ", "
-                + bounds.getFirst().maximum() + ", " + bounds.getLast().minimum() + ", " + bounds.getLast().maximum() + ");");
+                + bounds.getFirst().maximum() + ", " + bounds.getLast().minimum() + ", " + bounds.getLast().maximum() + ", "
+                + quote(domain.getName() + "." + table.model().getName() + "." + plan.source()) + ", "
+                + quote(domain.getName() + "." + table.model().getName() + "." + plan.destination()) + ");");
         transferSources.add(table);
         project.useTransferJournal();
         line(java, 2, "$settlement.journal((id, amount) -> " + table.variable() + ".recordTransfer("

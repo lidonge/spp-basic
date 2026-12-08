@@ -266,17 +266,26 @@ public class SpringTargetTest {
                     quantum int reserved;
                 }
                 Reference Shipment from warehouse.Shipment { String sku; int quantity; }
+                Enum Outcome { REJECTED }
                 Reference Order from warehouse.Order { Shipment[] lines; }
+                Contract Disposition { Outcome outcome; }
+                atomic calculate markRejected(Disposition) { disposition.outcome = Outcome.REJECTED; }
                 atomic update reserveStock(Stock[], Order);
                 Scenario serial ship(Stock[], Order) {
                     transaction { reserveStock bounds { stocks.available: [0, null]; stocks.reserved: [0, null]; }; }
+                }
+                Scenario serial tryShip(Stock[], Order, Disposition) {
+                    transaction { reserveStock bounds { stocks.available: [0, null]; stocks.reserved: [0, null]; }; }
+                    fail(Disposition) {
+                        if (ResultInfo.failure.recoveryStatus == "ROLLED_BACK") { markRejected; }
+                    }
                 }
                 """);
         Files.writeString(source.resolve("checkout.app"), """
                 domain checkout;
                 bind reserveStock to warehouse.reserveStock;
                 scope { local { ship; } }
-                web { expose ship; }
+                web { expose ship; expose tryShip; }
                 """);
         Path output = temporary.getRoot().toPath().resolve("batch");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
@@ -292,7 +301,9 @@ public class SpringTargetTest {
 
                     import java.util.List;
                     import example.client.checkout.CheckoutService;
+                    import example.client.checkout.Disposition;
                     import example.client.checkout.Order;
+                    import example.client.checkout.Outcome;
                     import example.client.checkout.Shipment;
                     import example.client.checkout.Stock;
                     import org.junit.jupiter.api.Test;
@@ -322,6 +333,20 @@ public class SpringTargetTest {
                             order.setLines(List.of(shipment("A", 2), shipment("B", 6)));
                             var failure = assertThrows(BusinessException.class, () -> checkout.ship(List.of(b, a), order));
                             assertEquals("QUANTUM_BOUND_REJECTED", failure.getMessage());
+                            assertEquals(List.of(7, 5), balances());
+                            assertEquals(2, journalSize());
+
+                            var disposition = new Disposition();
+                            checkout.tryShip(List.of(b, a), order, disposition);
+                            assertEquals(Outcome.REJECTED, disposition.getOutcome());
+                            var result = disposition.getResultInfo();
+                            assertEquals("FAILED", result.getStatus());
+                            assertTrue(result.getHandled());
+                            assertEquals("ROLLED_BACK", result.getFailure().getRecoveryStatus());
+                            assertEquals("QUANTUM_SETTLEMENT", result.getFailure().getPhase());
+                            assertEquals("reserveStock", result.getFailure().getServiceName());
+                            assertEquals("-1", result.getFailure().getActualValue());
+                            assertEquals("0", result.getFailure().getMinimum());
                             assertEquals(List.of(7, 5), balances());
                             assertEquals(2, journalSize());
                         }
