@@ -3,13 +3,29 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
-public record WebCallContext(String callerId, String requestSerialNumber) {
+public record WebCallContext(String callerId, String requestSerialNumber, String origin) {
+    public WebCallContext {
+        if (callerId == null || callerId.isBlank())
+            throw BusinessException.executionFailure("CALLER_ID_REQUIRED");
+        if (requestSerialNumber == null || requestSerialNumber.isBlank())
+            throw BusinessException.executionFailure("REQUEST_SERIAL_NUMBER_REQUIRED");
+    }
+
+    public static WebCallContext remote(String trustedCallerId, String trustedSerial) {
+        return new WebCallContext(trustedCallerId, trustedSerial, "SERVICE");
+    }
+
     public static WebCallContext from(HttpServletRequest request, HttpServletResponse response) {
         String attribute = WebCallContext.class.getName();
         if (request.getAttribute(attribute) instanceof WebCallContext existing) return existing;
         String serial = request.getHeader("X-SPP-Request-Serial");
+        if (request.getUserPrincipal() != null) {
+            var context = remote(request.getUserPrincipal().getName(), serial);
+            request.setAttribute(attribute, context);
+            return context;
+        }
         if (serial == null || serial.isBlank()) serial = UUID.randomUUID().toString();
-        var context = new WebCallContext("browser:" + browserId(request, response), serial);
+        var context = new WebCallContext("browser:" + browserId(request, response), serial, "USER");
         request.setAttribute(attribute, context);
         return context;
     }

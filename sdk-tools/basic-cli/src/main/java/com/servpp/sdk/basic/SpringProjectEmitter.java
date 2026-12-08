@@ -28,6 +28,7 @@ final class SpringProjectEmitter {
     private boolean multiDomain;
     private boolean qualifiesRoutes;
     private boolean collectionSettlement;
+    private boolean scalarSettlement;
     private boolean hasTransfers;
     private boolean webCallContext;
     private boolean sourceTransactions;
@@ -36,7 +37,7 @@ final class SpringProjectEmitter {
     private boolean invocationTrace;
     private boolean providerFakes;
     private final Map<String, SpringDomainEmitter> emitters = new LinkedHashMap<>();
-    private final Map<String, Map<String, Object>> optionalRequestPolicies = new TreeMap<>();
+    private final Map<String, Map<String, Object>> requestPolicies = new TreeMap<>();
     private final Map<String, List<String>> applications = new TreeMap<>();
     private final Set<String> unitServices = new HashSet<>();
     private final HashSet<String> localProviders = new HashSet<>();
@@ -127,10 +128,25 @@ final class SpringProjectEmitter {
                     );
                     """);
         }
+        if (!requestPolicies.isEmpty()) {
+            if (physicalTables.contains("\"SPP_REQUEST_OUTCOMES\""))
+                throw unsupported("APP table SPP_REQUEST_OUTCOMES reserved for request coordination");
+            schema.append("""
+                    CREATE TABLE "SPP_REQUEST_OUTCOMES" (
+                        request_key VARCHAR(64) PRIMARY KEY,
+                        owner VARCHAR(36) NOT NULL,
+                        fingerprint VARCHAR(64) NOT NULL,
+                        response TEXT,
+                        expires_at BIGINT
+                    );
+                    """);
+            helper(basePackage, "RequestCoordinator");
+        }
         if (!schema.isEmpty()) resource("schema.sql", schema.toString());
         emitBusinessErrors();
         if (webCallContext) helper(basePackage, "WebCallContext");
         if (collectionSettlement) helper(basePackage, "SppCollectionSettlement");
+        if (scalarSettlement) helper(basePackage, "SppScalarSettlement");
         if (providerFakes) helper(basePackage, "ProviderOverrides");
         if (sourceTransactions) helper(basePackage, "SourceTransactions");
         if (jsonColumns) helper(basePackage, "JsonColumnHandler");
@@ -141,10 +157,10 @@ final class SpringProjectEmitter {
         report.put("scenarioCount", scenarios);
         report.put("target", "spring-mybatis");
         report.put("testCount", emitTests(tests, emitters));
-        if (!optionalRequestPolicies.isEmpty()) {
+        if (!requestPolicies.isEmpty()) {
             var json = new com.fasterxml.jackson.databind.ObjectMapper();
-            resource("spp-request-policies.json", json.writerWithDefaultPrettyPrinter().writeValueAsString(optionalRequestPolicies));
-            report.put("inactiveRequestPolicies", optionalRequestPolicies.keySet());
+            resource("spp-request-policies.json", json.writerWithDefaultPrettyPrinter().writeValueAsString(requestPolicies));
+            report.put("coordinatedRequests", requestPolicies.keySet());
         }
 
         String artifactId = multiDomain ? basePackage.substring(basePackage.lastIndexOf('.') + 1) : domains.firstKey();
@@ -233,6 +249,8 @@ final class SpringProjectEmitter {
                 spring.jackson.generator.write-bigdecimal-as-plain=true
                 spring.jackson.datatype.json-node.strip-trailing-big-decimal-zeroes=false
                 spring.messages.fallback-to-system-locale=false
+                # Use DataSourceTransactionManager so a JDBC commit exception reports STATUS_UNKNOWN.
+                spring.dao.exceptiontranslation.enabled=false
                 mybatis.mapper-locations=classpath*:mappers/**/*.xml
                 """);
         write("README.md", """
@@ -252,8 +270,21 @@ final class SpringProjectEmitter {
                 Distributed transaction modes (AT, XA, TCC and Saga), QService and the central quantum
                 store are unavailable in this project. Each balance is an ordinary relational column.
 
-                This project is emitted by the experimental spring-mybatis compiler target.
-                """.formatted(artifactId));
+                %sThis project is emitted by the experimental spring-mybatis compiler target.
+                """.formatted(artifactId, requestPolicies.isEmpty() ? "" : """
+                Coordinated HTTP scenarios are listed in `spp-request-policies.json`.
+                Supply `X-SPP-Request-Serial` to retry a request with the same browser identity.
+                Browser ingress generates a serial when the header is missing or blank.
+                Authenticated service ingress requires a nonblank serial before dispatch.
+                A recorded outcome is returned with `replayed: true`, including its original participants
+                and result. A serial reused with different input returns `REQUEST_ID_REUSED`.
+                APP duplicate keys and facts also allow repeated submissions within their configured window.
+                Claims and replies are stored in `SPP_REQUEST_OUTCOMES`. A claim with an uncertain
+                outcome returns `REQUEST_RECOVERY_REQUIRED` until reconciled. Pending claims are
+                retained even after the completed reply retention period. Local service calls retain their
+                source transaction boundaries.
+
+                """));
     }
 
     private static void addDatasource(HashSet<List<String>> datasources, Map<String, String> configuration) {
@@ -312,15 +343,15 @@ final class SpringProjectEmitter {
         }
     }
 
-    void basicRequestPolicy(SppDomain domain, SppService service) {
+    void requestPolicy(SppDomain domain, SppService service) {
         var scope = service.getScopeItem();
         var policy = new LinkedHashMap<String, Object>();
-        policy.put("mode", "BASIC_WITHOUT_REQUEST_COORDINATOR");
+        policy.put("mode", "LOCAL_JDBC");
         policy.put("keys", scope.getIdempotencyKeyPaths());
         policy.put("facts", scope.getIdempotencyFactsPaths());
         policy.put("duplicateWindow", scope.getDuplicateWindow());
         policy.put("defaults", new TreeMap<>(domain.getRuleBlock().getRequestPolicies()));
-        optionalRequestPolicies.put(domain.getName() + "." + service.getFuncName(), policy);
+        requestPolicies.put(domain.getName() + "." + service.getFuncName(), policy);
     }
 
     boolean hasProviderFakes() {
@@ -382,6 +413,10 @@ final class SpringProjectEmitter {
 
     boolean isMultiDomain() {
         return multiDomain;
+    }
+
+    void useScalarSettlement() {
+        scalarSettlement = true;
     }
 
     void useCollectionSettlement() {
@@ -577,6 +612,8 @@ final class SpringProjectEmitter {
         try (var template = SpringProjectEmitter.class.getResourceAsStream("/spring-mybatis/" + name + ".java")) {
             if (template == null) throw new IOException("Missing Spring target template " + name);
             String body = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            if ("SppDates".equals(name) && !basePackage.equals(pkg))
+                body = "import " + basePackage + ".BusinessException;\n\n" + body;
             if ("JsonColumnHandler".equals(name)) {
                 String registrations = storageIdentities.stream()
                         .map(model -> "        json.addMixIn(" + model + ".class, StorageIdentity.class);")

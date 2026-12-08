@@ -1,0 +1,194 @@
+package com.servpp.petdemo;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.servpp.generated.Application;
+import java.nio.file.Path;
+import java.sql.DriverManager;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
+
+final class PetstoreTestSupport implements AutoCloseable {
+    final ObjectMapper mapper;
+    final String jdbcUrl;
+    private final String user;
+    private final String password;
+    private final ConfigurableApplicationContext spring;
+    private final String caller = UUID.randomUUID().toString();
+
+    PetstoreTestSupport(String url) {
+        String pg = System.getenv("SPP_VERIFY_PG_URL");
+        user = pg == null ? "sa" : System.getenv().getOrDefault("SPP_VERIFY_PG_USER", "postgres");
+        password = pg == null ? "" : System.getenv("SPP_VERIFY_PG_PASSWORD");
+        jdbcUrl = pg == null || url.startsWith("jdbc:postgresql:") ? url : schema(pg);
+        boolean init;
+        try (var connection = connection();
+             var tables = connection.getMetaData().getTables(null, connection.getSchema(), "PERSON_REGISTRY", new String[]{"TABLE"})) {
+            init = !tables.next();
+        } catch (java.sql.SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+        spring = new SpringApplicationBuilder(Application.class, SpringFaults.Configuration.class)
+                .web(WebApplicationType.NONE).properties(Map.of(
+                        "spring.datasource.url", jdbcUrl,
+                        "spring.datasource.username", user,
+                        "spring.datasource.password", password,
+                        "spring.sql.init.mode", init ? "always" : "never",
+                        "spp.web-startup.enabled", "false",
+                        "spring.main.banner-mode", "off",
+                        "logging.level.root", "ERROR",
+                        "logging.level.spp.petstore.invocations", "INFO")).run("--spring.sql.init.mode=" + (init ? "always" : "never"));
+        mapper = spring.getBean(ObjectMapper.class);
+        installQueries();
+        if (init) {
+            callProvider("customer", "initializeCustomerDomain", Map.of("subject", Map.of(), "agreement", Map.of()));
+            callProvider("product", "initializeProductDomain",
+                    Map.of("selection", Map.of(), "products", List.of(), "roots", List.of(), "agreement", Map.of()));
+        }
+    }
+
+    private String schema(String url) {
+        String name = "spp_parity_" + UUID.randomUUID().toString().replace("-", "");
+        try (var connection = DriverManager.getConnection(url, user, password); var statement = connection.createStatement()) {
+            statement.execute("CREATE SCHEMA " + name);
+        } catch (java.sql.SQLException failure) {
+            throw new IllegalStateException(failure);
+        }
+        return url + (url.contains("?") ? "&" : "?") + "currentSchema=" + name;
+    }
+
+    String restartUrl(Path directory) {
+        String pg = System.getenv("SPP_VERIFY_PG_URL");
+        return pg == null ? "jdbc:h2:file:" + directory.resolve("shop") + ";DB_CLOSE_DELAY=-1" : schema(pg);
+    }
+
+    java.sql.Connection connection() throws java.sql.SQLException {
+        return DriverManager.getConnection(jdbcUrl, user, password);
+    }
+
+    private void installQueries() {
+        var jdbc = spring.getBean(JdbcTemplate.class);
+        jdbc.execute("""
+                CREATE OR REPLACE VIEW TEST_QUANTUM_JOURNAL AS
+                SELECT "ID" AS transaction_id, "SOURCE_ATTRIBUTE" AS attribute_id, "SOURCE_KEY" AS object_id,
+                       -CAST("AMOUNT" AS DECIMAL(38,12)) AS delta_value, 'COMMITTED' AS status
+                  FROM "SPP_TRANSFER_JOURNAL"
+                UNION ALL
+                SELECT "ID", "DESTINATION_ATTRIBUTE", "DESTINATION_KEY",
+                       CAST("AMOUNT" AS DECIMAL(38,12)), 'COMMITTED'
+                  FROM "SPP_TRANSFER_JOURNAL"
+                """);
+        jdbc.execute("""
+                CREATE OR REPLACE VIEW TEST_QUANTUM_VALUE AS
+                SELECT 'StockLine.available' AS attribute_id, "GOODS_SKU" AS object_id, "AVAILABLE" AS current_value FROM "SHOP_STOCK"
+                UNION ALL SELECT 'StockLine.reserved', "GOODS_SKU", "RESERVED" FROM "SHOP_STOCK"
+                UNION ALL SELECT 'StockLine.sold', "GOODS_SKU", "SOLD" FROM "SHOP_STOCK"
+                UNION ALL SELECT 'StockSupply.balance', "GOODS_SKU", "BALANCE" FROM "SHOP_STOCK_SUPPLY"
+                UNION ALL SELECT 'Buyer.wallet', "MEMBERSHIPNUMBER", "WALLET" FROM "SHOP_BUYERS"
+                UNION ALL SELECT 'Merchant.cash', "MERCHANTROWID", "CASH" FROM "SHOP_MERCHANTS"
+                UNION ALL SELECT 'SettlementAccount.balance', "ACCOUNTNUMBER", "BALANCE" FROM "SHOP_SETTLEMENT_ACCOUNTS"
+                """);
+    }
+
+    void callProvider(String domain, String service, Map<String, ?> participants) {
+        invoke(domain, service, mapper.valueToTree(requestParticipants(service, participants)), false);
+    }
+
+    Object request(String service, Map<String, ?> participants) {
+        var arguments = requestParticipants(service, participants);
+        arguments.putIfAbsent("AppHeader", Map.of("globalSerialNumber", UUID.randomUUID().toString()));
+        return mapper.valueToTree(arguments);
+    }
+
+    JsonNode execute(String service, Object request) {
+        var input = (ObjectNode) request;
+        var facts = (ObjectNode) invoke("petshop", service, input, true);
+        input.setAll(facts);
+        var result = facts.deepCopy();
+        participantNames(service).fields().forEachRemaining(entry -> {
+            if (facts.has(entry.getValue().asText())) result.set(entry.getKey(), facts.get(entry.getValue().asText()));
+        });
+        return result;
+    }
+
+    private JsonNode invoke(String domain, String name, JsonNode payload, boolean useWeb) {
+        String prefix = "com.servpp.generated." + domain + "." + upper(domain);
+        try {
+            Class<?> service = Class.forName(prefix + "Service");
+            Class<?> requestType = Class.forName(service.getName() + "$" + upper(name) + "Request");
+            Object request = mapper.convertValue(payload, requestType);
+            if (useWeb) {
+                Class<?> controller = Class.forName(prefix + "Controller");
+                for (var method : controller.getMethods()) {
+                    if (method.getName().equals(name) && method.getParameterTypes()[0] == requestType)
+                        return invokeWeb(method, controller, request, payload);
+                }
+            }
+            PetstoreSpring.recordReply(null);
+            var args = new java.util.ArrayList<Object>();
+            var types = new java.util.ArrayList<Class<?>>();
+            for (var component : requestType.getRecordComponents()) {
+                if (component.getName().equals("appHeader")) continue;
+                args.add(component.getAccessor().invoke(request));
+                types.add(component.getType());
+            }
+            return mapper.valueToTree(service.getMethod(name, types.toArray(Class<?>[]::new))
+                    .invoke(spring.getBean(service), args.toArray()));
+        } catch (java.lang.reflect.InvocationTargetException wrapped) {
+            if (wrapped.getCause() instanceof RuntimeException failure) throw failure;
+            if (wrapped.getCause() instanceof Error failure) throw failure;
+            throw new IllegalStateException(wrapped.getCause());
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    private JsonNode invokeWeb(java.lang.reflect.Method method, Class<?> controller, Object request, JsonNode payload)
+            throws ReflectiveOperationException {
+        var http = new MockHttpServletRequest();
+        var response = new MockHttpServletResponse();
+        var call = PetstoreSpring.call();
+        String serial = call == null ? payload.path("AppHeader").path("globalSerialNumber").asText() : call.serial();
+        http.addHeader("X-SPP-Request-Serial", serial);
+        if (call == null) http.setUserPrincipal(() -> caller);
+        http.setCookies(new jakarta.servlet.http.Cookie("spp-client", caller));
+        var scope = new ServletRequestAttributes(http, response);
+        var previous = RequestContextHolder.getRequestAttributes();
+        RequestContextHolder.setRequestAttributes(scope);
+        PetstoreSpring.recordReply(null);
+        try {
+            Object[] args = new Object[method.getParameterCount()];
+            args[0] = request;
+            for (int i = 1; i < args.length; i++) {
+                if (method.getParameterTypes()[i] == jakarta.servlet.http.HttpServletRequest.class) args[i] = http;
+                if (method.getParameterTypes()[i] == jakarta.servlet.http.HttpServletResponse.class) args[i] = response;
+            }
+            JsonNode reply = mapper.valueToTree(method.invoke(spring.getBean(controller), args));
+            PetstoreSpring.recordReply(reply);
+            return reply.path("participants");
+        } finally {
+            scope.requestCompleted();
+            RequestContextHolder.setRequestAttributes(previous);
+        }
+    }
+
+    private static String upper(String name) {
+        return Character.toUpperCase(name.charAt(0)) + name.substring(1);
+    }
+
+    @Override public void close() {
+        spring.close();
+    }
+
+    // NATIVE_TEST_HELPERS

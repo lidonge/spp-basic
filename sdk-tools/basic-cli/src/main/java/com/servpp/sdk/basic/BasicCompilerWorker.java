@@ -49,6 +49,14 @@ public final class BasicCompilerWorker {
                         tests = SourceSnapshot.capture(testSource.toRealPath(), staging.resolve(".spp-tests"));
                     }
                     new SpringProjectEmitter(staging, basePackage, request.path("groupId").asText()).emit(parsed, tests, project);
+                    if (parsed.getSppDomainMap().values().stream()
+                            .anyMatch(domain -> !domain.getRuleBlock().getWebServiceNames().isEmpty())) {
+                        Path web = source.resolveSibling("resources").resolve("web");
+                        if (Files.isDirectory(web, LinkOption.NOFOLLOW_LINKS)
+                                && web.toRealPath().equals(web)) {
+                            SourceSnapshot.capture(web, staging.resolve("src/main/resources/static"));
+                        }
+                    }
                     if (!testOption.isEmpty()) SourceSnapshot.remove(tests);
                 } else GeneratorUtil.execute(snapshot.toFile(),staging.resolve("openapi").toFile(),staging.resolve("src/main/java").toFile(),basePackage,request.path("profile").isNull()?null:request.path("profile").asText(),parsed -> {
                     project.put("domainCount",parsed.getSppDomainMap().size());

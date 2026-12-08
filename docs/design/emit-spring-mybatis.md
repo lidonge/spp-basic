@@ -549,3 +549,128 @@ suite covers Petstore.
 | `PetstoreTechnicalServicesTest` | `unhandledTechnicalFailureIsObservedAtAtomAndScenario` | Pass | Difference | Difference |
 
 </details>
+
+## Phase 1f request coordination and Bank Deposit
+
+The Spring target emits a local JDBC request coordinator for web scenarios
+with APP duplicate policies. The policy manifest is
+`spp-request-policies.json`. The generated controller takes the caller and
+serial from ingress and projects them into the APP request header. Browser
+ingress supplies a serial when needed. Authenticated service ingress rejects
+a missing or blank trusted serial with `REQUEST_SERIAL_NUMBER_REQUIRED`
+before it dispatches the scenario. Local service calls use their original
+transaction scopes.
+
+`SPP_REQUEST_OUTCOMES` stores a serial claim by caller, origin and service.
+The claim compares a fingerprint of the request participants. APP's browser
+duplicate claim uses the declared keys, compares the declared facts and
+applies the configured window. Conflicting facts return `REQUEST_ID_REUSED`.
+A completed claim returns the original JSON outcome, setting only
+`replayed` on the response envelope. A handled reservation failure is a
+completed outcome and replays without executing an atomic service. The
+scenario's invocation trace still records the replay.
+
+The coordinator publishes the reply through a separate short JDBC transaction.
+Source transactions keep their declared boundaries. If a failure could have
+occurred during or after a source commit, the serial claim stays pending for
+reconciliation. Concurrent requests in the same process can receive
+`REQUEST_IN_PROGRESS`. A pending claim without a running owner returns
+`REQUEST_RECOVERY_REQUIRED`. Retention applies to completed replies and is
+checked when a key is reused. Pending claims require reconciliation and have
+no automatic expiry. This implements the local request boundary described in
+[EXT-2](../../EXTENSION-CONTRACTS.md#ext-2-requests-and-transaction-responsibility).
+
+Bank Deposit required two more lowering paths. In a scalar multi-leg quantum
+atomic, the generated code locks the affected rows in table and primary-key
+order, stages the transfers selected by the source calculation, and combines
+their movements per position. It checks each position's final balance against
+its declared bounds before guarded writes. The movement scale comes from the
+resolved physical columns, including the six-place Bank Deposit balance
+columns used by the fractional debt case. The writes and transfer journal
+commit with the source transaction. Nested calculation calls apply their
+resolved role mappings and merge changed facts through the same path used for
+scenario calls. The JDBC transaction manager preserves unknown commit outcomes
+for source failure dispositions. Bank Deposit's existing web resources are
+packaged from the conventional `src/main/resources/web` directory and served
+by Spring Boot.
+
+### Java acceptance harness
+
+The scripts under `scripts/spring-parity` stage the native Java acceptance
+cases as JUnit Jupiter tests in the emitted project's `src/test` tree. They
+keep the demo fixtures and their business assertions, with these target
+adaptations.
+
+- The Petstore adapter maps participant aliases, calls generated Spring
+  controllers for web entries and invokes generated Spring services for local
+  provider calls. The replay test compares the entire first and replay response
+  envelopes after applying the replay flag to the expected envelope.
+- The fault configuration wraps Spring's mapper beans and test DataSource.
+  It injects the Petstore order-insert and reservation-update faults after
+  their writes, the payment fault after both balance movements and journal
+  insertion, the buyer fault before the mapper query, and the unknown-outcome
+  fault after the real JDBC commit. Bank Deposit uses the same hooks for
+  before-write, partial-posting, failure-record, and four commit-phase cases.
+  A test invocation-trace bean gates the relevant calculations for the
+  concurrency and stale-reversal cases.
+- SQL assertions read or modify the corresponding physical tables within each
+  isolated test database. Petstore's journal views expose both legs of a
+  recorded transfer. The ordinary-wallet assertion checks the ordinary mapper
+  update and the stored revision. Bank Deposit's conservation assertion adds
+  the balances of the physical positions in its local ledger. Its storage
+  integrity cases modify the Spring row that holds the fact.
+- The Bank Deposit adapter supplies the native fixture's default request
+  values, adapts the test-only atomic dispatch, and runs the HTTP case against
+  the generated server. Test restart probes launch separate JVMs against the
+  same test database. PostgreSQL cases use a fresh schema per case or restart
+  probe sequence.
+
+The production project does not contain the acceptance harness, fault hooks
+or native runtime dependencies. The generic compiler translates `.spptest`
+suites directly. The Java parity scripts are demo-specific because the native
+Java cases depend on native fixture APIs and storage representations.
+
+To reproduce, emit Petstore with
+`--source examples/demos/petstore/src/main/spp --tests examples/demos/petstore/src/test/spp`
+and Bank Deposit with `--source examples/demos/bank-deposit/src/main/spp`.
+Use the default generated package. Run
+`python3 scripts/spring-parity/prepare.py <petstore-output>` or
+`python3 scripts/spring-parity/prepare-bank.py <bank-output>`, then run
+`mvn verify` in the emitted project. For PostgreSQL, set
+`SPP_VERIFY_PG_URL` and `SPP_VERIFY_PG_PASSWORD` and optionally
+`SPP_VERIFY_PG_USER`. The test database account needs permission to create
+isolated schemas.
+
+### Phase 1f verification
+
+| Acceptance cases | Native H2 | Spring H2 | Spring PostgreSQL 16.14 |
+| --- | ---: | ---: | ---: |
+| Petstore functional and unit `.spptest` | 28/28 | 28/28 | 28/28 |
+| Petstore eligible Java | 40/40 | 40/40 | 40/40 |
+| **Petstore total** | **68/68** | **68/68** | **68/68** |
+| **Bank Deposit Java** | **90/90** | **90/90** | **90/90** |
+
+SpringInventory finished with zero lowering diagnostics for both demos.
+Bank Deposit had seven diagnostics at the phase 1f baseline, across scalar
+multi-leg quantum updates and nested role-mapped calculations. All seven
+Petstore differences from phase 1e passed on both Spring databases.
+
+| Production domain Java | Native LOC | Spring LOC |
+| --- | ---: | ---: |
+| Petstore | 125,952 | 13,440 |
+| Bank Deposit | 81,219 | 8,849 |
+
+LOC counts physical Java lines in the generated domain packages. Tests, shared
+bootstrap code and runtime libraries are excluded. Maven verified Java release
+21 output with JDK 25.0.5.1. The generator passed 266 tests and the CLI passed
+31, including verification of generated fixture projects.
+
+| Classification | Verification boundary |
+| --- | --- |
+| Native-only | The five Petstore SDK profile and execution-trace cases listed above remain outside the 68-case matrix. |
+| Test infrastructure | Native Basic exercises its provider-absent branches. Spring exercises the coordinated branches against its own JDBC request store. The Java harness maps technical entry points and asserts the same business facts with each target's storage layout. |
+| Deployment | The Bank Deposit suite uses the one-database `develop` deployment. Separate owner and ledger recovery in the `testing` deployment falls outside the Spring LOCAL target. |
+| Comparison scope | Parity covers the assertions of the 158 eligible cases. The Petstore replay assertion also checks the entire Spring reply envelope. |
+
+The canonical leadkit triage command found no difftest descriptor for either
+demo. It produced zero K2 proposals, edits or replacements.

@@ -248,11 +248,9 @@ final class SpringDomainEmitter {
         String location = " on " + service.getFuncName();
         reportIf(!scope.isLocal() || scope.isAsync(), "remote or asynchronous APP scope" + location);
         reportIf(scope.hasQueryBindings() || !scope.getPendingRepositoryQueries().isEmpty(), "custom APP query binding" + location);
-        if (!scope.getIdempotencyKeyPaths().isEmpty()) {
-            if (!(service instanceof SppScenario) || !scope.isLocal() || scope.isAsync())
-                throw unsupported("APP request coordination outside a local Basic scenario" + location);
-            project.basicRequestPolicy(domain, service);
-        }
+        if (!scope.getIdempotencyKeyPaths().isEmpty() && (!(service instanceof SppScenario)
+                || !scope.isLocal() || scope.isAsync()))
+            throw unsupported("APP request coordination outside a local scenario" + location);
         reportIf(scope.isBusinessManagedIdempotency(), "APP business-managed idempotency" + location);
         reportIf(!scope.getCompensationServiceNames().isEmpty() || !scope.getRemoteCompensationServiceNames().isEmpty(),
                 "APP compensation binding" + location);
@@ -296,7 +294,7 @@ final class SpringDomainEmitter {
                 case "callerId" -> "context.callerId()";
                 case "requestSerialNumber" -> "context.requestSerialNumber()";
                 case "callMode" -> "\"REMOTE\"";
-                case "callOrigin" -> "\"USER\"";
+                case "callOrigin" -> "context.origin()";
                 default -> name.equals(header.getPreferredUniqueIdempotencyFieldName())
                         ? "context.uniqueKey(supplied." + name + ", service)" : "supplied." + name;
             });
@@ -1692,16 +1690,24 @@ final class SpringDomainEmitter {
             line(java, 2, method + "($confirmed" + (parameters.isEmpty() ? "" : ", " + parameters) + ");");
             return;
         }
+        var sources = new ArrayList<String>();
+        for (var actual : actuals) sources.add(variable(actual.getName()));
+        emitRoleCalculation(java, method, call.getCallee(), sources, bindings, 2);
+    }
+
+    private void emitRoleCalculation(StringBuilder result, String method, SppService callee,
+                                     List<String> sources, Map<Integer, SharedPlayerBinding> bindings, int depth)
+            throws CompilationException {
+        var java = new StringBuilder();
         // The native engine merges role arguments back after a successful invocation.
         line(java, 2, "{");
         var roles = new ArrayList<RoleArgument>();
         var arguments = new ArrayList<String>();
         arguments.add("$confirmed");
-        var formals = call.getCallee().getServiceBody().getSppLocalVarList();
-        boolean writes = call.getCallee().getServiceType() == calculate;
-        for (int index = 0; index < actuals.size(); index++) {
-            var actual = actuals.get(index);
-            String source = variable(actual.getName());
+        var formals = callee.getServiceBody().getSppLocalVarList();
+        boolean writes = callee.getServiceType() == calculate;
+        for (int index = 0; index < sources.size(); index++) {
+            String source = sources.get(index);
             var binding = bindings.get(index);
             if (binding == null) {
                 arguments.add(source);
@@ -1747,6 +1753,7 @@ final class SpringDomainEmitter {
             }
         }
         line(java, 2, "}");
+        result.append(java.toString().indent(4 * (depth - 2)));
     }
 
     private static List<IServiceBodyStatement> serialStatements(List<IServiceBodyStatement> statements) {
@@ -2260,7 +2267,115 @@ final class SpringDomainEmitter {
     }
 
     private void emitTransfer(StringBuilder java, SppScenario scenario, SppServiceCall call) throws CompilationException {
-        emitTransfer(java, call, transferBounds(scenario, call, call.getCallee()));
+        var statements = call.getCallee().getDeclaredJavaStatements();
+        if (statements != null && statements.size() == 1 && statements.getFirst() instanceof QuantumTransferStatement) {
+            emitTransfer(java, call, transferBounds(scenario, call, call.getCallee()));
+            return;
+        }
+        if (statements == null || statements.isEmpty() || !call.getCallee().getServiceBody().getSppLocalVarList()
+                .stream().allMatch(formal -> formal.getArrayDimension() == 0))
+            throw unsupported("non-scalar multi-leg quantum update in " + call.getCallee().getFuncName());
+        emitScalarSettlement(java, scenario, call, statements);
+    }
+
+    private record ScalarPosition(String variable, Endpoint endpoint, int scale) { }
+
+    private void emitScalarSettlement(StringBuilder java, SppScenario scenario, SppServiceCall call,
+                                      List<IJavaStatement> statements) throws CompilationException {
+        var atomic = call.getCallee();
+        var aliases = new LinkedHashMap<String, String>();
+        var formals = atomic.getServiceBody().getSppLocalVarList();
+        for (int index = 0; index < formals.size(); index++)
+            aliases.put(formals.get(index).getName(), call.getSppParameterList().get(index).getName());
+        var expressions = new SpringExpressions(atomic, aliases);
+        var bounds = new LinkedHashMap<String, QuantumCallBound>();
+        for (var bound : call.getQuantumBounds()) {
+            if (bound.perMemberMinimum || bound.perMemberMaximum || bounds.putIfAbsent(bound.path, bound) != null)
+                throw unsupported("collection or repeated transfer bound in " + scenario.getFuncName());
+        }
+        var positions = new LinkedHashMap<String, ScalarPosition>();
+        var staging = new StringBuilder();
+        emitScalarStages(staging, 3, call, statements, expressions, positions);
+        String type = project.basePackage() + ".SppScalarSettlement";
+        line(java, 2, "{");
+        line(java, 3, "var $settlement = new " + type + "();");
+        var scenarioExpressions = new SpringExpressions(scenario, Map.of());
+        for (var position : positions.values()) {
+            var endpoint = position.endpoint();
+            var bound = bounds.remove(endpoint.argument().getName() + "." + endpoint.balanceProperty());
+            var minimum = scenarioExpressions.bound(bound == null ? null : bound.minimum);
+            var maximum = scenarioExpressions.bound(bound == null ? null : bound.maximum);
+            boolean integer = position.scale() == 0 && Set.of("INTEGER", "BIGINT").contains(endpoint.column().type());
+            String value = getter("$row", endpoint.column());
+            String hydrate = integer ? "$value." + (endpoint.column().type().equals("INTEGER")
+                    ? "intValueExact()" : "longValueExact()") : "$value";
+            line(java, 3, "var " + position.variable() + " = $settlement.include(" + quote(endpoint.table().name())
+                    + ", " + endpoint.key() + ", " + quote(endpoint.attribute()) + ", " + position.scale()
+                    + ", new " + type + ".Bounds(" + minimum + ", " + maximum + "),");
+            line(java, 4, "() -> {");
+            lockBalance(java, 5, endpoint, "$row", true);
+            line(java, 5, "return $row == null ? null : " + (integer ? "BigDecimal.valueOf(" + value + ")" : value) + ";");
+            line(java, 4, "},");
+            for (boolean debit : List.of(true, false))
+                line(java, 4, "($amount, $bounds) -> " + endpoint.mapper() + "." + movement(endpoint.column(), debit)
+                        + "(" + endpoint.key() + ", $amount, $bounds.minimum(), $bounds.maximum()),");
+            line(java, 4, "$value -> " + setter(endpoint, hydrate).replaceFirst(";$", "") + ");");
+        }
+        if (!bounds.isEmpty()) throw unsupported("bound on a fact outside the transfer in " + scenario.getFuncName());
+        line(java, 3, "$settlement.lock();");
+        java.append(staging);
+        line(java, 3, "$settlement.apply();");
+        line(java, 2, "}");
+        project.useScalarSettlement();
+        project.useTransferJournal();
+    }
+
+    private void emitScalarStages(StringBuilder java, int depth, SppServiceCall call, List<IJavaStatement> statements,
+                                  SpringExpressions expressions, Map<String, ScalarPosition> positions)
+            throws CompilationException {
+        for (var statement : statements) {
+            if (statement instanceof QuantumTransferStatement transfer) {
+                var source = scalarPosition(call, transfer.source(), positions);
+                var destination = scalarPosition(call, transfer.destination(), positions);
+                if (source.scale() != destination.scale())
+                    throw unsupported("multi-leg transfer across different balance scales in " + call.getCallee().getFuncName());
+                var from = source.endpoint();
+                var to = destination.endpoint();
+                transferSources.add(from.table());
+                line(java, depth, "$settlement.stage(" + source.variable() + ", " + destination.variable() + ", "
+                        + expressions.decimal(transfer.amount()) + ", $amount ->");
+                line(java, depth + 1, from.mapper() + ".recordTransfer(" + quote(from.attribute()) + ", "
+                        + from.key() + ".toString(), " + quote(to.attribute()) + ", " + to.key()
+                        + ".toString(), $amount.toPlainString()));");
+            } else if (statement instanceof CalculationRule rule) {
+                line(java, depth, "if (" + expressions.condition(rule.getCondition()) + ") {");
+                emitScalarStages(java, depth + 1, call, rule.getWhenTrue(), expressions, positions);
+                if (!rule.getWhenFalse().isEmpty()) {
+                    line(java, depth, "} else {");
+                    emitScalarStages(java, depth + 1, call, rule.getWhenFalse(), expressions, positions);
+                }
+                line(java, depth, "}");
+            } else if (statement instanceof CalculationControl control
+                    && control.kind == CalculationControl.Kind.BLOCK) {
+                emitScalarStages(java, depth, call, control.body, expressions, positions);
+            } else {
+                throw unsupported("multi-leg quantum statement " + statement.getClass().getSimpleName()
+                        + " in " + call.getCallee().getFuncName());
+            }
+        }
+    }
+
+    private ScalarPosition scalarPosition(SppServiceCall call, Reference reference,
+                                          Map<String, ScalarPosition> positions) throws CompilationException {
+        var prior = positions.get(reference.getValue());
+        if (prior != null) return prior;
+        var endpoint = endpoint(call, reference);
+        String sqlType = endpoint.column().type();
+        int scale = Set.of("INTEGER", "BIGINT").contains(sqlType) ? 0
+                : Integer.parseInt(sqlType.substring(sqlType.lastIndexOf(',') + 1, sqlType.length() - 1).trim());
+        var position = new ScalarPosition("$position" + positions.size(), endpoint, scale);
+        positions.put(reference.getValue(), position);
+        return position;
     }
 
     private void emitTransfer(StringBuilder java, SppServiceCall call, List<TransferBounds> bounds)
@@ -2441,13 +2556,14 @@ final class SpringDomainEmitter {
         } else if (statement instanceof CalculationServiceCall call && atomic.getServiceType() == calculate) {
             var callee = call.callee;
             if (callee == null || callee.getDeclaringDomain() != domain || callee.getServiceType() != calculate
-                    || !call.roleBindings.isEmpty()
                     || call.resolvedArguments.size() != callee.getServiceBody().getSppLocalVarList().size())
                 throw unsupported("projected, delegated, or unresolved calculation call " + call.name
                         + " in " + atomic.getFuncName());
             var arguments = new ArrayList<String>();
             for (var argument : call.resolvedArguments) arguments.add(expressions.value(argument));
             if (callee.hasLocalServiceBinding()) {
+                if (!call.roleBindings.isEmpty())
+                    throw unsupported("role projection on a delegated calculation " + call.name);
                 var provider = callee.getLocalServiceProvider();
                 if (provider == null || provider.getServiceType() != calculate)
                     throw unsupported("unresolved calculation provider on " + atomic.getFuncName());
@@ -2456,9 +2572,14 @@ final class SpringDomainEmitter {
                         new ArrayList<>(callee.getServiceBody().getSppLocalVarList()), arguments, false, List.of());
                 java.append(invocation.toString().indent(4 * (depth - 2)));
             } else {
-                arguments.addFirst("$confirmed");
                 atomics.add(callee);
-                line(java, depth, identifier(callee.getFuncName()) + "(" + String.join(", ", arguments) + ");");
+                String name = identifier(callee.getFuncName());
+                if (call.roleBindings.isEmpty()) {
+                    arguments.addFirst("$confirmed");
+                    line(java, depth, name + "(" + String.join(", ", arguments) + ");");
+                } else {
+                    emitRoleCalculation(java, name, callee, arguments, call.roleBindings, depth);
+                }
             }
         } else if (statement instanceof CalculationRule rule) {
             line(java, depth, "if (" + expressions.condition(rule.getCondition()) + ") {");
@@ -2591,6 +2712,30 @@ final class SpringDomainEmitter {
         return new SpringTestEmitter(project, this, domain, pkg, tables).emit(path, suite, index);
     }
 
+    private static boolean coordinated(SppScenario scenario) {
+        var scope = scenario.getScopeItem();
+        return scope != null && scenario.isIdempotencyExecutionRequired()
+                && !scope.getIdempotencyKeyPaths().isEmpty();
+    }
+
+    private String requestPointers(SppScenario scenario, List<String> paths) throws CompilationException {
+        var pointers = new ArrayList<String>();
+        for (String path : paths) {
+            int separator = path.indexOf('.');
+            String root = separator < 0 ? path : path.substring(0, separator);
+            String fields = separator < 0 ? "" : path.substring(separator);
+            var participants = scenario.getServiceBody().getSppLocalVarList();
+            var matches = participants.stream().filter(value -> value.getName().equals(root)).toList();
+            if (matches.isEmpty())
+                matches = participants.stream().filter(value -> value.getType().getName().equals(root)).toList();
+            if (matches.size() != 1)
+                throw unsupported("unresolved or ambiguous APP request policy fact " + path
+                        + " on " + scenario.getFuncName());
+            pointers.add(quote(jsonPointer(matches.getFirst().getParticipantWireName() + fields)));
+        }
+        return "java.util.List.of(" + String.join(", ", pointers) + ")";
+    }
+
     private void emitWeb() throws IOException, CompilationException {
         String controller = upper(domain.getName()) + "Controller";
         var exposed = new HashSet<>(domain.getRuleBlock().getWebServiceNames());
@@ -2602,6 +2747,10 @@ final class SpringDomainEmitter {
             if (!bindings.isEmpty()) formats.put(scenario, bindings);
         }
         boolean localized = !formats.isEmpty();
+        boolean coordinates = scenarios.stream().anyMatch(scenario ->
+                exposed.contains(scenario.getFuncName()) && coordinated(scenario));
+        boolean tracesReplay = scenarios.stream().anyMatch(scenario -> exposed.contains(scenario.getFuncName())
+                && coordinated(scenario) && !scenario.getTechnicalBindings().isEmpty());
         if (localized) project.useReplyMessages(domain);
         var java = new StringBuilder("import " + project.basePackage() + ".BusinessException;\n\n").append("""
                 import org.springframework.web.bind.annotation.PostMapping;
@@ -2612,7 +2761,9 @@ final class SpringDomainEmitter {
             java.append("import ").append(project.basePackage()).append(".WebCallContext;\n");
             java.append("import jakarta.servlet.http.HttpServletRequest;\nimport jakarta.servlet.http.HttpServletResponse;\n");
         }
-        if (usesProjection || localized) java.append("""
+        if (coordinates) java.append("import ").append(project.basePackage()).append(".RequestCoordinator;\n");
+        if (tracesReplay) java.append("import ").append(project.basePackage()).append(".InvocationTrace;\n");
+        if (usesProjection || localized || coordinates) java.append("""
                 import com.fasterxml.jackson.databind.JsonNode;
                 import com.fasterxml.jackson.databind.ObjectMapper;
                 """);
@@ -2629,13 +2780,19 @@ final class SpringDomainEmitter {
         line(java, 1, "private final " + serviceName + " service;");
         if (usesProjection || localized) line(java, 1, "private final ObjectMapper json;");
         if (localized) line(java, 1, "private final LocalizedReplies replies;");
+        if (coordinates) line(java, 1, "private final RequestCoordinator requests;");
+        if (tracesReplay) line(java, 1, "private final InvocationTrace $invocationTrace;");
         java.append('\n');
         line(java, 1, "public " + controller + "(" + serviceName + " service"
                 + (usesProjection || localized ? ", ObjectMapper json" : "")
-                + (localized ? ", LocalizedReplies replies" : "") + ") {");
+                + (localized ? ", LocalizedReplies replies" : "")
+                + (coordinates ? ", RequestCoordinator requests" : "")
+                + (tracesReplay ? ", InvocationTrace invocationTrace" : "") + ") {");
         line(java, 2, "this.service = service;");
         if (usesProjection || localized) line(java, 2, "this.json = json;");
         if (localized) line(java, 2, "this.replies = replies;");
+        if (coordinates) line(java, 2, "this.requests = requests;");
+        if (tracesReplay) line(java, 2, "this.$invocationTrace = invocationTrace;");
         line(java, 1, "}");
         java.append('\n');
         line(java, 1, "public record Result(String technicalStatus) { }");
@@ -2648,24 +2805,55 @@ final class SpringDomainEmitter {
             String request = serviceName + "." + upper(name) + "Request";
             var bindings = formats.getOrDefault(scenario, List.of());
             var operation = webOperation(name);
+            boolean coordinate = coordinated(scenario);
+            var header = inputHeader(scenario);
+            if (coordinate && (operation != null || header == null))
+                throw unsupported("APP request coordination without a technical header on " + name);
             if (operation != null) {
                 project.lower(domain.getName() + "." + name, () -> emitProjectedEndpoint(java, scenario, operation, bindings));
                 continue;
             }
             java.append('\n');
             line(java, 1, "@PostMapping(\"/api/" + route(name) + "\")");
-            var header = inputHeader(scenario);
             String ingress = header == null ? "" : ", HttpServletRequest http, HttpServletResponse response";
             String replyType = bindings.isEmpty() ? request : "JsonNode";
-            line(java, 1, "public Response<" + replyType + "> " + name + "(@RequestBody " + request + " request"
+            String responseType = "Response<" + replyType + ">";
+            line(java, 1, "public " + (coordinate ? "JsonNode" : responseType) + " " + name + "(@RequestBody " + request + " request"
                     + ingress + acceptLanguage(bindings) + ") {");
             var accessors = scenario.getServiceBody().getSppLocalVarList().stream()
                     .map(p -> p.getParticipantWireName() + "()").toList();
             String parameters = accessors.stream().map(p -> "request." + p).collect(Collectors.joining(", "));
             if (header != null) {
+                line(java, 2, "var context = WebCallContext.from(http, response);");
                 line(java, 2, "var header = " + upper(identifier(header.getName())) + ".forWeb(request.appHeader(), "
-                        + "WebCallContext.from(http, response), " + quote(route(name)) + ");");
-                line(java, 2, "request = new " + request + "(" + appendHeader(parameters) + ");");
+                        + "context, " + quote(route(name)) + ");");
+                String headed = "new " + request + "(" + appendHeader(parameters) + ")";
+                if (coordinate) {
+                    var scope = scenario.getScopeItem();
+                    var defaults = domain.getRuleBlock().getRequestPolicies();
+                    var rules = domain.getRuleBlock();
+                    String retention = rules.isSystemServiceEnabled("idempotency") && scenario.isUpdateEntry()
+                            ? quote(defaults.getOrDefault("requestIdempotencyRetention", "P3D")) : "null";
+                    String window = rules.isSystemServiceEnabled("duplicateGuard")
+                            ? quote(Objects.requireNonNullElse(scope.getDuplicateWindow(),
+                                    defaults.getOrDefault("requestDuplicateWindow", "PT5S"))) : "null";
+                    project.requestPolicy(domain, scenario);
+                    line(java, 2, "var input = " + headed + ";");
+                    line(java, 2, "return requests.execute(context, " + quote(route(name)) + ", input,");
+                    line(java, 3, requestPointers(scenario, scope.getIdempotencyKeyPaths()) + ", "
+                            + requestPointers(scenario, scope.getIdempotencyFactsPaths()) + ",");
+                    line(java, 3, retention + ", " + window + ", () -> $dispatch_" + name
+                            + "(input" + (bindings.isEmpty() ? "" : ", language") + "),");
+                    line(java, 3, scenario.getTechnicalBindings().isEmpty() ? "() -> {});"
+                            : "() -> " + traceStart(scenario) + ".completed());");
+                    line(java, 1, "}");
+                    java.append('\n');
+                    line(java, 1, "private " + responseType + " $dispatch_" + name + "(" + request
+                            + " request" + (bindings.isEmpty() ? "" : ", String language") + ") {");
+                    line(java, 2, "var header = request.appHeader();");
+                } else {
+                    line(java, 2, "request = " + headed + ";");
+                }
             }
             String result = hasOutputHeader(scenario) ? "new AppResult(null)" : "new Result(null)";
             line(java, 2, "try {");

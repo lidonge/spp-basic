@@ -50,7 +50,7 @@ public class InvocationTrace {
                 var logger = Logger.getLogger(hook.logger());
                 String message = "phase=" + phase + " service=" + service + " kind=" + kind
                         + " mode=" + (web == null ? "LOCAL" : "REMOTE")
-                        + " origin=" + (web == null ? "SERVICE" : "USER")
+                        + " origin=" + (web == null ? "SERVICE" : web.origin())
                         + " caller=" + (web == null ? "" : web.callerId())
                         + " serial=" + (web == null ? "" : web.requestSerialNumber())
                         + " elapsedMicros=" + TimeUnit.NANOSECONDS.toMicros(System.nanoTime() - start)
