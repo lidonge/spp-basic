@@ -395,7 +395,12 @@ public final class SppTestRun implements AutoCloseable {
             fields.put(field, entry.getValue());
             arguments.put(owner, fields);
         }
-        arguments.putIfAbsent("AppHeader", Map.of("globalSerialNumber", UUID.randomUUID().toString()));
+        // An APP header declaration becomes a request property only when the service binds it as input.
+        if (arguments.get("AppHeader") == null && app.mapper.getDeserializationConfig()
+                .introspect(app.mapper.constructType(type)).findProperties().stream()
+                .anyMatch(property -> property.getName().equals("AppHeader") && property.couldDeserialize())) {
+            arguments.put("AppHeader", Map.of("globalSerialNumber", UUID.randomUUID().toString()));
+        }
         for (String declaredName : declared) {
             boolean collection = java.util.Arrays.stream(type.getMethods()).anyMatch(m -> m.getName().equalsIgnoreCase("get" + declaredName)
                     && List.class.isAssignableFrom(m.getReturnType()));
@@ -515,7 +520,8 @@ public final class SppTestRun implements AutoCloseable {
                     result = GeneratedServiceEntry.inTestScenario(() -> service.execute(request));
                 }
             } else {
-                String serial = com.servpp.service.idempotency.BusinessIdempotencyManager.businessTraceId(request).orElse("");
+                String serial = com.servpp.service.idempotency.BusinessIdempotencyManager.businessTraceId(request)
+                        .orElseGet(() -> UUID.randomUUID().toString());
                 result = com.servpp.service.runtime.RemoteServiceIngress.execute(service, request, "spp-test", serial);
             }
             var checked = BusinessChecks.scenarioResult();
