@@ -1368,6 +1368,8 @@ final class SpringDomainEmitter {
         if (!quantum) parameters.add("$confirmed");
         boolean crud = provider.isImplicitParticipantCrud();
         boolean repository = isRepositoryQuery(provider);
+        if (repository && writable)
+            throw unsupported(limitation + " with a locked collection repository query");
         if (crud || repository) {
             parameters.add("$baselines");
             parameters.add("$views");

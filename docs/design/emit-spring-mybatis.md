@@ -391,3 +391,161 @@ Deposit still needs APP idempotency, combined quantum settlement, same-domain
 performer hydration, failure handlers, and the remaining calculation and scope
 shapes. Native Java cases for both demos also need Spring equivalents or a
 shared harness before their parity counts can be established.
+
+## Phase 1e Petstore verification
+
+The phase used the Basic SDK profile with the Petstore `develop` deployment.
+The target emits on JDK 25 and compiles the generated project with Java release
+21. The native reference ran 73 H2 cases, including the five native-only cases
+listed above. H2 and PostgreSQL 16.14 both ran the 68 eligible cases against the
+Spring target.
+
+| Inventory checkpoint | Petstore lowering diagnostics |
+| --- | ---: |
+| Baseline at `937e39d` | 484 |
+| Cross-domain collection settlement | 474 |
+| Role and collection persistence | 384 |
+| Transaction failure handler | 383 |
+| Resolved LOCAL transaction order | 376 |
+| Remaining provider bindings and calculation forms | 366 |
+| Atomic unit dispatch and case tables | 362 |
+| Functional fakes, fixture mappings and test-only scenario dispatch | 0 |
+
+The diagnostic totals include repeated reports from expanded fixtures and
+follow-on failures from unresolved prerequisites. The 186 construct categories
+in the phase 1d inventory remain the scope for interpreting those diagnostics.
+
+Collection quantum providers lock all selected rows in primary-key order within
+the owning table. They combine movement amounts by row and submit one
+guarded JDBC batch update per row. The transaction checks each row's count
+before returning balances and appending journal entries. A rejected guard rolls
+the batch back. The H2 regression verifies aggregation and forces the second
+row to reject after the first row's guard succeeds.
+
+The isolated failure handler runs after Spring reports the failed boundary's
+transaction outcome. A confirmed rollback restores the participants and read
+state before disposition. The failed settlement retains its attribute,
+proposed value and bounds in the system result. LOCAL transactions execute the
+compiler's resolved order sequentially. This follows [EXT-4](../../EXTENSION-CONTRACTS.md#ext-4-transaction-stages-and-optional-scheduling).
+
+The Basic target writes local APP request policies to
+`spp-request-policies.json` and lists them as inactive in the build result.
+This preserves the Basic native profile's behavior without an installed request
+coordinator, as described in [EXT-2](../../EXTENSION-CONTRACTS.md#ext-2-requests-and-transaction-responsibility).
+Coordinated replay and duplicate protection require a request coordinator.
+
+| Petstore cases | Native H2 | Spring H2 | Spring PostgreSQL 16.14 |
+| --- | ---: | ---: | ---: |
+| Functional and unit `.spptest` cases | 28/28 | 28/28 | 28/28 |
+| Eligible Java cases | 40/40 | 33/40 | 33/40 |
+| Total eligible | 68/68 | 61/68 | 61/68 |
+
+Spring functional cases exercise HTTP status and every declared assertion for
+response fields, persistence facts, business errors and journal entries. The
+Java parity harness reuses the native case bodies with Spring service dispatch,
+a fresh database or schema per case, and reads through the Spring mapper's
+physical tables and journal. The comparisons cover the values asserted by
+each case, including its checks for technical behavior.
+
+| Java case | Difference on both Spring databases |
+| --- | --- |
+| `PetstoreScenarioTest.profileValidationScopeExample` | The case invokes native remote-service ingress, which rejects a blank trusted serial before dispatch. Spring's service call reaches profile validation and returns `NAME_REQUIRED`. The browser entry supplies a serial when the header is blank. |
+| `PetstoreScenarioTest.rollbackRetryExample` | The native `insertShopOrder` after-invocation fault does not intercept the Spring service call. |
+| `PetstoreScenarioTest.paymentRollbackRetryExample` | The native `payOrderFunds` after-invocation fault does not intercept Spring settlement. |
+| `PetstoreScenarioTest.uncertainCommitQueryExample` | The native post-commit JDBC fault does not hook Spring's transaction manager. |
+| `PetstoreScenarioTest.reservationWriteFailureRestoresInventoryBeforeBusinessDisposition` | The native `updatePetReservationAgreement` after-invocation fault does not intercept the Spring write. The bound-rejection case and the focused rollback regression cover handled settlement rejection. |
+| `PetstoreTechnicalServicesTest.handledReservationFailureAndReplayDoNotRepeatAtomicWork` | Spring emits invocation logs and handles the settlement rejection. With request coordination inactive in Basic, a retry executes again and fails the assertion for replay in the trace-enabled branch. |
+| `PetstoreTechnicalServicesTest.unhandledTechnicalFailureIsObservedAtAtomAndScenario` | The native pre-call fault for `findBuyer` does not intercept Spring's query. |
+
+The first Spring H2 pass exposed ten fixture failures. Eight order cases used
+full fact equality for an owner that the native generator compares by APP
+identity. One unit case lacked the native unit defaults. The rollback case
+compared a decimal failure value with a numeric string. All three causes were
+fixed before the H2 and PostgreSQL runs above.
+
+Using the phase 1c counting method, production-domain Java contains 125,952 native lines and 13,269
+Spring lines. The four domains contribute 5,847 → 721 lines for customer,
+9,823 → 1,755 for inventory, 103,871 → 9,761 for petshop, and 6,411 → 1,032
+for product. The counts exclude generated fixtures and shared bootstrap code.
+
+The generator passed 266 tests on JDK 25. The CLI passed 31 tests with generated
+projects verified, including two new regressions for batched settlement with
+rollback and independent role identity through collection storage. The tracked diff
+against `937e39d` has no business `.spp` or `.spptest` edits. The verified
+suite covers Petstore.
+
+<details>
+<summary>Results by case</summary>
+
+| Suite | Case | Native H2 | Spring H2 | Spring PostgreSQL |
+| --- | --- | --- | --- | --- |
+| `checkout.spptest` | `Happy path places, pays, ships and delivers the order` | Pass | Pass | Pass |
+| `checkout.spptest` | `Empty cart is rejected without creating an order` | Pass | Pass | Pass |
+| `checkout.spptest` | `Oversell is rejected without reserving stock` | Pass | Pass | Pass |
+| `checkout.spptest` | `Duplicate registration preserves customer profile and wallet` | Pass | Pass | Pass |
+| `checkout.spptest` | `A preview quotes the cart without creating an order` | Pass | Pass | Pass |
+| `checkout.spptest` | `An unpaid cancellation releases the reservation without moving money` | Pass | Pass | Pass |
+| `checkout.spptest` | `VIP checkout applies its discount before payment` | Pass | Pass | Pass |
+| `checkout.spptest` | `A paid cancellation refunds the wallet and releases the stock` | Pass | Pass | Pass |
+| `checkout.spptest` | `A shipped order rejects cancellation and preserves settlement` | Pass | Pass | Pass |
+| `checkout.spptest` | `Approving a return refunds the payment and restores stock` | Pass | Pass | Pass |
+| `checkout.spptest` | `Insufficient funds leave the order unpaid and its stock reserved` | Pass | Pass | Pass |
+| `checkout.spptest` | `Removing and clearing cart items preserves stock` | Pass | Pass | Pass |
+| `checkout.spptest` | `Adding to an existing cart line increases its quantity` | Pass | Pass | Pass |
+| `checkout.spptest` | `Two distinct products are priced and reserved separately` | Pass | Pass | Pass |
+| `checkout.spptest` | `One oversold item prevents the whole multi-item order` | Pass | Pass | Pass |
+| `checkout.spptest` | `Invalid profile update preserves the stored customer name` | Pass | Pass | Pass |
+| `checkout.spptest` | `Wallet funding produces a conserved committed transfer` | Pass | Pass | Pass |
+| `checkout.spptest` | `Client-supplied total and tier do not determine checkout price` | Pass | Pass | Pass |
+| `checkout.spptest` | `The free-shipping threshold applies to the accepted subtotal` | Pass | Pass | Pass |
+| `checkout.spptest` | `Stock settlement confirms the accepted pet reservation` | Pass | Pass | Pass |
+| `checkout.spptest` | `A rejected settlement records the reservation outcome and rolls back inventory` | Pass | Pass | Pass |
+| `product-reply.spptest` | `Product revision confirmation uses the application default` | Pass | Pass | Pass |
+| `product-reply.spptest` | `Product revision confirmation uses the requested locale` | Pass | Pass | Pass |
+| `services.spptest` | `Receiving stock requires a positive quantity [1]` | Pass | Pass | Pass |
+| `services.spptest` | `Receiving stock requires a positive quantity [2]` | Pass | Pass | Pass |
+| `services.spptest` | `Zero stock receipt is rejected` | Pass | Pass | Pass |
+| `services.spptest` | `An ordinary atomic insert persists the settlement account` | Pass | Pass | Pass |
+| `services.spptest` | `Omitted numeric fields use the S++ default` | Pass | Pass | Pass |
+| `PetstoreCatalogueTest` | `openingStoreMakesAllProductsAvailableThroughGeneratedQueries` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `cartAdditionExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `cartRemovalExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `cartRoleUsesPrivateIndependentIdentityAndCleansRelationshipRows` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `clientPriceIgnoredExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `concurrentCheckoutExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `duplicateCustomerExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `emptyCartExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `fractionalQuantityExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `happyPathExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `idempotencyExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `insufficientFundsExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `laterOrderPreservedExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `multiItemAtomicRejectionExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `multiItemExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `orderKeepsAgreedNameAndPriceWhenGoodsChange` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `oversellExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `paidCancellationExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `paymentRollbackRetryExample` | Pass | Difference | Difference |
+| `PetstoreScenarioTest` | `persistenceSetupExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `pricingBoundaryExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `profileValidationScopeExample` | Pass | Difference | Difference |
+| `PetstoreScenarioTest` | `quantumLedgerExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `quantumPaymentDoesNotChangeBuyersOrdinaryRevision` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `quoteWithoutCommitExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `requestCollisionExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `reservationCommitsAcceptanceBeforeRejectedInventory` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `reservationSecondCommitConfirmsTheAcceptedAgreement` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `reservationWriteFailureRestoresInventoryBeforeBusinessDisposition` | Pass | Difference | Difference |
+| `PetstoreScenarioTest` | `returnRefundExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `rollbackRetryExample` | Pass | Difference | Difference |
+| `PetstoreScenarioTest` | `shippedCancellationRejectedExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `uiDuplicateGuardExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `uncertainCommitQueryExample` | Pass | Difference | Difference |
+| `PetstoreScenarioTest` | `unpaidCancellationExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `vipPricingExample` | Pass | Pass | Pass |
+| `PetstoreScenarioTest` | `zeroOpeningAndExternalTransfersAreConserved` | Pass | Pass | Pass |
+| `PetstoreTechnicalServicesTest` | `handledReservationFailureAndReplayDoNotRepeatAtomicWork` | Pass | Difference | Difference |
+| `PetstoreTechnicalServicesTest` | `scenarioAndTypedDefaultQueryAreObservedOnce` | Pass | Pass | Pass |
+| `PetstoreTechnicalServicesTest` | `unhandledTechnicalFailureIsObservedAtAtomAndScenario` | Pass | Difference | Difference |
+
+</details>
