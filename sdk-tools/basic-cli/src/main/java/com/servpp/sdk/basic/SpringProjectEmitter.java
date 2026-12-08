@@ -34,7 +34,11 @@ final class SpringProjectEmitter {
     private boolean jsonColumns;
     private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
+    private boolean providerFakes;
+    private final Map<String, SpringDomainEmitter> emitters = new LinkedHashMap<>();
+    private final Map<String, Map<String, Object>> optionalRequestPolicies = new TreeMap<>();
     private final Map<String, List<String>> applications = new TreeMap<>();
+    private final Set<String> unitServices = new HashSet<>();
     private final HashSet<String> localProviders = new HashSet<>();
     private final Map<String, Map<String, String>> messageBundles = new TreeMap<>();
     private List<String> startupOrder;
@@ -73,6 +77,7 @@ final class SpringProjectEmitter {
     // Collection mode exercises the real lowering paths but never publishes output.
     void emit(SppProject project, Path tests, Map<String, Object> report) throws IOException, CompilationException {
         var domains = new TreeMap<>(project.getSppDomainMap());
+        findUnitServices(tests);
         var datasources = new HashSet<List<String>>();
         for (var domain : domains.values()) {
             var rules = domain.getRuleBlock();
@@ -95,7 +100,6 @@ final class SpringProjectEmitter {
         multiDomain = domains.size() > 1;
         qualifiesRoutes = multiDomain || domains.values().stream()
                 .anyMatch(domain -> !domain.getRuleBlock().getApplicationDeployments().isEmpty());
-        var emitters = new LinkedHashMap<String, SpringDomainEmitter>();
         var schema = new StringBuilder();
         var physicalTables = new HashSet<String>();
         int scenarios = 0;
@@ -127,6 +131,7 @@ final class SpringProjectEmitter {
         emitBusinessErrors();
         if (webCallContext) helper(basePackage, "WebCallContext");
         if (collectionSettlement) helper(basePackage, "SppCollectionSettlement");
+        if (providerFakes) helper(basePackage, "ProviderOverrides");
         if (sourceTransactions) helper(basePackage, "SourceTransactions");
         if (jsonColumns) helper(basePackage, "JsonColumnHandler");
         if (invocationTrace) helper(basePackage, "InvocationTrace");
@@ -136,6 +141,11 @@ final class SpringProjectEmitter {
         report.put("scenarioCount", scenarios);
         report.put("target", "spring-mybatis");
         report.put("testCount", emitTests(tests, emitters));
+        if (!optionalRequestPolicies.isEmpty()) {
+            var json = new com.fasterxml.jackson.databind.ObjectMapper();
+            resource("spp-request-policies.json", json.writerWithDefaultPrettyPrinter().writeValueAsString(optionalRequestPolicies));
+            report.put("inactiveRequestPolicies", optionalRequestPolicies.keySet());
+        }
 
         String artifactId = multiDomain ? basePackage.substring(basePackage.lastIndexOf('.') + 1) : domains.firstKey();
         write("pom.xml", """
@@ -282,6 +292,62 @@ final class SpringProjectEmitter {
 
     int startupOrder(String domain) {
         return startupOrder.indexOf(domain);
+    }
+
+    private void findUnitServices(Path tests) throws IOException, CompilationException {
+        try (var files = Files.walk(tests)) {
+            for (Path file : files.filter(path -> path.toString().endsWith(".spptest")).sorted().toList()) {
+                var suite = SppTestCompiler.parse(file.getFileName().toString(), Files.readString(file));
+                String domain = suite.ID(0).getText();
+                providerFakes |= suite.fixture().stream().flatMap(fixture -> fixture.statement().stream())
+                        .anyMatch(com.servpp.lang.antlr.SppTestParser.FakeContext.class::isInstance);
+                for (var test : suite.test()) {
+                    providerFakes |= test.statement().stream()
+                            .anyMatch(com.servpp.lang.antlr.SppTestParser.FakeContext.class::isInstance);
+                    if (!test.getStart().getText().equals("unit")) continue;
+                    String name = test.qualified().getText();
+                    unitServices.add(name.contains(".") ? name : domain + "." + name);
+                }
+            }
+        }
+    }
+
+    void basicRequestPolicy(SppDomain domain, SppService service) {
+        var scope = service.getScopeItem();
+        var policy = new LinkedHashMap<String, Object>();
+        policy.put("mode", "BASIC_WITHOUT_REQUEST_COORDINATOR");
+        policy.put("keys", scope.getIdempotencyKeyPaths());
+        policy.put("facts", scope.getIdempotencyFactsPaths());
+        policy.put("duplicateWindow", scope.getDuplicateWindow());
+        policy.put("defaults", new TreeMap<>(domain.getRuleBlock().getRequestPolicies()));
+        optionalRequestPolicies.put(domain.getName() + "." + service.getFuncName(), policy);
+    }
+
+    boolean hasProviderFakes() {
+        return providerFakes;
+    }
+
+    SpringDomainEmitter providerDomain(String name) {
+        return emitters.get(name);
+    }
+
+    SpringDomainEmitter.Table fixtureTable(String name) {
+        var tables = emitters.values().stream().map(domain -> domain.fixtureTable(name)).filter(java.util.Objects::nonNull).toList();
+        return tables.size() == 1 ? tables.getFirst() : null;
+    }
+
+    void emitTestFakes() throws IOException {
+        String file = "src/test/java/" + basePackage.replace('.', '/') + "/ProviderFakes.java";
+        if (diagnostics != null || Files.exists(output.resolve(file))) return;
+        try (var template = SpringProjectEmitter.class.getResourceAsStream("/spring-mybatis/ProviderFakes.java")) {
+            if (template == null) throw new IOException("Missing Spring target test template ProviderFakes");
+            write(file, "package " + basePackage + ";\n\n"
+                    + new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        }
+    }
+
+    boolean isUnitService(String domain, String name) {
+        return unitServices.contains(domain + "." + name);
     }
 
     private int emitTests(Path tests, Map<String, SpringDomainEmitter> emitters) throws IOException, CompilationException {

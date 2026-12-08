@@ -126,6 +126,43 @@ final class SppParticipants {
         return hydrateCopy(target, source);
     }
 
+    static <T, R> void mergeProviderCollection(List<T> participants, List<R> reply, List<String> paths,
+                                                boolean existingOnly, java.util.function.Supplier<T> create,
+                                                java.util.function.BiConsumer<R, T> copy) {
+        var index = new java.util.LinkedHashMap<List<Object>, T>();
+        for (T participant : participants) {
+            if (index.putIfAbsent(providerKey(participant, paths), participant) != null)
+                throw new IllegalStateException("LOCAL_COLLECTION_IDENTITY_DUPLICATE");
+        }
+        var returned = new java.util.HashSet<List<Object>>();
+        var output = new ArrayList<T>();
+        for (R row : reply) {
+            var key = providerKey(row, paths);
+            if (!returned.add(key)) throw new IllegalStateException("LOCAL_PROVIDER_COLLECTION_IDENTITY_DUPLICATE");
+            T target = index.get(key);
+            if (target == null) {
+                if (existingOnly) continue;
+                target = create.get();
+            }
+            copy.accept(row, target);
+            output.add(target);
+        }
+        if (!existingOnly) {
+            boolean changed = participants.size() != output.size();
+            for (int position = 0; !changed && position < participants.size(); position++)
+                changed = participants.get(position) != output.get(position);
+            if (changed) {
+                participants.clear();
+                participants.addAll(output);
+            }
+        }
+    }
+
+    private static List<Object> providerKey(Object participant, List<String> paths) {
+        var bean = new BeanWrapperImpl(participant);
+        return paths.stream().map(path -> bean.isReadableProperty(path) ? bean.getPropertyValue(path) : null).toList();
+    }
+
     static void copyBoundFact(com.fasterxml.jackson.databind.ObjectMapper json, Object source, Object target, String fact) {
         var from = new BeanWrapperImpl(source);
         var to = new BeanWrapperImpl(target);

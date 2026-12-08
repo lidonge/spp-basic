@@ -3,7 +3,10 @@ package com.servpp.sdk.basic;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.servpp.lang.antlr.SppTestParser.*;
+import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppDomain;
+import com.servpp.lang.models.SppService;
+import com.servpp.lang.general.IConstance.ServiceType;
 import com.servpp.lang.models.app.expr.EnumValue;
 import com.servpp.sdk.CompilationException;
 import org.antlr.v4.runtime.ParserRuleContext;
@@ -16,6 +19,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import static com.servpp.sdk.basic.SpringDomainEmitter.line;
+import static com.servpp.sdk.basic.SpringDomainEmitter.upper;
 import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
 
 final class SpringTestEmitter {
@@ -27,6 +31,8 @@ final class SpringTestEmitter {
     private final ObjectMapper json = new ObjectMapper();
     private final Map<String, FixtureContext> fixtures = new LinkedHashMap<>();
     private String file;
+    private Map<String, JsonNode> caseValues = Map.of();
+    private final Set<String> privateScenarios = new LinkedHashSet<>();
 
     SpringTestEmitter(SpringProjectEmitter project, SpringDomainEmitter emitter, SppDomain domain, String pkg,
                       Map<String, SpringDomainEmitter.Table> tables) {
@@ -66,16 +72,28 @@ final class SpringTestEmitter {
                 @AutoConfigureMockMvc
                 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
                 """);
+        boolean fakes = suite.fixture().stream().flatMap(fixture -> fixture.statement().stream()).anyMatch(FakeContext.class::isInstance)
+                || suite.test().stream().flatMap(test -> test.statement().stream()).anyMatch(FakeContext.class::isInstance);
+        if (fakes) project.emitTestFakes();
         java.append("class ").append(className).append(" {\n");
         line(java, 1, "@Autowired MockMvc http;");
         line(java, 1, "@Autowired ObjectMapper json;");
         line(java, 1, "@Autowired JdbcTemplate db;");
+        if (fakes) line(java, 1, "@Autowired " + project.basePackage() + ".ProviderFakes fakes;");
+        boolean units = suite.test().stream().anyMatch(test -> test.getStart().getText().equals("unit"));
+        if (units) {
+            line(java, 1, "@Autowired " + upper(domain.getName()) + "Service unitService;");
+            line(java, 1, "@Autowired org.springframework.transaction.PlatformTransactionManager tx;");
+        }
         int count = 0;
         boolean dynamicRequests = false;
         for (var test : suite.test()) {
             String scenario;
             try {
-                if (test.getStart().getText().equals("unit")) throw limitation(test, "unit tests");
+                if (test.getStart().getText().equals("unit")) {
+                    count = emitUnit(java, test, count);
+                    continue;
+                }
                 scenario = scenario(test.qualified());
             } catch (CompilationException failure) {
                 project.reportUnsupported(file, failure);
@@ -115,6 +133,7 @@ final class SpringTestEmitter {
                                         + quote(projected ? "code" : "error") + ").asText());");
                         }
                         case GivenContext given -> seed(java, given);
+                        case FakeContext fake -> emitFake(java, fake);
                         case CompareContext compare -> compare(java, compare, projected);
                         case JournalContext expected -> emitJournalCount(java, expected);
                         case TransferContext transfer -> emitTransferAssertion(java, transfer);
@@ -134,17 +153,28 @@ final class SpringTestEmitter {
                     }
 
                     private static void compare(JsonNode actual, String operator, JsonNode expected) {
-                        assertFalse(actual.isMissingNode(), "Expected a value at the asserted path");
-                        boolean numeric = actual.isNumber() && expected.isNumber();
-                        int order = numeric ? actual.decimalValue().compareTo(expected.decimalValue()) : 0;
-                        boolean equal = numeric ? order == 0 : actual.equals(expected);
+                        boolean missing = actual.isMissingNode() || actual.isNull();
+                        Integer order = null;
+                        if (expected.isNull() && missing) order = 0;
+                        else if (!missing && expected.isNumber()) {
+                            try {
+                                if (actual.isNumber() || actual.isTextual())
+                                    order = new BigDecimal(actual.asText()).compareTo(expected.decimalValue());
+                            } catch (NumberFormatException ignored) {
+                                // The native comparison treats nonnumeric values as different.
+                            }
+                        } else if (!missing && expected.isBoolean() && actual.isBoolean())
+                            order = Boolean.compare(actual.asBoolean(), expected.asBoolean());
+                        else if (!missing && !expected.isNull() && !expected.isBoolean())
+                            order = (actual.isValueNode() ? actual.asText() : actual.toString())
+                                    .compareTo(expected.isValueNode() ? expected.asText() : expected.toString());
                         boolean match = switch (operator) {
-                            case "==" -> equal;
-                            case "!=" -> !equal;
-                            case "<" -> numeric && order < 0;
-                            case ">" -> numeric && order > 0;
-                            case "<=" -> numeric && order <= 0;
-                            case ">=" -> numeric && order >= 0;
+                            case "==" -> order != null && order == 0;
+                            case "!=" -> order == null || order != 0;
+                            case "<" -> order != null && order < 0;
+                            case ">" -> order != null && order > 0;
+                            case "<=" -> order != null && order <= 0;
+                            case ">=" -> order != null && order >= 0;
                             default -> throw new IllegalArgumentException(operator);
                         };
                         assertTrue(match, () -> actual + " " + operator + " " + expected);
@@ -185,9 +215,158 @@ final class SpringTestEmitter {
                                 .set(pointer.last().getMatchingProperty(), value);
                     }
                 """);
+        emitConfiguration(java, fakes);
         java.append("}\n");
         project.write("src/test/java/" + pkg.replace('.', '/') + "/" + className + ".java", java.toString());
         return count;
+    }
+
+    private void emitConfiguration(StringBuilder java, boolean fakes) throws CompilationException {
+        if (!fakes && privateScenarios.isEmpty()) return;
+        line(java, 1, "@org.springframework.boot.test.context.TestConfiguration");
+        line(java, 1, "static class TestBeans {");
+        if (fakes)
+            line(java, 2, "@org.springframework.context.annotation.Bean " + project.basePackage()
+                    + ".ProviderFakes providerFakes(ObjectMapper json) { return new " + project.basePackage()
+                    + ".ProviderFakes(json, " + quote(domain.getName()) + "); }");
+        String service = upper(domain.getName()) + "Service";
+        if (!privateScenarios.isEmpty())
+            line(java, 2, "@org.springframework.context.annotation.Bean TestScenarioEndpoint testScenarioEndpoint("
+                    + service + " service) { return new TestScenarioEndpoint(service); }");
+        line(java, 1, "}");
+        if (privateScenarios.isEmpty()) return;
+        line(java, 1, "@org.springframework.boot.test.context.TestComponent");
+        line(java, 1, "@org.springframework.web.bind.annotation.RestController");
+        line(java, 1, "static class TestScenarioEndpoint {");
+        line(java, 2, "private final " + service + " service;");
+        line(java, 2, "TestScenarioEndpoint(" + service + " service) { this.service = service; }");
+        for (String name : privateScenarios) {
+            var scenario = emitter.namedScenario(name);
+            String request = service + "." + upper(name) + "Request";
+            line(java, 2, "@org.springframework.web.bind.annotation.PostMapping(" + quote(emitter.webPath(name, null)) + ")");
+            line(java, 2, "java.util.Map<String, Object> " + name + "(@org.springframework.web.bind.annotation.RequestBody "
+                    + request + " request) {");
+            String args = scenario.getServiceBody().getSppLocalVarList().stream()
+                    .map(participant -> "request." + participant.getParticipantWireName() + "()")
+                    .collect(Collectors.joining(", "));
+            line(java, 3, "return java.util.Map.of(\"participants\", service." + name + "(" + args + "), \"replayed\", false);");
+            line(java, 2, "}");
+        }
+        line(java, 1, "}");
+    }
+
+    private void emitFake(StringBuilder java, FakeContext fake) throws CompilationException, IOException {
+        String qualified = fake.qualified().getText();
+        String[] parts = qualified.split("\\.", 2);
+        var target = parts.length == 2 ? project.providerDomain(parts[0]) : null;
+        if (target == null || domain.getName().equals(parts[0]) || target.unitService(parts[1]) == null
+                || !project.isLocalProvider(parts[0], parts[1]))
+            throw limitation(fake, "unknown cross-domain fake " + qualified);
+        var body = object(fake.object());
+        boolean quantum = target.unitService(parts[1]).isDeclaredQuantumService();
+        if (quantum != body.has("transfers") || quantum && (!body.path("transfers").isArray() || body.size() != 1))
+            throw limitation(fake, "unsupported fake result for " + qualified);
+        line(java, 2, "fakes.reply(" + quote(qualified) + ", " + quote(body.toString()) + ");");
+    }
+
+    private int emitUnit(StringBuilder java, TestContext test, int count) throws IOException, CompilationException {
+        String name = localName(test.qualified());
+        var service = emitter.unitService(name);
+        if (service == null || service.hasLocalServiceBinding() || service.isDeclaredQuantumService()
+                || !Set.of(ServiceType.check, ServiceType.calculate).contains(service.getServiceType())
+                && !(service.isImplicitParticipantCrud() && service.getServiceType() == ServiceType.update))
+            throw limitation(test, "unit dispatch for " + name);
+        var formals = service.getServiceBody().getSppLocalVarList();
+        for (var formal : formals) {
+            if (formal.getArrayDimension() != 0 || !(formal.getType() instanceof SppClass model) || model.getType() == null)
+                throw limitation(test, "non-scalar unit participant " + formal.getName());
+        }
+        var steps = new ArrayList<StatementContext>();
+        flatten(test.statement(), steps, new HashSet<>());
+        var cases = test.cases();
+        if (cases == null) {
+            emitUnitCase(java, test, service, steps, ++count, "");
+        } else {
+            int index = 0;
+            for (var row : cases.row()) {
+                var bindings = new LinkedHashMap<String, JsonNode>();
+                for (int column = 0; column < cases.ID().size(); column++)
+                    bindings.put(cases.ID(column).getText(), value(row.value(column)));
+                caseValues = bindings;
+                try {
+                    emitUnitCase(java, test, service, steps, ++count, " [" + ++index + "]");
+                } finally {
+                    caseValues = Map.of();
+                }
+            }
+        }
+        return count;
+    }
+
+    private void emitUnitCase(StringBuilder java, TestContext test, SppService service, List<StatementContext> steps,
+                              int count, String suffix) throws IOException, CompilationException {
+        var parameters = service.getServiceBody().getSppLocalVarList();
+        var bodies = new LinkedHashMap<String, JsonNode>();
+        for (var step : steps) {
+            if (!(step instanceof GivenContext given)) continue;
+            String supplied = given.identifier().getText();
+            var matches = parameters.stream().filter(parameter -> parameter.getName().equalsIgnoreCase(supplied)
+                    || parameter.getParticipantWireName().equalsIgnoreCase(supplied)).toList();
+            if (given.key() != null || matches.size() != 1
+                    || bodies.putIfAbsent(matches.getFirst().getName(), object(given.object())) != null)
+                throw limitation(given, "unresolved or repeated unit participant " + supplied);
+        }
+        var javaCase = new StringBuilder();
+        line(javaCase, 1, "@Test");
+        line(javaCase, 1, "@DisplayName(" + quote(readString(test.STRING().getText()) + suffix) + ")");
+        line(javaCase, 1, "void scenario" + count + "() throws Exception {");
+        var args = new ArrayList<String>();
+        for (var parameter : parameters) {
+            String variable = "argument" + args.size();
+            var input = json.createObjectNode();
+            var participant = (SppClass) parameter.getType();
+            for (var field : participant.getSppFieldList()) {
+                if (field.getArrayDimension() != 0) continue;
+                switch (field.getType().getName()) {
+                    case "int", "long", "decimal", "BigDecimal" -> input.put(field.getName(), 0);
+                    case "boolean" -> input.put(field.getName(), false);
+                    case "String" -> input.put(field.getName(), "");
+                    default -> { }
+                }
+            }
+            if (bodies.get(parameter.getName()) instanceof com.fasterxml.jackson.databind.node.ObjectNode given)
+                input.setAll(given);
+            String payload = input.toString();
+            line(javaCase, 2, "var " + variable + " = json.readValue(" + quote(payload) + ", " + parameter.getType().getName()
+                    + ".class);");
+            args.add(variable);
+        }
+        line(javaCase, 2, "var confirmed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Object, Boolean>());");
+        String arguments = String.join(", ", args);
+        String invoke = "unitService." + service.getFuncName() + "(confirmed" + (arguments.isEmpty() ? "" : ", " + arguments) + ")";
+        if (service.isImplicitParticipantCrud()) {
+            invoke = "new org.springframework.transaction.support.TransactionTemplate(tx).executeWithoutResult(status -> unitService.$crud_"
+                    + service.getFuncName() + "(confirmed, new java.util.IdentityHashMap<>(), new java.util.IdentityHashMap<>(), true, "
+                    + arguments + "))";
+        }
+        String business = project.basePackage() + ".BusinessException";
+        line(javaCase, 2, business + " rejected = null;");
+        line(javaCase, 2, "try { " + invoke + "; } catch (" + business + " failure) { rejected = failure; }");
+        for (var step : steps) {
+            switch (step) {
+                case GivenContext ignored -> { }
+                case AcceptedContext ignored -> line(javaCase, 2, "assertNull(rejected);");
+                case RejectedContext rejected -> {
+                    line(javaCase, 2, "assertNotNull(rejected);");
+                    if (rejected.ID() != null)
+                        line(javaCase, 2, "assertEquals(" + quote(rejected.ID().getText()) + ", rejected.getMessage());");
+                }
+                case CompareContext comparison when comparison.reference().key() != null -> compare(javaCase, comparison, false);
+                default -> throw limitation(step, "unit test statement " + step.getStart().getText());
+            }
+        }
+        line(javaCase, 1, "}");
+        java.append('\n').append(javaCase);
     }
 
     private void emitJournalCount(StringBuilder java, JournalContext expected) {
@@ -307,32 +486,60 @@ final class SpringTestEmitter {
     }
 
     private String scenario(QualifiedContext reference) throws CompilationException {
+        String name = localName(reference);
+        if (!domain.getRuleBlock().getWebServiceNames().contains(name)) {
+            if (emitter.namedScenario(name) == null || emitter.webOperation(name) != null)
+                throw limitation(reference, "unknown or projected non-web test scenario " + name);
+            privateScenarios.add(name);
+        }
+        return name;
+    }
+
+    private String localName(QualifiedContext reference) {
         String name = reference.getText();
         String prefix = domain.getName() + ".";
-        if (name.startsWith(prefix)) name = name.substring(prefix.length());
-        if (!domain.getRuleBlock().getWebServiceNames().contains(name))
-            throw limitation(reference, "test scenario without APP web exposure " + name);
-        return name;
+        return name.startsWith(prefix) ? name.substring(prefix.length()) : name;
     }
 
     private void seed(StringBuilder java, GivenContext given) throws IOException, CompilationException {
         var table = table(given.identifier().getText(), given);
         if (given.key() == null) throw limitation(given, "seed without a key");
         var facts = object(given.object());
+        var id = key(given.key());
+        var fields = new LinkedHashMap<String, JsonNode>();
+        flattenSeed("", facts, fields, SpringDomainEmitter.fixtureSnapshots(table).keySet());
+        var suppliedKey = fields.remove(table.key().property());
+        if (suppliedKey != null && !id.asText().equals(suppliedKey.asText()))
+            throw limitation(given, "fixture key mismatch for " + table.key().property());
         var names = new ArrayList<String>();
         var args = new ArrayList<String>();
         names.add(table.key().name());
-        args.add(bind(table.key(), key(given.key()), given));
-        for (var field : facts.properties()) {
-            var column = table.column(field.getKey());
-            if (column == null || column == table.key())
-                throw limitation(given, "seed field " + field.getKey());
-            names.add(column.name());
-            args.add(bind(column, field.getValue(), given));
+        args.add(bind(table.key(), id, given));
+        var snapshots = SpringDomainEmitter.fixtureSnapshots(table);
+        for (var field : fields.entrySet()) {
+            String snapshot = snapshots.get(field.getKey());
+            if (snapshot != null) {
+                names.add(snapshot);
+                args.add(quote(field.getValue().toString()));
+            } else {
+                var column = table.column(field.getKey());
+                if (column == null) throw limitation(given, "seed field " + field.getKey());
+                names.add(column.name());
+                args.add(bind(column, field.getValue(), given));
+            }
         }
         String sql = "INSERT INTO " + table.name() + " (" + String.join(", ", names) + ") VALUES ("
                 + names.stream().map(n -> "?").collect(Collectors.joining(", ")) + ")";
         line(java, 2, "db.update(" + quote(sql) + ", " + String.join(", ", args) + ");");
+    }
+
+    private static void flattenSeed(String root, JsonNode object, Map<String, JsonNode> fields, Set<String> snapshots) {
+        for (var field : object.properties()) {
+            String path = root.isEmpty() ? field.getKey() : root + "." + field.getKey();
+            if (field.getValue().isObject() && !snapshots.contains(path))
+                flattenSeed(path, field.getValue(), fields, snapshots);
+            else fields.put(path, field.getValue());
+        }
     }
 
     private void compare(StringBuilder java, CompareContext compare, boolean projected) throws IOException, CompilationException {
@@ -359,6 +566,7 @@ final class SpringTestEmitter {
 
     private SpringDomainEmitter.Table table(String name, ParserRuleContext location) throws CompilationException {
         var table = tables.get(name);
+        if (table == null) table = project.fixtureTable(name);
         if (table == null || table.keys().size() != 1) throw limitation(location, "fixture table without a single key " + name);
         return table;
     }
@@ -411,7 +619,8 @@ final class SpringTestEmitter {
             for (var item : value.array().value()) values.add(value(item, replyValues));
             return values;
         }
-        if (value.identifier() != null) return json.getNodeFactory().textNode(value.getText());
+        if (value.identifier() != null)
+            return caseValues.getOrDefault(value.getText(), json.getNodeFactory().textNode(value.getText()));
         if (value.NUMBER() != null) return json.getNodeFactory().numberNode(new BigDecimal(value.getText()));
         return json.readTree(value.getText());
     }
