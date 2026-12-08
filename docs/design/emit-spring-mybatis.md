@@ -89,3 +89,24 @@ sdk-tools/basic-cli/spp build --target spring-mybatis \
   --out target/transfer-spring --group-id com.example --package com.example.app
 mvn -q -f target/transfer-spring/pom.xml verify
 ```
+
+## Phase 1c transaction lowering
+
+The Spring target keeps a source transaction that appears in a conditional or
+alongside other statements in a separate proxied call. The JDBC transaction
+manager handles `REQUIRED`, `REQUIRES_NEW`, and legacy local `NESTED` boundaries.
+APP source transaction plans reject `NESTED` as in the native runtime. Ordinary
+scalar reads preserve the caller's participant instance. An update after an
+earlier read checks the row revision and its stored facts under a write lock.
+
+The target runs simple independent parallel reads sequentially in source order.
+It also serializes APP parallel insert batches when their inserts target distinct
+local tables and have no number allocation, external calls, or write hooks.
+Other parallel plans still receive a target diagnostic. This keeps SQL on the
+Spring transaction's JDBC connection and preserves the source transaction's
+commit boundary.
+
+APP business-number prefixes retain the native UUID format and preserve supplied
+values. The web layer establishes APP request metadata and uses Spring
+`MessageSource` for declared reply formats. Scalar APP delegation calls the
+provider's Spring bean in the caller's transaction.

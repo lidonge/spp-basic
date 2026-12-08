@@ -140,17 +140,39 @@ public class SpringTargetTest {
         Path source = temporary.newFolder("multidomain").toPath();
         Files.writeString(source.resolve("catalogue.spp"), """
                 domain catalogue;
+                Enum Rejection { UNCONFIRMED_OFFER }
                 Entity Offer {
                     business("Offer identifier") String offerId;
                     boolean active;
                 }
                 Role SearchCriteria short criteria { boolean active; }
                 Contract OfferRegistration short registration { boolean confirmed; }
+                Contract StateRevision short revision { boolean active; }
+                Reference RemotePrice from pricing.PricedQuote { BigDecimal(18,2) amount; BigDecimal(18,2) fee; }
                 atomic query lookupOffers(Offer[], SearchCriteria);
+                atomic calculate calculatePrice(RemotePrice);
+                atomic check checkRegistration(OfferRegistration) {
+                    require(registration.confirmed, Rejection.UNCONFIRMED_OFFER);
+                }
                 readonly Scenario serial browse(Offer[], SearchCriteria) {
                     serial { serial { lookupOffers; } }
                 }
                 Scenario serial addOffer(Offer, OfferRegistration) { transaction { insertOffer; } }
+                Scenario serial ensureOffer(Offer, OfferRegistration) {
+                    findOffer;
+                    if (!Offer) {
+                        checkRegistration;
+                        transaction { insertOffer; }
+                    }
+                }
+                Scenario serial reviseOffer(Offer, StateRevision) {
+                    findOffer;
+                    identify(Offer);
+                    setState;
+                    transaction { updateOffer; }
+                }
+                atomic calculate setState(Offer, StateRevision) { Offer.active = revision.active; }
+                readonly Scenario serial fetchRemotePrice(RemotePrice) { calculatePrice; }
                 """);
         Files.writeString(source.resolve("catalogue.app"), """
                 domain catalogue;
@@ -164,15 +186,22 @@ public class SpringTargetTest {
                 tables entities {
                     table OFFERS(Offer) {
                         primarykey(Offer.offerId);
+                        auto Offer.offerId prefix "OFFER";
                         index byActive(Offer.active);
                     }
                 }
+                header requestContext {
+                    unique String globalSerialNumber;
+                    String callMode;
+                }
+                header responseContext { String status(Default = "OK"); }
+                bind calculatePrice to pricing.priceQuote;
                 scope {
-                    local {
+                    local(in requestContext, out responseContext) {
                         repository offerArray where (active == criteria.active) using records lookupOffers;
                     }
                 }
-                web { start browse; expose browse; }
+                web { start browse; expose browse; expose addOffer; expose ensureOffer; expose reviseOffer; expose fetchRemotePrice; }
                 """);
         Files.writeString(source.resolve("catalogue.phy"), """
                 domain catalogue;
@@ -196,7 +225,7 @@ public class SpringTargetTest {
                 """);
         Files.writeString(source.resolve("pricing.spp"), """
                 domain pricing;
-                Contract Quote short quote { String reference; BigDecimal(18,2) amount; BigDecimal(18,2) fee; }
+                Contract Quote short quote { String reference; BigDecimal(18,2) amount; BigDecimal(18,2) fee; String label; }
                 Role PricedQuote short price { BigDecimal(18,2) amount; BigDecimal(18,2) fee; }
                 take Quote as PricedQuote { mapsame; }
                 prefab decimal(18,2) feeFor(decimal amount) {
@@ -212,13 +241,21 @@ public class SpringTargetTest {
                 """);
         Files.writeString(source.resolve("pricing.app"), """
                 domain pricing;
+                i18n { defaultLocale "en-US"; supportedLocales "en-US", "zh-CN"; }
+                template QUOTED = "Fee: USD {amount}.";
                 scope { local { priceQuote; preview; } }
                 @parameter(path="quotes/{ref}", method="PUT")
                 @payload(request="quote.reference=path.ref, quote.amount=body.amount",
-                         response="result.fee=quote.fee, reference=quote.reference")
-                { preview; }
+                         response="result.fee=quote.fee, reference=quote.reference, label=quote.label")
+                { preview; format quote.label = QUOTED(amount: quote.fee); }
                 web { expose preview; }
                 """);
+        Files.writeString(source.resolve("pricing.phy"), """
+                domain pricing;
+                phy { i18n { resources: "pricing-i18n"; defaultLocale: "en-US"; } }
+                """);
+        Files.createDirectory(source.resolve("pricing-i18n"));
+        Files.writeString(source.resolve("pricing-i18n/zh-CN.properties"), "QUOTED=费用：{amount} 美元。\n");
         Files.writeString(source.resolve("browse.spptest"), """
                 domain catalogue;
                 application storefront;
@@ -229,6 +266,41 @@ public class SpringTargetTest {
                     expect accepted;
                     expect reply.offers[0].offerId == "active";
                 }
+                test "Insert generates a missing business number and preserves a supplied number" scenario addOffer {
+                    request { offer = { active = true }; registration = { confirmed = true } }
+                    expect accepted;
+                    expect reply.offer.offerId != null;
+                    expect reply.offer.offerId != "";
+                    request { offer = { offerId = "supplied"; active = true }; registration = { confirmed = true } }
+                    expect accepted;
+                    expect reply.offer.offerId == "supplied";
+                }
+                test "A conditional insert respects the preexisting participant and the APP header" scenario ensureOffer {
+                    given Offer "existing" { active = true }
+                    request { AppHeader = { globalSerialNumber = "fixed"; callMode = "LOCAL" };
+                              offer = { offerId = "existing"; active = false }; registration = { confirmed = false } }
+                    expect accepted;
+                    expect reply.AppHeader.globalSerialNumber == "fixed";
+                    expect reply.AppHeader.callMode == "REMOTE";
+                    expect reply.offer.active == true;
+                    request { offer = { offerId = "missing"; active = true }; registration = { confirmed = false } }
+                    expect rejected UNCONFIRMED_OFFER;
+                    request { offer = { offerId = "missing"; active = true }; registration = { confirmed = true } }
+                    expect accepted;
+                    expect reply.offer.offerId == "missing";
+                }
+                test "A read before the write transaction provides its revision" scenario reviseOffer {
+                    given Offer "O-1" { active = true }
+                    request { offer = { offerId = "O-1" }; revision = { active = false } }
+                    expect accepted;
+                    expect reply.offer.active == false;
+                    expect Offer "O-1".active == false;
+                }
+                test "An APP local call uses the provider bean" scenario fetchRemotePrice {
+                    request { remotePrice = { amount = 1.00 } }
+                    expect accepted;
+                    expect reply.remotePrice.fee == 0.13;
+                }
                 """);
         Files.writeString(source.resolve("preview.spptest"), """
                 domain pricing;
@@ -237,6 +309,13 @@ public class SpringTargetTest {
                     expect accepted;
                     expect reply.result.fee == 0.13;
                     expect reply.reference == "Q-1";
+                    expect reply.label == "Fee: USD 0.13.";
+                }
+                test "The response uses the requested APP locale" scenario preview {
+                    locale "zh-CN";
+                    request { quote = { reference = "Q-2"; amount = 1.00 } }
+                    expect accepted;
+                    expect reply.label == "费用：0.13 美元。";
                 }
                 """);
         Path output = temporary.getRoot().toPath().resolve("multidomain-app");
@@ -244,8 +323,11 @@ public class SpringTargetTest {
                 "--out", output.toString(), "--package", "example.storefront"});
         String mapper = Files.readString(output.resolve("src/main/resources/mappers/catalogue/OfferMapper.xml"));
         assertTrue(mapper.contains("WHERE \"ACTIVE\" = #{value0} ORDER BY \"OFFERID\""));
-        assertTrue(Files.readString(output.resolve("src/main/java/example/storefront/catalogue/CatalogueStartup.java"))
+        Path catalogue = output.resolve("src/main/java/example/storefront/catalogue");
+        assertTrue(Files.readString(catalogue.resolve("CatalogueStartup.java"))
                 .contains("service.browse(new java.util.ArrayList<>(), new SearchCriteria());"));
+        assertTrue(Files.readString(catalogue.resolve("CatalogueService.java"))
+                .contains("offer.setOfferId(NumberService.assign(offer.getOfferId(), \"OFFER\"));"));
         String service = Files.readString(output.resolve("src/main/java/example/storefront/pricing/PricingService.java"));
         assertTrue(service.contains("$prefab_feeFor"));
         assertTrue(service.contains("quote.setFee($role0.getFee());"));

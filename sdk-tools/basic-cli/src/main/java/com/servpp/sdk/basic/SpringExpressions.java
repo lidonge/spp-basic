@@ -1,6 +1,7 @@
 package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.SppLocalVar;
+import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppParameter;
 import com.servpp.lang.models.SppPrefab;
 import com.servpp.lang.models.SppService;
@@ -49,6 +50,13 @@ final class SpringExpressions {
         String result = assignedValue(field, assignment.getRight());
         if (target instanceof CalculationReference ref && ref.local && !target.getValue().contains("."))
             return path(target, false) + " = " + result + ";";
+        if (field.isParticipantCollection()) {
+            String existing = path(target, false);
+            if (!target.getValue().contains(".")) return "SppCollections.hydrate(" + existing + ", " + result + ");";
+            return path(target, true) + "(SppCollections.assign(" + existing + ", " + result + "));";
+        }
+        if (field.getArrayDimension() == 0 && field.getType() instanceof SppClass model && model.getType() != null)
+            return path(target, true) + "(SppParticipants.assign(" + path(target, false) + ", " + result + ", $confirmed));";
         return path(target, true) + "(" + result + ");";
     }
 
@@ -78,6 +86,8 @@ final class SpringExpressions {
         if (expression instanceof Reference ref) {
             if (Set.of("boolean", "Boolean").contains(field(ref).getType().getName()))
                 return "Boolean.TRUE.equals(" + value(ref) + ")";
+            if (field(ref).getType() instanceof SppClass model && model.getType() != null)
+                return "$confirmed.contains(" + value(ref) + ")";
             return "(" + value(ref) + " != null)";
         }
         return value(expression);
@@ -97,11 +107,24 @@ final class SpringExpressions {
                 yield "SppDates.required(" + path(base, false) + ").with(java.time.temporal.TemporalAdjusters.lastDayOfMonth())";
             }
             case Reference reference -> path(reference, false);
+            case ParticipantConstruction constructor -> construct(constructor);
+            case CalculationFunction function when function.getName().equals("append") && function.getArguments().size() == 2 ->
+                    "SppCollections.append(" + value(function.getArguments().getFirst()) + ", "
+                            + value(function.getArguments().getLast()) + ")";
             case ConditionalExpression choice -> "(" + value(choice.getCondition()) + " ? "
                     + value(choice.getWhenTrue()) + " : " + value(choice.getWhenFalse()) + ")";
             case OperationExpression operation -> operation(operation);
             default -> throw unsupported("expression " + expression.getClass().getSimpleName() + " in " + service.getFuncName());
         };
+    }
+
+    private String construct(ParticipantConstruction constructor) throws CompilationException {
+        String type = identifier(constructor.getReturnType().getName());
+        if (!constructor.isCollection()) return "new " + type + "()";
+        var elements = new ArrayList<String>();
+        for (var element : constructor.getElements()) elements.add(value(element));
+        return elements.isEmpty() ? "new java.util.ArrayList<" + type + ">()"
+                : "new java.util.ArrayList<" + type + ">(java.util.Arrays.asList(" + String.join(", ", elements) + "))";
     }
 
     private String operation(OperationExpression operation) throws CompilationException {

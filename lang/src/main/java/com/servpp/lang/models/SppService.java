@@ -155,6 +155,7 @@ public class SppService extends SppClass{
     private com.servpp.lang.models.app.LocalServiceBinding localServiceBinding;
     private SppService localServiceProvider;
     private String persistenceOperation;
+    public com.servpp.lang.models.app.LocalServiceBinding getLocalServiceBinding() { return localServiceBinding; }
     public String getPersistenceOperation() { return persistenceOperation; }
     public void setPersistenceOperation(String operation) { persistenceOperation = operation; }
     public boolean hasLocalServiceBinding() { return localServiceBinding != null; }

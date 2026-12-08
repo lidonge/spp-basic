@@ -1,6 +1,9 @@
 package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.SppProject;
+import com.servpp.lang.models.SppDomain;
+import com.servpp.lang.models.SppService;
+import com.servpp.lang.models.app.ReplyFormats;
 import com.servpp.lang.test.SppTestCompiler;
 import com.servpp.sdk.CompilationException;
 
@@ -11,6 +14,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -21,7 +25,12 @@ final class SpringProjectEmitter {
     private boolean multiDomain;
     private boolean qualifiesRoutes;
     private boolean hasTransfers;
+    private boolean webCallContext;
+    private boolean sourceTransactions;
+    private boolean jsonColumns;
     private final Map<String, List<String>> applications = new TreeMap<>();
+    private final HashSet<String> localProviders = new HashSet<>();
+    private final Map<String, Map<String, String>> messageBundles = new TreeMap<>();
     private List<String> startupOrder;
     static final String JOURNAL = "\"SPP_TRANSFER_JOURNAL\"";
 
@@ -37,6 +46,10 @@ final class SpringProjectEmitter {
         for (var domain : domains.values()) {
             var rules = domain.getRuleBlock();
             applications.putAll(rules.getApplicationDeployments());
+            rules.getLocalServiceBindings().forEach(binding -> localProviders.add(binding.getTarget()));
+            for (var unit : domain.getMapsOfClass().values())
+                if (unit instanceof SppService service)
+                    service.getRoleHydrations().forEach(step -> localProviders.add(step.binding().getTarget()));
             rules.getAppRepositoryAdapters().forEach(adapter -> addDatasource(datasources, adapter.getConfiguration()));
             rules.getAppPhysicalBackends().forEach(backend -> addDatasource(datasources, backend.getConfiguration()));
             rules.getAppQuantumStoreAdapters().forEach(store -> addDatasource(datasources, store.getConfiguration()));
@@ -79,6 +92,11 @@ final class SpringProjectEmitter {
         }
         if (!schema.isEmpty()) resource("schema.sql", schema.toString());
         emitBusinessErrors();
+        if (webCallContext) helper(basePackage, "WebCallContext");
+        if (sourceTransactions) helper(basePackage, "SourceTransactions");
+        if (jsonColumns) helper(basePackage, "JsonColumnHandler");
+        if (!messageBundles.isEmpty()) helper(basePackage, "LocalizedReplies");
+        emitMessages();
         report.put("domainCount", emitters.size());
         report.put("scenarioCount", scenarios);
         report.put("target", "spring-mybatis");
@@ -169,6 +187,7 @@ final class SpringProjectEmitter {
                 spring.jackson.deserialization.use-big-decimal-for-floats=true
                 spring.jackson.generator.write-bigdecimal-as-plain=true
                 spring.jackson.datatype.json-node.strip-trailing-big-decimal-zeroes=false
+                spring.messages.fallback-to-system-locale=false
                 mybatis.mapper-locations=classpath*:mappers/**/*.xml
                 """);
         write("README.md", """
@@ -200,6 +219,30 @@ final class SpringProjectEmitter {
 
     boolean applicationContains(String application, String domain) {
         return applications.getOrDefault(application, List.of()).contains(domain);
+    }
+
+    boolean isLocalProvider(String domain, String service) {
+        return localProviders.contains(domain + "." + service);
+    }
+
+    boolean sharesApplication(String caller, String provider) {
+        return applications.values().stream().anyMatch(domains -> domains.contains(caller) && domains.contains(provider));
+    }
+
+    void useReplyMessages(SppDomain domain) {
+        var rules = domain.getRuleBlock();
+        String prefix = "reply." + domain.getName() + ".";
+        var defaults = messageBundles.computeIfAbsent("", ignored -> new TreeMap<>());
+        rules.getReplyFormats().defaults(domain).forEach((key, value) -> defaults.put(prefix + key, value));
+        rules.getConstantTranslations().forEach((tag, values) -> {
+            if (tag.equals(rules.getDefaultLocale())) return;
+            var bundle = messageBundles.computeIfAbsent(Locale.forLanguageTag(tag).toString(), ignored -> new TreeMap<>());
+            values.forEach((key, value) -> bundle.put(prefix + key, ReplyFormats.text(value)));
+        });
+        rules.getReplyFormats().presentation().forEach((tag, settings) -> {
+            var bundle = messageBundles.computeIfAbsent(Locale.forLanguageTag(tag).toString(), ignored -> new TreeMap<>());
+            settings.forEach((kind, pattern) -> bundle.put(prefix + "presentation." + kind, pattern));
+        });
     }
 
     int startupOrder(String domain) {
@@ -248,6 +291,18 @@ final class SpringProjectEmitter {
         return hasTransfers;
     }
 
+    void useWebCallContext() {
+        webCallContext = true;
+    }
+
+    void useSourceTransactions() {
+        sourceTransactions = true;
+    }
+
+    void useJsonColumns() {
+        jsonColumns = true;
+    }
+
     String mapperDirectory(String domain) {
         return multiDomain ? "mappers/" + domain + "/" : "mappers/";
     }
@@ -257,6 +312,7 @@ final class SpringProjectEmitter {
                 public class BusinessException extends RuntimeException {
                     private final boolean includeParticipants;
                     private Object participants;
+                    private Object result = java.util.Collections.singletonMap("technicalStatus", null);
 
                     public BusinessException(String code) {
                         this(code, true);
@@ -275,8 +331,21 @@ final class SpringProjectEmitter {
                         return participants;
                     }
 
+                    public boolean isBusinessRejection() {
+                        return includeParticipants;
+                    }
+
                     public BusinessException withParticipants(Object participants) {
                         if (includeParticipants) this.participants = participants;
+                        return this;
+                    }
+
+                    public Object getResult() {
+                        return result;
+                    }
+
+                    public BusinessException withResult(Object result) {
+                        this.result = result;
                         return this;
                     }
                 }
@@ -307,7 +376,7 @@ final class SpringProjectEmitter {
                         String message = messages.getMessage(code, null, code, LocaleContextHolder.getLocale());
                         Map<String, Object> response = new LinkedHashMap<>();
                         response.put("participants", failure.getParticipants());
-                        response.put("result", java.util.Collections.singletonMap("technicalStatus", null));
+                        response.put("result", failure.getResult());
                         response.put("replayed", false);
                         response.put("error", code);
                         if (!message.equals(code)) response.put("message", message);
@@ -315,7 +384,19 @@ final class SpringProjectEmitter {
                     }
                 }
                 """);
-        resource("messages.properties", "QUANTUM_AMOUNT_ARITHMETIC=QUANTUM_AMOUNT_ARITHMETIC\n");
+    }
+
+    private void emitMessages() throws IOException {
+        messageBundles.computeIfAbsent("", ignored -> new TreeMap<>())
+                .put("QUANTUM_AMOUNT_ARITHMETIC", "QUANTUM_AMOUNT_ARITHMETIC");
+        for (var entry : messageBundles.entrySet()) {
+            var content = new StringBuilder();
+            entry.getValue().forEach((key, value) -> content.append(key).append('=')
+                    .append(value.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n")
+                            .replace("\t", "\\t").replace(" ", "\\ ")).append('\n'));
+            String variant = entry.getKey().isEmpty() ? "" : "_" + entry.getKey();
+            resource("messages" + variant + ".properties", content.toString());
+        }
     }
 
     void helper(String pkg, String name) throws IOException {

@@ -1,0 +1,50 @@
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.ibatis.type.BaseTypeHandler;
+import org.apache.ibatis.type.JdbcType;
+
+import java.sql.CallableStatement;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+
+public abstract class JsonColumnHandler<T> extends BaseTypeHandler<T> {
+    private static final ObjectMapper JSON = new ObjectMapper().findAndRegisterModules();
+    private final Class<T> type;
+
+    protected JsonColumnHandler(Class<T> type) {
+        this.type = type;
+    }
+
+    @Override
+    public void setNonNullParameter(PreparedStatement statement, int index, T value, JdbcType jdbcType) throws SQLException {
+        try {
+            statement.setString(index, JSON.writeValueAsString(value));
+        } catch (JsonProcessingException invalid) {
+            throw new SQLException("Cannot serialize a stored participant", invalid);
+        }
+    }
+
+    @Override
+    public T getNullableResult(ResultSet result, String column) throws SQLException {
+        return decode(result.getString(column));
+    }
+
+    @Override
+    public T getNullableResult(ResultSet result, int column) throws SQLException {
+        return decode(result.getString(column));
+    }
+
+    @Override
+    public T getNullableResult(CallableStatement result, int column) throws SQLException {
+        return decode(result.getString(column));
+    }
+
+    private T decode(String value) throws SQLException {
+        try {
+            return value == null ? null : JSON.readValue(value, type);
+        } catch (JsonProcessingException invalid) {
+            throw new SQLException("Cannot deserialize a stored participant", invalid);
+        }
+    }
+}
