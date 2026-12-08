@@ -21,7 +21,7 @@ public final class PrefabLowering {
         public String rule() { return rule; }
     }
 
-    private static final Set<String> BINARY = Set.of("+", "-", "*", "/", "%", "<", "<=", ">", ">=", "==", "!=", "&&", "||");
+    private static final Set<String> BINARY = Set.of("+", "-", "*", "/", "%", "^", "<", "<=", ">", ">=", "==", "!=", "&&", "||");
     private static final Pattern NUMBER = Pattern.compile("[0-9]*\\.?[0-9]+|[0-9]+\\.");
 
     private final Set<String> parameters;
@@ -50,6 +50,11 @@ public final class PrefabLowering {
         if (expression instanceof ConditionalExpression choice)
             return "(" + node(choice.getCondition()) + " ? " + node(choice.getWhenTrue()) + " : " + node(choice.getWhenFalse()) + ")";
         if (expression instanceof CalculationFunction function) {
+            if (function.qualifiedReference != null && parameters.contains(function.qualifiedReference.getValue()))
+                return node(function.qualifiedReference);
+            if (com.servpp.amount.DecimalMath.arity(function.getName()) >= 0)
+                return "math_" + function.getName().substring(1) + "("
+                        + String.join(", ", function.getArguments().stream().map(this::node).toList()) + ")";
             String name = function.getName();
             if (prefabs.contains(name)) throw new Problem(IMPURE_REFERENCE, "a prefab cannot call the prefab " + name
                     + " (no prefab calls another, and none calls itself)");

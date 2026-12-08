@@ -37,13 +37,15 @@ The client-side body still evaluates the expression once with the same library s
 result; the store's evaluation is authoritative, and the quantum fields of the scenario participants are refreshed
 from it after settlement.
 
-## Syntax in SPP (unchanged)
+## Syntax in SPP
 
 `A -> B : expr`. `expr` is the existing business expression restricted to what the wire grammar below carries:
 
 - arithmetic `+ - * / %` with exact decimals; a quotient that does not terminate is taken at decimal128, as in
   every S++ calculation; `roundHalfUp|roundHalfEven|roundDown|roundUp(x, places)` (a division argument is divided
   straight to the places), `floor(x)`, `ceil(x)`, `abs(x)`, `min(x, y)`, `max(x, y)`;
+- `^`, `e`, and the numeric properties `.abs`, `.sign`, `.ln`, `.round(scale)` and `.clamp(lo, hi)`
+  use the [SPP decimal math rules](tutorial/spp-tutorial.md#numeric-operators-and-properties);
 - comparison `< <= > >= == !=`, `&& || !`, conditional `c ? x : y`;
 - references to quantum fields of positions that take part in the same entanglement (the other endpoint, or any
   participant the service conserves);
@@ -79,6 +81,8 @@ Command (`LogicalQuantumServiceCommand`, `LogicalEntanglementCommand`), field `t
 - `invocationBounds` keep their meaning, net per command, and apply to the position's resulting value.
 - The expression text is the canonical form of `AmountExpr` (fully parenthesized). Limits: 2000 characters,
   256 nodes, depth 32, intermediates up to 100 digits, the amount up to 38 digits.
+  The compiler encodes literal roots and numeric properties as internal calls such as
+  `math_root($a, 12)` and `math_ln($a)`. Use matching compiler and evaluator versions.
 - The reply of a command with `transfers` carries `appliedDeltas` next to `balances`: the net delta applied per
   touched position. The client needs them for its records, for the pre-settlement balance and to reverse the command
   (a reversal travels as fixed mutations with those deltas, which is exactly what the service stored).

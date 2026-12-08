@@ -245,8 +245,8 @@ public final class BusinessCalculationCompiler {
     public static String sourceLocation(Token token) {
         return token.getInputStream().getSourceName() + ":" + token.getLine() + ":" + (token.getCharPositionInLine() + 1);
     }
-    private static Reference reference(String name) {
-        Reference result = new CalculationReference(); result.setValue(name); return result;
+    private static CalculationReference reference(String name) {
+        var result = new CalculationReference(); result.setValue(name); return result;
     }
 
     public static AssignExpression mappedAssignment(String target, IExpression value, String location) {
@@ -285,6 +285,46 @@ public final class BusinessCalculationCompiler {
     /** Internal names of the date operators: {@code n days} (also @months, @years) and {@code d in [a, b]}. */
     public static final String DATE_DAYS = "@days", DATE_MONTHS = "@months", DATE_YEARS = "@years", DATE_IN = "@in";
 
+    private static final java.util.Set<String> NUMERIC_PROPERTIES = java.util.Set.of("abs", "sign", "ln");
+
+    private static IExpression mathReference(String path, SppDomain domain,
+                                             java.util.function.UnaryOperator<String> referenceName) {
+        var value = enumOrReference(path, domain);
+        if (value instanceof EnumValue) return value;
+        String mapped = referenceName.apply(path);
+        int dot = path.lastIndexOf('.');
+        String member = path.substring(dot + 1);
+        CalculationFunction math;
+        if (dot < 0 && path.equals("e")) {
+            math = new CalculationFunction(".e", List.of());
+        } else if (dot >= 0 && NUMERIC_PROPERTIES.contains(member)) {
+            math = new CalculationFunction("." + member, List.of(mathReference(path.substring(0, dot), domain, referenceName)));
+        } else return reference(mapped);
+        math.qualifiedReference = reference(mapped);
+        return math;
+    }
+
+    private static Literal rootDegree(SppParser.ExpressionContext rhs) {
+        while (rhs instanceof SppParser.ParenthesesExprContext parentheses) rhs = parentheses.expression();
+        if (!(rhs instanceof SppParser.DevMultModeExprContext fraction) || !fraction.getChild(1).getText().equals("/"))
+            return null;
+        var numerator = integerLiteral(fraction.expression(0));
+        var denominator = integerLiteral(fraction.expression(1));
+        if (numerator == null || denominator == null || numerator.compareTo(java.math.BigDecimal.ONE) != 0
+                || denominator.signum() <= 0) return null;
+        var result = new Literal();
+        result.setValue(denominator.toPlainString());
+        return result;
+    }
+
+    private static java.math.BigDecimal integerLiteral(SppParser.ExpressionContext expression) {
+        while (expression instanceof SppParser.ParenthesesExprContext parentheses) expression = parentheses.expression();
+        if (expression instanceof SppParser.PrimExprContext primary && primary.primaryExpr().primaryExprLiteral() != null
+                && primary.primaryExpr().primaryExprLiteral().literal().IntegerLiteral() != null)
+            return new java.math.BigDecimal(NumericJavaRenderer.normalizeLiteral(expression.getText()));
+        return null;
+    }
+
     private static Literal nullLiteral() { Literal result = new Literal(); result.setValue("null"); return result; }
 
     private static IExpression textIndex(SppParser.TextIndexContext ctx, SppDomain domain,
@@ -303,6 +343,11 @@ public final class BusinessCalculationCompiler {
         if (operator.equals("#")) {
             return new CalculationFunction(TEXT_NUMBER, List.of(textIndex(operands.get(0), domain, referenceName, filter)));
         }
+        if (operator.equals("^") && operands.get(1).expression() != null) {
+            var degree = rootDegree(operands.get(1).expression());
+            if (degree != null) return new CalculationFunction(".root",
+                    List.of(textIndex(operands.get(0), domain, referenceName, filter), degree));
+        }
         OperationExpression result = new OperationExpression();
         IOperation operation = new ArithmeticOperation();
         operation.setOperator(operator);
@@ -317,8 +362,7 @@ public final class BusinessCalculationCompiler {
                                        java.util.function.UnaryOperator<String> referenceName, boolean pure) {
             if (p.primaryExprQualified() != null) {
                 if (p.getText().equals("BLANK")) return new BlankLiteral(domain);
-                var value = enumOrReference(p.getText(), domain);
-                return value instanceof EnumValue ? value : reference(referenceName.apply(p.getText()));
+                return mathReference(p.getText(), domain, referenceName);
             }
             if (p.primaryExprLiteral() != null) {
                 Literal result = new Literal(); result.setValue(p.getText()); return result;
@@ -429,9 +473,26 @@ public final class BusinessCalculationCompiler {
                     expression(array.expression(1), domain, referenceName, false, true), null,
                     "$sppFilter_" + array.getStart().getStartIndex());
         }
-        if (ctx instanceof SppParser.MemberExprContext member && !pure) {
-            return new ArrayExpression(expression(member.expression(), domain, referenceName, false, filter),
-                    null, member.Identifier().getText(), null);
+        if (ctx instanceof SppParser.PowerExprContext power) {
+            var degree = rootDegree(power.expression(1));
+            if (degree != null) return new CalculationFunction(".root",
+                    List.of(expression(power.expression(0), domain, referenceName, pure, filter), degree));
+        }
+        if (ctx instanceof SppParser.NumericPropertyCallExprContext property) {
+            String name = property.Identifier().getText();
+            if (!java.util.Set.of("round", "clamp").contains(name))
+                throw new IllegalArgumentException("Unknown numeric property ." + name);
+            return new CalculationFunction("." + name, property.expression().stream()
+                    .map(argument -> expression(argument, domain, referenceName, pure, filter)).toList());
+        }
+        if (ctx instanceof SppParser.MemberExprContext member) {
+            var name = member.Identifier().getText();
+            if (NUMERIC_PROPERTIES.contains(name)) {
+                return new CalculationFunction("." + name,
+                        List.of(expression(member.expression(), domain, referenceName, pure, filter)));
+            }
+            if (!pure) return new ArrayExpression(expression(member.expression(), domain, referenceName, false, filter),
+                    null, name, null);
         }
         boolean filterEquality = filter && ctx instanceof SppParser.AssignExprContext && "=".equals(ctx.getChild(1).getText());
         if ((!filterEquality && ctx instanceof SppParser.AssignExprContext) || ctx instanceof SppParser.ArrayExprContext
@@ -453,7 +514,7 @@ public final class BusinessCalculationCompiler {
             if (operator.equals("++") || operator.equals("--") || operator.equals("~")) {
                 throw new IllegalArgumentException("Unsupported business operator " + operator);
             }
-            operation = List.of("+", "-", "*", "/", "%").contains(operator)
+            operation = List.of("+", "-", "*", "/", "%", "^").contains(operator)
                     ? new ArithmeticOperation() : new LogicOperation();
         }
         operation.setOperator(operator);

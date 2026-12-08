@@ -37,7 +37,7 @@ final class QuantumAmountWire {
 
     static final Set<String> FUNCTIONS = Set.of("abs", "min", "max", "floor", "ceil",
             "roundHalfUp", "roundHalfEven", "roundDown", "roundUp");
-    private static final Set<String> BINARY = Set.of("+", "-", "*", "/", "%", "<", "<=", ">", ">=", "==", "!=", "&&", "||");
+    private static final Set<String> BINARY = Set.of("+", "-", "*", "/", "%", "^", "<", "<=", ">", ">=", "==", "!=", "&&", "||");
 
     private final Host host;
     private final Map<String, String> operandNames = new LinkedHashMap<>();
@@ -118,6 +118,10 @@ final class QuantumAmountWire {
         if (expression instanceof ConditionalExpression choice)
             return "(" + node(choice.getCondition()) + " ? " + node(choice.getWhenTrue()) + " : " + node(choice.getWhenFalse()) + ")";
         if (expression instanceof CalculationFunction function) {
+            if (function.useQualifiedReference) return node(function.qualifiedReference);
+            if (com.servpp.amount.DecimalMath.arity(function.getName()) >= 0)
+                return "math_" + function.getName().substring(1) + "("
+                        + String.join(", ", function.getArguments().stream().map(this::node).toList()) + ")";
             String prefab = host.prefabReference(function.getName());
             if (prefab != null)
                 return prefab + "(" + String.join(", ", function.getArguments().stream().map(this::node).toList()) + ")";

@@ -16,7 +16,8 @@ import java.util.Set;
  * or      := and ( '||' and )*        and := cmp ( '&amp;&amp;' cmp )*
  * cmp     := add ( ('&lt;'|'&lt;='|'&gt;'|'&gt;='|'=='|'!=') add )?
  * add     := mul ( ('+'|'-') mul )*   mul := unary ( ('*'|'/'|'%') unary )*
- * unary   := ('-'|'!') unary | primary
+ * unary   := ('-'|'!') unary | power
+ * power   := primary ('^' unary)?
  * primary := number | '$' name | '@' name | name '(' args ')' | name '#' hash '(' args ')' | '(' expr ')'
  * </pre>
  *
@@ -143,6 +144,7 @@ public final class AmountExpr {
             case "*" -> bounded(x.multiply(y));
             case "/" -> bounded(divide(x, y));
             case "%" -> bounded(guard(() -> x.remainder(y)));
+            case "^" -> bounded(guard(() -> DecimalMath.pow(x, y, MAX_PRECISION)));
             case "<" -> x.compareTo(y) < 0;
             case "<=" -> x.compareTo(y) <= 0;
             case ">" -> x.compareTo(y) > 0;
@@ -184,6 +186,11 @@ public final class AmountExpr {
             List<BigDecimal> arguments = new ArrayList<>();
             for (Node argument : c.args()) arguments.add((BigDecimal) eval(argument, env, depth + 1));
             return bounded(artifact.apply(arguments));
+        }
+        if (c.name().startsWith("math_")) {
+            var args = new BigDecimal[c.args().size()];
+            for (int i = 0; i < args.length; i++) args[i] = (BigDecimal) eval(c.args().get(i), env, depth + 1);
+            return bounded(guard(() -> DecimalMath.apply(MAX_PRECISION, "." + c.name().substring(5), args)));
         }
         List<Object> args = new ArrayList<>();
         // A round of a division divides straight to the places; its operands are evaluated here, not the quotient.
@@ -243,7 +250,7 @@ public final class AmountExpr {
             case Cond c -> type(c.a());
             case Call c -> Type.NUMBER;
             case Bin b -> switch (b.op()) {
-                case "+", "-", "*", "/", "%" -> Type.NUMBER;
+                case "+", "-", "*", "/", "%", "^" -> Type.NUMBER;
                 default -> Type.BOOLEAN;
             };
         };
@@ -406,7 +413,12 @@ public final class AmountExpr {
                 expect(x, Type.BOOLEAN, "the operand of !");
                 return count(new Not(x), depth);
             }
-            return primary(depth);
+            Node left = primary(depth);
+            if (!accept("^")) return left;
+            Node right = unary(depth + 1);
+            expect(left, Type.NUMBER, "an operand of ^");
+            expect(right, Type.NUMBER, "an operand of ^");
+            return count(new Bin("^", left, right), depth);
         }
 
         private Node primary(int depth) {
@@ -443,9 +455,10 @@ public final class AmountExpr {
                 }
                 for (Node argument : args) expect(argument, Type.NUMBER, "an argument of " + name);
                 if (hash == null) {
-                    boolean one = BUILTIN_ARITY_1.contains(name), two = BUILTIN_ARITY_2.contains(name);
-                    if (!one && !two) throw invalid("unknown function " + name);
-                    if (args.size() != (one ? 1 : 2)) throw invalid(name + " takes " + (one ? 1 : 2) + " arguments");
+                    int arity = name.startsWith("math_") ? DecimalMath.arity("." + name.substring(5))
+                            : BUILTIN_ARITY_1.contains(name) ? 1 : BUILTIN_ARITY_2.contains(name) ? 2 : -1;
+                    if (arity < 0) throw invalid("unknown function " + name);
+                    if (args.size() != arity) throw invalid(name + " takes " + arity + " arguments");
                 }
                 return count(new Call(name, hash, List.copyOf(args)), depth);
             }

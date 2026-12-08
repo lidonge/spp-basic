@@ -11,7 +11,7 @@ import static com.servpp.calc.CalcTree.*;
 
 /** Checks canonical calculate and pool objects without depending on the SPP parser or a deployment runtime. */
 public final class PushdownVerifier {
-    private static final Set<String> ARITHMETIC = Set.of("+", "-", "*", "/", "%");
+    private static final Set<String> ARITHMETIC = Set.of("+", "-", "*", "/", "%", "^");
     private static final Set<String> COMPARISON = Set.of("==", "!=", "<", "<=", ">", ">=");
     private static final Set<String> MODES = Set.of("in", "out", "inout");
 
@@ -412,9 +412,10 @@ public final class PushdownVerifier {
                 shape(node, at, "kind", "name", "args");
                 String name = text(node, "name");
                 List<Map<String, Object>> args = list(node, "args");
-                if (!CalcInterpreter.NUMERIC.contains(name) && !prefabs.containsKey(name))
+                int arity = CalcInterpreter.numericArity(name);
+                if (arity < 0 && !prefabs.containsKey(name))
                     throw fail("PREFAB_UNDECLARED", at, "No verified prefab " + name);
-                if (CalcInterpreter.NUMERIC.contains(name) && args.size() != (Set.of("abs", "floor", "ceil").contains(name) ? 1 : 2))
+                if (arity >= 0 && args.size() != arity)
                     throw fail(code, at, "Incorrect arity for " + name);
                 for (var arg : args) if (!numeric(expression(arg, bindings, amount, at)))
                     throw fail(code, at, "A decimal argument is required for " + name);

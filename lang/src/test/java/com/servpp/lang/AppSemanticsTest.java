@@ -14305,6 +14305,27 @@ public class AppSemanticsTest {
     }
 
     @Test
+    public void balanceDependentMathPreservesTheLiteralRootOnTheWire() throws Exception {
+        var domain = compileDomain("""
+                domain cashflow;
+                Role Payer { quantum BigDecimal(38,34) balance; }
+                Role Payee { quantum BigDecimal(38,34) balance; }
+                quantum update pay(Payer, Payee) {
+                    Payer.balance -> Payee.balance : (Payer.balance ^ (1/12)).ln.abs;
+                }
+                """, """
+                domain cashflow;
+                quantumStore ledger { attribute Payer.balance; attribute Payee.balance; }
+                scope { local { quantum resource(funds, Payer.balance, Payee.balance) pay; } }
+                """);
+        var errors = domain.validateBusinessCalculations();
+        assertTrue(errors.toString(), errors.isEmpty());
+        var service = (SppService) domain.getSppClass("Pay");
+        String java = service.getPhysicalJavaStatements().getFirst().getJavaStatement();
+        assertTrue(java, java.contains("math_abs(math_ln((math_root($q0, 12))))"));
+    }
+
+    @Test
     public void aBalanceDependentAmountIsLoweredWithParametersConditionalsAndFunctions() throws Exception {
         var domain = compileDomain("""
                 domain cashflow;

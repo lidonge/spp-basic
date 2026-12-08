@@ -20,6 +20,34 @@ import static org.junit.Assert.assertEquals;
 public class NativeScenarioRequestTest {
     @Rule public TemporaryFolder temporary = new TemporaryFolder();
 
+    @Test public void nativeCalculateExecutesMathAndReportsBusinessErrors() throws Throwable {
+        var source = temporary.newFolder().toPath();
+        Files.writeString(source.resolve("mathcase.spp"), """
+                domain mathcase;
+                Role Input {
+                    int base;
+                    int exponent;
+                    BigDecimal(38,0) power;
+                    BigDecimal(38,34) logarithm;
+                }
+                atomic calculate evaluate(Input) {
+                    Input.power = Input.base ^ Input.exponent;
+                    Input.logarithm = Input.base.ln;
+                }
+                Scenario serial computeMath(Input) { evaluate; }
+                """);
+        Files.writeString(source.resolve("mathcase.app"), """
+                domain mathcase;
+                application testApp { environment testing { deploy mathcase; } }
+                scope { local { evaluate; computeMath; } }
+                """);
+        var suite = temporary.newFile("math.spptest").toPath();
+        try (var resource = getClass().getResourceAsStream("/math-operators/math.spptest")) {
+            Files.write(suite, java.util.Objects.requireNonNull(resource).readAllBytes());
+        }
+        assertEquals(3, runNativeSuite(source, suite));
+    }
+
     @Test public void nativeRequestsFollowTheScenarioInputHeaderBinding() throws Throwable {
         var source = temporary.newFolder().toPath();
         Files.writeString(source.resolve("quota.spp"), """
@@ -69,6 +97,10 @@ public class NativeScenarioRequestTest {
                     expect reply.AppHeader.globalSerialNumber != null;
                 }
                 """);
+        assertEquals(4, runNativeSuite(source, suite));
+    }
+
+    private int runNativeSuite(java.nio.file.Path source, java.nio.file.Path suite) throws Throwable {
         var output = temporary.getRoot().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),
                 "--environment", "testing"});
@@ -108,7 +140,7 @@ public class NativeScenarioRequestTest {
                 }
                 executed++;
             }
-            assertEquals(4, executed);
+            return executed;
         } finally {
             thread.setContextClassLoader(previous);
         }

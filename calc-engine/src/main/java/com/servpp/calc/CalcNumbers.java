@@ -1,5 +1,7 @@
 package com.servpp.calc;
 
+import com.servpp.amount.AmountException;
+import com.servpp.amount.DecimalMath;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.math.RoundingMode;
@@ -42,8 +44,23 @@ public final class CalcNumbers {
             case "*" -> left.multiply(right);
             case "/" -> divide(left, right);
             case "%" -> left.remainder(right);
+            case "^" -> mathematical(() -> DecimalMath.pow(left, right, LIMIT));
             default -> throw new IllegalArgumentException("Unknown decimal operator " + operator);
         });
+    }
+
+    public static BigDecimal math(String name, BigDecimal... args) {
+        for (BigDecimal arg : args) bounded(arg);
+        return mathematical(() -> DecimalMath.apply(LIMIT, name, args));
+    }
+
+    private static BigDecimal mathematical(java.util.function.Supplier<BigDecimal> action) {
+        try {
+            return bounded(action.get());
+        } catch (AmountException failure) {
+            if (failure.numericBudget()) throw new ArithmeticException(OVERFLOW);
+            throw new CalcRejection(failure.code());
+        }
     }
 
     private static BigDecimal divide(BigDecimal left, BigDecimal right) {

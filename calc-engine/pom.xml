@@ -9,6 +9,11 @@
     <artifactId>calc-engine</artifactId>
     <dependencies>
         <dependency>
+            <groupId>com.servpp</groupId>
+            <artifactId>amount-expr</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>com.google.protobuf</groupId>
             <artifactId>protobuf-java</artifactId>
             <version>3.25.5</version>

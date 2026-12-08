@@ -2,15 +2,21 @@ grammar JavaExpr;
 
 import Base;
 
+@parser::members {
+    private boolean businessMath() { return getRuleIndex("calculationFunction") >= 0; }
+}
+
 expression
     :   textReceiver '<' (textIndex | textIndex? ':' textIndex?) '>' # substringExpr
     |   primaryExpr # primExpr
     |   '(' expression ')' # parenthesesExpr
     |   '[' expression ',' expression ']' # rangeExpr
     |   expression '[' expression ']' # arrayExpr
+    |   expression {businessMath()}? '.' Identifier '(' expression (',' expression)* ')' # numericPropertyCallExpr
     |   expression '.' Identifier # memberExpr
     |   expression ('++' | '--') # rightIncDecExpr
     |   expression {java.util.Set.of("day", "days", "month", "months", "year", "years").contains(getCurrentToken().getText())}? Identifier # quantityExpr
+    |   <assoc=right> expression {businessMath()}? '^' expression # powerExpr
     |   ('+'|'-'|'++'|'--') expression # leftIncDecAndSignExpr
     |   '#' expression # textNumberExpr
     |   ('~'|'!') expression # bitAndLogicNotExpr
@@ -21,7 +27,7 @@ expression
     |   expression {"in".equals(getCurrentToken().getText())}? Identifier expression # inExpr
     |   expression ('==' | '!=' | '~=') expression # logicEqualsExpr
     |   expression '&' expression # bitAndExpr
-    |   expression '^' expression # bitXorExpr
+    |   expression {!businessMath()}? '^' expression # bitXorExpr
     |   expression '|' expression # bitOrExpr
     |   expression '&&' expression # logicAndExpr
     |   expression '||' expression # logicOrExpr
@@ -34,7 +40,7 @@ expression
         |   '/='
         |   '&='
         |   '|='
-        |   '^='
+        |   {!businessMath()}? '^='
         |   '>>='
         |   '>>>='
         |   '<<='
@@ -55,6 +61,7 @@ textReceiver
 textIndex
     :   '(' expression ')'
     |   primaryExpr
+    |   <assoc=right> textIndex {businessMath()}? '^' textIndex
     |   ('+'|'-') textIndex
     |   '#' textIndex
     |   textIndex ('*'|'/'|'%') textIndex

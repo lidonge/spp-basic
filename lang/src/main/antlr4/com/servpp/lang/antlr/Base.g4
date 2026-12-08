@@ -1,5 +1,23 @@
 grammar Base;
 
+@lexer::members {
+    // Let 2.ln start with an integer followed by a member dot, while retaining decimal literals such as 2.
+    private boolean numericPropertyFollows() {
+        String property = switch (_input.LA(1)) {
+            case 'a' -> "abs";
+            case 'c' -> "clamp";
+            case 'l' -> "ln";
+            case 'r' -> "round";
+            case 's' -> "sign";
+            default -> null;
+        };
+        if (property == null) return false;
+        for (int i = 0; i < property.length(); i++)
+            if (_input.LA(i + 1) != property.charAt(i)) return false;
+        return !Character.isJavaIdentifierPart(_input.LA(property.length() + 1));
+    }
+}
+
 qualifiedName
     : Identifier ('[' ']')* ('.' Identifier ('[' ']')*)*
     ;
@@ -181,7 +199,7 @@ FloatingPointLiteral
 
 fragment
 DecimalFloatingPointLiteral
-    :   Digits '.' Digits? ExponentPart? FloatTypeSuffix?
+    :   Digits '.' {!numericPropertyFollows()}? Digits? ExponentPart? FloatTypeSuffix?
     |   '.' Digits ExponentPart? FloatTypeSuffix?
     |   Digits ExponentPart FloatTypeSuffix?
     |   Digits FloatTypeSuffix

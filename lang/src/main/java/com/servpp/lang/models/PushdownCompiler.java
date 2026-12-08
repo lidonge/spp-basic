@@ -535,6 +535,7 @@ public final class PushdownCompiler {
             case CalculationFunction function -> {
                 String name = function.getName();
                 var args = function.getArguments();
+                if (function.useQualifiedReference) yield expression(function.qualifiedReference, symbols, at, amount);
                 if (name.equals("append") && args.size() == 2 && !amount) {
                     var target = args.getFirst();
                     Map<String, Object> collection;
@@ -546,7 +547,7 @@ public final class PushdownCompiler {
                     yield object("kind", "append", "target", collection,
                             "value", expression(args.get(1), symbols, at, false));
                 }
-                if (!CalcInterpreter.NUMERIC.contains(name)) {
+                if (CalcInterpreter.numericArity(name) < 0) {
                     var prefab = domain.findPrefab(name);
                     if (prefab != null && prefab.artifact() != null) prefabs.put(name, prefab.artifact().hash());
                     else add(at, name.equals("append") && amount ? "AMOUNT" : "PREFAB_UNDECLARED",
@@ -558,7 +559,7 @@ public final class PushdownCompiler {
             case IOperationExpression operation -> {
                 String operator = operation.getOperation().getOperator();
                 if (operator.equals("(")) yield expression(operation.getRight(), symbols, at, amount);
-                var accepted = amount ? Set.of("+", "-", "*", "/", "%") : Set.of("+", "-", "*", "/", "%",
+                var accepted = amount ? Set.of("+", "-", "*", "/", "%", "^") : Set.of("+", "-", "*", "/", "%", "^",
                         "==", "!=", "<", "<=", ">", ">=", "!", "&&", "||");
                 if (!accepted.contains(operator)) add(at, amount ? "AMOUNT" : "STATEMENT", "Unsupported operator " + operator);
                 var right = expression(operation.getRight(), symbols, at, amount);

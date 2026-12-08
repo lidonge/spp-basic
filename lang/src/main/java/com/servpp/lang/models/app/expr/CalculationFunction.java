@@ -7,6 +7,9 @@ import java.util.List;
 public final class CalculationFunction extends Expression {
     private final String name;
     private final List<IExpression> arguments;
+    // A dotted name can denote an existing attribute. Resolve it before interpreting a suffix as a property.
+    public CalculationReference qualifiedReference;
+    public boolean useQualifiedReference;
     /** {@code file:line:column} of the call, when it was written in source. */
     public String sourceLocation;
 
@@ -14,8 +17,8 @@ public final class CalculationFunction extends Expression {
         this.name = name;
         this.arguments = List.copyOf(arguments);
     }
-    public String getName() { return name; }
-    public List<IExpression> getArguments() { return arguments; }
+    public String getName() { return useQualifiedReference ? ".reference" : name; }
+    public List<IExpression> getArguments() { return useQualifiedReference ? List.of(qualifiedReference) : arguments; }
     @Override public String getExpr() { throw new IllegalStateException("Calculation functions require PHY lowering."); }
     @Override public void check(SppDomain domain) { }
 }

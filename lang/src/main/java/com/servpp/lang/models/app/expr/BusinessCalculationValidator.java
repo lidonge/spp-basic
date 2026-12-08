@@ -90,7 +90,14 @@ public final class BusinessCalculationValidator {
                 memberReferences(choice.getWhenTrue(), path, element, found);
                 memberReferences(choice.getWhenFalse(), path, element, found);
             }
-            case CalculationFunction function -> function.getArguments().forEach(argument -> memberReferences(argument, path, element, found));
+            case CalculationFunction function -> {
+                var qualified = function.qualifiedReference;
+                String prefix = path + ".";
+                if (qualified != null && qualified.getValue().startsWith(prefix)
+                        && element.getField(qualified.getValue().substring(prefix.length())) != null)
+                    function.useQualifiedReference = true;
+                function.getArguments().forEach(argument -> memberReferences(argument, path, element, found));
+            }
             case IOperationExpression operation -> {
                 memberReferences(operation.getLeft(), path, element, found);
                 memberReferences(operation.getRight(), path, element, found);
@@ -740,6 +747,29 @@ public final class BusinessCalculationValidator {
                     ? conditional.getWhenTrue().getReturnType() : conditional.getWhenFalse().getReturnType());
             return a == Kind.NULL ? b : a;
         }
+        if (value instanceof CalculationFunction math && math.qualifiedReference != null) {
+            var reference = math.qualifiedReference;
+            math.useQualifiedReference = reference.boundMemberField != null || resolve(reference.getValue()) != null
+                    || filters.stream().anyMatch(
+                    filter -> filter.source.getReturnType() instanceof SppClass element && element.getField(reference.getValue()) != null);
+            if (math.useQualifiedReference) {
+                Kind kind = type(reference);
+                math.setReturnType(reference.getReturnType());
+                return kind;
+            }
+        }
+        if (value instanceof CalculationFunction math && com.servpp.amount.DecimalMath.arity(math.getName()) >= 0) {
+            String name = math.getName();
+            int arity = com.servpp.amount.DecimalMath.arity(name);
+            if (math.getArguments().size() != arity) error(name + " requires " + Math.max(0, arity - 1) + " argument(s).");
+            for (IExpression argument : math.getArguments()) {
+                Kind kind = type(argument);
+                if (kind != Kind.NUMBER || dimensions(argument) != 0)
+                    error(name + " requires scalar NUMBER operands. Found " + kind + ".");
+            }
+            math.setReturnType(new SppCompilationUnit(name.equals(".sign") ? "int" : "decimal"));
+            return Kind.NUMBER;
+        }
         if (value instanceof CalculationFunction function && TEXT_OPERATORS.contains(function.getName())) {
             return textOperator(function);
         }
@@ -866,6 +896,13 @@ public final class BusinessCalculationValidator {
                     || right == Kind.NULL && nullableReference(operation.getLeft());
             if (!boxedNullComparison && !compatible(left, right) && !compatible(right, left)) { error("Equality operands have incompatible types."); }
             return Kind.BOOLEAN;
+        }
+        if (operator.equals("^")) {
+            if (left != Kind.NUMBER || right != Kind.NUMBER || dimensions(operation.getLeft()) != 0
+                    || dimensions(operation.getRight()) != 0)
+                error("Operator ^ requires scalar NUMBER operands. Found " + left + " and " + right + ".");
+            ((Expression)value).setReturnType(new SppCompilationUnit("decimal"));
+            return Kind.NUMBER;
         }
         if (Set.of(Kind.DATE, Kind.QUANTITY, Kind.SPAN).contains(left) || Set.of(Kind.DATE, Kind.QUANTITY, Kind.SPAN).contains(right)) {
             if (!(operator.equals("+") && (left == Kind.STRING || right == Kind.STRING)))
@@ -1049,7 +1086,7 @@ public final class BusinessCalculationValidator {
         if (value instanceof Reference reference) {
             SppLocalVar field = resolve(reference.getValue()); return field == null ? 0 : field.getArrayDimension();
         }
-        if (value instanceof CalculationFunction function && Set.of("copy", "append").contains(function.getName()) && !function.getArguments().isEmpty()) {
+        if (value instanceof CalculationFunction function && Set.of("copy", "append", ".reference").contains(function.getName()) && !function.getArguments().isEmpty()) {
             return dimensions(function.getArguments().get(0));
         }
         if (value instanceof ConditionalExpression conditional) { return dimensions(conditional.getWhenTrue()); }

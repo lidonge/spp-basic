@@ -16,6 +16,7 @@ import com.servpp.lang.models.app.NumericBinding;
 /** Lowers the original mathematical AST using the selected physical field types. */
 public final class NumericJavaRenderer {
     private static final String NUMBERS = "com.servpp.service.numeric.ExactNumbers";
+    private static final String MATH = "com.servpp.service.runtime.BusinessChecks";
     private static final String CHECKED = "com.servpp.calc.CalcNumbers";
     private final SppService service;
     private int temporary;
@@ -559,6 +560,7 @@ public final class NumericJavaRenderer {
                     + " : " + expression(conditional.getWhenFalse()) + ")";
         }
         if (expression instanceof CalculationFunction function) {
+            if (function.useQualifiedReference) return expression(function.qualifiedReference);
             if (function.getName().equals("append")) {
                 return "com.servpp.service.runtime.ParticipantCollections.append(" + expression(function.getArguments().get(0))
                         + ", " + roleValue(function.getArguments().get(1), function.getReturnType(), 0) + ")";
@@ -872,6 +874,7 @@ public final class NumericJavaRenderer {
     }
 
     private String arithmetic(String operator, String left, String right) {
+        if ("^".equals(operator)) return MATH + ".power(" + checked() + ", " + left + ", " + right + ")";
         if (checked()) return CHECKED + ".binary(\"" + operator + "\", " + left + ", " + right + ")";
         if ("/".equals(operator)) return NUMBERS + ".divide(" + left + ", " + right + ")";
         String method = arithmeticMethod(operator);
@@ -976,6 +979,7 @@ public final class NumericJavaRenderer {
     private boolean numeric(IExpression expression) {
         if (expression instanceof ArrayExpression array)
             return array.field != null && NumericBinding.isNumeric(array.field.getType().getName());
+        if (expression instanceof CalculationFunction function && function.useQualifiedReference) return numeric(function.qualifiedReference);
         if (expression instanceof CalculationFunction function) { return !java.util.Set.of("copy", "append", "isGregorianDate", "isAsciiDigits", "sameFacts").contains(function.getName())
                 && !TEXT_VALUES.contains(function.getName()) && !DATE_VALUES.contains(function.getName()); }
         if (expression instanceof ConditionalExpression conditional) {
@@ -993,7 +997,7 @@ public final class NumericJavaRenderer {
             String operator = operation.getOperation().getOperator();
             if ("(".equals(operator)) { return numeric(operation.getRight()); }
             if (operation instanceof OperationExpression date && date.dateOp != null) return date.dateOp == OperationExpression.DateOp.DIVIDE;
-            return java.util.Set.of("+", "-", "*", "/", "%").contains(operator)
+            return java.util.Set.of("+", "-", "*", "/", "%", "^").contains(operator)
                     && (operation.getLeft() == null || numeric(operation.getLeft())) && numeric(operation.getRight());
         }
         return false;
@@ -1041,12 +1045,20 @@ public final class NumericJavaRenderer {
             String right = adapted(operation.getRight(), adapter);
             return operator.equals("-") ? call + ".negate(" + right + ")" : right;
         }
+        if ("^".equals(operator)) return call + ".literal((" + decimal(expression) + ").toPlainString())";
         return call + "." + arithmeticMethod(operator) + "(" + adapted(operation.getLeft(), adapter) + ", " + adapted(operation.getRight(), adapter) + ")";
     }
 
     private String function(CalculationFunction function, String adapter) {
         var args = function.getArguments();
         String name = function.getName();
+        if (function.useQualifiedReference)
+            return adapter == null ? decimal(function.qualifiedReference) : adapted(function.qualifiedReference, adapter);
+        if (com.servpp.amount.DecimalMath.arity(name) >= 0) {
+            String arguments = args.stream().map(argument -> ", " + decimal(argument)).collect(java.util.stream.Collectors.joining());
+            String value = MATH + ".numericProperty(" + checked() + ", \"" + name + "\"" + arguments + ")";
+            return adapter == null ? value : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
+        }
         var domain = service.getDeclaringDomain();
         var prefab = domain == null ? null : domain.findPrefab(name);
         if (prefab != null && prefab.artifact() != null) {

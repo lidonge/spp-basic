@@ -457,6 +457,27 @@ If a calculation may lose fractional digits at a target with a scale and
 no rounding mode, the compiler warns and uses `DOWN`. Choose the mode in
 SPP so the same business rule applies across PHY representations.
 
+### Numeric operators and properties
+
+Use `^` for powers in SPP business expressions. It binds more tightly than
+`*`, `/`, `%`, and unary minus, and associates to the right.
+`2 ^ 3 ^ 2` is `512`, `-2 ^ 2` is `-4`, and `10 ^ -3` is `0.001`.
+Integer powers are exact for nonnegative exponents. A negative exponent takes
+the reciprocal, using the same 34-significant-digit, half-even decimal context
+as non-integer powers and logarithms. Zero to a negative power and a negative
+base with a non-integer exponent reject with `QUANTUM_AMOUNT_ARITHMETIC`.
+The literal fraction in `x ^ (1/12)` requests a twelfth root directly.
+`x ^ 0.5` requests a square root.
+
+Use `e` for Euler's number and `x.ln` for the natural logarithm of a positive
+number. A nonpositive logarithm argument uses the same rejection code.
+`x.abs` returns the absolute value, `x.sign` returns `-1`, `0` or `1`,
+`x.round(scale)` rounds half-even at the specified decimal scale, and
+`x.clamp(lo, hi)` bounds a value to an inclusive interval with `lo <= hi`.
+These operators and properties take scalar numbers. The existing rounding
+functions, `min(a, b)` and `max(a, b)` are available, and `%` computes the
+remainder. The power operator replaces the former XOR syntax in business expressions.
+
 ### Work with text
 
 SPP has no string functions. Text is handled with a few operators:

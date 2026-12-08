@@ -7,6 +7,31 @@ import static org.junit.Assert.*;
 
 public class BusinessCalculationSemanticsTest {
     private static final String ROLE = "domain rules; Enum Fault { bad, rejected, INVALID } Role Values { double a; double b; boolean allowed; String label; } ";
+    @Test public void mathRequiresScalarNumbersAndPreservesDeclaredNames() throws Exception {
+        String source = """
+                domain rules;
+                Role Values { Date start; Date finish; BigDecimal value; BigDecimal[] values; String abs; }
+                """;
+        for (var test : java.util.Map.of(
+                "v.start ^ 2", "DATE", "2 ^ (3 days)", "QUANTITY",
+                "(v.finish - v.start).ln", "SPAN", "v.start ^ (1/3)", "DATE",
+                "v.start.round(2)", "DATE", "v.value.clamp(v.start, 3)", "DATE",
+                "v.values.sign", "scalar NUMBER").entrySet()) {
+            var errors = compile(source + "atomic calculate math(Values v) { v.value = " + test.getKey() + "; }")
+                    .validateAppDeclarations();
+            assertTrue(test + " " + errors, errors.stream()
+                    .anyMatch(error -> error.contains("scalar NUMBER") && error.contains(test.getValue())));
+        }
+        var domain = compile(source + """
+                atomic calculate math(Values v) {
+                    int e = 2;
+                    if (v.abs == "OK") { v.value = e ^ 3; }
+                    v.value = v.value.abs.clamp(1, 3).round(0);
+                }
+                """);
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+    }
+
     @Test public void constructsEnumValuesFromScalarStringExpressions() throws Exception {
         var domain = compile("""
                 domain rules;

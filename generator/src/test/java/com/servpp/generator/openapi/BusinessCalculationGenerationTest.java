@@ -13,6 +13,23 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class BusinessCalculationGenerationTest {
+    @Test public void mathOperatorsGenerateExactDecimalJava() throws Exception {
+        var domain = compile("""
+                int n = 3;
+                v.a = -v.b^2 + 2^n^2 + 10^-3;
+                v.allowed = v.a == 508.001 && v.b.ln > 0 &&
+                        2^(1/12) == 1.059463094359295264561825294946342 &&
+                        e^1 == 2.718281828459045235360287471352662;
+                v.a = (-1.245).abs.round(2).clamp(1, 1.5) + (-5).sign;
+                """, "numeric double as BigDecimal;");
+        String java = statements(domain);
+        assertTrue(java, java.contains("BusinessChecks.power(") && java.contains("\".root\"") && java.contains("\".ln\""));
+        assertFalse(java, java.contains("Math.pow"));
+        var result = execute(domain, "java.math.BigDecimal", BigDecimal.TWO, BigDecimal.ZERO, BigDecimal.ZERO);
+        assertEquals(new BigDecimal("0.24"), result[0]);
+        assertEquals(true, result[1]);
+    }
+
     @Test public void participantSnapshotsCopyObjectsAndArrayElementsWithoutAliasing() throws Exception {
         Path source = Files.createTempFile("spp-copy", ".spp");
         Files.writeString(source, """

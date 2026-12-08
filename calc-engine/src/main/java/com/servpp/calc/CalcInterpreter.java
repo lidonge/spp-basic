@@ -18,6 +18,11 @@ public final class CalcInterpreter {
     public static final Set<String> NUMERIC = Set.of("roundUp", "roundDown", "roundHalfUp", "roundHalfEven",
             "floor", "ceil", "abs", "min", "max");
 
+    public static int numericArity(String name) {
+        if (NUMERIC.contains(name)) return Set.of("abs", "floor", "ceil").contains(name) ? 1 : 2;
+        return com.servpp.amount.DecimalMath.arity(name);
+    }
+
     @FunctionalInterface
     public interface Prefabs {
         BigDecimal evaluate(String name, String hash, List<BigDecimal> arguments);
@@ -513,6 +518,11 @@ public final class CalcInterpreter {
             };
         }
         var operands = args.stream().map(arg -> compileExpression(arg, prefabs, scope)).toList();
+        if (com.servpp.amount.DecimalMath.arity(name) >= 0) return (engine, frame) -> {
+            var values = new BigDecimal[operands.size()];
+            for (int i = 0; i < values.length; i++) values[i] = operands.get(i).decimal(engine, frame);
+            return CalcNumbers.math(name, values);
+        };
         return switch (name) {
             case "abs" -> (engine, frame) -> operands.getFirst().decimal(engine, frame).abs();
             case "min" -> (engine, frame) -> operands.getFirst().decimal(engine, frame).min(operands.get(1).decimal(engine, frame));

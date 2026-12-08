@@ -898,9 +898,12 @@ public final class HostedPushJava {
     }
 
     private static IExpression unwrap(IExpression expr) {
-        while (expr instanceof IOperationExpression operation && operation.getLeft() == null
-                && "(".equals(operation.getOperation().getOperator())) expr = operation.getRight();
-        return expr;
+        return switch (expr) {
+            case CalculationFunction call when call.useQualifiedReference -> unwrap(call.qualifiedReference);
+            case IOperationExpression operation when "(".equals(operation.getOperation().getOperator()) ->
+                    unwrap(operation.getRight());
+            case null, default -> expr;
+        };
     }
 
     /** A long field as a Java long, or null when the expression is not a plain integer field reference. */
@@ -1015,7 +1018,8 @@ public final class HostedPushJava {
                             .collect(Collectors.joining(", ")) + ")"
                     : "call.create(new " + javaType(value.getReturnType()) + "())";
             case ArrayExpression array -> selection(array, scope);
-            case CalculationFunction function -> function(function, scope);
+            case CalculationFunction function -> function.useQualifiedReference
+                    ? expression(function.qualifiedReference, scope) : function(function, scope);
             case IOperationExpression operation -> operation(operation, scope);
             case null, default -> throw unsupported("expression " + expression);
         };
@@ -1441,7 +1445,7 @@ public final class HostedPushJava {
                 if (aUnits != null && bUnits != null) return "(" + aUnits + " " + operator + " " + bUnits + ")";
             }
             if (decimalDefault != null && numericExpression(left) && numericExpression(right)
-                    && !"null".equals(a) && !"null".equals(b)) {
+                    && !containsDecimalMath(left) && !containsDecimalMath(right) && !"null".equals(a) && !"null".equals(b)) {
                 var first = fixed(left, scope);
                 var second = fixed(right, scope);
                 int common = Math.max(first.scale, second.scale);
@@ -1484,6 +1488,9 @@ public final class HostedPushJava {
     private String function(CalculationFunction function, LinkedHashMap<String, SppLocalVar> scope) {
         var args = function.getArguments();
         String name = function.getName();
+        if (com.servpp.amount.DecimalMath.arity(name) >= 0)
+            return "com.servpp.calc.CalcNumbers.math(" + quote(name)
+                    + args.stream().map(arg -> ", " + expression(arg, scope)).collect(Collectors.joining()) + ")";
         if (List.of("abs", "min", "max").contains(name))
             return "(" + expression(args.getFirst(), scope) + ")." + name + "("
                     + (args.size() == 1 ? "" : expression(args.get(1), scope)) + ")";
@@ -1507,6 +1514,7 @@ public final class HostedPushJava {
     }
 
     private static String arithmetic(String operator, String a, String b) {
+        if ("^".equals(operator)) return "com.servpp.calc.CalcNumbers.binary(\"^\", " + a + ", " + b + ")";
         if ("/".equals(operator)) return "HostedPushNumbers.divide(" + a + ", " + b + ")";
         String name = switch (operator) {
             case "+" -> "add";
@@ -1815,6 +1823,8 @@ public final class HostedPushJava {
     private Fixed fixedAssignmentF(Reference target, IExpression right, String compound,
                                    LinkedHashMap<String, SppLocalVar> scope, int scale) {
         if (compound == null) return fixedAtF(right, scope, scale);
+        if (containsDecimalMath(right))
+            return fixedDecimal(arithmetic(compound, expression(target, scope), expression(right, scope)), scale);
         var left = fixed(target, scope);
         var value = fixed(right, scope);
         return scaledF(fixedBinary(compound, left, value, scale), scale);
@@ -1825,11 +1835,46 @@ public final class HostedPushJava {
     }
 
     private Fixed fixedAtF(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int scale) {
+        if (containsDecimalMath(expr)) {
+            String square = exactSquare(unwrap(expr), scope, scale);
+            if (square != null) return new Fixed(fixedCall("word", square), scale, Node.of("integral", square));
+            return fixedDecimal(expression(expr, scope), scale);
+        }
         if (unwrap(expr) instanceof IOperationExpression op && op.getLeft() != null) {
             return scaledF(fixedBinary(op.getOperation().getOperator(), fixed(op.getLeft(), scope),
                     fixed(op.getRight(), scope), scale), scale);
         }
         return scaledF(fixed(expr, scope), scale);
+    }
+
+    private String exactSquare(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int scale) {
+        if (decimalDefault == null || decimalDefault.wide()
+                || !(expr instanceof IOperationExpression power) || !"^".equals(power.getOperation().getOperator())
+                || !(unwrap(power.getRight()) instanceof Literal exponent) || !"2".equals(exponent.getValue())
+                || !(unwrap(power.getLeft()) instanceof Reference base)) return null;
+        Integer sourceScale = unitsScale(base, scope);
+        if (sourceScale == null || sourceScale * 2 > scale) return null;
+        var word = wordExpression(base, scope, sourceScale, false);
+        if (word == null || word.digits * 2 + scale - sourceScale * 2 > 18) return null;
+        return rescaleWord(new Scaled("(" + word.code + " * " + word.code + ")", sourceScale * 2), scale);
+    }
+
+    private static Fixed fixedDecimal(String value, int scale) {
+        String code = "PushDecimal.Int128.of(com.servpp.calc.CalcNumbers.storage("
+                + value + ", 38, " + scale + ", false).unscaledValue())";
+        return new Fixed(code, scale, Node.of("local", code));
+    }
+
+    private static boolean containsDecimalMath(IExpression expr) {
+        return switch (expr) {
+            case CalculationFunction call -> com.servpp.amount.DecimalMath.arity(call.getName()) >= 0
+                    || call.getArguments().stream().anyMatch(HostedPushJava::containsDecimalMath);
+            case IOperationExpression op -> "^".equals(op.getOperation().getOperator())
+                    || containsDecimalMath(op.getLeft()) || containsDecimalMath(op.getRight());
+            case ConditionalExpression choice -> containsDecimalMath(choice.getCondition())
+                    || containsDecimalMath(choice.getWhenTrue()) || containsDecimalMath(choice.getWhenFalse());
+            case null, default -> false;
+        };
     }
 
     private Fixed fixed(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
@@ -2846,9 +2891,9 @@ public final class HostedPushJava {
         return switch (expression) {
             case Literal literal -> !List.of("null", "true", "false").contains(literal.getValue())
                     && !literal.getValue().startsWith("\"") && !literal.getValue().startsWith("'");
-            case CalculationFunction ignored -> true;
+            case CalculationFunction call -> !call.useQualifiedReference || numericExpression(call.qualifiedReference);
             case ConditionalExpression choice -> numericExpression(choice.getWhenTrue()) && numericExpression(choice.getWhenFalse());
-            case IOperationExpression operation -> List.of("+", "-", "*", "/", "%", "(")
+            case IOperationExpression operation -> List.of("+", "-", "*", "/", "%", "^", "(")
                     .contains(operation.getOperation().getOperator())
                     && (!(operation instanceof OperationExpression array) || array.collectionDimension == 0)
                     && (operation.getLeft() == null || numericExpression(operation.getLeft()))

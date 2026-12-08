@@ -180,6 +180,22 @@ public class PushdownCompilerTest {
                         && diagnostic.line() >= 1 && diagnostic.column() >= 1));
     }
 
+    @Test public void decimalMathSurvivesCheckedPushdown() throws Exception {
+        Path root = temp.newFolder().toPath();
+        String spp = SPP.replace(LOOP, """
+                answer.value = (operands.left ^ (1/12)).ln + e^1;
+                """);
+        generate(root, source(root, spp, APP));
+        var calc = read(root.resolve(CATALOG).resolve("calcs/measure.calc"));
+        var pool = read(root.resolve(CATALOG).resolve("pools/pool.pool"));
+        var input = object("operands", object("left", new BigDecimal("2"), "operation", new BigDecimal("-1")),
+                "cells", List.of(), "answer", Map.of());
+        var result = CalcInterpreter.execute(calc, pool, "readPool", input, null,
+                new CalcBudget(CalcBudget.MAX_STEPS, CalcBudget.MAX_LEGS));
+        var expected = AmountExpr.parse("math_ln(math_root(2, 12)) + math_e() ^ 1").evaluate(null);
+        assertEquals(0, expected.compareTo((BigDecimal) map(result.parameters(), "answer").get("value")));
+    }
+
     @Test public void generatedJavaMatchesInterpreterForFixedSeedAndDecimalBoundaries() throws Exception {
         Path root = temp.newFolder().toPath();
         GeneratedDatabaseFixture.run(root, source(root, SPP, APP), "calc", Differential.class, root.resolve(CATALOG).toString());

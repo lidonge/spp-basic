@@ -1,0 +1,19 @@
+domain mathcase;
+application testApp;
+
+test "A decimal power and logarithm produce the expected results" scenario computeMath {
+    request { input = { base = 2; exponent = 9 } }
+    expect accepted;
+    expect reply.input.power == 512;
+    expect reply.input.logarithm == 0.6931471805599453094172321214581766;
+}
+
+test "A zero base with a negative exponent rejects" scenario computeMath {
+    request { input = { base = 0; exponent = -1 } }
+    expect rejected QUANTUM_AMOUNT_ARITHMETIC;
+}
+
+test "A nonpositive logarithm rejects" scenario computeMath {
+    request { input = { base = -2; exponent = 2 } }
+    expect rejected QUANTUM_AMOUNT_ARITHMETIC;
+}
