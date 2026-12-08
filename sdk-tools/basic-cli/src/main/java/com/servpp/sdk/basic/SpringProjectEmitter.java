@@ -147,7 +147,6 @@ final class SpringProjectEmitter {
         if (webCallContext) helper(basePackage, "WebCallContext");
         if (collectionSettlement) helper(basePackage, "SppCollectionSettlement");
         if (scalarSettlement) helper(basePackage, "SppScalarSettlement");
-        if (providerFakes) helper(basePackage, "ProviderOverrides");
         if (sourceTransactions) helper(basePackage, "SourceTransactions");
         if (jsonColumns) helper(basePackage, "JsonColumnHandler");
         if (invocationTrace) helper(basePackage, "InvocationTrace");
@@ -156,6 +155,14 @@ final class SpringProjectEmitter {
         report.put("domainCount", emitters.size());
         report.put("scenarioCount", scenarios);
         report.put("target", "spring-mybatis");
+        if (providerFakes) testHelper(basePackage, "ProviderOverrides");
+        if (hasTestServiceVariants()) {
+            for (var emitter : emitters.values()) emitter.emitTestService();
+            if (collectionSettlement) testHelper(basePackage, "SppCollectionSettlement");
+            if (scalarSettlement) testHelper(basePackage, "SppScalarSettlement");
+            if (sourceTransactions) testHelper(basePackage, "SourceTransactions");
+            if (invocationTrace) testHelper(basePackage, "InvocationTrace");
+        }
         report.put("testCount", emitTests(tests, emitters));
         if (!requestPolicies.isEmpty()) {
             var json = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -175,7 +182,7 @@ final class SpringProjectEmitter {
                     </parent>
                     <groupId>%s</groupId>
                     <artifactId>%s</artifactId>
-                    <version>1.0-SNAPSHOT</version>
+                    <version>1.0.0</version>
                     <properties>
                         <java.version>21</java.version>
                     </properties>
@@ -352,6 +359,15 @@ final class SpringProjectEmitter {
         policy.put("duplicateWindow", scope.getDuplicateWindow());
         policy.put("defaults", new TreeMap<>(domain.getRuleBlock().getRequestPolicies()));
         requestPolicies.put(domain.getName() + "." + service.getFuncName(), policy);
+    }
+
+    boolean hasTestServiceVariants() {
+        return providerFakes || !unitServices.isEmpty();
+    }
+
+    String testServiceImports() {
+        return emitters.values().stream().map(emitter -> emitter.testServiceClass() + ".class")
+                .collect(java.util.stream.Collectors.joining(", "));
     }
 
     boolean hasProviderFakes() {
@@ -609,6 +625,15 @@ final class SpringProjectEmitter {
     }
 
     void helper(String pkg, String name) throws IOException {
+        javaFile(pkg, name, helperBody(pkg, name));
+    }
+
+    void testHelper(String pkg, String name) throws IOException {
+        if (diagnostics == null && !Files.exists(output.resolve(javaPath("main", pkg, name))))
+            testJavaFile(pkg, name, helperBody(pkg, name));
+    }
+
+    private String helperBody(String pkg, String name) throws IOException {
         try (var template = SpringProjectEmitter.class.getResourceAsStream("/spring-mybatis/" + name + ".java")) {
             if (template == null) throw new IOException("Missing Spring target template " + name);
             String body = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
@@ -620,12 +645,20 @@ final class SpringProjectEmitter {
                         .collect(java.util.stream.Collectors.joining("\n"));
                 body = body.replace("        // SPP_STORAGE_MIXINS", registrations);
             }
-            javaFile(pkg, name, body);
+            return body;
         }
     }
 
     void javaFile(String pkg, String name, String body) throws IOException {
-        write("src/main/java/" + pkg.replace('.', '/') + "/" + name + ".java", "package " + pkg + ";\n\n" + body);
+        write(javaPath("main", pkg, name), "package " + pkg + ";\n\n" + body);
+    }
+
+    void testJavaFile(String pkg, String name, String body) throws IOException {
+        write(javaPath("test", pkg, name), "package " + pkg + ";\n\n" + body);
+    }
+
+    private static String javaPath(String sourceSet, String pkg, String name) {
+        return "src/" + sourceSet + "/java/" + pkg.replace('.', '/') + "/" + name + ".java";
     }
 
     void resource(String relative, String content) throws IOException {

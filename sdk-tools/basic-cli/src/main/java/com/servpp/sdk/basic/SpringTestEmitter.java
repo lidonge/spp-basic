@@ -75,6 +75,8 @@ final class SpringTestEmitter {
         boolean fakes = suite.fixture().stream().flatMap(fixture -> fixture.statement().stream()).anyMatch(FakeContext.class::isInstance)
                 || suite.test().stream().flatMap(test -> test.statement().stream()).anyMatch(FakeContext.class::isInstance);
         if (fakes) project.emitTestFakes();
+        if (project.hasTestServiceVariants())
+            line(java, 0, "@org.springframework.context.annotation.Import({" + project.testServiceImports() + "})");
         java.append("class ").append(className).append(" {\n");
         line(java, 1, "@Autowired MockMvc http;");
         line(java, 1, "@Autowired ObjectMapper json;");
@@ -82,7 +84,7 @@ final class SpringTestEmitter {
         if (fakes) line(java, 1, "@Autowired " + project.basePackage() + ".ProviderFakes fakes;");
         boolean units = suite.test().stream().anyMatch(test -> test.getStart().getText().equals("unit"));
         if (units) {
-            line(java, 1, "@Autowired " + upper(domain.getName()) + "Service unitService;");
+            line(java, 1, "@Autowired " + upper(domain.getName()) + "ServiceTestVariant unitService;");
             line(java, 1, "@Autowired org.springframework.transaction.PlatformTransactionManager tx;");
         }
         int count = 0;
