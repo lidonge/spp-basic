@@ -1,8 +1,9 @@
 grammar Base;
 
 @lexer::members {
-    // Let 2.ln start with an integer followed by a member dot, while retaining decimal literals such as 2.
-    private boolean numericPropertyFollows() {
+    // SPP uses a dot before a letter as a member separator. Keep existing tokenization in other grammars.
+    private boolean memberFollowsNumericDot() {
+        if (getGrammarFileName().equals("Spp.g4")) return Character.isLetter(_input.LA(1));
         String property = switch (_input.LA(1)) {
             case 'a' -> "abs";
             case 'c' -> "clamp";
@@ -199,7 +200,7 @@ FloatingPointLiteral
 
 fragment
 DecimalFloatingPointLiteral
-    :   Digits '.' {!numericPropertyFollows()}? Digits? ExponentPart? FloatTypeSuffix?
+    :   Digits '.' {!memberFollowsNumericDot()}? Digits? ExponentPart? FloatTypeSuffix?
     |   '.' Digits ExponentPart? FloatTypeSuffix?
     |   Digits ExponentPart FloatTypeSuffix?
     |   Digits FloatTypeSuffix

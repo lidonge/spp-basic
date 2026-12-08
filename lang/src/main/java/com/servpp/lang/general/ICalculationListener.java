@@ -5,6 +5,8 @@ import com.servpp.lang.antlr.SppParser;
 
 /** Calculations are built as a subtree when exiting the atomic service. */
 public interface ICalculationListener extends SppListener {
+    @Override default void enterAbsoluteExpr(SppParser.AbsoluteExprContext ctx) { }
+    @Override default void exitAbsoluteExpr(SppParser.AbsoluteExprContext ctx) { }
     @Override default void enterPowerExpr(SppParser.PowerExprContext ctx) { }
     @Override default void exitPowerExpr(SppParser.PowerExprContext ctx) { }
     @Override default void enterNumericPropertyCallExpr(SppParser.NumericPropertyCallExprContext ctx) { }

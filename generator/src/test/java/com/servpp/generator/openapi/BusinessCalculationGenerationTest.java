@@ -17,10 +17,12 @@ public class BusinessCalculationGenerationTest {
         var domain = compile("""
                 int n = 3;
                 v.a = -v.b^2 + 2^n^2 + 10^-3;
-                v.allowed = v.a == 508.001 && v.b.ln > 0 &&
+                v.allowed = v.a == 508.001 && (|v.b| > 0 || 0.ln > 0) &&
+                        | |v.b - 5| - |v.b| | == 1 && -|v.b| * 2 ^ 3 == -16 &&
+                        |v.b| + |v.b - 5| == 5 &&
                         2^(1/12) == 1.059463094359295264561825294946342 &&
                         e^1 == 2.718281828459045235360287471352662;
-                v.a = (-1.245).abs.round(2).clamp(1, 1.5) + (-5).sign;
+                v.a = |v.b - 3.245|.round(2).clamp(1, 1.5) + (-5).sign;
                 """, "numeric double as BigDecimal;");
         String java = statements(domain);
         assertTrue(java, java.contains("BusinessChecks.power(") && java.contains("\".root\"") && java.contains("\".ln\""));

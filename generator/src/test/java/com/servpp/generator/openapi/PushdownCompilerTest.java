@@ -183,7 +183,7 @@ public class PushdownCompilerTest {
     @Test public void decimalMathSurvivesCheckedPushdown() throws Exception {
         Path root = temp.newFolder().toPath();
         String spp = SPP.replace(LOOP, """
-                answer.value = (operands.left ^ (1/12)).ln + e^1;
+                answer.value = |(operands.left ^ (1/12)).ln - 3.ln| + e^1 + 2.5.round(0);
                 """);
         generate(root, source(root, spp, APP));
         var calc = read(root.resolve(CATALOG).resolve("calcs/measure.calc"));
@@ -192,7 +192,7 @@ public class PushdownCompilerTest {
                 "cells", List.of(), "answer", Map.of());
         var result = CalcInterpreter.execute(calc, pool, "readPool", input, null,
                 new CalcBudget(CalcBudget.MAX_STEPS, CalcBudget.MAX_LEGS));
-        var expected = AmountExpr.parse("math_ln(math_root(2, 12)) + math_e() ^ 1").evaluate(null);
+        var expected = AmountExpr.parse("math_abs(math_ln(math_root(2, 12)) - math_ln(3)) + math_e() ^ 1 + math_round(2.5, 0)").evaluate(null);
         assertEquals(0, expected.compareTo((BigDecimal) map(result.parameters(), "answer").get("value")));
     }
 

@@ -14311,7 +14311,7 @@ public class AppSemanticsTest {
                 Role Payer { quantum BigDecimal(38,34) balance; }
                 Role Payee { quantum BigDecimal(38,34) balance; }
                 quantum update pay(Payer, Payee) {
-                    Payer.balance -> Payee.balance : (Payer.balance ^ (1/12)).ln.abs;
+                    Payer.balance -> Payee.balance : |(Payer.balance ^ (1/12)).ln|;
                 }
                 """, """
                 domain cashflow;

@@ -4,12 +4,20 @@ import Base;
 
 @parser::members {
     private boolean businessMath() { return getRuleIndex("calculationFunction") >= 0; }
+
+    private void checkAbsoluteBar(Token bar) {
+        if (bar.getText().equals("||")) {
+            notifyErrorListeners(bar, "Adjacent absolute-value bars form logical OR. Separate the bars with spaces or use .abs.", null);
+        }
+    }
 }
 
 expression
     :   textReceiver '<' (textIndex | textIndex? ':' textIndex?) '>' # substringExpr
     |   primaryExpr # primExpr
     |   '(' expression ')' # parenthesesExpr
+    |   {businessMath()}? open=('|' | '||') {checkAbsoluteBar($open);}
+        expression close=('|' | '||') {checkAbsoluteBar($close);} # absoluteExpr
     |   '[' expression ',' expression ']' # rangeExpr
     |   expression '[' expression ']' # arrayExpr
     |   expression {businessMath()}? '.' Identifier '(' expression (',' expression)* ')' # numericPropertyCallExpr
@@ -28,7 +36,7 @@ expression
     |   expression ('==' | '!=' | '~=') expression # logicEqualsExpr
     |   expression '&' expression # bitAndExpr
     |   expression {!businessMath()}? '^' expression # bitXorExpr
-    |   expression '|' expression # bitOrExpr
+    |   expression {!businessMath()}? '|' expression # bitOrExpr
     |   expression '&&' expression # logicAndExpr
     |   expression '||' expression # logicOrExpr
     |   expression '?' expression ':' expression # questionExpr
@@ -39,7 +47,7 @@ expression
         |   '*='
         |   '/='
         |   '&='
-        |   '|='
+        |   {!businessMath()}? '|='
         |   {!businessMath()}? '^='
         |   '>>='
         |   '>>>='

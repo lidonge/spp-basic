@@ -474,9 +474,20 @@ number. A nonpositive logarithm argument uses the same rejection code.
 `x.abs` returns the absolute value, `x.sign` returns `-1`, `0` or `1`,
 `x.round(scale)` rounds half-even at the specified decimal scale, and
 `x.clamp(lo, hi)` bounds a value to an inclusive interval with `lo <= hi`.
-These operators and properties take scalar numbers. The existing rounding
-functions, `min(a, b)` and `max(a, b)` are available, and `%` computes the
-remainder. The power operator replaces the former XOR syntax in business expressions.
+These operators and properties take scalar numbers. Use them directly on
+numeric literals or parenthesised expressions, as in `3.ln`, `2.5.round(0)`,
+`(a + 5).ln` and `(1 + r).ln * n`. A dot followed by a letter starts a
+member access after digits. `3.5` and `3.` are both decimal literals.
+
+Write `|a - b|` for the same absolute value as `(a - b).abs`. Bars group
+their contents, so `-|x|` negates the absolute value. Separate adjacent
+bars when nesting, as in `| |x| - |y| |`, or use `.abs`. The token `||`
+means logical OR, as in `|a| > 0 || flag`. SPP business expressions use a
+single `|` only as an absolute-value delimiter.
+
+The existing rounding functions are also available. Use `min(a, b)` and
+`max(a, b)` to choose a bound, and `%` to compute a remainder. The power
+operator replaces the former XOR syntax in business expressions.
 
 ### Work with text
 

@@ -16,7 +16,8 @@ public class BusinessCalculationSemanticsTest {
                 "v.start ^ 2", "DATE", "2 ^ (3 days)", "QUANTITY",
                 "(v.finish - v.start).ln", "SPAN", "v.start ^ (1/3)", "DATE",
                 "v.start.round(2)", "DATE", "v.value.clamp(v.start, 3)", "DATE",
-                "v.values.sign", "scalar NUMBER").entrySet()) {
+                "v.values.sign", "scalar NUMBER", "|v.values|", "scalar NUMBER",
+                "|v.abs|", "STRING", "|true || false|", "BOOLEAN").entrySet()) {
             var errors = compile(source + "atomic calculate math(Values v) { v.value = " + test.getKey() + "; }")
                     .validateAppDeclarations();
             assertTrue(test + " " + errors, errors.stream()

@@ -5,7 +5,10 @@ test "A decimal power and logarithm produce the expected results" scenario compu
     request { input = { base = 2; exponent = 9 } }
     expect accepted;
     expect reply.input.power == 512;
-    expect reply.input.logarithm == 0.6931471805599453094172321214581766;
+    expect reply.input.logarithm == 1.0986122886681096913952452369225260;
+    expect reply.input.literalLogarithm == 1.0986122886681096913952452369225260;
+    expect reply.input.distance == 6;
+    expect reply.input.rounded == 2;
 }
 
 test "A zero base with a negative exponent rejects" scenario computeMath {

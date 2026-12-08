@@ -473,6 +473,12 @@ public final class BusinessCalculationCompiler {
                     expression(array.expression(1), domain, referenceName, false, true), null,
                     "$sppFilter_" + array.getStart().getStartIndex());
         }
+        if (ctx instanceof SppParser.AbsoluteExprContext absolute) {
+            var call = new CalculationFunction(".abs",
+                    List.of(expression(absolute.expression(), domain, referenceName, pure, filter)));
+            call.sourceLocation = sourceLocation(absolute.getStart());
+            return call;
+        }
         if (ctx instanceof SppParser.PowerExprContext power) {
             var degree = rootDegree(power.expression(1));
             if (degree != null) return new CalculationFunction(".root",

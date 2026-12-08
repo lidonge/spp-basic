@@ -29,10 +29,16 @@ public class NativeScenarioRequestTest {
                     int exponent;
                     BigDecimal(38,0) power;
                     BigDecimal(38,34) logarithm;
+                    BigDecimal(38,34) literalLogarithm;
+                    int distance;
+                    int rounded;
                 }
                 atomic calculate evaluate(Input) {
                     Input.power = Input.base ^ Input.exponent;
-                    Input.logarithm = Input.base.ln;
+                    Input.logarithm = (Input.base + 1).ln;
+                    Input.literalLogarithm = 3.ln;
+                    Input.distance = | |Input.base - 5| - |Input.exponent| |;
+                    Input.rounded = 2.5.round(0);
                 }
                 Scenario serial computeMath(Input) { evaluate; }
                 """);

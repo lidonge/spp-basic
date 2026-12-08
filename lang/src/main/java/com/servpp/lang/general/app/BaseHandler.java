@@ -15,6 +15,8 @@ import org.antlr.v4.runtime.tree.TerminalNode;
 public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         IMapperHandler, IScopeHandler, IServicesHandler, IAnnotateHandler, ITablesHandler, IPhyHandler,
         IQuantumStoreHandler {
+    @Override public void enterAbsoluteExpr(AppParser.AbsoluteExprContext ctx) { }
+    @Override public void exitAbsoluteExpr(AppParser.AbsoluteExprContext ctx) { }
     @Override public void enterPowerExpr(AppParser.PowerExprContext ctx) { }
     @Override public void exitPowerExpr(AppParser.PowerExprContext ctx) { }
     @Override public void enterNumericPropertyCallExpr(AppParser.NumericPropertyCallExprContext ctx) { }
