@@ -94,8 +94,10 @@ final class TsQueries {
     void emitCall(StringBuilder ts, String indent, SppServiceCall call, boolean transactional,
                   Set<String> identities) throws CompilationException {
         var service = call.getCallee();
-        if (!call.getSharedPlayerBindings().isEmpty() || !call.getReadKeys().isEmpty())
+        if (!call.getSharedPlayerBindings().isEmpty())
             throw unsupported("adapted arguments of APP repository query " + service.getFuncName());
+        if (call.getBoundReadKeys().stream().anyMatch(SppServiceCall.BoundReadKey::blank))
+            throw unsupported("explicit BLANK key for APP repository query " + service.getFuncName());
         var scope = service.getScopeItem();
         if (scope.isRepositoryReadLocked() && !transactional)
             throw unsupported("locked APP query without a LOCAL transaction on " + service.getFuncName());
@@ -125,6 +127,7 @@ final class TsQueries {
                 import { writeDateColumn } from './dates';
                 import * as model from './model';
                 import { Rejection } from './problem';
+                import { canonicalBlank } from './text';
                 import type { Database } from './repository';
 
                 """);
@@ -132,7 +135,7 @@ final class TsQueries {
         return ts.toString();
     }
 
-    private static void emitQuery(StringBuilder ts, Query query) throws CompilationException {
+    private void emitQuery(StringBuilder ts, Query query) throws CompilationException {
         var table = query.table();
         var rule = query.rule();
         var formal = query.formal();
@@ -161,18 +164,22 @@ final class TsQueries {
             if (!input.property().equals("@value")) value += "?." + input.property().replace(".", "?.");
             String key = "$key" + (predicates.size() + tupleValues.size());
             String column = input.column().name();
+            boolean requireNonblank = isString(input) && repository.blankKey(table, input.column()) == null;
             if (input.op() == Op.IN) {
-                ts.append("  const ").append(key).append(" = (").append(value)
-                        .append(" ?? []).filter((item) => item != null");
-                if (isString(input)) ts.append(" && item.trim() !== ''");
+                ts.append("  const ").append(key).append(" = (").append(value).append(" ?? [])");
+                if (repository.blankKey(table, input.column()) != null)
+                    ts.append(".map((item) => ").append(repository.keyValue(table, input.column(), "item")).append(")");
+                ts.append(".filter((item) => item != null");
+                if (requireNonblank) ts.append(" && item.trim() !== ''");
                 ts.append(").map((item) => ").append(encodeValue(input.column(), "item", false)).append(");\n");
                 predicates.add(".where((eb) => " + key + ".length === 0 ? sql<boolean>`false` : eb("
                         + column + ", 'in', " + key + "))");
                 continue;
             }
             String raw = "$value" + (predicates.size() + tupleValues.size());
-            ts.append("  const ").append(raw).append(" = ").append(value).append(" ?? null;\n");
-            String missing = raw + " == null" + (isString(input) ? " || " + raw + ".trim() === ''" : "");
+            ts.append("  const ").append(raw).append(" = ")
+                    .append(repository.keyValue(table, input.column(), value + " ?? null")).append(";\n");
+            String missing = raw + " == null" + (requireNonblank ? " || " + raw + ".trim() === ''" : "");
             if (!rule.queryForm() && !rule.appDdlInferred())
                 ts.append("  if (").append(missing).append(") throw new Rejection(")
                         .append(quote(input.property() + " is required for repository query")).append(");\n");

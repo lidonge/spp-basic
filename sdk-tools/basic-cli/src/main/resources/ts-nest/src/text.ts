@@ -1,5 +1,6 @@
 import { decimal, DecimalValue, type Decimal } from "./decimal";
 import { Rejection } from "./problem";
+import { ibm037Ranks } from "./ibm037";
 
 const isDigital = (value: string | null) =>
   value !== null && /^-?[0-9]+(?:\.[0-9]+)?$(?![\s\S])/.test(value);
@@ -37,11 +38,25 @@ export function equalsAsciiIgnoreCase(
   return fold(left) === fold(right);
 }
 
-export function compareText(left: string | null, right: string | null) {
-  if (left === right) return 0;
-  if (left === null) return -1;
-  if (right === null) return 1;
-  return left < right ? -1 : 1;
+export function compareText(
+  left: string | null,
+  right: string | null,
+  ebcdic = false,
+) {
+  if (left === null || right === null) throw new Rejection("SPP_TEXT_NULL");
+  const first = Array.from(left);
+  const second = Array.from(right);
+  const rank = (character: string) => {
+    const codePoint = character.codePointAt(0)!;
+    if (!ebcdic) return codePoint;
+    const encoded = ibm037Ranks[codePoint];
+    return encoded !== undefined && encoded >= 0 ? encoded : 256 + codePoint;
+  };
+  for (let index = 0; index < Math.max(first.length, second.length); index++) {
+    const difference = rank(first[index] ?? " ") - rank(second[index] ?? " ");
+    if (difference !== 0) return difference;
+  }
+  return 0;
 }
 
 function index(value: Decimal | null) {
@@ -84,4 +99,27 @@ export function includesFact(
         : value === part,
     );
   return (typeof whole === "string" ? whole : "").includes(String(part ?? ""));
+}
+
+export function matchesBlank(
+  value: string | null,
+  readNull: boolean,
+  readEmpty: boolean,
+  readSpaces: boolean,
+) {
+  if (value === null) return readNull;
+  if (value === "") return readEmpty;
+  return readSpaces && !/[^ ]/.test(value);
+}
+
+export function canonicalBlank(
+  value: string | null,
+  readNull: boolean,
+  readEmpty: boolean,
+  readSpaces: boolean,
+  canonical: string,
+) {
+  return matchesBlank(value, readNull, readEmpty, readSpaces)
+    ? canonical
+    : value;
 }

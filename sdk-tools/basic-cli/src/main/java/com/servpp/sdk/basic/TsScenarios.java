@@ -5,7 +5,6 @@ import com.servpp.lang.models.app.expr.*;
 import com.servpp.sdk.CompilationException;
 
 import java.util.*;
-import java.util.stream.Collectors;
 
 import static com.servpp.lang.general.IConstance.ScenarioType.serial;
 import static com.servpp.lang.general.IConstance.ServiceType.*;
@@ -17,12 +16,14 @@ final class TsScenarios {
     private static final String EXPRESSION_IMPORTS = """
             import { add, assignDecimal, clamp, decimal, decimalEquals, DecimalValue, type Decimal, divide, divideRounded, integer, logarithm, multiply, power, remainder, root, round, subtract } from './decimal';
             import { compareDates, dateBetween, dateDifference, dateFact, dateQuantity, divideDates, gregorianFact, isGregorianDate, shiftDate } from './dates';
-            import { compareText, concat, equalsAsciiIgnoreCase, includesFact, textAt, textFact, textSlice } from './text';
+            import { compareText, concat, matchesBlank, equalsAsciiIgnoreCase, includesFact, textAt, textFact, textSlice } from './text';
             """;
     private final TsRepository repository;
     private final TsQueries queries;
     private final List<SppScenario> scenarios;
     private final Map<SppService, String> rules = new LinkedHashMap<>();
+    private final Set<SppService> loweringRules = new HashSet<>();
+    private final Set<SppService> rulesWithCalls = new HashSet<>();
 
     TsScenarios(SppDomain domain, TsRepository repository) {
         this.repository = repository;
@@ -104,10 +105,8 @@ final class TsScenarios {
                     .append(indent).append("  async () => {\n");
             indent += "    ";
         }
-        var calls = new ArrayList<SppServiceCall>();
-        listCalls(steps, calls);
-        Set<String> identities = calls.stream().map(SppServiceCall::getIdentityTarget)
-                .filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
+        Set<String> identities = new LinkedHashSet<>();
+        collectIdentities(steps, new TsExpressions(scenario), identities);
         for (var target : identities)
             ts.append(indent).append("let ").append(identityFlag(target)).append(" = false;\n");
         emitSteps(ts, scenario, steps, indent, transactional, identities);
@@ -117,12 +116,15 @@ final class TsScenarios {
         ts.append("  }\n");
     }
 
-    private static void listCalls(List<IServiceBodyStatement> steps, List<SppServiceCall> calls) {
+    private static void collectIdentities(List<IServiceBodyStatement> steps, TsExpressions expressions,
+                                          Set<String> identities) throws CompilationException {
         for (var step : steps) {
-            if (step instanceof SppServiceCall call) calls.add(call);
-            else if (step instanceof ConditionalBlock branch) {
-                listCalls(branch.getThenStatements(), calls);
-                listCalls(branch.getElseStatements(), calls);
+            if (step instanceof SppServiceCall call && call.getIdentityTarget() != null) {
+                identities.add(call.getIdentityTarget());
+            } else if (step instanceof ConditionalBlock branch) {
+                expressions.scenarioCondition(branch.getCondition(), identities);
+                collectIdentities(branch.getThenStatements(), expressions, identities);
+                collectIdentities(branch.getElseStatements(), expressions, identities);
             }
         }
     }
@@ -134,7 +136,7 @@ final class TsScenarios {
             var statement = steps.get(index);
             if (statement instanceof ConditionalBlock branch) {
                 var expressions = new TsExpressions(scenario);
-                ts.append(indent).append("if (").append(expressions.value(branch.getCondition())).append(") {\n");
+                ts.append(indent).append("if (").append(expressions.scenarioCondition(branch.getCondition(), identities)).append(") {\n");
                 emitSteps(ts, scenario, branch.getThenStatements(), indent + "  ", transactional, identities);
                 if (!branch.getElseStatements().isEmpty()) {
                     ts.append(indent).append("} else {\n");
@@ -143,10 +145,14 @@ final class TsScenarios {
                 ts.append(indent).append("}\n");
                 continue;
             }
-            if (!(statement instanceof SppServiceCall call) || call.getGuardStatements() != null
-                    || call.getResultTarget() != null || !call.getReadKeys().isEmpty() || call.isBreaksTransaction()
-                    || !call.getSharedPlayerBindings().isEmpty())
+            if (!(statement instanceof SppServiceCall call))
                 throw unsupported("scenario statement " + statement.getClass().getSimpleName() + " in " + name);
+            if (call.getGuardStatements() != null) throw unsupported("call guard in " + name);
+            if (call.getResultTarget() != null) throw unsupported("call result target in " + name);
+            if (call.isBreaksTransaction() && (!transactional || call.getCallee() == null
+                    || call.getCallee().getServiceType() != check))
+                throw unsupported("explicit transaction break outside a local transaction in " + name);
+            if (!call.getSharedPlayerBindings().isEmpty()) throw unsupported("mapped call arguments in " + name);
             String target = call.getIdentityTarget();
             if (target != null) {
                 ts.append(indent).append("if (!").append(identityFlag(target))
@@ -159,7 +165,19 @@ final class TsScenarios {
             var args = call.getSppParameterList();
             if (args.stream().anyMatch(arg -> !arg.getName().matches("[A-Za-z_][A-Za-z_0-9]*")))
                 throw unsupported("non-participant argument in " + name);
-            if (queries.handles(callee)) {
+            if (!call.getReadKeys().isEmpty()) {
+                var body = new StringBuilder();
+                if (call.isUniqueRead() && (!call.isPrimaryKeyCovered() || !call.getUniquePredicatePaths().isEmpty())) {
+                    emitUniqueRead(body, indent + "  ", call, transactional, identities);
+                } else if (queries.handles(callee)) {
+                    queries.emitCall(body, indent + "  ", call, transactional, identities);
+                } else if (callee.isImplicitParticipantCrud() && callee.getServiceType() == query) {
+                    emitCrud(body, indent + "  ", call, transactional, identities);
+                } else {
+                    throw unsupported("read keys for " + callee.getFuncName());
+                }
+                emitReadKeys(ts, indent, scenario, call, body);
+            } else if (queries.handles(callee)) {
                 queries.emitCall(ts, indent, call, transactional, identities);
             } else if (callee.isDeclaredQuantumService()) {
                 if (!transactional || !repository.hasQuantum())
@@ -177,26 +195,9 @@ final class TsScenarios {
                 }
                 new TsSettlement(repository).emit(ts, indent, scenario, transfers);
             } else if (callee.isImplicitParticipantCrud()) {
-                var argument = args.getFirst();
-                String model = argument.getType().getName();
-                var table = argument.getType() instanceof SppClass type ? repository.playerTable(type) : null;
-                String verb = callee.getServiceType() == query ? "find" : callee.getPersistenceOperation();
-                if (table == null || args.size() != 1 || verb == null
-                        || !Set.of("find", "insert", "update", "delete").contains(verb)
-                        || !transactional && !verb.equals("find")
-                        || !verb.equals("find") && !table.model().getName().equals(model)
-                        || verb.equals("update") && table.ordinary().isEmpty())
-                    throw unsupported("CRUD " + callee.getFuncName());
-                ts.append(indent);
-                boolean lookup = verb.equals("find");
-                String parameter = variable(argument.getName());
-                if (lookup && identities.contains(argument.getName()))
-                    ts.append(identityFlag(argument.getName())).append(" = ");
-                ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
-                        .append(transactional ? "trx" : "this.db").append(", ").append(parameter)
-                        .append(lookup && transactional ? ", true" : "").append(");\n");
+                emitCrud(ts, indent, call, transactional, identities);
             } else {
-                if (!rules.containsKey(callee)) rules.put(callee, lowerRule(callee));
+                registerRule(callee);
                 var names = new ArrayList<String>();
                 for (var argument : args) names.add(variable(argument.getName()));
                 ts.append(indent).append("rules.").append(callee.getFuncName()).append("(")
@@ -204,6 +205,128 @@ final class TsScenarios {
                         .append(");\n");
             }
         }
+    }
+
+    private void emitCrud(StringBuilder ts, String indent, SppServiceCall call, boolean transactional,
+                          Set<String> identities) throws CompilationException {
+        var callee = call.getCallee();
+        var args = call.getSppParameterList();
+        var argument = args.getFirst();
+        String model = argument.getType().getName();
+        var table = argument.getType() instanceof SppClass type ? repository.playerTable(type) : null;
+        String verb = callee.getServiceType() == query ? "find" : callee.getPersistenceOperation();
+        if (table == null || args.size() != 1 || verb == null
+                || !Set.of("find", "insert", "update", "delete").contains(verb)
+                || !transactional && !verb.equals("find")
+                || !verb.equals("find") && !table.model().getName().equals(model)
+                || verb.equals("update") && table.ordinary().isEmpty())
+            throw unsupported("CRUD " + callee.getFuncName());
+        ts.append(indent);
+        boolean lookup = verb.equals("find");
+        String parameter = variable(argument.getName());
+        if (lookup && identities.contains(argument.getName()))
+            ts.append(identityFlag(argument.getName())).append(" = ");
+        ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
+                .append(transactional ? "trx" : "this.db").append(", ").append(parameter)
+                .append(lookup && transactional ? ", true" : "").append(");\n");
+    }
+
+    private static void emitReadKeys(StringBuilder ts, String indent, SppScenario scenario, SppServiceCall call,
+                                     StringBuilder body) throws CompilationException {
+        var keys = call.getBoundReadKeys();
+        if (keys.isEmpty()) throw unsupported("unresolved read keys in " + scenario.getFuncName());
+        var assignments = new StringBuilder();
+        var initialized = new HashSet<String>();
+        ts.append(indent).append("{\n");
+        String inner = indent + "  ";
+        for (int index = 0; index < keys.size(); index++) {
+            var key = keys.get(index);
+            ts.append(inner).append("const $readKey").append(index).append(" = ")
+                    .append(readKeyValue(scenario, key)).append(";\n");
+            for (var parent : key.parents()) {
+                if (initialized.add(parent.path()))
+                    assignments.append(inner).append(readPath(parent.path())).append(" ??= model.read")
+                            .append(parent.type()).append("({});\n");
+            }
+            assignments.append(inner).append(readPath(key.target())).append(" = $readKey")
+                    .append(index).append(";\n");
+        }
+        ts.append(assignments).append(body).append(assignments).append(indent).append("}\n");
+    }
+
+    private static String readPath(String path) throws CompilationException {
+        var parts = path.split("\\.");
+        var reference = new StringBuilder(variable(parts[0]));
+        for (int index = 1; index < parts.length; index++) {
+            if (index > 1) reference.append("!.");
+            else reference.append('.');
+            reference.append(parts[index]);
+        }
+        return reference.toString();
+    }
+
+    private static String readKeyValue(SppScenario scenario, SppServiceCall.BoundReadKey key)
+            throws CompilationException {
+        var field = key.field();
+        if (field.getNumericAdapter() != null || key.source() != null && key.source().getNumericAdapter() != null)
+            throw unsupported("read key numeric adapter on " + key.target());
+        if (key.blank()) return TsBlank.write(
+                com.servpp.lang.models.app.BlankPolicy.resolve(scenario.getDeclaringDomain(), field), field);
+        if (key.sourcePath() != null) {
+            String source = readPath(key.sourcePath());
+            if (!TsExpressions.numeric(field)) return source;
+            String converted = TsExpressions.convert(field, "decimal(" + source + ")");
+            return source + " == null ? null : " + converted;
+        }
+        if (TsExpressions.numeric(field))
+            return TsExpressions.convert(field, "decimal(" + quote(key.numericLiteral()) + ")");
+        String value = key.source() instanceof SppConstant constant ? constant.getLiteral() : key.value();
+        if (value.startsWith("\"") || value.equals("true") || value.equals("false")) return value;
+        if (value.startsWith("'") && value.endsWith("'"))
+            return "\"" + value.substring(1, value.length() - 1).replace("\\'", "'").replace("\"", "\\\"") + "\"";
+        throw unsupported("read key literal " + key.target());
+    }
+
+    private void emitUniqueRead(StringBuilder ts, String indent, SppServiceCall call, boolean transactional,
+                                Set<String> identities) throws CompilationException {
+        var callee = call.getCallee();
+        var args = call.getSppParameterList();
+        var model = callee.getImplicitCrudTarget();
+        var table = model == null ? null : repository.table(model.getName());
+        if (table == null || args.size() != 1 || args.getFirst().getType() != model
+                || !callee.getRoleHydrations().isEmpty())
+            throw unsupported("non-primary unique read without a direct local table on " + callee.getFuncName());
+        String target = args.getFirst().getName();
+        String participant = variable(target);
+        ts.append(indent).append("let $unique = ").append(transactional ? "trx" : "this.db")
+                .append(".selectFrom(").append(table.name()).append(").selectAll().limit(2);\n");
+        var missing = new ArrayList<String>();
+        for (var key : call.getBoundReadKeys()) {
+            var column = key.target().startsWith(target + ".")
+                    ? table.column(key.target().substring(target.length() + 1)) : null;
+            if (column == null || column.field().isQuantum() || column.property().contains("."))
+                throw unsupported("unmapped unique read predicate " + key.target());
+            boolean nullableBlank = key.blank() && !table.keys().contains(column);
+            String fact = participant + "." + column.property();
+            String value = nullableBlank ? fact : repository.keyValue(table, column, fact);
+            String local = "$uniqueKey" + missing.size();
+            ts.append(indent).append("const ").append(local).append(" = ").append(value).append(";\n");
+            if (!nullableBlank) missing.add(local + " === null");
+            else missing.add("false");
+            ts.append(indent).append("if (").append(local).append(" !== null) $unique = $unique.where(")
+                    .append(column.name()).append(", '=', ").append(TsRepository.encodeValue(column, local, false))
+                    .append(");\n");
+            if (nullableBlank)
+                ts.append(indent).append("else $unique = $unique.where(").append(column.name()).append(", 'is', null);\n");
+        }
+        ts.append(indent).append("const $rows = ").append(String.join(" || ", missing)).append(" ? [] : await $unique")
+                .append(transactional ? ".forUpdate()" : "").append(".execute();\n")
+                .append(indent).append("if ($rows.length > 1) throw new Rejection(")
+                .append(call.getUniqueCodeJava()).append(");\n")
+                .append(indent).append("const $row = $rows[0];\n");
+        if (identities.contains(target)) ts.append(indent).append(identityFlag(target)).append(" = $row !== undefined;\n");
+        ts.append(indent).append("if ($row) repository.hydrate").append(model.getName())
+                .append("(").append(participant).append(", $row);\n");
     }
 
     static String identityFlag(String target) throws CompilationException {
@@ -227,7 +350,17 @@ final class TsScenarios {
         return String.join(", ", args);
     }
 
-    private static String lowerRule(SppService rule) throws CompilationException {
+    private void registerRule(SppService rule) throws CompilationException {
+        if (rules.containsKey(rule)) return;
+        if (!loweringRules.add(rule)) throw unsupported("recursive calculation " + rule.getFuncName());
+        try {
+            rules.put(rule, lowerRule(rule));
+        } finally {
+            loweringRules.remove(rule);
+        }
+    }
+
+    private String lowerRule(SppService rule) throws CompilationException {
         var expressions = new TsExpressions(rule);
         var statements = rule.getDeclaredJavaStatements();
         if (statements == null || statements.isEmpty()) throw unsupported("rule " + rule.getFuncName());
@@ -237,7 +370,7 @@ final class TsScenarios {
         return ts.append("}\n\n").toString();
     }
 
-    private static void lowerStatements(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
+    private void lowerStatements(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
                                         List<IJavaStatement> statements) throws CompilationException {
         for (var statement : statements) {
             if (statement instanceof RequireStatement requirement && rule.getServiceType() == check
@@ -250,6 +383,19 @@ final class TsScenarios {
             } else if (statement instanceof AssignExpression assignment && (rule.getServiceType() == calculate
                     || assignment.getLeft() instanceof CalculationReference reference && reference.local)) {
                 ts.append(indent).append(expressions.assignment(assignment)).append("\n");
+            } else if (statement instanceof CalculationServiceCall call && rule.getServiceType() == calculate) {
+                var callee = call.callee;
+                if (callee == null || callee.getDeclaringDomain() != rule.getDeclaringDomain()
+                        || callee.getServiceType() != calculate || callee.hasLocalServiceBinding()
+                        || !call.roleBindings.isEmpty() || call.resolvedArguments.size() != parameters(callee).size())
+                    throw unsupported("projected, delegated, or unresolved calculation call " + call.name
+                            + " in " + rule.getFuncName());
+                registerRule(callee);
+                rulesWithCalls.add(rule);
+                var arguments = new ArrayList<String>();
+                for (var argument : call.resolvedArguments) arguments.add(expressions.value(argument));
+                ts.append(indent).append(callee.getFuncName()).append("(")
+                        .append(String.join(", ", arguments)).append(");\n");
             } else if (statement instanceof CalculationRule branch) {
                 ts.append(indent).append("if (").append(expressions.value(branch.getCondition())).append(") {\n");
                 lowerStatements(ts, indent + "  ", rule, expressions, branch.getWhenTrue());
@@ -266,7 +412,7 @@ final class TsScenarios {
         }
     }
 
-    private static void lowerControl(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
+    private void lowerControl(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
                                      CalculationControl control) throws CompilationException {
         switch (control.kind) {
             case LOCAL -> {
@@ -332,7 +478,8 @@ final class TsScenarios {
         var args = call.getSppParameterList();
         for (int index = 0; index < args.size(); index++) {
             if (!args.get(index).getName().equals(participant)) continue;
-            if (!rules.containsKey(callee) || !call.getSharedPlayerBindings().isEmpty()) return INPUT;
+            if (!rules.containsKey(callee) || rulesWithCalls.contains(callee)
+                    || !call.getSharedPlayerBindings().isEmpty()) return INPUT;
             String member = variable(parameters(callee).get(index).getName()) + "." + field;
             var access = java.util.regex.Pattern.compile("(?<![\\w.])" + java.util.regex.Pattern.quote(member) + "(?![\\w.])");
             for (String line : rules.get(callee).lines().skip(1).toList()) {

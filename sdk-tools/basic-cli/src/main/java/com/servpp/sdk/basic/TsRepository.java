@@ -1,6 +1,7 @@
 package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.BlankPolicy;
 import com.servpp.sdk.CompilationException;
 
 import java.io.IOException;
@@ -36,7 +37,6 @@ final class TsRepository {
             throw unsupported("reserved transfer journal table");
         if (TsRequests.needed(domain) && names.contains("\"SPP_REQUEST_OUTCOMES\""))
             throw unsupported("reserved request outcomes table");
-        if (tables.isEmpty()) throw unsupported("a project without relational APP tables");
     }
 
     String domainName() {
@@ -99,7 +99,7 @@ final class TsRepository {
         return ddl.toString();
     }
 
-    void emit(TsNestEmitter project) throws IOException {
+    void emit(TsNestEmitter project) throws IOException, CompilationException {
         var database = new StringBuilder("export interface Database {\n");
         var barrel = new StringBuilder("export type { Database } from './storage/database';\n");
         for (var table : tables.values()) {
@@ -121,6 +121,7 @@ final class TsRepository {
                     import { writeDateColumn } from '../dates';
                     import type * as model from '../model';
                     import { Rejection } from '../problem';
+                    import { canonicalBlank } from '../text';
                     import type { Database } from './database';
                     import { required, storageError } from './errors';
 
@@ -149,23 +150,30 @@ final class TsRepository {
                 """);
     }
 
-    private static void emitTable(StringBuilder ts, Table table) {
+    private void emitTable(StringBuilder ts, Table table) throws CompilationException {
         String model = table.model().getName();
         String argument = "(db: Kysely<Database>, value: model." + model;
         ts.append("export async function find").append(model).append(argument).append(", lock = false) {\n");
-        ts.append("  if (").append(table.keys().stream().map(key -> "value." + key.property() + " === null")
-                .collect(Collectors.joining(" || "))).append(") return false;\n");
+        var missingKeys = new ArrayList<String>();
+        for (var key : table.keys()) missingKeys.add(keyValue(table, key, "value." + key.property()) + " === null");
+        ts.append("  if (").append(String.join(" || ", missingKeys)).append(") return false;\n");
         ts.append("  const query = db.selectFrom(").append(table.name()).append(").selectAll()\n")
                 .append(where(table)).append(";\n")
                 .append("  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();\n")
                 .append("  if (!row) return false;\n");
+        ts.append("  hydrate").append(model).append("(value, row);\n")
+                .append("  return true;\n}\n\n")
+                .append("export function hydrate").append(model).append("(value: model.").append(model)
+                .append(", row: Database[").append(table.name()).append("]) {\n");
         for (var column : table.columns()) {
             ts.append("  value.").append(column.property()).append(" = ").append(decodeColumn(column, "row")).append(";\n");
         }
-        ts.append("  return true;\n}\n\n");
+        ts.append("}\n\n");
 
         ts.append("export async function insert").append(model).append(argument).append(") {\n")
-                .append("  try {\n    await db.insertInto(").append(table.name()).append(").values({\n");
+                .append("  try {\n");
+        writeKeys(ts, table);
+        ts.append("    await db.insertInto(").append(table.name()).append(").values({\n");
         for (var column : table.columns()) {
             boolean required = column.required() || table.keys().contains(column);
             ts.append("      ").append(column.name()).append(": ").append(encode(column, required)).append(",\n");
@@ -175,7 +183,9 @@ final class TsRepository {
         var ordinary = table.ordinary();
         if (!ordinary.isEmpty()) {
             ts.append("export async function update").append(model).append(argument).append(") {\n")
-                    .append("  try {\n    const result = await db.updateTable(").append(table.name()).append(").set({\n");
+                    .append("  try {\n");
+            writeKeys(ts, table);
+            ts.append("    const result = await db.updateTable(").append(table.name()).append(").set({\n");
             for (var column : ordinary)
                 ts.append("      ").append(column.name()).append(": ").append(encode(column, column.required())).append(",\n");
             ts.append("    })\n").append(where(table)).append(".executeTakeFirst();\n")
@@ -188,9 +198,31 @@ final class TsRepository {
                 .append("  if (result.numDeletedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n}\n\n");
     }
 
-    private static String where(Table table) {
-        return table.keys().stream().map(column -> "    .where(" + column.name() + ", '=', "
-                + encode(column, true) + ")").collect(Collectors.joining("\n"));
+    private void writeKeys(StringBuilder ts, Table table) throws CompilationException {
+        for (var key : table.keys()) {
+            if (blankKey(table, key) == null) continue;
+            String property = "value." + key.property();
+            ts.append("    ").append(property).append(" = ").append(keyValue(table, key, property)).append(";\n");
+        }
+    }
+
+    BlankPolicy blankKey(Table table, Column column) {
+        return BlankPolicy.declaredKey(domain, table.model().getName(), column.property());
+    }
+
+    String keyValue(Table table, Column column, String value) throws CompilationException {
+        var policy = blankKey(table, column);
+        return policy == null ? value : "canonicalBlank(" + value + ", " + TsBlank.flags(policy) + ", "
+                + TsBlank.write(policy, column.field()) + ")";
+    }
+
+    private String where(Table table) throws CompilationException {
+        var predicates = new ArrayList<String>();
+        for (var key : table.keys()) {
+            String value = keyValue(table, key, "value." + key.property());
+            predicates.add("    .where(" + key.name() + ", '=', " + encodeValue(key, "required(" + value + ")", false) + ")");
+        }
+        return String.join("\n", predicates);
     }
 
     private static String sqlType(Column column) {

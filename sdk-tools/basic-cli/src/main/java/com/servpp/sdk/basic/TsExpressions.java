@@ -1,6 +1,7 @@
 package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.BlankPolicy;
 import com.servpp.lang.models.app.NumericBinding;
 import com.servpp.lang.models.app.expr.*;
 import com.servpp.sdk.CompilationException;
@@ -95,6 +96,7 @@ final class TsExpressions {
                 var enumeration = (SppEnum) value.getReturnType();
                 yield "model." + enumeration.getName() + "." + enumeration.getWireItem(value.getValue()).getName();
             }
+            case BlankLiteral blank -> TsBlank.write(blankPolicy(null), null);
             case Literal literal -> literal(literal.getValue());
             case OperationExpression operation -> operation(operation);
             case CalculationFunction function -> function(function);
@@ -172,6 +174,28 @@ final class TsExpressions {
         return expression instanceof CalculationFunction function && DATE_QUANTITIES.contains(function.getName());
     }
 
+    String scenarioCondition(IExpression condition, Set<String> identities) throws CompilationException {
+        var expression = unparenthesized(condition);
+        if (expression instanceof Reference reference) {
+            var resolved = field(reference);
+            if (Set.of("boolean", "Boolean").contains(resolved.getType().getName()))
+                return "(" + value(reference) + " === true)";
+            if (resolved.getType() instanceof SppClass model && model.getType() != null) {
+                identities.add(reference.getValue());
+                return TsScenarios.identityFlag(reference.getValue());
+            }
+            return "(" + value(reference) + " != null)";
+        }
+        if (expression instanceof OperationExpression operation) {
+            String operator = operation.getOperation().getOperator();
+            if ("!".equals(operator)) return "!(" + scenarioCondition(operation.getRight(), identities) + ")";
+            if (Set.of("&&", "||").contains(operator))
+                return "(" + scenarioCondition(operation.getLeft(), identities) + " " + operator + " "
+                        + scenarioCondition(operation.getRight(), identities) + ")";
+        }
+        return value(expression);
+    }
+
     String rejectedWhen(IExpression condition) throws CompilationException {
         if (condition instanceof OperationExpression operation) {
             String complement = switch (operation.getOperation().getOperator()) {
@@ -205,14 +229,27 @@ final class TsExpressions {
         if (Set.of("&&", "||").contains(operator))
             return "(" + value(left) + " " + operator + " " + value(right) + ")";
         if (Set.of("==", "!=").contains(operator)) return equality(operator, left, right);
+        if (Set.of("<", ">", "<=", ">=").contains(operator)
+                && (unparenthesized(left) instanceof BlankLiteral || unparenthesized(right) instanceof BlankLiteral)) {
+            boolean blankFirst = unparenthesized(left) instanceof BlankLiteral;
+            var operand = unparenthesized(blankFirst ? right : left);
+            var policy = blankPolicy(operand instanceof Reference reference ? field(reference) : null);
+            String other = value(operand);
+            if (policy.readsNull()) other = "(" + other + " ?? '')";
+            return "(compareText(" + (blankFirst ? "'', " + other : other + ", ''") + textCollation() + ") " + operator + " 0)";
+        }
         if (Set.of("<", ">", "<=", ">=").contains(operator) && numeric(left) && numeric(right))
             return "(" + decimal(left) + ".cmp(" + decimal(right) + ") " + operator + " 0)";
         if (Set.of("<", ">", "<=", ">=").contains(operator) && date(left) && date(right))
             return "(compareDates(" + value(left) + ", " + value(right) + ") " + operator + " 0)";
         if (Set.of("<", ">", "<=", ">=").contains(operator)
                 && Set.of("String", "char").contains(typeName(left)) && Set.of("String", "char").contains(typeName(right)))
-            return "(compareText(" + value(left) + ", " + value(right) + ") " + operator + " 0)";
+            return "(compareText(" + value(left) + ", " + value(right) + textCollation() + ") " + operator + " 0)";
         throw unsupported("operator " + operator + " in " + service.getFuncName());
+    }
+
+    private String textCollation() {
+        return service.getStringCollation() == com.servpp.lang.models.app.StringCollation.EBCDIC ? ", true" : "";
     }
 
     private String typeName(IExpression expression) throws CompilationException {
@@ -223,8 +260,11 @@ final class TsExpressions {
 
     private String equality(String operator, IExpression left, IExpression right) throws CompilationException {
         String negate = operator.equals("!=") ? "!" : "";
-        if (left instanceof BlankLiteral || right instanceof BlankLiteral)
-            return "((" + value(left instanceof BlankLiteral ? right : left) + " ?? \"\") " + operator + "= \"\")";
+        if (unparenthesized(left) instanceof BlankLiteral || unparenthesized(right) instanceof BlankLiteral) {
+            var operand = unparenthesized(unparenthesized(left) instanceof BlankLiteral ? right : left);
+            var policy = blankPolicy(operand instanceof Reference reference ? field(reference) : null);
+            return negate + "matchesBlank(" + value(operand) + ", " + TsBlank.flags(policy) + ")";
+        }
         if (numeric(left) && numeric(right))
             return negate + "decimalEquals(" + value(left) + ", " + value(right) + ")";
         return "(" + value(left) + " " + operator + "= " + value(right) + ")";
@@ -251,7 +291,8 @@ final class TsExpressions {
         String operator = operation.getAssocOperation();
         boolean compound = operator != null && !operator.isEmpty();
         var right = assignment.getRight();
-        String result = value(right);
+        String result = unparenthesized(right) instanceof BlankLiteral
+                ? TsBlank.write(blankPolicy(field), field) : value(right);
         if (!"null".equals(result) && numeric(field)) {
             result = compound ? arithmetic(operator, decimal(target), decimal(right)) : decimal(right);
             result = convert(field, result);
@@ -268,11 +309,13 @@ final class TsExpressions {
                 default -> "null";
             };
         }
+        if (unparenthesized(initializer) instanceof BlankLiteral)
+            return TsBlank.write(blankPolicy(field), field);
         String value = value(initializer);
         return numeric(field) && !"null".equals(value) ? convert(field, decimal(initializer)) : value;
     }
 
-    private static String convert(SppLocalVar field, String result) {
+    static String convert(SppLocalVar field, String result) {
         return switch (field.getType().getName()) {
             case "int" -> "integer(" + result + ", 32)";
             case "long" -> "integer(" + result + ", 64)";
@@ -291,6 +334,16 @@ final class TsExpressions {
                 yield "assignDecimal(" + result + ", " + dimensions[0] + ", " + scale + ", " + mode + ")";
             }
         };
+    }
+
+    private BlankPolicy blankPolicy(SppLocalVar field) {
+        return BlankPolicy.resolve(service.getDeclaringDomain(), field);
+    }
+
+    private static IExpression unparenthesized(IExpression expression) {
+        while (expression instanceof IOperationExpression operation && "(".equals(operation.getOperation().getOperator()))
+            expression = operation.getRight();
+        return expression;
     }
 
     private static boolean number(String text) {

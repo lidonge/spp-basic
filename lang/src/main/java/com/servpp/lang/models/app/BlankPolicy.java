@@ -22,7 +22,8 @@ public record BlankPolicy(Set<String> reads, String write, boolean key) {
             throw new IllegalArgumentException("Blank forms must be null, \"\" or spaces.");
     }
 
-    private static BlankPolicy resolve(SppDomain domain, SppLocalVar target) {
+    /** Resolve a local fact policy, including table overrides and the application default. */
+    public static BlankPolicy resolve(SppDomain domain, SppLocalVar target) {
         var override = override(domain, target);
         return override == null ? deploymentDefault(domain) : override;
     }
