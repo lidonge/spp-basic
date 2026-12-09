@@ -70,6 +70,88 @@ public class SpringTargetTest {
         }
     }
 
+    @Test public void emitsScopedServiceCalls() throws Exception {
+        Path source = temporary.newFolder("scoped-calls").toPath();
+        for (String name : List.of("scoped.spp", "scoped.app", "scoped.phy", "scoped.spptest")) {
+            try (var input = getClass().getResourceAsStream("/spring-mybatis/scoped-calls/" + name)) {
+                Files.copy(Objects.requireNonNull(input, name), source.resolve(name));
+            }
+        }
+        Path output = temporary.getRoot().toPath().resolve("emitted");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString()});
+        Path domain = output.resolve("src/main/java/com/servpp/generated/scoped");
+        assertTrue(Files.readString(domain.resolve("GuardService.java")).contains("BusinessException.checkPassed("));
+        assertTrue(Files.readString(domain.resolve("ReadItemService.java")).contains("item.setId(readKey0)"));
+        assertTrue(Files.readString(domain.resolve("WriteAndContinueTransaction.java")).contains("break serial"));
+        assertTrue(Files.readString(domain.resolve("WriteAndRollbackTransaction.java")).contains("BusinessRules.permitted("));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
+    @Test public void emitsLocalAppQueries() throws Exception {
+        Path source = temporary.newFolder("app-queries").toPath();
+        Files.createDirectory(source.resolve("mappers"));
+        for (String name : List.of("scoped.spp", "scoped.app", "scoped.phy", "scoped.spptest", "mappers/items.xml")) {
+            try (var input = getClass().getResourceAsStream("/spring-mybatis/app-queries/" + name)) {
+                Files.copy(Objects.requireNonNull(input, name), source.resolve(name));
+            }
+        }
+        Path output = temporary.getRoot().toPath().resolve("emitted");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString()});
+        String mapper = Files.readString(output.resolve("src/main/resources/mappers/custom/ReadWithSqlQuery.xml"));
+        assertTrue(mapper.contains("resultType=\"com.servpp.generated.scoped.Item\""));
+        assertTrue(mapper.contains("#{item.label}"));
+        assertTrue(mapper.contains("ORDER BY \"ID\" DESC"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
+    @Test public void preservesEnumFallbackWireValues() throws Exception {
+        Path source = temporary.newFolder("enum-fallback").toPath();
+        for (String name : List.of("wires.spp", "wires.app", "wires.spptest")) {
+            try (var input = getClass().getResourceAsStream("/spring-mybatis/enum-fallback/" + name)) {
+                Files.copy(Objects.requireNonNull(input, name), source.resolve(name));
+            }
+        }
+        Path output = temporary.getRoot().toPath().resolve("emitted");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString()});
+        String status = Files.readString(output.resolve("src/main/java/com/servpp/generated/wires/Status.java"));
+        assertTrue(status.contains("if (code == null) return MISSING;"));
+        assertTrue(status.contains("default -> new Status(OTHER.member, code);"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
+    @Test public void preservesNativeFactDefaultsAndIntegralAssignment() throws Exception {
+        Path source = temporary.newFolder("fact-defaults").toPath();
+        Files.writeString(source.resolve("facts.spp"), """
+                domain valuescase;
+                Contract Result { boolean confirmed; long quantity; }
+                atomic calculate determineQuantity(Result) { Result.quantity = 3 / 2; }
+                readonly Scenario serial describe(Result) { determineQuantity; }
+                """);
+        Files.writeString(source.resolve("facts.app"), """
+                domain valuescase;
+                scope { local { describe; } }
+                web { expose describe; }
+                """);
+        Files.writeString(source.resolve("facts.spptest"), """
+                domain valuescase;
+                test "An omitted flag is false and the quotient truncates" scenario describe {
+                    request { result = {} }
+                    expect accepted;
+                    expect reply.result.confirmed == false;
+                    expect reply.result.quantity == 1;
+                }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("emitted");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString()});
+        Path domain = output.resolve("src/main/java/com/servpp/generated/valuescase");
+        assertTrue(Files.readString(domain.resolve("Result.java")).contains("private Boolean confirmed = false"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     @Test public void emitsSameTableTransferWithKeyOrderedLocks() throws Exception {
         Path source = temporary.newFolder("concurrent-source").toPath();
         Files.writeString(source.resolve("ledger.spp"), """

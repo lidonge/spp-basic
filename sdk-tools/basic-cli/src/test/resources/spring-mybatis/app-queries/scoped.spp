@@ -1,0 +1,10 @@
+domain scoped;
+Entity Item short item, items { business("Item identifier") String id; String label; }
+atomic query listMatchingItems(Item, Item[]);
+atomic query readWithSql(Item, Item[]);
+readonly Scenario serial byRepository(Item, Item[]) {
+    listMatchingItems(item, items);
+}
+readonly Scenario serial bySql(Item, Item[]) {
+    readWithSql(item, items);
+}

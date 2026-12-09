@@ -1,4 +1,5 @@
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.MathContext;
 import java.math.RoundingMode;
 
@@ -18,6 +19,40 @@ public final class SppMath {
     public static BigDecimal capacity(BigDecimal value, int precision) {
         if (value.precision() > precision) throw new ArithmeticException("PHYSICAL_NUMERIC_CAPACITY_EXCEEDED");
         return value;
+    }
+
+    public static BigDecimal specification(BigDecimal value, int precision, int scale) {
+        return value == null ? null : capacity(value.setScale(scale, RoundingMode.UNNECESSARY), precision);
+    }
+
+    public static BigDecimal decimal(Number value) {
+        if (value instanceof BigDecimal decimal) { return decimal; }
+        if (value instanceof BigInteger integer) { return new BigDecimal(integer); }
+        if (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long) {
+            return BigDecimal.valueOf(value.longValue());
+        }
+        if (value instanceof Float || value instanceof Double) {
+            double floating = value.doubleValue();
+            if (!Double.isFinite(floating)) { throw new ArithmeticException("Non-finite physical numeric value"); }
+            return value instanceof Float ? new BigDecimal(Float.toString(value.floatValue())) : BigDecimal.valueOf(floating);
+        }
+        throw new IllegalArgumentException("Unsupported physical numeric value " + value);
+    }
+
+    public static double doubleExact(BigDecimal value) {
+        double result = value.doubleValue();
+        if (!Double.isFinite(result) || BigDecimal.valueOf(result).compareTo(value) != 0) {
+            throw new ArithmeticException("Physical double cannot exactly represent " + value);
+        }
+        return result;
+    }
+
+    public static float floatExact(BigDecimal value) {
+        float result = value.floatValue();
+        if (!Float.isFinite(result) || new BigDecimal(Float.toString(result)).compareTo(value) != 0) {
+            throw new ArithmeticException("Physical float cannot exactly represent " + value);
+        }
+        return result;
     }
 
     public static BigDecimal prefabArgument(BigDecimal value) {

@@ -1,0 +1,8 @@
+domain wires;
+Enum Status { READY:"R", OTHER:other, MISSING:null }
+Contract Probe { String input; Status decoded; boolean fallback; }
+atomic calculate parseState(Probe) {
+    Probe.decoded = Status(Probe.input);
+    Probe.fallback = Probe.decoded == Status.OTHER;
+}
+readonly Scenario serial classify(Probe) { parseState; }

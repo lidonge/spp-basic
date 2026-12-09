@@ -37,6 +37,7 @@ final class SpringProjectEmitter {
     private boolean scenarioResponses;
     final ResourceRoutes.Paths resourcePaths = new ResourceRoutes.Paths();
     private boolean sourceTransactions;
+    private boolean customQueries;
     private boolean jsonColumns;
     private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
@@ -67,6 +68,14 @@ final class SpringProjectEmitter {
     SpringProjectEmitter withSource(Path source) {
         this.source = source;
         return this;
+    }
+
+    Path source() {
+        return source;
+    }
+
+    void useCustomQueries() {
+        customQueries = true;
     }
 
     String sourceDoc(SppSourcePosition position, String fallback) throws IOException {
@@ -312,7 +321,11 @@ final class SpringProjectEmitter {
                 mybatis.mapper-locations=classpath*:mappers/**/*.xml
                 spp.web.envelope-enabled=false
                 spring.mvc.problemdetails.enabled=true
-                """);
+                """ + (customQueries ? """
+                mybatis.configuration.map-underscore-to-camel-case=true
+                mybatis.configuration.return-instance-for-empty-row=true
+                mybatis.configuration.jdbc-type-for-null=NULL
+                """ : ""));
         write("README.md", """
                 # %s
 
@@ -544,6 +557,7 @@ final class SpringProjectEmitter {
                     private String maximum;
                     private String reason;
                     private final boolean includeParticipants;
+                    private boolean checkRejection;
                     private Object participants;
                     private Object result = java.util.Collections.singletonMap("technicalStatus", null);
 
@@ -554,6 +568,32 @@ final class SpringProjectEmitter {
                     private BusinessException(String code, boolean includeParticipants) {
                         super(code);
                         this.includeParticipants = includeParticipants;
+                    }
+
+                    public static BusinessException textFailure(String code, String reason) {
+                        var rejection = new BusinessException(code);
+                        rejection.reason = reason;
+                        return rejection;
+                    }
+
+                    public static BusinessException checkRejection(String code) {
+                        var rejection = new BusinessException(code);
+                        rejection.checkRejection = true;
+                        return rejection;
+                    }
+
+                    public boolean isCheckRejection() {
+                        return checkRejection;
+                    }
+
+                    public static boolean checkPassed(Runnable check) {
+                        try {
+                            check.run();
+                            return true;
+                        } catch (BusinessException rejected) {
+                            if (!rejected.isCheckRejection()) throw rejected;
+                            return false;
+                        }
                     }
 
                     public static BusinessException executionFailure(String detail) {

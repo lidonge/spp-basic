@@ -1,0 +1,21 @@
+domain scoped;
+test "Repository predicate hydrates the selected rows in key order" scenario byRepository {
+    given Item "c" { label = "other" }
+    given Item "b" { label = "match" }
+    given Item "a" { label = "match" }
+    request { item = { label = "match" }; items = [] }
+    expect accepted;
+    expect reply.items.size == 2;
+    expect reply.items[0].id == "a";
+    expect reply.items[1].id == "b";
+}
+test "Local MyBatis query preserves its SQL ordering" scenario bySql {
+    given Item "c" { label = "other" }
+    given Item "b" { label = "match" }
+    given Item "a" { label = "match" }
+    request { item = { label = "match" }; items = [] }
+    expect accepted;
+    expect reply.items.size == 2;
+    expect reply.items[0].id == "b";
+    expect reply.items[1].id == "a";
+}
