@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import static com.servpp.sdk.basic.SpringDomainEmitter.encodesJdbcText;
 import static com.servpp.sdk.basic.TsNestEmitter.*;
 import static com.servpp.sdk.basic.TsExpressions.numeric;
 import com.servpp.sdk.basic.SpringDomainEmitter.Column;
@@ -71,7 +72,12 @@ final class TsRepository {
         var ddl = new StringBuilder();
         for (Table table : tables.values()) {
             var columns = new ArrayList<>(table.columns().stream().map(column -> "  " + column.name() + " "
-                    + column.type() + (column.field().isQuantum() ? " DEFAULT 0" : "") + (column.required() || table.keys().contains(column) ? " NOT NULL" : "")).toList());
+                    + storedType(table, column) + (column.field().isQuantum() ? " DEFAULT 0" : "") + (column.required() || table.keys().contains(column) ? " NOT NULL" : "")).toList());
+            for (var column : table.columns()) {
+                if (!boundedEncodedText(table, column)) continue;
+                String length = "CHAR_LENGTH(REPLACE(REPLACE(" + column.name() + ", '\uE0010', 'x'), '\uE0011', 'x'))";
+                columns.add("  CHECK (" + length + " <= " + textLength(column) + ")");
+            }
             if (table.performer() != null) columns.add("  " + table.performer().column() + " TEXT");
             columns.add("  PRIMARY KEY (" + table.keys().stream().map(Column::name).collect(Collectors.joining(", ")) + ")");
             ddl.append("CREATE TABLE ").append(table.name()).append(" (\n")
@@ -136,7 +142,8 @@ final class TsRepository {
                     import { writeDateColumn } from '../dates';
                     import * as model from '../model';
                     import { Rejection } from '../problem';
-                    import { canonicalBlank } from '../text';
+                    import { canonicalBlank, decodeStoredText, encodeStoredText } from '../text';
+                    import { confirmIdentity } from '../wire';
                     import type { Database } from './database';
                     import { required, storageError } from './errors';
 
@@ -158,7 +165,7 @@ final class TsRepository {
                   if (typeof error === 'object' && error !== null && 'code' in error) {
                     if (error.code === '23505') throw new Rejection('PERSISTENCE_ALREADY_EXISTS');
                     if (error.code === '22003') throw new Rejection('QUANTUM_AMOUNT_ARITHMETIC');
-                    if (error.code === '23502' || error.code === '22001') throw new Rejection('INVALID_REQUEST');
+                    if (error.code === '23502' || error.code === '22001' || error.code === '23514') throw new Rejection('INVALID_REQUEST');
                   }
                   throw error;
                 }
@@ -169,6 +176,7 @@ final class TsRepository {
         String model = table.model().getName();
         String argument = "(db: Kysely<Database>, value: model." + model;
         ts.append("export async function find").append(model).append(argument).append(", lock = false) {\n");
+        ts.append("  confirmIdentity(value, false);\n");
         var missingKeys = new ArrayList<String>();
         for (var key : table.keys())
             missingKeys.add("(" + keyValue(table, key, fact("value", key.property())) + ") === null");
@@ -177,7 +185,7 @@ final class TsRepository {
                 .append(where(table)).append(";\n")
                 .append("  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();\n")
                 .append("  if (!row) return false;\n");
-        ts.append("  hydrate").append(model).append("(value, row);\n")
+        ts.append("  hydrate").append(model).append("(value, row);\n  confirmIdentity(value, true);\n")
                 .append("  return true;\n}\n\n")
                 .append("export function hydrate").append(model).append("(value: model.").append(model)
                 .append(", row: Database[").append(table.name()).append("]) {\n");
@@ -191,7 +199,7 @@ final class TsRepository {
         ts.append("    const row = {\n");
         for (var column : table.columns()) {
             boolean required = column.required() || table.keys().contains(column);
-            ts.append("      ").append(column.name()).append(": ").append(encode(column, required)).append(",\n");
+            ts.append("      ").append(column.name()).append(": ").append(encode(table, column, required)).append(",\n");
         }
         if (table.performer() != null)
             ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
@@ -223,7 +231,7 @@ final class TsRepository {
             writeKeys(ts, table);
             ts.append("    const result = await db.updateTable(").append(table.name()).append(").set({\n");
             for (var column : ordinary)
-                ts.append("      ").append(column.name()).append(": ").append(encode(column, column.required())).append(",\n");
+                ts.append("      ").append(column.name()).append(": ").append(encode(table, column, column.required())).append(",\n");
             if (table.performer() != null)
                 ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
                         .append(table.performer().property()).append("),\n");
@@ -265,7 +273,7 @@ final class TsRepository {
         var predicates = new ArrayList<String>();
         for (var key : table.keys()) {
             String value = keyValue(table, key, fact("value", key.property()));
-            predicates.add("    .where(" + key.name() + ", '=', " + encodeValue(key, "required(" + value + ")", false) + ")");
+            predicates.add("    .where(" + key.name() + ", '=', " + encodeValue(table, key, "required(" + value + ")", false) + ")");
         }
         return String.join("\n", predicates);
     }
@@ -276,8 +284,21 @@ final class TsRepository {
         return "string";
     }
 
-    static String decodeColumn(Column column, String row) {
+    private static boolean boundedEncodedText(Table table, Column column) {
+        return encodesJdbcText(table, column) && column.type().startsWith("VARCHAR(");
+    }
+
+    private static int textLength(Column column) {
+        return Integer.parseInt(column.type().substring(8, column.type().length() - 1));
+    }
+
+    private static String storedType(Table table, Column column) {
+        return boundedEncodedText(table, column) ? "VARCHAR(" + Math.multiplyExact(textLength(column), 2) + ")" : column.type();
+    }
+
+    static String decodeColumn(Table table, Column column, String row) {
         String read = row + "[" + column.name() + "]";
+        if (encodesJdbcText(table, column)) return "decodeStoredText(" + read + ")";
         if (snapshot(column)) {
             String decode = "model.read" + column.field().getType().getName();
             if (column.field().getArrayDimension() == 1)
@@ -290,7 +311,8 @@ final class TsRepository {
         return read;
     }
 
-    static String encodeValue(Column column, String value, boolean nullable) {
+    static String encodeValue(Table table, Column column, String value, boolean nullable) {
+        if (encodesJdbcText(table, column)) return "encodeStoredText(" + value + ")";
         if (snapshot(column)) return "JSON.stringify(" + value + ")";
         if (column.type().equals("DATE"))
             return "writeDateColumn(" + value + ")" + (nullable ? "" : "!");
@@ -314,7 +336,7 @@ final class TsRepository {
             String target = owner + "." + field.getName();
             var column = table.column(path);
             if (column != null) {
-                ts.append("  ").append(target).append(" = ").append(decodeColumn(column, "row")).append(";\n");
+                ts.append("  ").append(target).append(" = ").append(decodeColumn(table, column, "row")).append(";\n");
             } else if (field.getType() instanceof SppClass nested && nested.getType() != null && field.getArrayDimension() == 0) {
                 var members = table.columns().stream().filter(part -> part.property().startsWith(path + ".")).toList();
                 if (members.isEmpty()) continue;
@@ -338,10 +360,10 @@ final class TsRepository {
         }
     }
 
-    private static String encode(Column column, boolean required) {
+    private static String encode(Table table, Column column, boolean required) {
         String value = fact("value", column.property());
         if (column.field().isQuantum()) return "(" + value + " ?? decimal('0')).toString()";
         if (required) value = "required(" + value + ")";
-        return encodeValue(column, value, !required);
+        return encodeValue(table, column, value, !required);
     }
 }

@@ -134,7 +134,8 @@ final class TsQueries {
                 import { writeDateColumn } from './dates';
                 import * as model from './model';
                 import { Rejection } from './problem';
-                import { canonicalBlank } from './text';
+                import { canonicalBlank, decodeStoredText, encodeStoredText } from './text';
+                import { confirmIdentity } from './wire';
                 import type { Database } from './repository';
 
                 """);
@@ -178,7 +179,7 @@ final class TsQueries {
                     ts.append(".map((item) => ").append(repository.keyValue(table, input.column(), "item")).append(")");
                 ts.append(".filter((item) => item != null");
                 if (requireNonblank) ts.append(" && item.trim() !== ''");
-                ts.append(").map((item) => ").append(encodeValue(input.column(), "item", false)).append(");\n");
+                ts.append(").map((item) => ").append(encodeValue(table, input.column(), "item", false)).append(");\n");
                 predicates.add(".where((eb) => " + key + ".length === 0 ? sql<boolean>`false` : eb("
                         + column + ", 'in', " + key + "))");
                 continue;
@@ -191,7 +192,7 @@ final class TsQueries {
                 ts.append("  if (").append(missing).append(") throw new Rejection(")
                         .append(quote(input.property() + " is required for repository query")).append(");\n");
             ts.append("  const ").append(key).append(" = ").append(missing).append(" ? null : ")
-                    .append(encodeValue(input.column(), raw, false)).append(";\n");
+                    .append(encodeValue(table, input.column(), raw, false)).append(";\n");
             if (input.op() != Op.EQ) order.put(input.column().name(), rule.descending() ? "desc" : "asc");
             if (input.tuple()) {
                 tupleColumns.add("${eb.ref(" + column + ")}");
@@ -219,13 +220,14 @@ final class TsQueries {
             ts.append("  const $results = $rows.map(($row) => ({ ...model.read").append(query.result().getName()).append("({}),\n");
         } else {
             ts.append("  if ($rows.length > 1) throw new Rejection('REPOSITORY_SCALAR_QUERY_AMBIGUOUS');\n")
-                    .append("  const [$row] = $rows;\n  if (!$row) return false;\n")
+                    .append("  const [$row] = $rows;\n  confirmIdentity(").append(target)
+                    .append(", $row !== undefined);\n  if (!$row) return false;\n")
                     .append("  Object.assign(").append(target).append(", {\n");
         }
         query.fields().forEach((field, property) -> ts.append("    ").append(quote(field)).append(": ")
-                .append(decodeColumn(table.column(property), "$row")).append(",\n"));
+                .append(decodeColumn(table, table.column(property), "$row")).append(",\n"));
         if (query.collection()) {
-            ts.append("  }));\n");
+            ts.append("  }));\n  for (const $result of $results) confirmIdentity($result, true);\n");
             if (query.member().isEmpty())
                 ts.append("  ").append(target).append(".length = 0;\n")
                         .append("  for (const $row of $results) ").append(target).append(".push($row);\n");

@@ -76,3 +76,58 @@ export function projectReply(
   }
   return reply;
 }
+
+// Confirmation belongs to the participant instance and never comes from input.
+const identified = new WeakSet<object>();
+
+export function confirmIdentity(participant: object, found: boolean) {
+  if (found) identified.add(participant);
+  else identified.delete(participant);
+}
+
+export function isIdentified(participant: object | null | undefined) {
+  return participant != null && identified.has(participant);
+}
+
+export function sameFacts(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (DecimalValue.isDecimal(left) && DecimalValue.isDecimal(right))
+    return left.eq(right);
+  if (Array.isArray(left) && Array.isArray(right))
+    return (
+      left.length === right.length &&
+      left.every((value, index) => sameFacts(value, right[index]))
+    );
+  if (
+    !left ||
+    !right ||
+    typeof left !== "object" ||
+    typeof right !== "object" ||
+    Array.isArray(left) ||
+    Array.isArray(right) ||
+    DecimalValue.isDecimal(left) ||
+    DecimalValue.isDecimal(right)
+  )
+    return false;
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every(
+      (key) =>
+        Object.hasOwn(right, key) &&
+        sameFacts((left as Input)[key], (right as Input)[key]),
+    )
+  );
+}
+
+export function sameIdentity(
+  left: unknown,
+  right: unknown,
+  paths: readonly string[],
+) {
+  return paths.every((path) => {
+    const segments = path.split(".");
+    const key = inputAt(left, segments);
+    return key != null && sameFacts(key, inputAt(right, segments));
+  });
+}

@@ -16,6 +16,7 @@ final class TsScenarios {
     private static final String EXPRESSION_IMPORTS = """
             import { add, assignDecimal, clamp, decimal, decimalEquals, DecimalValue, type Decimal, divide, divideRounded, integer, logarithm, multiply, power, remainder, root, round, subtract } from './decimal';
             import { compareDates, dateBetween, dateDifference, dateFact, dateQuantity, divideDates, gregorianFact, isGregorianDate, shiftDate } from './dates';
+            import { confirmIdentity, isIdentified, sameFacts, sameIdentity } from './wire';
             import { appendFact, hydrateFacts, compareText, concat, matchesBlank, sameScalar, equalsAsciiIgnoreCase, includesFact, textAt, textFact, textSlice } from './text';
             """;
     private final SppDomain domain;
@@ -508,7 +509,7 @@ final class TsScenarios {
             if (!nullableBlank) missing.add(local + " === null");
             else missing.add("false");
             ts.append(indent).append("if (").append(local).append(" !== null) $unique = $unique.where(")
-                    .append(column.name()).append(", '=', ").append(TsRepository.encodeValue(column, local, false))
+                    .append(column.name()).append(", '=', ").append(TsRepository.encodeValue(table, column, local, false))
                     .append(");\n");
             if (nullableBlank)
                 ts.append(indent).append("else $unique = $unique.where(").append(column.name()).append(", 'is', null);\n");
@@ -519,6 +520,7 @@ final class TsScenarios {
                 .append(call.getUniqueCodeJava()).append(");\n")
                 .append(indent).append("const $row = $rows[0];\n");
         if (identities.contains(target)) ts.append(indent).append(identityFlag(target)).append(" = $row !== undefined;\n");
+        ts.append(indent).append("confirmIdentity(").append(participant).append(", $row !== undefined);\n");
         ts.append(indent).append("if ($row) repository.hydrate").append(model.getName())
                 .append("(").append(participant).append(", $row);\n");
     }
@@ -590,7 +592,7 @@ final class TsScenarios {
                 for (var argument : call.resolvedArguments) arguments.add(expressions.value(argument));
                 emitRuleCall(ts, indent, "", callee, arguments, call.roleBindings);
             } else if (statement instanceof CalculationRule branch) {
-                ts.append(indent).append("if (").append(expressions.value(branch.getCondition())).append(") {\n");
+                ts.append(indent).append("if (").append(expressions.ruleCondition(branch.getCondition())).append(") {\n");
                 lowerStatements(ts, indent + "  ", rule, expressions, branch.getWhenTrue());
                 if (!branch.getWhenFalse().isEmpty()) {
                     ts.append(indent).append("} else {\n");

@@ -2,6 +2,7 @@ import type { Kysely, Transaction } from "kysely";
 import { DecimalValue } from "./decimal";
 import type { ResultInfo } from "./model";
 import { Rejection } from "./problem";
+import { confirmIdentity, isIdentified } from "./wire";
 
 export function newResultInfo(): ResultInfo {
   return { status: "PENDING", handled: false, failure: null };
@@ -13,11 +14,18 @@ class FailedTransaction {
 
 function checkpoint(participants: readonly unknown[]) {
   const snapshots = new Map<object, Record<string, unknown>>();
+  const identified = new Set<object>();
   function capture(value: unknown) {
-    if (typeof value !== "object" || value === null ||
-        DecimalValue.isDecimal(value) || snapshots.has(value)) return;
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      DecimalValue.isDecimal(value) ||
+      snapshots.has(value)
+    )
+      return;
     const snapshot = { ...value };
     snapshots.set(value, snapshot);
+    if (isIdentified(value)) identified.add(value);
     for (const fact of Object.values(snapshot)) capture(fact);
   }
   participants.forEach(capture);
@@ -26,6 +34,7 @@ function checkpoint(participants: readonly unknown[]) {
       for (const key of Object.keys(value)) Reflect.deleteProperty(value, key);
       if (Array.isArray(value)) value.length = 0;
       Object.assign(value, snapshot);
+      confirmIdentity(value, identified.has(value));
     }
   };
 }

@@ -134,8 +134,13 @@ export function hydrateFacts<T>(target: T[], source: T[] | null) {
   if (source === null || target === source) return;
   const next = source.map((value, index) => {
     const existing = target[index];
-    if (existing && value && typeof existing === "object" &&
-        typeof value === "object" && !DecimalValue.isDecimal(existing))
+    if (
+      existing &&
+      value &&
+      typeof existing === "object" &&
+      typeof value === "object" &&
+      !DecimalValue.isDecimal(existing)
+    )
       return Object.assign(existing, value);
     return value;
   });
@@ -145,4 +150,27 @@ export function hydrateFacts<T>(target: T[], source: T[] | null) {
 
 export function sameScalar(left: unknown, right: unknown): boolean {
   return left === right;
+}
+
+// Match the Spring JDBC representation for ordinary text containing COBOL LOW-VALUES.
+export function encodeStoredText(value: string): string;
+export function encodeStoredText(value: string | null): string | null;
+export function encodeStoredText(value: string | null): string | null {
+  return value === null
+    ? null
+    : value
+        .replaceAll("\uE001", "\uE0011")
+        .replaceAll("\uE000", "\uE0010")
+        .replaceAll("\0", "\uE000");
+}
+
+export function decodeStoredText(value: string): string;
+export function decodeStoredText(value: string | null): string | null;
+export function decodeStoredText(value: string | null): string | null {
+  return value === null
+    ? null
+    : value
+        .replaceAll("\uE000", "\0")
+        .replaceAll("\uE0010", "\uE000")
+        .replaceAll("\uE0011", "\uE001");
 }

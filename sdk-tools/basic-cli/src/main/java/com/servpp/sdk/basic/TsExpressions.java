@@ -104,7 +104,7 @@ final class TsExpressions {
             case ArrayExpression member when member.member != null && member.condition == null
                     && Set.of("length", "isDigital").contains(member.member) ->
                 "textFact." + member.member + "(" + value(member.source) + ")";
-            case ConditionalExpression choice -> "(" + value(choice.getCondition()) + " ? "
+            case ConditionalExpression choice -> "(" + ruleCondition(choice.getCondition()) + " ? "
                     + value(choice.getWhenTrue()) + " : " + value(choice.getWhenFalse()) + ")";
             case EnumConstruction construction -> "model.read" + construction.getReturnType().getName()
                     + "(" + value(construction.getCode()) + ", true)";
@@ -223,6 +223,16 @@ final class TsExpressions {
         return value(expression);
     }
 
+    String ruleCondition(IExpression condition) throws CompilationException {
+        var expression = unparenthesized(condition);
+        if (expression instanceof Reference reference) {
+            var resolved = field(reference);
+            if (resolved.getArrayDimension() == 0 && resolved.getType() instanceof SppClass model && model.getType() != null)
+                return "isIdentified(" + value(reference) + ")";
+        }
+        return value(expression);
+    }
+
     String rejectedWhen(IExpression condition) throws CompilationException {
         if (condition instanceof OperationExpression operation) {
             String complement = switch (operation.getOperation().getOperator()) {
@@ -232,7 +242,7 @@ final class TsExpressions {
             };
             if (complement != null) return equality(complement, operation.getLeft(), operation.getRight());
         }
-        return "!(" + value(condition) + ")";
+        return "!(" + ruleCondition(condition) + ")";
     }
 
     private String operation(OperationExpression operation) throws CompilationException {
@@ -240,7 +250,7 @@ final class TsExpressions {
         var left = operation.getLeft();
         var right = operation.getRight();
         if (operator.equals("(")) return "(" + value(right) + ")";
-        if (operator.equals("!")) return "!(" + value(right) + ")";
+        if (operator.equals("!")) return "!(" + ruleCondition(right) + ")";
         if (operator.equals("-") && left == null) return decimal(right) + ".negated()";
         if (operator.equals("+") && left == null) return decimal(right);
         if (quantity(right)) {
@@ -254,7 +264,7 @@ final class TsExpressions {
             return "concat(" + value(left) + ", " + value(right) + ")";
         if (ARITHMETIC.containsKey(operator)) return arithmetic(operator, decimal(left), decimal(right));
         if (Set.of("&&", "||").contains(operator))
-            return "(" + value(left) + " " + operator + " " + value(right) + ")";
+            return "(" + ruleCondition(left) + " " + operator + " " + ruleCondition(right) + ")";
         if (Set.of("==", "!=").contains(operator)) return equality(operator, left, right);
         if (Set.of("<", ">", "<=", ">=").contains(operator)
                 && (unparenthesized(left) instanceof BlankLiteral || unparenthesized(right) instanceof BlankLiteral)) {
@@ -294,6 +304,14 @@ final class TsExpressions {
         }
         if (numeric(left) && numeric(right))
             return negate + "decimalEquals(" + value(left) + ", " + value(right) + ")";
+        if (left.getReturnType() instanceof SppClass first && first.getType() != null
+                && right.getReturnType() instanceof SppClass second && second.getType() != null) {
+            if (first != second) return operator.equals("!=") ? "true" : "false";
+            String args = value(left) + ", " + value(right);
+            if (first.getIdentityPaths().isEmpty()) return negate + "sameFacts(" + args + ")";
+            var keys = first.getIdentityPaths().stream().map(TsNestEmitter::quote).toList();
+            return negate + "sameIdentity(" + args + ", [" + String.join(", ", keys) + "])";
+        }
         SppEnum enumeration = left.getReturnType() instanceof SppEnum type ? type
                 : right.getReturnType() instanceof SppEnum type ? type : null;
         if (enumeration != null && enumeration.preservesUnknownWireValues()
