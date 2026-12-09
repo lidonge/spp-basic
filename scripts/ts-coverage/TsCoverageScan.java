@@ -49,7 +49,8 @@ public final class TsCoverageScan {
         var spring = new TreeMap<String, Integer>();
         try {
             new SpringProjectEmitter(null, "com.example.inventory", "com.example",
-                    diagnostic -> spring.merge(diagnostic, 1, Integer::sum)).emit(project, source, new TreeMap<>());
+                    diagnostic -> spring.merge(diagnostic, 1, Integer::sum))
+                    .withSource(source).emit(project, source, new TreeMap<>());
         } catch (Exception failure) {
             spring.merge("EMIT_EXCEPTION " + message(failure), 1, Integer::sum);
         }
