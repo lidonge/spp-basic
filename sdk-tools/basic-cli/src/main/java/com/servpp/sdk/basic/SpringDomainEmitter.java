@@ -33,7 +33,7 @@ final class SpringDomainEmitter {
     private final Map<String, Table> tables = new LinkedHashMap<>();
     private final Map<SppService, List<PersistenceWrite>> persistenceWrites = new LinkedHashMap<>();
     private final Map<SppService, List<BoundQuery>> boundQueries = new LinkedHashMap<>();
-    private final Map<SppService, RepositoryQuery> repositoryQueries = new LinkedHashMap<>();
+    private final Map<SppService, List<RepositoryQuery>> repositoryQueries = new LinkedHashMap<>();
     private final Set<Table> transferSources = new HashSet<>();
     private final LinkedHashSet<SppService> atomics = new LinkedHashSet<>();
     private final Set<AppHeader> inputHeaders = new LinkedHashSet<>();
@@ -1184,8 +1184,10 @@ final class SpringDomainEmitter {
                         + delta + " &lt;= #{maximum,jdbcType=DECIMAL})");
             }
         }
-        for (var query : repositoryQueries.values()) {
-            if (query.table() == table) emitRepositorySelect(mapper, xml, query);
+        for (var queries : repositoryQueries.values()) {
+            for (var query : queries) {
+                if (query.table() == table) emitRepositorySelect(mapper, xml, query);
+            }
         }
         if (transferSources.contains(table)) {
             line(mapper, 1, "void recordTransfer(@Param(\"source\") String source, @Param(\"sourceKey\") String sourceKey,");
@@ -2191,7 +2193,7 @@ final class SpringDomainEmitter {
 
     private record QueryInput(int argument, String property, Column column, ForeignKey association,
                               RepositoryHydrationRule.Op operation) { }
-    private record RepositoryQuery(Table table, String method, int result, boolean collection,
+    private record RepositoryQuery(Table table, String method, int result, String resultMember, boolean collection,
                                    RepositoryHydrationRule rule, List<QueryInput> inputs) { }
 
     private static boolean isRepositoryQuery(SppService service) {
@@ -2199,11 +2201,10 @@ final class SpringDomainEmitter {
                 || service.hasBusinessImplementation() || service.getScopeItem() == null)
             return false;
         var bindings = service.getScopeItem().getRepositoryHydrationRules();
-        if (bindings.size() != 1) return false;
-        var binding = bindings.getFirst();
-        return binding.queryForm() || !binding.appDdlInferred()
+        return !bindings.isEmpty() && bindings.stream().allMatch(binding -> binding.queryForm()
+                || !binding.appDdlInferred()
                 || Set.of("SPP_KEY_PARTICIPANT", "APP_DDL_PRIMARY_KEY", "APP_DDL_NAMED_INDEX").contains(
-                        Objects.toString(binding.sourceHint(), ""));
+                        Objects.toString(binding.sourceHint(), "")));
     }
 
     private void emitRepositoryQueryCall(StringBuilder java, SppServiceCall call, boolean writable, SppService owner)
@@ -2212,11 +2213,20 @@ final class SpringDomainEmitter {
         var scope = callee.getScopeItem();
         if (!call.getSharedPlayerBindings().isEmpty())
             throw unsupported("projected APP query " + callee.getFuncName());
-        var query = repositoryQueries.get(callee);
-        if (query == null) {
-            query = repositoryQuery(callee);
-            repositoryQueries.put(callee, query);
+        var queries = repositoryQueries.get(callee);
+        if (queries == null) {
+            queries = new ArrayList<>();
+            for (var rule : scope.getRepositoryHydrationRules())
+                queries.add(repositoryQuery(callee, rule, queries.size()));
+            repositoryQueries.put(callee, queries);
         }
+        for (var query : queries) emitRepositoryRead(java, call, writable, owner, query);
+    }
+
+    private void emitRepositoryRead(StringBuilder java, SppServiceCall call, boolean writable, SppService owner,
+                                    RepositoryQuery query) throws CompilationException {
+        var callee = call.getCallee();
+        var scope = callee.getScopeItem();
         boolean lock = scope.isRepositoryReadLocked() || writable && owner.requiresLockedQuery(call);
         if (lock && (!writable || query.inputs().stream().anyMatch(input -> input.association() != null)))
             throw unsupported("locked APP query without a writable local transaction or with an association on "
@@ -2226,9 +2236,10 @@ final class SpringDomainEmitter {
         var actuals = call.getSppParameterList();
         var args = new ArrayList<String>();
         for (var input : query.inputs()) {
-            String root = participantArgument(owner, actuals.get(input.argument()).getName());
+            String root = actuals.get(input.argument()).getName();
             String argument = "$queryKey" + args.size();
-            String value = root + " == null ? null : " + root + ".get" + upper(input.property()) + "()";
+            String value = "@value".equals(input.property()) ? participantArgument(owner, root)
+                    : nullableParticipantFact(owner, root, input.property());
             line(java, 3, "var " + argument + " = " + value + ";");
             String missing = argument + " == null";
             if ("String".equals(input.column().field().getType().getName()))
@@ -2239,12 +2250,22 @@ final class SpringDomainEmitter {
             args.add(argument);
         }
         args.add(Boolean.toString(lock));
-        String result = participantArgument(owner, actuals.get(query.result()).getName());
+        String rootPath = actuals.get(query.result()).getName();
+        String resultPath = query.resultMember().isEmpty() ? rootPath : rootPath + "." + query.resultMember();
+        String result = participantArgument(owner, resultPath);
+        boolean nested = !query.resultMember().isEmpty();
+        if (nested) {
+            String resultOwner = participantArgument(owner, resultPath.substring(0, resultPath.lastIndexOf('.')));
+            rejectPersistenceIf(java, 3, resultOwner + " == null", "QUERY_PARTICIPANT_OWNER_REQUIRED");
+        }
         String select = query.table().variable() + "." + query.method() + "(" + String.join(", ", args) + ")";
         String row = "$row" + queryOrdinal++;
         if (query.collection()) {
             line(java, 3, "var $rows = " + select + ";");
-            line(java, 3, "SppCollections.hydrate(" + result + ", $rows);");
+            if (nested) {
+                line(java, 3, participantSetter(owner, resultPath) + "(SppCollections.assign(" + result + ", $rows));");
+                line(java, 3, "$work.identify(" + participantArgument(owner, rootPath) + ");");
+            } else line(java, 3, "SppCollections.hydrate(" + result + ", $rows);");
             line(java, 3, "$work.identify(" + result + ");");
             line(java, 3, "for (int $index = 0; $index < $rows.size(); $index++) {");
             line(java, 4, "var $member = " + result + ".get($index);");
@@ -2276,9 +2297,9 @@ final class SpringDomainEmitter {
         line(java, 2, "}");
     }
 
-    private RepositoryQuery repositoryQuery(SppService service) throws CompilationException {
+    private RepositoryQuery repositoryQuery(SppService service, RepositoryHydrationRule binding, int ordinal)
+            throws CompilationException {
         var scope = service.getScopeItem();
-        var binding = scope.getRepositoryHydrationRules().getFirst();
         String name = service.getFuncName();
         var table = tables.get(binding.objectType());
         if (table == null || table.relationships() != null || !binding.keyRewrites().isEmpty())
@@ -2291,15 +2312,17 @@ final class SpringDomainEmitter {
                         && "true".equals(repository.getConfiguration().get("appDdlTables"))))
             throw unsupported("repository adapter for APP query " + name);
         var formals = service.getServiceBody().getSppLocalVarList();
+        String[] resultPath = binding.responseMethodName().split("\\.", 2);
+        String member = resultPath.length == 1 ? "" : resultPath[1];
         int result = -1;
-        for (int index = 0; index < formals.size(); index++) {
-            var formal = formals.get(index);
-            if (formal.getName().equals(binding.responseMethodName())
-                    && (formal.getArrayDimension() == 0 || formal.isParticipantCollection())
-                    && formal.getType() == table.model()) result = index;
-        }
-        if (result < 0) throw unsupported("nested or role APP query result on " + name);
-        boolean collection = formals.get(result).isParticipantCollection();
+        for (int index = 0; index < formals.size(); index++)
+            if (formals.get(index).getName().equals(resultPath[0])) result = index;
+        var resultField = service.getServiceBody().getQualifieField(binding.responseMethodName());
+        if (result < 0 || resultField == null || resultField.getType() != table.model()
+                || resultField.getArrayDimension() != 0 && !resultField.isParticipantCollection()
+                || !member.isEmpty() && !service.getRoleHydrations().isEmpty())
+            throw unsupported("role or projected APP query result on " + name);
+        boolean collection = resultField.isParticipantCollection();
         if (collection && scope.isOptionalRepository())
             throw unsupported("optional collection APP query result on " + name);
         var inputs = new ArrayList<QueryInput>();
@@ -2307,18 +2330,29 @@ final class SpringDomainEmitter {
             int index = key.argumentIndex();
             String property = key.getObjectIdPath();
             var column = table.column(key.getRepositoryObjectIdPath());
+            var formal = index < 0 || index >= formals.size() ? null : formals.get(index);
+            var input = formal == null ? null : "@value".equals(property) ? formal
+                    : service.getServiceBody().getQualifieField(formal.getName() + "." + property);
             if (column == null || column.field().isQuantum() || key.tuple() || key.op() == RepositoryHydrationRule.Op.IN
-                    || index < 0 || index >= formals.size() || formals.get(index).getArrayDimension() != 0
-                    || !(formals.get(index).getType() instanceof SppClass model) || model.getField(property) == null
-                    || !javaType(model.getField(property)).equals(javaType(column.field())))
+                    || formal == null || formal.getArrayDimension() != 0 || input == null
+                    || input.getArrayDimension() != 0 || !javaType(input).equals(javaType(column.field())))
                 throw unsupported("array, projected or compound APP query predicate on " + name);
             var association = table.foreignKeys().stream().filter(foreign -> foreign.column() == column)
                     .findFirst().orElse(null);
             if (column.property().contains(".") && (association == null || !tables.containsKey(association.targetModel())))
                 throw unsupported("nested APP query path without a mapped foreign key on " + name + ": " + column.property());
-            inputs.add(new QueryInput(index, identifier(property), column, association, key.op()));
+            inputs.add(new QueryInput(index, property, column, association, key.op()));
         }
-        return new RepositoryQuery(table, "select" + upper(identifier(name)), result, collection, binding, inputs);
+        String method = "select" + upper(identifier(name)) + (ordinal == 0 ? "" : ordinal + 1);
+        return new RepositoryQuery(table, method, result, member, collection, binding, inputs);
+    }
+
+    private static String nullableParticipantFact(SppService owner, String root, String member) throws CompilationException {
+        var parents = new ArrayList<String>();
+        parents.add(participantArgument(owner, root) + " == null");
+        for (int dot = member.indexOf('.'); dot >= 0; dot = member.indexOf('.', dot + 1))
+            parents.add(participantArgument(owner, root + "." + member.substring(0, dot)) + " == null");
+        return String.join(" || ", parents) + " ? null : " + participantArgument(owner, root + "." + member);
     }
 
     private void emitRepositorySelect(StringBuilder mapper, StringBuilder xml, RepositoryQuery query)
