@@ -61,7 +61,7 @@ final class TsScenarios {
                 import * as model from './model';
                 import * as repository from './repository';
                 import * as queries from './queries';
-                import * as rules from './rules';
+                import * as $rules from './rules';
                 import { Rejection } from './problem';
 
                 @Injectable()
@@ -323,7 +323,7 @@ final class TsScenarios {
                     names.add(argument.getName().contains(".") && argument.getType() instanceof SppClass model
                             && model.getType() != null ? path + "!" : path);
                 }
-                emitRuleCall(ts, callIndent, "rules.", callee, names, call.getSharedPlayerBindings());
+                emitRuleCall(ts, callIndent, "$rules.", callee, names, call.getSharedPlayerBindings());
             }
             if (traced) ts.append(indent).append("});\n");
         }

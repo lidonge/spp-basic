@@ -53,8 +53,7 @@ final class TsTestEmitter {
     static String fixtureDefaults(Map<String, SppDomain> domains) throws CompilationException {
         var imports = new StringBuilder();
         var dispatch = new StringBuilder();
-        boolean usesRequestContext = domains.values().stream().anyMatch(TsRequests::needed);
-        if (usesRequestContext) imports.append("import type { RequestContext } from '../src/requests';\n");
+        String requestContextPath = null;
         var models = new LinkedHashMap<String, Object>();
         var scenarios = new LinkedHashMap<String, Object>();
         for (var domain : domains.values()) {
@@ -86,7 +85,10 @@ final class TsTestEmitter {
                         args.add("participants[" + wire + "]");
                     }
                     boolean coordinated = TsRequests.coordinated(scenario);
-                    if (coordinated) args.add("request");
+                    if (coordinated) {
+                        if (requestContextPath == null) requestContextPath = path + "requests";
+                        args.add("request");
+                    }
                     dispatch.append("        };\n        return { participants, execute: (")
                             .append(coordinated ? "request?: RequestContext" : "").append(") => service.")
                             .append(scenario.getFuncName()).append("(").append(String.join(", ", args)).append(") };\n")
@@ -115,6 +117,8 @@ final class TsTestEmitter {
             scenarios.put(domain.getName(), entries);
             dispatch.append("    }\n  }\n");
         }
+        if (requestContextPath != null)
+            imports.append("import type { RequestContext } from ").append(quote(requestContextPath)).append(";\n");
         return imports + """
                 import type { Kysely } from 'kysely';
                 import type { Database } from '../src/repository';
@@ -155,7 +159,7 @@ final class TsTestEmitter {
                 %s
                   throw new Error('Unknown scenario ' + domain + '.' + scenario);
                 }
-                """.formatted(json(models), json(scenarios), usesRequestContext ? "RequestContext" : "never", dispatch);
+                """.formatted(json(models), json(scenarios), requestContextPath == null ? "never" : "RequestContext", dispatch);
     }
 
     static List<SuiteSource> readSuites(Path tests, Set<String> domains) throws IOException, CompilationException {
