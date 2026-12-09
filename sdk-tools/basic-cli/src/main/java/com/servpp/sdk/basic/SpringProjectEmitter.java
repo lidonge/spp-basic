@@ -35,7 +35,7 @@ final class SpringProjectEmitter {
     private boolean hasTransfers;
     private boolean webCallContext;
     private boolean scenarioResponses;
-    private final Set<String> resourcePaths = new HashSet<>();
+    final ResourceRoutes.Paths resourcePaths = new ResourceRoutes.Paths();
     private boolean sourceTransactions;
     private boolean jsonColumns;
     private final Set<String> storageIdentities = new TreeSet<>();
@@ -692,21 +692,7 @@ final class SpringProjectEmitter {
         }
     }
 
-    private static String resourceRouteKey(String method, String path) {
-        return method + " " + path.replaceAll("\\{[^}]+}", "{}");
-    }
 
-    void reserveResourcePath(String method, String path) throws CompilationException {
-        if (!resourcePaths.add(resourceRouteKey(method, path)))
-            throw unsupported("duplicate APP REST route " + method + " " + path);
-    }
-
-    String resourcePath(String method, String path, String operation, String domain) throws CompilationException {
-        for (String candidate : List.of(path, path + "/" + operation, "/" + domain + path + "/" + operation)) {
-            if (resourcePaths.add(resourceRouteKey(method, candidate))) return candidate;
-        }
-        throw unsupported("duplicate REST route for " + domain + "." + operation + " (" + method + " " + path + ")");
-    }
 
     void useScenarioResponses() {
         scenarioResponses = true;

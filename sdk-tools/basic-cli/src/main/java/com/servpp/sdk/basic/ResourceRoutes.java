@@ -1,0 +1,252 @@
+package com.servpp.sdk.basic;
+
+import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.InterfaceDeclarations;
+import com.servpp.sdk.CompilationException;
+
+import java.util.*;
+import java.util.regex.Pattern;
+
+import static com.servpp.lang.general.IConstance.ServiceType.*;
+import static com.servpp.sdk.basic.SpringDomainEmitter.*;
+import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
+
+/** The APP resource route and transport projection shared by standalone targets. */
+final class ResourceRoutes {
+    record Endpoint(String method, String path, boolean queryParameters, boolean createsRoot,
+                    List<RestFact> pathFacts, List<RestFact> input, List<RestFact> response) { }
+
+    @FunctionalInterface
+    interface FieldUsage {
+        FieldUse apply(SppServiceCall call, String participant, String field) throws CompilationException;
+    }
+
+    private final SppDomain domain;
+    private final java.util.function.Function<String, List<String>> tableKeys;
+    private final Paths paths;
+    private final FieldUsage fieldUsage;
+
+    ResourceRoutes(SppDomain domain, java.util.function.Function<String, List<String>> tableKeys,
+                   Paths paths, FieldUsage fieldUsage) {
+        this.domain = domain;
+        this.tableKeys = tableKeys;
+        this.paths = paths;
+        this.fieldUsage = fieldUsage;
+    }
+
+    private record ResourceParticipant(SppParameter parameter, SppClass model, List<String> keys) { }
+
+    record RestFact(SppParameter participant, SppField field, String name) {
+        String type() throws CompilationException {
+            return qualifiedType(field == null ? participant : field);
+        }
+    }
+
+    private void resourceCalls(List<IServiceBodyStatement> statements, List<SppServiceCall> calls) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            if (statement instanceof SppServiceCall call) calls.add(call);
+            else if (statement instanceof TransactionFailureBlock handler)
+                resourceCalls(handler.getTransaction().getSppServiceCallList(), calls);
+            else if (statement instanceof ServiceBaseBody block && !(statement instanceof ConditionalBlock))
+                resourceCalls(block.getSppServiceCallList(), calls);
+        }
+    }
+
+    private boolean initializedByRules(SppScenario scenario, SppParameter participant, SppField field)
+            throws CompilationException {
+        if (field.getArrayDimension() != 0 || field.getType() instanceof SppClass model && model.getType() != null)
+            return false;
+        return initializedByRules(scenario.getServiceBody().getSppServiceCallList(), participant.getName(), field.getName())
+                == FieldUse.INITIALIZED;
+    }
+
+    enum FieldUse { UNUSED, INITIALIZED, INPUT }
+
+    private FieldUse initializedByRules(List<IServiceBodyStatement> statements, String participant, String field)
+            throws CompilationException {
+        if (statements == null) return FieldUse.UNUSED;
+        for (var statement : statements) {
+            FieldUse use;
+            if (statement instanceof SppServiceCall call) {
+                use = fieldUsage.apply(call, participant, field);
+            } else if (statement instanceof ServiceBaseBody block
+                    && !(statement instanceof ConditionalBlock) && !(statement instanceof TransactionFailureBlock)) {
+                use = initializedByRules(block.getSppServiceCallList(), participant, field);
+            } else {
+                return FieldUse.INPUT;
+            }
+            if (use != FieldUse.UNUSED) return use;
+        }
+        return FieldUse.UNUSED;
+    }
+
+    private ResourceParticipant resource(SppParameter parameter) {
+        if (parameter.getArrayDimension() != 0 || !(parameter.getType() instanceof SppClass model)
+                || model.getType() == null) return null;
+        var player = SharedPlayerBinding.player(domain, model);
+        var table = tableKeys.apply(model.getName());
+        if (table != null) player = model;
+        else table = tableKeys.apply(player.getName());
+        if (table == null) return null;
+        var mapping = player == model ? null : SharedPlayerBinding.resolve(domain, player, model);
+        var keys = new ArrayList<String>();
+        for (String key : table) {
+            String property = key;
+            if (mapping != null) property = mapping.fields().entrySet().stream()
+                    .filter(field -> field.getValue().equals(key)).map(Map.Entry::getKey)
+                    .findFirst().orElse(property);
+            var field = model.getField(property);
+            if (field == null || field.getArrayDimension() != 0
+                    || field.getType() instanceof SppClass nested && nested.getType() != null) return null;
+            keys.add(property);
+        }
+        return new ResourceParticipant(parameter, player, List.copyOf(keys));
+    }
+
+    Endpoint derive(SppScenario scenario, InterfaceDeclarations.Operation override)
+            throws CompilationException {
+        var participants = scenario.getServiceBody().getSppLocalVarList();
+        var resources = new LinkedHashMap<String, ResourceParticipant>();
+        for (var participant : participants) {
+            var resource = resource(participant);
+            if (resource != null) resources.put(participant.getName(), resource);
+        }
+        var calls = new ArrayList<SppServiceCall>();
+        resourceCalls(scenario.getServiceBody().getSppServiceCallList(), calls);
+        var identified = new LinkedHashSet<ResourceParticipant>();
+        var lookedUp = new LinkedHashSet<ResourceParticipant>();
+        var inserted = new LinkedHashSet<ResourceParticipant>();
+        var changed = new LinkedHashSet<ResourceParticipant>();
+        for (var call : calls) {
+            var target = resources.get(call.getIdentityTarget());
+            if (target != null) identified.add(target);
+            var callee = call.getCallee();
+            if (callee == null || !callee.isImplicitParticipantCrud() || call.getSppParameterList().isEmpty()) continue;
+            target = resources.get(call.getSppParameterList().getFirst().getName());
+            if (target == null) continue;
+            if (callee.getServiceType() == query && !inserted.contains(target)) lookedUp.add(target);
+            if ("insert".equals(callee.getPersistenceOperation())) inserted.add(target);
+            if (callee.getServiceType() == update && !"insert".equals(callee.getPersistenceOperation()))
+                changed.add(target);
+        }
+        String scenarioName = scenario.getFuncName();
+        boolean read = scenario.isReadonly() || !scenario.isUpdateEntry()
+                && calls.stream().anyMatch(call -> call.getCallee() != null && call.getCallee().getServiceType() == query);
+        String method = override == null ? null : override.method();
+        if (method == null) method = read ? "GET" : "POST";
+        boolean queryParameters = method.equals("GET") || method.equals("DELETE");
+        var existing = !identified.isEmpty() ? identified.getFirst()
+                : !lookedUp.isEmpty() ? lookedUp.getFirst() : resources.values().stream().findFirst().orElse(null);
+        var created = inserted.isEmpty() ? null : inserted.getFirst();
+        boolean createsRoot = !read && created != null && (existing == null || !changed.contains(existing));
+        var primary = createsRoot ? created : existing;
+        boolean keyed = primary != null && !createsRoot
+                && (identified.contains(primary) || lookedUp.contains(primary) || !read);
+        String operation = kebab(scenarioName);
+        String path = primary == null ? "/" + kebab(domain.getName()) : "/" + collection(primary.model().getName());
+        if (keyed) for (String key : primary.keys()) path += "/{" + key + "}";
+        if (!read && !createsRoot) {
+            String model = primary == null ? "" : "-" + kebab(primary.model().getName());
+            if (!model.isEmpty() && operation.endsWith(model)) operation = operation.substring(0, operation.length() - model.length());
+            if (keyed && created != null && operation.startsWith("add-")
+                    && created.model().getName().startsWith(primary.model().getName())) {
+                operation = collection(created.model().getName().substring(primary.model().getName().length()));
+            }
+            path += "/" + operation;
+        } else if (primary == null) path += "/" + operation;
+        Set<String> overriddenKeys = null;
+        if (override != null && override.path() != null) {
+            path = "/" + domain.getName() + "/" + override.path();
+            overriddenKeys = new LinkedHashSet<>();
+            var placeholders = Pattern.compile("\\{([^}]+)}").matcher(path);
+            while (placeholders.find()) overriddenKeys.add(placeholders.group(1));
+            if (!overriddenKeys.isEmpty() && (primary == null || !primary.keys().containsAll(overriddenKeys)))
+                throw unsupported("APP REST path must use primary key names on " + scenarioName
+                        + " or declare @payload request mappings");
+            paths.reserveResourcePath(method, path);
+        } else path = paths.resourcePath(method, path, kebab(scenarioName), kebab(domain.getName()));
+
+        var pathFacts = new ArrayList<RestFact>();
+        var input = new ArrayList<RestFact>();
+        var response = new ArrayList<RestFact>();
+        var names = new HashSet<String>();
+        var ordered = new ArrayList<SppParameter>(participants);
+        if (primary != null) {
+            ordered.remove(primary.parameter());
+            ordered.addFirst(primary.parameter());
+        }
+        for (var participant : ordered) {
+            ResourceParticipant resource = resources.get(participant.getName());
+            if (participant.getArrayDimension() == 0 && participant.getType() instanceof SppClass model
+                    && model.getType() != null) {
+                for (var field : model.getSppFieldList()) {
+                    if (field.isSyntheticRolePerformer() || field.isSystemResult()) continue;
+                    boolean key = resource != null && resource.keys().contains(field.getName());
+                    boolean inPath = resource == primary && key && (overriddenKeys == null
+                            ? keyed : overriddenKeys.contains(field.getName()));
+                    var fact = new RestFact(participant, field, field.getName());
+                    response.add(fact);
+                    if (inPath) pathFacts.add(fact);
+                    else if (key || !identified.contains(resource) && !initializedByRules(scenario, participant, field))
+                        input.add(fact);
+                }
+            } else {
+                var fact = new RestFact(participant, null, participant.getParticipantWireName());
+                response.add(fact);
+                if (!queryParameters || participant.getArrayDimension() == 0) input.add(fact);
+            }
+        }
+        var renamed = new LinkedHashMap<RestFact, RestFact>();
+        for (var group : List.of(pathFacts, input, response)) {
+            for (var fact : group) {
+                if (!renamed.containsKey(fact))
+                    renamed.put(fact, new RestFact(fact.participant(), fact.field(), factName(names, fact.participant(), fact.name())));
+            }
+        }
+        pathFacts.replaceAll(renamed::get);
+        input.replaceAll(renamed::get);
+        response.replaceAll(renamed::get);
+        return new Endpoint(method, path, queryParameters, createsRoot, pathFacts, input, response);
+    }
+
+    private static String factName(Set<String> names, SppParameter participant, String field) throws CompilationException {
+        String name = identifier(field);
+        if (names.add(name)) return name;
+        String prefixed = variable(participant.getName()) + upper(name);
+        String unique = prefixed;
+        for (int suffix = 2; !names.add(unique); suffix++) unique = prefixed + suffix;
+        return unique;
+    }
+
+    private static String kebab(String name) {
+        return name.replaceAll("([A-Z]+)([A-Z][a-z])", "$1-$2")
+                .replaceAll("([a-z0-9])([A-Z])", "$1-$2").replace('_', '-').toLowerCase(Locale.ROOT);
+    }
+
+    private static String collection(String name) {
+        String word = kebab(name);
+        if (word.matches(".*[^aeiou]y$")) return word.substring(0, word.length() - 1) + "ies";
+        return word + (word.matches(".*(s|x|z|ch|sh)$") ? "es" : "s");
+    }
+
+    static final class Paths {
+        private final Set<String> resourcePaths = new HashSet<>();
+
+        private static String resourceRouteKey(String method, String path) {
+            return method + " " + path.replaceAll("\\{[^}]+}", "{}");
+        }
+
+        void reserveResourcePath(String method, String path) throws CompilationException {
+            if (!resourcePaths.add(resourceRouteKey(method, path)))
+                throw unsupported("duplicate APP REST route " + method + " " + path);
+        }
+
+        String resourcePath(String method, String path, String operation, String domain) throws CompilationException {
+            for (String candidate : List.of(path, path + "/" + operation, "/" + domain + path + "/" + operation)) {
+                if (resourcePaths.add(resourceRouteKey(method, candidate))) return candidate;
+            }
+            throw unsupported("duplicate REST route for " + domain + "." + operation + " (" + method + " " + path + ")");
+        }
+    }
+}

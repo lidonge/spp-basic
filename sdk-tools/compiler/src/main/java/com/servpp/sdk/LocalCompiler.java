@@ -108,6 +108,10 @@ public final class LocalCompiler {
             if ("spring-mybatis".equals(workerOptions.get("target"))) {
                 artifacts = new ArrayList<>(List.of("pom.xml", "src/main/java", "src/main/resources", "README.md"));
                 if (report.path("project").path("testCount").asInt() > 0) artifacts.add("src/test/java");
+            } else if ("ts-nest".equals(workerOptions.get("target"))) {
+                artifacts = new ArrayList<>(List.of("package.json", "package-lock.json", "tsconfig.json",
+                        "schema.sql", "src", "README.md"));
+                if (report.path("project").path("testCount").asInt() > 0) artifacts.add("test");
             } else {
                 artifacts = List.of("pom.xml", "src/main/java", "src/main/resources", "openapi", "spp-generation.json");
             }

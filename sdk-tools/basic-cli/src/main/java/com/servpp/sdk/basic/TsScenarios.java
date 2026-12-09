@@ -1,0 +1,197 @@
+package com.servpp.sdk.basic;
+
+import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.expr.*;
+import com.servpp.sdk.CompilationException;
+
+import java.util.*;
+import java.util.stream.Collectors;
+
+import static com.servpp.lang.general.IConstance.ScenarioType.serial;
+import static com.servpp.lang.general.IConstance.ServiceType.*;
+import static com.servpp.sdk.basic.TsNestEmitter.*;
+import static com.servpp.sdk.basic.ResourceRoutes.FieldUse.*;
+import static com.servpp.sdk.basic.SpringDomainEmitter.variable;
+
+final class TsScenarios {
+    private final TsRepository repository;
+    private final List<SppScenario> scenarios;
+    private final Map<SppService, String> rules = new LinkedHashMap<>();
+
+    TsScenarios(SppDomain domain, TsRepository repository) {
+        this.repository = repository;
+        scenarios = domain.getMapsOfClass().values().stream().filter(SppScenario.class::isInstance)
+                .map(SppScenario.class::cast).filter(SppScenario::isReal)
+                .sorted(Comparator.comparing(SppScenario::getFuncName)).toList();
+    }
+
+    List<SppScenario> all() {
+        return scenarios;
+    }
+
+    static List<SppLocalVar> parameters(SppService service) {
+        return service.getServiceBody().getSppLocalVarList();
+    }
+
+    String emit() throws CompilationException {
+        var ts = new StringBuilder("""
+                import { Injectable } from '@nestjs/common';
+                import type { Kysely } from 'kysely';
+                import type * as model from './model';
+                import * as repository from './repository';
+                import * as rules from './rules';
+                import { Rejection } from './problem';
+
+                @Injectable()
+                export class Service {
+                  constructor(private readonly db: Kysely<repository.Database>) {}
+                """);
+        for (var scenario : scenarios) emitScenario(ts, scenario);
+        return ts.append("}\n").toString();
+    }
+
+    private void emitScenario(StringBuilder ts, SppScenario scenario) throws CompilationException {
+        String name = scenario.getFuncName();
+        if (scenario.getScenarioType() != serial || scenario.isUsesSystemResult())
+            throw unsupported("non-serial or system-result scenario " + name);
+        var steps = scenario.getServiceBody().getSppServiceCallList();
+        if (steps.size() == 1 && steps.getFirst() instanceof ExecuteBlock block
+                && block.getScenarioType() == serial)
+            steps = block.getSppServiceCallList();
+        boolean transactional = steps.size() == 1 && steps.getFirst() instanceof TransactionBlock;
+        if (transactional) {
+            var transaction = (TransactionBlock) steps.getFirst();
+            if (transaction.isParallelOrdinaryUpdates() || !"REQUIRED".equals(transaction.getPropagation())
+                    || !Set.of("", "DB", "LOCAL").contains(Objects.toString(transaction.getDeclaredMode(), "")))
+                throw unsupported("transaction options in " + name);
+            steps = transaction.getSppServiceCallList();
+        } else if (!scenario.isReadonly()) {
+            throw unsupported("mutation outside a single transaction in " + name);
+        }
+        ts.append("\n  async ").append(name).append("(").append(signature(scenario)).append(") {\n");
+        if (transactional) ts.append("    return this.db.transaction().execute(async (trx) => {\n");
+        String indent = transactional ? "      " : "    ";
+        var flags = new HashSet<String>();
+        Set<String> identities = steps.stream().filter(SppServiceCall.class::isInstance)
+                .map(SppServiceCall.class::cast).map(SppServiceCall::getIdentityTarget)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        for (var statement : steps) {
+            if (!(statement instanceof SppServiceCall call) || call.getGuardStatements() != null
+                    || call.getResultTarget() != null || !call.getReadKeys().isEmpty() || call.isBreaksTransaction()
+                    || !call.getSharedPlayerBindings().isEmpty())
+                throw unsupported("scenario statement " + statement.getClass().getSimpleName() + " in " + name);
+            String target = call.getIdentityTarget();
+            if (target != null) {
+                if (!flags.contains(target)) throw unsupported("identity without preceding lookup for " + target);
+                ts.append(indent).append("if (!found_").append(variable(target))
+                        .append(") throw new Rejection('PARTICIPANT_NOT_IDENTIFIED');\n");
+                continue;
+            }
+            var callee = call.getCallee();
+            if (callee == null || callee instanceof SppScenario || callee.hasLocalServiceBinding()
+                    || callee.isDeclaredQuantumService())
+                throw unsupported("unsupported call" + " in " + name);
+            var args = call.getSppParameterList();
+            if (args.stream().anyMatch(arg -> !arg.getName().matches("[A-Za-z_][A-Za-z_0-9]*")))
+                throw unsupported("non-participant argument in " + name);
+            if (callee.isImplicitParticipantCrud()) {
+                var argument = args.getFirst();
+                String model = argument.getType().getName();
+                var table = repository.table(model);
+                String verb = callee.getServiceType() == query ? "find" : callee.getPersistenceOperation();
+                if (table == null || args.size() != 1 || verb == null
+                        || !Set.of("find", "insert", "update", "delete").contains(verb)
+                        || !transactional && !verb.equals("find"))
+                    throw unsupported("CRUD " + callee.getFuncName());
+                ts.append(indent);
+                boolean lookup = verb.equals("find");
+                String parameter = variable(argument.getName());
+                if (lookup && identities.contains(argument.getName())) {
+                    if (!flags.add(argument.getName()))
+                        throw unsupported("repeated identity lookup for " + argument.getName());
+                    ts.append("const ");
+                    ts.append("found_").append(parameter).append(" = ");
+                }
+                ts.append("await repository.").append(verb).append(model).append("(")
+                        .append(transactional ? "trx" : "this.db").append(", ").append(parameter)
+                        .append(lookup && transactional ? ", true" : "").append(");\n");
+            } else {
+                if (!rules.containsKey(callee)) rules.put(callee, lowerRule(callee));
+                var names = new ArrayList<String>();
+                for (var argument : args) names.add(variable(argument.getName()));
+                ts.append(indent).append("rules.").append(callee.getFuncName()).append("(")
+                        .append(String.join(", ", names))
+                        .append(");\n");
+            }
+        }
+        var output = new ArrayList<String>();
+        for (var participant : parameters(scenario)) {
+            String variable = variable(participant.getName());
+            String wire = participant.getParticipantWireName();
+            output.add(wire.equals(variable) ? variable : quote(wire) + ": " + variable);
+        }
+        ts.append(indent).append("return { ").append(String.join(", ", output)).append(" };\n");
+        if (transactional) ts.append("    });\n");
+        ts.append("  }\n");
+    }
+
+    private static String signature(SppService service) throws CompilationException {
+        var args = new ArrayList<String>();
+        for (var parameter : parameters(service)) {
+            if (parameter.getArrayDimension() != 0 || !(parameter.getType() instanceof SppClass model)
+                    || model.getType() == null || !parameter.getName().matches("[A-Za-z_][A-Za-z_0-9]*"))
+                throw unsupported("non-model parameter " + parameter.getName() + " in " + service.getFuncName());
+            args.add(variable(parameter.getName()) + ": model." + model.getName());
+        }
+        return String.join(", ", args);
+    }
+
+    private static String lowerRule(SppService rule) throws CompilationException {
+        var expressions = new TsExpressions(rule);
+        var statements = rule.getDeclaredJavaStatements();
+        if (statements == null || statements.isEmpty()) throw unsupported("rule " + rule.getFuncName());
+        var ts = new StringBuilder("export function ").append(rule.getFuncName())
+                .append("(").append(signature(rule)).append("): void {\n");
+        for (var statement : statements) {
+            if (statement instanceof RequireStatement requirement && rule.getServiceType() == check
+                    && requirement.getRejectionCode() instanceof EnumValue code && !requirement.isQuantumConstraint()) {
+                ts.append("  if (!(").append(expressions.value(requirement.getCondition()))
+                        .append(")) throw new Rejection(").append(quote(code.getValue())).append(");\n");
+            } else if (statement instanceof AssignExpression assignment && rule.getServiceType() == calculate) {
+                ts.append("  ").append(expressions.assignment(assignment)).append("\n");
+            } else {
+                throw unsupported("rule statement " + statement.getClass().getSimpleName() + " in " + rule.getFuncName());
+            }
+        }
+        return ts.append("}\n\n").toString();
+    }
+
+    String rules() {
+        return """
+                import { add, assignDecimal, decimal, decimalEquals, divide, integer, multiply, subtract } from './decimal';
+                import * as model from './model';
+                import { Rejection } from './problem';
+
+                """ + String.join("", rules.values());
+    }
+
+    ResourceRoutes.FieldUse fieldUsage(SppServiceCall call, String participant, String field)
+            throws CompilationException {
+        var callee = call.getCallee();
+        if (callee == null) return UNUSED;
+        var args = call.getSppParameterList();
+        for (int index = 0; index < args.size(); index++) {
+            if (!args.get(index).getName().equals(participant)) continue;
+            if (!rules.containsKey(callee) || !call.getSharedPlayerBindings().isEmpty()) return INPUT;
+            String member = variable(parameters(callee).get(index).getName()) + "." + field;
+            var access = java.util.regex.Pattern.compile("(?<![\\w.])" + java.util.regex.Pattern.quote(member) + "(?![\\w.])");
+            for (String line : rules.get(callee).lines().skip(1).toList()) {
+                var match = access.matcher(line);
+                if (!match.find()) continue;
+                if (line.startsWith("  " + member + " = ") && !match.find()) return INITIALIZED;
+                return INPUT;
+            }
+        }
+        return UNUSED;
+    }
+}
