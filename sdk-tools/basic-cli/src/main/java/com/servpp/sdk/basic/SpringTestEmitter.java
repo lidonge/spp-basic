@@ -9,6 +9,7 @@ import com.servpp.lang.models.SppService;
 import com.servpp.lang.general.IConstance.ServiceType;
 import com.servpp.lang.models.app.expr.EnumValue;
 import com.servpp.sdk.CompilationException;
+import com.servpp.service.repository.CompositeObjectId;
 import org.antlr.v4.runtime.ParserRuleContext;
 
 import java.io.IOException;
@@ -551,18 +552,23 @@ final class SpringTestEmitter {
 
     private void seed(StringBuilder java, GivenContext given) throws IOException, CompilationException {
         var table = table(given.identifier().getText(), given);
-        if (given.key() == null) throw limitation(given, "seed without a key");
         var facts = object(given.object());
-        var id = key(given.key());
+        var keys = given.key() == null ? List.<JsonNode>of() : keyParts(table, given.key(), given);
         var fields = new LinkedHashMap<String, JsonNode>();
         flattenSeed("", facts, fields, SpringDomainEmitter.fixtureSnapshots(table).keySet());
-        var suppliedKey = fields.remove(table.key().property());
-        if (suppliedKey != null && !id.asText().equals(suppliedKey.asText()))
-            throw limitation(given, "fixture key mismatch for " + table.key().property());
         var names = new ArrayList<String>();
         var args = new ArrayList<String>();
-        names.add(table.key().name());
-        args.add(bind(table.key(), id, given));
+        for (int index = 0; index < table.keys().size(); index++) {
+            var column = table.keys().get(index);
+            var supplied = fields.remove(column.property());
+            var key = keys.isEmpty() ? supplied : keys.get(index);
+            if (key == null || key.isNull())
+                throw limitation(given, "missing fixture key " + column.property());
+            if (supplied != null && !bindKey(column, supplied, given).equals(bindKey(column, key, given)))
+                throw limitation(given, "fixture key mismatch for " + column.property());
+            names.add(column.name());
+            args.add(bindKey(column, key, given));
+        }
         var snapshots = SpringDomainEmitter.fixtureSnapshots(table);
         for (var field : fields.entrySet()) {
             String snapshot = snapshots.get(field.getKey());
@@ -602,9 +608,14 @@ final class SpringTestEmitter {
             var table = table(subject, compare);
             var column = table.column(path);
             if (column == null) throw limitation(compare, "nested or unknown database field " + path);
-            String sql = "SELECT " + column.name() + " FROM " + table.name() + " WHERE " + table.key().name() + " = ?";
+            var keys = keyParts(table, reference.key(), compare);
+            var args = new ArrayList<String>();
+            for (int index = 0; index < table.keys().size(); index++)
+                args.add(bindKey(table.keys().get(index), keys.get(index), compare));
+            String where = table.keys().stream().map(key -> key.name() + " = ?").collect(Collectors.joining(" AND "));
+            String sql = "SELECT " + column.name() + " FROM " + table.name() + " WHERE " + where;
             actual = "json.valueToTree(db.queryForObject(" + quote(sql) + ", Object.class, "
-                    + bind(table.key(), key(reference.key()), compare) + "))";
+                    + String.join(", ", args) + "))";
         } else {
             throw limitation(compare, "test comparison scope " + subject);
         }
@@ -615,8 +626,29 @@ final class SpringTestEmitter {
     private SpringDomainEmitter.Table table(String name, ParserRuleContext location) throws CompilationException {
         var table = tables.get(name);
         if (table == null) table = project.fixtureTable(name);
-        if (table == null || table.keys().size() != 1) throw limitation(location, "fixture table without a single key " + name);
+        if (table == null || table.keys().isEmpty()) throw limitation(location, "fixture table without a key " + name);
         return table;
+    }
+
+    private List<JsonNode> keyParts(SpringDomainEmitter.Table table, KeyContext source, ParserRuleContext location)
+            throws IOException, CompilationException {
+        var key = key(source);
+        if (table.keys().size() == 1) return List.of(key);
+        var parts = CompositeObjectId.decode(key.asText(), table.keys().size());
+        if (parts.isEmpty()) throw limitation(location, "fixture key without " + table.keys().size() + " composite parts");
+        return parts.stream().<JsonNode>map(json.getNodeFactory()::textNode).toList();
+    }
+
+    private String bindKey(SpringDomainEmitter.Column column, JsonNode key, ParserRuleContext location)
+            throws CompilationException {
+        if (com.servpp.lang.models.app.NumericBinding.isNumeric(column.field().getType().getName())) {
+            try {
+                return "new BigDecimal(" + quote(new BigDecimal(key.asText()).stripTrailingZeros().toPlainString()) + ")";
+            } catch (NumberFormatException invalid) {
+                throw limitation(location, "invalid numeric fixture key " + column.property());
+            }
+        }
+        return bind(column, key, location);
     }
 
     private String bind(SpringDomainEmitter.Column column, JsonNode node, ParserRuleContext location) throws CompilationException {
