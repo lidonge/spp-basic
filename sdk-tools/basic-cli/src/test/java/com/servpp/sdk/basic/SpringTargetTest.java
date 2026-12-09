@@ -141,7 +141,7 @@ public class SpringTargetTest {
         String service = Files.readString(output.resolve("src/main/java/example/client/ledger/TransferSettlement.java"));
         assertTrue(service.contains("compare(debit.getAccountId(), credit.getAccountId())"));
         assertTrue(service.contains("if (rowOrder == 0)"));
-        assertTrue(entry.contains("new BigDecimal(\"999999999999999\")"));
+        assertTrue(service.contains("new BigDecimal(\"999999999999999\")"));
         String lookup = Files.readString(output.resolve("src/main/java/example/client/ledger/SourceAccountStore.java"));
         assertTrue(lookup.contains("participant.setLabel"));
         assertTrue(lookup.contains("participant.setBalance"));
