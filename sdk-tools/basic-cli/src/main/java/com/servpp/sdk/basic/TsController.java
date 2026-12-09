@@ -24,11 +24,15 @@ final class TsController {
     private final SppDomain domain;
     private final TsScenarios scenarios;
     private final ResourceRoutes routes;
-    private final ResourceRoutes.Paths paths = new ResourceRoutes.Paths();
+    private final ResourceRoutes.Paths paths;
+    private final boolean qualified;
 
-    TsController(SppDomain domain, TsRepository repository, TsScenarios scenarios) {
+    TsController(SppDomain domain, TsRepository repository, TsScenarios scenarios, ResourceRoutes.Paths paths,
+                 boolean multiple) {
         this.domain = domain;
         this.scenarios = scenarios;
+        this.paths = paths;
+        this.qualified = multiple || !domain.getRuleBlock().getApplicationDeployments().isEmpty();
         routes = new ResourceRoutes(domain, repository::keys, paths, scenarios::fieldUsage);
     }
 
@@ -42,12 +46,6 @@ final class TsController {
 
                 """);
         if (TsRequests.needed(domain)) ts.insert(0, INGRESS_IMPORTS);
-        var statuses = new TreeMap<>(InterfaceDeclarations.rejectionStatuses(domain));
-        statuses.values().removeIf(status -> status < 400 || status >= 500);
-        Integer fallback = InterfaceDeclarations.fallbackStatus(domain);
-        ts.append("export const rejectionStatuses = ").append(json(statuses)).append(";\n");
-        ts.append("export const fallbackStatus = ")
-                .append(fallback != null && fallback >= 400 && fallback < 500 ? fallback : 0).append(";\n");
         ts.append("""
 
                 @NestController()
@@ -60,7 +58,7 @@ final class TsController {
         return ts.append("}\n").toString();
     }
 
-    String envelope() throws CompilationException {
+    String envelope(boolean testing, String imports) throws CompilationException {
         var ts = new StringBuilder("""
                 import { Body, Controller as NestController, HttpCode, Inject, Post, UseFilters } from '@nestjs/common';
                 import * as model from './model';
@@ -75,12 +73,13 @@ final class TsController {
                   constructor(@Inject(Service) private readonly service: Service) {}
                 """);
         if (TsRequests.needed(domain)) ts.insert(0, INGRESS_IMPORTS);
-        boolean qualified = !domain.getRuleBlock().getApplicationDeployments().isEmpty();
         var web = domain.getRuleBlock().getWebServiceNames();
         for (var scenario : scenarios.all()) {
-            if (web.contains(scenario.getFuncName()) && !hasProjectedRequest(scenario)) emitEnvelope(ts, scenario, qualified);
+            boolean exposed = web.contains(scenario.getFuncName());
+            if (testing ? !exposed : exposed && !hasProjectedRequest(scenario))
+                emitEnvelope(ts, scenario, qualified);
         }
-        return ts.append("}\n").toString();
+        return ts.append("}\n").toString().replace("from './", "from '" + imports);
     }
 
     private void emitEndpoint(StringBuilder ts, SppScenario scenario) throws CompilationException {

@@ -22,16 +22,13 @@ final class TsRepository {
         var storage = new SpringDomainEmitter(null, domain, "spp");
         var names = new HashSet<String>();
         for (var app : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
-            if (app.getPrimaryKeys().isEmpty() || app.getPerformerTable() != null
-                    || !app.getForeignKeys().isEmpty())
-                throw unsupported("non-scalar storage on " + app.getName());
+            if (app.getPrimaryKeys().isEmpty()) throw unsupported("platform identity on " + app.getName());
             Table table = storage.table(app);
+            if (table.relationships() != null) throw unsupported("separate role performer storage on " + app.getName());
             if (!names.add(table.name()) || tables.putIfAbsent(table.model().getName(), table) != null)
                 throw unsupported("multiple bindings for " + table.name());
-            if (table.columns().stream().anyMatch(column ->
-                    column.property().contains(".") || table.model().getField(column.property()) == null
-                            || column.field().getType() instanceof SppClass model && model.getType() != null))
-                throw unsupported("non-scalar columns on " + table.name());
+            if (table.columns().stream().anyMatch(column -> column.field().getArrayDimension() > 1))
+                throw unsupported("multidimensional storage on " + table.name());
         }
         if (hasQuantum() && tables.values().stream().anyMatch(table -> table.name().equals("\"SPP_TRANSFER_JOURNAL\"")))
             throw unsupported("reserved transfer journal table");
@@ -70,11 +67,12 @@ final class TsRepository {
         return table == null ? null : table.keys().stream().map(Column::property).toList();
     }
 
-    String schema() {
+    String schema(boolean includeJournal) {
         var ddl = new StringBuilder();
         for (Table table : tables.values()) {
             var columns = new ArrayList<>(table.columns().stream().map(column -> "  " + column.name() + " "
                     + column.type() + (column.field().isQuantum() ? " DEFAULT 0" : "") + (column.required() || table.keys().contains(column) ? " NOT NULL" : "")).toList());
+            if (table.performer() != null) columns.add("  " + table.performer().column() + " TEXT");
             columns.add("  PRIMARY KEY (" + table.keys().stream().map(Column::name).collect(Collectors.joining(", ")) + ")");
             ddl.append("CREATE TABLE ").append(table.name()).append(" (\n")
                     .append(String.join(",\n", columns)).append("\n);\n\n");
@@ -84,7 +82,7 @@ final class TsRepository {
                         .append(");\n");
             }
         }
-        if (hasQuantum()) {
+        if (includeJournal) {
             ddl.append("""
                     CREATE TABLE "SPP_TRANSFER_JOURNAL" (
                       "ID" BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -99,9 +97,17 @@ final class TsRepository {
         return ddl.toString();
     }
 
-    void emit(TsNestEmitter project) throws IOException, CompilationException {
-        var database = new StringBuilder("export interface Database {\n");
-        var barrel = new StringBuilder("export type { Database } from './storage/database';\n");
+    List<String> relationNames() {
+        var names = new ArrayList<String>();
+        for (var table : tables.values()) {
+            names.add(table.name());
+            table.indexes().forEach(index -> names.add(index.name()));
+        }
+        return names;
+    }
+
+    String databaseColumns() {
+        var database = new StringBuilder();
         for (var table : tables.values()) {
             database.append("  ").append(table.name()).append(": {\n");
             for (var column : table.columns()) {
@@ -109,9 +115,18 @@ final class TsRepository {
                 database.append("    ").append(column.name()).append(": ").append(sqlType(column))
                         .append(required ? ";\n" : " | null;\n");
             }
+            if (table.performer() != null)
+                database.append("    ").append(table.performer().column()).append(": string | null;\n");
             database.append("  };\n");
         }
-        project.write("src/storage/database.ts", database.append("}\n").toString());
+        return database.toString();
+    }
+
+    void emit(TsNestEmitter project) throws IOException, CompilationException {
+        var barrel = new StringBuilder("export type { Database } from './storage/database';\n");
+        project.write("src/storage/database.ts", project.namespaced()
+                ? "export type { Database } from '../../../repository';\n"
+                : "export interface Database {\n" + databaseColumns() + "}\n");
         for (var table : tables.values()) {
             String modelName = table.model().getName();
             String file = "storage/" + modelName;
@@ -119,7 +134,7 @@ final class TsRepository {
                     import type { Kysely } from 'kysely';
                     import { decimal } from '../decimal';
                     import { writeDateColumn } from '../dates';
-                    import type * as model from '../model';
+                    import * as model from '../model';
                     import { Rejection } from '../problem';
                     import { canonicalBlank } from '../text';
                     import type { Database } from './database';
@@ -155,7 +170,8 @@ final class TsRepository {
         String argument = "(db: Kysely<Database>, value: model." + model;
         ts.append("export async function find").append(model).append(argument).append(", lock = false) {\n");
         var missingKeys = new ArrayList<String>();
-        for (var key : table.keys()) missingKeys.add(keyValue(table, key, "value." + key.property()) + " === null");
+        for (var key : table.keys())
+            missingKeys.add("(" + keyValue(table, key, fact("value", key.property())) + ") === null");
         ts.append("  if (").append(String.join(" || ", missingKeys)).append(") return false;\n");
         ts.append("  const query = db.selectFrom(").append(table.name()).append(").selectAll()\n")
                 .append(where(table)).append(";\n")
@@ -165,29 +181,52 @@ final class TsRepository {
                 .append("  return true;\n}\n\n")
                 .append("export function hydrate").append(model).append("(value: model.").append(model)
                 .append(", row: Database[").append(table.name()).append("]) {\n");
-        for (var column : table.columns()) {
-            ts.append("  value.").append(column.property()).append(" = ").append(decodeColumn(column, "row")).append(";\n");
-        }
+        hydrateFacts(ts, "value", table.model(), "", table);
         ts.append("}\n\n");
 
-        ts.append("export async function insert").append(model).append(argument).append(") {\n")
+        ts.append("export async function insert").append(model).append(argument)
+                .append(", mode: 'insert' | 'insertIfAbsent' | 'upsert' = 'insert') {\n")
                 .append("  try {\n");
         writeKeys(ts, table);
-        ts.append("    await db.insertInto(").append(table.name()).append(").values({\n");
+        ts.append("    const row = {\n");
         for (var column : table.columns()) {
             boolean required = column.required() || table.keys().contains(column);
             ts.append("      ").append(column.name()).append(": ").append(encode(column, required)).append(",\n");
         }
-        ts.append("    }).execute();\n  } catch (error) {\n    storageError(error);\n  }\n}\n\n");
-
+        if (table.performer() != null)
+            ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
+                    .append(table.performer().property()).append("),\n");
+        ts.append("    };\n    const query = db.insertInto(").append(table.name()).append(").values(row);\n")
+                .append("    if (mode === 'insert') await query.execute();\n")
+                .append("    else if (mode === 'insertIfAbsent') await query.onConflict((conflict) => conflict.doNothing()).execute();\n");
         var ordinary = table.ordinary();
-        if (!ordinary.isEmpty()) {
+        if (ordinary.isEmpty() && table.performer() == null)
+            ts.append("    else await query.onConflict((conflict) => conflict.columns([")
+                    .append(table.keys().stream().map(Column::name).collect(Collectors.joining(", ")))
+                    .append("]).doNothing()).execute();\n");
+        else {
+            ts.append("    else await query.onConflict((conflict) => conflict.columns([")
+                    .append(table.keys().stream().map(Column::name).collect(Collectors.joining(", ")))
+                    .append("]).doUpdateSet({\n");
+            for (var column : ordinary)
+                ts.append("      ").append(column.name()).append(": row[").append(column.name()).append("],\n");
+            if (table.performer() != null)
+                ts.append("      ").append(table.performer().column()).append(": row[")
+                        .append(table.performer().column()).append("],\n");
+            ts.append("    })).execute();\n");
+        }
+        ts.append("  } catch (error) {\n    storageError(error);\n  }\n}\n\n");
+
+        if (!ordinary.isEmpty() || table.performer() != null) {
             ts.append("export async function update").append(model).append(argument).append(") {\n")
                     .append("  try {\n");
             writeKeys(ts, table);
             ts.append("    const result = await db.updateTable(").append(table.name()).append(").set({\n");
             for (var column : ordinary)
                 ts.append("      ").append(column.name()).append(": ").append(encode(column, column.required())).append(",\n");
+            if (table.performer() != null)
+                ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
+                        .append(table.performer().property()).append("),\n");
             ts.append("    })\n").append(where(table)).append(".executeTakeFirst();\n")
                     .append("    if (result.numUpdatedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n")
                     .append("  } catch (error) {\n    storageError(error);\n  }\n}\n\n");
@@ -202,7 +241,13 @@ final class TsRepository {
         for (var key : table.keys()) {
             if (blankKey(table, key) == null) continue;
             String property = "value." + key.property();
-            ts.append("    ").append(property).append(" = ").append(keyValue(table, key, property)).append(";\n");
+            int last = property.lastIndexOf('.');
+            if (key.property().contains(".")) {
+                String parent = property.substring(0, last).replace(".", "?.");
+                ts.append("    if (").append(parent).append(" != null) ");
+            } else ts.append("    ");
+            ts.append(property.replace(".", "!.")).append(" = ")
+                    .append(keyValue(table, key, fact("value", key.property()))).append(";\n");
         }
     }
 
@@ -219,7 +264,7 @@ final class TsRepository {
     private String where(Table table) throws CompilationException {
         var predicates = new ArrayList<String>();
         for (var key : table.keys()) {
-            String value = keyValue(table, key, "value." + key.property());
+            String value = keyValue(table, key, fact("value", key.property()));
             predicates.add("    .where(" + key.name() + ", '=', " + encodeValue(key, "required(" + value + ")", false) + ")");
         }
         return String.join("\n", predicates);
@@ -233,6 +278,12 @@ final class TsRepository {
 
     static String decodeColumn(Column column, String row) {
         String read = row + "[" + column.name() + "]";
+        if (snapshot(column)) {
+            String decode = "model.read" + column.field().getType().getName();
+            if (column.field().getArrayDimension() == 1)
+                return read + " === null ? [] : model.inputList(JSON.parse(" + read + "), " + decode + ")";
+            return read + " === null ? null : " + decode + "(JSON.parse(" + read + "))";
+        }
         if (numeric(column.field())) return read + " === null ? null : decimal(" + read + ")";
         if (column.field().getType() instanceof SppEnum enumeration)
             return read + " as model." + enumeration.getName() + " | null";
@@ -240,6 +291,7 @@ final class TsRepository {
     }
 
     static String encodeValue(Column column, String value, boolean nullable) {
+        if (snapshot(column)) return "JSON.stringify(" + value + ")";
         if (column.type().equals("DATE"))
             return "writeDateColumn(" + value + ")" + (nullable ? "" : "!");
         if (!numeric(column.field())) return value;
@@ -247,8 +299,47 @@ final class TsRepository {
         return value + (nullable ? "?." + conversion + " ?? null" : "." + conversion);
     }
 
+    private static boolean snapshot(Column column) {
+        return "TEXT".equals(column.type()) && column.field().getType() instanceof SppClass model && model.getType() != null;
+    }
+
+    static String fact(String target, String property) {
+        if (!property.contains(".")) return target + "." + property;
+        return "(" + target + "." + property.replace(".", "?.") + " ?? null)";
+    }
+
+    private static void hydrateFacts(StringBuilder ts, String owner, SppClass model, String prefix, Table table) {
+        for (var field : model.getSppFieldList()) {
+            String path = prefix + field.getName();
+            String target = owner + "." + field.getName();
+            var column = table.column(path);
+            if (column != null) {
+                ts.append("  ").append(target).append(" = ").append(decodeColumn(column, "row")).append(";\n");
+            } else if (field.getType() instanceof SppClass nested && nested.getType() != null && field.getArrayDimension() == 0) {
+                var members = table.columns().stream().filter(part -> part.property().startsWith(path + ".")).toList();
+                if (members.isEmpty()) continue;
+                var inline = table.performer();
+                String defaultValue = "model.read" + nested.getName() + "({})";
+                if (inline != null && path.equals(inline.property())) {
+                    String stored = "row[" + inline.column() + "]";
+                    ts.append("  ").append(target).append(" = ").append(stored).append(" === null ? ").append(defaultValue)
+                            .append(" : model.read").append(nested.getName()).append("(JSON.parse(").append(stored).append("));\n");
+                    hydrateFacts(ts, target, nested, path + ".", table);
+                } else {
+                    String present = members.stream().map(part -> "row[" + part.name() + "] !== null")
+                            .collect(Collectors.joining(" || "));
+                    ts.append("  if (").append(present).append(") {\n    ").append(target).append(" = ")
+                            .append(defaultValue).append(";\n");
+                    var contents = new StringBuilder();
+                    hydrateFacts(contents, target, nested, path + ".", table);
+                    ts.append(contents.toString().indent(2)).append("  } else ").append(target).append(" = null;\n");
+                }
+            }
+        }
+    }
+
     private static String encode(Column column, boolean required) {
-        String value = "value." + column.property();
+        String value = fact("value", column.property());
         if (column.field().isQuantum()) return "(" + value + " ?? decimal('0')).toString()";
         if (required) value = "required(" + value + ")";
         return encodeValue(column, value, !required);

@@ -1,0 +1,19 @@
+domain orders;
+
+phy {
+    repository localRecords {
+        adapter jdbcObjectRepository;
+        config default = true;
+        config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:local_test";
+        config driverClassName = "org.h2.Driver";
+        config table = "records";
+    }
+    backend recordsDatabase {
+        adapter localJdbc;
+        at records;
+        repository localRecords;
+        config datasourceUrl = "jdbc:h2:mem:local_test";
+        config driverClassName = "org.h2.Driver";
+    }
+}

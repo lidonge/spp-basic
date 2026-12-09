@@ -123,3 +123,22 @@ export function canonicalBlank(
     ? canonical
     : value;
 }
+
+export function appendFact<T>(values: T[] | null, item: T | null): T[] {
+  if (values === null || item === null)
+    throw new Rejection("PARTICIPANT_APPEND_REQUIRES_VALUES");
+  return [...values, item];
+}
+
+export function hydrateFacts<T>(target: T[], source: T[] | null) {
+  if (source === null || target === source) return;
+  const next = source.map((value, index) => {
+    const existing = target[index];
+    if (existing && value && typeof existing === "object" &&
+        typeof value === "object" && !DecimalValue.isDecimal(existing))
+      return Object.assign(existing, value);
+    return value;
+  });
+  target.length = 0;
+  for (const item of next) target.push(item);
+}

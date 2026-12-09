@@ -51,6 +51,9 @@ final class TsQueries {
         var projection = service.getRepositoryResultProjection(rule.responseMethodName());
         var fields = new LinkedHashMap<String, String>();
         if (result == table.model()) {
+            if (table.columns().stream().anyMatch(column -> column.property().contains("."))
+                    || table.performer() != null)
+                throw unsupported("nested result of " + context);
             table.columns().forEach(column -> fields.put(column.property(), column.property()));
         } else {
             if (projection == null || projection.projection() != null) throw unsupported("projection of " + context);
@@ -104,7 +107,11 @@ final class TsQueries {
         var args = new ArrayList<String>();
         args.add(transactional ? "trx" : "this.db");
         args.add(Boolean.toString(transactional));
-        for (var actual : call.getSppParameterList()) args.add(variable(actual.getName()));
+        for (var actual : call.getSppParameterList()) {
+            String path = TsScenarios.readPath(actual.getName());
+            args.add(actual.getName().contains(".") && actual.getType() instanceof SppClass model
+                    && model.getType() != null ? path + "!" : path);
+        }
         var plans = queries.computeIfAbsent(service, ignored -> new LinkedHashMap<>());
         for (var rule : scope.getRepositoryHydrationRules()) {
             var query = plans.get(rule);
@@ -209,15 +216,14 @@ final class TsQueries {
         if (limit > 0) ts.append("    .limit(").append(limit).append(")\n");
         ts.append("  ;\n  const $rows = await ($lock ? $select.forUpdate() : $select).execute();\n");
         if (query.collection()) {
-            ts.append("  const $results = $rows.map(($row) => model.read").append(query.result().getName()).append("({\n");
+            ts.append("  const $results = $rows.map(($row) => ({ ...model.read").append(query.result().getName()).append("({}),\n");
         } else {
             ts.append("  if ($rows.length > 1) throw new Rejection('REPOSITORY_SCALAR_QUERY_AMBIGUOUS');\n")
                     .append("  const [$row] = $rows;\n  if (!$row) return false;\n")
                     .append("  Object.assign(").append(target).append(", {\n");
         }
         query.fields().forEach((field, property) -> ts.append("    ").append(quote(field)).append(": ")
-                .append(query.collection() ? "$row[" + table.column(property).name() + "]"
-                        : decodeColumn(table.column(property), "$row")).append(",\n"));
+                .append(decodeColumn(table.column(property), "$row")).append(",\n"));
         if (query.collection()) {
             ts.append("  }));\n");
             if (query.member().isEmpty())

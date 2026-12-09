@@ -1,0 +1,12 @@
+domain stock;
+
+Contract Entry {
+    String referenceNumber;
+    int quantity;
+}
+
+Scenario serial recordEntry(Entry) {
+    transaction {
+        insertEntry;
+    }
+}

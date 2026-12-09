@@ -1,0 +1,8 @@
+domain stock;
+application localTest;
+
+test "Same-named model has independent storage" scenario recordEntry {
+    request { entry = { referenceNumber = "stock", quantity = 7 } }
+    expect accepted;
+    expect Entry "stock".quantity == 7;
+}

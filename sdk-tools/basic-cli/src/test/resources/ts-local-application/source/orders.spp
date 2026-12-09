@@ -1,0 +1,29 @@
+domain orders;
+
+Contract Entry {
+    String referenceNumber;
+    int quantity;
+}
+
+Enum OrderError { INVALID_QUANTITY }
+
+atomic check requireQuantity(Entry) {
+    require(Entry.quantity > 0, OrderError.INVALID_QUANTITY);
+}
+
+atomic calculate recordRollback(Entry) {
+    Entry.quantity = -1;
+}
+
+Scenario serial placeEntry(Entry) {
+    transaction {
+        insertEntry;
+        requireQuantity;
+    } fail(Entry) {
+        recordRollback;
+    }
+}
+
+readonly Scenario serial readEntry(Entry) {
+    findEntry;
+}

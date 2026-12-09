@@ -1,0 +1,15 @@
+domain orders;
+application localTest;
+
+test "Handled failure reports confirmed rollback and releases the primary key" scenario placeEntry {
+    request { entry = { referenceNumber = "rollback", quantity = 0 } }
+    expect accepted;
+    expect reply.entry.resultInfo.status == "FAILED";
+    expect reply.entry.resultInfo.handled == true;
+    expect reply.entry.resultInfo.failure.code == "INVALID_QUANTITY";
+    expect reply.entry.resultInfo.failure.transactionOutcome == "ROLLED_BACK";
+    request { entry = { referenceNumber = "rollback", quantity = 3 } }
+    expect accepted;
+    expect reply.entry.resultInfo.status == "SUCCEEDED";
+    expect Entry "rollback".quantity == 3;
+}

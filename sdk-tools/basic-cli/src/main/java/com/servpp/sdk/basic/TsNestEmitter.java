@@ -2,6 +2,7 @@ package com.servpp.sdk.basic;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.InterfaceDeclarations;
 import com.servpp.sdk.CompilationException;
 
 import java.io.IOException;
@@ -14,41 +15,158 @@ import static com.servpp.sdk.basic.TsExpressions.numeric;
 final class TsNestEmitter {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final Path output;
+    private final String domainPath;
 
     TsNestEmitter(Path output) {
-        this.output = output;
+        this(output, "");
     }
+
+    private TsNestEmitter(Path output, String domainPath) {
+        this.output = output;
+        this.domainPath = domainPath;
+    }
+
+    boolean namespaced() {
+        return !domainPath.isEmpty();
+    }
+
+    String sourceImport() {
+        return "../src/" + domainPath;
+    }
+
+    private record DomainOutput(SppDomain domain, TsRepository repository, TsScenarios scenarios, TsNestEmitter files) { }
 
     void emit(Map<String, SppDomain> domains, Path tests, Map<String, Object> report)
             throws IOException, CompilationException {
-        if (domains.size() != 1) throw unsupported("multiple domains");
-        var domain = domains.values().iterator().next();
-        validate(domain);
-        var repository = new TsRepository(domain);
-        var scenarios = new TsScenarios(domain, repository);
-        var controller = new TsController(domain, repository, scenarios);
-        write("schema.sql", repository.schema() + (scenarios.all().stream().anyMatch(TsRequests::coordinated)
-                ? TsRequests.schema() : ""));
-        if (TsRequests.needed(domain)) copy("src/requests.ts");
-        write("src/model.ts", models(domain));
+        var ordered = new TreeMap<>(domains);
+        boolean multiple = ordered.size() > 1;
+        if (multiple) validateApplication(ordered);
+        var parts = new ArrayList<DomainOutput>();
+        var relationNames = new HashSet<String>();
+        boolean journal = false;
+        boolean requests = false;
+        var schema = new StringBuilder();
+        var database = new StringBuilder("export interface Database {\n");
+        for (var domain : ordered.values()) {
+            validate(domain);
+            var repository = new TsRepository(domain);
+            for (String name : repository.relationNames())
+                if (!relationNames.add(name)) throw unsupported("duplicate SQL relation " + name);
+            var scenarios = new TsScenarios(domain, repository);
+            var files = multiple ? new TsNestEmitter(output, "domains/" + domain.getName() + "/") : this;
+            parts.add(new DomainOutput(domain, repository, scenarios, files));
+            schema.append(repository.schema(repository.hasQuantum() && !journal));
+            database.append(repository.databaseColumns());
+            journal |= repository.hasQuantum();
+            requests |= scenarios.all().stream().anyMatch(TsRequests::coordinated);
+        }
+        if (requests) schema.append(TsRequests.schema());
+        write("schema.sql", schema.toString());
         write("src/ibm037.ts", ibm037());
+        if (multiple) write("src/repository.ts", database.append("}\n").toString());
+        writeApplication(parts);
+        var paths = new ResourceRoutes.Paths();
+        int testCount = 0;
+        int scenarioCount = 0;
+        var testInputs = TsTestEmitter.readSuites(tests, ordered.keySet());
+        var testControllers = new StringBuilder();
+        var testNames = new ArrayList<String>();
+        for (var part : parts) {
+            var controller = part.files().emitDomain(part, paths);
+            if (!testInputs.isEmpty()) {
+                String file = "test-controller";
+                String name = "TestController" + testNames.size();
+                part.files().write("src/" + file + ".ts", controller.envelope(true, "./"));
+                testControllers.append("import { EnvelopeController as ").append(name)
+                        .append(" } from '").append(part.files().sourceImport()).append(file).append("';\n");
+                testNames.add(name);
+            }
+            scenarioCount += part.scenarios().all().size();
+            testCount += new TsTestEmitter(part.domain(), part.repository(), part.scenarios(), multiple)
+                    .emit(testInputs, part.files());
+        }
+        for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
+                "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/wire.ts", "src/dates.ts", "src/text.ts"))
+            copy(file);
+        if (testCount > 0) {
+            copy("test/database-case.ts");
+            write("test/controllers.ts", testControllers.append("export const testControllers = [")
+                    .append(String.join(", ", testNames)).append("];\n").toString());
+        }
+        report.put("target", "ts-nest");
+        report.put("domainCount", ordered.size());
+        report.put("scenarioCount", scenarioCount);
+        report.put("testCount", testCount);
+    }
+
+    private static void validateApplication(Map<String, SppDomain> domains) throws CompilationException {
+        boolean sharedApplication = domains.values().stream().map(SppDomain::getRuleBlock)
+                .flatMap(rules -> rules.getApplicationDeployments().values().stream())
+                .anyMatch(members -> Set.copyOf(members).equals(domains.keySet()));
+        if (!sharedApplication || domains.values().stream()
+                .anyMatch(domain -> !"LOCAL".equals(domain.getRuleBlock().getDeploymentTransactionMode())
+                        || !domain.getName().matches("[A-Za-z_][A-Za-z_0-9]*")))
+            throw unsupported("multiple domains outside one LOCAL application");
+    }
+
+    private void writeApplication(List<DomainOutput> parts) throws IOException, CompilationException {
+        var ts = new StringBuilder("import type { Kysely } from 'kysely';\nimport type { Database } from './repository';\n");
+        var providers = new ArrayList<String>();
+        var controllers = new ArrayList<String>();
+        var envelopes = new ArrayList<String>();
+        var statuses = new TreeMap<String, Integer>();
+        int fallback = 0;
+        int ordinal = 0;
+        for (var part : parts) {
+            String suffix = Integer.toString(++ordinal);
+            String path = "./" + part.files().domainPath;
+            ts.append("import { Service as Service").append(suffix).append(" } from '").append(path).append("service';\n");
+            ts.append("import { Controller as Controller").append(suffix).append(" } from '").append(path).append("controller';\n");
+            ts.append("import { EnvelopeController as Envelope").append(suffix).append(" } from '").append(path)
+                    .append("envelope-controller';\n");
+            providers.add("{ provide: Service" + suffix + ", useFactory: () => new Service" + suffix + "(db) }");
+            controllers.add("Controller" + suffix);
+            envelopes.add("Envelope" + suffix);
+            for (var entry : InterfaceDeclarations.rejectionStatuses(part.domain()).entrySet()) {
+                if (entry.getValue() < 400 || entry.getValue() >= 500) continue;
+                var previous = statuses.putIfAbsent(entry.getKey(), entry.getValue());
+                if (previous != null && !previous.equals(entry.getValue()))
+                    throw unsupported("conflicting HTTP rejection status for " + entry.getKey());
+            }
+            Integer domainFallback = InterfaceDeclarations.fallbackStatus(part.domain());
+            if (domainFallback != null && domainFallback >= 400 && domainFallback < 500) {
+                if (fallback != 0 && fallback != domainFallback) throw unsupported("conflicting HTTP fallback statuses");
+                fallback = domainFallback;
+            }
+        }
+        ts.append("export const controllers = [").append(String.join(", ", controllers)).append("];\n")
+                .append("export const envelopeControllers = [").append(String.join(", ", envelopes)).append("];\n")
+                .append("export const providers = (db: Kysely<Database>) => [").append(String.join(", ", providers)).append("];\n")
+                .append("export const rejectionStatuses = ").append(json(statuses)).append(";\n")
+                .append("export const fallbackStatus = ").append(fallback).append(";\n");
+        write("src/application.ts", ts.toString());
+    }
+
+    private TsController emitDomain(DomainOutput part, ResourceRoutes.Paths paths) throws IOException, CompilationException {
+        var domain = part.domain();
+        var repository = part.repository();
+        var scenarios = part.scenarios();
+        var controller = new TsController(domain, repository, scenarios, paths, namespaced());
+        if (namespaced())
+            for (String name : List.of("decimal", "problem", "wire", "dates", "text"))
+                write("src/" + name + ".ts", "export * from '../../" + name + "';\n");
+        if (TsRequests.needed(domain)) copy("src/requests.ts");
+        if (TsTrace.enabled(domain)) copy("src/trace.ts");
+        if (scenarios.all().stream().anyMatch(SppScenario::isUsesSystemResult)) copy("src/outcome.ts");
+        write("src/model.ts", models(domain));
         repository.emit(this);
         if (repository.hasQuantum()) copy("src/settlement.ts");
         write("src/service.ts", scenarios.emit());
         write("src/rules.ts", scenarios.rules());
         write("src/queries.ts", scenarios.queries());
         write("src/controller.ts", controller.emit());
-        write("src/envelope-controller.ts", controller.envelope());
-        for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
-                "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/wire.ts", "src/dates.ts", "src/text.ts")) {
-            copy(file);
-        }
-        report.put("target", "ts-nest");
-        report.put("domainCount", 1);
-        report.put("scenarioCount", scenarios.all().size());
-        int testCount = new TsTestEmitter(domain, repository, scenarios).emit(tests, this);
-        if (testCount > 0) copy("test/database-case.ts");
-        report.put("testCount", testCount);
+        write("src/envelope-controller.ts", controller.envelope(false, "./"));
+        return controller;
     }
 
     private static void validate(SppDomain domain) throws CompilationException {
@@ -78,7 +196,11 @@ final class TsNestEmitter {
                         !"jdbcObjectRepository".equals(adapter.getAdapterName()))
                 || rules.getAppPhysicalBackends().stream().anyMatch(adapter ->
                         !"localJdbc".equals(adapter.getAdapterName()) || adapter.getBindings().stream().anyMatch(binding ->
-                                !Set.of("at", "repository").contains(binding.getKind().name()))))
+                                !Set.of("at", "repository").contains(binding.getKind().name())
+                                && !("LOCAL".equals(deployment) && "quantum".equals(binding.getKind().name())
+                                && rules.getAppQuantumStoreAdapters().stream().anyMatch(store ->
+                                        store.getName().equals(adapter.getQuantumStoreName())
+                                                && (binding.isAllTargets() || store.getName().equals(binding.getTargetName())))))))
             throw unsupported("PHY storage other than one local JDBC repository");
         for (var unit : domain.getMapsOfClass().values()) {
             if (!unit.isReal()) continue;
@@ -86,10 +208,20 @@ final class TsNestEmitter {
                 throw unsupported("retirement rule on " + model.getName());
             if (unit instanceof SppService service) {
                 var scope = service.getScopeItem();
-                if (!service.getTechnicalBindings().isEmpty() || scope != null
-                        && (!scope.isLocal() && !scope.isImplicitDefaultBinding()
-                        || !scope.getBusinessNumbers().isEmpty()))
+                TsTrace.validate(service);
+                if (scope != null && (!scope.isLocal() && !scope.isImplicitDefaultBinding() || scope.isAsync()))
                     throw unsupported("scope policy on " + service.getFuncName());
+                if (scope != null) for (var number : scope.getBusinessNumbers()) {
+                    var model = service.getImplicitCrudTarget();
+                    var key = number.target();
+                    var formals = TsScenarios.parameters(service);
+                    var field = model == null ? null : model.getField(key.getObjectIdPath());
+                    if (!service.isImplicitParticipantCrud() || !"insert".equals(service.getPersistenceOperation())
+                            || formals.size() != 1 || key.argumentIndex() != 0 || formals.getFirst().getType() != model
+                            || formals.getFirst().getArrayDimension() != 0 || !model.getName().equals(key.getObjectType())
+                            || field == null || field.getArrayDimension() != 0 || !"String".equals(field.getType().getName()))
+                        throw unsupported("APP business numbering on " + service.getFuncName());
+                }
             }
         }
     }
@@ -117,7 +249,7 @@ final class TsNestEmitter {
         for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
             if (!unit.isReal()) continue;
             if (unit instanceof SppEnum enumeration) emitEnum(ts, enumeration);
-            if (unit instanceof SppClass model && !(unit instanceof SppService) && !model.isSystemBuiltin() && model.getType() != null) {
+            if (unit instanceof SppClass model && !(unit instanceof SppService) && model.getType() != null) {
                 ts.append("export interface ").append(model.getName()).append(" {\n");
                 var fields = model.getSppFieldList();
                 for (var field : fields)
@@ -126,7 +258,8 @@ final class TsNestEmitter {
                         .append(model.getName()).append(" {\n  const input = inputObject(value);\n  return {\n");
                 for (var field : fields)
                     ts.append("    ").append(field.getName()).append(": ")
-                            .append(decode(field, "input." + field.getName(), "")).append(",\n");
+                            .append(field.isSystemResult() ? "null" : decode(field, "input." + field.getName(), ""))
+                            .append(",\n");
                 ts.append("  };\n}\n\n");
             }
         }
@@ -139,19 +272,41 @@ final class TsNestEmitter {
         for (var item : enumeration.getItems()) {
             ts.append("  ").append(item.getName()).append(": ").append(quote(item.getWireValue())).append(",\n");
         }
-        ts.append("} as const;\nexport type ").append(name).append(" = typeof ").append(name)
-                .append("[keyof typeof ").append(name).append("];\n\n")
-                .append("export function read").append(name).append("(input: unknown): ").append(name).append(" | null {\n")
-                .append("  if (input == null) return null;\n  switch (input) {\n");
+        ts.append("} as const;\nexport type ").append(name).append(" = ");
+        if (enumeration.preservesUnknownWireValues()) ts.append("string;\n\n");
+        else ts.append("typeof ").append(name).append("[keyof typeof ").append(name).append("];\n\n");
+        ts.append("export function read").append(name).append("(input: unknown, classify = false): ")
+                .append(name).append(" | null {\n");
+        var missing = enumeration.getMissingItem();
+        if (missing == null)
+            ts.append("  if (input == null) { if (classify) throw new Rejection('INVALID_REQUEST'); return null; }\n");
+        else ts.append("  if (input == null) return ").append(name).append(".").append(missing.getName()).append(";\n");
+        ts.append("  switch (input) {\n");
         var seen = new HashSet<String>();
-        for (var item : enumeration.getItems()) {
+        for (var item : enumeration.getItems())
             for (String wire : item.getWireValues())
                 if (seen.add(wire)) ts.append("    case ").append(quote(wire)).append(": return ")
                         .append(name).append(".").append(item.getName()).append(";\n");
+        ts.append("  }\n  if (!classify) switch (input) {\n");
+        for (var item : enumeration.getItems())
             if (seen.add(item.getName())) ts.append("    case ").append(quote(item.getName())).append(": return ")
                     .append(name).append(".").append(item.getName()).append(";\n");
+        ts.append("  }\n");
+        if (enumeration.preservesUnknownWireValues())
+            ts.append("  if (typeof input === 'string') return input;\n");
+        else if (enumeration.getOtherItem() != null)
+            ts.append("  if (!classify && typeof input === 'string') return ").append(name).append(".")
+                    .append(enumeration.getOtherItem().getName()).append(";\n");
+        ts.append("  throw new Rejection('INVALID_REQUEST');\n}\n\n");
+        if (enumeration.preservesUnknownWireValues()) {
+            ts.append("export function member").append(name).append("(value: ").append(name).append(" | null) {\n")
+                    .append("  if (value === null) return null;\n  switch (value) {\n");
+            for (var item : enumeration.getItems())
+                if (item != enumeration.getOtherItem())
+                    ts.append("    case ").append(name).append(".").append(item.getName()).append(": return value;\n");
+            ts.append("    default: return ").append(name).append(".").append(enumeration.getOtherItem().getName())
+                    .append(";\n  }\n}\n\n");
         }
-        ts.append("    default: throw new Rejection('INVALID_REQUEST');\n  }\n}\n\n");
     }
 
     static String type(SppLocalVar field, String qualifier) throws CompilationException {
@@ -162,7 +317,7 @@ final class TsNestEmitter {
     }
 
     private static String scalarType(SppLocalVar field, String qualifier) throws CompilationException {
-        if (field instanceof SppField member && (member.isSystemResult() || member.isSyntheticRolePerformer()))
+        if (field instanceof SppField member && (member.isSyntheticRolePerformer()))
             throw unsupported("system field " + field.getName());
         if (numeric(field)) return "Decimal";
         if (field.getType() instanceof SppEnum enumeration) return qualifier + enumeration.getName();
@@ -198,6 +353,7 @@ final class TsNestEmitter {
     }
 
     void write(String file, String body) throws IOException {
+        if (file.startsWith("src/")) file = "src/" + domainPath + file.substring(4);
         Path path = output.resolve(file);
         Files.createDirectories(path.getParent());
         Files.writeString(path, header(file) + body);

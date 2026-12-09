@@ -1,14 +1,18 @@
 import "reflect-metadata";
-import { Module } from "@nestjs/common";
+import { Module, type Type } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import express from "express";
 import { Kysely, PostgresDialect } from "kysely";
 import { Pool, types } from "pg";
 import { readDateColumn } from "./dates";
-import { Controller, rejectionStatuses, fallbackStatus } from "./controller";
-import { EnvelopeController } from "./envelope-controller";
+import {
+  controllers,
+  envelopeControllers,
+  providers,
+  rejectionStatuses,
+  fallbackStatus,
+} from "./application";
 import type { Database } from "./repository";
-import { Service } from "./service";
 import { ProblemFilter } from "./problem";
 import { preserveNumber } from "./wire";
 
@@ -30,10 +34,16 @@ export function openDatabase(connectionString: string, schema?: string) {
   });
 }
 
-export async function createApp(db: Kysely<Database>, envelope = false) {
+export async function createApp(
+  db: Kysely<Database>,
+  envelope = false,
+  testControllers: Type[] = [],
+) {
   @Module({
-    controllers: envelope ? [Controller, EnvelopeController] : [Controller],
-    providers: [{ provide: Service, useFactory: () => new Service(db) }],
+    controllers: envelope
+      ? [...controllers, ...envelopeControllers, ...testControllers]
+      : controllers,
+    providers: providers(db),
   })
   class ApplicationModule {}
 

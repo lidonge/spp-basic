@@ -1,3 +1,4 @@
+import { testControllers } from "./controllers";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { sql, type Kysely } from "kysely";
@@ -20,7 +21,7 @@ export async function databaseCase(
   try {
     await admin.schema.createSchema(schema).execute();
     await sql.raw(await ddl).execute(db);
-    app = await createApp(db, true);
+    app = await createApp(db, true, testControllers);
     await app.listen(0, "127.0.0.1");
     await run(new TestCase(await app.getUrl(), db, hasJournal));
   } finally {
@@ -173,10 +174,10 @@ export class TestCase {
   async stored<T>(
     model: T,
     read: (db: Kysely<Database>, model: T) => Promise<boolean>,
-    key: keyof T,
+    key: string,
   ) {
     expect(await read(this.db, model), "Expected a persisted row").toBe(true);
-    return model[key];
+    return inputAt(model, key.split("."));
   }
 
   compare(actual: unknown, operator: string, expected: unknown) {

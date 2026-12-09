@@ -825,7 +825,7 @@ final class SpringDomainEmitter {
 
     record Index(String name, boolean unique, List<String> columns) { }
 
-    private record InlinePerformer(String property, String type, String column) {
+    record InlinePerformer(String property, String type, String column) {
         String handler() { return type + "JsonHandler"; }
     }
 

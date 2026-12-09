@@ -119,7 +119,7 @@ final class TsSettlement {
         property(ts, indent, "keyColumn", table.key().name());
         property(ts, indent, "balanceColumn", column.name());
         property(ts, indent, "attribute", quote(table.model().getName() + "." + column.property()));
-        property(ts, indent, "key", name + "." + table.key().property());
+        property(ts, indent, "key", TsRepository.fact(name, table.key().property()));
         property(ts, indent, "minimum", bound == null || bound.minimum == null ? "null" : expressions.value(bound.minimum));
         property(ts, indent, "maximum", bound == null || bound.maximum == null ? "null" : expressions.value(bound.maximum));
         property(ts, indent, "hydrate", "(balance) => { " + name + "." + path[1] + " = balance; }");

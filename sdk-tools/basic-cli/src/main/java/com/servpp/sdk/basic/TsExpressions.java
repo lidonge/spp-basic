@@ -6,6 +6,7 @@ import com.servpp.lang.models.app.NumericBinding;
 import com.servpp.lang.models.app.expr.*;
 import com.servpp.sdk.CompilationException;
 
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -70,6 +71,15 @@ final class TsExpressions {
     String value(IExpression expression) throws CompilationException {
         return switch (expression) {
             case Reference reference -> {
+                if (reference instanceof CalculationReference typed && typed.collectionMember != null) {
+                    String collection = referencePath(typed, reference.getValue().substring(0, reference.getValue().lastIndexOf('.')));
+                    yield switch (typed.collectionMember) {
+                        case "length" -> "decimal(" + collection + "?.length ?? 0)";
+                        case "first" -> "(" + collection + "?.[0] ?? null)";
+                        case "last" -> "(" + collection + "?.at(-1) ?? null)";
+                        default -> throw unsupported("collection member " + reference.getValue());
+                    };
+                }
                 var resolved = field(reference);
                 if (resolved instanceof SppConstant constant) yield literal(constant.getLiteral());
                 if (reference instanceof CalculationReference typed) {
@@ -82,7 +92,11 @@ final class TsExpressions {
                                 + referencePath(typed, receiver) + ")";
                     }
                 }
-                yield referencePath(reference, reference.getValue());
+                String result = referencePath(reference, reference.getValue());
+                if (resolved.getArrayDimension() == 0 && resolved.getType() instanceof SppEnum enumeration
+                        && enumeration.getMissingItem() != null)
+                    yield "(" + result + " ?? model." + enumeration.getName() + "." + enumeration.getMissingItem().getName() + ")";
+                yield result;
             }
             case ArrayExpression member when member.member != null && DATE_MEMBERS.contains(member.member)
                     && member.condition == null && date(member.source) ->
@@ -92,6 +106,14 @@ final class TsExpressions {
                 "textFact." + member.member + "(" + value(member.source) + ")";
             case ConditionalExpression choice -> "(" + value(choice.getCondition()) + " ? "
                     + value(choice.getWhenTrue()) + " : " + value(choice.getWhenFalse()) + ")";
+            case EnumConstruction construction -> "model.read" + construction.getReturnType().getName()
+                    + "(" + value(construction.getCode()) + ", true)";
+            case ParticipantConstruction constructor -> {
+                if (!constructor.isCollection()) yield "model.read" + constructor.getReturnType().getName() + "({})";
+                var elements = new ArrayList<String>();
+                for (var element : constructor.getElements()) elements.add(value(element));
+                yield "[" + String.join(", ", elements) + "]";
+            }
             case EnumValue value -> {
                 var enumeration = (SppEnum) value.getReturnType();
                 yield "model." + enumeration.getName() + "." + enumeration.getWireItem(value.getValue()).getName();
@@ -114,7 +136,8 @@ final class TsExpressions {
             throw unsupported("reference " + name);
         int dot = name.indexOf('.');
         String root = dot < 0 ? name : name.substring(0, dot);
-        return SpringDomainEmitter.variable(aliases.getOrDefault(root, root)) + (dot < 0 ? "" : name.substring(dot));
+        return SpringDomainEmitter.variable(aliases.getOrDefault(root, root))
+                + (dot < 0 ? "" : "." + name.substring(dot + 1).replace(".", "!."));
     }
 
     private String function(CalculationFunction function) throws CompilationException {
@@ -136,6 +159,7 @@ final class TsExpressions {
             return "round(" + decimal(args.getFirst()) + ", " + scale + ", " + mode + ")";
         }
         return switch (name) {
+            case "append" -> "appendFact(" + value(args.getFirst()) + ", " + value(args.getLast()) + ")";
             case "@in" -> "dateBetween(" + value(args.get(0)) + ", " + value(args.get(1)) + ", " + value(args.get(2)) + ")";
             case "abs", ".abs" -> decimal(args.getFirst()) + ".abs()";
             case ".sign" -> "decimal(" + decimal(args.getFirst()) + ".cmp(0))";
@@ -267,6 +291,15 @@ final class TsExpressions {
         }
         if (numeric(left) && numeric(right))
             return negate + "decimalEquals(" + value(left) + ", " + value(right) + ")";
+        SppEnum enumeration = left.getReturnType() instanceof SppEnum type ? type
+                : right.getReturnType() instanceof SppEnum type ? type : null;
+        if (enumeration != null && enumeration.preservesUnknownWireValues()
+                && !(left instanceof Literal literal && "null".equals(literal.getValue()))
+                && !(right instanceof Literal literal && "null".equals(literal.getValue()))) {
+            String recognize = "model.member" + enumeration.getName();
+            return "(" + recognize + "(" + value(left) + ") " + operator + "= "
+                    + recognize + "(" + value(right) + "))";
+        }
         return "(" + value(left) + " " + operator + "= " + value(right) + ")";
     }
 
@@ -291,13 +324,21 @@ final class TsExpressions {
         String operator = operation.getAssocOperation();
         boolean compound = operator != null && !operator.isEmpty();
         var right = assignment.getRight();
+        String targetPath = referencePath(target, target.getValue());
+        if ("+".equals(operator) && field.isParticipantCollection()) {
+            if (!target.getValue().contains(".")) return targetPath + ".push(" + value(right) + ");";
+            return targetPath + " = appendFact(" + targetPath + ", " + value(right) + ");";
+        }
         String result = unparenthesized(right) instanceof BlankLiteral
                 ? TsBlank.write(blankPolicy(field), field) : value(right);
         if (!"null".equals(result) && numeric(field)) {
             result = compound ? arithmetic(operator, decimal(target), decimal(right)) : decimal(right);
             result = convert(field, result);
         }
-        return value(target) + " = " + result + ";";
+        if (field.isParticipantCollection() && !(target instanceof CalculationReference ref
+                && ref.local && !target.getValue().contains(".")))
+            return "hydrateFacts(" + targetPath + ", " + result + ");";
+        return targetPath + " = " + result + ";";
     }
 
     String initialValue(SppLocalVar field, IExpression initializer) throws CompilationException {
