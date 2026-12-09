@@ -48,3 +48,26 @@ The phase 0 gate is a clean `npm ci && npm run build`, all 12 Invoicing
 cases on PostgreSQL 16 and the README HTTP walkthrough. Compare native and
 Spring output byte for byte with the baseline. Wallet Ledger's 11 cases are
 the optional next gate after Invoicing is green.
+
+## Running the prototype
+
+```sh
+spp build --target ts-nest --source src/main/spp --tests src/test/spp --out target/nest
+cd target/nest
+npm ci
+npm run format
+npm run build
+DATABASE_URL=postgres://user:password@localhost:5432/database npm test
+```
+
+The prototype accepts one domain with scalar APP tables and a single LOCAL
+transaction in each mutating serial scenario. It lowers checks, calculations,
+keyed CRUD, conditional steps, same-field role lookups, and one fixed-scale
+two-leg transfer per transaction. The functional Vitest translation covers
+fixtures, requests, scalar stored and reply assertions, and committed transfer
+journal assertions. Invoicing and Wallet Ledger exercise these paths.
+
+General APP queries and payload projections, date operators, computed roles,
+multi-leg net settlement, APP request coordination, and unit or parameterized
+`.spptest` cases remain follow-up work. The public routes follow phase 1i
+without generating the Swagger UI.

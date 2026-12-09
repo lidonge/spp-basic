@@ -64,7 +64,8 @@ final class TsTestEmitter {
                             .append("  await databaseCase(async (t) => {\n");
                     var body = new StringBuilder();
                     emitSteps(body, test.statement(), test.qualified());
-                    ts.append(body.toString().indent(2)).append("  });\n});\n\n");
+                    ts.append(body.toString().indent(2)).append("  }, ")
+                            .append(repository.hasQuantum()).append(");\n});\n\n");
                     count++;
                 }
                 project.write("test/suite-" + (++index) + "-" + name.replaceAll("[^A-Za-z0-9_-]", "-") + ".test.ts",
@@ -88,6 +89,8 @@ final class TsTestEmitter {
                         + (rejected.ID() == null ? "" : quote(rejected.ID().getText())) + ")";
                 case CompareContext assertion -> assertion(assertion);
                 case GivenContext given -> seed(given);
+                case JournalContext journal -> "await t.journal(" + journal.NUMBER().getText() + ")";
+                case TransferContext transfer -> transfer(transfer);
                 default -> throw unsupported("test statement " + step.getStart().getText()
                         + " at line " + step.getStart().getLine());
             };
@@ -102,6 +105,22 @@ final class TsTestEmitter {
         if (name.startsWith(domainPrefix)) name = name.substring(domainPrefix.length());
         if (!exposed.containsKey(name)) throw unsupported("unexposed test request " + name);
         return domain.getRuleBlock().getApplicationDeployments().isEmpty() ? name : domainPrefix + name;
+    }
+
+    private String transfer(TransferContext transfer) throws CompilationException {
+        if (!repository.hasQuantum()) throw unsupported("transfer test without local quantum storage");
+        var legs = new ArrayList<String>();
+        for (var leg : transfer.reference()) {
+            String model = leg.identifier().getText();
+            String field = leg.path().getText();
+            var table = repository.table(model);
+            var column = table == null ? null : table.column(field);
+            if (column == null || !column.field().isQuantum() || leg.key() == null)
+                throw unsupported("transfer assertion on " + leg.getText());
+            legs.add(quote(model + "." + field));
+            legs.add(key(leg.key()));
+        }
+        return "await t.transfer(" + String.join(", ", legs) + ", " + value(transfer.value(), true) + ")";
     }
 
     private String seed(GivenContext given) throws CompilationException {

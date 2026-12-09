@@ -15,12 +15,19 @@ import static com.servpp.sdk.basic.TsNestEmitter.unsupported;
 final class TsExpressions {
     private static final Map<String, String> ARITHMETIC = Map.of(
             "+", "add", "-", "subtract", "*", "multiply", "/", "divide");
-    private static final Map<String, Integer> ROUNDING = Map.of(
-            "roundDown", 1, "roundUp", 0, "roundHalfUp", 4, "roundHalfEven", 6);
+    private static final Map<String, String> ROUNDING = Map.of(
+            "roundDown", "ROUND_DOWN", "roundUp", "ROUND_UP",
+            "roundHalfUp", "ROUND_HALF_UP", "roundHalfEven", "ROUND_HALF_EVEN");
     private final SppService service;
+    private final Map<String, String> aliases;
 
     TsExpressions(SppService service) {
+        this(service, Map.of());
+    }
+
+    TsExpressions(SppService service, Map<String, String> aliases) {
         this.service = service;
+        this.aliases = aliases;
     }
 
     static boolean numeric(SppLocalVar field) {
@@ -62,7 +69,8 @@ final class TsExpressions {
                 String name = reference.getValue();
                 int dot = name.indexOf('.');
                 if (dot < 0) throw unsupported("whole-participant expression " + name);
-                yield SpringDomainEmitter.variable(name.substring(0, dot)) + name.substring(dot);
+                String root = name.substring(0, dot);
+                yield SpringDomainEmitter.variable(aliases.getOrDefault(root, root)) + name.substring(dot);
             }
             case EnumValue value -> {
                 var enumeration = (SppEnum) value.getReturnType();
@@ -73,11 +81,23 @@ final class TsExpressions {
             case CalculationFunction function when ROUNDING.containsKey(function.getName()) -> {
                 var args = function.getArguments();
                 yield decimal(args.getFirst()) + ".toDecimalPlaces("
-                        + decimal(args.getLast()) + ".toNumber(), " + ROUNDING.get(function.getName()) + ")";
+                        + decimal(args.getLast()) + ".toNumber(), DecimalValue." + ROUNDING.get(function.getName()) + ")";
             }
             default -> throw unsupported("expression " + expression.getClass().getSimpleName()
                     + " in " + service.getFuncName());
         };
+    }
+
+    String rejectedWhen(IExpression condition) throws CompilationException {
+        if (condition instanceof OperationExpression operation) {
+            String complement = switch (operation.getOperation().getOperator()) {
+                case "==" -> "!=";
+                case "!=" -> "==";
+                default -> null;
+            };
+            if (complement != null) return equality(complement, operation.getLeft(), operation.getRight());
+        }
+        return "!(" + value(condition) + ")";
     }
 
     private String operation(OperationExpression operation) throws CompilationException {
@@ -90,20 +110,22 @@ final class TsExpressions {
         if (ARITHMETIC.containsKey(operator)) return arithmetic(operator, decimal(left), decimal(right));
         if (Set.of("&&", "||").contains(operator))
             return "(" + value(left) + " " + operator + " " + value(right) + ")";
-        if (Set.of("==", "!=").contains(operator)) {
-            String negate = operator.equals("!=") ? "!" : "";
-            if (left instanceof BlankLiteral || right instanceof BlankLiteral)
-                return negate + "((" + value(left instanceof BlankLiteral ? right : left) + " ?? \"\") === \"\")";
-            if (numeric(left) && numeric(right))
-                return negate + "decimalEquals(" + value(left) + ", " + value(right) + ")";
-            return "(" + value(left) + " " + operator + "= " + value(right) + ")";
-        }
+        if (Set.of("==", "!=").contains(operator)) return equality(operator, left, right);
         if (Set.of("<", ">", "<=", ">=").contains(operator) && numeric(left) && numeric(right))
             return "(" + decimal(left) + ".cmp(" + decimal(right) + ") " + operator + " 0)";
         throw unsupported("operator " + operator + " in " + service.getFuncName());
     }
 
-    private String decimal(IExpression expression) throws CompilationException {
+    private String equality(String operator, IExpression left, IExpression right) throws CompilationException {
+        String negate = operator.equals("!=") ? "!" : "";
+        if (left instanceof BlankLiteral || right instanceof BlankLiteral)
+            return "((" + value(left instanceof BlankLiteral ? right : left) + " ?? \"\") " + operator + "= \"\")";
+        if (numeric(left) && numeric(right))
+            return negate + "decimalEquals(" + value(left) + ", " + value(right) + ")";
+        return "(" + value(left) + " " + operator + "= " + value(right) + ")";
+    }
+
+    String decimal(IExpression expression) throws CompilationException {
         String value = value(expression);
         return expression instanceof Reference reference && !(field(reference) instanceof SppConstant)
                 ? "decimal(" + value + ")" : value;
@@ -141,8 +163,13 @@ final class TsExpressions {
                 if (dimensions == null) yield result;
                 var rounding = field.getDeclaredRoundingMode();
                 int scale = rounding == null ? dimensions[1] : field.getDeclaredNumericScale();
-                yield "assignDecimal(" + result + ", " + dimensions[0] + ", " + scale
-                        + ", " + (rounding == null ? 1 : rounding.ordinal()) + ")";
+                String mode = switch (rounding) {
+                    case null -> "DecimalValue.ROUND_DOWN";
+                    case CEILING -> "DecimalValue.ROUND_CEIL";
+                    case UNNECESSARY -> "7";
+                    default -> "DecimalValue.ROUND_" + rounding.name();
+                };
+                yield "assignDecimal(" + result + ", " + dimensions[0] + ", " + scale + ", " + mode + ")";
             }
         };
     }

@@ -3,6 +3,7 @@ package com.servpp.sdk.basic;
 import com.servpp.lang.models.*;
 import com.servpp.sdk.CompilationException;
 
+import java.io.IOException;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -12,9 +13,11 @@ import com.servpp.sdk.basic.SpringDomainEmitter.Column;
 import com.servpp.sdk.basic.SpringDomainEmitter.Table;
 
 final class TsRepository {
+    private final SppDomain domain;
     private final Map<String, Table> tables = new LinkedHashMap<>();
 
     TsRepository(SppDomain domain) throws CompilationException {
+        this.domain = domain;
         var storage = new SpringDomainEmitter(null, domain, "spp");
         var names = new HashSet<String>();
         for (var app : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
@@ -24,16 +27,36 @@ final class TsRepository {
             Table table = storage.table(app);
             if (!names.add(table.name()) || tables.putIfAbsent(table.model().getName(), table) != null)
                 throw unsupported("multiple bindings for " + table.name());
-            if (table.hasQuantum() || table.columns().stream().anyMatch(column ->
+            if (table.columns().stream().anyMatch(column ->
                     column.property().contains(".") || table.model().getField(column.property()) == null
                             || column.field().getType() instanceof SppClass model && model.getType() != null))
-                throw unsupported("non-scalar or quantum columns on " + table.name());
+                throw unsupported("non-scalar columns on " + table.name());
         }
+        if (hasQuantum() && tables.values().stream().anyMatch(table -> table.name().equals("\"SPP_TRANSFER_JOURNAL\"")))
+            throw unsupported("reserved transfer journal table");
         if (tables.isEmpty()) throw unsupported("a project without relational APP tables");
     }
 
     Table table(String model) {
         return tables.get(model);
+    }
+
+    Table playerTable(SppClass role) throws CompilationException {
+        var direct = table(role.getName());
+        if (direct != null) return direct;
+        var player = SharedPlayerBinding.player(domain, role);
+        var table = table(player.getName());
+        if (table == null) return null;
+        var mapping = SharedPlayerBinding.resolve(domain, player, role);
+        if (mapping == null || mapping.projection() != null || table.keys().size() != 1
+                || table.columns().stream().anyMatch(column ->
+                        !column.property().equals(mapping.fields().get(column.property()))))
+            throw unsupported("role lookup with a non-matching player fact on " + role.getName());
+        return table;
+    }
+
+    boolean hasQuantum() {
+        return tables.values().stream().anyMatch(Table::hasQuantum);
     }
 
     List<String> keys(String model) {
@@ -45,41 +68,65 @@ final class TsRepository {
         var ddl = new StringBuilder();
         for (Table table : tables.values()) {
             var columns = new ArrayList<>(table.columns().stream().map(column -> "  " + column.name() + " "
-                    + column.type() + (column.required() || table.keys().contains(column) ? " NOT NULL" : "")).toList());
+                    + column.type() + (column.field().isQuantum() ? " DEFAULT 0" : "") + (column.required() || table.keys().contains(column) ? " NOT NULL" : "")).toList());
             columns.add("  PRIMARY KEY (" + table.keys().stream().map(Column::name).collect(Collectors.joining(", ")) + ")");
             ddl.append("CREATE TABLE ").append(table.name()).append(" (\n")
                     .append(String.join(",\n", columns)).append("\n);\n\n");
         }
+        if (hasQuantum()) {
+            ddl.append("""
+                    CREATE TABLE "SPP_TRANSFER_JOURNAL" (
+                      "ID" BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+                      "SOURCE_ATTRIBUTE" VARCHAR NOT NULL,
+                      "SOURCE_KEY" VARCHAR NOT NULL,
+                      "DESTINATION_ATTRIBUTE" VARCHAR NOT NULL,
+                      "DESTINATION_KEY" VARCHAR NOT NULL,
+                      "AMOUNT" DECIMAL NOT NULL
+                    );
+                    """);
+        }
         return ddl.toString();
     }
 
-    String emit() {
-        var ts = new StringBuilder("""
-                import type { Kysely } from 'kysely';
-                import { decimal } from './decimal';
-                import type * as model from './model';
-                import { Rejection } from './problem';
-
-                export interface Database {
-                """);
+    void emit(TsNestEmitter project) throws IOException {
+        var database = new StringBuilder("export interface Database {\n");
+        var barrel = new StringBuilder("export type { Database } from './storage/database';\n");
         for (var table : tables.values()) {
-            ts.append("  ").append(table.name()).append(": {\n");
+            database.append("  ").append(table.name()).append(": {\n");
             for (var column : table.columns()) {
                 boolean required = column.required() || table.keys().contains(column);
-                ts.append("    ").append(column.name()).append(": ").append(sqlType(column))
+                database.append("    ").append(column.name()).append(": ").append(sqlType(column))
                         .append(required ? ";\n" : " | null;\n");
             }
-            ts.append("  };\n");
+            database.append("  };\n");
         }
-        ts.append("}\n\n");
-        for (var table : tables.values()) emitTable(ts, table);
-        ts.append("""
-                function required<T>(value: T | null): T {
+        project.write("src/storage/database.ts", database.append("}\n").toString());
+        for (var table : tables.values()) {
+            String modelName = table.model().getName();
+            String file = "storage/" + modelName;
+            var body = new StringBuilder("""
+                    import type { Kysely } from 'kysely';
+                    import { decimal } from '../decimal';
+                    import type * as model from '../model';
+                    import { Rejection } from '../problem';
+                    import type { Database } from './database';
+                    import { required, storageError } from './errors';
+
+                    """);
+            emitTable(body, table);
+            project.write("src/" + file + ".ts", body.toString());
+            barrel.append("export * from './").append(file).append("';\n");
+        }
+        project.write("src/repository.ts", barrel.toString());
+        project.write("src/storage/errors.ts", """
+                import { Rejection } from '../problem';
+
+                export function required<T>(value: T | null): T {
                   if (value === null) throw new Rejection('INVALID_REQUEST');
                   return value;
                 }
 
-                function storageError(error: unknown): never {
+                export function storageError(error: unknown): never {
                   if (typeof error === 'object' && error !== null && 'code' in error) {
                     if (error.code === '23505') throw new Rejection('PERSISTENCE_ALREADY_EXISTS');
                     if (error.code === '22003') throw new Rejection('QUANTUM_AMOUNT_ARITHMETIC');
@@ -88,7 +135,6 @@ final class TsRepository {
                   throw error;
                 }
                 """);
-        return ts.toString();
     }
 
     private static void emitTable(StringBuilder ts, Table table) {
@@ -118,7 +164,7 @@ final class TsRepository {
         }
         ts.append("    }).execute();\n  } catch (error) {\n    storageError(error);\n  }\n}\n\n");
 
-        var ordinary = table.columns().stream().filter(column -> !table.keys().contains(column)).toList();
+        var ordinary = table.ordinary();
         if (!ordinary.isEmpty()) {
             ts.append("export async function update").append(model).append(argument).append(") {\n")
                     .append("  try {\n    const result = await db.updateTable(").append(table.name()).append(").set({\n");
@@ -147,6 +193,7 @@ final class TsRepository {
 
     private static String encode(Column column, boolean required) {
         String value = "value." + column.property();
+        if (column.field().isQuantum()) return "(" + value + " ?? decimal('0')).toString()";
         if (required) value = "required(" + value + ")";
         if (numeric(column.field())) value += (required ? "." : "?.")
                 + (column.type().equals("INTEGER") ? "toNumber()" : "toString()");

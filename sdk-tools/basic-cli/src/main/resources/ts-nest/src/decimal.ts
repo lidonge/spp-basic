@@ -25,7 +25,12 @@ export function assignDecimal(
   scale: number,
   mode: Decimal.Rounding,
 ): Decimal {
-  const rounded = value.toDecimalPlaces(scale, mode);
+  // The Java RoundingMode ordinal 7 represents UNNECESSARY.
+  if (mode === 7 && value.decimalPlaces() > scale) return arithmeticError();
+  const rounded = value.toDecimalPlaces(
+    scale,
+    mode === 7 ? Decimal.ROUND_DOWN : mode,
+  );
   if (!rounded.isZero() && rounded.e >= precision - scale)
     return arithmeticError();
   return rounded;
@@ -90,11 +95,23 @@ export function divide(left: Decimal, right: Decimal): Decimal {
 }
 
 export function inputDecimal(value: unknown): Decimal | null {
-  return decode(value, (input) => {
-    if (typeof input !== "number" && typeof input !== "string")
-      throw new Error();
-    return decimal(input);
-  });
+  return decode(value, parseDecimal);
+}
+
+export function inputInteger(value: unknown, bits: 32 | 64): Decimal | null {
+  return decode(value, (input) => integer(parseDecimal(input), bits));
+}
+
+function parseDecimal(input: unknown): Decimal {
+  if (typeof input !== "number" && typeof input !== "string")
+    throw new Rejection("INVALID_REQUEST");
+  if (
+    !/^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$/.test(
+      String(input),
+    )
+  )
+    throw new Rejection("INVALID_REQUEST");
+  return decimal(input);
 }
 
 export function inputString(value: unknown): string | null {

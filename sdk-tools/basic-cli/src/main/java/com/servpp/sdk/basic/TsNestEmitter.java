@@ -29,7 +29,8 @@ final class TsNestEmitter {
         var controller = new TsController(domain, repository, scenarios);
         write("schema.sql", repository.schema());
         write("src/model.ts", models(domain));
-        write("src/repository.ts", repository.emit());
+        repository.emit(this);
+        if (repository.hasQuantum()) copy("src/settlement.ts");
         write("src/service.ts", scenarios.emit());
         write("src/rules.ts", scenarios.rules());
         write("src/controller.ts", controller.emit());
@@ -52,11 +53,14 @@ final class TsNestEmitter {
         if (deployment != null && !"LOCAL".equals(deployment))
             throw unsupported("APP transaction mode " + deployment);
         if (!rules.getDomainRoutes().isEmpty() || !rules.getAppRemoteAdapters().isEmpty()
-                || !rules.getAppQuantumStoreAdapters().isEmpty() || !rules.getAppQuantumStores().isEmpty()
                 || !rules.getSchedules().isEmpty() || !rules.getPushdowns().isEmpty() || !rules.getPushGroups().isEmpty()
                 || !rules.getForms().isEmpty() || !rules.getHeaders().isEmpty()
                 || !rules.getRolePlays().isEmpty() || !rules.getBlankPolicies().isEmpty())
             throw unsupported("APP features outside the scalar LOCAL project");
+        if (rules.getAppQuantumStores().size() > 1 || rules.getAppQuantumStoreAdapters().size() > 1
+                || rules.getAppQuantumStoreAdapters().stream().anyMatch(adapter ->
+                        !"jdbcQuantum".equals(adapter.getAdapterName())))
+            throw unsupported("quantum storage outside a single local JDBC store");
         if (rules.getAppRepositoryAdapters().size() > 1 || rules.getAppPhysicalBackends().size() > 1
                 || rules.getAppRepositoryAdapters().stream().anyMatch(adapter ->
                         !"jdbcObjectRepository".equals(adapter.getAdapterName()))
@@ -80,7 +84,7 @@ final class TsNestEmitter {
 
     private static String models(SppDomain domain) throws CompilationException {
         var ts = new StringBuilder("""
-                import { inputBoolean, inputDecimal, inputString, type Decimal } from './decimal';
+                import { inputBoolean, inputDecimal, inputInteger, inputString, type Decimal } from './decimal';
                 import { inputObject } from './wire';
                 import { Rejection } from './problem';
 
@@ -138,7 +142,10 @@ final class TsNestEmitter {
     }
 
     private static String decode(SppField field, String value) throws CompilationException {
-        return switch (type(field)) {
+        String scalar = type(field);
+        if ("int".equals(field.getType().getName())) return "inputInteger(" + value + ", 32)";
+        if ("long".equals(field.getType().getName())) return "inputInteger(" + value + ", 64)";
+        return switch (scalar) {
             case "Decimal" -> "inputDecimal(" + value + ")";
             case "string" -> "inputString(" + value + ")";
             case "boolean" -> "inputBoolean(" + value + ")";

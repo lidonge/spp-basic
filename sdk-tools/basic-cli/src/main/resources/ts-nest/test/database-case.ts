@@ -3,13 +3,16 @@ import { readFile } from "node:fs/promises";
 import { sql, type Kysely } from "kysely";
 import { expect } from "vitest";
 import { createApp, databaseUrl, openDatabase } from "../src/bootstrap";
-import { decimal, DecimalValue } from "../src/decimal";
+import { decimal, DecimalValue, type Decimal } from "../src/decimal";
 import type { Database } from "../src/repository";
 import { preserveNumber } from "../src/wire";
 
 const ddl = readFile(new URL("../schema.sql", import.meta.url), "utf8");
 
-export async function databaseCase(run: (t: TestCase) => Promise<void>) {
+export async function databaseCase(
+  run: (t: TestCase) => Promise<void>,
+  hasJournal: boolean,
+) {
   const schema = "spp_test_" + randomUUID().replaceAll("-", "");
   const admin = openDatabase(databaseUrl());
   const db = openDatabase(databaseUrl(), schema);
@@ -19,7 +22,7 @@ export async function databaseCase(run: (t: TestCase) => Promise<void>) {
     await sql.raw(await ddl).execute(db);
     app = await createApp(db, true);
     await app.listen(0, "127.0.0.1");
-    await run(new TestCase(await app.getUrl(), db));
+    await run(new TestCase(await app.getUrl(), db, hasJournal));
   } finally {
     try {
       await app?.close();
@@ -35,14 +38,22 @@ export async function databaseCase(run: (t: TestCase) => Promise<void>) {
 }
 
 export class TestCase {
+  private journalStart = "0";
   private response?: { status: number; body: Record<string, unknown> };
 
   constructor(
     private readonly base: string,
     readonly db: Kysely<Database>,
+    private readonly hasJournal: boolean,
   ) {}
 
   async request(route: string, payload: string) {
+    if (this.hasJournal) {
+      const result = await sql<{ id: string }>`
+        SELECT COALESCE(MAX("ID"), 0) AS id FROM "SPP_TRANSFER_JOURNAL"
+      `.execute(this.db);
+      this.journalStart = result.rows[0].id;
+    }
     const response = await fetch(this.base + "/api/" + route, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -69,6 +80,36 @@ export class TestCase {
       400,
     );
     if (code) expect(this.response?.body.error).toBe(code);
+  }
+
+  async journal(expected: number) {
+    let count = 0;
+    if (this.hasJournal) {
+      const result = await sql<{ count: string }>`
+        SELECT COUNT(*) AS count FROM "SPP_TRANSFER_JOURNAL" WHERE "ID" > ${this.journalStart}
+      `.execute(this.db);
+      count = Number(result.rows[0].count);
+    }
+    expect(count).toBe(expected);
+  }
+
+  async transfer(
+    source: string,
+    sourceKey: string,
+    destination: string,
+    destinationKey: string,
+    amount: Decimal,
+  ) {
+    const result = await sql<{ amount: string }>`
+      SELECT "AMOUNT" AS amount FROM "SPP_TRANSFER_JOURNAL"
+      WHERE "ID" > ${this.journalStart}
+        AND "SOURCE_ATTRIBUTE" = ${source} AND "SOURCE_KEY" = ${sourceKey}
+        AND "DESTINATION_ATTRIBUTE" = ${destination} AND "DESTINATION_KEY" = ${destinationKey}
+    `.execute(this.db);
+    expect(
+      result.rows.some((row) => amount.eq(row.amount)),
+      "Expected a committed transfer",
+    ).toBe(true);
   }
 
   reply(path: string): unknown {
