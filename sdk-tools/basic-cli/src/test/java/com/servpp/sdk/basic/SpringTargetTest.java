@@ -122,6 +122,36 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void preservesNativeFactDefaultsAndIntegralAssignment() throws Exception {
+        Path source = temporary.newFolder("fact-defaults").toPath();
+        Files.writeString(source.resolve("facts.spp"), """
+                domain facts;
+                Contract Result { boolean confirmed; long quantity; }
+                atomic calculate determineQuantity(Result) { Result.quantity = 3 / 2; }
+                readonly Scenario serial describe(Result) { determineQuantity; }
+                """);
+        Files.writeString(source.resolve("facts.app"), """
+                domain facts;
+                scope { local { describe; } }
+                web { expose describe; }
+                """);
+        Files.writeString(source.resolve("facts.spptest"), """
+                domain facts;
+                test "An omitted flag is false and the quotient truncates" scenario describe {
+                    request { result = {} }
+                    expect accepted;
+                    expect reply.result.confirmed == false;
+                    expect reply.result.quantity == 1;
+                }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("emitted");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString()});
+        Path domain = output.resolve("src/main/java/com/servpp/generated/facts");
+        assertTrue(Files.readString(domain.resolve("Result.java")).contains("private Boolean confirmed = false"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     @Test public void emitsSameTableTransferWithKeyOrderedLocks() throws Exception {
         Path source = temporary.newFolder("concurrent-source").toPath();
         Files.writeString(source.resolve("ledger.spp"), """

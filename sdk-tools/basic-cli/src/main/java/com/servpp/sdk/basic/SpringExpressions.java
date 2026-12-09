@@ -106,8 +106,8 @@ final class SpringExpressions {
         String mode = field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
         String physical = field.getPhysicalNumericSpecification();
         var dimensions = NumericBinding.dimensions(physical == null ? field.getDeclaredNumericSpecification() : physical);
-        Integer scale = field.getDeclaredRoundingMode() == null
-                ? (dimensions == null ? null : Integer.valueOf(dimensions[1])) : field.getDeclaredNumericScale();
+        Integer scale = field.getDeclaredRoundingMode() != null || dimensions == null
+                ? field.getDeclaredNumericScale() : Integer.valueOf(dimensions[1]);
         if (scale != null) result += ".setScale(" + scale + ", RoundingMode." + mode + ")";
         if (dimensions != null) result = "SppMath.capacity(" + result + ", " + dimensions[0] + ")";
         return result + switch (field.getType().getName()) {

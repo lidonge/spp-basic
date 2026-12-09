@@ -569,8 +569,11 @@ final class SpringDomainEmitter {
         java.append("/** ").append(sourceDoc(model, name)).append(" */\n");
         java.append("public class ").append(name).append(" {\n");
         for (var entry : types.entrySet()) {
-            String property = identifier(entry.getKey().getName());
-            line(java, 1, "private " + entry.getValue() + " " + property + ";");
+            var field = entry.getKey();
+            String property = identifier(field.getName());
+            String initial = field.getArrayDimension() == 0 && "boolean".equals(field.getType().getName())
+                    ? " = false" : "";
+            line(java, 1, "private " + entry.getValue() + " " + property + initial + ";");
         }
         var table = tables.get(model.getName());
         if (table != null && table.relationships() != null) {
