@@ -2491,6 +2491,10 @@ public class SppService extends SppClass{
 
     private final Map<String, SharedPlayerBinding> repositoryResultProjections = new LinkedHashMap<>();
 
+    public SharedPlayerBinding getRepositoryResultProjection(String target) {
+        return repositoryResultProjections.get(target);
+    }
+
     void setRepositoryResultProjection(String target, SharedPlayerBinding projection) {
         repositoryResultProjections.put(target, projection);
     }

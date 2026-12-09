@@ -735,6 +735,109 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void emitsCompoundRepositoryPredicatesAndRoleResults() throws Exception {
+        Path source = temporary.newFolder("compound-queries").toPath();
+        Files.writeString(source.resolve("inventory.spp"), """
+                domain inventory;
+                Contract Entry short item {
+                    String groupCode;
+                    String itemCode;
+                    int sequence;
+                    String detail;
+                }
+                Role EntryView short result {
+                    String groupCode;
+                    String itemCode;
+                    int sequence;
+                    String detail;
+                }
+                take Entry as EntryView { mapsame; }
+                Role Cursor { String groupCode; String itemCode; int sequence; }
+                Role Filter { String[] codes; }
+                atomic query scan(Cursor start, EntryView[] rows);
+                atomic query choose(Filter criteria, EntryView[] rows);
+                Scenario serial addEntry(Entry) { transaction { insertEntry; } }
+                readonly Scenario serial readRange(Cursor, EntryView[]) { scan; }
+                readonly Scenario serial readCodes(Filter, EntryView[]) { choose; }
+                """);
+        Files.writeString(source.resolve("inventory.app"), """
+                domain inventory;
+                application inventoryApp {
+                    environment develop {
+                        deploy inventory;
+                        transactions { mode: LOCAL; resource: localDatabase; }
+                    }
+                }
+                tables contracts {
+                    table ENTRIES(Entry) {
+                        primarykey(Entry.groupCode, Entry.itemCode, Entry.sequence);
+                    }
+                }
+                scope { local {
+                    repository rows where (groupCode == start.groupCode and
+                        (itemCode, sequence) >= (start.itemCode, start.sequence)) first 5 descending scan;
+                    repository rows where (groupCode in criteria.codes) choose;
+                } }
+                web { expose addEntry; expose readRange; expose readCodes; }
+                """);
+        Files.writeString(source.resolve("inventory.phy"), """
+                domain inventory;
+                phy {
+                    repository inventory {
+                        adapter jdbcObjectRepository;
+                        config default = true;
+                        config appDdlTables = true;
+                        config datasourceUrl = "jdbc:h2:mem:spring_query_compound;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                        config table = "records";
+                    }
+                    backend localRecords {
+                        adapter localJdbc;
+                        at localDatabase;
+                        repository inventory;
+                        config datasourceUrl = "jdbc:h2:mem:spring_query_compound;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                    }
+                }
+                """);
+        Files.writeString(source.resolve("inventory.spptest"), """
+                domain inventory;
+                application inventoryApp;
+                test "Tuple bounds use the leading component before comparing the sequence" scenario readRange {
+                    request addEntry { item = { groupCode = "A"; itemCode = "B"; sequence = 1; detail = "excluded" } }
+                    expect accepted;
+                    request addEntry { item = { groupCode = "A"; itemCode = "B"; sequence = 2; detail = "equal" } }
+                    expect accepted;
+                    request addEntry { item = { groupCode = "A"; itemCode = "C"; sequence = 1; detail = "greater" } }
+                    expect accepted;
+                    request { cursor = { groupCode = "A"; itemCode = "B"; sequence = 2 } }
+                    expect accepted;
+                    expect reply.results[0].detail == "greater";
+                    expect reply.results[1].detail == "equal";
+                    expect reply.results.size == 2;
+                }
+                test "An empty membership list cannot read all records" scenario readCodes {
+                    request addEntry { item = { groupCode = "A"; itemCode = "B"; sequence = 1; detail = "saved" } }
+                    expect accepted;
+                    request { filter = { codes = [] } }
+                    expect accepted;
+                    expect reply.results.size == 0;
+                    request { filter = { codes = ["A", "A"] } }
+                    expect accepted;
+                    expect reply.results.size == 1;
+                    expect reply.results[0].detail == "saved";
+                }
+                """);
+        Path output = temporary.getRoot().toPath().resolve("compound-query-project");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.client"});
+        String mapper = Files.readString(output.resolve("src/main/resources/mappers/EntryMapper.xml"));
+        assertTrue(mapper.contains(" OR ("));
+        assertTrue(mapper.contains("<foreach"));
+        assertTrue(mapper.contains("<otherwise>1 = 0</otherwise>"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     private void verify(Path project) throws Exception {
         String repository = System.getProperty("maven.repo.local");
         var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify"));
