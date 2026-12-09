@@ -6,7 +6,9 @@ import com.servpp.lang.models.SppEnum;
 import com.servpp.lang.models.SppParameter;
 import com.servpp.lang.models.SppPrefab;
 import com.servpp.lang.models.SppService;
+import com.servpp.lang.models.app.BlankPolicy;
 import com.servpp.lang.models.app.NumericBinding;
+import com.servpp.lang.models.app.StringCollation;
 import com.servpp.lang.models.app.expr.*;
 import com.servpp.sdk.CompilationException;
 
@@ -79,9 +81,12 @@ final class SpringExpressions {
 
     String assignedValue(SppParameter field, IExpression right) throws CompilationException {
         if (right == null) return "null";
+        if (unparenthesized(right) instanceof BlankLiteral) {
+            return standaloneBlank(BlankPolicy.writeJava(service.getDeclaringDomain(),
+                    field instanceof SppLocalVar target ? target : null, null));
+        }
         boolean number = field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !isNull(right);
-        String result = number ? decimal(right)
-                : right instanceof BlankLiteral ? "\"\"" : value(right);
+        String result = number ? decimal(right) : value(right);
         if (number && Set.of("short", "int", "long", "BigInteger").contains(field.getType().getName())
                 && usesTextNumber(right))
             result = "SppText.integral(" + result + ")";
@@ -140,6 +145,7 @@ final class SpringExpressions {
 
     String value(IExpression expression) throws CompilationException {
         return switch (expression) {
+            case BlankLiteral blank -> "\"\"";
             case Literal literal -> literal(literal);
             case EnumValue member -> {
                 var type = (com.servpp.lang.models.SppEnum) member.getReturnType();
@@ -245,9 +251,21 @@ final class SpringExpressions {
         }
         if (Set.of("==", "!=", "<", ">", "<=", ">=").contains(operator)) {
             boolean equality = operator.equals("==") || operator.equals("!=");
-            if (left instanceof BlankLiteral || right instanceof BlankLiteral)
-                return (operator.equals("!=") ? "!" : "") + "Objects.toString("
-                        + value(left instanceof BlankLiteral ? right : left) + ", \"\").isEmpty()";
+            var first = unparenthesized(left);
+            var second = unparenthesized(right);
+            if (first instanceof BlankLiteral || second instanceof BlankLiteral) {
+                var operand = first instanceof BlankLiteral ? second : first;
+                var target = operand instanceof Reference reference ? field(reference) : null;
+                String receiver = operand instanceof Reference reference ? blankReceiver(reference) : null;
+                String other = value(operand);
+                if (equality) return (operator.equals("!=") ? "!" : "") + standaloneBlank(
+                        BlankPolicy.readJava(service.getDeclaringDomain(), target, receiver, other));
+                other = standaloneBlank(BlankPolicy.orderingJava(service.getDeclaringDomain(), target, receiver, other));
+                return textOrdering(first instanceof BlankLiteral ? "\"\"" : other,
+                        second instanceof BlankLiteral ? "\"\"" : other, operator);
+            }
+            if (!equality && textOperand(first) && textOperand(second))
+                return textOrdering(value(first), value(second), operator);
             if (numeric(left) && numeric(right))
                 return "(" + decimal(left) + ".compareTo(" + decimal(right) + ") " + operator + " 0)";
             if (equality && left.getReturnType() instanceof SppClass model && model.getType() != null
@@ -274,6 +292,39 @@ final class SpringExpressions {
             }
         }
         throw unsupported("operator " + operator + " in " + service.getFuncName());
+    }
+
+    private String textOrdering(String left, String right, String operator) {
+        String collation = java.util.Objects.requireNonNullElse(service.getStringCollation(), StringCollation.BINARY).name();
+        return "(SppText.compareText(" + left + ", " + right + ", SppText.Collation." + collation + ") " + operator + " 0)";
+    }
+
+    private boolean textOperand(IExpression operand) throws CompilationException {
+        if (operand instanceof Reference reference) {
+            var resolved = field(reference);
+            return resolved.getArrayDimension() == 0 && Set.of("String", "char").contains(resolved.getType().getName());
+        }
+        if (operand instanceof Literal literal) return literal.getValue().startsWith("\"") || literal.getValue().startsWith("'");
+        if (operand instanceof ConditionalExpression choice)
+            return textOperand(unparenthesized(choice.getWhenTrue())) && textOperand(unparenthesized(choice.getWhenFalse()));
+        return operand.getReturnType() != null && "String".equals(operand.getReturnType().getName());
+    }
+
+    private String blankReceiver(Reference reference) throws CompilationException {
+        int dot = reference.getValue().lastIndexOf('.');
+        return dot < 0 ? null : pathAccess(reference, reference.getValue().substring(0, dot), false);
+    }
+
+    private String standaloneBlank(String expression) throws CompilationException {
+        if (expression.contains("com.servpp.service.runtime.LocalDomainServices."))
+            throw unsupported("BLANK policy selected by a dynamic APP play in " + service.getFuncName());
+        return expression.replace("com.servpp.service.runtime.BlankStrings.", "SppText.");
+    }
+
+    private static IExpression unparenthesized(IExpression expression) {
+        while (expression instanceof IOperationExpression operation && "(".equals(operation.getOperation().getOperator()))
+            expression = operation.getRight();
+        return expression;
     }
 
     private void factSchema(SppClass model, Map<String, String> types) throws CompilationException {
@@ -504,6 +555,9 @@ final class SpringExpressions {
             if (integer.bitLength() < Integer.SIZE) return integer.toString();
             if (integer.bitLength() < Long.SIZE) return integer + "L";
             return "new java.math.BigInteger(" + EnumValue.javaLiteral(integer.toString()) + ")";
+        }
+        if (value.length() >= 3 && value.startsWith("'") && value.endsWith("'")) {
+            return "String.valueOf(" + value + ")";
         }
         if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
             try {

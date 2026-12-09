@@ -3,6 +3,7 @@ package com.servpp.sdk.basic;
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.app.AppHeader;
 import com.servpp.lang.models.app.AppTable;
+import com.servpp.lang.models.app.BlankPolicy;
 import com.servpp.lang.models.app.InterfaceDeclarations;
 import com.servpp.lang.models.app.LocalServiceBinding;
 import com.servpp.lang.models.app.NumericBinding;
@@ -440,8 +441,6 @@ final class SpringDomainEmitter {
         reportIf(!rules.getDomainRoutes().isEmpty(), "APP remote domain routes");
         reportIf(!rules.getSchedules().isEmpty() || !rules.getPushdowns().isEmpty() || !rules.getPushGroups().isEmpty(),
                 "APP schedules, push groups, or pushdown");
-        reportIf(!rules.getBlankPolicies().isEmpty() || rules.getStringCollation() == com.servpp.lang.models.app.StringCollation.EBCDIC,
-                "explicit BLANK and string collation policies");
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
                 .map(environments -> environments.get(rules.getDeploymentEnvironment()))
                 .filter(Objects::nonNull).map(e -> Objects.toString(e.getTransactionMode(), ""))
@@ -1657,8 +1656,6 @@ final class SpringDomainEmitter {
             throw unsupported("unresolved scenario service call read keys on " + service);
         if (call.isUniqueRead() && (!call.isPrimaryKeyCovered() || !call.getUniquePredicatePaths().isEmpty()))
             throw unsupported("scenario service call read keys with non-primary unique predicates on " + service);
-        if (keys.stream().anyMatch(SppServiceCall.BoundReadKey::blank))
-            throw unsupported("scenario service call read keys using BLANK on " + service);
 
         var java = new StringBuilder();
         line(java, 2, "{");
@@ -2240,9 +2237,10 @@ final class SpringDomainEmitter {
             String argument = "$queryKey" + args.size();
             String value = "@value".equals(input.property()) ? participantArgument(owner, root)
                     : nullableParticipantFact(owner, root, input.property());
-            line(java, 3, "var " + argument + " = " + value + ";");
+            line(java, 3, "var " + argument + " = " + canonicalKey(query.table(), input.column(), value) + ";");
             String missing = argument + " == null";
-            if ("String".equals(input.column().field().getType().getName()))
+            if ("String".equals(input.column().field().getType().getName())
+                    && blankKeyPolicy(query.table(), input.column()) == null)
                 missing += " || " + argument + ".isBlank()";
             if (!query.rule().queryForm() && !query.rule().appDdlInferred())
                 rejectPersistenceIf(java, 3, missing, input.property() + " is required for repository query");
@@ -2295,6 +2293,17 @@ final class SpringDomainEmitter {
             if (query.table().hasRevision()) line(java, 3, "$work.remember(" + result + ", " + row + ");");
         }
         line(java, 2, "}");
+    }
+
+    private BlankPolicy blankKeyPolicy(Table table, Column column) {
+        return BlankPolicy.declaredKey(domain, table.model().getName(), column.property());
+    }
+
+    private String canonicalKey(Table table, Column column, String value) {
+        var policy = blankKeyPolicy(table, column);
+        return policy == null ? value : "SppText.canonicalBlank(" + value + ", "
+                + policy.readsNull() + ", " + policy.readsEmpty() + ", " + policy.readsSpaces() + ", "
+                + policy.canonicalJava(column.field()) + ")";
     }
 
     private RepositoryQuery repositoryQuery(SppService service, RepositoryHydrationRule binding, int ordinal)
@@ -2683,8 +2692,10 @@ final class SpringDomainEmitter {
                 rejectPersistenceIf(row, 2, target + " == null", "PERSISTENCE_MISSING_TARGET");
             for (var column : write.table().keys()) {
                 String key = getter(target, column);
-                String missing = key + " == null";
-                if ("String".equals(column.field().getType().getName())) missing += " || " + key + ".isBlank()";
+                String effective = canonicalKey(write.table(), column, key);
+                String missing = effective + " == null";
+                if ("String".equals(column.field().getType().getName())
+                        && blankKeyPolicy(write.table(), column) == null) missing += " || " + key + ".isBlank()";
                 rejectPersistenceIf(row, 2, missing, "PERSISTENCE_MISSING_KEY");
             }
             if (Set.of("upsert", "insertIfAbsent").contains(write.operation())) {
@@ -2703,6 +2714,7 @@ final class SpringDomainEmitter {
 
     private void emitAlternateInsert(StringBuilder java, PersistenceWrite write, String argument) {
         var table = write.table();
+        emitCanonicalWriteKeys(java, table, argument);
         String mapper = table.variable();
         if (table.hasRevision())
             line(java, 2, argument + ".setSppRevision(java.util.UUID.randomUUID().toString());");
@@ -2726,6 +2738,15 @@ final class SpringDomainEmitter {
         line(java, 2, "}");
     }
 
+    private void emitCanonicalWriteKeys(StringBuilder java, Table table, String participant) {
+        for (var column : table.keys()) {
+            if (blankKeyPolicy(table, column) != null && !column.property().contains(".")) {
+                line(java, 2, participant + ".set" + upper(column.property()) + "("
+                        + canonicalKey(table, column, getter(participant, column)) + ");");
+            }
+        }
+    }
+
     private void emitInsertRow(StringBuilder java, int depth, String mapper, String argument) {
         line(java, depth, "try {");
         rejectPersistenceIf(java, depth + 1, mapper + ".insert(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
@@ -2742,9 +2763,14 @@ final class SpringDomainEmitter {
 
     private void emitCrudRow(StringBuilder java, SppService callee, String writable, Table table, String argument,
                              boolean recordInsertRevision, String operation) throws CompilationException {
-        String key = table.keys().stream().map(column -> getter(argument, column)).collect(Collectors.joining(", "));
+        boolean read = callee.getServiceType() == query;
+        if (!read) emitCanonicalWriteKeys(java, table, argument);
+        String key = table.keys().stream().map(column -> {
+            String value = getter(argument, column);
+            return read ? canonicalKey(table, column, value) : value;
+        }).collect(Collectors.joining(", "));
         String mapper = table.variable();
-        if (callee.getServiceType() == query) {
+        if (read) {
             String row = emitFind(java, table, argument, key, writable, null);
             for (var step : callee.getRoleHydrations()) emitRoleHydration(java, callee, step, argument, writable);
             if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", " + row + ");");
@@ -2955,7 +2981,8 @@ final class SpringDomainEmitter {
                 || !table.key().property().equals(rule.firstKey().getObjectIdPath())
                 || mapping.fields().entrySet().stream().anyMatch(field -> !field.getKey().equals(field.getValue())))
             throw unsupported("non-scalar or explicitly projected role lookup on " + callee.getFuncName());
-        emitFind(java, table, argument, getter(argument, table.key()), writable, mapping.fields());
+        emitFind(java, table, argument, canonicalKey(table, table.key(), getter(argument, table.key())), writable,
+                mapping.fields());
     }
 
     private String emitFind(StringBuilder java, Table table, String argument, String key, String writable,
