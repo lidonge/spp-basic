@@ -16,7 +16,7 @@ final class TsScenarios {
     private static final String EXPRESSION_IMPORTS = """
             import { add, assignDecimal, clamp, decimal, decimalEquals, DecimalValue, type Decimal, divide, divideRounded, integer, logarithm, multiply, power, remainder, root, round, subtract } from './decimal';
             import { compareDates, dateBetween, dateDifference, dateFact, dateQuantity, divideDates, gregorianFact, isGregorianDate, shiftDate } from './dates';
-            import { appendFact, hydrateFacts, compareText, concat, matchesBlank, equalsAsciiIgnoreCase, includesFact, textAt, textFact, textSlice } from './text';
+            import { appendFact, hydrateFacts, compareText, concat, matchesBlank, sameScalar, equalsAsciiIgnoreCase, includesFact, textAt, textFact, textSlice } from './text';
             """;
     private final SppDomain domain;
     private final TsRepository repository;
@@ -193,6 +193,12 @@ final class TsScenarios {
                 emitSteps(ts, scenario, group.getSppServiceCallList(), indent, transactional, identities);
                 continue;
             }
+            if (statement instanceof ExecuteBlock group && group.getScenarioType() == serial) {
+                var children = group.getSppServiceCallList();
+                if (containsScopedCheck(children)) throw unsupported("scoped check in serial block in " + name);
+                emitSteps(ts, scenario, children, indent, transactional, identities);
+                continue;
+            }
             if (!(statement instanceof SppServiceCall call))
                 throw unsupported("scenario statement " + statement.getClass().getSimpleName() + " in " + name);
             if (call.getGuardStatements() != null) throw unsupported("call guard in " + name);
@@ -273,6 +279,19 @@ final class TsScenarios {
             }
             if (traced) ts.append(indent).append("});\n");
         }
+    }
+
+    private static boolean containsScopedCheck(List<IServiceBodyStatement> steps) {
+        for (var step : steps) {
+            if (step instanceof SppServiceCall call) {
+                if (!call.isBreaksTransaction() && (call.getIdentityTarget() != null || call.getCallee() != null
+                        && call.getCallee().getServiceType() == check)) return true;
+            } else if (step instanceof ConditionalBlock branch) {
+                if (containsScopedCheck(branch.getThenStatements()) || containsScopedCheck(branch.getElseStatements()))
+                    return true;
+            } else if (step instanceof ExecuteBlock) return true;
+        }
+        return false;
     }
 
     private static boolean queryGroup(List<IServiceBodyStatement> statements) {
@@ -364,6 +383,7 @@ final class TsScenarios {
         var table = argument.getType() instanceof SppClass type ? repository.playerTable(type) : null;
         String verb = callee.getServiceType() == query ? "find" : callee.getPersistenceOperation();
         if (table == null || args.size() != 1 || verb == null
+                || argument.getArrayDimension() != 0 && !argument.isParticipantCollection()
                 || !Set.of("find", "insert", "update", "delete").contains(verb)
                 || !transactional && !verb.equals("find")
                 || !verb.equals("find") && !table.model().getName().equals(model)
@@ -380,9 +400,25 @@ final class TsScenarios {
                         .append(path).append(" = ").append(quote(number.prefix() + "-")).append(" + randomUUID();\n");
             }
         }
-        ts.append(indent);
         boolean lookup = verb.equals("find");
-        if (lookup && identities.contains(argument.getName()))
+        boolean identified = lookup && identities.contains(argument.getName());
+        if (argument.isParticipantCollection()) {
+            ts.append(indent).append("{\n");
+            if (identified) ts.append(indent).append("  let $found = ").append(parameter).append(".length > 0;\n");
+            ts.append(indent).append("  for (const $member of ").append(parameter).append(") {\n")
+                    .append(indent).append("    ");
+            if (identified) ts.append("const $identified = ");
+            ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
+                    .append(transactional ? "trx" : "this.db").append(", $member")
+                    .append(lookup && transactional ? ", true" : "").append(");\n");
+            if (identified) ts.append(indent).append("    $found &&= $identified;\n");
+            ts.append(indent).append("  }\n");
+            if (identified) ts.append(indent).append("  ").append(identityFlag(argument.getName())).append(" = $found;\n");
+            ts.append(indent).append("}\n");
+            return;
+        }
+        ts.append(indent);
+        if (identified)
             ts.append(identityFlag(argument.getName())).append(" = ");
         ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
                 .append(transactional ? "trx" : "this.db").append(", ").append(parameter)
@@ -433,11 +469,11 @@ final class TsScenarios {
         if (key.sourcePath() != null) {
             String source = readPath(key.sourcePath());
             if (!TsExpressions.numeric(field)) return source;
-            String converted = TsExpressions.convert(field, "decimal(" + source + ")");
+            String converted = TsExpressions.convertReadKey(field, "decimal(" + source + ")");
             return source + " == null ? null : " + converted;
         }
         if (TsExpressions.numeric(field))
-            return TsExpressions.convert(field, "decimal(" + quote(key.numericLiteral()) + ")");
+            return TsExpressions.convertReadKey(field, "decimal(" + quote(key.numericLiteral()) + ")");
         String value = key.source() instanceof SppConstant constant ? constant.getLiteral() : key.value();
         if (value.startsWith("\"") || value.equals("true") || value.equals("false")) return value;
         if (value.startsWith("'") && value.endsWith("'"))
@@ -665,11 +701,79 @@ final class TsScenarios {
                 lowerStatements(ts, indent + "    ", rule, expressions, control.body);
                 ts.append(indent).append("  }\n").append(indent).append("}\n");
             }
+            case SWITCH -> lowerSwitch(ts, indent, rule, expressions, control);
+            case PICK -> lowerPick(ts, indent, rule, expressions, control);
             case BREAK -> ts.append(indent).append("break;\n");
             case CONTINUE -> ts.append(indent).append("continue;\n");
             case EMPTY -> { }
             default -> throw unsupported("calculation " + control.kind + " in " + rule.getFuncName());
         }
+    }
+
+    private void lowerSwitch(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
+                             CalculationControl control) throws CompilationException {
+        var selector = control.condition.getReturnType();
+        String type = selector.getName();
+        if (!(selector instanceof SppEnum) && !Set.of("String", "int").contains(type))
+            throw unsupported("switch on " + type + " in " + rule.getFuncName());
+        String selected = expressions.value(control.condition);
+        if (type.equals("int")) selected = "(" + selected + ")?.toNumber()";
+        if (selector instanceof SppEnum enumeration && enumeration.preservesUnknownWireValues())
+            selected = "model.member" + type + "(" + selected + ")";
+        ts.append(indent).append("switch (").append(selected).append(") {\n");
+        for (var statement : control.body) {
+            var entry = (CalculationControl) statement;
+            if (entry.condition == null) {
+                ts.append(indent).append("  default: {\n");
+            } else if (selector instanceof SppEnum enumeration) {
+                var label = switch (entry.condition) {
+                    case EnumValue value -> enumeration.getWireItem(value.getValue());
+                    case Literal literal -> {
+                        String wire = literal.getValue();
+                        if (wire.startsWith("\"") && wire.endsWith("\""))
+                            wire = wire.substring(1, wire.length() - 1);
+                        yield enumeration.getWireItem(wire);
+                    }
+                    default -> null;
+                };
+                if (label == null) throw unsupported("unresolved enum switch label in " + rule.getFuncName());
+                ts.append(indent).append("  case model.").append(type).append(".").append(label.getName()).append(": {\n");
+            } else if (entry.condition instanceof Literal literal) {
+                String label = type.equals("int") ? literal.getValue() : expressions.value(literal);
+                if (type.equals("int") && !label.matches("-?(0|[1-9][0-9]*)"))
+                    throw unsupported("non-integer switch label in " + rule.getFuncName());
+                ts.append(indent).append("  case ").append(label).append(": {\n");
+            } else {
+                throw unsupported("nonliteral switch label in " + rule.getFuncName());
+            }
+            lowerStatements(ts, indent + "    ", rule, expressions, entry.body);
+            ts.append(indent).append("  }\n");
+        }
+        ts.append(indent).append("}\n");
+    }
+
+    private static void lowerPick(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
+                                  CalculationControl control) throws CompilationException {
+        if (control.pickKeys.isEmpty()) throw unsupported("unbound collection pick in " + rule.getFuncName());
+        String selected = "$local_" + variable(control.local.getName());
+        String member = "$local_" + CalculationControl.PICK_ELEMENT;
+        boolean unique = control.pickMode == CalculationControl.PickMode.ONE;
+        var conditions = new ArrayList<String>();
+        for (var key : control.pickKeys)
+            conditions.add("(" + expressions.value(key.value()) + " != null && " + expressions.value(key.match()) + ")");
+        ts.append(indent).append("let ").append(selected).append(": ").append(type(control.local, "model.")).append(" = null;\n")
+                .append(indent).append("{\n");
+        if (unique) ts.append(indent).append("  let $matches = 0;\n");
+        ts.append(indent).append("  for (const ").append(member).append(" of ")
+                .append(expressions.value(control.condition)).append(" ?? []) {\n")
+                .append(indent).append("    if (").append(String.join(" && ", conditions)).append(") {\n")
+                .append(indent).append("      ").append(selected).append(" = ").append(member).append(";\n");
+        if (unique) ts.append(indent).append("      $matches++;\n");
+        if (control.pickMode == CalculationControl.PickMode.FIRST) ts.append(indent).append("      break;\n");
+        ts.append(indent).append("    }\n").append(indent).append("  }\n");
+        if (unique) ts.append(indent).append("  if ($matches === 0) throw new Rejection('PICK_MATCH_MISSING');\n")
+                .append(indent).append("  if ($matches > 1) throw new Rejection('PICK_MATCH_AMBIGUOUS');\n");
+        ts.append(indent).append("}\n");
     }
 
     String rules() {

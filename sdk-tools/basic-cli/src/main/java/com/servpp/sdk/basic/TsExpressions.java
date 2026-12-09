@@ -128,7 +128,10 @@ final class TsExpressions {
     }
 
     private String referencePath(Reference reference, String name) throws CompilationException {
-        return (reference instanceof CalculationReference typed && typed.local ? "$local_" : "") + path(name);
+        String scoped = path(name);
+        if (reference instanceof CalculationReference typed && typed.local)
+            return "$local_" + scoped.replaceFirst("\\.", "!.");
+        return scoped;
     }
 
     private String path(String name) throws CompilationException {
@@ -300,14 +303,19 @@ final class TsExpressions {
             return "(" + recognize + "(" + value(left) + ") " + operator + "= "
                     + recognize + "(" + value(right) + "))";
         }
+        if (enumeration != null || Set.of("String", "char").contains(typeName(left))
+                && Set.of("String", "char").contains(typeName(right)))
+            return negate + "sameScalar(" + value(left) + ", " + value(right) + ")";
         return "(" + value(left) + " " + operator + "= " + value(right) + ")";
     }
 
     String decimal(IExpression expression) throws CompilationException {
         String value = value(expression);
-        return expression instanceof Reference reference && !(field(reference) instanceof SppConstant)
+        boolean nullable = expression instanceof Reference reference && !(field(reference) instanceof SppConstant)
                 && !(reference instanceof CalculationReference typed && (typed.dateMember != null || typed.textMember != null))
-                ? "decimal(" + value + ")" : value;
+                || expression instanceof ConditionalExpression || expression instanceof OperationExpression op
+                && "(".equals(op.getOperation().getOperator());
+        return nullable ? "decimal(" + value + ")" : value;
     }
 
     private static String arithmetic(String operator, String left, String right) throws CompilationException {
@@ -335,6 +343,11 @@ final class TsExpressions {
             result = compound ? arithmetic(operator, decimal(target), decimal(right)) : decimal(right);
             result = convert(field, result);
         }
+        String projected = projectedValue(field, right, result);
+        if (!projected.equals(result) && !target.getValue().contains(".")
+                && !(target instanceof CalculationReference ref && ref.local) && field.getArrayDimension() == 0)
+            return "Object.assign(" + targetPath + ", " + projected + ");";
+        result = projected;
         if (field.isParticipantCollection() && !(target instanceof CalculationReference ref
                 && ref.local && !target.getValue().contains(".")))
             return "hydrateFacts(" + targetPath + ", " + result + ");";
@@ -353,27 +366,80 @@ final class TsExpressions {
         if (unparenthesized(initializer) instanceof BlankLiteral)
             return TsBlank.write(blankPolicy(field), field);
         String value = value(initializer);
-        return numeric(field) && !"null".equals(value) ? convert(field, decimal(initializer)) : value;
+        return numeric(field) && !"null".equals(value)
+                ? convert(field, decimal(initializer)) : projectedValue(field, initializer, value);
+    }
+
+    private String projectedValue(SppLocalVar field, IExpression value, String expression) throws CompilationException {
+        if (!(field.getType() instanceof SppClass target) || target.getType() == null
+                || !(value.getReturnType() instanceof SppClass source) || source == target) return expression;
+        var take = SppRoleMapper.valueMapping(service.getDeclaringDomain(), source, target);
+        var fields = new java.util.LinkedHashMap<String, String>();
+        if (take != null) {
+            take.valueFields().forEach((to, from) -> fields.put(to.getName(), from.getName()));
+        } else {
+            var binding = SharedPlayerBinding.resolve(service.getDeclaringDomain(), source, target);
+            if (binding == null || binding.projection() != null)
+                throw unsupported("unresolved take projection " + source.getName() + " to " + target.getName());
+            fields.putAll(binding.fields());
+        }
+        var properties = new ArrayList<String>();
+        for (var entry : fields.entrySet()) {
+            var to = target.getField(entry.getKey());
+            var from = source.getField(entry.getValue());
+            if (to == null || from == null || to.isQuantum() || from.isQuantum()
+                    || to.getArrayDimension() != from.getArrayDimension()
+                    || !to.getType().getName().equals(from.getType().getName()))
+                throw unsupported("converted take projection fact " + entry.getKey());
+            properties.add(quote(entry.getKey()) + ": $source." + from.getName());
+        }
+        String initializer = "Object.assign(model.read" + target.getName() + "({}), { " + String.join(", ", properties) + " })";
+        var project = new StringBuilder("const $target = ").append(initializer).append("; ");
+        if (take != null && !take.valueExpressions().isEmpty()) {
+            var calculation = new TsExpressions(take.valueExpressionContext(),
+                    Map.of("$sppTakeSource", "$source", "$sppTakeTarget", "$target"));
+            for (var entry : take.valueExpressions().entrySet()) {
+                var fact = target.getField(entry.getKey());
+                if (fact == null) throw unsupported("unresolved calculated take fact " + entry.getKey());
+                project.append("$target.").append(fact.getName()).append(" = ")
+                        .append(calculation.initialValue(fact, entry.getValue())).append("; ");
+            }
+        }
+        project.append("return $target;");
+        if (field.getArrayDimension() == 1)
+            return "(" + expression + " ?? []).map(($source) => { " + project + " })";
+        return "(($source) => { if ($source == null) return null; " + project + " })(" + expression + ")";
     }
 
     static String convert(SppLocalVar field, String result) {
+        var dimensions = NumericBinding.dimensions(Objects.toString(
+                field.getPhysicalNumericSpecification(), field.getDeclaredNumericSpecification()));
+        var rounding = field.getDeclaredRoundingMode();
+        String mode = switch (rounding) {
+            case null -> "DecimalValue.ROUND_DOWN";
+            case CEILING -> "DecimalValue.ROUND_CEIL";
+            case UNNECESSARY -> "7";
+            default -> "DecimalValue.ROUND_" + rounding.name();
+        };
+        String type = field.getType().getName();
+        if (dimensions != null) {
+            int scale = rounding == null ? dimensions[1] : field.getDeclaredNumericScale();
+            result = "assignDecimal(" + result + ", " + dimensions[0] + ", " + scale + ", " + mode + ")";
+        } else if ("int".equals(type) || "long".equals(type)) {
+            result = "round(" + result + ", " + field.getDeclaredNumericScale() + ", " + mode + ")";
+        }
+        return switch (type) {
+            case "int" -> "integer(" + result + ", 32)";
+            case "long" -> "integer(" + result + ", 64)";
+            default -> result;
+        };
+    }
+
+    static String convertReadKey(SppLocalVar field, String result) {
         return switch (field.getType().getName()) {
             case "int" -> "integer(" + result + ", 32)";
             case "long" -> "integer(" + result + ", 64)";
-            default -> {
-                var dimensions = NumericBinding.dimensions(Objects.toString(
-                        field.getPhysicalNumericSpecification(), field.getDeclaredNumericSpecification()));
-                if (dimensions == null) yield result;
-                var rounding = field.getDeclaredRoundingMode();
-                int scale = rounding == null ? dimensions[1] : field.getDeclaredNumericScale();
-                String mode = switch (rounding) {
-                    case null -> "DecimalValue.ROUND_DOWN";
-                    case CEILING -> "DecimalValue.ROUND_CEIL";
-                    case UNNECESSARY -> "7";
-                    default -> "DecimalValue.ROUND_" + rounding.name();
-                };
-                yield "assignDecimal(" + result + ", " + dimensions[0] + ", " + scale + ", " + mode + ")";
-            }
+            default -> convert(field, result);
         };
     }
 

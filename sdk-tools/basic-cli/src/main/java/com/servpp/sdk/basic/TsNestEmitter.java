@@ -256,10 +256,13 @@ final class TsNestEmitter {
                     ts.append("  ").append(field.getName()).append(": ").append(type(field, "")).append(";\n");
                 ts.append("}\n\nexport function read").append(model.getName()).append("(value: unknown): ")
                         .append(model.getName()).append(" {\n  const input = inputObject(value);\n  return {\n");
-                for (var field : fields)
-                    ts.append("    ").append(field.getName()).append(": ")
-                            .append(field.isSystemResult() ? "null" : decode(field, "input." + field.getName(), ""))
-                            .append(",\n");
+                for (var field : fields) {
+                    String source = "input." + field.getName();
+                    String decoded = field.isSystemResult() ? "null" : decode(field, source, "");
+                    if (field.getArrayDimension() == 0 && "boolean".equals(field.getType().getName()))
+                        decoded = source + " === undefined ? false : " + decoded;
+                    ts.append("    ").append(field.getName()).append(": ").append(decoded).append(",\n");
+                }
                 ts.append("  };\n}\n\n");
             }
         }

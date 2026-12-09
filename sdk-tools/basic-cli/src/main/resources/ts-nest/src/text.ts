@@ -142,3 +142,7 @@ export function hydrateFacts<T>(target: T[], source: T[] | null) {
   target.length = 0;
   for (const item of next) target.push(item);
 }
+
+export function sameScalar(left: unknown, right: unknown): boolean {
+  return left === right;
+}

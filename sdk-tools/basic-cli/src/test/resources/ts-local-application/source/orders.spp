@@ -27,3 +27,26 @@ Scenario serial placeEntry(Entry) {
 readonly Scenario serial readEntry(Entry) {
     findEntry;
 }
+
+Enum EntryStatus { OPEN: "O", OTHER: other }
+
+Contract EntryClassification {
+    String rawStatus;
+    EntryStatus status;
+    boolean known;
+}
+
+atomic calculate classifyStatus(EntryClassification) {
+    EntryClassification.status = EntryStatus(EntryClassification.rawStatus);
+    switch (EntryClassification.status) {
+        case OPEN:
+            EntryClassification.known = true;
+            break;
+        default:
+            EntryClassification.known = false;
+    }
+}
+
+readonly Scenario serial classifyEntry(EntryClassification) {
+    classifyStatus;
+}

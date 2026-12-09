@@ -13,3 +13,14 @@ test "Handled failure reports confirmed rollback and releases the primary key" s
     expect reply.entry.resultInfo.status == "SUCCEEDED";
     expect Entry "rollback".quantity == 3;
 }
+
+test "Enum switches classify unknown wire values without rewriting them" scenario classifyEntry {
+    request { entryClassification = { rawStatus = "O" } }
+    expect accepted;
+    expect reply.entryClassification.status == "O";
+    expect reply.entryClassification.known == true;
+    request { entryClassification = { rawStatus = "legacy" } }
+    expect accepted;
+    expect reply.entryClassification.status == "legacy";
+    expect reply.entryClassification.known == false;
+}

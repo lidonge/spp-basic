@@ -43,7 +43,8 @@ public class SppRoleMapper extends SppService{
                         && mapper.getValueProjection()).findFirst().orElse(null);
     }
 
-    Map<SppField, SppField> valueFields() {
+    /** Source and target facts of this mapper's resolved value projection. */
+    public Map<SppField, SppField> valueFields() {
         Map<SppField, SppField> result = new LinkedHashMap<>();
         SppClass source = valueSource();
         if (source == null) return result;
@@ -116,6 +117,14 @@ public class SppRoleMapper extends SppService{
         service.addLocalVar(new SppLocalVar(valueSource(), "$sppTakeSource"));
         service.addLocalVar(new SppLocalVar(role, "$sppTakeTarget"));
         return service;
+    }
+
+    public Map<String, IExpression> valueExpressions() {
+        return java.util.Collections.unmodifiableMap(compiledExpressions);
+    }
+
+    public SppService valueExpressionContext() {
+        return expressionContext(getDeclaringDomain());
     }
 
     public String getExpressionMappings() {
