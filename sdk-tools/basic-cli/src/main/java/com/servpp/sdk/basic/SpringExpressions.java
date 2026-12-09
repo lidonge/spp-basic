@@ -59,6 +59,12 @@ final class SpringExpressions {
         if (field.isQuantum())
             throw unsupported("ordinary assignment to quantum fact " + target.getValue());
         String operator = operation.getAssocOperation();
+        if ("+".equals(operator) && field.isParticipantCollection()) {
+            String existing = path(target, false);
+            String item = value(assignment.getRight());
+            if (!target.getValue().contains(".")) return existing + ".add(" + item + ");";
+            return path(target, true) + "(SppCollections.append(" + existing + ", " + item + "));";
+        }
         String result;
         if (operator == null || operator.isEmpty()) {
             result = assignedValue(field, assignment.getRight());

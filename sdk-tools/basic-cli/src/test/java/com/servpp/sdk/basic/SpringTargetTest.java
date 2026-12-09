@@ -859,6 +859,17 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void emitsCalculationControlsAndDynamicRejections() throws Exception {
+        Path source = Path.of("src", "test", "resources", "spring-calculation-controls").toAbsolutePath();
+        Path output = temporary.getRoot().toPath().resolve("calculation-controls");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.client"});
+        String rules = Files.readString(output.resolve("src/main/java/example/client/counters/BusinessRules.java"));
+        assertTrue(rules.contains("continue;"));
+        assertTrue(rules.contains("REJECTION_CODE_REQUIRED"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     private void verify(Path project) throws Exception {
         String repository = System.getProperty("maven.repo.local");
         var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify"));

@@ -3893,9 +3893,18 @@ final class SpringDomainEmitter {
     private void emitAtomicStatement(StringBuilder java, int depth, SppService atomic,
                                      SpringExpressions expressions, IJavaStatement statement) throws CompilationException {
         if (statement instanceof RequireStatement require && atomic.getServiceType() == check) {
-            if (!(require.getRejectionCode() instanceof EnumValue code) || require.isQuantumConstraint())
-                throw unsupported("dynamic or quantum rejection code in " + atomic.getFuncName());
-            rejectCheckIf(java, depth, "!(" + expressions.condition(require.getCondition()) + ")", code.getValue());
+            if (require.isQuantumConstraint())
+                throw unsupported("quantum rejection code in " + atomic.getFuncName());
+            var code = require.getRejectionCode();
+            String value;
+            if (code instanceof EnumValue member) value = quote(member.getValue());
+            else if (code instanceof Literal literal && literal.getValue().startsWith("\""))
+                value = expressions.value(literal);
+            else if (code != null && code.getReturnType() instanceof SppEnum)
+                value = "Objects.requireNonNull(" + expressions.value(code) + ", \"REJECTION_CODE_REQUIRED\").code()";
+            else throw unsupported("unresolved rejection code in " + atomic.getFuncName());
+            line(java, depth, "if (!(" + expressions.condition(require.getCondition()) + "))"
+                    + " throw BusinessException.checkRejection(" + value + ");");
         } else if (statement instanceof AssignExpression assignment && (atomic.getServiceType() == calculate
                 || assignment.getLeft() instanceof CalculationReference reference && reference.local
                         && !reference.getValue().contains("."))) {
@@ -3937,27 +3946,90 @@ final class SpringDomainEmitter {
                 emitAtomicStatements(java, depth + 1, atomic, expressions, rule.getWhenFalse());
             }
             line(java, depth, "}");
-        } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.LOCAL) {
-            if (!control.body.isEmpty()) throw unsupported("compound local declaration in " + atomic.getFuncName());
-            line(java, depth, javaType(control.local) + " $local_" + identifier(control.local.getName())
-                    + " = " + expressions.assignedValue(control.local, control.condition) + ";");
-        } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.BLOCK
-                && control.appendTarget == null) {
-            line(java, depth, "{");
-            emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
-            line(java, depth, "}");
-        } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.EACH
-                && control.local.getType() == control.condition.getReturnType()) {
-            line(java, depth, "for (var $local_" + identifier(control.local.getName()) + " : SppCollections.iterable("
-                    + expressions.value(control.condition) + ")) {");
-            emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
-            line(java, depth, "}");
-        } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.SWITCH) {
-            emitCalculationSwitch(java, depth, atomic, expressions, control);
-        } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.BREAK) {
-            line(java, depth, "break;");
+        } else if (statement instanceof CalculationControl control) {
+            emitCalculationControl(java, depth, atomic, expressions, control);
         } else {
             throw unsupported("atomic statement " + statement.getClass().getSimpleName() + " in " + atomic.getFuncName());
+        }
+    }
+
+    private void emitCalculationControl(StringBuilder java, int depth, SppService atomic, SpringExpressions expressions,
+                                        CalculationControl control) throws CompilationException {
+        switch (control.kind) {
+            case LOCAL -> {
+                line(java, depth, javaType(control.local) + " $local_" + identifier(control.local.getName())
+                        + " = " + expressions.assignedValue(control.local, control.condition) + ";");
+                emitAtomicStatements(java, depth, atomic, expressions, control.body);
+            }
+            case BLOCK -> {
+                line(java, depth, "{");
+                emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
+                line(java, depth, "}");
+            }
+            case EACH -> {
+                if (control.local.getType() != control.condition.getReturnType())
+                    throw unsupported("projected collection loop in " + atomic.getFuncName());
+                line(java, depth, "for (var $local_" + identifier(control.local.getName()) + " : SppCollections.iterable("
+                        + expressions.value(control.condition) + ")) {");
+                emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
+                line(java, depth, "}");
+            }
+            case WHILE -> {
+                line(java, depth, "while (" + expressions.condition(control.condition) + ") {");
+                emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
+                line(java, depth, "}");
+            }
+            case FOR -> {
+                var updates = new ArrayList<String>();
+                for (var statement : control.update) {
+                    if (!(statement instanceof AssignExpression assignment))
+                        throw unsupported("non-assignment loop update in " + atomic.getFuncName());
+                    String update = expressions.assignment(assignment);
+                    updates.add(update.substring(0, update.length() - 1));
+                }
+                line(java, depth, "{");
+                emitAtomicStatements(java, depth + 1, atomic, expressions, control.init);
+                String condition = control.condition == null ? "" : expressions.condition(control.condition);
+                line(java, depth + 1, "for (; " + condition + "; " + String.join(", ", updates) + ") {");
+                emitAtomicStatements(java, depth + 2, atomic, expressions, control.body);
+                line(java, depth + 1, "}");
+                line(java, depth, "}");
+            }
+            case PICK -> emitCalculationPick(java, depth, atomic, expressions, control);
+            case SWITCH -> emitCalculationSwitch(java, depth, atomic, expressions, control);
+            case BREAK -> line(java, depth, "break;");
+            case CONTINUE -> line(java, depth, "continue;");
+            case EMPTY -> { }
+            case CASE -> throw unsupported("case outside switch in " + atomic.getFuncName());
+        }
+    }
+
+    private void emitCalculationPick(StringBuilder java, int depth, SppService atomic, SpringExpressions expressions,
+                                     CalculationControl control) throws CompilationException {
+        if (atomic.isDeclaredQuantumService() || control.pickKeys.isEmpty())
+            throw unsupported("quantum or unbound collection pick in " + atomic.getFuncName());
+        String selected = "$local_" + identifier(control.local.getName());
+        String element = "$local_" + CalculationControl.PICK_ELEMENT;
+        String matches = "$matches" + queryOrdinal++;
+        boolean unique = control.pickMode == CalculationControl.PickMode.ONE;
+        var conditions = new ArrayList<String>();
+        for (var key : control.pickKeys) {
+            conditions.add("Objects.nonNull(" + expressions.value(key.value()) + ")");
+            conditions.add("(" + expressions.condition(key.match()) + ")");
+        }
+        line(java, depth, javaType(control.local) + " " + selected + " = null;");
+        if (unique) line(java, depth, "int " + matches + " = 0;");
+        line(java, depth, "for (var " + element + " : SppCollections.iterable("
+                + expressions.value(control.condition) + ")) {");
+        line(java, depth + 1, "if (" + String.join(" && ", conditions) + ") {");
+        line(java, depth + 2, selected + " = " + element + ";");
+        if (unique) line(java, depth + 2, matches + "++;");
+        if (control.pickMode == CalculationControl.PickMode.FIRST) line(java, depth + 2, "break;");
+        line(java, depth + 1, "}");
+        line(java, depth, "}");
+        if (unique) {
+            rejectPersistenceIf(java, depth, matches + " == 0", "PICK_MATCH_MISSING");
+            rejectPersistenceIf(java, depth, matches + " > 1", "PICK_MATCH_AMBIGUOUS");
         }
     }
 

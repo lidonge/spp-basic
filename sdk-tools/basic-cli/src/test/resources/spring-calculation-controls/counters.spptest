@@ -1,0 +1,13 @@
+domain counters;
+application counterApp;
+test "Loop control and appending preserve the picked first match" scenario count {
+    request { counter = { itemCode = "same"; limit = 6; total = 0 }; rows = [{ itemCode = "same"; amount = 30 }] }
+    expect accepted;
+    expect reply.counter.total == 30;
+    expect reply.rows.size == 2;
+    expect reply.rows[1].amount == 14;
+}
+test "A check can select the rejection code from a participant" scenario count {
+    request { counter = { limit = -1; failure = "LIMIT" }; rows = [] }
+    expect rejected LIMIT;
+}

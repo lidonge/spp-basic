@@ -1,0 +1,29 @@
+domain counters;
+Enum Fault { LIMIT }
+Role Counter {
+    String itemCode;
+    int limit;
+    int total;
+    Fault failure;
+}
+Role Row short row { String itemCode; int amount; }
+
+atomic check validate(Counter) {
+    require(counter.limit >= 0, counter.failure);
+}
+
+atomic calculate countRows(Counter, Row[]) {
+    for (int index = 0; index < counter.limit; index++) {
+        if (index == 1) { continue; }
+        counter.total += index;
+    }
+    while (counter.total < 5) { counter.total++; }
+    rows += { itemCode: counter.itemCode, amount: counter.total };
+    Row selected = pick first rows by itemCode = counter.itemCode;
+    counter.total = selected.amount;
+}
+
+readonly Scenario serial count(Counter, Row[]) {
+    validate;
+    countRows;
+}
