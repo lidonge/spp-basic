@@ -70,6 +70,24 @@ public class SpringTargetTest {
         }
     }
 
+    @Test public void emitsScopedServiceCalls() throws Exception {
+        Path source = temporary.newFolder("scoped-calls").toPath();
+        for (String name : List.of("scoped.spp", "scoped.app", "scoped.phy", "scoped.spptest")) {
+            try (var input = getClass().getResourceAsStream("/spring-mybatis/scoped-calls/" + name)) {
+                Files.copy(Objects.requireNonNull(input, name), source.resolve(name));
+            }
+        }
+        Path output = temporary.getRoot().toPath().resolve("emitted");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString()});
+        Path domain = output.resolve("src/main/java/com/servpp/generated/scoped");
+        assertTrue(Files.readString(domain.resolve("GuardService.java")).contains("BusinessException.checkPassed("));
+        assertTrue(Files.readString(domain.resolve("ReadItemService.java")).contains("item.setId(readKey0)"));
+        assertTrue(Files.readString(domain.resolve("WriteAndContinueTransaction.java")).contains("break serial"));
+        assertTrue(Files.readString(domain.resolve("WriteAndRollbackTransaction.java")).contains("BusinessRules.permitted("));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     @Test public void emitsSameTableTransferWithKeyOrderedLocks() throws Exception {
         Path source = temporary.newFolder("concurrent-source").toPath();
         Files.writeString(source.resolve("ledger.spp"), """

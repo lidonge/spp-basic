@@ -1197,10 +1197,14 @@ final class SpringDomainEmitter {
         boolean nestedOutcome = containsStatement(statements, statement -> statement instanceof TransactionBlock block
                 && !propagation(block).equals("REQUIRED"));
         boolean transaction = !traced && !nestedOutcome && statements.size() == 1 && statements.getFirst() instanceof TransactionBlock;
+        if (transaction && containsStatement(((TransactionBlock) statements.getFirst()).getTransactionCallList(),
+                statement -> statement instanceof ExecuteBlock group && isSerialBlock(group)
+                        && containsStatement(group.getExecuteCallList(), SpringDomainEmitter::isCheck)))
+            transaction = false;
         if (transaction) {
             var block = (TransactionBlock) statements.getFirst();
             project.lower(domain.getName() + "." + name, () -> validateTransaction(scenario, block));
-            statements = serialStatements(scenarioBody(scenario.transactionStatementsInSourceOrder(block)));
+            statements = serialStatements(scenario.transactionStatementsInSourceOrder(block));
         }
         if (statements.isEmpty()) throw unsupported("empty scenario " + name);
         java.append('\n');
@@ -1303,7 +1307,7 @@ final class SpringDomainEmitter {
                     + " on " + scenario.getFuncName());
         if (block.isSourcePlan() && propagation(block).equals("NESTED"))
             throw unsupported("NESTED propagation in an APP source transaction plan on " + scenario.getFuncName());
-        var statements = serialStatements(scenarioBody(scenario.transactionStatementsInSourceOrder(block)));
+        var statements = serialStatements(scenario.transactionStatementsInSourceOrder(block));
         if (!"LOCAL".equals(block.getDeclaredMode()) && statements.size() > 1
                 && containsStatement(statements, SpringDomainEmitter::isQuantumStatement))
             throw unsupported("combined quantum settlement outside a LOCAL source transaction on " + scenario.getFuncName());
@@ -1334,11 +1338,12 @@ final class SpringDomainEmitter {
     private static boolean needsRevisions(List<IServiceBodyStatement> statements) {
         if (statements == null) return false;
         for (var statement : statements) {
-            if (statement instanceof SppServiceCall call && call.getCallee() != null) {
+            if (statement instanceof SppServiceCall call) {
+                if (needsRevisions(call.getGuardStatements())) return true;
                 var callee = call.getCallee();
-                if (callee.hasLocalServiceBinding()
+                if (callee != null && (callee.hasLocalServiceBinding()
                         || callee.isImplicitParticipantCrud() && callee.getServiceType() == update
-                        && "update".equals(Objects.toString(callee.getPersistenceOperation(), "update"))) return true;
+                        && "update".equals(Objects.toString(callee.getPersistenceOperation(), "update")))) return true;
             } else if (statement instanceof ConditionalBlock conditional) {
                 if (needsRevisions(conditional.getThenStatements()) || needsRevisions(conditional.getElseStatements()))
                     return true;
@@ -1360,6 +1365,11 @@ final class SpringDomainEmitter {
 
     private void emitScenarioStatements(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> statements,
                                         boolean transaction, boolean branch) throws CompilationException {
+        emitScenarioStatements(java, scenario, statements, transaction, branch, null);
+    }
+
+    private void emitScenarioStatements(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> statements,
+                                        boolean transaction, boolean branch, String checkExit) throws CompilationException {
         String name = scenario.getFuncName();
         boolean writable = transaction && !scenario.isReadonly();
         project.lower(domain.getName() + "." + name, () -> {
@@ -1368,12 +1378,12 @@ final class SpringDomainEmitter {
         });
         for (var statement : statements) {
             project.lower(domain.getName() + "." + name,
-                    () -> emitScenarioStatement(java, scenario, statement, transaction, branch));
+                    () -> emitScenarioStatement(java, scenario, statement, transaction, branch, checkExit));
         }
     }
 
     private void emitScenarioStatement(StringBuilder java, SppScenario scenario, IServiceBodyStatement statement,
-                                       boolean transaction, boolean branch) throws CompilationException {
+                                       boolean transaction, boolean branch, String checkExit) throws CompilationException {
         String name = scenario.getFuncName();
         boolean writable = transaction && !scenario.isReadonly();
         if (statement instanceof ExecuteBlock group && group.getScenarioType() == parallel) {
@@ -1389,13 +1399,25 @@ final class SpringDomainEmitter {
             else java.append(body);
             return;
         }
+        if (statement instanceof ExecuteBlock group && isSerialBlock(group)) {
+            var steps = serialStatements(group.getExecuteCallList());
+            if (containsStatement(steps, SpringDomainEmitter::isQuantumStatement))
+                throw unsupported("quantum settlement inside a serial block with scoped checks on " + name);
+            String label = "$serial" + queryOrdinal++;
+            line(java, 2, label + ": {");
+            var body = new StringBuilder();
+            emitScenarioStatements(body, scenario, steps, transaction, branch, label);
+            java.append(body.toString().indent(4));
+            line(java, 2, "}");
+            return;
+        }
         if (statement instanceof ConditionalBlock conditional) {
             var expressions = new SpringExpressions(scenario, Map.of());
             line(java, 2, "if (" + expressions.condition(conditional.getCondition()) + ") {");
-            emitScenarioBranch(java, scenario, conditional.getThenStatements(), transaction);
+            emitScenarioBranch(java, scenario, conditional.getThenStatements(), transaction, checkExit);
             if (!conditional.getElseStatements().isEmpty()) {
                 line(java, 2, "} else {");
-                emitScenarioBranch(java, scenario, conditional.getElseStatements(), transaction);
+                emitScenarioBranch(java, scenario, conditional.getElseStatements(), transaction, checkExit);
             }
             line(java, 2, "}");
             return;
@@ -1418,7 +1440,7 @@ final class SpringDomainEmitter {
             var body = new StringBuilder();
             line(body, 2, "$transactions." + method + "(() -> {");
             var transactionBody = new StringBuilder();
-            var steps = serialStatements(scenarioBody(scenario.transactionStatementsInSourceOrder(block)));
+            var steps = serialStatements(scenario.transactionStatementsInSourceOrder(block));
             emitScenarioStatements(transactionBody, scenario, steps, true, false);
             var stage = new StringBuilder();
             if (steps.size() >= 5) emitScenarioStage(stage, scenario, steps, transactionBody, "Transaction");
@@ -1435,15 +1457,39 @@ final class SpringDomainEmitter {
             } else java.append(body);
             return;
         }
-        if (!(statement instanceof SppServiceCall call) || call.getGuardStatements() != null
-                || call.getResultTarget() != null
-                || !call.getReadKeys().isEmpty() || call.isBreaksTransaction())
+        if (!(statement instanceof SppServiceCall call))
             throw unsupported("scenario statement " + statement.getClass().getSimpleName() + " in " + name);
+        if (call.getResultTarget() != null)
+            throw unsupported("scenario service call with result target in " + name);
+        var invocation = new StringBuilder();
+        emitScenarioInvocation(invocation, scenario, call, writable, branch, transaction);
+        if (call.getGuardStatements() != null) {
+            line(java, 2, "if (BusinessException.checkPassed(() -> {");
+            java.append(invocation.toString().indent(4));
+            line(java, 2, "})) {");
+            var guard = call.getGuardStatements();
+            if (guard.size() == 1 && guard.getFirst() instanceof ExecuteBlock group && isSerialBlock(group)
+                    && group.getParent() == call)
+                guard = group.getExecuteCallList();
+            emitScenarioBranch(java, scenario, guard, transaction, checkExit);
+            line(java, 2, "}");
+        } else if (checkExit != null && isCheck(call) && !call.isBreaksTransaction()) {
+            line(java, 2, "try {");
+            java.append(invocation.toString().indent(4));
+            line(java, 2, "} catch (BusinessException rejected) {");
+            line(java, 3, "if (!rejected.isCheckRejection()) throw rejected;");
+            line(java, 3, "$sourceRejection.set(rejected);");
+            line(java, 3, "break " + checkExit + ";");
+            line(java, 2, "}");
+        } else java.append(invocation);
+    }
+
+    private void emitScenarioInvocation(StringBuilder java, SppScenario scenario, SppServiceCall call,
+                                        boolean writable, boolean branch, boolean transaction) throws CompilationException {
+        String name = scenario.getFuncName();
         if (call.getIdentityTarget() != null) {
-            var identity = new Reference();
-            identity.setValue(call.getIdentityTarget());
-            String participant = new SpringExpressions(scenario, Map.of()).value(identity);
-            rejectIf(java, 2, "!$work.isIdentified(" + participant + ")", "PARTICIPANT_NOT_IDENTIFIED");
+            String participant = participantArgument(scenario, call.getIdentityTarget());
+            rejectCheckIf(java, 2, "!$work.isIdentified(" + participant + ")", "PARTICIPANT_NOT_IDENTIFIED");
             return;
         }
         var callee = call.getCallee();
@@ -1478,6 +1524,8 @@ final class SpringDomainEmitter {
                 || callee.getServiceType() == update || callee.isDeclaredQuantumService())
             emitTrace(invocation, callee, atomicCall);
         else invocation.append(atomicCall);
+        if (!call.getReadKeys().isEmpty())
+            invocation = bindReadKeys(scenario, call, invocation);
         if (scenario.isUsesSystemResult() && transaction) {
 
             var scope = callee.getScopeItem();
@@ -1488,6 +1536,69 @@ final class SpringDomainEmitter {
             java.append(invocation.toString().indent(4));
             line(java, 2, "});");
         } else java.append(invocation);
+    }
+
+    private StringBuilder bindReadKeys(SppScenario scenario, SppServiceCall call, StringBuilder invocation)
+            throws CompilationException {
+        var keys = call.getBoundReadKeys();
+        String service = call.getCallee().getFuncName();
+        if (keys.isEmpty())
+            throw unsupported("unresolved scenario service call read keys on " + service);
+        if (call.isUniqueRead() && (!call.isPrimaryKeyCovered() || !call.getUniquePredicatePaths().isEmpty()))
+            throw unsupported("scenario service call read keys with non-primary unique predicates on " + service);
+        if (keys.stream().anyMatch(SppServiceCall.BoundReadKey::blank))
+            throw unsupported("scenario service call read keys using BLANK on " + service);
+
+        var java = new StringBuilder();
+        line(java, 2, "{");
+        for (int index = 0; index < keys.size(); index++) {
+            var key = keys.get(index);
+            if (key.field().getNumericAdapter() != null
+                    || key.source() != null && key.source().getNumericAdapter() != null)
+                throw unsupported("scenario service call read keys with a numeric adapter on " + service);
+            String value;
+            if (key.source() instanceof SppConstant constant && "String".equals(constant.getType().getName())) {
+                value = constant.getLiteral();
+            } else {
+                value = key.javaValue();
+                if (key.sourcePath() != null) {
+                    value = value.replace(key.value(), participantArgument(scenario, key.sourcePath()));
+                }
+                if (NumericBinding.isNumeric(key.field().getType().getName()))
+                    value = value.replace("com.servpp.service.numeric.ExactNumbers.", "SppMath.");
+            }
+            line(java, 3, javaType(key.field()) + " $readKey" + index + " = " + value + ";");
+        }
+        emitReadKeyAssignments(java, scenario, keys, false);
+        java.append(invocation.toString().indent(4));
+        emitReadKeyAssignments(java, scenario, keys, true);
+        line(java, 2, "}");
+        return java;
+    }
+
+    private void emitReadKeyAssignments(StringBuilder java, SppScenario scenario,
+                                        List<SppServiceCall.BoundReadKey> keys, boolean afterRead)
+            throws CompilationException {
+        var initialized = new HashSet<String>();
+        for (int index = 0; index < keys.size(); index++) {
+            var key = keys.get(index);
+            for (var parent : key.parents()) {
+                if (initialized.add(parent.path()))
+                    line(java, 3, "if (" + participantArgument(scenario, parent.path()) + " == null) "
+                            + participantSetter(scenario, parent.path()) + "(new " + identifier(parent.type()) + "());");
+            }
+            String readKey = "$readKey" + index;
+            String condition = afterRead
+                    ? "if (!Objects.equals(" + participantArgument(scenario, key.target()) + ", " + readKey + ")) "
+                    : "";
+            line(java, 3, condition + participantSetter(scenario, key.target()) + "(" + readKey + ");");
+        }
+    }
+
+    private static String participantSetter(SppService caller, String path) throws CompilationException {
+        int dot = path.lastIndexOf('.');
+        var target = caller.getServiceBody().getQualifieField(path);
+        return participantArgument(caller, path.substring(0, dot)) + ".set" + upper(identifier(target.getName()));
     }
 
     private void emitScenarioStage(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> steps,
@@ -1540,7 +1651,7 @@ final class SpringDomainEmitter {
         line(java, 3, "try {");
         line(java, 4, "$transactions.withOutcome($outcome::set, () -> {");
         var body = new StringBuilder();
-        var steps = serialStatements(scenarioBody(scenario.transactionStatementsInSourceOrder(block)));
+        var steps = serialStatements(scenario.transactionStatementsInSourceOrder(block));
         emitScenarioStatements(body, scenario, steps, true, false);
         var stage = new StringBuilder();
         if (steps.size() >= 5) emitScenarioStage(stage, scenario, steps, body, "Transaction");
@@ -1581,9 +1692,9 @@ final class SpringDomainEmitter {
     }
 
     private void emitScenarioBranch(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> statements,
-                                    boolean transaction) throws CompilationException {
+                                    boolean transaction, String checkExit) throws CompilationException {
         var body = new StringBuilder();
-        emitScenarioStatements(body, scenario, serialStatements(statements), transaction, true);
+        emitScenarioStatements(body, scenario, serialStatements(statements), transaction, true, checkExit);
         java.append(body.toString().indent(4));
     }
 
@@ -2074,7 +2185,7 @@ final class SpringDomainEmitter {
 
     private static List<IServiceBodyStatement> scenarioBody(List<IServiceBodyStatement> statements) {
         if (statements != null && statements.size() == 1 && statements.getFirst() instanceof ExecuteBlock block
-                && isSerialBlock(block)) return scenarioBody(block.getSppServiceCallList());
+                && isSerialBlock(block)) return block.getSppServiceCallList();
         return statements;
     }
 
@@ -2980,7 +3091,7 @@ final class SpringDomainEmitter {
         if (statement instanceof RequireStatement require && atomic.getServiceType() == check) {
             if (!(require.getRejectionCode() instanceof EnumValue code) || require.isQuantumConstraint())
                 throw unsupported("dynamic or quantum rejection code in " + atomic.getFuncName());
-            rejectIf(java, depth, "!(" + expressions.condition(require.getCondition()) + ")", code.getValue());
+            rejectCheckIf(java, depth, "!(" + expressions.condition(require.getCondition()) + ")", code.getValue());
         } else if (statement instanceof AssignExpression assignment && (atomic.getServiceType() == calculate
                 || assignment.getLeft() instanceof CalculationReference reference && reference.local
                         && !reference.getValue().contains("."))) {
@@ -3834,6 +3945,12 @@ final class SpringDomainEmitter {
 
     private static String quote(String value) {
         return EnumValue.javaLiteral(value);
+    }
+
+    private static void rejectCheckIf(StringBuilder java, int depth, String condition, String code) {
+        line(java, depth, "if (" + condition + ") {");
+        line(java, depth + 1, "throw BusinessException.checkRejection(" + quote(code) + ");");
+        line(java, depth, "}");
     }
 
     private void rejectIf(StringBuilder java, int depth, String condition, String code) {

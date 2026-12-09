@@ -544,6 +544,7 @@ final class SpringProjectEmitter {
                     private String maximum;
                     private String reason;
                     private final boolean includeParticipants;
+                    private boolean checkRejection;
                     private Object participants;
                     private Object result = java.util.Collections.singletonMap("technicalStatus", null);
 
@@ -554,6 +555,26 @@ final class SpringProjectEmitter {
                     private BusinessException(String code, boolean includeParticipants) {
                         super(code);
                         this.includeParticipants = includeParticipants;
+                    }
+
+                    public static BusinessException checkRejection(String code) {
+                        var rejection = new BusinessException(code);
+                        rejection.checkRejection = true;
+                        return rejection;
+                    }
+
+                    public boolean isCheckRejection() {
+                        return checkRejection;
+                    }
+
+                    public static boolean checkPassed(Runnable check) {
+                        try {
+                            check.run();
+                            return true;
+                        } catch (BusinessException rejected) {
+                            if (!rejected.isCheckRejection()) throw rejected;
+                            return false;
+                        }
                     }
 
                     public static BusinessException executionFailure(String detail) {

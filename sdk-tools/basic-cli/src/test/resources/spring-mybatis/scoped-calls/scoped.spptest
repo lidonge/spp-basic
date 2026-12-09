@@ -1,0 +1,31 @@
+domain scoped;
+application scopedApp;
+test "Guard success executes its body" scenario guard {
+    request { command = { allowed = true; steps = 0 } }
+    expect accepted;
+    expect reply.command.steps == 2;
+}
+test "Guard failure skips its body and keeps running" scenario guard {
+    request { command = { allowed = false; steps = 0 } }
+    expect accepted;
+    expect reply.command.steps == 1;
+}
+test "A literal read key overrides the participant input" scenario readItem {
+    given Item "expected" { label = "stored" }
+    request { item = { id = "ignored" } }
+    expect accepted;
+    expect reply.item.id == "expected";
+    expect reply.item.label == "found";
+}
+test "A scoped rejection commits ordinary writes" scenario writeAndContinue {
+    given Item "record" { label = "old" }
+    request { command = { allowed = false; steps = 0 }; item = { id = "record"; label = "committed" } }
+    expect rejected DENIED;
+    expect Item "record".label == "found";
+}
+test "A transaction break rolls back ordinary writes" scenario writeAndRollback {
+    given Item "record" { label = "old" }
+    request { command = { allowed = false; steps = 0 }; item = { id = "record"; label = "rolledBack" } }
+    expect rejected DENIED;
+    expect Item "record".label == "old";
+}
