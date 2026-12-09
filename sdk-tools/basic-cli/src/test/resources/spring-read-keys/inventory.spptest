@@ -1,0 +1,27 @@
+domain inventory;
+application inventoryApp;
+test "A non-primary predicate finds one row and rejects ambiguity" scenario lookupDetail {
+    request addEntry { item = { groupCode = "A"; itemCode = "B"; sequence = 1; detail = "lookup" } }
+    expect accepted;
+    request { item = {} }
+    expect accepted;
+    expect reply.item.itemCode == "B";
+    request addEntry { item = { groupCode = "A"; itemCode = "C"; sequence = 1; detail = "lookup" } }
+    expect accepted;
+    request { item = {} }
+    expect rejected PERSISTENCE_NOT_UNIQUE;
+}
+test "BLANK on a nullable alternate fact queries its declared representation" scenario lookupBlank {
+    request addEntry { item = { groupCode = "A"; itemCode = "B"; sequence = 1; detail = "" } }
+    expect accepted;
+    request { item = {} }
+    expect accepted;
+    expect reply.item.itemCode == "B";
+}
+test "A PHY integral representation can supply an exact read key" scenario lookupNumber {
+    request addEntry { item = { groupCode = "A"; itemCode = "B"; sequence = 2; detail = "saved" } }
+    expect accepted;
+    request { item = {} }
+    expect accepted;
+    expect reply.item.detail == "saved";
+}

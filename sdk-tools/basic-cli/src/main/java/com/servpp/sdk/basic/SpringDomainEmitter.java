@@ -36,6 +36,7 @@ final class SpringDomainEmitter {
     private final Map<SppService, List<PersistenceWrite>> persistenceWrites = new LinkedHashMap<>();
     private final Map<SppService, List<BoundQuery>> boundQueries = new LinkedHashMap<>();
     private final Map<SppService, List<RepositoryQuery>> repositoryQueries = new LinkedHashMap<>();
+    private final Map<UniqueLookup, String> uniqueLookups = new LinkedHashMap<>();
     private final Set<Table> transferSources = new HashSet<>();
     private final LinkedHashSet<SppService> atomics = new LinkedHashSet<>();
     private final Set<AppHeader> inputHeaders = new LinkedHashSet<>();
@@ -1192,6 +1193,9 @@ final class SpringDomainEmitter {
                 if (query.table() == table) emitRepositorySelect(mapper, xml, query);
             }
         }
+        for (var lookup : uniqueLookups.entrySet()) {
+            if (lookup.getKey().table() == table) emitUniqueLookup(mapper, xml, lookup.getKey(), lookup.getValue());
+        }
         if (transferSources.contains(table)) {
             line(mapper, 1, "void recordTransfer(@Param(\"source\") String source, @Param(\"sourceKey\") String sourceKey,");
             line(mapper, 2, "@Param(\"destination\") String destination, @Param(\"destinationKey\") String destinationKey,");
@@ -1616,6 +1620,8 @@ final class SpringDomainEmitter {
             if (!call.getSharedPlayerBindings().isEmpty())
                 throw unsupported("mapped quantum call arguments in " + name);
             emitScenarioTransfer(atomicCall, scenario, call);
+        } else if (call.isUniqueRead() && (!call.isPrimaryKeyCovered() || !call.getUniquePredicatePaths().isEmpty())) {
+            emitUniqueRead(atomicCall, scenario, call, writable);
         } else if (callee.isImplicitParticipantCrud()) {
             if (!call.getSharedPlayerBindings().isEmpty())
                 throw unsupported("mapped CRUD call arguments in " + name);
@@ -1658,9 +1664,6 @@ final class SpringDomainEmitter {
         String service = call.getCallee().getFuncName();
         if (keys.isEmpty())
             throw unsupported("unresolved scenario service call read keys on " + service);
-        if (call.isUniqueRead() && (!call.isPrimaryKeyCovered() || !call.getUniquePredicatePaths().isEmpty()))
-            throw unsupported("scenario service call read keys with non-primary unique predicates on " + service);
-
         var java = new StringBuilder();
         line(java, 2, "{");
         for (int index = 0; index < keys.size(); index++) {
@@ -1671,13 +1674,12 @@ final class SpringDomainEmitter {
             String value;
             if (key.source() instanceof SppConstant constant && "String".equals(constant.getType().getName())) {
                 value = constant.getLiteral();
+            } else if (NumericBinding.isNumeric(key.field().getType().getName())) {
+                value = numericReadKey(scenario, key);
             } else {
                 value = key.javaValue();
-                if (key.sourcePath() != null) {
+                if (key.sourcePath() != null)
                     value = value.replace(key.value(), participantArgument(scenario, key.sourcePath()));
-                }
-                if (NumericBinding.isNumeric(key.field().getType().getName()))
-                    value = value.replace("com.servpp.service.numeric.ExactNumbers.", "SppMath.");
             }
             line(java, 3, javaType(key.field()) + " $readKey" + index + " = " + value + ";");
         }
@@ -1686,6 +1688,107 @@ final class SpringDomainEmitter {
         emitReadKeyAssignments(java, scenario, keys, true);
         line(java, 2, "}");
         return java;
+    }
+
+    private String numericReadKey(SppScenario scenario, SppServiceCall.BoundReadKey key) throws CompilationException {
+        var field = key.field();
+        String logical = field.getType().getName();
+        String source = key.sourcePath() == null ? null : participantArgument(scenario, key.sourcePath());
+        if (source != null && logical.equals(key.source().getType().getName())
+                && field.getPhysicalNumericSpecification() == null
+                && key.source().getPhysicalNumericSpecification() == null)
+            return source;
+        String value;
+        if (source == null) {
+            value = "new BigDecimal(" + quote(key.numericLiteral()) + ")";
+        } else value = "SppMath.decimal(" + source + ")";
+        int[] dimensions = NumericBinding.dimensions(Objects.toString(field.getPhysicalNumericSpecification(), ""));
+        if (dimensions != null)
+            value = "SppMath.specification(" + value + ", " + dimensions[0] + ", " + dimensions[1] + ")";
+        if (field.getPhysicalNumericSpecification() != null) {
+            value = switch (field.getJavaType()) {
+                case "short" -> "BigDecimal.valueOf(" + value + ".shortValueExact())";
+                case "int" -> "BigDecimal.valueOf(" + value + ".intValueExact())";
+                case "long" -> "BigDecimal.valueOf(" + value + ".longValueExact())";
+                case "double" -> "BigDecimal.valueOf(SppMath.doubleExact(" + value + "))";
+                case "float" -> "new BigDecimal(Float.toString(SppMath.floatExact(" + value + ")))";
+                case "BigInteger", "java.math.BigInteger" -> "new BigDecimal(" + value + ".toBigIntegerExact())";
+                default -> value;
+            };
+        }
+        value += switch (logical) {
+            case "int" -> ".intValueExact()";
+            case "long" -> ".longValueExact()";
+            default -> "";
+        };
+        return source == null ? value : source + " == null ? null : " + value;
+    }
+
+    private record UniqueTerm(Column column, boolean nullableBlank) { }
+    private record UniqueLookup(Table table, List<UniqueTerm> terms) { }
+
+    private void emitUniqueRead(StringBuilder java, SppScenario scenario, SppServiceCall call, boolean writable)
+            throws CompilationException {
+        var service = call.getCallee();
+        var model = service.getImplicitCrudTarget();
+        var table = model == null ? null : tables.get(model.getName());
+        if (table == null || !service.isImplicitParticipantCrud() || table.relationships() != null
+                || table.performer() != null || !call.getSharedPlayerBindings().isEmpty()
+                || !service.getRoleHydrations().isEmpty() || call.getSppParameterList().size() != 1
+                || call.getSppParameterList().getFirst().getType() != model)
+            throw unsupported("non-primary unique read without a direct local table on " + service.getFuncName());
+
+        String path = call.getSppParameterList().getFirst().getName();
+        String participant = participantArgument(scenario, path);
+        var terms = new ArrayList<UniqueTerm>();
+        var parameters = new ArrayList<String>();
+        for (var key : call.getBoundReadKeys()) {
+            if (!key.target().startsWith(path + "."))
+                throw unsupported("non-primary unique read with projected operands on " + service.getFuncName());
+            var column = table.column(key.target().substring(path.length() + 1));
+            if (column == null || column.field().isQuantum() || column.property().contains("."))
+                throw unsupported("unmapped unique read predicate " + key.target());
+            String value = getter(participant, column);
+            if (!key.blank() || table.keys().contains(column)) value = canonicalKey(table, column, value);
+            terms.add(new UniqueTerm(column, key.blank() && !table.keys().contains(column)));
+            parameters.add(value);
+        }
+        if (terms.isEmpty()) throw unsupported("unique read without bound predicates on " + service.getFuncName());
+        var lookup = new UniqueLookup(table, List.copyOf(terms));
+        var registered = production == null ? uniqueLookups : production.uniqueLookups;
+        String method = registered.computeIfAbsent(lookup, unused -> "findReadKeyMatch" + registered.size());
+        parameters.add(Boolean.toString(writable));
+        line(java, 2, "var $uniqueRows = " + table.variable() + "." + method + "(" + String.join(", ", parameters) + ");");
+        line(java, 2, "if ($uniqueRows.size() > 1) throw new BusinessException(" + call.getUniqueCodeJava() + ");");
+        line(java, 2, "if ($uniqueRows.isEmpty()) $work.forgetIdentity(" + participant + ");");
+        line(java, 2, "else {");
+        line(java, 3, "SppParticipants.hydrateCopy(" + participant + ", $uniqueRows.getFirst());");
+        line(java, 3, "$work.identify(" + participant + ");");
+        line(java, 2, "}");
+        if (table.hasRevision())
+            line(java, 2, "$work.remember(" + participant + ", $uniqueRows.isEmpty() ? null : $uniqueRows.getFirst());");
+    }
+
+    private void emitUniqueLookup(StringBuilder mapper, StringBuilder xml, UniqueLookup lookup, String method)
+            throws CompilationException {
+        var arguments = new ArrayList<String>();
+        var predicates = new ArrayList<String>();
+        for (var term : lookup.terms()) {
+            String name = "value" + arguments.size();
+            var column = term.column();
+            arguments.add("@Param(" + quote(name) + ") " + javaType(column.field()) + " " + name);
+            String equal = column.name() + " = " + parameter(column, name);
+            predicates.add(term.nullableBlank()
+                    ? "<choose><when test=\"" + name + " == null\">" + column.name()
+                        + " IS NULL</when><otherwise>" + equal + "</otherwise></choose>"
+                    : equal);
+        }
+        arguments.add("@Param(\"lockRows\") boolean lockRows");
+        line(mapper, 1, "java.util.List<" + lookup.table().model().getName() + "> " + method
+                + "(" + String.join(", ", arguments) + ");");
+        sql(xml, "select", method, " resultMap=\"row\"", "SELECT * FROM " + lookup.table().name()
+                + "\nWHERE " + String.join("\n  AND ", predicates)
+                + "\nFETCH FIRST 2 ROWS ONLY\n<if test=\"lockRows\">FOR UPDATE</if>");
     }
 
     private void emitReadKeyAssignments(StringBuilder java, SppScenario scenario,
@@ -2313,8 +2416,10 @@ final class SpringDomainEmitter {
             }
             line(java, 3, "var " + argument + " = " + canonicalKey(query.table(), input.column(), value) + ";");
             String missing = argument + " == null";
+            boolean explicitBlank = call.getBoundReadKeys().stream().anyMatch(key ->
+                    key.blank() && key.target().equals(root + "." + property));
             if ("String".equals(input.column().field().getType().getName())
-                    && blankKeyPolicy(query.table(), input.column()) == null)
+                    && blankKeyPolicy(query.table(), input.column()) == null && !explicitBlank)
                 missing += " || " + argument + ".isBlank()";
             if (!query.rule().queryForm() && !query.rule().appDdlInferred())
                 rejectPersistenceIf(java, 3, missing, input.property() + " is required for repository query");

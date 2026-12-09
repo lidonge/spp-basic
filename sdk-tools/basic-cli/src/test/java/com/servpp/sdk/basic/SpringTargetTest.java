@@ -848,6 +848,17 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void emitsUniqueReadKeysAndExactPhysicalConversions() throws Exception {
+        Path source = Path.of("src", "test", "resources", "spring-read-keys").toAbsolutePath();
+        Path output = temporary.getRoot().toPath().resolve("read-keys");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.client"});
+        String mapper = Files.readString(output.resolve("src/main/resources/mappers/EntryMapper.xml"));
+        assertTrue(mapper.contains("FETCH FIRST 2 ROWS ONLY"));
+        assertTrue(mapper.contains("IS NULL"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     private void verify(Path project) throws Exception {
         String repository = System.getProperty("maven.repo.local");
         var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify"));

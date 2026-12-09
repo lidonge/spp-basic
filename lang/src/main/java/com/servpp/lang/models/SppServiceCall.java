@@ -26,15 +26,18 @@ public class SppServiceCall extends ServiceBaseBody implements IServiceBodyState
             if ("char".equals(type) && !(source instanceof SppField)) return "String.valueOf(" + expression + ")";
             if (!NumericBinding.isNumeric(type)) return expression;
             if (!(source instanceof SppField)) {
-                String literal = source instanceof SppConstant constant ? constant.getLiteral() : value;
                 if (source != null || List.of("decimal", "BigDecimal", "BigInteger").contains(type)) {
-                    expression = "new java.math.BigDecimal(\"" + ReadKeyBindings.numericLiteral(literal) + "\")";
+                    expression = "new java.math.BigDecimal(\"" + numericLiteral() + "\")";
                 }
                 return NumericJavaRenderer.convertNumber(expression, new SppLocalVar(field.getType(), target), field);
             }
             if (field.getJavaType().equals(source.getJavaType())
                     && Objects.equals(field.getNumericAdapter(), source.getNumericAdapter())) return expression;
             return NumericJavaRenderer.convertNumber(expression, source, field);
+        }
+
+        public String numericLiteral() {
+            return ReadKeyBindings.numericLiteral(source instanceof SppConstant constant ? constant.getLiteral() : value).toString();
         }
     }
 
