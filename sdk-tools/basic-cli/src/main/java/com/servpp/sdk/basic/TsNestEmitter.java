@@ -41,7 +41,9 @@ final class TsNestEmitter {
         report.put("target", "ts-nest");
         report.put("domainCount", 1);
         report.put("scenarioCount", scenarios.all().size());
-        report.put("testCount", 0);
+        int testCount = new TsTestEmitter(domain, repository, scenarios).emit(tests, this);
+        if (testCount > 0) copy("test/database-case.ts");
+        report.put("testCount", testCount);
     }
 
     private static void validate(SppDomain domain) throws CompilationException {
