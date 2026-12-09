@@ -28,14 +28,20 @@ final class TsExpressions {
             "isLeapYear", "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
     private final SppService service;
     private final Map<String, String> aliases;
+    private final Set<String> prefabParameters;
 
     TsExpressions(SppService service) {
         this(service, Map.of());
     }
 
     TsExpressions(SppService service, Map<String, String> aliases) {
+        this(service, aliases, Set.of());
+    }
+
+    private TsExpressions(SppService service, Map<String, String> aliases, Set<String> prefabParameters) {
         this.service = service;
         this.aliases = aliases;
+        this.prefabParameters = prefabParameters;
     }
 
     static boolean numeric(SppLocalVar field) {
@@ -44,11 +50,12 @@ final class TsExpressions {
 
     private boolean numeric(IExpression expression) throws CompilationException {
         return switch (expression) {
-            case Reference reference -> numeric(field(reference));
+            case Reference reference -> prefabParameters.contains(reference.getValue()) || numeric(field(reference));
             case Literal literal -> number(literal.getValue());
             case ConditionalExpression choice -> numeric(choice.getWhenTrue()) && numeric(choice.getWhenFalse());
             case CalculationFunction function -> function.useQualifiedReference ? numeric(function.qualifiedReference)
-                    : ROUNDING.containsKey(function.getName()) || NUMERIC_FUNCTIONS.contains(function.getName());
+                    : ROUNDING.containsKey(function.getName()) || NUMERIC_FUNCTIONS.contains(function.getName())
+                    || service.getDeclaringDomain().findPrefab(function.getName()) != null;
             case OperationExpression operation -> {
                 String operator = operation.getOperation().getOperator();
                 if (operator.equals("/") && quantity(operation.getRight())) yield true;
@@ -71,6 +78,7 @@ final class TsExpressions {
     String value(IExpression expression) throws CompilationException {
         return switch (expression) {
             case Reference reference -> {
+                if (prefabParameters.contains(reference.getValue())) yield path(reference.getValue());
                 if (reference instanceof CalculationReference typed && typed.collectionMember != null) {
                     String collection = referencePath(typed, reference.getValue().substring(0, reference.getValue().lastIndexOf('.')));
                     yield switch (typed.collectionMember) {
@@ -147,6 +155,24 @@ final class TsExpressions {
         if (function.useQualifiedReference) return value(function.qualifiedReference);
         var args = function.getArguments();
         String name = function.getName();
+        var prefab = service.getDeclaringDomain().findPrefab(name);
+        if (prefab != null) {
+            if (!prefabParameters.isEmpty() || prefab.artifact() == null || args.size() != prefab.getParameters().size())
+                throw unsupported("invalid prefab call " + name);
+            var arguments = new ArrayList<String>();
+            var parameters = new ArrayList<String>();
+            var mapping = new java.util.LinkedHashMap<String, String>();
+            for (int index = 0; index < args.size(); index++) {
+                String parameter = prefab.getParameters().get(index).name();
+                String variable = "$prefab" + index;
+                mapping.put(parameter, variable);
+                parameters.add(variable + ": Decimal");
+                arguments.add(decimal(args.get(index)));
+            }
+            var expressions = new TsExpressions(service, mapping, mapping.keySet());
+            return "((" + String.join(", ", parameters) + ") => "
+                    + expressions.decimal(prefab.getReturnExpression()) + ")(" + String.join(", ", arguments) + ")";
+        }
         if (DATE_QUANTITIES.contains(name))
             return "dateQuantity(" + nullableDecimal(args.getFirst()) + ", " + quote(name.substring(1)) + ")";
         if (ROUNDING.containsKey(name)) {
@@ -348,7 +374,8 @@ final class TsExpressions {
 
     String decimal(IExpression expression) throws CompilationException {
         String value = value(expression);
-        boolean nullable = expression instanceof Reference reference && !(field(reference) instanceof SppConstant)
+        boolean nullable = expression instanceof Reference reference && !prefabParameters.contains(reference.getValue())
+                && !(field(reference) instanceof SppConstant)
                 && !(reference instanceof CalculationReference typed && (typed.dateMember != null || typed.textMember != null))
                 || expression instanceof CalculationFunction function
                 && Set.of("dateYear", "dateMonth", "dateDay", "dateEpochDay").contains(function.getName())

@@ -6,7 +6,10 @@ import {
   confirmIdentity,
   isIdentified,
   rememberStorageIdentity,
+  rememberStorageRevision,
   storageIdentity,
+  storageRevision,
+  type StorageRevision,
 } from "./wire";
 
 export function newResultInfo(): ResultInfo {
@@ -20,6 +23,7 @@ class FailedTransaction {
 function checkpoint(participants: readonly unknown[]) {
   const snapshots = new Map<object, Record<string, unknown>>();
   const identified = new Set<object>();
+  const storageRevisions = new Map<object, StorageRevision | null>();
   const storageIdentities = new Map<object, string | null>();
   function capture(value: unknown) {
     if (
@@ -32,6 +36,7 @@ function checkpoint(participants: readonly unknown[]) {
     const snapshot = { ...value };
     snapshots.set(value, snapshot);
     if (isIdentified(value)) identified.add(value);
+    storageRevisions.set(value, storageRevision(value));
     storageIdentities.set(value, storageIdentity(value));
     for (const fact of Object.values(snapshot)) capture(fact);
   }
@@ -42,6 +47,7 @@ function checkpoint(participants: readonly unknown[]) {
       if (Array.isArray(value)) value.length = 0;
       Object.assign(value, snapshot);
       confirmIdentity(value, identified.has(value));
+      rememberStorageRevision(value, storageRevisions.get(value) ?? null);
       rememberStorageIdentity(value, storageIdentities.get(value) ?? null);
     }
   };
@@ -52,25 +58,36 @@ export async function transactionOutcome<Database>(
   participants: readonly unknown[],
   result: ResultInfo,
   execute: (trx: Transaction<Database>) => Promise<void>,
-  disposition: () => Promise<void>,
+  disposition: (rolledBack: boolean) => Promise<void>,
 ) {
   const restore = checkpoint(participants);
   let boundaryFailure: FailedTransaction | undefined;
+  let committed = false;
   try {
-    await db.transaction().execute(async (trx) => {
-      try {
-        await execute(trx);
-      } catch (cause) {
-        boundaryFailure = new FailedTransaction(cause);
-        throw boundaryFailure;
-      }
+    await db.connection().execute(async (connection) => {
+      await connection.transaction().execute(async (trx) => {
+        try {
+          await execute(trx);
+        } catch (cause) {
+          boundaryFailure = new FailedTransaction(cause);
+          throw boundaryFailure;
+        }
+      });
+      committed = true;
     });
   } catch (failed) {
-    // Kysely rethrows the callback's error only after PostgreSQL acknowledges rollback.
-    if (!boundaryFailure || failed !== boundaryFailure) throw failed;
-    const error = boundaryFailure.cause;
+    // The callback failure is returned only after PostgreSQL acknowledges rollback.
+    const outcome = committed
+      ? "COMMITTED"
+      : boundaryFailure && failed === boundaryFailure
+        ? "ROLLED_BACK"
+        : "UNKNOWN";
+    const error =
+      boundaryFailure && failed === boundaryFailure
+        ? boundaryFailure.cause
+        : failed;
     const details = error instanceof Rejection ? error.details : {};
-    restore();
+    if (outcome === "ROLLED_BACK") restore();
     result.status = "FAILED";
     result.handled = false;
     result.failure = {
@@ -79,8 +96,9 @@ export async function transactionOutcome<Database>(
       serviceName: null,
       resourceName: null,
       phase: details.phase ?? null,
-      transactionOutcome: "ROLLED_BACK",
-      recoveryStatus: "ROLLED_BACK",
+      transactionOutcome: outcome,
+      recoveryStatus:
+        outcome === "ROLLED_BACK" ? "ROLLED_BACK" : "RECOVERY_REQUIRED",
       attribute: details.attribute ?? null,
       actualValue: details.actualValue ?? null,
       minimum: details.minimum ?? null,
@@ -88,13 +106,19 @@ export async function transactionOutcome<Database>(
       causes: [],
       suppressedCodes: [],
     };
+    const rolledBack = outcome === "ROLLED_BACK";
     try {
-      await disposition();
-      result.handled = true;
+      await disposition(rolledBack);
+      result.handled = rolledBack;
     } catch (dispositionError) {
-      if (dispositionError instanceof Rejection)
-        result.failure.suppressedCodes.push(dispositionError.code);
+      result.handled = false;
+      result.failure.suppressedCodes.push(
+        dispositionError instanceof Rejection
+          ? dispositionError.code
+          : "TRANSACTION_FAILED",
+      );
       throw error;
     }
+    if (!rolledBack) throw error;
   }
 }

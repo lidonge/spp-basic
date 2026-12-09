@@ -102,6 +102,7 @@ final class TsNestEmitter {
         if (testCount > 0) {
             copy("src/provider-fakes.ts");
             copy("test/database-case.ts");
+            write("test/fixture-defaults.ts", TsTestEmitter.fixtureDefaults(ordered));
             write("test/controllers.ts", testControllers.append("export const testControllers = [")
                     .append(String.join(", ", testNames)).append("];\n").toString());
         }

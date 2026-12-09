@@ -50,6 +50,114 @@ final class TsTestEmitter {
         return statements.stream().anyMatch(FakeContext.class::isInstance);
     }
 
+    static String fixtureDefaults(Map<String, SppDomain> domains) throws CompilationException {
+        var imports = new StringBuilder();
+        var dispatch = new StringBuilder();
+        boolean usesRequestContext = domains.values().stream().anyMatch(TsRequests::needed);
+        if (usesRequestContext) imports.append("import type { RequestContext } from '../src/requests';\n");
+        var models = new LinkedHashMap<String, Object>();
+        var scenarios = new LinkedHashMap<String, Object>();
+        for (var domain : domains.values()) {
+            String owner = domain.getName();
+            String path = "../src/" + (domains.size() > 1 ? "domains/" + owner + "/" : "");
+            imports.append("import * as model_").append(owner).append(" from '").append(path).append("model';\n")
+                    .append("import { Service as Service_").append(owner).append(" } from '").append(path).append("service';\n");
+            dispatch.append("  if (domain === ").append(quote(owner)).append(") {\n")
+                    .append("    const service = new Service_").append(owner).append("(db);\n")
+                    .append("    switch (scenario) {\n");
+            var types = new TreeMap<String, Map<String, Object>>();
+            var entries = new TreeMap<String, Map<String, String>>();
+            for (var unit : domain.getMapsOfClass().values()) {
+                if (!unit.isReal()) continue;
+                if (unit instanceof SppScenario scenario) {
+                    var params = new LinkedHashMap<String, String>();
+                    for (var param : TsScenarios.parameters(scenario)) {
+                        if (param.getType() instanceof SppClass type && type.getType() != null)
+                            params.put(param.getParticipantWireName(), type.getName() + (param.getArrayDimension() == 1 ? "[]" : ""));
+                    }
+                    entries.put(scenario.getFuncName(), params);
+                    dispatch.append("      case ").append(quote(scenario.getFuncName())).append(": {\n")
+                            .append("        const participants = {\n");
+                    var args = new ArrayList<String>();
+                    for (var param : TsScenarios.parameters(scenario)) {
+                        String wire = quote(param.getParticipantWireName());
+                        dispatch.append("          ").append(wire).append(": ")
+                                .append(decode(param, "facts[" + wire + "]", "model_" + owner + ".")).append(",\n");
+                        args.add("participants[" + wire + "]");
+                    }
+                    boolean coordinated = TsRequests.coordinated(scenario);
+                    if (coordinated) args.add("request");
+                    dispatch.append("        };\n        return { participants, execute: (")
+                            .append(coordinated ? "request?: RequestContext" : "").append(") => service.")
+                            .append(scenario.getFuncName()).append("(").append(String.join(", ", args)).append(") };\n")
+                            .append("      }\n");
+                } else if (unit instanceof SppClass type && !(unit instanceof SppService) && type.getType() != null) {
+                    var facts = new LinkedHashMap<String, Object>();
+                    for (var field : type.getSppFieldList()) {
+                        if (field.getType() instanceof SppClass nested && nested.getType() != null) {
+                            if (field.getArrayDimension() <= 1)
+                                facts.put(field.getName(), List.of(nested.getName() + (field.getArrayDimension() == 1 ? "[]" : "")));
+                        } else if (field.getArrayDimension() == 0) {
+                            Object fallback = switch (field.getType().getName()) {
+                                case "int", "long", "decimal", "BigDecimal" -> 0;
+                                case "String" -> "";
+                                case "boolean" -> false;
+                                default -> field.getType() instanceof SppEnum enumeration && !enumeration.getItems().isEmpty()
+                                        ? enumeration.getItems().getFirst().getWireValue() : null;
+                            };
+                            if (fallback != null) facts.put(field.getName(), fallback);
+                        }
+                    }
+                    types.put(type.getName(), facts);
+                }
+            }
+            models.put(domain.getName(), types);
+            scenarios.put(domain.getName(), entries);
+            dispatch.append("    }\n  }\n");
+        }
+        return imports + """
+                import type { Kysely } from 'kysely';
+                import type { Database } from '../src/repository';
+                import { inputObject, type Input } from '../src/wire';
+
+                type Default = string | number | boolean | readonly [string];
+                const models: Record<string, Record<string, Record<string, Default>>> = %s;
+                const scenarios: Record<string, Record<string, Record<string, string>>> = %s;
+
+                export function defaultFixture(domain: string, type: string, value: unknown): unknown {
+                  if (type.endsWith('[]')) {
+                    if (value === undefined) return [];
+                    if (!Array.isArray(value)) return value;
+                    return value.map(item => defaultFixture(domain, type.slice(0, -2), item));
+                  }
+                  const source = inputObject(value);
+                  const fields = { ...source };
+                  for (const [key, fallback] of Object.entries(models[domain][type] ?? {})) {
+                    if (Array.isArray(fallback)) {
+                      if (source[key] != null) fields[key] = defaultFixture(domain, fallback[0], source[key]);
+                    } else if (!Object.hasOwn(source, key)) fields[key] = fallback;
+                  }
+                  return fields;
+                }
+
+                export function defaultParticipants(domain: string, scenario: string, input: Input): Input {
+                  const facts = { ...input };
+                  for (const [name, type] of Object.entries(scenarios[domain][scenario] ?? {}))
+                    facts[name] = defaultFixture(domain, type, input[name]);
+                  return facts;
+                }
+
+                export function bindFixture(db: Kysely<Database>, domain: string, scenario: string, input: Input): {
+                  participants: Record<string, unknown>;
+                  execute: (request?: %s) => Promise<Record<string, unknown>>;
+                } {
+                  const facts = defaultParticipants(domain, scenario, input);
+                %s
+                  throw new Error('Unknown scenario ' + domain + '.' + scenario);
+                }
+                """.formatted(json(models), json(scenarios), usesRequestContext ? "RequestContext" : "never", dispatch);
+    }
+
     static List<SuiteSource> readSuites(Path tests, Set<String> domains) throws IOException, CompilationException {
         try (var files = Files.walk(tests)) {
             var inputs = new ArrayList<SuiteSource>();

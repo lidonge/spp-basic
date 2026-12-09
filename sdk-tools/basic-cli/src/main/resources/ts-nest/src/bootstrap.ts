@@ -38,6 +38,7 @@ export async function createApp(
   db: Kysely<Database>,
   envelope = false,
   testControllers: Type[] = [],
+  webAssets?: string,
 ) {
   @Module({
     controllers: envelope
@@ -51,6 +52,7 @@ export async function createApp(
     bodyParser: false,
     logger: false,
   });
+  if (envelope && webAssets) app.use(express.static(webAssets));
   app.use(express.json({ reviver: preserveNumber }));
   app.useGlobalFilters(new ProblemFilter(rejectionStatuses, fallbackStatus));
   return app;

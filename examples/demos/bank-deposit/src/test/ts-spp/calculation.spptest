@@ -1,0 +1,11 @@
+domain bankdeposit;
+application bankDeposit;
+
+test "negativeCashIsRejectedBeforeCalculation" scenario previewDeposit {
+    request {
+        depositRequest = {
+            amount = -1;
+        };
+    };
+    expect rejected E1095;
+}

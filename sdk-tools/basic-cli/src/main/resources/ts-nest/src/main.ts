@@ -5,6 +5,8 @@ async function main() {
   const app = await createApp(
     db,
     process.env.SPP_WEB_ENVELOPE_ENABLED === "true",
+    [],
+    process.env.SPP_WEB_ASSET_DIRECTORY,
   );
   app.enableShutdownHooks();
   app.getHttpServer().once("close", () => void db.destroy());

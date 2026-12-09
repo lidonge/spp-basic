@@ -16,7 +16,8 @@ Run `npm run format` to format the generated sources and tests.
 
 APP resource endpoints are public. The participant envelope for
 `.spptest` is disabled by default. Enable it with
-`SPP_WEB_ENVELOPE_ENABLED=true`.
+`SPP_WEB_ENVELOPE_ENABLED=true`. Set `SPP_WEB_ASSET_DIRECTORY` to serve an
+existing web client from the same server when the envelope is enabled.
 
 This project uses LOCAL transactions on a single PostgreSQL connection per
 source transaction. It requires neither a distributed coordinator nor the

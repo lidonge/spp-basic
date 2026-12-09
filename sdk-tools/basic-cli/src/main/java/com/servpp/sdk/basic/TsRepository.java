@@ -145,14 +145,14 @@ final class TsRepository {
             String modelName = table.model().getName();
             String file = "storage/" + modelName;
             var body = new StringBuilder("""
-                    import type { Kysely } from 'kysely';
+                    import { sql, type Kysely } from 'kysely';
                     import { randomUUID } from 'node:crypto';
                     import { decimal } from '../decimal';
                     import { writeDateColumn } from '../dates';
                     import * as model from '../model';
                     import { Rejection } from '../problem';
                     import { canonicalBlank, decodeStoredText, encodeStoredText } from '../text';
-                    import { confirmIdentity, readStoredJson, rememberStorageIdentity, storageIdentity, writeStoredJson } from '../wire';
+                    import { confirmIdentity, readStoredJson, rememberStorageIdentity, rememberStorageRevision, storageIdentity, storageRevision, writeStoredJson } from '../wire';
                     import type { Database } from './database';
                     import { required, storageError } from './errors';
 
@@ -183,19 +183,26 @@ final class TsRepository {
 
     private void emitTable(StringBuilder ts, Table table) throws CompilationException {
         boolean linked = table.relationships() != null;
+        // A quantum write advances the PostgreSQL row revision inside the current transaction.
+        boolean revision = !table.hasQuantum();
+        String revisionKey = revision ? storageKey(table) : null;
         String model = table.model().getName();
         String argument = "(db: Kysely<Database>, value: model." + model;
         ts.append("export async function find").append(model).append(argument).append(", lock = false) {\n");
         ts.append("  confirmIdentity(value, false);\n");
+        if (revision) ts.append("  rememberStorageRevision(value, null);\n");
         var missingKeys = new ArrayList<String>();
         for (var key : table.keys())
             missingKeys.add("(" + keyValue(table, key, fact("value", key.property())) + ") === null");
         ts.append("  if (").append(String.join(" || ", missingKeys)).append(") return false;\n");
-        ts.append("  const query = db.selectFrom(").append(table.name()).append(").selectAll()\n")
-                .append(where(table)).append(";\n")
+        ts.append("  const query = db.selectFrom(").append(table.name()).append(").selectAll()\n");
+        if (revision) ts.append("    .select(sql<string>`xmin::text`.as('sppRevision'))\n");
+        ts.append(where(table)).append(";\n")
                 .append("  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();\n")
                 .append("  if (!row) return false;\n");
         ts.append("  hydrate").append(model).append("(value, row);\n");
+        if (revision) ts.append("  rememberStorageRevision(value, { key: ").append(revisionKey)
+                .append(", revision: row.sppRevision });\n");
         if (linked) ts.append("  await readPerformers(db, value, row[").append(table.key().name()).append("]);\n");
         ts.append("  confirmIdentity(value, true);\n")
                 .append("  return true;\n}\n\n")
@@ -248,21 +255,40 @@ final class TsRepository {
             ts.append("export async function update").append(model).append(argument).append(") {\n")
                     .append("  try {\n");
             writeKeys(ts, table);
-            ts.append("    const result = await db.updateTable(").append(table.name()).append(").set({\n");
+            ts.append("    const query = db.updateTable(").append(table.name()).append(").set({\n");
             for (var column : ordinary)
                 ts.append("      ").append(column.name()).append(": ").append(encode(table, column, column.required())).append(",\n");
             if (table.performer() != null)
                 ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
                         .append(table.performer().property()).append("),\n");
-            ts.append("    })\n").append(where(table)).append(".executeTakeFirst();\n")
+            ts.append("    })\n").append(where(table)).append(";\n");
+            if (revision) {
+                emitRevisionCheck(ts, revisionKey);
+                ts.append("""
+                        const result = await checked.returning(sql<string>`xmin::text`.as('sppRevision')).executeTakeFirst();
+                        if (!result) throw new Rejection(previous === null ? 'PERSISTENCE_NOT_FOUND' : 'PERSISTENCE_VERSION_CONFLICT');
+                        rememberStorageRevision(value, { key, revision: result.sppRevision });
+                        """);
+            }
+            else ts.append("    const result = await query.executeTakeFirst();\n")
                     .append("    if (result.numUpdatedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n");
             if (linked) ts.append("    const id = required(storageIdentity(value));\n")
                     .append("    await deletePerformers(db, id);\n    await insertPerformers(db, value, id);\n");
             ts.append("  } catch (error) {\n    storageError(error);\n  }\n}\n\n");
         }
         ts.append("export async function delete").append(model).append(argument).append(") {\n")
-                .append("  const result = await db.deleteFrom(").append(table.name()).append(")\n")
-                .append(where(table)).append(".executeTakeFirst();\n")
+                .append("  const query = db.deleteFrom(").append(table.name()).append(")\n")
+                .append(where(table)).append(";\n");
+        if (revision) {
+            emitRevisionCheck(ts, revisionKey);
+            ts.append("""
+                    const result = await checked.executeTakeFirst();
+                    if (result.numDeletedRows !== 1n)
+                      throw new Rejection(previous === null ? 'PERSISTENCE_NOT_FOUND' : 'PERSISTENCE_VERSION_CONFLICT');
+                    rememberStorageRevision(value, null);
+                    """);
+        }
+        else ts.append("  const result = await query.executeTakeFirst();\n")
                 .append("  if (result.numDeletedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n");
         if (linked) ts.append("  await deletePerformers(db, required(storageIdentity(value)));\n");
         ts.append("}\n");
@@ -319,11 +345,31 @@ final class TsRepository {
                 + TsBlank.write(policy, column.field()) + ")";
     }
 
+    private static void emitRevisionCheck(StringBuilder ts, String key) {
+        ts.append("    const key = ").append(key).append(";\n")
+                .append("""
+                        const previous = storageRevision(value);
+                        if (previous !== null && previous.key !== key) throw new Rejection('PERSISTENCE_READ_REVISION_REQUIRED');
+                        const checked = previous === null ? query : query.where(sql<string>`xmin::text`, '=', previous.revision);
+                        """);
+    }
+
+    private String storageKey(Table table) throws CompilationException {
+        var fields = new ArrayList<String>();
+        fields.add(table.name());
+        for (var field : table.keys()) fields.add(encodedKey(table, field));
+        return "JSON.stringify([" + String.join(", ", fields) + "])";
+    }
+
+    private String encodedKey(Table table, Column key) throws CompilationException {
+        String value = keyValue(table, key, fact("value", key.property()));
+        return encodeValue(table, key, "required(" + value + ")", false);
+    }
+
     private String where(Table table) throws CompilationException {
         var predicates = new ArrayList<String>();
         for (var key : table.keys()) {
-            String value = keyValue(table, key, fact("value", key.property()));
-            predicates.add("    .where(" + key.name() + ", '=', " + encodeValue(table, key, "required(" + value + ")", false) + ")");
+            predicates.add("    .where(" + key.name() + ", '=', " + encodedKey(table, key) + ")");
         }
         return String.join("\n", predicates);
     }

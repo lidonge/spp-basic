@@ -134,6 +134,25 @@ export function sameIdentity(
 
 const storageIdentities = new WeakMap<object, string>();
 
+export interface StorageRevision {
+  key: string;
+  revision: string;
+}
+
+const storageRevisions = new WeakMap<object, StorageRevision>();
+
+export function storageRevision(value: object): StorageRevision | null {
+  return storageRevisions.get(value) ?? null;
+}
+
+export function rememberStorageRevision(
+  value: object,
+  revision: StorageRevision | null,
+) {
+  if (revision === null) storageRevisions.delete(value);
+  else storageRevisions.set(value, revision);
+}
+
 export function storageIdentity(value: object): string | null {
   return storageIdentities.get(value) ?? null;
 }
@@ -158,13 +177,19 @@ export function readStoredJson<T>(
   value: string,
   decode: (input: unknown) => T,
 ): T {
-  const input: unknown = JSON.parse(value);
+  return readStoredFact(JSON.parse(value), decode);
+}
+
+export function readStoredFact<T>(
+  input: unknown,
+  decode: (input: unknown) => T,
+): T {
   const decoded = decode(input);
-  restoreStorageIdentities(decoded, input);
+  restoreStoredFacts(decoded, input);
   return decoded;
 }
 
-function restoreStorageIdentities(decoded: unknown, input: unknown) {
+function restoreStoredFacts(decoded: unknown, input: unknown) {
   if (
     decoded === null ||
     typeof decoded !== "object" ||
@@ -173,10 +198,17 @@ function restoreStorageIdentities(decoded: unknown, input: unknown) {
     DecimalValue.isDecimal(decoded)
   )
     return;
-  const identity = (input as Input).sppStorageIdentity;
-  if (typeof identity === "string") rememberStorageIdentity(decoded, identity);
+  const stored = input as Input;
+  if (typeof stored.sppStorageIdentity === "string")
+    rememberStorageIdentity(decoded, stored.sppStorageIdentity);
+  if (
+    Object.hasOwn(decoded, "resultInfo") &&
+    stored.resultInfo &&
+    typeof stored.resultInfo === "object"
+  )
+    Reflect.set(decoded, "resultInfo", stored.resultInfo);
   for (const [key, fact] of Object.entries(decoded))
-    restoreStorageIdentities(fact, (input as Input)[key]);
+    restoreStoredFacts(fact, (input as Input)[key]);
 }
 
 export function copyFacts<T>(value: T): T {

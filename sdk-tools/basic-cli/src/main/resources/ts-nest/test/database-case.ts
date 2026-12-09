@@ -24,7 +24,12 @@ export async function databaseCase(
   try {
     await admin.schema.createSchema(schema).execute();
     await sql.raw(await ddl).execute(db);
-    app = await createApp(db, true, testControllers);
+    app = await createApp(
+      db,
+      true,
+      testControllers,
+      process.env.SPP_WEB_ASSET_DIRECTORY,
+    );
     const outcomes = new Map<string, unknown>();
     app.use((_req: unknown, _res: unknown, next: () => void) =>
       withProviderFakes(domain, outcomes, next),
@@ -55,7 +60,7 @@ export class TestCase {
   };
 
   constructor(
-    private readonly base: string,
+    readonly address: string,
     readonly db: Kysely<Database>,
     private readonly hasJournal: boolean,
     private readonly outcomes: Map<string, unknown>,
@@ -115,7 +120,11 @@ export class TestCase {
     const headers = new Headers();
     if (body !== undefined) headers.set("content-type", "application/json");
     if (this.language) headers.set("accept-language", this.language);
-    const response = await fetch(this.base + path, { method, headers, body });
+    const response = await fetch(this.address + path, {
+      method,
+      headers,
+      body,
+    });
     this.response = {
       status: response.status,
       body: JSON.parse(await response.text(), preserveNumber),
@@ -201,6 +210,7 @@ export class TestCase {
     let value: unknown = this.response?.projected
       ? this.response.body
       : this.response?.body.participants;
+    if (!path) return value;
     for (const part of path.replace(/\[(\d+)\]/g, ".$1").split(".")) {
       if (part === "size" && Array.isArray(value)) value = value.length;
       else value = inputAt(value, [part]);

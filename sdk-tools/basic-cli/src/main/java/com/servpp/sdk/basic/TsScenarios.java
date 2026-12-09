@@ -72,7 +72,7 @@ final class TsScenarios {
         ts.insert(0, "import { randomUUID } from 'node:crypto';\n");
         if (repository.hasQuantum()) ts.insert(0, "import { Settlement, type Leg } from './settlement';\n");
         if (scenarios.stream().anyMatch(TsRequests::coordinated))
-            ts.insert(0, "import { coordinate, coordinateLocal, type RequestContext } from './requests';\nimport { inputAt } from './wire';\n");
+            ts.insert(0, "import { coordinate, coordinateLocal, type RequestContext } from './requests';\nimport { inputAt, readStoredFact } from './wire';\n");
         if (scenarios.stream().anyMatch(SppScenario::isUsesSystemResult))
             ts.insert(0, "import { transactionOutcome, newResultInfo } from './outcome';\n");
         for (var scenario : scenarios) emitScenario(ts, scenario);
@@ -117,13 +117,8 @@ final class TsScenarios {
             output.add(wire.equals(argument) ? argument : quote(wire) + ": " + argument);
             if (coordinated) {
                 String input = "inputAt($reply, [" + quote(wire) + "])";
-                String decoded = decode(participant, input, "model.");
-                if (participant.getArrayDimension() == 0 && participant.getType() instanceof SppClass model
-                        && model.getField("resultInfo") != null && model.getField("resultInfo").isSystemResult()) {
-                    decoded = "Object.assign(" + decoded + ", { resultInfo: model.readResultInfo(inputAt("
-                            + input + ", ['resultInfo'])) }) as model." + model.getName();
-                }
-                replay.add(quote(wire) + ": " + decoded);
+                replay.add(quote(wire) + ": readStoredFact(" + input + ", ($fact) => "
+                        + decode(participant, "$fact", "model.") + ")");
             }
         }
         String reply = "{ " + String.join(", ", output) + " }";
@@ -537,11 +532,24 @@ final class TsScenarios {
                 .append(String.join(", ", participants)).append("], resultInfo, async (trx) => {\n");
         emitSteps(ts, scenario, transactionSteps(scenario, failure.getTransaction()), indent + "    ", true, identities, db, null);
         emitCompletion(ts, indent + "    ", scenario, completion, failure);
-        ts.append(indent).append("  }, async () => {\n");
+        ts.append(indent).append("  }, async ($rolledBack) => {\n");
         for (int index = 0; index < flags.size(); index++)
-            ts.append(indent).append("    ").append(flags.get(index)).append(" = $flags[").append(index).append("];\n");
+            ts.append(indent).append("    if ($rolledBack) ")
+                    .append(flags.get(index)).append(" = $flags[").append(index).append("];\n");
         ts.append(indent).append("    ").append(contract).append(".resultInfo = resultInfo;\n");
-        emitSteps(ts, scenario, failure.getFailureHandler().getSppServiceCallList(), indent + "    ", false, identities, db, null);
+        var disposition = failure.getFailureHandler().getSppServiceCallList();
+        if (completion == null) {
+            emitSteps(ts, scenario, disposition, indent + "    ", false, identities, db, null);
+        } else {
+            ts.append(indent).append("    await ").append(db).append(".transaction().execute(async (trx) => {\n");
+            emitSteps(ts, scenario, disposition, indent + "      ", true, identities, db, null);
+            ts.append(indent).append("      if ($rolledBack) {\n")
+                    .append(indent).append("        resultInfo.handled = true;\n")
+                    .append(indent).append("        await $confirm(trx, ")
+                    .append(completion.boundary() == failure ? completion.reply() : "null").append(");\n")
+                    .append(indent).append("      }\n")
+                    .append(indent).append("    });\n");
+        }
         ts.append(indent).append("  });\n").append(indent).append("}\n");
     }
 
