@@ -1,0 +1,19 @@
+domain wires;
+test "Known code retains its wire representation" scenario classify {
+    request { probe = { input = "R" } }
+    expect accepted;
+    expect reply.probe.decoded == "R";
+    expect reply.probe.fallback == false;
+}
+test "Unknown code retains its wire value and classifies as other" scenario classify {
+    request { probe = { input = "legacy" } }
+    expect accepted;
+    expect reply.probe.decoded == "legacy";
+    expect reply.probe.fallback == true;
+}
+test "Null code selects the missing member" scenario classify {
+    request { probe = { input = null } }
+    expect accepted;
+    expect reply.probe.decoded == "MISSING";
+    expect reply.probe.fallback == false;
+}

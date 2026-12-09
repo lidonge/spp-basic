@@ -2,6 +2,7 @@ package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.SppClass;
+import com.servpp.lang.models.SppEnum;
 import com.servpp.lang.models.SppParameter;
 import com.servpp.lang.models.SppPrefab;
 import com.servpp.lang.models.SppService;
@@ -139,7 +140,17 @@ final class SpringExpressions {
                 base.setValue(reference.getValue().substring(0, reference.getValue().lastIndexOf('.')));
                 yield "SppDates.required(" + path(base, false) + ").with(java.time.temporal.TemporalAdjusters.lastDayOfMonth())";
             }
-            case Reference reference -> path(reference, false);
+            case Reference reference -> {
+                String referenceValue = path(reference, false);
+                var resolved = field(reference);
+                if (resolved.getArrayDimension() == 0 && resolved.getType() instanceof SppEnum enumeration
+                        && enumeration.getMissingItem() != null)
+                    referenceValue = "Objects.requireNonNullElse(" + referenceValue + ", " + identifier(enumeration.getName())
+                            + "." + identifier(enumeration.getMissingItem().getName()) + ")";
+                yield referenceValue;
+            }
+            case EnumConstruction construction -> identifier(construction.getReturnType().getName())
+                    + ".fromCode(" + value(construction.getCode()) + ")";
             case ParticipantConstruction constructor -> construct(constructor);
             case CalculationFunction function when function.getName().equals("isGregorianDate") ->
                     "SppDates.isGregorianDate(" + decimal(function.getArguments().getFirst()) + ")";
@@ -201,8 +212,14 @@ final class SpringExpressions {
                 return negate + "SppParticipants.sameIdentity(" + value(left) + ", "
                         + value(right) + ", " + keys + ")";
             }
-            if (equality)
+            if (equality) {
+                SppEnum enumeration = left.getReturnType() instanceof SppEnum type ? type
+                        : right.getReturnType() instanceof SppEnum type ? type : null;
+                if (enumeration != null && enumeration.preservesUnknownWireValues() && !isNull(left) && !isNull(right))
+                    return (operator.equals("!=") ? "!" : "") + identifier(enumeration.getName())
+                            + ".sameMember(" + value(left) + ", " + value(right) + ")";
                 return (operator.equals("!=") ? "!" : "") + "Objects.equals(" + value(left) + ", " + value(right) + ")";
+            }
         }
         throw unsupported("operator " + operator + " in " + service.getFuncName());
     }

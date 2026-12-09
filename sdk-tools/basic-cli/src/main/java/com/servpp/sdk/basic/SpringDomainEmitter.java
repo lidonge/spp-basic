@@ -599,75 +599,163 @@ final class SpringDomainEmitter {
     }
 
     private void emitEnum(SppEnum enumeration) throws IOException, CompilationException {
+        String name = identifier(enumeration.getName());
         var declarations = new ArrayList<String>();
         var cases = new ArrayList<String>();
         boolean wireCodes = customWireCodes(enumeration);
+        boolean open = enumeration.preservesUnknownWireValues();
         for (var item : enumeration.getItems()) {
-            if (item.getFallback() != null)
-                throw unsupported("enum wire fallback in " + enumeration.getName());
             String member = identifier(item.getName());
             declarations.add(member + (wireCodes ? "(" + quote(item.getWireValue()) + ")" : ""));
             cases.add("            case " + item.getWireValues().stream().map(SpringDomainEmitter::quote)
                     .collect(Collectors.joining(", ")) + " -> " + member + ";");
         }
-        String name = identifier(enumeration.getName());
         String members = "    " + String.join(",\n    ", declarations);
         if (!wireCodes) {
-            project.javaFile(pkg, name, "public enum " + name + " {\n" + members + "\n}\n");
+            project.javaFile(pkg, name, """
+                    public enum %1$s {
+                    %2$s;
+
+                        public static %1$s fromCode(String code) {
+                            if (code == null) throw new IllegalArgumentException("Missing %1$s code");
+                            return valueOf(code);
+                        }
+                    }
+                    """.formatted(name, members));
             return;
         }
-        project.javaFile(pkg, name, """
-                public enum %s {
-                %s;
 
-                    private final String code;
+        var java = new StringBuilder();
+        var missing = enumeration.getMissingItem();
+        boolean decodeJsonNull = missing != null && missing.getFallback() != null;
+        if (decodeJsonNull)
+            line(java, 0, "@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = " + name + ".CodeDeserializer.class)");
+        if (open) emitOpenEnum(java, enumeration, name);
+        else {
+            line(java, 0, "public enum " + name + " {");
+            java.append(members).append(";\n\n");
+            line(java, 1, "private final String code;");
+            line(java, 1, name + "(String code) { this.code = code; }");
+        }
+        java.append('\n');
+        line(java, 1, "@com.fasterxml.jackson.annotation.JsonValue");
+        line(java, 1, "public String code() { return code; }");
+        java.append('\n');
+        if (!open) {
+            line(java, 1, "@com.fasterxml.jackson.annotation.JsonCreator");
+            line(java, 1, "public static " + name + " fromValue(String code) { return decode(code, true); }");
+        }
+        line(java, 1, "public static " + name + " fromCode(String code) { return decode(code, false); }");
+        java.append('\n');
+        line(java, 1, "private static " + name + " decode(String code, boolean allowOther) {");
+        if (missing != null) line(java, 2, "if (code == null) return " + identifier(missing.getName()) + ";");
+        else line(java, 2, "if (code == null) throw new IllegalArgumentException(" + quote("Missing " + name + " code") + ");");
+        line(java, 2, "return switch (code) {");
+        java.append(String.join("\n", cases)).append('\n');
+        String invalid = "throw new IllegalArgumentException(" + quote("Unknown " + name + " code ") + " + code);";
+        if (open) {
+            line(java, 3, "default -> new " + name + "(" + identifier(enumeration.getOtherItem().getName()) + ".member, code);");
+        } else if (enumeration.getOtherItem() != null) {
+            line(java, 3, "default -> {");
+            line(java, 4, "if (allowOther) yield " + identifier(enumeration.getOtherItem().getName()) + ";");
+            line(java, 4, invalid);
+            line(java, 3, "}");
+        } else line(java, 3, "default -> " + invalid);
+        line(java, 2, "};");
+        line(java, 1, "}");
 
-                    %s(String code) {
-                        this.code = code;
-                    }
+        if (decodeJsonNull) java.append("""
 
-                    @com.fasterxml.jackson.annotation.JsonValue
-                    public String code() {
-                        return code;
-                    }
-
-                    @com.fasterxml.jackson.annotation.JsonCreator
-                    public static %s fromCode(String code) {
-                        if (code == null) return null;
-                        return switch (code) {
-                %s
-                            default -> throw new IllegalArgumentException("Unknown %s code " + code);
-                        };
-                    }
-
-                    public static final class CodeHandler extends org.apache.ibatis.type.BaseTypeHandler<%s> {
+                    public static final class CodeDeserializer extends com.fasterxml.jackson.databind.JsonDeserializer<%1$s> {
                         @Override
-                        public void setNonNullParameter(java.sql.PreparedStatement statement, int index, %s value,
+                        public %1$s getNullValue(com.fasterxml.jackson.databind.DeserializationContext context) {
+                            return fromCode(null);
+                        }
+
+                        @Override
+                        public %1$s deserialize(com.fasterxml.jackson.core.JsonParser parser,
+                                com.fasterxml.jackson.databind.DeserializationContext context) throws java.io.IOException {
+                            return decode(context.readValue(parser, String.class), true);
+                        }
+                    }
+                """.formatted(name));
+        java.append("""
+
+                    public static final class CodeHandler extends org.apache.ibatis.type.BaseTypeHandler<%1$s> {
+                        @Override
+                        public void setNonNullParameter(java.sql.PreparedStatement statement, int index, %1$s value,
                                                         org.apache.ibatis.type.JdbcType jdbcType) throws java.sql.SQLException {
                             statement.setString(index, value.code());
                         }
 
                         @Override
-                        public %s getNullableResult(java.sql.ResultSet result, String column) throws java.sql.SQLException {
-                            return fromCode(result.getString(column));
+                        public %1$s getNullableResult(java.sql.ResultSet result, String column) throws java.sql.SQLException {
+                            return fromStoredCode(result.getString(column));
                         }
 
                         @Override
-                        public %s getNullableResult(java.sql.ResultSet result, int column) throws java.sql.SQLException {
-                            return fromCode(result.getString(column));
+                        public %1$s getNullableResult(java.sql.ResultSet result, int column) throws java.sql.SQLException {
+                            return fromStoredCode(result.getString(column));
                         }
 
                         @Override
-                        public %s getNullableResult(java.sql.CallableStatement result, int column) throws java.sql.SQLException {
-                            return fromCode(result.getString(column));
+                        public %1$s getNullableResult(java.sql.CallableStatement result, int column) throws java.sql.SQLException {
+                            return fromStoredCode(result.getString(column));
+                        }
+
+                        private %1$s fromStoredCode(String code) {
+                            return code == null ? null : decode(code, true);
                         }
                     }
                 }
-                """.formatted(name, members, name, name, String.join("\n", cases), name, name, name, name, name, name));
+                """.formatted(name));
+        project.javaFile(pkg, name, java.toString());
+    }
+
+    private void emitOpenEnum(StringBuilder java, SppEnum enumeration, String name) throws CompilationException {
+        var members = new ArrayList<String>();
+        for (var item : enumeration.getItems()) members.add(identifier(item.getName()));
+        String kind = name.equals("Kind") || members.contains("Kind") ? "$Kind" : "Kind";
+        line(java, 0, "public final class " + name + " {");
+        line(java, 1, "public enum " + kind + " { " + String.join(", ", members) + " }");
+        java.append('\n');
+        for (int index = 0; index < members.size(); index++) {
+            String member = members.get(index);
+            line(java, 1, "public static final " + name + " " + member + " = new " + name
+                    + "(" + kind + "." + member + ", " + quote(enumeration.getItems().get(index).getWireValue()) + ");");
+        }
+        java.append("""
+
+                    private final %2$s member;
+                    private final String code;
+
+                    private %1$s(%2$s member, String code) {
+                        this.member = member;
+                        this.code = code;
+                    }
+
+                    public %2$s kind() { return member; }
+
+                    public static boolean sameMember(%1$s left, %1$s right) {
+                        return left == right || left != null && right != null && left.member == right.member;
+                    }
+
+                    @Override
+                    public boolean equals(Object other) {
+                        return other instanceof %1$s value && code.equals(value.code);
+                    }
+
+                    @Override
+                    public int hashCode() { return code.hashCode(); }
+
+                    @Override
+                    public String toString() { return code; }
+                """.formatted(name, kind));
     }
 
     private static boolean customWireCodes(SppEnum enumeration) {
-        return enumeration.getItems().stream().anyMatch(item -> !item.getWireValues().equals(List.of(item.getName())));
+        return enumeration.getMissingItem() != null
+                || enumeration.getItems().stream().anyMatch(item -> !item.getWireValues().equals(List.of(item.getName())));
     }
 
     record Column(SppField field, String property, String name, String type, boolean required) {

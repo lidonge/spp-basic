@@ -106,6 +106,22 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void preservesEnumFallbackWireValues() throws Exception {
+        Path source = temporary.newFolder("enum-fallback").toPath();
+        for (String name : List.of("wires.spp", "wires.app", "wires.spptest")) {
+            try (var input = getClass().getResourceAsStream("/spring-mybatis/enum-fallback/" + name)) {
+                Files.copy(Objects.requireNonNull(input, name), source.resolve(name));
+            }
+        }
+        Path output = temporary.getRoot().toPath().resolve("emitted");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString()});
+        String status = Files.readString(output.resolve("src/main/java/com/servpp/generated/wires/Status.java"));
+        assertTrue(status.contains("if (code == null) return MISSING;"));
+        assertTrue(status.contains("default -> new Status(OTHER.member, code);"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     @Test public void emitsSameTableTransferWithKeyOrderedLocks() throws Exception {
         Path source = temporary.newFolder("concurrent-source").toPath();
         Files.writeString(source.resolve("ledger.spp"), """
