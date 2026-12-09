@@ -374,7 +374,7 @@ final class SpringDomainEmitter {
 
                 """);
         java.append("import ").append(project.basePackage()).append(".BusinessException;\n\n");
-        for (String helper : List.of("SppMath", "SppDates", "SppCollections", "SppParticipants", "UnitOfWork", "NumberService")) {
+        for (String helper : List.of("SppMath", "SppDates", "SppText", "SppCollections", "SppParticipants", "UnitOfWork", "NumberService")) {
             if (uses(body, helper)) {
                 java.append("import ").append(project.basePackage()).append('.').append(helper).append(";\n");
                 project.domainUtility(helper, testService);

@@ -570,6 +570,12 @@ final class SpringProjectEmitter {
                         this.includeParticipants = includeParticipants;
                     }
 
+                    public static BusinessException textFailure(String code, String reason) {
+                        var rejection = new BusinessException(code);
+                        rejection.reason = reason;
+                        return rejection;
+                    }
+
                     public static BusinessException checkRejection(String code) {
                         var rejection = new BusinessException(code);
                         rejection.checkRejection = true;

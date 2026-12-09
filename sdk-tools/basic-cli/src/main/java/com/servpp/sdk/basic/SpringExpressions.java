@@ -82,7 +82,19 @@ final class SpringExpressions {
         boolean number = field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !isNull(right);
         String result = number ? decimal(right)
                 : right instanceof BlankLiteral ? "\"\"" : value(right);
+        if (number && Set.of("short", "int", "long", "BigInteger").contains(field.getType().getName())
+                && usesTextNumber(right))
+            result = "SppText.integral(" + result + ")";
         return number ? convertNumber(field, result) : result;
+    }
+
+    private static boolean usesTextNumber(IExpression expression) {
+        return switch (expression) {
+            case CalculationFunction call -> call.getName().equals("#") || call.getArguments().stream().anyMatch(SpringExpressions::usesTextNumber);
+            case ConditionalExpression choice -> usesTextNumber(choice.getWhenTrue()) || usesTextNumber(choice.getWhenFalse());
+            case OperationExpression operation -> usesTextNumber(operation.getLeft()) || usesTextNumber(operation.getRight());
+            case null, default -> false;
+        };
     }
 
     private String convertNumber(SppParameter field, String result) {
@@ -152,6 +164,20 @@ final class SpringExpressions {
             case EnumConstruction construction -> identifier(construction.getReturnType().getName())
                     + ".fromCode(" + value(construction.getCode()) + ")";
             case ParticipantConstruction constructor -> construct(constructor);
+            case CalculationFunction function when function.useQualifiedReference -> value(function.qualifiedReference);
+            case CalculationFunction function when function.getName().equals("isAsciiDigits") ->
+                    "SppText.isAsciiDigits(" + value(function.getArguments().getFirst()) + ")";
+            case CalculationFunction function when function.getName().equals("sameFacts") -> {
+                var arguments = function.getArguments();
+                var model = (SppClass) arguments.getFirst().getReturnType();
+                var types = new LinkedHashMap<String, String>();
+                factSchema(model, types);
+                yield "SppParticipants.sameFacts(" + value(arguments.getFirst()) + ", "
+                        + value(arguments.getLast()) + ", java.util.Map.ofEntries(" + String.join(", ", types.values()) + "))";
+            }
+            case CalculationFunction function when Set.of("<i>", "<i:j>", " in").contains(function.getName()) ->
+                    textFunction(function);
+            case CalculationFunction function when numeric(function) -> decimal(function);
             case CalculationFunction function when function.getName().equals("isGregorianDate") ->
                     "SppDates.isGregorianDate(" + decimal(function.getArguments().getFirst()) + ")";
             case CalculationFunction function when function.getName().equals("copy") && function.getArguments().size() == 1
@@ -163,7 +189,27 @@ final class SpringExpressions {
             case ConditionalExpression choice -> "(" + value(choice.getCondition()) + " ? "
                     + value(choice.getWhenTrue()) + " : " + value(choice.getWhenFalse()) + ")";
             case OperationExpression operation -> numeric(operation) ? decimal(operation) : operation(operation);
+            case CalculationFunction function -> throw unsupported("calculation function " + function.getName()
+                    + " in " + service.getFuncName());
             default -> throw unsupported("expression " + expression.getClass().getSimpleName() + " in " + service.getFuncName());
+        };
+    }
+
+    private String textFunction(CalculationFunction function) throws CompilationException {
+        var arguments = function.getArguments();
+        return switch (function.getName()) {
+            case "<i>" -> "SppText.at(" + value(arguments.getFirst()) + ", " + bound(arguments.get(1)) + ")";
+            case "<i:j>" -> "SppText.slice(" + value(arguments.getFirst()) + ", "
+                    + bound(arguments.get(1)) + ", " + bound(arguments.get(2)) + ")";
+            case " in" -> {
+                var whole = arguments.get(1);
+                var part = arguments.getFirst();
+                boolean collection = whole instanceof Reference reference ? field(reference).getArrayDimension() != 0
+                        : whole.getReturnType() != null && !"String".equals(whole.getReturnType().getName());
+                yield "SppText." + (collection ? "member" : "contains") + "(" + value(whole) + ", "
+                        + (collection && numeric(part) ? decimal(part) : value(part)) + ")";
+            }
+            default -> throw unsupported("text function " + function.getName());
         };
     }
 
@@ -188,6 +234,7 @@ final class SpringExpressions {
             return "SppDates.shift(" + value(left) + ", " + decimal(quantity.getArguments().getFirst())
                     + ", LocalDate::" + method + ")";
         }
+        if (operator.equals("~=")) return "SppText.equalsAsciiIgnoreCase(" + value(left) + ", " + value(right) + ")";
         if (operator.equals("!")) return "!(" + condition(right) + ")";
         if (Set.of("&&", "||").contains(operator))
             return "(" + condition(left) + " " + operator + " " + condition(right) + ")";
@@ -306,6 +353,8 @@ final class SpringExpressions {
             return "Formulas." + identifier(name) + "(" + String.join(", ", arguments) + ")";
         }
         return switch (name) {
+            case "#" -> "SppText.number(" + value(args.getFirst()) + ")";
+            case "parseUnsignedInteger" -> "SppText.parseUnsignedInteger(" + value(args.getFirst()) + ")";
             case "min", "max" -> decimal(args.getFirst()) + "." + name + "(" + decimal(args.get(1)) + ")";
             case "floor", "ceil" -> round(name, args.getFirst(), null);
             case "roundHalfUp", "roundHalfEven", "roundDown", "roundUp" -> round(name, args.getFirst(), args.get(1));
@@ -421,7 +470,7 @@ final class SpringExpressions {
         if (expression instanceof CalculationFunction function) {
             String name = function.getName();
             return Set.of("abs", ".abs", ".ln", ".round", "min", "max", "floor", "ceil", "roundDown", "roundUp",
-                    "roundHalfUp", "roundHalfEven", "dateYear", "dateMonth", "dateDay", "dateEpochDay").contains(name)
+                    "roundHalfUp", "roundHalfEven", "#", "parseUnsignedInteger", "dateYear", "dateMonth", "dateDay", "dateEpochDay").contains(name)
                     || service.getDeclaringDomain() != null && service.getDeclaringDomain().findPrefab(name) != null;
         }
         return expression != null && expression.getReturnType() != null && numeric(expression.getReturnType().getName());
