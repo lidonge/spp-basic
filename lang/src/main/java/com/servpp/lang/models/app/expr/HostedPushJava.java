@@ -40,6 +40,7 @@ public final class HostedPushJava {
     private record SplitInfo(List<SppLocalVar> parameters, PushSchedulePlan plan, Map<String, SppLocalVar> scope) { }
     private final Map<String, SplitInfo> splitInfo = new LinkedHashMap<>();
     private final Map<String, Integer> splitCarry = new LinkedHashMap<>();
+    private final Set<String> publishableBook = new java.util.HashSet<>();
     private boolean bookDispatch;
     private final StringBuilder entryText = new StringBuilder();
     /** Entry transfer fields as "Type_slot": the credited ones and the debited ones, and their member names. */
@@ -155,6 +156,7 @@ public final class HostedPushJava {
         var splitText = new StringBuilder();
         var entryDispatch = new StringBuilder();
         var bookDispatchText = new StringBuilder();
+        var publishDispatch = new StringBuilder();
         var splitNames = new StringBuilder();
         for (var split : splitCarry.keySet()) {
             var info = splitInfo.get(split);
@@ -167,6 +169,9 @@ public final class HostedPushJava {
             splitNames.append("if (").append(quote(split)).append(".equals(service)) return true;\n");
             entryDispatch.append("if (").append(quote(split)).append(".equals(service)) return entry_")
                     .append(javaName(split)).append("(").append(args).append(");\n");
+            if (publishableBook.contains(split))
+                publishDispatch.append("if (").append(quote(split)).append(".equals(service)) { book_")
+                        .append(javaName(split)).append("(").append(args).append(", carry); return true; }\n");
             bookDispatchText.append("if (").append(quote(split)).append(".equals(service)) {\n");
             bookDispatch = true;
             dispatch(bookDispatchText, info.parameters(), info.plan(), info.scope());
@@ -180,6 +185,15 @@ public final class HostedPushJava {
                     .append(entryDispatch).append("throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n")
                     .append("    public void executeBook(String service, Object[] arguments, Object[] carry, HostedPushInvocation call) {\n")
                     .append(bookDispatchText).append("throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n");
+            if (!publishDispatch.isEmpty()) {
+                splitText.append("    public boolean publishesBook(String service) {\n");
+                for (var service : splitCarry.keySet())
+                    if (publishableBook.contains(service))
+                        splitText.append("if (").append(quote(service)).append(".equals(service)) return true;\n");
+                splitText.append("return false;\n}\n")
+                        .append("    public boolean publishBook(String service, Object[] arguments, Object[] carry, HostedPushInvocation call) {\n")
+                        .append(publishDispatch).append("return false;\n}\n");
+            }
         }
         var retiring = retirementTypes();
         var retirement = retirementMethods(retiring);
@@ -275,6 +289,8 @@ public final class HostedPushJava {
                 }
             }
             boolean first = step == plan.steps().get(0);
+            if (bookDispatch && first && publishableBook.contains(step.service().getFuncName()))
+                out.append("if (!call.bookPublished()) ");
             out.append(bookDispatch && first ? "book_" : "run_").append(javaName(step.service().getFuncName())).append("(call");
             for (String name : step.arguments()) out.append(", ").append(variable(name, false));
             out.append(bookDispatch && first ? ", carry);\n" : ");\n");
@@ -2221,6 +2237,14 @@ public final class HostedPushJava {
             }
         }
         if (pieces.stream().noneMatch(Piece::book) || pieces.stream().allMatch(Piece::book)) return;
+        // A book publication consists of a price-level lookup/create, its item append and the owner's fresh append.
+        // Other split shapes continue to run their book part on the matching thread.
+        var book = pieces.stream().filter(Piece::book).map(Piece::text).toList();
+        if (carry.size() == 1 && book.size() == 4 && book.get(0).contains(" = lookup_")
+                && book.get(1).contains("call.appendWord(") && book.get(1).contains(", true, true);")
+                && book.get(2).contains("call.appendWord(") && book.get(2).contains(", false, true);")
+                && book.get(3).contains("call.append(") && book.get(3).contains(", null, false, true);"))
+            publishableBook.add(service.getFuncName());
         String methodName = javaName(service.getFuncName());
         out.append("private static Object[] entry_").append(methodName).append("(HostedPushInvocation call").append(parameters).append(") {\n");
         for (var piece : pieces) if (!piece.book()) out.append(piece.text());
@@ -2230,17 +2254,24 @@ public final class HostedPushJava {
         for (int i = 0; i < carry.size(); i++)
             out.append(carryType.get(carry.get(i))).append(" ").append(carry.get(i)).append(" = (")
                     .append(carryType.get(carry.get(i))).append(") carry[").append(i).append("];\n");
-        for (var piece : pieces) if (piece.book()) out.append(piece.text());
+        boolean publishes = publishableBook.contains(service.getFuncName());
+        for (var piece : pieces) {
+            if (!piece.book()) continue;
+            out.append(publishes && piece.text().equals(book.getFirst())
+                    ? piece.text().replace(" = lookup_", " = call.publishingBook() ? null : lookup_")
+                    : piece.text());
+        }
         var typed = new ArrayList<>(scope.entrySet());
         boolean retires = typed.stream().anyMatch(parameter -> parameter.getValue().getType() instanceof SppClass type
                 && participant(type) && mayRetire(type, new java.util.HashSet<>()));
+        if (retires && publishes) out.append("if (!call.publishingBook()) {\n");
         if (retires) out.append("if (call.fast()) call.retireWritten(); else {\ncall.beginRetirement();\n");
         for (var parameter : typed) {
             if (parameter.getValue().getType() instanceof SppClass type && participant(type)
                     && mayRetire(type, new java.util.HashSet<>()))
                 out.append("retire_").append(javaName(type.getName())).append("(call, ").append(parameter.getKey()).append(");\n");
         }
-        if (retires) out.append("}\n");
+        if (retires) out.append(publishes ? "}\n}\n" : "}\n");
         out.append("}\n");
         splitCarry.put(service.getFuncName(), carry.size());
     }

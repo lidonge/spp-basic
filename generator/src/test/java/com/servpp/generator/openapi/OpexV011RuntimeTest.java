@@ -90,6 +90,9 @@ public class OpexV011RuntimeTest {
         assertTrue(pushed.contains("call.beforeWord("));
         assertTrue(pushed.contains("call.beforeWide("));
         assertTrue(pushed.contains("call.output(0,"));
+        assertTrue(pushed.contains("boolean publishesBook(String service)"));
+        assertTrue(pushed.contains("if (!call.bookPublished()) book_recordBuy("));
+        assertTrue(pushed.contains("if (!call.bookPublished()) book_recordSell("));
         assertFalse(pushed.contains("call.step()"));
         assertFalse(pushed.contains("call.read("));
         var schema = JSON.readTree(root.resolve("resources/META-INF/spp/domains/opexv11/push-groups.json").toFile());
