@@ -31,6 +31,7 @@ final class SpringDomainEmitter {
     private final String pkg;
     private final List<SppScenario> scenarios;
     private final Map<String, Table> tables = new LinkedHashMap<>();
+    private final Map<SppService, List<PersistenceWrite>> persistenceWrites = new LinkedHashMap<>();
     private final Map<SppService, List<BoundQuery>> boundQueries = new LinkedHashMap<>();
     private final Map<SppService, RepositoryQuery> repositoryQueries = new LinkedHashMap<>();
     private final Set<Table> transferSources = new HashSet<>();
@@ -79,6 +80,12 @@ final class SpringDomainEmitter {
             });
         }
 
+        for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
+            if (unit instanceof SppService service && needsExplicitPersistence(service))
+                project.lower(domain.getName() + "." + service.getFuncName(),
+                        () -> persistenceWrites.put(service, persistenceWrites(service)));
+        }
+
         for (var table : domain.getRuleBlock().getAllTables().values()) {
             var direct = table.getPrimaryKeys().stream().map(key -> key.getObjectPath())
                     .filter(path -> !path.contains(".") && table.getEntity().getField(path) != null
@@ -116,6 +123,7 @@ final class SpringDomainEmitter {
         variant.testService = true;
         variant.production = this;
         variant.tables.putAll(tables);
+        variant.persistenceWrites.putAll(persistenceWrites);
         variant.boundQueries.putAll(boundQueries);
         variant.emitService();
         testImports.addAll(variant.testImports);
@@ -499,8 +507,6 @@ final class SpringDomainEmitter {
         reportIf(!scope.getPersistenceVersions().isEmpty(), "explicit APP persistence versioning" + location);
         reportIf(!scope.getObjectSnapshotRules().isEmpty(), "APP object snapshot rule" + location);
         reportIf(!scope.getRecordValues().isEmpty(), "APP record-level value producer" + location);
-        reportIf(!service.isImplicitParticipantCrud() && !scope.getPersistenceRules().isEmpty(),
-                "explicit APP persistence rule" + location);
         var mode = scope.getTransactionType();
         if (mode != null && mode != com.servpp.lang.general.IConstance.TransactionType.db) {
             // Quantum syntax can be bound to the native local JDBC store. The target
@@ -1436,6 +1442,8 @@ final class SpringDomainEmitter {
                 if (needsRevisions(call.getGuardStatements())) return true;
                 var callee = call.getCallee();
                 if (callee != null && (callee.hasLocalServiceBinding()
+                        || needsExplicitPersistence(callee) && callee.getScopeItem().getPersistenceRules().stream()
+                                .anyMatch(rule -> "update".equals(rule.operation()))
                         || callee.isImplicitParticipantCrud() && callee.getServiceType() == update
                         && "update".equals(Objects.toString(callee.getPersistenceOperation(), "update")))) return true;
             } else if (statement instanceof ConditionalBlock conditional) {
@@ -1604,6 +1612,8 @@ final class SpringDomainEmitter {
                 throw unsupported("mapped CRUD call arguments in " + name);
             emitStorageCall(atomicCall, call, Boolean.toString(writable),
                     participantArgument(scenario, call.getSppParameterList().getFirst().getName()), revisionTracking.get(scenario));
+        } else if (needsExplicitPersistence(callee)) {
+            emitExplicitPersistence(atomicCall, scenario, call, writable);
         } else if (boundQueries.containsKey(callee)) {
             emitBoundQueryCall(atomicCall, scenario, call);
         } else if (isRepositoryQuery(callee)) {
@@ -2573,8 +2583,127 @@ final class SpringDomainEmitter {
         emitCrudRow(java, callee, writable, table, argument, recordInsertRevision);
     }
 
+    private record PersistenceWrite(int argument, Table table, String operation, boolean collection) { }
+
+    private static boolean needsExplicitPersistence(SppService service) {
+        var scope = service.getScopeItem();
+        return !service.isImplicitParticipantCrud() && scope != null && !scope.getPersistenceRules().isEmpty();
+    }
+
+    private List<PersistenceWrite> persistenceWrites(SppService service) throws CompilationException {
+        var scope = service.getScopeItem();
+        String detail = "explicit APP persistence rule on " + service.getFuncName();
+        if (service.hasBusinessImplementation() || service.hasLocalServiceBinding()
+                || service.getServiceType() != update || !scope.isLocal() || scope.isAsync()
+                || !scope.getPersistenceVersions().isEmpty() || !scope.getBusinessNumbers().isEmpty()
+                || !service.getOwnedRoleWrites().isEmpty())
+            throw unsupported(detail + " with a business body, delegated storage or custom versioning");
+        var formals = service.getServiceBody().getSppLocalVarList();
+        var writes = new ArrayList<PersistenceWrite>();
+        for (var rule : scope.getPersistenceRules()) {
+            var table = tables.get(rule.objectType());
+            int index = rule.argumentIndex();
+            if (table == null || index < 0 || index >= formals.size())
+                throw unsupported(detail + " without a local table and participant");
+            var participant = formals.get(index);
+            boolean collection = participant.isParticipantCollection();
+            String operation = rule.operation();
+            var expected = table.keys().stream().map(Column::property).collect(Collectors.toSet());
+            var paths = new LinkedHashSet<String>();
+            for (var key : rule.keys()) {
+                if (key.argumentIndex() != index || !key.getObjectIdPath().equals(key.getRepositoryObjectIdPath())
+                        || !paths.add(key.getObjectIdPath()))
+                    throw unsupported(detail + " with a projected or repeated key");
+            }
+            if (participant.getType() != table.model() || participant.getArrayDimension() != 0 && !collection
+                    || !paths.equals(expected) || !Set.of("insert", "insertIfAbsent", "update", "delete", "upsert").contains(operation)
+                    || table.relationships() != null || table.performer() != null)
+                throw unsupported(detail + " with a projected participant, alternate key or unsupported operation");
+            if (operation.equals("delete") && table.hasQuantum() || operation.equals("update") && table.ordinary().isEmpty())
+                throw unsupported(detail + " affecting a quantum-only table");
+            writes.add(new PersistenceWrite(index, table, operation, collection));
+        }
+        return writes;
+    }
+
+    private void emitExplicitPersistence(StringBuilder java, SppScenario scenario, SppServiceCall call, boolean writable)
+            throws CompilationException {
+        var callee = call.getCallee();
+        var writes = persistenceWrites.get(callee);
+        if (writes == null)
+            throw unsupported("unresolved explicit APP persistence on " + callee.getFuncName());
+        if (!writable || !call.getSharedPlayerBindings().isEmpty())
+            throw unsupported("explicit APP persistence without a writable transaction or with projected arguments on "
+                    + callee.getFuncName());
+        var body = new StringBuilder();
+        for (var write : writes) {
+            String argument = participantArgument(scenario, call.getSppParameterList().get(write.argument()).getName());
+            rejectPersistenceIf(body, 2, argument + " == null", "PERSISTENCE_MISSING_TARGET");
+            var row = new StringBuilder();
+            String target = write.collection() ? "$member" : argument;
+            if (write.collection())
+                rejectPersistenceIf(row, 2, target + " == null", "PERSISTENCE_MISSING_TARGET");
+            for (var column : write.table().keys()) {
+                String key = getter(target, column);
+                String missing = key + " == null";
+                if ("String".equals(column.field().getType().getName())) missing += " || " + key + ".isBlank()";
+                rejectPersistenceIf(row, 2, missing, "PERSISTENCE_MISSING_KEY");
+            }
+            if (Set.of("upsert", "insertIfAbsent").contains(write.operation())) {
+                emitAlternateInsert(row, write, target);
+            } else {
+                emitCrudRow(row, callee, "true", write.table(), target, revisionTracking.get(scenario), write.operation());
+            }
+            if (write.collection()) {
+                line(body, 2, "for (var $member : " + argument + ") {");
+                body.append(row.toString().indent(4));
+                line(body, 2, "}");
+            } else body.append(row);
+        }
+        emitScenarioSupport(java, scenario, body, "Writes", identifier(callee.getFuncName()));
+    }
+
+    private void emitAlternateInsert(StringBuilder java, PersistenceWrite write, String argument) {
+        var table = write.table();
+        String mapper = table.variable();
+        if (table.hasRevision())
+            line(java, 2, argument + ".setSppRevision(java.util.UUID.randomUUID().toString());");
+        if ("insertIfAbsent".equals(write.operation())) {
+            line(java, 2, "try {");
+            line(java, 3, "$transactions.nested(() -> {");
+            rejectPersistenceIf(java, 4, mapper + ".insert(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
+            line(java, 3, "});");
+            line(java, 2, "} catch (org.springframework.dao.DuplicateKeyException existing) {");
+            line(java, 3, "// The savepoint has already recovered the enclosing transaction.");
+            line(java, 2, "}");
+            return;
+        }
+        String key = table.keys().stream().map(column -> getter(argument, column)).collect(Collectors.joining(", "));
+        line(java, 2, "if (" + mapper + ".findForUpdate(" + key + ") == null) {");
+        emitInsertRow(java, 3, mapper, argument);
+        if (!table.ordinary().isEmpty()) {
+            line(java, 2, "} else {");
+            rejectPersistenceIf(java, 3, mapper + ".update(" + argument + ") != 1", "PERSISTENCE_NOT_FOUND");
+        }
+        line(java, 2, "}");
+    }
+
+    private void emitInsertRow(StringBuilder java, int depth, String mapper, String argument) {
+        line(java, depth, "try {");
+        rejectPersistenceIf(java, depth + 1, mapper + ".insert(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
+        line(java, depth, "} catch (org.springframework.dao.DuplicateKeyException duplicate) {");
+        line(java, depth + 1, "throw BusinessException.executionFailure(\"PERSISTENCE_ALREADY_EXISTS\");");
+        line(java, depth, "}");
+    }
+
     private void emitCrudRow(StringBuilder java, SppService callee, String writable, Table table, String argument,
                              boolean recordInsertRevision) throws CompilationException {
+        emitCrudRow(java, callee, writable, table, argument, recordInsertRevision,
+                Objects.toString(callee.getPersistenceOperation(), "update"));
+    }
+
+    private void emitCrudRow(StringBuilder java, SppService callee, String writable, Table table, String argument,
+                             boolean recordInsertRevision, String operation) throws CompilationException {
         String key = table.keys().stream().map(column -> getter(argument, column)).collect(Collectors.joining(", "));
         String mapper = table.variable();
         if (callee.getServiceType() == query) {
@@ -2583,7 +2712,6 @@ final class SpringDomainEmitter {
             if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", " + row + ");");
             return;
         }
-        String operation = Objects.toString(callee.getPersistenceOperation(), "update");
         if (!writable.equals("true") || !Set.of("insert", "update", "delete").contains(operation))
             throw unsupported("write without a source transaction in " + callee.getFuncName());
         if ("update".equals(operation) && table.ordinary().isEmpty())
@@ -2615,11 +2743,7 @@ final class SpringDomainEmitter {
         if (table.hasRevision() && !"delete".equals(operation))
             line(java, 2, argument + ".setSppRevision(java.util.UUID.randomUUID().toString());");
         if ("insert".equals(operation)) {
-            line(java, 2, "try {");
-            rejectPersistenceIf(java, 3, mapper + ".insert(" + argument + ") != 1", "PERSISTENCE_INSERT_FAILED");
-            line(java, 2, "} catch (org.springframework.dao.DuplicateKeyException duplicate) {");
-            line(java, 3, "throw BusinessException.executionFailure(\"PERSISTENCE_ALREADY_EXISTS\");");
-            line(java, 2, "}");
+            emitInsertRow(java, 2, mapper, argument);
             if (table.relationships() != null) emitPerformerLinks(java, table, argument, key);
             if (table.hasRevision() && recordInsertRevision)
                 line(java, 2, "if ($work.tracksRevisions()) $work.remember(" + argument + ", "

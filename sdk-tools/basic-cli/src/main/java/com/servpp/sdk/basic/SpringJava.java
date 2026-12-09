@@ -17,7 +17,7 @@ import java.util.stream.Stream;
 
 final class SpringJava {
     private static final String NON_CODE =
-            "\"\"\"(?s:.*?)\"\"\"|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|//[^\\r\\n]*|/\\*(?s:.*?)\\*/";
+            "\"\"\"(?s:.*?)\"\"\"|\"(?:\\\\.|[^\"\\\\])*+\"|'(?:\\\\.|[^'\\\\])*+'|//[^\\r\\n]*|/\\*(?s:.*?)\\*/";
     private static final String IDENTIFIER = "\\p{javaJavaIdentifierStart}\\p{javaJavaIdentifierPart}*";
     private static final Pattern TOKENS = Pattern.compile(NON_CODE + "|" + IDENTIFIER);
     private static final Pattern QUALIFIED_TYPES = Pattern.compile(NON_CODE

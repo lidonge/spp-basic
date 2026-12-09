@@ -46,8 +46,12 @@ final class SpringTestEmitter {
 
     int emit(Path source, SuiteContext suite, int index) throws IOException, CompilationException {
         file = source.getFileName().toString();
-        if (!suite.ID(0).getText().equals(domain.getName()) || suite.STRING() != null)
-            throw limitation(suite, "external test domains or datasources");
+        if (!suite.ID(0).getText().equals(domain.getName()))
+            throw limitation(suite, "external test domain");
+        // A native test datasource property names the case's fixture store. The emitted
+        // test uses its own case-local Spring datasource for the same seed and assertions.
+        if (suite.STRING() != null && !readString(suite.STRING().getText()).matches("[A-Za-z][A-Za-z0-9_.-]*"))
+            throw limitation(suite, "external test datasource");
         if (suite.ID().size() == 2 && !project.applicationContains(suite.ID(1).getText(), domain.getName()))
             throw limitation(suite, "unknown test application");
         for (var fixture : suite.fixture()) fixtures.put(fixture.ID().getText(), fixture);
