@@ -1,0 +1,50 @@
+# Emit a standalone NestJS project
+
+A-288, phase 0. Baseline `792c63c`. The CLI adds `spp build --target ts-nest`
+for Node 22 and PostgreSQL 16. The generated project uses NestJS, Kysely,
+node-postgres, decimal.js and Vitest. It runs in one process with LOCAL
+database transactions and needs no S++ runtime. The compatibility contract is
+[CORE-1 and EXT-2, revision 1](../../EXTENSION-CONTRACTS.md).
+
+| Source construct | TypeScript and PostgreSQL mapping |
+| --- | --- |
+| `check` | Generate validation methods that throw a typed rejection with the source code. Let the rejection escape the active transaction before mapping it to HTTP. |
+| `calculate` | Generate deterministic functions using decimal.js. Preserve exact addition, subtraction, multiplication and terminating division. Apply DECIMAL128 precision (34 digits, HALF_EVEN) only to repeating quotients and where required for transcendental operations. Apply explicit rounding and assignment rules at their source boundaries. |
+| `query` | Select typed rows through Kysely with bound parameters. Keep row locks or equivalent revision guards across dependent reads and writes. |
+| `update` | Emit parameterized INSERT, UPDATE and DELETE statements. Enforce required row counts and preserve rejection and rollback semantics. |
+| `quantum update` | Evaluate the amount once and perform two guarded SQL writes in one LOCAL transaction. Both writes must affect one row. Use the source lower and upper bounds and abort on a missing row or violated bound. A same-position transfer has zero net movement. Reject settlement shapes whose final bounds cannot be checked with this lowering until net settlement is available. |
+| Serial scenarios | Generate a service method with calls in source order. Pass the Kysely transaction explicitly to every dependent operation and keep separate source transaction boundaries when supported. |
+| Roles and `take` | Generate typed projections using resolved aliases and paths. Propagate mapped changes and preserve the lifetime of views and persisted snapshots. |
+| Enums | Emit string-valued constants and types with the resolved wire codes. |
+| Dates and math | Use date-only helpers for calendar arithmetic. Lower decimal math and rounding with decimal.js and use integer operators only where their source semantics match. |
+| APP and PHY | Generate SQL DDL and typed Kysely queries from resolved tables, keys, column mappings, decimal sizes and query predicates. Report unsupported physical adapters or distributed modes at build time. |
+| Errors | A Nest exception filter emits `application/problem+json` with a stable code. Keep APP status overrides and phase 1i defaults. |
+| REST | Reuse phase 1i route derivation, including resource paths, nested creates, composite keys, field projections and explicit route overrides. Generate Nest controllers with path, query and body inputs. |
+| `.spptest` | Translate the parsed fixture, request, seed and assertion model to Vitest, with isolated PostgreSQL schemas and HTTP, reply and database assertions. |
+
+The targets share the typed compiler front end, APP route derivation and the
+parsed test model. Java and TypeScript lower the resolved rules independently.
+The parity method follows
+[Spring phases 1f and 1i](emit-spring-mybatis.md#phase-1f-request-coordination-and-bank-deposit).
+Run the same business cases and compare statuses, reply facts and semantic
+database state. Generated services, controllers and tests compile directly
+from the fixture sources without modifying them.
+
+In a transfer, an interim debit cannot commit separately from its credit.
+The writes and any transfer journal belong to one PostgreSQL transaction.
+Multiple databases, distributed AT/XA/TCC/Saga, QService and the central
+quantum store are outside this target. Request replay and uncertain commit
+handling require explicit support before accepting affected APP policies.
+
+| Phase | Work | Estimate |
+| --- | --- | --- |
+| 1a | Standalone project, shared route derivation, scalar rules and LOCAL persistence for Invoicing | 4–6 engineering days |
+| 1b | Vitest translation, PostgreSQL isolation and Invoicing REST parity | 2–3 days |
+| 1c | Two-leg quantum transfer, mapped participants and Wallet Ledger parity | 3–5 days |
+| 1d | Wider query, role, math and date coverage with additional demo parity | 4–7 days |
+| 1e | Local request coordination, failure dispositions and recovery tests | 5–8 days |
+
+The phase 0 gate is a clean `npm ci && npm run build`, all 12 Invoicing
+cases on PostgreSQL 16 and the README HTTP walkthrough. Compare native and
+Spring output byte for byte with the baseline. Wallet Ledger's 11 cases are
+the optional next gate after Invoicing is green.
