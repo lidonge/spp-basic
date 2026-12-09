@@ -122,6 +122,7 @@ final class TsQueries {
         var ts = new StringBuilder("""
                 import { sql, type Kysely } from 'kysely';
                 import { decimal, type Decimal } from './decimal';
+                import { writeDateColumn } from './dates';
                 import * as model from './model';
                 import { Rejection } from './problem';
                 import type { Database } from './repository';

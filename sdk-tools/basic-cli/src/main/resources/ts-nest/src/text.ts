@@ -1,0 +1,87 @@
+import { decimal, DecimalValue, type Decimal } from "./decimal";
+import { Rejection } from "./problem";
+
+const isDigital = (value: string | null) =>
+  value !== null && /^-?[0-9]+(?:\.[0-9]+)?$(?![\s\S])/.test(value);
+const isAsciiDigits = (value: string | null) =>
+  value !== null && /^[0-9]+$(?![\s\S])/.test(value);
+
+export const textFact = {
+  isDigital,
+  isAsciiDigits,
+  length: (value: string | null) => decimal(Array.from(value ?? "").length),
+  number(value: string | null) {
+    if (value === null || !isDigital(value))
+      throw new Rejection("SPP_TEXT_NOT_NUMBER");
+    return decimal(value);
+  },
+  parseUnsignedInteger(value: string | null) {
+    if (value === null || !isAsciiDigits(value))
+      throw new Rejection("QUANTUM_AMOUNT_ARITHMETIC");
+    return decimal(value);
+  },
+};
+
+export function concat(left: unknown, right: unknown) {
+  const text = (value: unknown) =>
+    DecimalValue.isDecimal(value) ? value.toFixed() : String(value ?? "");
+  return text(left) + text(right);
+}
+
+export function equalsAsciiIgnoreCase(
+  left: string | null,
+  right: string | null,
+) {
+  const fold = (value: string | null) =>
+    value?.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+  return fold(left) === fold(right);
+}
+
+export function compareText(left: string | null, right: string | null) {
+  if (left === right) return 0;
+  if (left === null) return -1;
+  if (right === null) return 1;
+  return left < right ? -1 : 1;
+}
+
+function index(value: Decimal | null) {
+  if (
+    value === null ||
+    !value.isInteger() ||
+    value.lt(0) ||
+    value.gt(2147483647)
+  )
+    throw new Rejection("SPP_TEXT_RANGE");
+  return value.toNumber();
+}
+
+export function textAt(value: string | null, at: Decimal | null) {
+  const point = Array.from(value ?? "")[index(at)];
+  if (point === undefined) throw new Rejection("SPP_TEXT_RANGE");
+  return point;
+}
+
+export function textSlice(
+  value: string | null,
+  from: Decimal | null,
+  to: Decimal | null,
+) {
+  const points = Array.from(value ?? "");
+  const start = from === null ? 0 : index(from);
+  const end = to === null ? points.length : index(to);
+  if (start > end || end > points.length) throw new Rejection("SPP_TEXT_RANGE");
+  return points.slice(start, end).join("");
+}
+
+export function includesFact(
+  whole: string | readonly unknown[] | null,
+  part: unknown,
+) {
+  if (Array.isArray(whole))
+    return whole.some((value) =>
+      DecimalValue.isDecimal(value) && DecimalValue.isDecimal(part)
+        ? value.eq(part)
+        : value === part,
+    );
+  return (typeof whole === "string" ? whole : "").includes(String(part ?? ""));
+}

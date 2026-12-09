@@ -1,0 +1,24 @@
+domain dates;
+test "Date arithmetic and calculation built-ins survive PostgreSQL persistence" scenario calculateTerm {
+    request { term = { termCode = "leap"; starts = "2024-01-31"; count = 5 } }
+    expect accepted;
+    expect reply.term.shifted == "2024-02-29";
+    expect reply.term.monthLast == "2024-02-29";
+    expect reply.term.plusDays == "2024-02-05";
+    expect reply.term.difference == 2;
+    expect reply.term.weekday == 3;
+    expect reply.term.shiftedMonth == 2;
+    expect reply.term.inside == true;
+    expect reply.term.power == 243;
+    expect reply.term.remainder == -1;
+    expect reply.term.naturalLog == 1.098612288668109691395245236922526;
+    expect reply.term.rounded == 2;
+    expect reply.term.signed == -1;
+    expect Term "leap".shifted == "2024-02-29";
+}
+test "A missing or fractional date quantity rejects without writing a row" scenario calculateTerm {
+    request { term = { termCode = "bad"; starts = "2024-01-31"; count = 0.5 } }
+    expect rejected SPP_DATE_AMOUNT;
+    request { term = { termCode = "missing"; starts = "2024-01-31" } }
+    expect rejected SPP_DATE_NULL;
+}

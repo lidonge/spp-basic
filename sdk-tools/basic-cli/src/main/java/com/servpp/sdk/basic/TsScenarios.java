@@ -14,6 +14,11 @@ import static com.servpp.sdk.basic.ResourceRoutes.FieldUse.*;
 import static com.servpp.sdk.basic.SpringDomainEmitter.variable;
 
 final class TsScenarios {
+    private static final String EXPRESSION_IMPORTS = """
+            import { add, assignDecimal, clamp, decimal, decimalEquals, DecimalValue, type Decimal, divide, divideRounded, integer, logarithm, multiply, power, remainder, root, round, subtract } from './decimal';
+            import { compareDates, dateBetween, dateDifference, dateFact, dateQuantity, divideDates, gregorianFact, isGregorianDate, shiftDate } from './dates';
+            import { compareText, concat, equalsAsciiIgnoreCase, includesFact, textAt, textFact, textSlice } from './text';
+            """;
     private final TsRepository repository;
     private final TsQueries queries;
     private final List<SppScenario> scenarios;
@@ -36,7 +41,7 @@ final class TsScenarios {
     }
 
     String emit() throws CompilationException {
-        var ts = new StringBuilder("""
+        var ts = new StringBuilder(EXPRESSION_IMPORTS).append("""
                 import { Injectable } from '@nestjs/common';
                 import type { Kysely } from 'kysely';
                 import type * as model from './model';
@@ -44,7 +49,6 @@ final class TsScenarios {
                 import * as queries from './queries';
                 import * as rules from './rules';
                 import { Rejection } from './problem';
-                import { add, decimal, decimalEquals, DecimalValue, type Decimal, divide, multiply, subtract } from './decimal';
 
                 @Injectable()
                 export class Service {
@@ -200,23 +204,92 @@ final class TsScenarios {
         if (statements == null || statements.isEmpty()) throw unsupported("rule " + rule.getFuncName());
         var ts = new StringBuilder("export function ").append(rule.getFuncName())
                 .append("(").append(signature(rule)).append("): void {\n");
+        lowerStatements(ts, "  ", rule, expressions, statements);
+        return ts.append("}\n\n").toString();
+    }
+
+    private static void lowerStatements(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
+                                        List<IJavaStatement> statements) throws CompilationException {
         for (var statement : statements) {
             if (statement instanceof RequireStatement requirement && rule.getServiceType() == check
-                    && requirement.getRejectionCode() instanceof EnumValue code && !requirement.isQuantumConstraint()) {
-                ts.append("  if (").append(expressions.rejectedWhen(requirement.getCondition()))
-                        .append(") throw new Rejection(").append(quote(code.getValue())).append(");\n");
-            } else if (statement instanceof AssignExpression assignment && rule.getServiceType() == calculate) {
-                ts.append("  ").append(expressions.assignment(assignment)).append("\n");
+                    && !requirement.isQuantumConstraint()) {
+                var code = requirement.getRejectionCode();
+                String value = code instanceof EnumValue member ? quote(member.getValue())
+                        : "(" + expressions.value(code) + " ?? 'REJECTION_CODE_REQUIRED')";
+                ts.append(indent).append("if (").append(expressions.rejectedWhen(requirement.getCondition()))
+                        .append(") throw new Rejection(").append(value).append(");\n");
+            } else if (statement instanceof AssignExpression assignment && (rule.getServiceType() == calculate
+                    || assignment.getLeft() instanceof CalculationReference reference && reference.local)) {
+                ts.append(indent).append(expressions.assignment(assignment)).append("\n");
+            } else if (statement instanceof CalculationRule branch) {
+                ts.append(indent).append("if (").append(expressions.value(branch.getCondition())).append(") {\n");
+                lowerStatements(ts, indent + "  ", rule, expressions, branch.getWhenTrue());
+                if (!branch.getWhenFalse().isEmpty()) {
+                    ts.append(indent).append("} else {\n");
+                    lowerStatements(ts, indent + "  ", rule, expressions, branch.getWhenFalse());
+                }
+                ts.append(indent).append("}\n");
+            } else if (statement instanceof CalculationControl control) {
+                lowerControl(ts, indent, rule, expressions, control);
             } else {
                 throw unsupported("rule statement " + statement.getClass().getSimpleName() + " in " + rule.getFuncName());
             }
         }
-        return ts.append("}\n\n").toString();
+    }
+
+    private static void lowerControl(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
+                                     CalculationControl control) throws CompilationException {
+        switch (control.kind) {
+            case LOCAL -> {
+                ts.append(indent).append("let $local_").append(variable(control.local.getName()))
+                        .append(": ").append(type(control.local, "model.")).append(" = ")
+                        .append(expressions.initialValue(control.local, control.condition)).append(";\n");
+                lowerStatements(ts, indent, rule, expressions, control.body);
+            }
+            case BLOCK -> {
+                if (control.appendTarget != null) throw unsupported("collection append in " + rule.getFuncName());
+                ts.append(indent).append("{\n");
+                lowerStatements(ts, indent + "  ", rule, expressions, control.body);
+                ts.append(indent).append("}\n");
+            }
+            case WHILE -> {
+                ts.append(indent).append("while (").append(expressions.value(control.condition)).append(") {\n");
+                lowerStatements(ts, indent + "  ", rule, expressions, control.body);
+                ts.append(indent).append("}\n");
+            }
+            case EACH -> {
+                if (control.local.getType() != control.condition.getReturnType())
+                    throw unsupported("projected collection loop in " + rule.getFuncName());
+                ts.append(indent).append("for (const $local_").append(variable(control.local.getName()))
+                        .append(" of ").append(expressions.value(control.condition)).append(" ?? []) {\n");
+                lowerStatements(ts, indent + "  ", rule, expressions, control.body);
+                ts.append(indent).append("}\n");
+            }
+            case FOR -> {
+                ts.append(indent).append("{\n");
+                lowerStatements(ts, indent + "  ", rule, expressions, control.init);
+                var updates = new ArrayList<String>();
+                for (var statement : control.update) {
+                    if (!(statement instanceof AssignExpression assignment))
+                        throw unsupported("loop update in " + rule.getFuncName());
+                    String expression = expressions.assignment(assignment);
+                    updates.add(expression.substring(0, expression.length() - 1));
+                }
+                ts.append(indent).append("  for (; ")
+                        .append(control.condition == null ? "" : expressions.value(control.condition))
+                        .append("; ").append(String.join(", ", updates)).append(") {\n");
+                lowerStatements(ts, indent + "    ", rule, expressions, control.body);
+                ts.append(indent).append("  }\n").append(indent).append("}\n");
+            }
+            case BREAK -> ts.append(indent).append("break;\n");
+            case CONTINUE -> ts.append(indent).append("continue;\n");
+            case EMPTY -> { }
+            default -> throw unsupported("calculation " + control.kind + " in " + rule.getFuncName());
+        }
     }
 
     String rules() {
-        return """
-                import { add, assignDecimal, decimal, decimalEquals, DecimalValue, type Decimal, divide, integer, multiply, subtract } from './decimal';
+        return EXPRESSION_IMPORTS + """
                 import * as model from './model';
                 import { Rejection } from './problem';
 

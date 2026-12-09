@@ -146,3 +146,102 @@ export function decimalEquals(
 }
 
 export { Decimal as DecimalValue };
+
+export function remainder(left: Decimal, right: Decimal): Decimal {
+  if (right.isZero()) return arithmeticError();
+  const Exact = Decimal.clone({
+    precision: Math.max(digits(left), digits(right)),
+  });
+  return new Exact(left).mod(right);
+}
+
+export function power(base: Decimal, exponent: Decimal): Decimal {
+  if (base.isZero() && exponent.isNegative()) return arithmeticError();
+  if (!exponent.isInteger()) {
+    if (base.isNegative()) return arithmeticError();
+    return decimal(new Decimal128(base).pow(exponent));
+  }
+  if (exponent.isNegative()) return decimal(new Decimal128(base).pow(exponent));
+  let remaining = BigInt(exponent.toFixed());
+  let factor = base;
+  let result = decimal(1);
+  while (remaining > 0n) {
+    if (remaining % 2n !== 0n) result = multiply(result, factor);
+    remaining /= 2n;
+    if (remaining > 0n) factor = multiply(factor, factor);
+  }
+  return result;
+}
+
+export function root(base: Decimal, degree: Decimal): Decimal {
+  if (
+    !degree.isInteger() ||
+    degree.lte(0) ||
+    (base.isNegative() && !degree.eq(1))
+  )
+    return arithmeticError();
+  if (degree.eq(1)) return base;
+  if (degree.eq(2)) return decimal(new Decimal128(base).sqrt());
+  const Work = Decimal.clone({
+    precision: 70,
+    rounding: Decimal.ROUND_HALF_EVEN,
+  });
+  return decimal(
+    new Work(base).pow(new Work(1).div(degree)).toSignificantDigits(34),
+  );
+}
+
+export function logarithm(value: Decimal): Decimal {
+  if (value.lte(0)) return arithmeticError();
+  return decimal(new Decimal128(value).ln());
+}
+
+export function clamp(
+  value: Decimal,
+  minimum: Decimal,
+  maximum: Decimal,
+): Decimal {
+  if (minimum.gt(maximum)) return arithmeticError();
+  return Decimal.max(minimum, Decimal.min(value, maximum));
+}
+
+export function round(
+  value: Decimal,
+  scale: number,
+  mode: Decimal.Rounding,
+): Decimal {
+  if (scale >= 0) return value.toDecimalPlaces(scale, mode);
+  const factor = decimal("1e" + -scale);
+  return multiply(divide(value, factor).toDecimalPlaces(0, mode), factor);
+}
+
+export function divideRounded(
+  left: Decimal,
+  right: Decimal,
+  scale: number,
+  mode: Decimal.Rounding,
+): Decimal {
+  if (right.isZero()) return arithmeticError();
+  const coefficient = (value: Decimal) =>
+    BigInt(value.abs().toExponential().split("e")[0].replace(".", ""));
+  let numerator = coefficient(left);
+  let denominator = coefficient(right);
+  const shift = leastPlace(left) - leastPlace(right) + scale;
+  if (shift > 0) numerator *= 10n ** BigInt(shift);
+  else if (shift < 0) denominator *= 10n ** BigInt(-shift);
+  const quotient = numerator / denominator;
+  const rest = numerator % denominator;
+  const negative = left.isNegative() !== right.isNegative();
+  const increment =
+    rest !== 0n &&
+    (mode === Decimal.ROUND_UP ||
+      (mode === Decimal.ROUND_CEIL && !negative) ||
+      (mode === Decimal.ROUND_FLOOR && negative) ||
+      (mode === Decimal.ROUND_HALF_UP && rest * 2n >= denominator) ||
+      (mode === Decimal.ROUND_HALF_EVEN &&
+        (rest * 2n > denominator ||
+          (rest * 2n === denominator && quotient % 2n === 1n))));
+  return decimal(
+    (negative ? "-" : "") + (quotient + (increment ? 1n : 0n)) + "e" + -scale,
+  );
+}

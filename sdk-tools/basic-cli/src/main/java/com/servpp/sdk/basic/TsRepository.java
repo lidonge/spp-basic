@@ -116,6 +116,7 @@ final class TsRepository {
             var body = new StringBuilder("""
                     import type { Kysely } from 'kysely';
                     import { decimal } from '../decimal';
+                    import { writeDateColumn } from '../dates';
                     import type * as model from '../model';
                     import { Rejection } from '../problem';
                     import type { Database } from './database';
@@ -205,6 +206,8 @@ final class TsRepository {
     }
 
     static String encodeValue(Column column, String value, boolean nullable) {
+        if (column.type().equals("DATE"))
+            return "writeDateColumn(" + value + ")" + (nullable ? "" : "!");
         if (!numeric(column.field())) return value;
         String conversion = column.type().equals("INTEGER") ? "toNumber()" : "toString()";
         return value + (nullable ? "?." + conversion + " ?? null" : "." + conversion);

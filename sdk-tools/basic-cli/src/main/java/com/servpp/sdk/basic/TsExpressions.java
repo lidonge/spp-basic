@@ -14,10 +14,16 @@ import static com.servpp.sdk.basic.TsNestEmitter.unsupported;
 
 final class TsExpressions {
     private static final Map<String, String> ARITHMETIC = Map.of(
-            "+", "add", "-", "subtract", "*", "multiply", "/", "divide");
+            "+", "add", "-", "subtract", "*", "multiply", "/", "divide", "%", "remainder", "^", "power");
     private static final Map<String, String> ROUNDING = Map.of(
             "roundDown", "ROUND_DOWN", "roundUp", "ROUND_UP",
-            "roundHalfUp", "ROUND_HALF_UP", "roundHalfEven", "ROUND_HALF_EVEN");
+            "roundHalfUp", "ROUND_HALF_UP", "roundHalfEven", "ROUND_HALF_EVEN",
+            "floor", "ROUND_FLOOR", "ceil", "ROUND_CEIL", ".round", "ROUND_HALF_EVEN");
+    private static final Set<String> DATE_QUANTITIES = Set.of("@days", "@months", "@years");
+    private static final Set<String> NUMERIC_FUNCTIONS = Set.of("abs", ".abs", ".ln", ".sqrt", ".root", ".clamp", ".sign",
+            "min", "max", "#", "parseUnsignedInteger", "dateYear", "dateMonth", "dateDay", "dateEpochDay");
+    private static final Set<String> DATE_MEMBERS = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear",
+            "isLeapYear", "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
     private final SppService service;
     private final Map<String, String> aliases;
 
@@ -31,21 +37,25 @@ final class TsExpressions {
     }
 
     static boolean numeric(SppLocalVar field) {
-        return Set.of("int", "long", "BigDecimal").contains(field.getType().getName());
+        return field.getArrayDimension() == 0 && Set.of("int", "long", "BigDecimal", "decimal").contains(field.getType().getName());
     }
 
     private boolean numeric(IExpression expression) throws CompilationException {
         return switch (expression) {
             case Reference reference -> numeric(field(reference));
             case Literal literal -> number(literal.getValue());
-            case CalculationFunction function -> ROUNDING.containsKey(function.getName());
+            case ConditionalExpression choice -> numeric(choice.getWhenTrue()) && numeric(choice.getWhenFalse());
+            case CalculationFunction function -> function.useQualifiedReference ? numeric(function.qualifiedReference)
+                    : ROUNDING.containsKey(function.getName()) || NUMERIC_FUNCTIONS.contains(function.getName());
             case OperationExpression operation -> {
                 String operator = operation.getOperation().getOperator();
+                if (operator.equals("/") && quantity(operation.getRight())) yield true;
                 yield (operator.equals("(") || ARITHMETIC.containsKey(operator))
                         && numeric(operation.getRight())
                         && (operation.getLeft() == null || numeric(operation.getLeft()));
             }
-            default -> false;
+            default -> expression != null && expression.getReturnType() != null
+                    && Set.of("int", "long", "BigDecimal", "decimal").contains(expression.getReturnType().getName());
         };
     }
 
@@ -59,33 +69,107 @@ final class TsExpressions {
     String value(IExpression expression) throws CompilationException {
         return switch (expression) {
             case Reference reference -> {
-                var field = field(reference);
-                if (field instanceof SppConstant constant) yield literal(constant.getLiteral());
-                if (!reference.getValue().matches("[A-Za-z_][A-Za-z_0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)?")
-                        || reference instanceof CalculationReference typed
-                        && (typed.local || typed.dateMember != null || typed.textMember != null
-                                || typed.filterReceiver != null || typed.collectionMember != null))
-                    throw unsupported("reference " + reference.getValue());
-                String name = reference.getValue();
-                int dot = name.indexOf('.');
-                if (dot < 0) throw unsupported("whole-participant expression " + name);
-                String root = name.substring(0, dot);
-                yield SpringDomainEmitter.variable(aliases.getOrDefault(root, root)) + name.substring(dot);
+                var resolved = field(reference);
+                if (resolved instanceof SppConstant constant) yield literal(constant.getLiteral());
+                if (reference instanceof CalculationReference typed) {
+                    if (typed.filterReceiver != null || typed.collectionMember != null)
+                        throw unsupported("collection reference " + reference.getValue());
+                    if (typed.dateMember != null || typed.textMember != null) {
+                        String member = typed.dateMember != null ? typed.dateMember : typed.textMember;
+                        String receiver = reference.getValue().substring(0, reference.getValue().lastIndexOf('.'));
+                        yield (typed.dateMember != null ? "dateFact." : "textFact.") + member + "("
+                                + referencePath(typed, receiver) + ")";
+                    }
+                }
+                yield referencePath(reference, reference.getValue());
             }
+            case ArrayExpression member when member.member != null && DATE_MEMBERS.contains(member.member)
+                    && member.condition == null && date(member.source) ->
+                "dateFact." + member.member + "(" + value(member.source) + ")";
+            case ArrayExpression member when member.member != null && member.condition == null
+                    && Set.of("length", "isDigital").contains(member.member) ->
+                "textFact." + member.member + "(" + value(member.source) + ")";
+            case ConditionalExpression choice -> "(" + value(choice.getCondition()) + " ? "
+                    + value(choice.getWhenTrue()) + " : " + value(choice.getWhenFalse()) + ")";
             case EnumValue value -> {
                 var enumeration = (SppEnum) value.getReturnType();
                 yield "model." + enumeration.getName() + "." + enumeration.getWireItem(value.getValue()).getName();
             }
             case Literal literal -> literal(literal.getValue());
             case OperationExpression operation -> operation(operation);
-            case CalculationFunction function when ROUNDING.containsKey(function.getName()) -> {
-                var args = function.getArguments();
-                yield decimal(args.getFirst()) + ".toDecimalPlaces("
-                        + decimal(args.getLast()) + ".toNumber(), DecimalValue." + ROUNDING.get(function.getName()) + ")";
-            }
+            case CalculationFunction function -> function(function);
             default -> throw unsupported("expression " + expression.getClass().getSimpleName()
                     + " in " + service.getFuncName());
         };
+    }
+
+    private String referencePath(Reference reference, String name) throws CompilationException {
+        return (reference instanceof CalculationReference typed && typed.local ? "$local_" : "") + path(name);
+    }
+
+    private String path(String name) throws CompilationException {
+        if (!name.matches("[A-Za-z_$][A-Za-z_$0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*"))
+            throw unsupported("reference " + name);
+        int dot = name.indexOf('.');
+        String root = dot < 0 ? name : name.substring(0, dot);
+        return SpringDomainEmitter.variable(aliases.getOrDefault(root, root)) + (dot < 0 ? "" : name.substring(dot));
+    }
+
+    private String function(CalculationFunction function) throws CompilationException {
+        if (function.useQualifiedReference) return value(function.qualifiedReference);
+        var args = function.getArguments();
+        String name = function.getName();
+        if (DATE_QUANTITIES.contains(name))
+            return "dateQuantity(" + nullableDecimal(args.getFirst()) + ", " + quote(name.substring(1)) + ")";
+        if (ROUNDING.containsKey(name)) {
+            String scale = args.size() == 1 ? "0" : "integer(" + decimal(args.get(1)) + ", 32).toNumber()";
+            String mode = "DecimalValue." + ROUNDING.get(name);
+            IExpression base = args.getFirst();
+            while (base instanceof OperationExpression paren && "(".equals(paren.getOperation().getOperator()))
+                base = paren.getRight();
+            if (base instanceof OperationExpression divide && "/".equals(divide.getOperation().getOperator())
+                    && !quantity(divide.getRight()))
+                return "divideRounded(" + decimal(divide.getLeft()) + ", " + decimal(divide.getRight()) + ", "
+                        + scale + ", " + mode + ")";
+            return "round(" + decimal(args.getFirst()) + ", " + scale + ", " + mode + ")";
+        }
+        return switch (name) {
+            case "@in" -> "dateBetween(" + value(args.get(0)) + ", " + value(args.get(1)) + ", " + value(args.get(2)) + ")";
+            case "abs", ".abs" -> decimal(args.getFirst()) + ".abs()";
+            case ".sign" -> "decimal(" + decimal(args.getFirst()) + ".cmp(0))";
+            case ".ln" -> "logarithm(" + decimal(args.getFirst()) + ")";
+            case ".sqrt" -> "root(" + decimal(args.getFirst()) + ", decimal(2))";
+            case ".root" -> "root(" + decimal(args.getFirst()) + ", " + decimal(args.getLast()) + ")";
+            case "min", "max" -> "DecimalValue." + name + "(" + decimal(args.getFirst()) + ", " + decimal(args.getLast()) + ")";
+            case ".clamp" -> "clamp(" + decimal(args.get(0)) + ", " + decimal(args.get(1)) + ", " + decimal(args.get(2)) + ")";
+            case "dateDay", "dateMonth", "dateYear", "dateEpochDay" ->
+                    "gregorianFact." + name + "(" + nullableDecimal(args.getFirst()) + ")";
+            case "isGregorianDate" -> "isGregorianDate(" + nullableDecimal(args.getFirst()) + ")";
+            case "#", "isAsciiDigits", "parseUnsignedInteger" ->
+                    "textFact." + (name.equals("#") ? "number" : name) + "(" + value(args.getFirst()) + ")";
+            case "<i>" -> "textAt(" + value(args.getFirst()) + ", " + nullableDecimal(args.get(1)) + ")";
+            case "<i:j>" -> "textSlice(" + value(args.getFirst()) + ", " + nullableDecimal(args.get(1))
+                    + ", " + nullableDecimal(args.get(2)) + ")";
+            case " in" -> "includesFact(" + value(args.getLast()) + ", " + value(args.getFirst()) + ")";
+            default -> throw unsupported("calculation function " + name + " in " + service.getFuncName());
+        };
+    }
+
+    private String nullableDecimal(IExpression expression) throws CompilationException {
+        return expression instanceof Reference || expression instanceof Literal literal && "null".equals(literal.getValue())
+                ? value(expression) : decimal(expression);
+    }
+
+    private boolean date(IExpression expression) throws CompilationException {
+        if (expression instanceof OperationExpression operation && "(".equals(operation.getOperation().getOperator()))
+            return date(operation.getRight());
+        return expression != null && (expression instanceof Reference reference
+                ? "Date".equals(field(reference).getType().getName())
+                : expression.getReturnType() != null && "Date".equals(expression.getReturnType().getName()));
+    }
+
+    private static boolean quantity(IExpression expression) {
+        return expression instanceof CalculationFunction function && DATE_QUANTITIES.contains(function.getName());
     }
 
     String rejectedWhen(IExpression condition) throws CompilationException {
@@ -107,13 +191,34 @@ final class TsExpressions {
         if (operator.equals("(")) return "(" + value(right) + ")";
         if (operator.equals("!")) return "!(" + value(right) + ")";
         if (operator.equals("-") && left == null) return decimal(right) + ".negated()";
+        if (operator.equals("+") && left == null) return decimal(right);
+        if (quantity(right)) {
+            if (operator.equals("/")) return "divideDates(" + value(left) + ", " + value(right) + ")";
+            return "shiftDate(" + value(left) + ", " + value(right) + ", " + (operator.equals("+") ? "1" : "-1") + ")";
+        }
+        if (operator.equals("-") && date(left) && date(right))
+            return "dateDifference(" + value(left) + ", " + value(right) + ")";
+        if (operator.equals("~=")) return "equalsAsciiIgnoreCase(" + value(left) + ", " + value(right) + ")";
+        if (operator.equals("+") && (!numeric(left) || !numeric(right)))
+            return "concat(" + value(left) + ", " + value(right) + ")";
         if (ARITHMETIC.containsKey(operator)) return arithmetic(operator, decimal(left), decimal(right));
         if (Set.of("&&", "||").contains(operator))
             return "(" + value(left) + " " + operator + " " + value(right) + ")";
         if (Set.of("==", "!=").contains(operator)) return equality(operator, left, right);
         if (Set.of("<", ">", "<=", ">=").contains(operator) && numeric(left) && numeric(right))
             return "(" + decimal(left) + ".cmp(" + decimal(right) + ") " + operator + " 0)";
+        if (Set.of("<", ">", "<=", ">=").contains(operator) && date(left) && date(right))
+            return "(compareDates(" + value(left) + ", " + value(right) + ") " + operator + " 0)";
+        if (Set.of("<", ">", "<=", ">=").contains(operator)
+                && Set.of("String", "char").contains(typeName(left)) && Set.of("String", "char").contains(typeName(right)))
+            return "(compareText(" + value(left) + ", " + value(right) + ") " + operator + " 0)";
         throw unsupported("operator " + operator + " in " + service.getFuncName());
+    }
+
+    private String typeName(IExpression expression) throws CompilationException {
+        if (expression instanceof Reference reference) return field(reference).getType().getName();
+        if (expression instanceof Literal literal && literal.getValue().startsWith("\"")) return "String";
+        return expression.getReturnType() == null ? "" : expression.getReturnType().getName();
     }
 
     private String equality(String operator, IExpression left, IExpression right) throws CompilationException {
@@ -128,6 +233,7 @@ final class TsExpressions {
     String decimal(IExpression expression) throws CompilationException {
         String value = value(expression);
         return expression instanceof Reference reference && !(field(reference) instanceof SppConstant)
+                && !(reference instanceof CalculationReference typed && (typed.dateMember != null || typed.textMember != null))
                 ? "decimal(" + value + ")" : value;
     }
 
@@ -151,6 +257,19 @@ final class TsExpressions {
             result = convert(field, result);
         }
         return value(target) + " = " + result + ";";
+    }
+
+    String initialValue(SppLocalVar field, IExpression initializer) throws CompilationException {
+        if (initializer == null) {
+            if (field.getArrayDimension() != 0) return "[]";
+            return switch (field.getType().getName()) {
+                case "int", "long" -> "decimal(0)";
+                case "boolean" -> "false";
+                default -> "null";
+            };
+        }
+        String value = value(initializer);
+        return numeric(field) && !"null".equals(value) ? convert(field, decimal(initializer)) : value;
     }
 
     private static String convert(SppLocalVar field, String result) {

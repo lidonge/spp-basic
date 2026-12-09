@@ -3,7 +3,8 @@ import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import express from "express";
 import { Kysely, PostgresDialect } from "kysely";
-import { Pool } from "pg";
+import { Pool, types } from "pg";
+import { readDateColumn } from "./dates";
 import { Controller, rejectionStatuses, fallbackStatus } from "./controller";
 import { EnvelopeController } from "./envelope-controller";
 import type { Database } from "./repository";
@@ -16,6 +17,13 @@ export function openDatabase(connectionString: string, schema?: string) {
     dialect: new PostgresDialect({
       pool: new Pool({
         connectionString,
+        types: {
+          getTypeParser(oid, format) {
+            if (oid === types.builtins.DATE && format !== "binary")
+              return readDateColumn;
+            return types.getTypeParser(oid, format);
+          },
+        },
         options: schema ? "-c search_path=" + schema : undefined,
       }),
     }),

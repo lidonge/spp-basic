@@ -37,7 +37,7 @@ final class TsNestEmitter {
         write("src/controller.ts", controller.emit());
         write("src/envelope-controller.ts", controller.envelope());
         for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
-                "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/wire.ts")) {
+                "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/wire.ts", "src/dates.ts", "src/text.ts")) {
             copy(file);
         }
         report.put("target", "ts-nest");
@@ -87,10 +87,11 @@ final class TsNestEmitter {
         var ts = new StringBuilder("""
                 import { inputBoolean, inputDecimal, inputInteger, inputString, type Decimal } from './decimal';
                 import { inputList, inputObject } from './wire';
+                import { inputDate } from './dates';
                 import { Rejection } from './problem';
 
                 """);
-        ts.append("export { inputBoolean, inputDecimal, inputInteger, inputList, inputString };\n\n");
+        ts.append("export { inputBoolean, inputDate, inputDecimal, inputInteger, inputList, inputString };\n\n");
         for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
             if (!unit.isReal()) continue;
             if (unit instanceof SppEnum enumeration) emitEnum(ts, enumeration);
@@ -146,7 +147,7 @@ final class TsNestEmitter {
         if (field.getType() instanceof SppClass model && model.getType() != null)
             return qualifier + model.getName();
         return switch (field.getType().getName()) {
-            case "String" -> "string";
+            case "String", "char", "Date" -> "string";
             case "boolean", "Boolean" -> "boolean";
             default -> throw unsupported("field type " + field.getType().getName());
         };
@@ -163,6 +164,7 @@ final class TsNestEmitter {
         if (field.getType() instanceof SppClass model && model.getType() != null)
             return (field instanceof SppField && field.getArrayDimension() == 0 ? value + " == null ? null : " : "")
                     + qualifier + "read" + scalar + "(" + value + ")";
+        if ("Date".equals(field.getType().getName())) return qualifier + "inputDate(" + value + ")";
         if ("int".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 32)";
         if ("long".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 64)";
         return qualifier + switch (scalar) {
