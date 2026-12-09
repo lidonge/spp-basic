@@ -41,7 +41,9 @@ public interface PushEncoding {
                 if (i == size) return cached;
             }
             String text = new String(bytes, offset, size, StandardCharsets.ISO_8859_1);
-            table[slot] = text;
+            // Fill once, never overwrite: the table is shared by every caller thread decoding this field, and a
+            // write per miss (unique ids, account keys) made its cache line bounce between all of them (A-241).
+            if (cached == null) table[slot] = text;
             return text;
         }
     }
