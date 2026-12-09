@@ -38,6 +38,7 @@ final class SpringDomainEmitter {
     private final Map<SppService, List<RepositoryQuery>> repositoryQueries = new LinkedHashMap<>();
     private final Map<UniqueLookup, String> uniqueLookups = new LinkedHashMap<>();
     private final Set<Table> transferSources = new HashSet<>();
+    private final Set<Column> encodedText = new HashSet<>();
     private final LinkedHashSet<SppService> atomics = new LinkedHashSet<>();
     private final Set<AppHeader> inputHeaders = new LinkedHashSet<>();
     private final Map<String, String> localServices = new TreeMap<>();
@@ -785,8 +786,33 @@ final class SpringDomainEmitter {
 
     private String columnHandler(Column column) {
         if (snapshotColumn(column)) return pkg + "." + snapshotHandler(column);
+        if (encodedText.contains(column)) return project.basePackage() + ".SppJdbcText";
         return column.field().getType() instanceof SppEnum enumeration && customWireCodes(enumeration)
                 ? pkg + "." + enumeration.getName() + "$CodeHandler" : null;
+    }
+
+    static boolean encodesJdbcText(Table table, Column column) {
+        return "String".equals(column.field().getType().getName()) && !table.keys().contains(column)
+                && table.indexes().stream().noneMatch(index -> index.columns().contains(column.name()))
+                && table.foreignKeys().stream().noneMatch(foreign -> foreign.column() == column)
+                && ("TEXT".equals(column.type()) || column.type().matches("VARCHAR\\([0-9]+\\)"));
+    }
+
+    private String storedColumnType(Column column) {
+        if (!encodedText.contains(column) || !column.type().startsWith("VARCHAR(")) return column.type();
+        int size = Integer.parseInt(column.type().substring(8, column.type().length() - 1));
+        return "VARCHAR(" + Math.multiplyExact(size, 2) + ")";
+    }
+
+    private List<String> encodedTextConstraints(Table table) {
+        var constraints = new ArrayList<String>();
+        for (var column : table.columns()) {
+            if (!encodedText.contains(column) || !column.type().startsWith("VARCHAR(")) continue;
+            String size = column.type().substring(8, column.type().length() - 1);
+            String length = "CHAR_LENGTH(REPLACE(REPLACE(" + column.name() + ", '\uE0010', 'x'), '\uE0011', 'x'))";
+            constraints.add("    CHECK (" + length + " <= " + size + ")");
+        }
+        return constraints;
     }
 
     private static boolean snapshotColumn(Column column) {
@@ -1074,6 +1100,11 @@ final class SpringDomainEmitter {
     }
 
     private void emitMapper(Table table, StringBuilder schema) throws IOException, CompilationException {
+        var textColumns = table.columns().stream().filter(column -> encodesJdbcText(table, column)).toList();
+        if (!textColumns.isEmpty()) {
+            project.domainUtility("SppJdbcText", false);
+            encodedText.addAll(textColumns);
+        }
         String model = table.model().getName();
         var arguments = new ArrayList<String>();
         var conditions = new ArrayList<String>();
@@ -1090,9 +1121,10 @@ final class SpringDomainEmitter {
             return column.field().isQuantum() ? "COALESCE(" + binding + ", 0)" : binding;
         }).toList());
         schema.append("CREATE TABLE ").append(table.name()).append(" (\n");
-        var definitions = new ArrayList<>(table.columns().stream().map(c -> "    " + c.name() + " " + c.type()
+        var definitions = new ArrayList<>(table.columns().stream().map(c -> "    " + c.name() + " " + storedColumnType(c)
                 + (table.keys().size() == 1 && c == table.key() ? " PRIMARY KEY"
                         : c.field().isQuantum() ? " DEFAULT 0 NOT NULL" : c.required() ? " NOT NULL" : "")).toList());
+        definitions.addAll(encodedTextConstraints(table));
         if (table.keys().size() > 1)
             definitions.add("    PRIMARY KEY (" + keyColumns(table) + ")");
         if (table.hasRevision()) {
@@ -3900,8 +3932,9 @@ final class SpringDomainEmitter {
             if (code instanceof EnumValue member) value = quote(member.getValue());
             else if (code instanceof Literal literal && literal.getValue().startsWith("\""))
                 value = expressions.value(literal);
-            else if (code != null && code.getReturnType() instanceof SppEnum)
-                value = "Objects.requireNonNull(" + expressions.value(code) + ", \"REJECTION_CODE_REQUIRED\").code()";
+            else if (code != null && code.getReturnType() instanceof SppEnum enumeration)
+                value = "Objects.requireNonNull(" + expressions.value(code) + ", \"REJECTION_CODE_REQUIRED\")"
+                        + (customWireCodes(enumeration) ? ".code()" : ".name()");
             else throw unsupported("unresolved rejection code in " + atomic.getFuncName());
             line(java, depth, "if (!(" + expressions.condition(require.getCondition()) + "))"
                     + " throw BusinessException.checkRejection(" + value + ");");

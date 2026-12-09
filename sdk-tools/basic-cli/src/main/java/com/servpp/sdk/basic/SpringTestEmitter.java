@@ -579,7 +579,10 @@ final class SpringTestEmitter {
                 var column = table.column(field.getKey());
                 if (column == null) throw limitation(given, "seed field " + field.getKey());
                 names.add(column.name());
-                args.add(bind(column, field.getValue(), given));
+                String argument = bind(column, field.getValue(), given);
+                if (SpringDomainEmitter.encodesJdbcText(table, column))
+                    argument = project.basePackage() + ".SppJdbcText.encode(" + argument + ")";
+                args.add(argument);
             }
         }
         String sql = "INSERT INTO " + table.name() + " (" + String.join(", ", names) + ") VALUES ("
@@ -614,8 +617,11 @@ final class SpringTestEmitter {
                 args.add(bindKey(table.keys().get(index), keys.get(index), compare));
             String where = table.keys().stream().map(key -> key.name() + " = ?").collect(Collectors.joining(" AND "));
             String sql = "SELECT " + column.name() + " FROM " + table.name() + " WHERE " + where;
-            actual = "json.valueToTree(db.queryForObject(" + quote(sql) + ", Object.class, "
-                    + String.join(", ", args) + "))";
+            boolean encoded = SpringDomainEmitter.encodesJdbcText(table, column);
+            String row = "db.queryForObject(" + quote(sql) + ", " + (encoded ? "String" : "Object") + ".class, "
+                    + String.join(", ", args) + ")";
+            if (encoded) row = project.basePackage() + ".SppJdbcText.decode(" + row + ")";
+            actual = "json.valueToTree(" + row + ")";
         } else {
             throw limitation(compare, "test comparison scope " + subject);
         }
