@@ -23,9 +23,7 @@ final class TsRepository {
         var storage = new SpringDomainEmitter(null, domain, "spp");
         var names = new HashSet<String>();
         for (var app : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
-            if (app.getPrimaryKeys().isEmpty()) throw unsupported("platform identity on " + app.getName());
             Table table = storage.table(app);
-            if (table.relationships() != null) throw unsupported("separate role performer storage on " + app.getName());
             if (!names.add(table.name()) || tables.putIfAbsent(table.model().getName(), table) != null)
                 throw unsupported("multiple bindings for " + table.name());
             if (table.columns().stream().anyMatch(column -> column.field().getArrayDimension() > 1))
@@ -82,6 +80,11 @@ final class TsRepository {
             columns.add("  PRIMARY KEY (" + table.keys().stream().map(Column::name).collect(Collectors.joining(", ")) + ")");
             ddl.append("CREATE TABLE ").append(table.name()).append(" (\n")
                     .append(String.join(",\n", columns)).append("\n);\n\n");
+            if (table.relationships() != null)
+                ddl.append("CREATE TABLE ").append(table.relationships().table()).append(" (\n")
+                        .append("  role_type VARCHAR(255) NOT NULL,\n  role_id VARCHAR(2048) NOT NULL,\n")
+                        .append("  performer_type VARCHAR(255) NOT NULL,\n  performer_key TEXT NOT NULL,\n")
+                        .append("  PRIMARY KEY (role_type, role_id, performer_type)\n);\n\n");
             for (var index : table.indexes()) {
                 ddl.append(index.unique() ? "CREATE UNIQUE INDEX " : "CREATE INDEX ").append(index.name())
                         .append(" ON ").append(table.name()).append(" (").append(String.join(", ", index.columns()))
@@ -107,6 +110,7 @@ final class TsRepository {
         var names = new ArrayList<String>();
         for (var table : tables.values()) {
             names.add(table.name());
+            if (table.relationships() != null) names.add(table.relationships().table());
             table.indexes().forEach(index -> names.add(index.name()));
         }
         return names;
@@ -124,6 +128,10 @@ final class TsRepository {
             if (table.performer() != null)
                 database.append("    ").append(table.performer().column()).append(": string | null;\n");
             database.append("  };\n");
+            if (table.relationships() != null)
+                database.append("  ").append(table.relationships().table()).append(": {\n")
+                        .append("    role_type: string;\n    role_id: string;\n")
+                        .append("    performer_type: string;\n    performer_key: string;\n  };\n");
         }
         return database.toString();
     }
@@ -138,12 +146,13 @@ final class TsRepository {
             String file = "storage/" + modelName;
             var body = new StringBuilder("""
                     import type { Kysely } from 'kysely';
+                    import { randomUUID } from 'node:crypto';
                     import { decimal } from '../decimal';
                     import { writeDateColumn } from '../dates';
                     import * as model from '../model';
                     import { Rejection } from '../problem';
                     import { canonicalBlank, decodeStoredText, encodeStoredText } from '../text';
-                    import { confirmIdentity } from '../wire';
+                    import { confirmIdentity, readStoredJson, rememberStorageIdentity, storageIdentity, writeStoredJson } from '../wire';
                     import type { Database } from './database';
                     import { required, storageError } from './errors';
 
@@ -173,6 +182,7 @@ final class TsRepository {
     }
 
     private void emitTable(StringBuilder ts, Table table) throws CompilationException {
+        boolean linked = table.relationships() != null;
         String model = table.model().getName();
         String argument = "(db: Kysely<Database>, value: model." + model;
         ts.append("export async function find").append(model).append(argument).append(", lock = false) {\n");
@@ -185,16 +195,24 @@ final class TsRepository {
                 .append(where(table)).append(";\n")
                 .append("  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();\n")
                 .append("  if (!row) return false;\n");
-        ts.append("  hydrate").append(model).append("(value, row);\n  confirmIdentity(value, true);\n")
+        ts.append("  hydrate").append(model).append("(value, row);\n");
+        if (linked) ts.append("  await readPerformers(db, value, row[").append(table.key().name()).append("]);\n");
+        ts.append("  confirmIdentity(value, true);\n")
                 .append("  return true;\n}\n\n")
                 .append("export function hydrate").append(model).append("(value: model.").append(model)
                 .append(", row: Database[").append(table.name()).append("]) {\n");
         hydrateFacts(ts, "value", table.model(), "", table);
+        if (linked) ts.append("  rememberStorageIdentity(value, row[").append(table.key().name()).append("]);\n");
         ts.append("}\n\n");
 
         ts.append("export async function insert").append(model).append(argument)
                 .append(", mode: 'insert' | 'insertIfAbsent' | 'upsert' = 'insert') {\n")
                 .append("  try {\n");
+        if (linked) {
+            ts.append("    if (mode !== 'insert') throw new Rejection('PERSISTENCE_RELATIONSHIP_INSERT_REQUIRED');\n")
+                    .append("    const id = storageIdentity(value) ?? randomUUID();\n")
+                    .append("    rememberStorageIdentity(value, id);\n");
+        }
         writeKeys(ts, table);
         ts.append("    const row = {\n");
         for (var column : table.columns()) {
@@ -223,6 +241,7 @@ final class TsRepository {
                         .append(table.performer().column()).append("],\n");
             ts.append("    })).execute();\n");
         }
+        if (linked) ts.append("    await insertPerformers(db, value, id);\n");
         ts.append("  } catch (error) {\n    storageError(error);\n  }\n}\n\n");
 
         if (!ordinary.isEmpty() || table.performer() != null) {
@@ -236,13 +255,44 @@ final class TsRepository {
                 ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
                         .append(table.performer().property()).append("),\n");
             ts.append("    })\n").append(where(table)).append(".executeTakeFirst();\n")
-                    .append("    if (result.numUpdatedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n")
-                    .append("  } catch (error) {\n    storageError(error);\n  }\n}\n\n");
+                    .append("    if (result.numUpdatedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n");
+            if (linked) ts.append("    const id = required(storageIdentity(value));\n")
+                    .append("    await deletePerformers(db, id);\n    await insertPerformers(db, value, id);\n");
+            ts.append("  } catch (error) {\n    storageError(error);\n  }\n}\n\n");
         }
         ts.append("export async function delete").append(model).append(argument).append(") {\n")
                 .append("  const result = await db.deleteFrom(").append(table.name()).append(")\n")
                 .append(where(table)).append(".executeTakeFirst();\n")
-                .append("  if (result.numDeletedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n}\n\n");
+                .append("  if (result.numDeletedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n");
+        if (linked) ts.append("  await deletePerformers(db, required(storageIdentity(value)));\n");
+        ts.append("}\n");
+        if (linked) emitPerformers(ts, table, argument);
+    }
+
+    private static void emitPerformers(StringBuilder ts, Table table, String argument) {
+        String relation = table.relationships().table();
+        String role = quote(table.model().getName());
+        ts.append("\nasync function readPerformers").append(argument).append(", id: string) {\n")
+                .append("  const links = await db.selectFrom(").append(relation).append(").selectAll()\n")
+                .append("    .where('role_type', '=', ").append(role).append(").where('role_id', '=', id).execute();\n");
+        for (var link : table.relationships().links()) {
+            String local = "$link_" + link.property();
+            ts.append("  const ").append(local).append(" = links.find((link) => link.performer_type === ").append(quote(link.slot()))
+                    .append(");\n  value.").append(link.property()).append(" = ").append(local)
+                    .append(" ? model.read").append(link.type()).append("({ ").append(link.key()).append(": ")
+                    .append(local).append(".performer_key }) : null;\n");
+        }
+        ts.append("}\n\nasync function insertPerformers").append(argument).append(", id: string) {\n");
+        for (var link : table.relationships().links()) {
+            String local = "$key_" + link.property();
+            ts.append("  const ").append(local).append(" = value.").append(link.property()).append("?.")
+                    .append(link.key()).append(";\n  if (").append(local).append(" != null) await db.insertInto(")
+                    .append(relation).append(").values({ role_type: ").append(role).append(", role_id: id, performer_type: ")
+                    .append(quote(link.slot())).append(", performer_key: ").append(local).append(" }).execute();\n");
+        }
+        ts.append("}\n\nasync function deletePerformers(db: Kysely<Database>, id: string) {\n")
+                .append("  await db.deleteFrom(").append(relation).append(").where('role_type', '=', ").append(role)
+                .append(").where('role_id', '=', id).execute();\n}\n");
     }
 
     private void writeKeys(StringBuilder ts, Table table) throws CompilationException {
@@ -302,8 +352,8 @@ final class TsRepository {
         if (snapshot(column)) {
             String decode = "model.read" + column.field().getType().getName();
             if (column.field().getArrayDimension() == 1)
-                return read + " === null ? [] : model.inputList(JSON.parse(" + read + "), " + decode + ")";
-            return read + " === null ? null : " + decode + "(JSON.parse(" + read + "))";
+                return read + " === null ? [] : readStoredJson(" + read + ", (input) => model.inputList(input, " + decode + "))";
+            return read + " === null ? null : readStoredJson(" + read + ", " + decode + ")";
         }
         if (numeric(column.field())) return read + " === null ? null : decimal(" + read + ")";
         if (column.field().getType() instanceof SppEnum enumeration)
@@ -313,7 +363,7 @@ final class TsRepository {
 
     static String encodeValue(Table table, Column column, String value, boolean nullable) {
         if (encodesJdbcText(table, column)) return "encodeStoredText(" + value + ")";
-        if (snapshot(column)) return "JSON.stringify(" + value + ")";
+        if (snapshot(column)) return "writeStoredJson(" + value + ")";
         if (column.type().equals("DATE"))
             return "writeDateColumn(" + value + ")" + (nullable ? "" : "!");
         if (!numeric(column.field())) return value;
@@ -326,6 +376,7 @@ final class TsRepository {
     }
 
     static String fact(String target, String property) {
+        if ("sppStorageIdentity".equals(property)) return "storageIdentity(" + target + ")";
         if (!property.contains(".")) return target + "." + property;
         return "(" + target + "." + property.replace(".", "?.") + " ?? null)";
     }
@@ -362,7 +413,7 @@ final class TsRepository {
 
     private static String encode(Table table, Column column, boolean required) {
         String value = fact("value", column.property());
-        if (column.field().isQuantum()) return "(" + value + " ?? decimal('0')).toString()";
+        if (column.field().isQuantum()) return encodeValue(table, column, "(" + value + " ?? decimal('0'))", false);
         if (required) value = "required(" + value + ")";
         return encodeValue(table, column, value, !required);
     }

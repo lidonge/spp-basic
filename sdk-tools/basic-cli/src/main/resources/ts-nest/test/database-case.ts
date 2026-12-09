@@ -7,12 +7,15 @@ import { createApp, databaseUrl, openDatabase } from "../src/bootstrap";
 import { decimal, DecimalValue, type Decimal } from "../src/decimal";
 import type { Database } from "../src/repository";
 import { inputAt, preserveNumber, projectReply } from "../src/wire";
+import { Rejection } from "../src/problem";
+import { withProviderFakes } from "../src/provider-fakes";
 
 const ddl = readFile(new URL("../schema.sql", import.meta.url), "utf8");
 
 export async function databaseCase(
   run: (t: TestCase) => Promise<void>,
   hasJournal: boolean,
+  domain: string,
 ) {
   const schema = "spp_test_" + randomUUID().replaceAll("-", "");
   const admin = openDatabase(databaseUrl());
@@ -22,8 +25,12 @@ export async function databaseCase(
     await admin.schema.createSchema(schema).execute();
     await sql.raw(await ddl).execute(db);
     app = await createApp(db, true, testControllers);
+    const outcomes = new Map<string, unknown>();
+    app.use((_req: unknown, _res: unknown, next: () => void) =>
+      withProviderFakes(domain, outcomes, next),
+    );
     await app.listen(0, "127.0.0.1");
-    await run(new TestCase(await app.getUrl(), db, hasJournal));
+    await run(new TestCase(await app.getUrl(), db, hasJournal, outcomes));
   } finally {
     try {
       await app?.close();
@@ -40,7 +47,7 @@ export async function databaseCase(
 
 export class TestCase {
   private journalStart = "0";
-  private browserCookie?: string;
+  private language?: string;
   private response?: {
     status: number;
     body: Record<string, unknown>;
@@ -51,10 +58,18 @@ export class TestCase {
     private readonly base: string,
     readonly db: Kysely<Database>,
     private readonly hasJournal: boolean,
+    private readonly outcomes: Map<string, unknown>,
   ) {}
 
+  fake(service: string, response: unknown) {
+    this.outcomes.set(service, response);
+  }
+
   async request(route: string, payload: string) {
-    await this.send("POST", "/api/" + route, payload, false);
+    const body = payload.includes('"$sppPreviousReply"')
+      ? JSON.stringify(this.payload(payload))
+      : payload;
+    await this.send("POST", "/api/" + route, body, false);
   }
 
   async requestProjected(
@@ -99,10 +114,8 @@ export class TestCase {
     }
     const headers = new Headers();
     if (body !== undefined) headers.set("content-type", "application/json");
-    if (this.browserCookie) headers.set("cookie", this.browserCookie);
+    if (this.language) headers.set("accept-language", this.language);
     const response = await fetch(this.base + path, { method, headers, body });
-    const cookie = response.headers.get("set-cookie")?.split(";", 1)[0];
-    if (cookie?.startsWith("spp-client=")) this.browserCookie = cookie;
     this.response = {
       status: response.status,
       body: JSON.parse(await response.text(), preserveNumber),
@@ -111,7 +124,33 @@ export class TestCase {
   }
 
   payload(json: string): unknown {
-    return JSON.parse(json, preserveNumber);
+    return JSON.parse(
+      json,
+      (key: string, value: unknown, context?: { source?: string }) => {
+        const previous = inputAt(value, ["$sppPreviousReply"]);
+        return typeof previous === "string"
+          ? this.reply(previous)
+          : preserveNumber(key, value, context);
+      },
+    );
+  }
+
+  locale(value: string) {
+    this.language = value;
+  }
+
+  async unit(invoke: () => Promise<void>) {
+    try {
+      await invoke();
+      this.response = { status: 200, body: {}, projected: false };
+    } catch (error) {
+      if (!(error instanceof Rejection)) throw error;
+      this.response = {
+        status: 400,
+        body: { code: error.code },
+        projected: false,
+      };
+    }
   }
 
   accepted() {

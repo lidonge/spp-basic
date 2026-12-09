@@ -131,3 +131,164 @@ export function sameIdentity(
     return key != null && sameFacts(key, inputAt(right, segments));
   });
 }
+
+const storageIdentities = new WeakMap<object, string>();
+
+export function storageIdentity(value: object): string | null {
+  return storageIdentities.get(value) ?? null;
+}
+
+export function rememberStorageIdentity(
+  value: object,
+  identity: string | null,
+) {
+  if (identity === null) storageIdentities.delete(value);
+  else storageIdentities.set(value, identity);
+}
+
+export function writeStoredJson(value: unknown): string {
+  return JSON.stringify(value, (_key, fact: unknown) => {
+    if (fact === null || typeof fact !== "object") return fact;
+    const identity = storageIdentity(fact);
+    return identity === null ? fact : { ...fact, sppStorageIdentity: identity };
+  });
+}
+
+export function readStoredJson<T>(
+  value: string,
+  decode: (input: unknown) => T,
+): T {
+  const input: unknown = JSON.parse(value);
+  const decoded = decode(input);
+  restoreStorageIdentities(decoded, input);
+  return decoded;
+}
+
+function restoreStorageIdentities(decoded: unknown, input: unknown) {
+  if (
+    decoded === null ||
+    typeof decoded !== "object" ||
+    input === null ||
+    typeof input !== "object" ||
+    DecimalValue.isDecimal(decoded)
+  )
+    return;
+  const identity = (input as Input).sppStorageIdentity;
+  if (typeof identity === "string") rememberStorageIdentity(decoded, identity);
+  for (const [key, fact] of Object.entries(decoded))
+    restoreStorageIdentities(fact, (input as Input)[key]);
+}
+
+export function copyFacts<T>(value: T): T {
+  const seen = new WeakMap<object, object>();
+  function copy(fact: unknown): unknown {
+    if (
+      fact === null ||
+      typeof fact !== "object" ||
+      DecimalValue.isDecimal(fact)
+    )
+      return fact;
+    const existing = seen.get(fact);
+    if (existing) return existing;
+    const result = Array.isArray(fact) ? [] : {};
+    seen.set(fact, result);
+    for (const [key, child] of Object.entries(fact))
+      Reflect.set(result, key, copy(child));
+    rememberStorageIdentity(result, storageIdentity(fact));
+    return result;
+  }
+  return copy(value) as T;
+}
+
+export function mergeProviderCollection<T extends object, R extends object>(
+  participants: T[],
+  returned: R[],
+  paths: readonly string[],
+  existingOnly: boolean,
+  create: () => T,
+  merge: (target: T, source: R) => void,
+) {
+  const key = (value: unknown) =>
+    JSON.stringify(paths.map((path) => inputAt(value, path.split("."))));
+  const byKey = new Map<string, T>();
+  for (const participant of participants) {
+    const identity = key(participant);
+    if (byKey.has(identity))
+      throw new Rejection("LOCAL_COLLECTION_IDENTITY_DUPLICATE");
+    byKey.set(identity, participant);
+  }
+  const seen = new Set<string>();
+  const output: T[] = [];
+  for (const source of returned) {
+    const identity = key(source);
+    if (seen.has(identity))
+      throw new Rejection("LOCAL_PROVIDER_COLLECTION_IDENTITY_DUPLICATE");
+    seen.add(identity);
+    const target = byKey.get(identity) ?? (existingOnly ? null : create());
+    if (target === null) continue;
+    merge(target, source);
+    confirmIdentity(target, isIdentified(source));
+    output.push(target);
+  }
+  if (!existingOnly) {
+    participants.length = 0;
+    participants.push(...output);
+  }
+}
+
+type LocalizedFact =
+  | readonly [value: unknown, enumName: string | null, scale: number | null]
+  | null;
+
+export function renderLocalized(
+  language: string | undefined,
+  fallback: string,
+  translations: Readonly<Record<string, Readonly<Record<string, string>>>>,
+  key: string | null,
+  facts: Readonly<Record<string, LocalizedFact>>,
+  source: LocalizedFact,
+): string | null {
+  const preferences = (language ?? "")
+    .split(",")
+    .map((part) => {
+      const [tag, weight] = part
+        .trim()
+        .replaceAll("_", "-")
+        .toLowerCase()
+        .split(";");
+      return {
+        tag,
+        weight:
+          weight === undefined ? 1 : Number(weight.trim().replace(/^q=/, "")),
+      };
+    })
+    .filter(({ weight }) => weight > 0 && weight <= 1)
+    .sort((left, right) => right.weight - left.weight);
+  const locales = Object.keys(translations);
+  let selected: string | undefined;
+  for (const { tag } of preferences) {
+    let candidate = tag;
+    while (candidate && candidate !== "*") {
+      selected = locales.find((locale) => locale.toLowerCase() === candidate);
+      if (selected) break;
+      candidate = candidate.includes("-")
+        ? candidate.slice(0, candidate.lastIndexOf("-"))
+        : "";
+    }
+    if (selected) break;
+  }
+  const words = translations[selected ?? fallback];
+  const display = (fact: LocalizedFact | undefined) => {
+    if (!fact || fact[0] == null) return null;
+    const [value, enumName, scale] = fact;
+    if (enumName) return words[enumName + "." + String(value)] ?? String(value);
+    if (DecimalValue.isDecimal(value))
+      return scale === null ? value.toFixed() : value.toFixed(scale);
+    return String(value);
+  };
+  if (key === null) return display(source);
+  return (words[key] ?? key).replace(
+    /\{([A-Za-z_][A-Za-z_0-9]*)}/g,
+    (_match, field: string) => display(facts[field]) ?? "",
+  );
+}

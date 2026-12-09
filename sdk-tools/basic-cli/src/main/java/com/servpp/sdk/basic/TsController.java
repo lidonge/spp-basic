@@ -5,6 +5,8 @@ import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.SppScenario;
 import com.servpp.lang.models.app.InterfaceDeclarations;
+import com.servpp.lang.models.app.NumericBinding;
+import com.servpp.lang.models.app.ReplyFormats;
 import com.servpp.sdk.CompilationException;
 
 import java.util.*;
@@ -38,11 +40,11 @@ final class TsController {
 
     String emit() throws CompilationException {
         var ts = new StringBuilder("""
-                import { Body, Controller as NestController, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
+                import { Body, Controller as NestController, Delete, Get, Headers, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
                 import * as model from './model';
                 import { Service } from './service';
                 import { randomUUID } from 'node:crypto';
-                import { inputObject, inputAt, projectReply, wireFact } from './wire';
+                import { inputObject, inputAt, projectReply, renderLocalized, wireFact } from './wire';
 
                 """);
         if (TsRequests.needed(domain)) ts.insert(0, INGRESS_IMPORTS);
@@ -99,6 +101,8 @@ final class TsController {
         if (!endpoint.pathFacts().isEmpty()) args.add("@Param() path: Record<string, string>");
         if (!endpoint.input().isEmpty()) args.add((endpoint.queryParameters() ? "@Query()" : "@Body()") + " input: unknown");
         if (TsRequests.context(scenario)) args.add(INGRESS_ARGS);
+        var formats = domain.getRuleBlock().getReplyFormats().bindings(domain, scenario);
+        if (!formats.isEmpty()) args.add("@Headers('accept-language') language?: string");
         ts.append(String.join(", ", args)).append(") {\n");
         if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
         if (!endpoint.input().isEmpty()) ts.append("    const fields = inputObject(input);\n");
@@ -125,7 +129,7 @@ final class TsController {
         if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
         ts.append("    );\n");
         if (declaration != null && !declaration.response().isEmpty()) {
-            emitReply(ts, scenario, declaration.response());
+            emitReply(ts, scenario, declaration.response(), formats);
         } else {
             ts.append("    return {\n");
             for (var fact : endpoint.response()) {
@@ -168,6 +172,8 @@ final class TsController {
         if (sources.contains("query")) args.add("@Query() query: Record<string, string>");
         if (sources.contains("body")) args.add("@Body() body: unknown");
         if (TsRequests.context(scenario)) args.add(INGRESS_ARGS);
+        var formats = domain.getRuleBlock().getReplyFormats().bindings(domain, scenario);
+        if (!formats.isEmpty()) args.add("@Headers('accept-language') language?: string");
         ts.append("\n  @").append(DECORATORS.get(method)).append("(")
                 .append(quote(path.replaceAll("\\{([^}]+)}", ":$1"))).append(")\n  @HttpCode(200)\n  async ")
                 .append(scenario.getFuncName()).append("(").append(String.join(", ", args)).append(") {\n");
@@ -180,20 +186,56 @@ final class TsController {
         if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
         ts.append("    );\n");
         if (operation.response().isEmpty()) ts.append("    return wireFact(result);\n");
-        else emitReply(ts, scenario, operation.response());
+        else emitReply(ts, scenario, operation.response(), formats);
         ts.append("  }\n");
     }
 
-    private static void emitReply(StringBuilder ts, SppScenario scenario, List<InterfaceDeclarations.ResponseEntry> entries)
-            throws CompilationException {
+    private void emitReply(StringBuilder ts, SppScenario scenario, List<InterfaceDeclarations.ResponseEntry> entries,
+                           List<ReplyFormats.Binding> formats) throws CompilationException {
         ts.append("    return projectReply([\n");
         for (var entry : entries) {
             var participant = projectionParticipant(scenario, entry.participant(), entry.field());
-            ts.append("      [").append(json(entry.wireName().split("\\."))).append(", result[")
-                    .append(quote(participant.getParticipantWireName())).append("][")
-                    .append(quote(entry.field())).append("]],\n");
+            String path = participant.getName() + "." + entry.field();
+            var binding = formats.stream().filter(format -> format.target().equalsIgnoreCase(path)
+                    || format.target().equalsIgnoreCase(entry.participant() + "." + entry.field())).findFirst().orElse(null);
+            String reply = binding == null ? "result[" + quote(participant.getParticipantWireName()) + "][" + quote(entry.field()) + "]"
+                    : localizedReply(scenario, binding);
+            ts.append("      [").append(json(entry.wireName().split("\\."))).append(", ").append(reply).append("],\n");
         }
         ts.append("    ]);\n");
+    }
+
+    private String localizedReply(SppScenario scenario, ReplyFormats.Binding binding) throws CompilationException {
+        var rules = domain.getRuleBlock();
+        String fallback = Objects.requireNonNullElse(rules.getDefaultLocale(), "en-US");
+        var translations = new TreeMap<String, Map<String, String>>();
+        var defaults = rules.getReplyFormats().defaults(domain);
+        translations.put(fallback, defaults);
+        rules.getConstantTranslations().forEach((locale, terms) -> {
+            var translated = new TreeMap<>(defaults);
+            terms.forEach((key, value) -> translated.put(key, ReplyFormats.text(value)));
+            translations.put(locale, translated);
+        });
+        String key = binding.key() == null ? "null" : quote(binding.key());
+        var args = new ArrayList<String>();
+        for (var argument : binding.arguments().entrySet())
+            args.add(quote(argument.getKey()) + ": " + localizedFact(scenario, argument.getValue()));
+        return "renderLocalized(language, " + quote(fallback) + ", " + json(translations) + ", " + key
+                + ", {" + String.join(", ", args) + "}, " + localizedFact(scenario, binding.source()) + ")";
+    }
+
+    private static String localizedFact(SppScenario scenario, ReplyFormats.Fact fact) throws CompilationException {
+        if (fact == null) return "null";
+        String[] path = fact.path().split("\\.");
+        var parameter = parameters(scenario).stream().filter(value -> value.getName().equalsIgnoreCase(path[0])
+                || value.getParticipantWireName().equalsIgnoreCase(path[0])).findFirst()
+                .orElseThrow(() -> unsupported("APP localized reply fact " + fact.path()));
+        path[0] = parameter.getParticipantWireName();
+        var field = scenario.getServiceBody().getQualifieField(fact.path());
+        var dims = field == null ? null : NumericBinding.dimensions(Objects.toString(
+                field.getPhysicalNumericSpecification(), field.getDeclaredNumericSpecification()));
+        String label = fact.label() == null ? "null" : quote(fact.label().getName());
+        return "[inputAt(result, " + json(path) + "), " + label + ", " + (dims == null ? "null" : dims[1]) + "]";
     }
 
     static SppLocalVar projectionParticipant(SppScenario scenario, String name, String field)

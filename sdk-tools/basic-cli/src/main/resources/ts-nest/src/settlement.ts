@@ -95,7 +95,13 @@ export class Settlement {
           (minimum !== null && proposed.lt(minimum)) ||
           (maximum !== null && proposed.gt(maximum))
         )
-          throw new Rejection("QUANTUM_BOUND_REJECTED");
+          throw new Rejection("QUANTUM_BOUND_REJECTED", {
+            phase: "QUANTUM_SETTLEMENT",
+            attribute: leg.attribute,
+            actualValue: proposed.toFixed(),
+            minimum: minimum?.toFixed(),
+            maximum: maximum?.toFixed(),
+          });
       }
       final.set(position, proposed);
     }

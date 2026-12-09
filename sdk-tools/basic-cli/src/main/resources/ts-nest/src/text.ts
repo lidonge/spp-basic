@@ -1,6 +1,7 @@
 import { decimal, DecimalValue, type Decimal } from "./decimal";
 import { Rejection } from "./problem";
 import { ibm037Ranks } from "./ibm037";
+import { rememberStorageIdentity, storageIdentity } from "./wire";
 
 const isDigital = (value: string | null) =>
   value !== null && /^-?[0-9]+(?:\.[0-9]+)?$(?![\s\S])/.test(value);
@@ -140,8 +141,10 @@ export function hydrateFacts<T>(target: T[], source: T[] | null) {
       typeof existing === "object" &&
       typeof value === "object" &&
       !DecimalValue.isDecimal(existing)
-    )
+    ) {
+      rememberStorageIdentity(existing, storageIdentity(value));
       return Object.assign(existing, value);
+    }
     return value;
   });
   target.length = 0;

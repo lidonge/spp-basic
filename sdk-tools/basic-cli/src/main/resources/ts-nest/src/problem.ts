@@ -1,8 +1,16 @@
 import { ArgumentsHost, Catch, ExceptionFilter } from "@nestjs/common";
 import type { Response } from "express";
 
+type FailureDetails = Partial<{
+  phase: string;
+  attribute: string;
+  actualValue: string;
+  minimum: string;
+  maximum: string;
+}>;
+
 export class Rejection extends Error {
-  constructor(readonly code: string) {
+  constructor(readonly code: string, readonly details: FailureDetails = {}) {
     super(code);
   }
 }

@@ -14,16 +14,18 @@ import static com.servpp.sdk.basic.TsRepository.*;
 
 final class TsQueries {
     private final TsRepository repository;
+    private final TsRoles roles;
     private final Map<SppService, Map<RepositoryHydrationRule, Query>> queries = new LinkedHashMap<>();
     private int nextQuery;
 
     private record Argument(SpringDomainEmitter.Column column, SppLocalVar formal, String property, Op op, boolean tuple) { }
     private record Query(SppService service, String name, SpringDomainEmitter.Table table, List<Argument> inputs,
                          SppLocalVar formal, String member, SppClass result, boolean collection,
-                         Map<String, String> fields, RepositoryHydrationRule rule) { }
+                         Map<String, String> fields, RepositoryHydrationRule rule, boolean hydrate) { }
 
-    TsQueries(TsRepository repository) {
+    TsQueries(TsRepository repository, TsRoles roles) {
         this.repository = repository;
+        this.roles = roles;
     }
 
     boolean handles(SppService service) {
@@ -51,9 +53,8 @@ final class TsQueries {
         var projection = service.getRepositoryResultProjection(rule.responseMethodName());
         var fields = new LinkedHashMap<String, String>();
         if (result == table.model()) {
-            if (table.columns().stream().anyMatch(column -> column.property().contains("."))
-                    || table.performer() != null)
-                throw unsupported("nested result of " + context);
+            if (table.relationships() != null)
+                throw unsupported("linked role result of " + context);
             table.columns().forEach(column -> fields.put(column.property(), column.property()));
         } else {
             if (projection == null || projection.projection() != null) throw unsupported("projection of " + context);
@@ -65,14 +66,15 @@ final class TsQueries {
                 fields.put(fact.getKey(), fact.getValue());
             }
         }
+        boolean hydrate = false;
         for (var hydration : service.getRoleHydrations()) {
-            // When the projection already reads every stored performer fact, a second lookup
-            // of the same keyed row would populate exactly the same facts.
-            if (hydration.participantIndex() != formals.indexOf(formal) || !member.isEmpty()
-                    || hydration.performer() != table.model() || projection == null
-                    || !hydration.binding().getTarget().equals(repository.domainName() + ".find" + table.model().getName())
-                    || !fields.values().containsAll(table.columns().stream().map(SpringDomainEmitter.Column::property).toList()))
-                throw unsupported("performer hydration of " + context);
+            if (hydration.participantIndex() != formals.indexOf(formal) || !member.isEmpty())
+                throw unsupported("performer hydration of a non-result participant in " + context);
+            // A same-table projection that contains every stored fact already supplies the performer.
+            boolean complete = hydration.performer() == table.model() && projection != null
+                    && hydration.binding().getTarget().equals(repository.domainName() + ".find" + table.model().getName())
+                    && fields.values().containsAll(table.columns().stream().map(SpringDomainEmitter.Column::property).toList());
+            hydrate |= !complete;
         }
         var arguments = new ArrayList<Argument>();
         for (var key : rule.keyTargets()) {
@@ -91,11 +93,11 @@ final class TsQueries {
         if (collection && service.getScopeItem().isOptionalRepository())
             throw unsupported("optional collection result of " + context);
         return new Query(service, service.getFuncName() + "Query" + (++nextQuery), table, arguments,
-                formal, member, result, collection, fields, rule);
+                formal, member, result, collection, fields, rule, hydrate);
     }
 
     void emitCall(StringBuilder ts, String indent, SppServiceCall call, boolean transactional,
-                  Set<String> identities) throws CompilationException {
+                  Set<String> identities, String db) throws CompilationException {
         var service = call.getCallee();
         if (!call.getSharedPlayerBindings().isEmpty())
             throw unsupported("adapted arguments of APP repository query " + service.getFuncName());
@@ -105,7 +107,7 @@ final class TsQueries {
         if (scope.isRepositoryReadLocked() && !transactional)
             throw unsupported("locked APP query without a LOCAL transaction on " + service.getFuncName());
         var args = new ArrayList<String>();
-        args.add(transactional ? "trx" : "this.db");
+        args.add(transactional ? "trx" : db);
         args.add(Boolean.toString(transactional));
         for (var actual : call.getSppParameterList()) {
             String path = TsScenarios.readPath(actual.getName());
@@ -127,6 +129,14 @@ final class TsQueries {
         }
     }
 
+    List<String> providerQueries(SppService service) throws CompilationException {
+        var plans = queries.computeIfAbsent(service, ignored -> new LinkedHashMap<>());
+        for (var rule : service.getScopeItem().getRepositoryHydrationRules()) {
+            if (!plans.containsKey(rule)) plans.put(rule, plan(service, rule));
+        }
+        return plans.values().stream().map(Query::name).toList();
+    }
+
     String emit() throws CompilationException {
         var ts = new StringBuilder("""
                 import { sql, type Kysely } from 'kysely';
@@ -135,11 +145,14 @@ final class TsQueries {
                 import * as model from './model';
                 import { Rejection } from './problem';
                 import { canonicalBlank, decodeStoredText, encodeStoredText } from './text';
-                import { confirmIdentity } from './wire';
+                import { confirmIdentity, readStoredJson, writeStoredJson } from './wire';
+                import * as repository from './repository';
                 import type { Database } from './repository';
 
                 """);
         for (var plans : queries.values()) for (var query : plans.values()) emitQuery(ts, query);
+        if (queries.values().stream().flatMap(plans -> plans.values().stream()).anyMatch(Query::hydrate))
+            ts.insert(0, "import * as roles from './roles';\n");
         return ts.toString();
     }
 
@@ -216,23 +229,44 @@ final class TsQueries {
         if (!query.collection()) limit = limit > 0 ? Math.min(2, limit) : 2;
         if (limit > 0) ts.append("    .limit(").append(limit).append(")\n");
         ts.append("  ;\n  const $rows = await ($lock ? $select.forUpdate() : $select).execute();\n");
+        boolean storedModel = query.result() == table.model();
         if (query.collection()) {
-            ts.append("  const $results = $rows.map(($row) => ({ ...model.read").append(query.result().getName()).append("({}),\n");
+            ts.append("  const $results = $rows.map(($row) => {\n    const $result = model.read")
+                    .append(query.result().getName()).append("({});\n");
         } else {
             ts.append("  if ($rows.length > 1) throw new Rejection('REPOSITORY_SCALAR_QUERY_AMBIGUOUS');\n")
                     .append("  const [$row] = $rows;\n  confirmIdentity(").append(target)
-                    .append(", $row !== undefined);\n  if (!$row) return false;\n")
-                    .append("  Object.assign(").append(target).append(", {\n");
+                    .append(", $row !== undefined);\n  if (!$row) return false;\n");
         }
-        query.fields().forEach((field, property) -> ts.append("    ").append(quote(field)).append(": ")
-                .append(decodeColumn(table, table.column(property), "$row")).append(",\n"));
+        String result = query.collection() ? "$result" : target;
+        String hydrateIndent = query.collection() ? "    " : "  ";
+        if (storedModel) {
+            ts.append(hydrateIndent).append("repository.hydrate").append(query.result().getName())
+                    .append("(").append(result).append(", $row);\n");
+        } else {
+            ts.append(hydrateIndent).append("Object.assign(").append(result).append(", {\n");
+            query.fields().forEach((field, property) -> ts.append(hydrateIndent).append("  ").append(quote(field)).append(": ")
+                    .append(decodeColumn(table, table.column(property), "$row")).append(",\n"));
+            ts.append(hydrateIndent).append("});\n");
+        }
         if (query.collection()) {
-            ts.append("  }));\n  for (const $result of $results) confirmIdentity($result, true);\n");
+            ts.append("    return $result;\n  });\n  for (const $result of $results) {\n    confirmIdentity($result, true);\n");
+            if (query.hydrate())
+                ts.append("    ").append(roles.hydrate(query.service(), parameters(query.service()).indexOf(formal),
+                        "$result", "$db", "$lock")).append(";\n");
+            ts.append("  }\n");
             if (query.member().isEmpty())
                 ts.append("  ").append(target).append(".length = 0;\n")
                         .append("  for (const $row of $results) ").append(target).append(".push($row);\n");
             else ts.append("  ").append(target).append(" = $results;\n");
-        } else ts.append("  });\n");
+        } else {
+            if (query.hydrate()) {
+                if (!query.member().isEmpty()) throw unsupported("APP role hydration into a nested query result");
+                ts.append("  return ").append(roles.hydrate(query.service(), parameters(query.service()).indexOf(formal),
+                        target, "$db", "$lock")).append(";\n}\n\n");
+                return;
+            }
+        }
         ts.append("  return true;\n}\n\n");
     }
 

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
-import { sql, type Transaction } from "kysely";
+import { sql, type Kysely, type Transaction } from "kysely";
 import { DecimalValue } from "./decimal";
 import { Rejection } from "./problem";
 import type { Database } from "./repository";
@@ -82,22 +82,23 @@ interface Claim {
   ttl: number;
 }
 
-export async function coordinate<T>(
-  trx: Transaction<Database>,
+function configured(
   context: RequestContext | undefined,
   policy: RequestPolicy,
-  participants: unknown,
-  decode: (value: unknown) => T,
-  dispatch: () => Promise<T>,
-): Promise<T> {
-  if (
-    !context ||
+): context is RequestContext {
+  return (
+    context !== undefined &&
     (context.origin === "USER"
-      ? policy.windowMs === null
-      : policy.retentionMs === null)
-  )
-    return dispatch();
+      ? policy.windowMs !== null
+      : policy.retentionMs !== null)
+  );
+}
 
+function requestClaims(
+  context: RequestContext,
+  policy: RequestPolicy,
+  participants: unknown,
+): Claim[] {
   const claims: Claim[] = [];
   if (policy.retentionMs !== null) {
     claims.push({
@@ -127,42 +128,129 @@ export async function coordinate<T>(
     });
   }
 
+  return claims;
+}
+
+async function findOutcome(db: Kysely<Database>, claim: Claim) {
+  const outcome = await sql<{ fingerprint: string; response: string }>`
+    SELECT fingerprint, response FROM "SPP_REQUEST_OUTCOMES"
+    WHERE request_key = ${claim.key} AND expires_at > statement_timestamp()`.execute(
+    db,
+  );
+  const stored = outcome.rows[0];
+  if (stored && stored.fingerprint !== claim.fingerprint)
+    throw new Rejection("REQUEST_ID_REUSED");
+  if (stored?.response === "") throw new Rejection("REQUEST_IN_PROGRESS");
+  return stored?.response;
+}
+
+async function saveOutcome(
+  db: Kysely<Database>,
+  claim: Claim,
+  response: string,
+) {
+  await sql`
+    INSERT INTO "SPP_REQUEST_OUTCOMES" (request_key, fingerprint, response, expires_at)
+    VALUES (${claim.key}, ${claim.fingerprint}, ${response},
+            CASE WHEN ${response} = '' THEN 'infinity'::timestamptz
+              ELSE statement_timestamp() + ${claim.ttl} * INTERVAL '1 millisecond' END)
+    ON CONFLICT (request_key) DO UPDATE SET fingerprint = EXCLUDED.fingerprint,
+      response = EXCLUDED.response, expires_at = EXCLUDED.expires_at`.execute(
+    db,
+  );
+}
+
+export async function coordinate<T>(
+  trx: Transaction<Database>,
+  context: RequestContext | undefined,
+  policy: RequestPolicy,
+  participants: unknown,
+  decode: (value: unknown) => T,
+  dispatch: () => Promise<T>,
+): Promise<T> {
+  if (!configured(context, policy)) return dispatch();
+
   let replay: string | undefined;
   const pending: Claim[] = [];
-  for (const claim of claims) {
+  for (const claim of requestClaims(context, policy, participants)) {
     const lock = await sql<{ acquired: boolean }>`
       SELECT pg_try_advisory_xact_lock(hashtextextended(${claim.key}, 0)) AS acquired`.execute(
       trx,
     );
     if (!lock.rows[0].acquired) throw new Rejection("REQUEST_IN_PROGRESS");
-    const outcome = await sql<{ fingerprint: string; response: string }>`
-      SELECT fingerprint, response FROM "SPP_REQUEST_OUTCOMES"
-      WHERE request_key = ${claim.key} AND expires_at > statement_timestamp()`.execute(
-      trx,
-    );
-    const stored = outcome.rows[0];
-    if (!stored) pending.push(claim);
-    else {
-      if (stored.fingerprint !== claim.fingerprint)
-        throw new Rejection("REQUEST_ID_REUSED");
-      replay = stored.response;
+    const response = await findOutcome(trx, claim);
+    if (response !== undefined) {
+      replay = response;
       break;
     }
+    pending.push(claim);
   }
 
   const result =
     replay === undefined ? await dispatch() : decode(JSON.parse(replay));
-  for (const claim of pending) {
-    const response = replay ?? JSON.stringify(result);
-    await sql`
-      INSERT INTO "SPP_REQUEST_OUTCOMES" (request_key, fingerprint, response, expires_at)
-      VALUES (${claim.key}, ${claim.fingerprint}, ${response},
-              statement_timestamp() + ${claim.ttl} * INTERVAL '1 millisecond')
-      ON CONFLICT (request_key) DO UPDATE SET fingerprint = EXCLUDED.fingerprint,
-        response = EXCLUDED.response, expires_at = EXCLUDED.expires_at`.execute(
-      trx,
-    );
-  }
+  for (const claim of pending)
+    await saveOutcome(trx, claim, replay ?? JSON.stringify(result));
   context.replayed = replay !== undefined;
   return result;
+}
+
+type Confirm<T> = (
+  trx: Transaction<Database>,
+  result: T | null,
+) => Promise<void>;
+
+export async function coordinateLocal<T>(
+  db: Kysely<Database>,
+  context: RequestContext | undefined,
+  policy: RequestPolicy,
+  participants: unknown,
+  decode: (value: unknown) => T,
+  dispatch: (connection: Kysely<Database>, confirm: Confirm<T>) => Promise<T>,
+): Promise<T> {
+  if (!configured(context, policy)) return dispatch(db, async () => {});
+
+  return db.connection().execute(async (connection) => {
+    // Session locks keep claims exclusive across distinct source transactions.
+    const locked: Claim[] = [];
+    const claims = requestClaims(context, policy, participants);
+    try {
+      for (const claim of claims) {
+        const lock = await sql<{ acquired: boolean }>`
+          SELECT pg_try_advisory_lock(hashtextextended(${claim.key}, 0)) AS acquired`.execute(
+          connection,
+        );
+        if (!lock.rows[0].acquired) throw new Rejection("REQUEST_IN_PROGRESS");
+        locked.push(claim);
+      }
+
+      for (const claim of claims) {
+        const replay = await findOutcome(connection, claim);
+        if (replay !== undefined) {
+          context.replayed = true;
+          return decode(JSON.parse(replay));
+        }
+      }
+
+      let pendingReceipt = false;
+      const result = await dispatch(connection, async (trx, receipt) => {
+        // Keep earlier commits from being repeated after an interruption.
+        const response = receipt === null ? "" : JSON.stringify(receipt);
+        for (const claim of claims) await saveOutcome(trx, claim, response);
+        pendingReceipt = receipt === null;
+      });
+      if (pendingReceipt) {
+        await connection.transaction().execute(async (trx) => {
+          for (const claim of claims)
+            await saveOutcome(trx, claim, JSON.stringify(result));
+        });
+      }
+      context.replayed = false;
+      return result;
+    } finally {
+      for (const claim of locked.reverse())
+        await sql`SELECT pg_advisory_unlock(hashtextextended(${claim.key}, 0))`.execute(
+          connection,
+        );
+    }
+  });
 }

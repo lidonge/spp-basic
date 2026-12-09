@@ -162,6 +162,7 @@ final class TsExpressions {
             return "round(" + decimal(args.getFirst()) + ", " + scale + ", " + mode + ")";
         }
         return switch (name) {
+            case "copy" -> "copyFacts(" + value(args.getFirst()) + ")";
             case "append" -> "appendFact(" + value(args.getFirst()) + ", " + value(args.getLast()) + ")";
             case "@in" -> "dateBetween(" + value(args.get(0)) + ", " + value(args.get(1)) + ", " + value(args.get(2)) + ")";
             case "abs", ".abs" -> decimal(args.getFirst()) + ".abs()";
@@ -308,8 +309,11 @@ final class TsExpressions {
                 && right.getReturnType() instanceof SppClass second && second.getType() != null) {
             if (first != second) return operator.equals("!=") ? "true" : "false";
             String args = value(left) + ", " + value(right);
-            if (first.getIdentityPaths().isEmpty()) return negate + "sameFacts(" + args + ")";
-            var keys = first.getIdentityPaths().stream().map(TsNestEmitter::quote).toList();
+            var identity = first.getIdentityPaths();
+            if (identity.isEmpty() && (foreignKey(left) || foreignKey(right)))
+                identity = ParticipantRoleBindings.primaryKeys(service.getDeclaringDomain(), first);
+            if (identity.isEmpty()) return negate + "sameFacts(" + args + ")";
+            var keys = identity.stream().map(TsNestEmitter::quote).toList();
             return negate + "sameIdentity(" + args + ", [" + String.join(", ", keys) + "])";
         }
         SppEnum enumeration = left.getReturnType() instanceof SppEnum type ? type
@@ -325,6 +329,21 @@ final class TsExpressions {
                 && Set.of("String", "char").contains(typeName(right)))
             return negate + "sameScalar(" + value(left) + ", " + value(right) + ")";
         return "(" + value(left) + " " + operator + "= " + value(right) + ")";
+    }
+
+    private boolean foreignKey(IExpression operand) {
+        if (!(unparenthesized(operand) instanceof Reference reference)) return false;
+        String path = reference.getValue();
+        int dot = path.lastIndexOf('.');
+        if (dot < 0) return false;
+        var owner = service.getServiceBody().getQualifieField(path.substring(0, dot));
+        if (owner == null) return false;
+        String member = path.substring(dot + 1);
+        return service.getDeclaringDomain().getRuleBlock().getAllTables().values().stream()
+                .filter(table -> table.getEntity() == owner.getType())
+                .flatMap(table -> table.getForeignKeys().stream())
+                .flatMap(key -> key.getKeys().stream())
+                .anyMatch(key -> key.getObjectPath().equals(member));
     }
 
     String decimal(IExpression expression) throws CompilationException {

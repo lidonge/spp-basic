@@ -10,21 +10,35 @@ import static com.servpp.sdk.basic.SpringDomainEmitter.variable;
 import static com.servpp.sdk.basic.TsNestEmitter.*;
 
 final class TsSettlement {
-    private final TsRepository repository;
+    private final TsRoles roles;
 
-    TsSettlement(TsRepository repository) {
-        this.repository = repository;
+    TsSettlement(TsRoles roles) {
+        this.roles = roles;
     }
 
-    private record Position(String name, int scale) { }
+    private record Position(String expression, int scale) { }
+    private record Member(String variable, SppClass model, String source) { }
+
+    private static final class TransferPlan {
+        final StringBuilder maps = new StringBuilder();
+        final StringBuilder locks = new StringBuilder();
+        final StringBuilder stages = new StringBuilder();
+        int legCount;
+    }
+
+    private record CallPlan(SppScenario scenario, SppService atomic, TsRepository repository,
+                            Map<String, String> aliases, Map<String, QuantumCallBound> bounds,
+                            TsExpressions expressions, String fakeLegs) { }
 
     void emit(StringBuilder ts, String indent, SppScenario scenario, List<SppServiceCall> calls)
             throws CompilationException {
-        var declared = new StringBuilder();
-        var stages = new StringBuilder();
-        var legNames = new ArrayList<String>();
+        var transfers = new TransferPlan();
         for (var call : calls) {
-            var atomic = call.getCallee();
+            var callee = call.getCallee();
+            var atomic = callee.hasLocalServiceBinding() ? callee.getLocalServiceProvider() : callee;
+            var repository = roles.repository(atomic.getDeclaringDomain().getName());
+            if (repository == null || atomic.hasLocalServiceBinding())
+                throw unsupported("quantum provider outside the local project");
             var statements = atomic.getDeclaredJavaStatements();
             if (statements == null || statements.isEmpty()) throw unsupported("empty quantum update " + atomic.getFuncName());
             if (!call.getSharedPlayerBindings().isEmpty())
@@ -32,88 +46,145 @@ final class TsSettlement {
             var bounds = new HashMap<String, QuantumCallBound>();
             for (var bound : call.getQuantumBounds()) {
                 if (bound.perMemberMinimum || bound.perMemberMaximum || bounds.putIfAbsent(bound.path, bound) != null)
-                    throw unsupported("collection or repeated bounds in " + scenario.getFuncName());
+                    throw unsupported("per-member or repeated bounds in " + scenario.getFuncName());
             }
             var aliases = new HashMap<String, String>();
             var formals = TsScenarios.parameters(atomic);
+            if (formals.size() != call.getSppParameterList().size())
+                throw unsupported("quantum provider argument count on " + atomic.getFuncName());
             for (int index = 0; index < formals.size(); index++)
                 aliases.put(formals.get(index).getName(), call.getSppParameterList().get(index).getName());
-            lowerStages(declared, stages, indent + "  ", indent + "  ", scenario, call, statements,
-                    new TsExpressions(atomic, aliases), aliases, bounds, new LinkedHashMap<>(), legNames);
+            String stageIndent = indent + "  ";
+            String fake = roles.providerFakes() && callee.hasLocalServiceBinding() ? "$fake" + transfers.legCount : null;
+            String fakeLegs = fake == null ? null : fake + "Legs";
+            if (fake != null) {
+                transfers.maps.append("const ").append(fake).append(" = fakeTransfers(")
+                        .append(quote(callee.getDeclaringDomain().getName())).append(", ")
+                        .append(quote(callee.getLocalServiceBinding().getTarget())).append(");\n");
+                transfers.maps.append("const ").append(fakeLegs).append(" = new Map<string, [Leg, number]>();\n");
+            }
+            var plan = new CallPlan(scenario, atomic, repository, aliases, bounds, new TsExpressions(atomic, aliases), fakeLegs);
+            if (fake != null) transfers.stages.append(stageIndent).append("if (").append(fake).append(" === null) {\n");
+            lower(transfers, plan, stageIndent, fake == null ? stageIndent : stageIndent + "  ", statements, new HashMap<>(), Map.of());
+            if (fake != null) emitFakeStages(transfers.stages, stageIndent, fake, fakeLegs);
             if (!bounds.isEmpty()) throw unsupported("a bound outside the transfer in " + scenario.getFuncName());
         }
-        ts.append(indent).append("{\n").append(declared);
+        ts.append(indent).append("{\n").append(indent).append("  const $legs: Leg[] = [];\n")
+                .append(transfers.maps.toString().indent(indent.length() + 2)).append(transfers.locks);
         ts.append(indent).append("  const $settlement = new Settlement(trx);\n");
-        ts.append(indent).append("  await $settlement.lock([").append(String.join(", ", legNames)).append("]);\n");
-        ts.append(stages);
+        ts.append(indent).append("  await $settlement.lock($legs);\n");
+        ts.append(transfers.stages);
         ts.append(indent).append("  await $settlement.apply();\n").append(indent).append("}\n");
     }
 
-    private void lowerStages(StringBuilder declarations, StringBuilder stages, String declarationIndent,
-                             String indent, SppScenario scenario, SppServiceCall call, List<IJavaStatement> statements,
-                             TsExpressions expressions, Map<String, String> aliases, Map<String, QuantumCallBound> bounds,
-                             Map<String, Position> positions, List<String> legNames) throws CompilationException {
+    private static void emitFakeStages(StringBuilder ts, String indent, String fake, String fakeLegs) {
+        ts.append(indent).append("} else {\n")
+                .append(indent).append("  for (const move of ").append(fake).append(") {\n")
+                .append(indent).append("    const from = ").append(fakeLegs).append(".get(move.from);\n")
+                .append(indent).append("    const to = ").append(fakeLegs).append(".get(move.to);\n")
+                .append(indent).append("    if (!from || !to || from[1] !== to[1]) throw new Error('Invalid fake transfer paths');\n")
+                .append(indent).append("    $settlement.stage(from[0], to[0], from[1], move.amount);\n")
+                .append(indent).append("  }\n").append(indent).append("}\n");
+    }
+
+    private void lower(TransferPlan transfers, CallPlan call, String lockIndent, String stageIndent,
+                       List<IJavaStatement> statements, Map<String, Position> positions,
+                       Map<String, Member> members) throws CompilationException {
         for (var statement : statements) {
             if (statement instanceof QuantumTransferStatement transfer) {
-                var source = position(declarations, declarationIndent, scenario, call, transfer.source(),
-                        aliases, bounds, positions, legNames);
-                var destination = position(declarations, declarationIndent, scenario, call, transfer.destination(),
-                        aliases, bounds, positions, legNames);
+                var source = position(transfers, call, lockIndent, transfer.source(), positions, members);
+                var destination = position(transfers, call, lockIndent, transfer.destination(), positions, members);
                 if (source.scale() != destination.scale())
-                    throw unsupported("different balance scales in " + scenario.getFuncName());
-                stages.append(indent).append("$settlement.stage(").append(source.name()).append(", ")
-                        .append(destination.name()).append(", ").append(source.scale()).append(", ")
-                        .append(expressions.value(transfer.amount())).append(");\n");
+                    throw unsupported("different balance scales in " + call.scenario().getFuncName());
+                transfers.stages.append(stageIndent).append("$settlement.stage(").append(source.expression()).append(", ")
+                        .append(destination.expression()).append(", ").append(source.scale()).append(", ")
+                        .append(call.expressions().value(transfer.amount())).append(");\n");
             } else if (statement instanceof CalculationRule branch) {
-                stages.append(indent).append("if (").append(expressions.value(branch.getCondition())).append(") {\n");
-                lowerStages(declarations, stages, declarationIndent, indent + "  ", scenario, call,
-                        branch.getWhenTrue(), expressions, aliases, bounds, positions, legNames);
+                transfers.stages.append(stageIndent).append("if (").append(call.expressions().ruleCondition(branch.getCondition()))
+                        .append(") {\n");
+                lower(transfers, call, lockIndent, stageIndent + "  ", branch.getWhenTrue(), positions, members);
                 if (!branch.getWhenFalse().isEmpty()) {
-                    stages.append(indent).append("} else {\n");
-                    lowerStages(declarations, stages, declarationIndent, indent + "  ", scenario, call,
-                            branch.getWhenFalse(), expressions, aliases, bounds, positions, legNames);
+                    transfers.stages.append(stageIndent).append("} else {\n");
+                    lower(transfers, call, lockIndent, stageIndent + "  ", branch.getWhenFalse(), positions, members);
                 }
-                stages.append(indent).append("}\n");
+                transfers.stages.append(stageIndent).append("}\n");
+            } else if (statement instanceof CalculationControl loop && loop.kind == CalculationControl.Kind.EACH
+                    && loop.local.getType() instanceof SppClass model && loop.condition instanceof Reference reference
+                    && loop.local.getType() == loop.condition.getReturnType()) {
+                String variable = "$local_" + variable(loop.local.getName());
+                String header = "for (const " + variable + " of " + call.expressions().value(loop.condition) + " ?? []) {\n";
+                transfers.locks.append(lockIndent).append(header);
+                transfers.stages.append(stageIndent).append(header);
+                var nested = new HashMap<>(members);
+                nested.put(loop.local.getName(), new Member(variable, model, call.aliases().get(reference.getValue())));
+                lower(transfers, call, lockIndent + "  ", stageIndent + "  ", loop.body, new HashMap<>(), nested);
+                transfers.locks.append(lockIndent).append("}\n");
+                transfers.stages.append(stageIndent).append("}\n");
             } else if (statement instanceof CalculationControl block && block.kind == CalculationControl.Kind.BLOCK
                     && block.appendTarget == null) {
-                lowerStages(declarations, stages, declarationIndent, indent, scenario, call, block.body,
-                        expressions, aliases, bounds, positions, legNames);
+                lower(transfers, call, lockIndent, stageIndent, block.body, positions, members);
             } else {
                 throw unsupported("quantum statement " + statement.getClass().getSimpleName()
-                        + " in " + call.getCallee().getFuncName());
+                        + " in " + call.atomic().getFuncName());
             }
         }
     }
 
-    private Position position(StringBuilder declarations, String indent, SppScenario scenario, SppServiceCall call,
-                              Reference endpoint, Map<String, String> aliases, Map<String, QuantumCallBound> bounds,
-                              Map<String, Position> positions, List<String> legNames) throws CompilationException {
-        var prior = positions.get(endpoint.getValue());
-        if (prior != null) return prior;
-        String name = "$leg" + legNames.size();
-        int scale = leg(declarations, indent, name, scenario, call, endpoint, aliases, bounds);
-        var position = new Position(name, scale);
-        legNames.add(name);
+    private Position position(TransferPlan transfers, CallPlan call, String indent, Reference endpoint,
+                              Map<String, Position> positions, Map<String, Member> members) throws CompilationException {
+        var known = positions.get(endpoint.getValue());
+        if (known != null) return known;
+        String[] path = endpoint.getValue().split("\\.");
+        if (path.length != 2) throw unsupported("non-scalar transfer path " + endpoint.getValue());
+        var member = members.get(path[0]);
+        String argument = member == null ? call.aliases().get(path[0]) : member.source();
+        var formal = TsScenarios.parameters(call.atomic()).stream().filter(value -> value.getName().equals(path[0]))
+                .findFirst().orElse(null);
+        var model = member == null ? formal == null || !(formal.getType() instanceof SppClass type) ? null : type : member.model();
+        if (model == null || argument == null) throw unsupported("unbound transfer participant " + endpoint.getValue());
+        String name = "$leg" + transfers.legCount++;
+        String participant = member == null ? variable(argument) : member.variable();
+        String target = name;
+        String legIndent = indent;
+        if (member != null) {
+            transfers.maps.append("const ").append(name).append(" = new WeakMap<object, Leg>();\n");
+            transfers.locks.append(indent).append("if (!").append(name).append(".has(").append(participant).append(")) {\n");
+            target += "_member";
+            legIndent += "  ";
+        }
+        int scale = leg(transfers.locks, legIndent, target, call, model, endpoint, argument, participant, path[1]);
+        transfers.locks.append(legIndent).append("$legs.push(").append(target).append(");\n");
+        if (call.fakeLegs() != null) {
+            String wire = TsScenarios.parameters(call.atomic()).stream()
+                    .filter(parameter -> argument.equals(call.aliases().get(parameter.getName())))
+                    .findFirst().orElseThrow(() -> unsupported("unresolved fake transfer argument " + argument))
+                    .getParticipantWireName();
+            String key = member == null ? quote(wire + "." + path[1])
+                    : quote(wire + "[") + " + " + variable(argument) + ".indexOf(" + participant + ") + " + quote("]." + path[1]);
+            transfers.locks.append(legIndent).append(call.fakeLegs()).append(".set(").append(key).append(", [")
+                    .append(target).append(", ").append(scale).append("]);\n");
+        }
+        String expression = name;
+        if (member != null) {
+            transfers.locks.append(legIndent).append(name).append(".set(").append(participant).append(", ").append(target)
+                    .append(");\n").append(indent).append("}\n");
+            expression = name + ".get(" + participant + ")!";
+        }
+        var position = new Position(expression, scale);
         positions.put(endpoint.getValue(), position);
         return position;
     }
 
-    private int leg(StringBuilder ts, String indent, String legName, SppScenario scenario, SppServiceCall call, Reference endpoint,
-                    Map<String, String> aliases, Map<String, QuantumCallBound> bounds) throws CompilationException {
-        String[] path = endpoint.getValue().split("\\.");
-        String argument = path.length == 2 ? aliases.get(path[0]) : null;
-        var participant = call.getSppParameterList().stream().filter(parameter -> parameter.getName().equals(argument))
-                .findFirst().orElse(null);
-        var table = participant != null && participant.getType() instanceof SppClass model
-                ? repository.playerTable(model) : null;
-        var column = table == null ? null : table.column(path[1]);
+    private int leg(StringBuilder ts, String indent, String legName, CallPlan call, SppClass model,
+                    Reference endpoint, String argument, String name, String fact) throws CompilationException {
+        var table = call.repository().playerTable(model);
+        var column = table == null ? null : table.column(fact);
         if (table == null || table.keys().size() != 1 || column == null || !column.field().isQuantum()
                 || !column.type().startsWith("DECIMAL(") && !Set.of("INTEGER", "BIGINT").contains(column.type())
                 || !Set.of("int", "long", "String").contains(table.key().field().getType().getName()))
             throw unsupported("transfer endpoint without a scalar key and fixed-scale balance " + endpoint.getValue());
-        var bound = bounds.remove(argument + "." + path[1]);
-        var expressions = new TsExpressions(scenario);
-        String name = variable(argument);
+        var bound = call.bounds().remove(argument + "." + fact);
+        var expressions = new TsExpressions(call.scenario());
         ts.append(indent).append("const ").append(legName).append(": Leg = {\n");
         property(ts, indent, "table", table.name());
         property(ts, indent, "keyColumn", table.key().name());
@@ -122,7 +193,7 @@ final class TsSettlement {
         property(ts, indent, "key", TsRepository.fact(name, table.key().property()));
         property(ts, indent, "minimum", bound == null || bound.minimum == null ? "null" : expressions.value(bound.minimum));
         property(ts, indent, "maximum", bound == null || bound.maximum == null ? "null" : expressions.value(bound.maximum));
-        property(ts, indent, "hydrate", "(balance) => { " + name + "." + path[1] + " = balance; }");
+        property(ts, indent, "hydrate", "(balance) => { " + name + "." + fact + " = balance; }");
         ts.append(indent).append("};\n");
         if (Set.of("INTEGER", "BIGINT").contains(column.type())) return 0;
         return Integer.parseInt(column.type().substring(column.type().indexOf(',') + 1, column.type().length() - 1).trim());

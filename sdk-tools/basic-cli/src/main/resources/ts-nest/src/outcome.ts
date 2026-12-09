@@ -2,7 +2,12 @@ import type { Kysely, Transaction } from "kysely";
 import { DecimalValue } from "./decimal";
 import type { ResultInfo } from "./model";
 import { Rejection } from "./problem";
-import { confirmIdentity, isIdentified } from "./wire";
+import {
+  confirmIdentity,
+  isIdentified,
+  rememberStorageIdentity,
+  storageIdentity,
+} from "./wire";
 
 export function newResultInfo(): ResultInfo {
   return { status: "PENDING", handled: false, failure: null };
@@ -15,6 +20,7 @@ class FailedTransaction {
 function checkpoint(participants: readonly unknown[]) {
   const snapshots = new Map<object, Record<string, unknown>>();
   const identified = new Set<object>();
+  const storageIdentities = new Map<object, string | null>();
   function capture(value: unknown) {
     if (
       typeof value !== "object" ||
@@ -26,6 +32,7 @@ function checkpoint(participants: readonly unknown[]) {
     const snapshot = { ...value };
     snapshots.set(value, snapshot);
     if (isIdentified(value)) identified.add(value);
+    storageIdentities.set(value, storageIdentity(value));
     for (const fact of Object.values(snapshot)) capture(fact);
   }
   participants.forEach(capture);
@@ -35,6 +42,7 @@ function checkpoint(participants: readonly unknown[]) {
       if (Array.isArray(value)) value.length = 0;
       Object.assign(value, snapshot);
       confirmIdentity(value, identified.has(value));
+      rememberStorageIdentity(value, storageIdentities.get(value) ?? null);
     }
   };
 }
@@ -61,6 +69,7 @@ export async function transactionOutcome<Database>(
     // Kysely rethrows the callback's error only after PostgreSQL acknowledges rollback.
     if (!boundaryFailure || failed !== boundaryFailure) throw failed;
     const error = boundaryFailure.cause;
+    const details = error instanceof Rejection ? error.details : {};
     restore();
     result.status = "FAILED";
     result.handled = false;
@@ -69,13 +78,13 @@ export async function transactionOutcome<Database>(
       reason: error instanceof Rejection ? error.code : "TRANSACTION_FAILED",
       serviceName: null,
       resourceName: null,
-      phase: null,
+      phase: details.phase ?? null,
       transactionOutcome: "ROLLED_BACK",
       recoveryStatus: "ROLLED_BACK",
-      attribute: null,
-      actualValue: null,
-      minimum: null,
-      maximum: null,
+      attribute: details.attribute ?? null,
+      actualValue: details.actualValue ?? null,
+      minimum: details.minimum ?? null,
+      maximum: details.maximum ?? null,
       causes: [],
       suppressedCodes: [],
     };

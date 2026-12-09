@@ -25,16 +25,30 @@ final class TsTestEmitter {
     private final SppDomain domain;
     private final TsRepository repository;
     private final boolean qualified;
+    private final TsScenarios scenarios;
+    private Map<String, String> caseBindings = Map.of();
+    private final Set<String> externalImports = new TreeSet<>();
     private final Map<String, SppScenario> scenariosByName = new HashMap<>();
 
     TsTestEmitter(SppDomain domain, TsRepository repository, TsScenarios scenarios, boolean multiple) {
         this.domain = domain;
         this.repository = repository;
+        this.scenarios = scenarios;
         this.qualified = multiple || !domain.getRuleBlock().getApplicationDeployments().isEmpty();
         for (var scenario : scenarios.all()) scenariosByName.put(scenario.getFuncName(), scenario);
     }
 
     record SuiteSource(String name, SuiteContext suite) { }
+
+    static boolean hasProviderFakes(List<SuiteSource> suites) {
+        return suites.stream().map(SuiteSource::suite).anyMatch(suite ->
+                suite.fixture().stream().anyMatch(fixture -> hasFake(fixture.statement()))
+                        || suite.test().stream().anyMatch(test -> hasFake(test.statement())));
+    }
+
+    private static boolean hasFake(List<StatementContext> statements) {
+        return statements.stream().anyMatch(FakeContext.class::isInstance);
+    }
 
     static List<SuiteSource> readSuites(Path tests, Set<String> domains) throws IOException, CompilationException {
         try (var files = Files.walk(tests)) {
@@ -66,40 +80,131 @@ final class TsTestEmitter {
             var suite = input.suite();
             if (!suite.ID(0).getText().equals(domain.getName())) continue;
             String name = input.name();
+            externalImports.clear();
             var ts = new StringBuilder("""
                     import { test } from 'vitest';
                     import { databaseCase, type TestCase } from './database-case';
                     import { decimal } from '%sdecimal';
                     import * as model from '%smodel';
                     import * as repository from '%srepository';
+                    import * as rules from '%srules';
 
-                    """.formatted(project.sourceImport(), project.sourceImport(), project.sourceImport()));
+                    """.formatted(project.sourceImport(), project.sourceImport(), project.sourceImport(), project.sourceImport()));
+            var common = suite.test().stream().map(test -> test.qualified().getText()).distinct().toList();
+            QualifiedContext fixtureDefault = common.size() == 1 ? suite.test().getFirst().qualified() : null;
             for (var fixture : suite.fixture()) {
                 ts.append("async function fixture_").append(fixture.ID().getText()).append("(t: TestCase) {\n");
-                emitSteps(ts, fixture.statement(), null);
+                emitSteps(ts, fixture.statement(), fixtureDefault);
                 ts.append("}\n\n");
             }
             for (var test : suite.test()) {
-                if ("unit".equals(test.getStart().getText()) || test.cases() != null)
-                    throw unsupported("unit or parameterized test " + test.STRING().getText());
-                ts.append("test(").append(test.STRING().getText()).append(", async () => {\n")
-                        .append("  await databaseCase(async (t) => {\n");
-                var body = new StringBuilder();
-                emitSteps(body, test.statement(), test.qualified());
-                ts.append(body.toString().indent(2)).append("  }, ")
-                        .append(repository.hasQuantum()).append(");\n});\n\n");
-                count++;
+                if (test.cases() == null) {
+                    emitTest(ts, test, test.STRING().getText());
+                    count++;
+                    continue;
+                }
+                int rowNumber = 0;
+                var names = test.cases().ID();
+                for (var row : test.cases().row()) {
+                    if (row.value().size() != names.size()) throw unsupported("mismatched test cases " + test.STRING().getText());
+                    var values = new HashMap<String, String>();
+                    for (int indexOfValue = 0; indexOfValue < names.size(); indexOfValue++)
+                        values.put(names.get(indexOfValue).getText(), value(row.value(indexOfValue), false));
+                    caseBindings = values;
+                    try {
+                        emitTest(ts, test, quote(testName(test) + " [" + (++rowNumber) + "]"));
+                    } finally {
+                        caseBindings = Map.of();
+                    }
+                    count++;
+                }
             }
+            var imports = new StringBuilder();
+            for (String owner : externalImports) {
+                String root = "../src/domains/" + owner + "/";
+                imports.append("import * as model_").append(owner).append(" from '").append(root).append("model';\n")
+                        .append("import * as repository_").append(owner).append(" from '").append(root).append("repository';\n");
+            }
+            ts.insert(0, imports);
             project.write("test/suite-" + domain.getName() + "-" + (++index) + "-" + name.replaceAll("[^A-Za-z0-9_-]", "-") + ".test.ts",
                     ts.toString());
         }
         return count;
     }
 
+    private void emitTest(StringBuilder ts, TestContext test, String name) throws CompilationException {
+        ts.append("test(").append(name).append(", async () => {\n")
+                .append("  await databaseCase(async (t) => {\n");
+        var body = new StringBuilder();
+        if ("unit".equals(test.getStart().getText())) emitUnit(body, test);
+        else emitSteps(body, test.statement(), test.qualified());
+        ts.append(body.toString().indent(2)).append("  }, ")
+                .append(repository.hasQuantum()).append(", ").append(quote(domain.getName())).append(");\n});\n\n");
+    }
+
+    private static String testName(TestContext test) throws CompilationException {
+        try {
+            return JSON.readValue(test.STRING().getText(), String.class);
+        } catch (IOException invalid) {
+            throw unsupported("invalid test name");
+        }
+    }
+
+    private void emitUnit(StringBuilder ts, TestContext test) throws CompilationException {
+        String name = test.qualified().identifier().getLast().getText();
+        var service = domain.getMapsOfClass().values().stream()
+                .filter(SppService.class::isInstance).map(SppService.class::cast)
+                .filter(candidate -> name.equals(candidate.getFuncName()) && !(candidate instanceof SppScenario))
+                .findFirst().orElseThrow(() -> unsupported("unknown atomic test service " + name));
+        var given = new LinkedHashMap<String, String>();
+        var assertions = new ArrayList<StatementContext>();
+        for (var statement : test.statement()) {
+            if (statement instanceof GivenContext input && input.key() == null) {
+                given.put(input.identifier().getText().toLowerCase(Locale.ROOT), object(input.object()));
+            } else assertions.add(statement);
+        }
+        var args = new ArrayList<String>();
+        for (var formal : TsScenarios.parameters(service)) {
+            String payload = given.remove(formal.getName().toLowerCase(Locale.ROOT));
+            var defaults = new LinkedHashMap<String, String>();
+            if (formal.getArrayDimension() == 0 && formal.getType() instanceof SppClass participant) {
+                for (var field : participant.getSppFieldList()) {
+                    if (field.getArrayDimension() != 0) continue;
+                    String value = switch (field.getType().getName()) {
+                        case "int", "long", "decimal", "BigDecimal" -> "0";
+                        case "boolean" -> "false";
+                        case "String" -> quote("");
+                        default -> null;
+                    };
+                    if (value != null) defaults.put(field.getName(), value);
+                }
+            }
+            String input = "t.payload(" + quote(object(defaults)) + ")";
+            if (payload != null) input = "Object.assign(" + input + " as object, t.payload(" + quote(payload) + "))";
+            args.add(decode(formal, input, "model."));
+        }
+        if (!given.isEmpty()) throw unsupported("unknown atomic test participants on " + name);
+        String invocation;
+        if (service.isImplicitParticipantCrud() && "insert".equals(service.getPersistenceOperation())
+                && args.size() == 1 && TsScenarios.parameters(service).getFirst().getArrayDimension() == 0) {
+            String model = service.getImplicitCrudTarget().getName();
+            if (repository.table(model) == null) throw unsupported("atomic test storage on " + name);
+            invocation = "await t.db.transaction().execute((trx) => repository.insert" + model + "(trx, " + args.getFirst() + "))";
+        } else {
+            scenarios.registerUnit(service);
+            invocation = "rules." + name + "(" + String.join(", ", args) + ")";
+        }
+        ts.append("  await t.unit(async () => { ").append(invocation).append("; });\n");
+        emitSteps(ts, assertions, null);
+    }
+
     private void emitSteps(StringBuilder ts, List<StatementContext> steps, QualifiedContext defaultScenario)
             throws CompilationException {
         for (var step : steps) {
             String action = switch (step) {
+                case FakeContext fake -> "t.fake(" + quote(fake.qualified().getText()) + ", t.payload("
+                        + quote(object(fake.object())) + "))";
+                case LocaleContext locale -> "t.locale(" + locale.STRING().getText() + ")";
                 case UseContext use -> "await fixture_" + use.ID().getText() + "(t)";
                 case RequestContext request -> {
                     String name = route(request.qualified() == null ? defaultScenario : request.qualified());
@@ -145,17 +250,34 @@ final class TsTestEmitter {
         return qualified ? domainPrefix + name : name;
     }
 
+    private record TestTable(SpringDomainEmitter.Table table, String model, String repository) { }
+
+    private TestTable testTable(String participant) {
+        var direct = repository.table(participant);
+        if (direct != null) return new TestTable(direct, "model", "repository");
+        var unit = domain.getSppClass(participant);
+        if (!(unit instanceof SppClass reference)) return null;
+        var external = scenarios.externalRepository(reference);
+        if (external == null) return null;
+        var owner = external.domainName();
+        String type = reference.getReferenceSource().split("\\.", 2)[1];
+        var table = external.table(type);
+        if (table == null) return null;
+        externalImports.add(owner);
+        return new TestTable(table, "model_" + owner, "repository_" + owner);
+    }
+
     private String transfer(TransferContext transfer) throws CompilationException {
         if (!repository.hasQuantum()) throw unsupported("transfer test without local quantum storage");
         var legs = new ArrayList<String>();
         for (var leg : transfer.reference()) {
             String model = leg.identifier().getText();
             String field = leg.path().getText();
-            var table = repository.table(model);
-            var column = table == null ? null : table.column(field);
+            var binding = testTable(model);
+            var column = binding == null ? null : binding.table().column(field);
             if (column == null || !column.field().isQuantum() || leg.key() == null)
                 throw unsupported("transfer assertion on " + leg.getText());
-            legs.add(quote(model + "." + field));
+            legs.add(quote(binding.table().model().getName() + "." + field));
             legs.add(key(leg.key()));
         }
         return "await t.transfer(" + String.join(", ", legs) + ", " + value(transfer.value(), true) + ")";
@@ -163,10 +285,11 @@ final class TsTestEmitter {
 
     private String seed(GivenContext given) throws CompilationException {
         String model = given.identifier().getText();
-        var table = repository.table(model);
-        if (table == null) throw unsupported("test seed without a table for " + model);
-        String payload = fixtureKey(table, given.key(), object(given.object()));
-        return "await repository.insert" + model + "(t.db, model.read" + model
+        var binding = testTable(model);
+        if (binding == null) throw unsupported("test seed without a table for " + model);
+        String payload = fixtureKey(binding.table(), given.key(), object(given.object()));
+        String name = binding.table().model().getName();
+        return "await " + binding.repository() + ".insert" + name + "(t.db, " + binding.model() + ".read" + name
                 + "(t.payload(" + quote(payload) + ")))";
     }
 
@@ -178,12 +301,13 @@ final class TsTestEmitter {
         if (subject.equals("reply") && reference.key() == null) {
             actual = "t.reply(" + quote(path) + ")";
         } else {
-            var table = repository.table(subject);
-            if (table == null || table.column(path) == null || reference.key() == null)
+            var binding = testTable(subject);
+            if (binding == null || binding.table().column(path) == null || reference.key() == null)
                 throw unsupported("test assertion on " + reference.getText());
-            String payload = fixtureKey(table, reference.key(), "{}");
-            actual = "await t.stored(model.read" + subject + "(t.payload(" + quote(payload)
-                    + ")), repository.find" + subject + ", " + quote(path) + ")";
+            String payload = fixtureKey(binding.table(), reference.key(), "{}");
+            String name = binding.table().model().getName();
+            actual = "await t.stored(" + binding.model() + ".read" + name + "(t.payload(" + quote(payload)
+                    + ")), " + binding.repository() + ".find" + name + ", " + quote(path) + ")";
         }
         return "t.compare(" + actual + ", " + quote(assertion.OP().getText())
                 + ", " + value(assertion.value(), true) + ")";
@@ -255,8 +379,12 @@ final class TsTestEmitter {
     }
 
     private String value(ValueContext input, boolean comparison) throws CompilationException {
-        if (input.replyValue() != null)
-            throw unsupported("reply-dependent value in a test request or comparison");
+        if (input.replyValue() != null) {
+            String path = input.replyValue().path().getText();
+            return comparison ? "t.reply(" + quote(path) + ")" : json(Map.of("$sppPreviousReply", path));
+        }
+        if (input.identifier() != null && caseBindings.containsKey(input.getText()))
+            return caseBindings.get(input.getText());
         if (input.array() != null) {
             if (comparison) throw unsupported("array value in a test comparison");
             var items = new ArrayList<String>();

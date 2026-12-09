@@ -47,12 +47,16 @@ final class TsNestEmitter {
         boolean requests = false;
         var schema = new StringBuilder();
         var database = new StringBuilder("export interface Database {\n");
+        var repositories = new LinkedHashMap<String, TsRepository>();
         for (var domain : ordered.values()) {
             validate(domain);
-            var repository = new TsRepository(domain);
+            repositories.put(domain.getName(), new TsRepository(domain));
+        }
+        for (var domain : ordered.values()) {
+            var repository = repositories.get(domain.getName());
             for (String name : repository.relationNames())
                 if (!relationNames.add(name)) throw unsupported("duplicate SQL relation " + name);
-            var scenarios = new TsScenarios(domain, repository);
+            var scenarios = new TsScenarios(domain, repository, new TsRoles(domain, repositories));
             var files = multiple ? new TsNestEmitter(output, "domains/" + domain.getName() + "/") : this;
             parts.add(new DomainOutput(domain, repository, scenarios, files));
             schema.append(repository.schema(repository.hasQuantum() && !journal));
@@ -60,6 +64,13 @@ final class TsNestEmitter {
             journal |= repository.hasQuantum();
             requests |= scenarios.all().stream().anyMatch(TsRequests::coordinated);
         }
+        var testInputs = TsTestEmitter.readSuites(tests, ordered.keySet());
+        boolean providerFakes = TsTestEmitter.hasProviderFakes(testInputs);
+        var peers = new LinkedHashMap<String, TsScenarios>();
+        for (var part : parts) peers.put(part.domain().getName(), part.scenarios());
+        for (var peer : peers.values()) peer.configure(peers, providerFakes);
+        var services = new LinkedHashMap<String, String>();
+        for (var part : parts) services.put(part.domain().getName(), part.scenarios().emit());
         if (requests) schema.append(TsRequests.schema());
         write("schema.sql", schema.toString());
         write("src/ibm037.ts", ibm037());
@@ -68,11 +79,10 @@ final class TsNestEmitter {
         var paths = new ResourceRoutes.Paths();
         int testCount = 0;
         int scenarioCount = 0;
-        var testInputs = TsTestEmitter.readSuites(tests, ordered.keySet());
         var testControllers = new StringBuilder();
         var testNames = new ArrayList<String>();
         for (var part : parts) {
-            var controller = part.files().emitDomain(part, paths);
+            var controller = part.files().emitDomain(part, paths, services.get(part.domain().getName()));
             if (!testInputs.isEmpty()) {
                 String file = "test-controller";
                 String name = "TestController" + testNames.size();
@@ -84,11 +94,13 @@ final class TsNestEmitter {
             scenarioCount += part.scenarios().all().size();
             testCount += new TsTestEmitter(part.domain(), part.repository(), part.scenarios(), multiple)
                     .emit(testInputs, part.files());
+            part.files().write("src/rules.ts", part.scenarios().rules());
         }
         for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
                 "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/wire.ts", "src/dates.ts", "src/text.ts"))
             copy(file);
         if (testCount > 0) {
+            copy("src/provider-fakes.ts");
             copy("test/database-case.ts");
             write("test/controllers.ts", testControllers.append("export const testControllers = [")
                     .append(String.join(", ", testNames)).append("];\n").toString());
@@ -147,7 +159,7 @@ final class TsNestEmitter {
         write("src/application.ts", ts.toString());
     }
 
-    private TsController emitDomain(DomainOutput part, ResourceRoutes.Paths paths) throws IOException, CompilationException {
+    private TsController emitDomain(DomainOutput part, ResourceRoutes.Paths paths, String service) throws IOException, CompilationException {
         var domain = part.domain();
         var repository = part.repository();
         var scenarios = part.scenarios();
@@ -161,9 +173,9 @@ final class TsNestEmitter {
         write("src/model.ts", models(domain));
         repository.emit(this);
         if (repository.hasQuantum()) copy("src/settlement.ts");
-        write("src/service.ts", scenarios.emit());
-        write("src/rules.ts", scenarios.rules());
+        write("src/service.ts", service);
         write("src/queries.ts", scenarios.queries());
+        if (scenarios.hasRoleHydration()) write("src/roles.ts", scenarios.roles());
         write("src/controller.ts", controller.emit());
         write("src/envelope-controller.ts", controller.envelope(false, "./"));
         return controller;
@@ -186,7 +198,11 @@ final class TsNestEmitter {
         if (!rules.getSchedules().isEmpty() || !rules.getPushdowns().isEmpty() || !rules.getPushGroups().isEmpty())
             throw unsupported("APP schedules, push groups, or pushdown");
         if (!rules.getForms().isEmpty()) throw unsupported("APP record forms");
-        if (!rules.getRolePlays().isEmpty()) throw unsupported("APP role provider plays");
+        for (var play : rules.getRolePlays()) {
+            var player = domain.getProject().getDomain(play.providerDomain());
+            if (player == null || !"LOCAL".equals(deployment) || !play.codeTables().isEmpty())
+                throw unsupported("APP role provider play " + play.role());
+        }
         if (rules.getAppQuantumStores().size() > 1 || rules.getAppQuantumStoreAdapters().size() > 1
                 || rules.getAppQuantumStoreAdapters().stream().anyMatch(adapter ->
                         !"jdbcQuantum".equals(adapter.getAdapterName())))
@@ -218,7 +234,7 @@ final class TsNestEmitter {
                     var field = model == null ? null : model.getField(key.getObjectIdPath());
                     if (!service.isImplicitParticipantCrud() || !"insert".equals(service.getPersistenceOperation())
                             || formals.size() != 1 || key.argumentIndex() != 0 || formals.getFirst().getType() != model
-                            || formals.getFirst().getArrayDimension() != 0 || !model.getName().equals(key.getObjectType())
+                            || formals.getFirst().getArrayDimension() > 1 || !model.getName().equals(key.getObjectType())
                             || field == null || field.getArrayDimension() != 0 || !"String".equals(field.getType().getName()))
                         throw unsupported("APP business numbering on " + service.getFuncName());
                 }

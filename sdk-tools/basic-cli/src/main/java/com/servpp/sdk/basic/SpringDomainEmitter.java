@@ -831,11 +831,11 @@ final class SpringDomainEmitter {
 
     private record ForeignKey(String property, String targetModel, String targetKey, Column column) { }
 
-    private record PerformerLink(String slot, String property, String type, String key) {
+    record PerformerLink(String slot, String property, String type, String key) {
         String handler() { return type + "JsonHandler"; }
     }
 
-    private record Relationships(String table, List<PerformerLink> links) { }
+    record Relationships(String table, List<PerformerLink> links) { }
 
     record Table(SppClass model, String name, List<Column> columns, List<Column> keys, List<Index> indexes,
                  InlinePerformer performer, List<ForeignKey> foreignKeys, Relationships relationships) {
