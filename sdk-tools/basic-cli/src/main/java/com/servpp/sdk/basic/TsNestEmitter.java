@@ -27,7 +27,9 @@ final class TsNestEmitter {
         var repository = new TsRepository(domain);
         var scenarios = new TsScenarios(domain, repository);
         var controller = new TsController(domain, repository, scenarios);
-        write("schema.sql", repository.schema());
+        write("schema.sql", repository.schema() + (scenarios.all().stream().anyMatch(TsRequests::coordinated)
+                ? TsRequests.schema() : ""));
+        if (TsRequests.needed(domain)) copy("src/requests.ts");
         write("src/model.ts", models(domain));
         repository.emit(this);
         if (repository.hasQuantum()) copy("src/settlement.ts");
@@ -55,7 +57,7 @@ final class TsNestEmitter {
             throw unsupported("APP transaction mode " + deployment);
         if (!rules.getDomainRoutes().isEmpty() || !rules.getAppRemoteAdapters().isEmpty()
                 || !rules.getSchedules().isEmpty() || !rules.getPushdowns().isEmpty() || !rules.getPushGroups().isEmpty()
-                || !rules.getForms().isEmpty() || !rules.getHeaders().isEmpty()
+                || !rules.getForms().isEmpty()
                 || !rules.getRolePlays().isEmpty() || !rules.getBlankPolicies().isEmpty())
             throw unsupported("APP features outside the scalar LOCAL project");
         if (rules.getAppQuantumStores().size() > 1 || rules.getAppQuantumStoreAdapters().size() > 1
@@ -77,7 +79,7 @@ final class TsNestEmitter {
                 var scope = service.getScopeItem();
                 if (!service.getTechnicalBindings().isEmpty() || scope != null
                         && (!scope.isLocal() && !scope.isImplicitDefaultBinding()
-                        || scope.getDuplicateWindow() != null || !scope.getBusinessNumbers().isEmpty()))
+                        || !scope.getBusinessNumbers().isEmpty()))
                     throw unsupported("scope policy on " + service.getFuncName());
             }
         }

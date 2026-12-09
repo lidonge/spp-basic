@@ -15,6 +15,12 @@ import static com.servpp.sdk.basic.TsScenarios.parameters;
 final class TsController {
     private static final Map<String, String> DECORATORS = Map.of(
             "GET", "Get", "POST", "Post", "PUT", "Put", "PATCH", "Patch", "DELETE", "Delete");
+    private static final String INGRESS_IMPORTS = """
+            import { Req, Res } from '@nestjs/common';
+            import type { Request, Response } from 'express';
+            import { webRequestContext } from './requests';
+            """;
+    private static final String INGRESS_ARGS = "@Req() request: Request, @Res({ passthrough: true }) response: Response";
     private final SppDomain domain;
     private final TsScenarios scenarios;
     private final ResourceRoutes routes;
@@ -35,6 +41,7 @@ final class TsController {
                 import { inputObject, inputAt, projectReply, wireFact } from './wire';
 
                 """);
+        if (TsRequests.needed(domain)) ts.insert(0, INGRESS_IMPORTS);
         var statuses = new TreeMap<>(InterfaceDeclarations.rejectionStatuses(domain));
         statuses.values().removeIf(status -> status < 400 || status >= 500);
         Integer fallback = InterfaceDeclarations.fallbackStatus(domain);
@@ -59,13 +66,15 @@ final class TsController {
                 import * as model from './model';
                 import { Service } from './service';
                 import { EnvelopeFilter } from './problem';
-                import { inputObject, wireFact } from './wire';
+                import { inputAt, inputObject, wireFact } from './wire';
+                import { randomUUID } from 'node:crypto';
 
                 @NestController('api')
                 @UseFilters(EnvelopeFilter)
                 export class EnvelopeController {
                   constructor(@Inject(Service) private readonly service: Service) {}
                 """);
+        if (TsRequests.needed(domain)) ts.insert(0, INGRESS_IMPORTS);
         boolean qualified = !domain.getRuleBlock().getApplicationDeployments().isEmpty();
         var web = domain.getRuleBlock().getWebServiceNames();
         for (var scenario : scenarios.all()) {
@@ -90,7 +99,9 @@ final class TsController {
         var args = new ArrayList<String>();
         if (!endpoint.pathFacts().isEmpty()) args.add("@Param() path: Record<string, string>");
         if (!endpoint.input().isEmpty()) args.add((endpoint.queryParameters() ? "@Query()" : "@Body()") + " input: unknown");
+        if (TsRequests.context(scenario)) args.add(INGRESS_ARGS);
         ts.append(String.join(", ", args)).append(") {\n");
+        if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
         if (!endpoint.input().isEmpty()) ts.append("    const fields = inputObject(input);\n");
         ts.append("    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
         for (var participant : parameters(scenario)) {
@@ -112,6 +123,7 @@ final class TsController {
             }
             ts.append("      }),\n");
         }
+        if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
         ts.append("    );\n");
         if (declaration != null && !declaration.response().isEmpty()) {
             emitReply(ts, scenario, declaration.response());
@@ -156,14 +168,17 @@ final class TsController {
         if (sources.contains("path")) args.add("@Param() path: Record<string, string>");
         if (sources.contains("query")) args.add("@Query() query: Record<string, string>");
         if (sources.contains("body")) args.add("@Body() body: unknown");
+        if (TsRequests.context(scenario)) args.add(INGRESS_ARGS);
         ts.append("\n  @").append(DECORATORS.get(method)).append("(")
                 .append(quote(path.replaceAll("\\{([^}]+)}", ":$1"))).append(")\n  @HttpCode(200)\n  async ")
-                .append(scenario.getFuncName()).append("(").append(String.join(", ", args)).append(") {\n")
-                .append("    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
+                .append(scenario.getFuncName()).append("(").append(String.join(", ", args)).append(") {\n");
+        if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
+        ts.append("    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
         for (var participant : parameters(scenario)) {
             ts.append("      ").append(decodeParticipant(participant,
                     "{ " + String.join(", ", inputs.getOrDefault(participant, List.of())) + " }")).append(",\n");
         }
+        if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
         ts.append("    );\n");
         if (operation.response().isEmpty()) ts.append("    return wireFact(result);\n");
         else emitReply(ts, scenario, operation.response());
@@ -199,14 +214,40 @@ final class TsController {
     private void emitEnvelope(StringBuilder ts, SppScenario scenario, boolean qualified) throws CompilationException {
         String name = scenario.getFuncName();
         ts.append("\n  @Post(").append(quote(qualified ? domain.getName() + "." + name : name))
-                .append(")\n  @HttpCode(200)\n  async ").append(name).append("(@Body() input: unknown) {\n")
-                .append("    const participants = inputObject(input);\n")
-                .append("    const result = await this.service.").append(name).append("(\n");
+                .append(")\n  @HttpCode(200)\n  async ").append(name).append("(@Body() input: unknown");
+        if (TsRequests.context(scenario)) ts.append(", ").append(INGRESS_ARGS);
+        ts.append(") {\n    const participants = inputObject(input);\n");
+        if (TsRequests.context(scenario)) ts.append("    const context = webRequestContext(request, response);\n");
+        ts.append("    const result = await this.service.").append(name).append("(\n");
         for (var param : parameters(scenario)) {
             ts.append("      ").append(decodeParticipant(param, "participants["
                     + quote(param.getParticipantWireName()) + "]")).append(",\n");
         }
-        ts.append("    );\n    return { result: { technicalStatus: null }, replayed: false, participants: {\n");
+        if (TsRequests.coordinated(scenario)) ts.append("      context,\n");
+        ts.append("    );\n    return { result: { technicalStatus: null }, replayed: ")
+                .append(TsRequests.coordinated(scenario) ? "context.replayed" : "false").append(", participants: {\n");
+        var header = TsRequests.header(scenario);
+        if (header != null) {
+            if (!header.getExtendsHeaders().isEmpty()) throw unsupported("inherited request header " + header.getName());
+            ts.append("      AppHeader: {\n");
+            for (var field : header.getSppExtendFields()) {
+                if (field.getArrayDimension() != 0 || !header.isStringField(field) || field.getDefaultValue() != null)
+                    throw unsupported("request header field " + field.getName());
+                String source = switch (field.getName()) {
+                    case "callerId" -> "context.caller";
+                    case "requestSerialNumber" -> "context.serial";
+                    case "callMode" -> "'REMOTE'";
+                    case "callOrigin" -> "context.origin";
+                    default -> {
+                        String supplied = "model.inputString(inputAt(input, ['AppHeader', " + quote(field.getName()) + "]))";
+                        yield field.getName().equals(header.getPreferredUniqueIdempotencyFieldName())
+                                ? "(" + supplied + "?.trim() || " + quote(name + ":") + " + randomUUID())" : supplied;
+                    }
+                };
+                ts.append("        ").append(quote(field.getName())).append(": ").append(source).append(",\n");
+            }
+            ts.append("      },\n");
+        }
         for (var param : parameters(scenario)) {
             String key = quote(param.getParticipantWireName());
             ts.append("      ").append(key).append(": wireFact(result[").append(key).append("]),\n");

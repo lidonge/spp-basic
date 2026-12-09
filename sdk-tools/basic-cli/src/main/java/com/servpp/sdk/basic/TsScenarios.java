@@ -44,7 +44,7 @@ final class TsScenarios {
         var ts = new StringBuilder(EXPRESSION_IMPORTS).append("""
                 import { Injectable } from '@nestjs/common';
                 import type { Kysely } from 'kysely';
-                import type * as model from './model';
+                import * as model from './model';
                 import * as repository from './repository';
                 import * as queries from './queries';
                 import * as rules from './rules';
@@ -54,7 +54,9 @@ final class TsScenarios {
                 export class Service {
                   constructor(private readonly db: Kysely<repository.Database>) {}
                 """);
-        if (repository.hasQuantum()) ts.insert(0, "import { settle } from './settlement';\n");
+        if (repository.hasQuantum()) ts.insert(0, "import { Settlement, type Leg } from './settlement';\n");
+        if (scenarios.stream().anyMatch(TsRequests::coordinated))
+            ts.insert(0, "import { coordinate, type RequestContext } from './requests';\nimport { inputAt } from './wire';\n");
         for (var scenario : scenarios) emitScenario(ts, scenario);
         return ts.append("}\n").toString();
     }
@@ -77,25 +79,40 @@ final class TsScenarios {
         } else if (!scenario.isReadonly()) {
             throw unsupported("mutation outside a single transaction in " + name);
         }
-        ts.append("\n  async ").append(name).append("(").append(signature(scenario)).append(") {\n");
+        boolean coordinated = TsRequests.coordinated(scenario);
+        if (coordinated && !transactional)
+            throw unsupported("request coordination outside a single LOCAL transaction on " + name);
+        String signature = signature(scenario);
+        if (coordinated) signature += (signature.isEmpty() ? "" : ", ") + "$request?: RequestContext";
+        ts.append("\n  async ").append(name).append("(").append(signature).append(") {\n");
         if (transactional) ts.append("    return this.db.transaction().execute(async (trx) => {\n");
+        var output = new ArrayList<String>();
+        var replay = new ArrayList<String>();
+        for (var participant : parameters(scenario)) {
+            String argument = variable(participant.getName());
+            String wire = participant.getParticipantWireName();
+            output.add(wire.equals(argument) ? argument : quote(wire) + ": " + argument);
+            if (coordinated) replay.add(quote(wire) + ": " + decode(participant,
+                    "inputAt($reply, [" + quote(wire) + "])", "model."));
+        }
+        String reply = "{ " + String.join(", ", output) + " }";
         String indent = transactional ? "      " : "    ";
+        if (coordinated) {
+            ts.append(indent).append("return coordinate(trx, $request, ").append(TsRequests.policy(scenario))
+                    .append(", ").append(reply).append(",\n")
+                    .append(indent).append("  ($reply) => ({ ").append(String.join(", ", replay)).append(" }),\n")
+                    .append(indent).append("  async () => {\n");
+            indent += "    ";
+        }
         var calls = new ArrayList<SppServiceCall>();
         listCalls(steps, calls);
-        if (calls.stream().filter(call -> call.getCallee() != null && call.getCallee().isDeclaredQuantumService()).count() > 1)
-            throw unsupported("more than one quantum update in " + name);
         Set<String> identities = calls.stream().map(SppServiceCall::getIdentityTarget)
                 .filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
         for (var target : identities)
             ts.append(indent).append("let ").append(identityFlag(target)).append(" = false;\n");
         emitSteps(ts, scenario, steps, indent, transactional, identities);
-        var output = new ArrayList<String>();
-        for (var participant : parameters(scenario)) {
-            String variable = variable(participant.getName());
-            String wire = participant.getParticipantWireName();
-            output.add(wire.equals(variable) ? variable : quote(wire) + ": " + variable);
-        }
-        ts.append(indent).append("return { ").append(String.join(", ", output)).append(" };\n");
+        ts.append(indent).append("return ").append(reply).append(";\n");
+        if (coordinated) ts.append("        },\n      );\n");
         if (transactional) ts.append("    });\n");
         ts.append("  }\n");
     }
@@ -113,7 +130,8 @@ final class TsScenarios {
     private void emitSteps(StringBuilder ts, SppScenario scenario, List<IServiceBodyStatement> steps,
                            String indent, boolean transactional, Set<String> identities) throws CompilationException {
         String name = scenario.getFuncName();
-        for (var statement : steps) {
+        for (int index = 0; index < steps.size(); index++) {
+            var statement = steps.get(index);
             if (statement instanceof ConditionalBlock branch) {
                 var expressions = new TsExpressions(scenario);
                 ts.append(indent).append("if (").append(expressions.value(branch.getCondition())).append(") {\n");
@@ -146,7 +164,18 @@ final class TsScenarios {
             } else if (callee.isDeclaredQuantumService()) {
                 if (!transactional || !repository.hasQuantum())
                     throw unsupported("quantum update outside the local transaction in " + name);
-                new TsSettlement(repository).emit(ts, indent, scenario, call);
+                var transfers = new ArrayList<SppServiceCall>();
+                transfers.add(call);
+                while (index + 1 < steps.size() && steps.get(index + 1) instanceof SppServiceCall next
+                        && next.getCallee() != null && next.getCallee().isDeclaredQuantumService()) {
+                    if (next.getGuardStatements() != null || next.getResultTarget() != null || !next.getReadKeys().isEmpty()
+                            || next.isBreaksTransaction() || !next.getSharedPlayerBindings().isEmpty()
+                            || next.getSppParameterList().stream().anyMatch(argument -> !argument.getName().matches("[A-Za-z_][A-Za-z_0-9]*")))
+                        throw unsupported("scenario statement in quantum settlement on " + name);
+                    transfers.add(next);
+                    index++;
+                }
+                new TsSettlement(repository).emit(ts, indent, scenario, transfers);
             } else if (callee.isImplicitParticipantCrud()) {
                 var argument = args.getFirst();
                 String model = argument.getType().getName();

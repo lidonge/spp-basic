@@ -1,0 +1,43 @@
+domain netting;
+application settlementDemo;
+fixture accounts {
+    given LedgerAccount "source" { balance = 20 }
+    given LedgerAccount "transit" { balance = 0 }
+    given LedgerAccount "destination" { balance = 0 }
+}
+test "The final net balance allows transient overdraft, with exactly two postings on replay" scenario payThroughTransit {
+    use accounts;
+    request { source = { accountCode = "source" }; transit = { accountCode = "transit" };
+              destination = { accountCode = "destination" }; payment = { reference = "invoice-1"; amount = 7 } }
+    expect accepted;
+    expect reply.source.balance == 13;
+    expect reply.transit.balance == 0;
+    expect reply.destination.balance == 7;
+    expect journal count 2;
+    request { source = { accountCode = "source" }; transit = { accountCode = "transit" };
+              destination = { accountCode = "destination" }; payment = { reference = "invoice-1"; amount = 7 } }
+    expect accepted;
+    expect reply.source.balance == 13;
+    expect reply.destination.balance == 7;
+    expect journal count 0;
+    request { source = { accountCode = "source" }; transit = { accountCode = "transit" };
+              destination = { accountCode = "destination" }; payment = { reference = "invoice-1"; amount = 9 } }
+    expect rejected REQUEST_ID_REUSED;
+    expect journal count 0;
+    expect LedgerAccount "source".balance == 13;
+}
+test "Rejected settlement rolls back all legs and a corrected retry commits" scenario payThroughTransit {
+    use accounts;
+    request { source = { accountCode = "source" }; transit = { accountCode = "transit" };
+              destination = { accountCode = "destination" }; payment = { reference = "invoice-2"; amount = 21 } }
+    expect rejected QUANTUM_BOUND_REJECTED;
+    expect journal count 0;
+    expect LedgerAccount "source".balance == 20;
+    expect LedgerAccount "destination".balance == 0;
+    request { source = { accountCode = "source" }; transit = { accountCode = "transit" };
+              destination = { accountCode = "destination" }; payment = { reference = "invoice-2"; amount = 1 } }
+    expect accepted;
+    expect journal count 2;
+    expect LedgerAccount "source".balance == 19;
+    expect LedgerAccount "destination".balance == 1;
+}

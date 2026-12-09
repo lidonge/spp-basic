@@ -39,6 +39,7 @@ export async function databaseCase(
 
 export class TestCase {
   private journalStart = "0";
+  private browserCookie?: string;
   private response?: {
     status: number;
     body: Record<string, unknown>;
@@ -95,12 +96,12 @@ export class TestCase {
       `.execute(this.db);
       this.journalStart = result.rows[0].id;
     }
-    const response = await fetch(this.base + path, {
-      method,
-      headers:
-        body === undefined ? undefined : { "content-type": "application/json" },
-      body,
-    });
+    const headers = new Headers();
+    if (body !== undefined) headers.set("content-type", "application/json");
+    if (this.browserCookie) headers.set("cookie", this.browserCookie);
+    const response = await fetch(this.base + path, { method, headers, body });
+    const cookie = response.headers.get("set-cookie")?.split(";", 1)[0];
+    if (cookie?.startsWith("spp-client=")) this.browserCookie = cookie;
     this.response = {
       status: response.status,
       body: JSON.parse(await response.text(), preserveNumber),

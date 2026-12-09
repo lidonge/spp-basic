@@ -34,6 +34,8 @@ final class TsRepository {
         }
         if (hasQuantum() && tables.values().stream().anyMatch(table -> table.name().equals("\"SPP_TRANSFER_JOURNAL\"")))
             throw unsupported("reserved transfer journal table");
+        if (TsRequests.needed(domain) && names.contains("\"SPP_REQUEST_OUTCOMES\""))
+            throw unsupported("reserved request outcomes table");
         if (tables.isEmpty()) throw unsupported("a project without relational APP tables");
     }
 
