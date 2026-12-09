@@ -206,7 +206,7 @@ final class TsExpressions {
         if (expression instanceof Reference reference) {
             var resolved = field(reference);
             if (Set.of("boolean", "Boolean").contains(resolved.getType().getName()))
-                return "(" + value(reference) + " === true)";
+                return "sameScalar(" + value(reference) + ", true)";
             if (resolved.getType() instanceof SppClass model && model.getType() != null) {
                 identities.add(reference.getValue());
                 return TsScenarios.identityFlag(reference.getValue());
@@ -313,6 +313,8 @@ final class TsExpressions {
         String value = value(expression);
         boolean nullable = expression instanceof Reference reference && !(field(reference) instanceof SppConstant)
                 && !(reference instanceof CalculationReference typed && (typed.dateMember != null || typed.textMember != null))
+                || expression instanceof CalculationFunction function
+                && Set.of("dateYear", "dateMonth", "dateDay", "dateEpochDay").contains(function.getName())
                 || expression instanceof ConditionalExpression || expression instanceof OperationExpression op
                 && "(".equals(op.getOperation().getOperator());
         return nullable ? "decimal(" + value + ")" : value;
@@ -373,6 +375,10 @@ final class TsExpressions {
     private String projectedValue(SppLocalVar field, IExpression value, String expression) throws CompilationException {
         if (!(field.getType() instanceof SppClass target) || target.getType() == null
                 || !(value.getReturnType() instanceof SppClass source) || source == target) return expression;
+        boolean constructedCollection = unparenthesized(value) instanceof ParticipantConstruction constructor
+                && constructor.isCollection();
+        if (constructedCollection && ((ParticipantConstruction) unparenthesized(value)).getElements().isEmpty())
+            return expression;
         var take = SppRoleMapper.valueMapping(service.getDeclaringDomain(), source, target);
         var fields = new java.util.LinkedHashMap<String, String>();
         if (take != null) {
@@ -406,8 +412,10 @@ final class TsExpressions {
             }
         }
         project.append("return $target;");
-        if (field.getArrayDimension() == 1)
-            return "(" + expression + " ?? []).map(($source) => { " + project + " })";
+        if (field.getArrayDimension() == 1) {
+            String items = constructedCollection ? expression : "(" + expression + " ?? [])";
+            return items + ".map(($source) => { " + project + " })";
+        }
         return "(($source) => { if ($source == null) return null; " + project + " })(" + expression + ")";
     }
 
