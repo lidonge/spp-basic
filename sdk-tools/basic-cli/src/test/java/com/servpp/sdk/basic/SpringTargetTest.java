@@ -838,6 +838,16 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void emitsProjectedRepositoryWrites() throws Exception {
+        Path source = Path.of("src", "test", "resources", "spring-projected-writes").toAbsolutePath();
+        Path output = temporary.getRoot().toPath().resolve("projected-writes");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString(), "--package", "example.client"});
+        assertTrue(Files.readString(output.resolve("src/main/resources/mappers/EntryMapper.xml"))
+                .contains("FOR UPDATE"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     private void verify(Path project) throws Exception {
         String repository = System.getProperty("maven.repo.local");
         var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify"));

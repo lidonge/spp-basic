@@ -2271,11 +2271,15 @@ public class SppService extends SppClass{
         return hasPersistenceRules() ? ", com.servpp.service.repository.RepositoryWriteRuleProvider" : "";
     }
 
-    private record PersistenceProjection(SppClass player, SharedPlayerBinding binding, boolean requiresPerformer) { }
+    public record PersistenceProjection(SppClass player, SharedPlayerBinding binding, boolean requiresPerformer) { }
     private final Map<Integer, PersistenceProjection> persistenceProjections = new LinkedHashMap<>();
 
     void setPersistenceProjection(int argument, SppClass player, SharedPlayerBinding binding, boolean requiresPerformer) {
         persistenceProjections.put(argument, new PersistenceProjection(player, binding, requiresPerformer));
+    }
+
+    public PersistenceProjection getPersistenceProjection(int argument) {
+        return persistenceProjections.get(argument);
     }
 
     boolean hasPersistenceProjection(int argument, SppClass player) {

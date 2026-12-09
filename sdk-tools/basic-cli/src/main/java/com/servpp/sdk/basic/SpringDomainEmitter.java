@@ -2791,7 +2791,8 @@ final class SpringDomainEmitter {
         emitCrudRow(java, callee, writable, table, argument, recordInsertRevision);
     }
 
-    private record PersistenceWrite(int argument, Table table, String operation, boolean collection) { }
+    private record PersistenceWrite(int argument, Table table, String operation, boolean collection,
+                                    SppService.PersistenceProjection projection) { }
 
     private static boolean needsExplicitPersistence(SppService service) {
         var scope = service.getScopeItem();
@@ -2815,6 +2816,7 @@ final class SpringDomainEmitter {
                 throw unsupported(detail + " without a local table and participant");
             var participant = formals.get(index);
             boolean collection = participant.isParticipantCollection();
+            var projection = service.getPersistenceProjection(index);
             String operation = rule.operation();
             var expected = table.keys().stream().map(Column::property).collect(Collectors.toSet());
             var paths = new LinkedHashSet<String>();
@@ -2823,13 +2825,15 @@ final class SpringDomainEmitter {
                         || !paths.add(key.getObjectIdPath()))
                     throw unsupported(detail + " with a projected or repeated key");
             }
-            if (participant.getType() != table.model() || participant.getArrayDimension() != 0 && !collection
+            if (participant.getType() != table.model()
+                    && (projection == null || projection.player() != table.model() || projection.binding().projection() != null)
+                    || participant.getArrayDimension() != 0 && !collection
                     || !paths.equals(expected) || !Set.of("insert", "insertIfAbsent", "update", "delete", "upsert").contains(operation)
                     || table.relationships() != null || table.performer() != null)
                 throw unsupported(detail + " with a projected participant, alternate key or unsupported operation");
             if (operation.equals("delete") && table.hasQuantum() || operation.equals("update") && table.ordinary().isEmpty())
                 throw unsupported(detail + " affecting a quantum-only table");
-            writes.add(new PersistenceWrite(index, table, operation, collection));
+            writes.add(new PersistenceWrite(index, table, operation, collection, projection));
         }
         return writes;
     }
@@ -2840,17 +2844,20 @@ final class SpringDomainEmitter {
         var writes = persistenceWrites.get(callee);
         if (writes == null)
             throw unsupported("unresolved explicit APP persistence on " + callee.getFuncName());
-        if (!writable || !call.getSharedPlayerBindings().isEmpty())
-            throw unsupported("explicit APP persistence without a writable transaction or with projected arguments on "
-                    + callee.getFuncName());
+        if (!writable)
+            throw unsupported("explicit APP persistence without a writable transaction on " + callee.getFuncName());
         var body = new StringBuilder();
         for (var write : writes) {
-            String argument = participantArgument(scenario, call.getSppParameterList().get(write.argument()).getName());
+            var actual = call.getSppParameterList().get(write.argument());
+            String argument = participantArgument(scenario, actual.getName());
             rejectPersistenceIf(body, 2, argument + " == null", "PERSISTENCE_MISSING_TARGET");
             var row = new StringBuilder();
-            String target = write.collection() ? "$member" : argument;
+            String source = write.collection() ? "$member" : argument;
             if (write.collection())
-                rejectPersistenceIf(row, 2, target + " == null", "PERSISTENCE_MISSING_TARGET");
+                rejectPersistenceIf(row, 2, source + " == null", "PERSISTENCE_MISSING_TARGET");
+            var adapter = call.getSharedPlayerBindings().get(write.argument());
+            String target = write.projection() == null && adapter == null ? source
+                    : emitPersistenceProjection(row, callee, write, adapter, (SppClass) actual.getType(), source);
             for (var column : write.table().keys()) {
                 String key = getter(target, column);
                 String effective = canonicalKey(write.table(), column, key);
@@ -2864,13 +2871,90 @@ final class SpringDomainEmitter {
             } else {
                 emitCrudRow(row, callee, "true", write.table(), target, revisionTracking.get(scenario), write.operation());
             }
+            if (!target.equals(source)) {
+                if ("delete".equals(write.operation())) {
+                    line(row, 2, "$work.forgetBaseline(" + source + ");");
+                    line(row, 2, "$work.forgetIdentity(" + source + ");");
+                } else {
+                    for (var column : write.table().keys()) {
+                        if (!column.property().contains(".") && blankKeyPolicy(write.table(), column) != null) {
+                            String path = persistedParticipantPath(write, adapter, column.property());
+                            emitSimpleRoleFact(row, 2, target, source, column.field(),
+                                    ((SppClass) actual.getType()).getField(path), "projected APP persistence key");
+                        }
+                    }
+                    if (write.table().hasRevision() && !Set.of("upsert", "insertIfAbsent").contains(write.operation()))
+                        line(row, 2, "$work.remember(" + source + ", $work.baseline(" + target + "));");
+                }
+                line(row, 2, "$work.forgetBaseline(" + target + ");");
+            }
             if (write.collection()) {
                 line(body, 2, "for (var $member : " + argument + ") {");
                 body.append(row.toString().indent(4));
                 line(body, 2, "}");
+            } else if (!target.equals(source)) {
+                line(body, 2, "{");
+                body.append(row.toString().indent(4));
+                line(body, 2, "}");
             } else body.append(row);
         }
-        emitScenarioSupport(java, scenario, body, "Writes", identifier(callee.getFuncName()));
+        // Each call with a role adapter may supply a different actual participant type.
+        String method = identifier(callee.getFuncName());
+        if (!call.getSharedPlayerBindings().isEmpty())
+            method += "From" + call.getSppParameterList().stream().map(actual -> upper(actual.getType().getName()))
+                    .collect(Collectors.joining());
+        emitScenarioSupport(java, scenario, body, "Writes", method);
+    }
+
+    private String emitPersistenceProjection(StringBuilder java, SppService service, PersistenceWrite write,
+                                             SharedPlayerBinding adapter, SppClass sourceType, String source)
+            throws CompilationException {
+        var projection = write.projection();
+        var table = write.table();
+        String operation = write.operation();
+        String diagnostic = "projected APP persistence on " + service.getFuncName();
+        if (adapter != null && adapter.projection() != null
+                || projection != null && projection.requiresPerformer() && sourceType != table.model())
+            throw unsupported(diagnostic + " without a resolved player");
+        var fields = new LinkedHashMap<String, String>();
+        if (projection == null) fields.putAll(adapter.fields());
+        else {
+            for (String target : projection.binding().fields().keySet()) {
+                String path = persistedParticipantPath(write, adapter, target);
+                if (path != null) fields.put(target, path);
+            }
+        }
+        for (var column : table.keys()) {
+            String path = SharedPlayerBinding.sourcePath(fields, column.property());
+            if (path == null || sourceType.getField(path.split("\\.", 2)[0]) == null)
+                throw unsupported(diagnostic + " without a mapped primary key " + column.property());
+        }
+        String target = "$writeRow";
+        boolean update = "update".equals(operation);
+        if (update) {
+            line(java, 2, "var $writeBaseline = $work.baseline(" + source + ");");
+            rejectPersistenceIf(java, 2, "!($writeBaseline instanceof " + table.model().getName() + ")",
+                    "PERSISTENCE_READ_REVISION_REQUIRED");
+            line(java, 2, "var " + target + " = SppParticipants.hydrateCopy(null, (" + table.model().getName()
+                    + ") $writeBaseline);");
+            line(java, 2, "$work.remember(" + target + ", $writeBaseline);");
+        } else line(java, 2, "var " + target + " = new " + table.model().getName() + "();");
+        for (var field : fields.entrySet()) {
+            var to = table.model().getField(field.getKey());
+            var from = sourceType.getField(field.getValue());
+            if (to == null || from == null) throw unsupported(diagnostic + " with an unresolved fact " + field.getKey());
+            if (to.isQuantum() || "delete".equals(operation) && table.keys().stream()
+                    .noneMatch(key -> key.property().equals(to.getName()) || key.property().startsWith(to.getName() + ".")))
+                continue;
+            emitSimpleRoleFact(java, 2, source, target, from, to, diagnostic);
+        }
+        return target;
+    }
+
+    private static String persistedParticipantPath(PersistenceWrite write, SharedPlayerBinding adapter, String property) {
+        var projection = write.projection();
+        String formalPath = projection == null ? property : SharedPlayerBinding.sourcePath(projection.binding().fields(), property);
+        return adapter == null || formalPath == null ? formalPath : SharedPlayerBinding.sourcePath(adapter.fields(), formalPath);
     }
 
     private void emitAlternateInsert(StringBuilder java, PersistenceWrite write, String argument) {
@@ -3142,8 +3226,9 @@ final class SpringDomainEmitter {
                 || !table.key().property().equals(rule.firstKey().getObjectIdPath())
                 || mapping.fields().entrySet().stream().anyMatch(field -> !field.getKey().equals(field.getValue())))
             throw unsupported("non-scalar or explicitly projected role lookup on " + callee.getFuncName());
-        emitFind(java, table, argument, canonicalKey(table, table.key(), getter(argument, table.key())), writable,
+        String row = emitFind(java, table, argument, canonicalKey(table, table.key(), getter(argument, table.key())), writable,
                 mapping.fields());
+        if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", " + row + ");");
     }
 
     private String emitFind(StringBuilder java, Table table, String argument, String key, String writable,

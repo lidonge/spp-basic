@@ -1,0 +1,27 @@
+domain inventory;
+Contract Entry short item {
+    String groupCode;
+    String itemCode;
+    int sequence;
+    String detail;
+}
+Role EntryView short result {
+    String groupCode;
+    String itemCode;
+    int sequence;
+    String detail;
+}
+take Entry as EntryView { mapsame; }
+Role Cursor { String groupCode; String itemCode; int sequence; }
+Role Filter { String[] codes; }
+atomic query scan(Cursor start, EntryView[] rows);
+atomic query choose(Filter criteria, EntryView[] rows);
+atomic update saveView(EntryView);
+atomic update reviseView(EntryView);
+atomic update deleteView(EntryView);
+atomic calculate makeRevision(Entry) { item.detail = "updated"; }
+Scenario serial addProjected(Entry) { transaction { saveView(item); } }
+Scenario serial updateProjected(Entry) { transaction { findEntry; makeRevision; reviseView(item); } }
+Scenario serial deleteProjected(Entry) { transaction { deleteView(item); } }
+readonly Scenario serial readRange(Cursor, EntryView[]) { scan; }
+readonly Scenario serial readCodes(Filter, EntryView[]) { choose; }

@@ -1,0 +1,17 @@
+domain inventory;
+application inventoryApp;
+test "Projected persistence uses the player row and its read revision" scenario readCodes {
+    request addProjected { item = { groupCode = "A"; itemCode = "B"; sequence = 1; detail = "saved" } }
+    expect accepted;
+    request updateProjected { item = { groupCode = "A"; itemCode = "B"; sequence = 1 } }
+    expect accepted;
+    request { filter = { codes = ["A"] } }
+    expect accepted;
+    expect reply.results.size == 1;
+    expect reply.results[0].detail == "updated";
+    request deleteProjected { item = { groupCode = "A"; itemCode = "B"; sequence = 1 } }
+    expect accepted;
+    request { filter = { codes = ["A"] } }
+    expect accepted;
+    expect reply.results.size == 0;
+}
