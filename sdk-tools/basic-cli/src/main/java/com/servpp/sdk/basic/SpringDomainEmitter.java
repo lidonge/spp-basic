@@ -646,6 +646,10 @@ final class SpringDomainEmitter {
         java.append('\n');
         line(java, 1, "@com.fasterxml.jackson.annotation.JsonValue");
         line(java, 1, "public String code() { return code; }");
+        if (!open) {
+            line(java, 1, "@Override");
+            line(java, 1, "public String toString() { return code; }");
+        }
         java.append('\n');
         if (!open) {
             line(java, 1, "@com.fasterxml.jackson.annotation.JsonCreator");

@@ -191,6 +191,11 @@ final class SpringExpressions {
         if (operator.equals("!")) return "!(" + condition(right) + ")";
         if (Set.of("&&", "||").contains(operator))
             return "(" + condition(left) + " " + operator + " " + condition(right) + ")";
+        if (operator.equals("+") && left != null) {
+            String first = numeric(left) ? decimal(left) : value(left);
+            String second = numeric(right) ? decimal(right) : value(right);
+            return "(Objects.toString(" + first + ", \"\") + Objects.toString(" + second + ", \"\"))";
+        }
         if (Set.of("==", "!=", "<", ">", "<=", ">=").contains(operator)) {
             boolean equality = operator.equals("==") || operator.equals("!=");
             if (left instanceof BlankLiteral || right instanceof BlankLiteral)
