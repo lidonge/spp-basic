@@ -37,6 +37,7 @@ final class SpringProjectEmitter {
     private boolean scenarioResponses;
     private final Set<String> resourcePaths = new HashSet<>();
     private boolean sourceTransactions;
+    private boolean customQueries;
     private boolean jsonColumns;
     private final Set<String> storageIdentities = new TreeSet<>();
     private boolean invocationTrace;
@@ -67,6 +68,14 @@ final class SpringProjectEmitter {
     SpringProjectEmitter withSource(Path source) {
         this.source = source;
         return this;
+    }
+
+    Path source() {
+        return source;
+    }
+
+    void useCustomQueries() {
+        customQueries = true;
     }
 
     String sourceDoc(SppSourcePosition position, String fallback) throws IOException {
@@ -312,7 +321,11 @@ final class SpringProjectEmitter {
                 mybatis.mapper-locations=classpath*:mappers/**/*.xml
                 spp.web.envelope-enabled=false
                 spring.mvc.problemdetails.enabled=true
-                """);
+                """ + (customQueries ? """
+                mybatis.configuration.map-underscore-to-camel-case=true
+                mybatis.configuration.return-instance-for-empty-row=true
+                mybatis.configuration.jdbc-type-for-null=NULL
+                """ : ""));
         write("README.md", """
                 # %s
 

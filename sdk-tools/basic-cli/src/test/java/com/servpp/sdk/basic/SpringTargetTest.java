@@ -88,6 +88,24 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    @Test public void emitsLocalAppQueries() throws Exception {
+        Path source = temporary.newFolder("app-queries").toPath();
+        Files.createDirectory(source.resolve("mappers"));
+        for (String name : List.of("scoped.spp", "scoped.app", "scoped.phy", "scoped.spptest", "mappers/items.xml")) {
+            try (var input = getClass().getResourceAsStream("/spring-mybatis/app-queries/" + name)) {
+                Files.copy(Objects.requireNonNull(input, name), source.resolve(name));
+            }
+        }
+        Path output = temporary.getRoot().toPath().resolve("emitted");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
+                "--out", output.toString()});
+        String mapper = Files.readString(output.resolve("src/main/resources/mappers/custom/ReadWithSqlQuery.xml"));
+        assertTrue(mapper.contains("resultType=\"com.servpp.generated.scoped.Item\""));
+        assertTrue(mapper.contains("#{item.label}"));
+        assertTrue(mapper.contains("ORDER BY \"ID\" DESC"));
+        if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
     @Test public void emitsSameTableTransferWithKeyOrderedLocks() throws Exception {
         Path source = temporary.newFolder("concurrent-source").toPath();
         Files.writeString(source.resolve("ledger.spp"), """
