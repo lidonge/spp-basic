@@ -1,6 +1,8 @@
 package com.servpp.sdk.basic;
 
 import com.servpp.lang.models.SppDomain;
+import com.servpp.lang.models.SppClass;
+import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.SppScenario;
 import com.servpp.lang.models.app.InterfaceDeclarations;
 import com.servpp.sdk.CompilationException;
@@ -9,7 +11,6 @@ import java.util.*;
 
 import static com.servpp.sdk.basic.TsNestEmitter.*;
 import static com.servpp.sdk.basic.TsScenarios.parameters;
-import static com.servpp.sdk.basic.TsExpressions.numeric;
 
 final class TsController {
     private static final Map<String, String> DECORATORS = Map.of(
@@ -17,11 +18,12 @@ final class TsController {
     private final SppDomain domain;
     private final TsScenarios scenarios;
     private final ResourceRoutes routes;
+    private final ResourceRoutes.Paths paths = new ResourceRoutes.Paths();
 
     TsController(SppDomain domain, TsRepository repository, TsScenarios scenarios) {
         this.domain = domain;
         this.scenarios = scenarios;
-        routes = new ResourceRoutes(domain, repository::keys, new ResourceRoutes.Paths(), scenarios::fieldUsage);
+        routes = new ResourceRoutes(domain, repository::keys, paths, scenarios::fieldUsage);
     }
 
     String emit() throws CompilationException {
@@ -29,7 +31,8 @@ final class TsController {
                 import { Body, Controller as NestController, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query } from '@nestjs/common';
                 import * as model from './model';
                 import { Service } from './service';
-                import { inputObject, wireNumber } from './wire';
+                import { randomUUID } from 'node:crypto';
+                import { inputObject, inputAt, projectReply, wireFact } from './wire';
 
                 """);
         var statuses = new TreeMap<>(InterfaceDeclarations.rejectionStatuses(domain));
@@ -50,13 +53,13 @@ final class TsController {
         return ts.append("}\n").toString();
     }
 
-    String envelope() {
+    String envelope() throws CompilationException {
         var ts = new StringBuilder("""
                 import { Body, Controller as NestController, HttpCode, Inject, Post, UseFilters } from '@nestjs/common';
                 import * as model from './model';
                 import { Service } from './service';
                 import { EnvelopeFilter } from './problem';
-                import { inputObject, wireParticipant } from './wire';
+                import { inputObject, wireFact } from './wire';
 
                 @NestController('api')
                 @UseFilters(EnvelopeFilter)
@@ -66,15 +69,17 @@ final class TsController {
         boolean qualified = !domain.getRuleBlock().getApplicationDeployments().isEmpty();
         var web = domain.getRuleBlock().getWebServiceNames();
         for (var scenario : scenarios.all()) {
-            if (web.contains(scenario.getFuncName())) emitEnvelope(ts, scenario, qualified);
+            if (web.contains(scenario.getFuncName()) && !hasProjectedRequest(scenario)) emitEnvelope(ts, scenario, qualified);
         }
         return ts.append("}\n").toString();
     }
 
     private void emitEndpoint(StringBuilder ts, SppScenario scenario) throws CompilationException {
         var declaration = InterfaceDeclarations.operation(scenario);
-        if (declaration != null && (!declaration.request().isEmpty() || !declaration.response().isEmpty()))
-            throw unsupported("explicit APP payload on " + scenario.getFuncName());
+        if (declaration != null && declaration.hasRequestMapping()) {
+            emitProjectedEndpoint(ts, scenario, declaration);
+            return;
+        }
         var endpoint = routes.derive(scenario, declaration);
         String decorator = DECORATORS.get(endpoint.method());
         if (decorator == null) throw unsupported("HTTP method " + endpoint.method());
@@ -89,6 +94,13 @@ final class TsController {
         if (!endpoint.input().isEmpty()) ts.append("    const fields = inputObject(input);\n");
         ts.append("    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
         for (var participant : parameters(scenario)) {
+            if (participant.getArrayDimension() != 0 || !(participant.getType() instanceof SppClass model)
+                    || model.getType() == null) {
+                String value = endpoint.input().stream().filter(fact -> fact.participant() == participant)
+                        .findFirst().map(fact -> "fields[" + quote(fact.name()) + "]").orElse("undefined");
+                ts.append("      ").append(decodeParticipant(participant, value)).append(",\n");
+                continue;
+            }
             ts.append("      model.read").append(participant.getType().getName()).append("({\n");
             for (var fact : endpoint.pathFacts()) {
                 if (fact.participant() == participant)
@@ -100,29 +112,104 @@ final class TsController {
             }
             ts.append("      }),\n");
         }
-        ts.append("    );\n    return {\n");
-        for (var fact : endpoint.response()) {
-            String value = "result[" + quote(fact.participant().getParticipantWireName()) + "]." + fact.field().getName();
-            ts.append("      ").append(fact.name()).append(": ")
-                    .append(numeric(fact.field()) ? "wireNumber(" + value + ")" : value).append(",\n");
+        ts.append("    );\n");
+        if (declaration != null && !declaration.response().isEmpty()) {
+            emitReply(ts, scenario, declaration.response());
+        } else {
+            ts.append("    return {\n");
+            for (var fact : endpoint.response()) {
+                String value = "result[" + quote(fact.participant().getParticipantWireName()) + "]";
+                if (fact.field() != null) value += "." + fact.field().getName();
+                ts.append("      ").append(fact.name()).append(": wireFact(").append(value).append("),\n");
+            }
+            ts.append("    };\n");
         }
-        ts.append("    };\n  }\n");
+        ts.append("  }\n");
     }
 
-    private void emitEnvelope(StringBuilder ts, SppScenario scenario, boolean qualified) {
+    private static boolean hasProjectedRequest(SppScenario scenario) {
+        var operation = InterfaceDeclarations.operation(scenario);
+        return operation != null && operation.hasRequestMapping();
+    }
+
+    private void emitProjectedEndpoint(StringBuilder ts, SppScenario scenario, InterfaceDeclarations.Operation operation)
+            throws CompilationException {
+        if (operation.path() == null) throw unsupported("APP payload without an explicit path on " + scenario.getFuncName());
+        String method = Objects.requireNonNullElse(operation.method(), "PUT");
+        String path = "/" + domain.getName() + "/" + operation.path();
+        paths.reserveResourcePath(method, path);
+        var inputs = new LinkedHashMap<SppLocalVar, List<String>>();
+        var sources = new LinkedHashSet<String>();
+        for (var entry : operation.request()) {
+            var participant = projectionParticipant(scenario, entry.participant(), entry.field());
+            sources.add(entry.kind());
+            String name = quote(entry.name());
+            String value = switch (entry.kind()) {
+                case "path", "query" -> entry.kind() + "[" + name + "]";
+                case "body" -> "inputAt(body, " + json(entry.name().split("\\.")) + ")";
+                case "generate" -> "randomUUID()";
+                default -> throw unsupported("APP payload input " + entry.kind());
+            };
+            inputs.computeIfAbsent(participant, ignored -> new ArrayList<>()).add(quote(entry.field()) + ": " + value);
+        }
+        var args = new ArrayList<String>();
+        if (sources.contains("path")) args.add("@Param() path: Record<string, string>");
+        if (sources.contains("query")) args.add("@Query() query: Record<string, string>");
+        if (sources.contains("body")) args.add("@Body() body: unknown");
+        ts.append("\n  @").append(DECORATORS.get(method)).append("(")
+                .append(quote(path.replaceAll("\\{([^}]+)}", ":$1"))).append(")\n  @HttpCode(200)\n  async ")
+                .append(scenario.getFuncName()).append("(").append(String.join(", ", args)).append(") {\n")
+                .append("    const result = await this.service.").append(scenario.getFuncName()).append("(\n");
+        for (var participant : parameters(scenario)) {
+            ts.append("      ").append(decodeParticipant(participant,
+                    "{ " + String.join(", ", inputs.getOrDefault(participant, List.of())) + " }")).append(",\n");
+        }
+        ts.append("    );\n");
+        if (operation.response().isEmpty()) ts.append("    return wireFact(result);\n");
+        else emitReply(ts, scenario, operation.response());
+        ts.append("  }\n");
+    }
+
+    private static void emitReply(StringBuilder ts, SppScenario scenario, List<InterfaceDeclarations.ResponseEntry> entries)
+            throws CompilationException {
+        ts.append("    return projectReply([\n");
+        for (var entry : entries) {
+            var participant = projectionParticipant(scenario, entry.participant(), entry.field());
+            ts.append("      [").append(json(entry.wireName().split("\\."))).append(", result[")
+                    .append(quote(participant.getParticipantWireName())).append("][")
+                    .append(quote(entry.field())).append("]],\n");
+        }
+        ts.append("    ]);\n");
+    }
+
+    static SppLocalVar projectionParticipant(SppScenario scenario, String name, String field)
+            throws CompilationException {
+        for (var parameter : parameters(scenario)) {
+            if (parameter.getArrayDimension() == 0 && parameter.getType() instanceof SppClass model
+                    && (parameter.getName().equals(name) || parameter.getParticipantWireName().equalsIgnoreCase(name)
+                        || model.getName().equals(name)) && model.getField(field) != null) return parameter;
+        }
+        throw unsupported("APP payload field " + name + "." + field + " on " + scenario.getFuncName());
+    }
+
+    private static String decodeParticipant(SppLocalVar participant, String value) throws CompilationException {
+        return TsNestEmitter.decode(participant, value, "model.");
+    }
+
+    private void emitEnvelope(StringBuilder ts, SppScenario scenario, boolean qualified) throws CompilationException {
         String name = scenario.getFuncName();
         ts.append("\n  @Post(").append(quote(qualified ? domain.getName() + "." + name : name))
                 .append(")\n  @HttpCode(200)\n  async ").append(name).append("(@Body() input: unknown) {\n")
                 .append("    const participants = inputObject(input);\n")
                 .append("    const result = await this.service.").append(name).append("(\n");
         for (var param : parameters(scenario)) {
-            ts.append("      model.read").append(param.getType().getName()).append("(participants[")
-                    .append(quote(param.getParticipantWireName())).append("]),\n");
+            ts.append("      ").append(decodeParticipant(param, "participants["
+                    + quote(param.getParticipantWireName()) + "]")).append(",\n");
         }
         ts.append("    );\n    return { result: { technicalStatus: null }, replayed: false, participants: {\n");
         for (var param : parameters(scenario)) {
             String key = quote(param.getParticipantWireName());
-            ts.append("      ").append(key).append(": wireParticipant(result[").append(key).append("]),\n");
+            ts.append("      ").append(key).append(": wireFact(result[").append(key).append("]),\n");
         }
         ts.append("    } };\n  }\n");
     }

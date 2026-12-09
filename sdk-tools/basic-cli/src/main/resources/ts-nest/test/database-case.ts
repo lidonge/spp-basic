@@ -5,7 +5,7 @@ import { expect } from "vitest";
 import { createApp, databaseUrl, openDatabase } from "../src/bootstrap";
 import { decimal, DecimalValue, type Decimal } from "../src/decimal";
 import type { Database } from "../src/repository";
-import { preserveNumber } from "../src/wire";
+import { inputAt, preserveNumber, projectReply } from "../src/wire";
 
 const ddl = readFile(new URL("../schema.sql", import.meta.url), "utf8");
 
@@ -39,7 +39,11 @@ export async function databaseCase(
 
 export class TestCase {
   private journalStart = "0";
-  private response?: { status: number; body: Record<string, unknown> };
+  private response?: {
+    status: number;
+    body: Record<string, unknown>;
+    projected: boolean;
+  };
 
   constructor(
     private readonly base: string,
@@ -48,20 +52,59 @@ export class TestCase {
   ) {}
 
   async request(route: string, payload: string) {
+    await this.send("POST", "/api/" + route, payload, false);
+  }
+
+  async requestProjected(
+    method: string,
+    path: string,
+    payload: string,
+    bindings: ReadonlyArray<readonly [string, string, string, string]>,
+  ) {
+    const inputs = this.payload(payload);
+    const query = new URLSearchParams();
+    const fields: Array<readonly [string[], unknown]> = [];
+    for (const [kind, name, participant, property] of bindings) {
+      const value = inputAt(inputs, [participant, property]);
+      if (value == null) continue;
+      if (kind === "path")
+        path = path.replace(
+          "{" + name + "}",
+          encodeURIComponent(String(value)),
+        );
+      if (kind === "query") query.set(name, String(value));
+      if (kind === "body") fields.push([name.split("."), value]);
+    }
+    if (query.size) path += "?" + query.toString();
+    const body =
+      method === "GET" || method === "DELETE"
+        ? undefined
+        : JSON.stringify(projectReply(fields));
+    await this.send(method, path, body, true);
+  }
+
+  private async send(
+    method: string,
+    path: string,
+    body: string | undefined,
+    projected: boolean,
+  ) {
     if (this.hasJournal) {
       const result = await sql<{ id: string }>`
         SELECT COALESCE(MAX("ID"), 0) AS id FROM "SPP_TRANSFER_JOURNAL"
       `.execute(this.db);
       this.journalStart = result.rows[0].id;
     }
-    const response = await fetch(this.base + "/api/" + route, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: payload,
+    const response = await fetch(this.base + path, {
+      method,
+      headers:
+        body === undefined ? undefined : { "content-type": "application/json" },
+      body,
     });
     this.response = {
       status: response.status,
       body: JSON.parse(await response.text(), preserveNumber),
+      projected,
     };
   }
 
@@ -79,7 +122,8 @@ export class TestCase {
     expect(this.response?.status, JSON.stringify(this.response?.body)).toBe(
       400,
     );
-    if (code) expect(this.response?.body.error).toBe(code);
+    if (code)
+      expect(this.response?.body.error ?? this.response?.body.code).toBe(code);
   }
 
   async journal(expected: number) {
@@ -113,11 +157,14 @@ export class TestCase {
   }
 
   reply(path: string): unknown {
-    let value = this.response?.body.participants;
-    for (const part of path.split(".")) {
-      if (typeof value !== "object" || value === null || !(part in value))
+    let value: unknown = this.response?.projected
+      ? this.response.body
+      : this.response?.body.participants;
+    for (const part of path.replace(/\[(\d+)\]/g, ".$1").split(".")) {
+      if (part === "size" && Array.isArray(value)) value = value.length;
+      else value = inputAt(value, [part]);
+      if (value === undefined)
         throw new Error("Missing reply field at " + path);
-      value = (value as Record<string, unknown>)[part];
     }
     return value;
   }

@@ -3,6 +3,7 @@ package com.servpp.sdk.basic;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.lang.antlr.SppTestParser.*;
 import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.InterfaceDeclarations;
 import com.servpp.lang.test.SppTestCompiler;
 import com.servpp.sdk.CompilationException;
 
@@ -82,7 +83,7 @@ final class TsTestEmitter {
                 case UseContext use -> "await fixture_" + use.ID().getText() + "(t)";
                 case RequestContext request -> {
                     String name = route(request.qualified() == null ? defaultScenario : request.qualified());
-                    yield "await t.request(" + quote(name) + ", " + quote(object(request.object())) + ")";
+                    yield request(name, request.object());
                 }
                 case AcceptedContext ignored -> "t.accepted()";
                 case RejectedContext rejected -> "t.rejected("
@@ -96,6 +97,22 @@ final class TsTestEmitter {
             };
             ts.append("  ").append(action).append(";\n");
         }
+    }
+
+    private String request(String route, ObjectContext input) throws CompilationException {
+        String name = route.substring(route.lastIndexOf('.') + 1);
+        var scenario = exposed.get(name);
+        var declaration = InterfaceDeclarations.operation(scenario);
+        String payload = quote(object(input));
+        if (declaration == null || !declaration.hasRequestMapping())
+            return "await t.request(" + quote(route) + ", " + payload + ")";
+        var bindings = new ArrayList<List<String>>();
+        for (var entry : declaration.request()) {
+            var participant = TsController.projectionParticipant(scenario, entry.participant(), entry.field());
+            bindings.add(List.of(entry.kind(), entry.name(), participant.getParticipantWireName(), entry.field()));
+        }
+        return "await t.requestProjected(" + quote(Objects.requireNonNullElse(declaration.method(), "PUT")) + ", "
+                + quote("/" + domain.getName() + "/" + declaration.path()) + ", " + payload + ", " + json(bindings) + ")";
     }
 
     private String route(QualifiedContext input) throws CompilationException {
@@ -183,8 +200,14 @@ final class TsTestEmitter {
     }
 
     private String value(ValueContext input, boolean comparison) throws CompilationException {
-        if (input.replyValue() != null || input.array() != null)
-            throw unsupported("reply-dependent or array value in a test request or comparison");
+        if (input.replyValue() != null)
+            throw unsupported("reply-dependent value in a test request or comparison");
+        if (input.array() != null) {
+            if (comparison) throw unsupported("array value in a test comparison");
+            var items = new ArrayList<String>();
+            for (var item : input.array().value()) items.add(value(item, false));
+            return "[" + String.join(",", items) + "]";
+        }
         if (input.object() != null) return object(input.object());
         if (input.NUMBER() != null && comparison) return "decimal(" + quote(input.getText()) + ")";
         if (input.identifier() != null) return quote(input.getText());

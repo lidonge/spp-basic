@@ -33,6 +33,7 @@ final class TsNestEmitter {
         if (repository.hasQuantum()) copy("src/settlement.ts");
         write("src/service.ts", scenarios.emit());
         write("src/rules.ts", scenarios.rules());
+        write("src/queries.ts", scenarios.queries());
         write("src/controller.ts", controller.emit());
         write("src/envelope-controller.ts", controller.envelope());
         for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
@@ -85,10 +86,11 @@ final class TsNestEmitter {
     private static String models(SppDomain domain) throws CompilationException {
         var ts = new StringBuilder("""
                 import { inputBoolean, inputDecimal, inputInteger, inputString, type Decimal } from './decimal';
-                import { inputObject } from './wire';
+                import { inputList, inputObject } from './wire';
                 import { Rejection } from './problem';
 
                 """);
+        ts.append("export { inputBoolean, inputDecimal, inputInteger, inputList, inputString };\n\n");
         for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
             if (!unit.isReal()) continue;
             if (unit instanceof SppEnum enumeration) emitEnum(ts, enumeration);
@@ -96,12 +98,12 @@ final class TsNestEmitter {
                 ts.append("export interface ").append(model.getName()).append(" {\n");
                 var fields = model.getSppFieldList();
                 for (var field : fields)
-                    ts.append("  ").append(field.getName()).append(": ").append(type(field)).append(" | null;\n");
+                    ts.append("  ").append(field.getName()).append(": ").append(type(field, "")).append(";\n");
                 ts.append("}\n\nexport function read").append(model.getName()).append("(value: unknown): ")
                         .append(model.getName()).append(" {\n  const input = inputObject(value);\n  return {\n");
                 for (var field : fields)
                     ts.append("    ").append(field.getName()).append(": ")
-                            .append(decode(field, "input." + field.getName())).append(",\n");
+                            .append(decode(field, "input." + field.getName(), "")).append(",\n");
                 ts.append("  };\n}\n\n");
             }
         }
@@ -116,7 +118,7 @@ final class TsNestEmitter {
         }
         ts.append("} as const;\nexport type ").append(name).append(" = typeof ").append(name)
                 .append("[keyof typeof ").append(name).append("];\n\n")
-                .append("function read").append(name).append("(input: unknown): ").append(name).append(" | null {\n")
+                .append("export function read").append(name).append("(input: unknown): ").append(name).append(" | null {\n")
                 .append("  if (input == null) return null;\n  switch (input) {\n");
         var seen = new HashSet<String>();
         for (var item : enumeration.getItems()) {
@@ -129,11 +131,20 @@ final class TsNestEmitter {
         ts.append("    default: throw new Rejection('INVALID_REQUEST');\n  }\n}\n\n");
     }
 
-    private static String type(SppField field) throws CompilationException {
-        if (field.getArrayDimension() != 0 || field.isSystemResult() || field.isSyntheticRolePerformer())
-            throw unsupported("non-scalar field " + field.getName());
+    static String type(SppLocalVar field, String qualifier) throws CompilationException {
+        String scalar = scalarType(field, qualifier);
+        if (field.getArrayDimension() == 1) return scalar + "[]";
+        if (field.getArrayDimension() != 0) throw unsupported("multidimensional field " + field.getName());
+        return scalar + " | null";
+    }
+
+    private static String scalarType(SppLocalVar field, String qualifier) throws CompilationException {
+        if (field instanceof SppField member && (member.isSystemResult() || member.isSyntheticRolePerformer()))
+            throw unsupported("system field " + field.getName());
         if (numeric(field)) return "Decimal";
-        if (field.getType() instanceof SppEnum enumeration) return enumeration.getName();
+        if (field.getType() instanceof SppEnum enumeration) return qualifier + enumeration.getName();
+        if (field.getType() instanceof SppClass model && model.getType() != null)
+            return qualifier + model.getName();
         return switch (field.getType().getName()) {
             case "String" -> "string";
             case "boolean", "Boolean" -> "boolean";
@@ -141,11 +152,20 @@ final class TsNestEmitter {
         };
     }
 
-    private static String decode(SppField field, String value) throws CompilationException {
-        String scalar = type(field);
-        if ("int".equals(field.getType().getName())) return "inputInteger(" + value + ", 32)";
-        if ("long".equals(field.getType().getName())) return "inputInteger(" + value + ", 64)";
-        return switch (scalar) {
+    static String decode(SppLocalVar field, String value, String qualifier) throws CompilationException {
+        if (field.getArrayDimension() == 1)
+            return qualifier + "inputList(" + value + ", (item) => " + decodeScalar(field, "item", qualifier) + ")";
+        return decodeScalar(field, value, qualifier);
+    }
+
+    private static String decodeScalar(SppLocalVar field, String value, String qualifier) throws CompilationException {
+        String scalar = scalarType(field, "");
+        if (field.getType() instanceof SppClass model && model.getType() != null)
+            return (field instanceof SppField && field.getArrayDimension() == 0 ? value + " == null ? null : " : "")
+                    + qualifier + "read" + scalar + "(" + value + ")";
+        if ("int".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 32)";
+        if ("long".equals(field.getType().getName())) return qualifier + "inputInteger(" + value + ", 64)";
+        return qualifier + switch (scalar) {
             case "Decimal" -> "inputDecimal(" + value + ")";
             case "string" -> "inputString(" + value + ")";
             case "boolean" -> "inputBoolean(" + value + ")";

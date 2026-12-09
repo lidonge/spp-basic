@@ -1,0 +1,237 @@
+package com.servpp.sdk.basic;
+
+import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.RepositoryHydrationRule;
+import com.servpp.lang.models.app.RepositoryHydrationRule.Op;
+import com.servpp.sdk.CompilationException;
+
+import java.util.*;
+
+import static com.servpp.sdk.basic.SpringDomainEmitter.variable;
+import static com.servpp.sdk.basic.TsNestEmitter.*;
+import static com.servpp.sdk.basic.TsScenarios.parameters;
+import static com.servpp.sdk.basic.TsRepository.*;
+
+final class TsQueries {
+    private final TsRepository repository;
+    private final Map<SppService, Map<RepositoryHydrationRule, Query>> queries = new LinkedHashMap<>();
+    private int nextQuery;
+
+    private record Argument(SpringDomainEmitter.Column column, SppLocalVar formal, String property, Op op, boolean tuple) { }
+    private record Query(SppService service, String name, SpringDomainEmitter.Table table, List<Argument> inputs,
+                         SppLocalVar formal, String member, SppClass result, boolean collection,
+                         Map<String, String> fields, RepositoryHydrationRule rule) { }
+
+    TsQueries(TsRepository repository) {
+        this.repository = repository;
+    }
+
+    boolean handles(SppService service) {
+        var scope = service.getScopeItem();
+        return service.getServiceType() == com.servpp.lang.general.IConstance.ServiceType.query
+                && !service.hasBusinessImplementation() && !service.isImplicitParticipantCrud()
+                && scope != null && !scope.getRepositoryHydrationRules().isEmpty();
+    }
+
+    private Query plan(SppService service, RepositoryHydrationRule rule) throws CompilationException {
+        var table = repository.table(rule.objectType());
+        String context = "APP repository query " + service.getFuncName();
+        if (table == null || !rule.keyRewrites().isEmpty())
+            throw unsupported(context);
+        var formals = parameters(service);
+        String[] path = rule.responseMethodName().split("\\.", 2);
+        var formal = formals.stream().filter(value -> value.getName().equals(path[0])).findFirst().orElse(null);
+        var field = service.getServiceBody().getQualifieField(rule.responseMethodName());
+        String member = path.length == 2 ? path[1] : "";
+        if (formal == null || field == null || !(field.getType() instanceof SppClass result)
+                || result.getType() == null || field.getArrayDimension() != 0 && !field.isParticipantCollection()
+                || !member.isEmpty() && formal.getArrayDimension() != 0)
+            throw unsupported("result of " + context);
+        boolean collection = field.isParticipantCollection();
+        var projection = service.getRepositoryResultProjection(rule.responseMethodName());
+        var fields = new LinkedHashMap<String, String>();
+        if (result == table.model()) {
+            table.columns().forEach(column -> fields.put(column.property(), column.property()));
+        } else {
+            if (projection == null || projection.projection() != null) throw unsupported("projection of " + context);
+            for (var fact : projection.fields().entrySet()) {
+                var column = table.column(fact.getValue());
+                var target = result.getField(fact.getKey());
+                if (column == null || target == null || !type(column.field(), "").equals(type(target, "")))
+                    throw unsupported("projected field " + fact.getKey() + " of " + context);
+                fields.put(fact.getKey(), fact.getValue());
+            }
+        }
+        for (var hydration : service.getRoleHydrations()) {
+            // When the projection already reads every stored performer fact, a second lookup
+            // of the same keyed row would populate exactly the same facts.
+            if (hydration.participantIndex() != formals.indexOf(formal) || !member.isEmpty()
+                    || hydration.performer() != table.model() || projection == null
+                    || !hydration.binding().getTarget().equals(repository.domainName() + ".find" + table.model().getName())
+                    || !fields.values().containsAll(table.columns().stream().map(SpringDomainEmitter.Column::property).toList()))
+                throw unsupported("performer hydration of " + context);
+        }
+        var arguments = new ArrayList<Argument>();
+        for (var key : rule.keyTargets()) {
+            var column = table.column(key.getRepositoryObjectIdPath());
+            var input = formals.get(key.argumentIndex());
+            String property = key.getObjectIdPath();
+            var value = property.equals("@value") ? input
+                    : service.getServiceBody().getQualifieField(input.getName() + "." + property);
+            if (column == null || column.field().isQuantum() || value == null
+                    || value.getArrayDimension() != (key.op() == Op.IN ? 1 : 0)
+                    || !value.getType().getName().equals(column.field().getType().getName())
+                    || input.getArrayDimension() != 0 && !property.equals("@value"))
+                throw unsupported("predicate " + property + " of " + context);
+            arguments.add(new Argument(column, input, property, key.op(), key.tuple()));
+        }
+        if (collection && service.getScopeItem().isOptionalRepository())
+            throw unsupported("optional collection result of " + context);
+        return new Query(service, service.getFuncName() + "Query" + (++nextQuery), table, arguments,
+                formal, member, result, collection, fields, rule);
+    }
+
+    void emitCall(StringBuilder ts, String indent, SppServiceCall call, boolean transactional,
+                  Set<String> identities) throws CompilationException {
+        var service = call.getCallee();
+        if (!call.getSharedPlayerBindings().isEmpty() || !call.getReadKeys().isEmpty())
+            throw unsupported("adapted arguments of APP repository query " + service.getFuncName());
+        var scope = service.getScopeItem();
+        if (scope.isRepositoryReadLocked() && !transactional)
+            throw unsupported("locked APP query without a LOCAL transaction on " + service.getFuncName());
+        var args = new ArrayList<String>();
+        args.add(transactional ? "trx" : "this.db");
+        args.add(Boolean.toString(transactional));
+        for (var actual : call.getSppParameterList()) args.add(variable(actual.getName()));
+        var plans = queries.computeIfAbsent(service, ignored -> new LinkedHashMap<>());
+        for (var rule : scope.getRepositoryHydrationRules()) {
+            var query = plans.get(rule);
+            if (query == null) {
+                query = plan(service, rule);
+                plans.put(rule, query);
+            }
+            String target = call.getSppParameterList().get(parameters(service).indexOf(query.formal())).getName();
+            if (!query.member().isEmpty()) target += "." + query.member();
+            ts.append(indent);
+            if (identities.contains(target)) ts.append(TsScenarios.identityFlag(target)).append(" = ");
+            ts.append("await queries.").append(query.name()).append("(").append(String.join(", ", args)).append(");\n");
+        }
+    }
+
+    String emit() throws CompilationException {
+        var ts = new StringBuilder("""
+                import { sql, type Kysely } from 'kysely';
+                import { decimal, type Decimal } from './decimal';
+                import * as model from './model';
+                import { Rejection } from './problem';
+                import type { Database } from './repository';
+
+                """);
+        for (var plans : queries.values()) for (var query : plans.values()) emitQuery(ts, query);
+        return ts.toString();
+    }
+
+    private static void emitQuery(StringBuilder ts, Query query) throws CompilationException {
+        var table = query.table();
+        var rule = query.rule();
+        var formal = query.formal();
+        String root = variable(formal.getName());
+        String target = query.member().isEmpty() ? root : root + "." + query.member();
+        var signature = TsScenarios.signature(query.service());
+        ts.append("export async function ").append(query.name()).append("($db: Kysely<Database>, $lock: boolean")
+                .append(signature.isEmpty() ? "" : ", " + signature).append(") {\n");
+        int lastDot = target.lastIndexOf('.');
+        if (lastDot >= 0) {
+            String owner = target.substring(0, lastDot).replace(".", "?.");
+            ts.append("  if (").append(owner)
+                    .append(" == null) throw new Rejection('QUERY_PARTICIPANT_OWNER_REQUIRED');\n");
+        }
+        if (!query.collection())
+            ts.append("  if (").append(target)
+                    .append(" == null) throw new Rejection('QUERY_PARTICIPANT_INSTANCE_REQUIRED');\n");
+        var predicates = new ArrayList<String>();
+        var order = new LinkedHashMap<String, String>();
+        var tupleColumns = new ArrayList<String>();
+        var tupleValues = new ArrayList<String>();
+        var tupleKeys = new ArrayList<String>();
+        Op tupleOp = null;
+        for (var input : query.inputs()) {
+            String value = variable(input.formal().getName());
+            if (!input.property().equals("@value")) value += "?." + input.property().replace(".", "?.");
+            String key = "$key" + (predicates.size() + tupleValues.size());
+            String column = input.column().name();
+            if (input.op() == Op.IN) {
+                ts.append("  const ").append(key).append(" = (").append(value)
+                        .append(" ?? []).filter((item) => item != null");
+                if (isString(input)) ts.append(" && item.trim() !== ''");
+                ts.append(").map((item) => ").append(encodeValue(input.column(), "item", false)).append(");\n");
+                predicates.add(".where((eb) => " + key + ".length === 0 ? sql<boolean>`false` : eb("
+                        + column + ", 'in', " + key + "))");
+                continue;
+            }
+            String raw = "$value" + (predicates.size() + tupleValues.size());
+            ts.append("  const ").append(raw).append(" = ").append(value).append(" ?? null;\n");
+            String missing = raw + " == null" + (isString(input) ? " || " + raw + ".trim() === ''" : "");
+            if (!rule.queryForm() && !rule.appDdlInferred())
+                ts.append("  if (").append(missing).append(") throw new Rejection(")
+                        .append(quote(input.property() + " is required for repository query")).append(");\n");
+            ts.append("  const ").append(key).append(" = ").append(missing).append(" ? null : ")
+                    .append(encodeValue(input.column(), raw, false)).append(";\n");
+            if (input.op() != Op.EQ) order.put(input.column().name(), rule.descending() ? "desc" : "asc");
+            if (input.tuple()) {
+                tupleColumns.add("${eb.ref(" + column + ")}");
+                tupleValues.add("${" + key + "}");
+                tupleKeys.add(key + " === null");
+                if (tupleOp != null && tupleOp != input.op()) throw unsupported("mixed tuple operators in " + query.name());
+                tupleOp = input.op();
+            } else {
+                predicates.add(".where((eb) => " + key + " === null ? sql<boolean>`false` : eb("
+                        + column + ", '" + operator(input.op()) + "', " + key + "))");
+            }
+        }
+        if (tupleOp != null) predicates.add(".where((eb) => " + String.join(" || ", tupleKeys)
+                + " ? sql<boolean>`false` : sql<boolean>`(" + String.join(", ", tupleColumns)
+                + ") " + operator(tupleOp) + " (" + String.join(", ", tupleValues) + ")`)");
+        table.keys().forEach(key -> order.putIfAbsent(key.name(), "asc"));
+        ts.append("  const $select = $db.selectFrom(").append(table.name()).append(").selectAll()\n");
+        for (var predicate : predicates) ts.append("    ").append(predicate).append("\n");
+        order.forEach((column, direction) -> ts.append("    .orderBy(").append(column).append(", '").append(direction).append("')\n"));
+        int limit = rule.limit();
+        if (!query.collection()) limit = limit > 0 ? Math.min(2, limit) : 2;
+        if (limit > 0) ts.append("    .limit(").append(limit).append(")\n");
+        ts.append("  ;\n  const $rows = await ($lock ? $select.forUpdate() : $select).execute();\n");
+        if (query.collection()) {
+            ts.append("  const $results = $rows.map(($row) => model.read").append(query.result().getName()).append("({\n");
+        } else {
+            ts.append("  if ($rows.length > 1) throw new Rejection('REPOSITORY_SCALAR_QUERY_AMBIGUOUS');\n")
+                    .append("  const [$row] = $rows;\n  if (!$row) return false;\n")
+                    .append("  Object.assign(").append(target).append(", {\n");
+        }
+        query.fields().forEach((field, property) -> ts.append("    ").append(quote(field)).append(": ")
+                .append(query.collection() ? "$row[" + table.column(property).name() + "]"
+                        : decodeColumn(table.column(property), "$row")).append(",\n"));
+        if (query.collection()) {
+            ts.append("  }));\n");
+            if (query.member().isEmpty())
+                ts.append("  ").append(target).append(".length = 0;\n")
+                        .append("  for (const $row of $results) ").append(target).append(".push($row);\n");
+            else ts.append("  ").append(target).append(" = $results;\n");
+        } else ts.append("  });\n");
+        ts.append("  return true;\n}\n\n");
+    }
+
+    private static boolean isString(Argument input) {
+        return "String".equals(input.column().field().getType().getName());
+    }
+
+    private static String operator(Op op) {
+        return switch (op) {
+            case EQ -> "=";
+            case GT -> ">";
+            case GE -> ">=";
+            case LT -> "<";
+            case LE -> "<=";
+            case IN -> throw new IllegalArgumentException("Membership uses a value list");
+        };
+    }
+}

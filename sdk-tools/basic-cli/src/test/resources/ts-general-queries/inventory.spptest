@@ -1,0 +1,33 @@
+domain inventory;
+fixture entries {
+    given Entry "A" { groupCode = "x"; sequence = 2; detail = "before" }
+    given Entry "B" { groupCode = "x"; sequence = 1; detail = "at bound" }
+    given Entry "C" { groupCode = "x"; sequence = 0; detail = "after" }
+    given Entry "D" { groupCode = "y"; sequence = 9; detail = "outside" }
+}
+test "Descending tuple range uses lexicographic ordering" scenario readRange {
+    use entries;
+    request { cursor = { groupCode = "x"; itemCode = "B"; sequence = 1 } }
+    expect accepted;
+    expect reply.results.size == 2;
+    expect reply.results[0].itemCode == "C";
+    expect reply.results[1].itemCode == "B";
+}
+test "Membership accepts duplicate values and an empty set" scenario readCodes {
+    use entries;
+    request { filter = { codes = ["y", "y"] } }
+    expect accepted;
+    expect reply.results.size == 1;
+    expect reply.results[0].detail == "outside";
+    request { filter = { codes = [] } }
+    expect accepted;
+    expect reply.results.size == 0;
+}
+test "HTTP payload projects path, query and nested body and response" scenario preview {
+    request { item = { groupCode = "reference"; itemCode = "with space"; sequence = 7; detail = "content" } }
+    expect accepted;
+    expect reply.reference == "reference";
+    expect reply.record.code == "with space";
+    expect reply.record.details == "content";
+    expect reply.sequence == 8;
+}

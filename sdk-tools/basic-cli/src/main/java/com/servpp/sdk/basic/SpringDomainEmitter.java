@@ -823,7 +823,7 @@ final class SpringDomainEmitter {
         return column.field().getType().getName() + (column.field().isParticipantCollection() ? "$List" : "") + "JsonHandler";
     }
 
-    private record Index(String name, boolean unique, List<String> columns) { }
+    record Index(String name, boolean unique, List<String> columns) { }
 
     private record InlinePerformer(String property, String type, String column) {
         String handler() { return type + "JsonHandler"; }

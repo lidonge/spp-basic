@@ -22,8 +22,8 @@ final class TsRepository {
         var names = new HashSet<String>();
         for (var app : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
             if (app.getPrimaryKeys().isEmpty() || app.getPerformerTable() != null
-                    || !app.getForeignKeys().isEmpty() || !app.getAppIndexes().isEmpty())
-                throw unsupported("non-scalar storage or secondary indexes on " + app.getName());
+                    || !app.getForeignKeys().isEmpty())
+                throw unsupported("non-scalar storage on " + app.getName());
             Table table = storage.table(app);
             if (!names.add(table.name()) || tables.putIfAbsent(table.model().getName(), table) != null)
                 throw unsupported("multiple bindings for " + table.name());
@@ -35,6 +35,10 @@ final class TsRepository {
         if (hasQuantum() && tables.values().stream().anyMatch(table -> table.name().equals("\"SPP_TRANSFER_JOURNAL\"")))
             throw unsupported("reserved transfer journal table");
         if (tables.isEmpty()) throw unsupported("a project without relational APP tables");
+    }
+
+    String domainName() {
+        return domain.getName();
     }
 
     Table table(String model) {
@@ -72,6 +76,11 @@ final class TsRepository {
             columns.add("  PRIMARY KEY (" + table.keys().stream().map(Column::name).collect(Collectors.joining(", ")) + ")");
             ddl.append("CREATE TABLE ").append(table.name()).append(" (\n")
                     .append(String.join(",\n", columns)).append("\n);\n\n");
+            for (var index : table.indexes()) {
+                ddl.append(index.unique() ? "CREATE UNIQUE INDEX " : "CREATE INDEX ").append(index.name())
+                        .append(" ON ").append(table.name()).append(" (").append(String.join(", ", index.columns()))
+                        .append(");\n");
+            }
         }
         if (hasQuantum()) {
             ddl.append("""
@@ -148,11 +157,7 @@ final class TsRepository {
                 .append("  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();\n")
                 .append("  if (!row) return false;\n");
         for (var column : table.columns()) {
-            String read = "row[" + column.name() + "]";
-            if (numeric(column.field())) read = read + " === null ? null : decimal(" + read + ")";
-            if (column.field().getType() instanceof SppEnum enumeration)
-                read += " as model." + enumeration.getName() + " | null";
-            ts.append("  value.").append(column.property()).append(" = ").append(read).append(";\n");
+            ts.append("  value.").append(column.property()).append(" = ").append(decodeColumn(column, "row")).append(";\n");
         }
         ts.append("  return true;\n}\n\n");
 
@@ -191,12 +196,24 @@ final class TsRepository {
         return "string";
     }
 
+    static String decodeColumn(Column column, String row) {
+        String read = row + "[" + column.name() + "]";
+        if (numeric(column.field())) return read + " === null ? null : decimal(" + read + ")";
+        if (column.field().getType() instanceof SppEnum enumeration)
+            return read + " as model." + enumeration.getName() + " | null";
+        return read;
+    }
+
+    static String encodeValue(Column column, String value, boolean nullable) {
+        if (!numeric(column.field())) return value;
+        String conversion = column.type().equals("INTEGER") ? "toNumber()" : "toString()";
+        return value + (nullable ? "?." + conversion + " ?? null" : "." + conversion);
+    }
+
     private static String encode(Column column, boolean required) {
         String value = "value." + column.property();
         if (column.field().isQuantum()) return "(" + value + " ?? decimal('0')).toString()";
         if (required) value = "required(" + value + ")";
-        if (numeric(column.field())) value += (required ? "." : "?.")
-                + (column.type().equals("INTEGER") ? "toNumber()" : "toString()");
-        return !required && numeric(column.field()) ? value + " ?? null" : value;
+        return encodeValue(column, value, !required);
     }
 }

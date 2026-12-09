@@ -1,0 +1,22 @@
+domain inventory;
+Contract Entry short item {
+    String groupCode;
+    String itemCode;
+    int sequence;
+    String detail;
+}
+Role EntryView short result {
+    String groupCode;
+    String itemCode;
+    int sequence;
+    String detail;
+}
+take Entry as EntryView { mapsame; }
+Role Cursor { String groupCode; String itemCode; int sequence; }
+Role Filter { String[] codes; }
+atomic query scan(Cursor start, EntryView[] rows);
+atomic query choose(Filter criteria, EntryView[] rows);
+readonly Scenario serial readRange(Cursor, EntryView[]) { scan; }
+readonly Scenario serial readCodes(Filter, EntryView[]) { choose; }
+atomic calculate touch(Entry) { item.sequence += 1; }
+readonly Scenario serial preview(Entry) { touch; }

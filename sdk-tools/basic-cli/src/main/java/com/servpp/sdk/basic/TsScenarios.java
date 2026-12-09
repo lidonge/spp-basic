@@ -15,11 +15,13 @@ import static com.servpp.sdk.basic.SpringDomainEmitter.variable;
 
 final class TsScenarios {
     private final TsRepository repository;
+    private final TsQueries queries;
     private final List<SppScenario> scenarios;
     private final Map<SppService, String> rules = new LinkedHashMap<>();
 
     TsScenarios(SppDomain domain, TsRepository repository) {
         this.repository = repository;
+        queries = new TsQueries(repository);
         scenarios = domain.getMapsOfClass().values().stream().filter(SppScenario.class::isInstance)
                 .map(SppScenario.class::cast).filter(SppScenario::isReal)
                 .sorted(Comparator.comparing(SppScenario::getFuncName)).toList();
@@ -39,9 +41,10 @@ final class TsScenarios {
                 import type { Kysely } from 'kysely';
                 import type * as model from './model';
                 import * as repository from './repository';
+                import * as queries from './queries';
                 import * as rules from './rules';
                 import { Rejection } from './problem';
-                import { add, decimal, decimalEquals, DecimalValue, divide, multiply, subtract } from './decimal';
+                import { add, decimal, decimalEquals, DecimalValue, type Decimal, divide, multiply, subtract } from './decimal';
 
                 @Injectable()
                 export class Service {
@@ -79,12 +82,9 @@ final class TsScenarios {
             throw unsupported("more than one quantum update in " + name);
         Set<String> identities = calls.stream().map(SppServiceCall::getIdentityTarget)
                 .filter(Objects::nonNull).collect(Collectors.toCollection(LinkedHashSet::new));
-        boolean branched = steps.stream().anyMatch(ConditionalBlock.class::isInstance);
-        if (branched) {
-            for (var target : identities)
-                ts.append(indent).append("let found_").append(variable(target)).append(" = false;\n");
-        }
-        emitSteps(ts, scenario, steps, indent, transactional, identities, new HashSet<>(), branched);
+        for (var target : identities)
+            ts.append(indent).append("let ").append(identityFlag(target)).append(" = false;\n");
+        emitSteps(ts, scenario, steps, indent, transactional, identities);
         var output = new ArrayList<String>();
         for (var participant : parameters(scenario)) {
             String variable = variable(participant.getName());
@@ -107,17 +107,16 @@ final class TsScenarios {
     }
 
     private void emitSteps(StringBuilder ts, SppScenario scenario, List<IServiceBodyStatement> steps,
-                           String indent, boolean transactional, Set<String> identities, Set<String> flags,
-                           boolean branched) throws CompilationException {
+                           String indent, boolean transactional, Set<String> identities) throws CompilationException {
         String name = scenario.getFuncName();
         for (var statement : steps) {
             if (statement instanceof ConditionalBlock branch) {
                 var expressions = new TsExpressions(scenario);
                 ts.append(indent).append("if (").append(expressions.value(branch.getCondition())).append(") {\n");
-                emitSteps(ts, scenario, branch.getThenStatements(), indent + "  ", transactional, identities, flags, branched);
+                emitSteps(ts, scenario, branch.getThenStatements(), indent + "  ", transactional, identities);
                 if (!branch.getElseStatements().isEmpty()) {
                     ts.append(indent).append("} else {\n");
-                    emitSteps(ts, scenario, branch.getElseStatements(), indent + "  ", transactional, identities, flags, branched);
+                    emitSteps(ts, scenario, branch.getElseStatements(), indent + "  ", transactional, identities);
                 }
                 ts.append(indent).append("}\n");
                 continue;
@@ -128,8 +127,7 @@ final class TsScenarios {
                 throw unsupported("scenario statement " + statement.getClass().getSimpleName() + " in " + name);
             String target = call.getIdentityTarget();
             if (target != null) {
-                if (!branched && !flags.contains(target)) throw unsupported("identity without preceding lookup for " + target);
-                ts.append(indent).append("if (!found_").append(variable(target))
+                ts.append(indent).append("if (!").append(identityFlag(target))
                         .append(") throw new Rejection('PARTICIPANT_NOT_IDENTIFIED');\n");
                 continue;
             }
@@ -139,7 +137,9 @@ final class TsScenarios {
             var args = call.getSppParameterList();
             if (args.stream().anyMatch(arg -> !arg.getName().matches("[A-Za-z_][A-Za-z_0-9]*")))
                 throw unsupported("non-participant argument in " + name);
-            if (callee.isDeclaredQuantumService()) {
+            if (queries.handles(callee)) {
+                queries.emitCall(ts, indent, call, transactional, identities);
+            } else if (callee.isDeclaredQuantumService()) {
                 if (!transactional || !repository.hasQuantum())
                     throw unsupported("quantum update outside the local transaction in " + name);
                 new TsSettlement(repository).emit(ts, indent, scenario, call);
@@ -157,14 +157,8 @@ final class TsScenarios {
                 ts.append(indent);
                 boolean lookup = verb.equals("find");
                 String parameter = variable(argument.getName());
-                if (lookup && identities.contains(argument.getName())) {
-                    if (!branched) {
-                        if (!flags.add(argument.getName()))
-                            throw unsupported("repeated identity lookup for " + argument.getName());
-                        ts.append("const ");
-                    }
-                    ts.append("found_").append(parameter).append(" = ");
-                }
+                if (lookup && identities.contains(argument.getName()))
+                    ts.append(identityFlag(argument.getName())).append(" = ");
                 ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
                         .append(transactional ? "trx" : "this.db").append(", ").append(parameter)
                         .append(lookup && transactional ? ", true" : "").append(");\n");
@@ -179,13 +173,23 @@ final class TsScenarios {
         }
     }
 
-    private static String signature(SppService service) throws CompilationException {
+    static String identityFlag(String target) throws CompilationException {
+        return "found_" + variable(target.replace(".", "$"));
+    }
+
+    String queries() throws CompilationException {
+        return queries.emit();
+    }
+
+    static String signature(SppService service) throws CompilationException {
         var args = new ArrayList<String>();
         for (var parameter : parameters(service)) {
-            if (parameter.getArrayDimension() != 0 || !(parameter.getType() instanceof SppClass model)
-                    || model.getType() == null || !parameter.getName().matches("[A-Za-z_][A-Za-z_0-9]*"))
-                throw unsupported("non-model parameter " + parameter.getName() + " in " + service.getFuncName());
-            args.add(variable(parameter.getName()) + ": model." + model.getName());
+            if (!parameter.getName().matches("[A-Za-z_][A-Za-z_0-9]*"))
+                throw unsupported("parameter " + parameter.getName() + " in " + service.getFuncName());
+            String type = parameter.getArrayDimension() == 0 && parameter.getType() instanceof SppClass model
+                    && model.getType() != null ? "model." + model.getName()
+                    : type(parameter, "model.");
+            args.add(variable(parameter.getName()) + ": " + type);
         }
         return String.join(", ", args);
     }
@@ -212,7 +216,7 @@ final class TsScenarios {
 
     String rules() {
         return """
-                import { add, assignDecimal, decimal, decimalEquals, DecimalValue, divide, integer, multiply, subtract } from './decimal';
+                import { add, assignDecimal, decimal, decimalEquals, DecimalValue, type Decimal, divide, integer, multiply, subtract } from './decimal';
                 import * as model from './model';
                 import { Rejection } from './problem';
 
