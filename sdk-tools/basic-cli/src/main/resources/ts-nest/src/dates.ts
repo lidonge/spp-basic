@@ -249,6 +249,6 @@ export const gregorianFact = {
   dateYear: (value: Decimal | null) => decimal(gregorian(value).year),
   dateMonth: (value: Decimal | null) => decimal(gregorian(value).month),
   dateDay: (value: Decimal | null) => decimal(gregorian(value).day),
-  dateEpochDay: (value: Decimal) =>
+  dateEpochDay: (value: Decimal | null) =>
     decimal(epoch(gregorian(value)) - unixEpoch),
 };
