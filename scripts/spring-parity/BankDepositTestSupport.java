@@ -264,25 +264,28 @@ final class BankDepositTestSupport implements AutoCloseable {
     void atomic(String qualified, Object request) throws Exception {
         String name = qualified.substring(qualified.indexOf('.') + 1);
         var method = java.util.Arrays.stream(Class.forName("com.servpp.generated.bankdeposit.DepositKernelRules").getDeclaredMethods())
-                .filter(candidate -> candidate.getName().equals(name) && candidate.getParameterCount() > 0
-                        && candidate.getParameterTypes()[1] == java.util.Set.class)
+                .filter(candidate -> candidate.getName().equals(name))
                 .findFirst().orElseThrow(() -> new IllegalArgumentException("Atomic calculation required"));
         var input = (ObjectNode) request;
         var arguments = new ArrayList<>();
-        var keys = new ArrayList<String>();
-        arguments.add(spring.getBean(com.servpp.generated.InvocationTrace.class));
-        arguments.add(Collections.newSetFromMap(new IdentityHashMap<>()));
-        for (var parameter : java.util.Arrays.copyOfRange(method.getParameters(), 2, method.getParameterCount())) {
-            keys.add(parameter.getName());
-            JsonNode fact = input.path(parameter.getName());
-            arguments.add(fact.isMissingNode() ? parameter.getType().getConstructor().newInstance()
-                    : mapper.treeToValue(fact, parameter.getType()));
+        var participants = new java.util.LinkedHashMap<String, Object>();
+        for (var parameter : method.getParameters()) {
+            var type = parameter.getType();
+            if (type == com.servpp.generated.InvocationTrace.class) {
+                arguments.add(spring.getBean(type));
+            } else if (type == com.servpp.generated.UnitOfWork.class) {
+                arguments.add(new com.servpp.generated.UnitOfWork());
+            } else {
+                JsonNode fact = input.path(parameter.getName());
+                Object value = fact.isMissingNode() ? type.getConstructor().newInstance() : mapper.treeToValue(fact, type);
+                defaults(value, Collections.newSetFromMap(new IdentityHashMap<>()));
+                arguments.add(value);
+                participants.put(parameter.getName(), value);
+            }
         }
-        for (Object argument : arguments.subList(2, arguments.size()))
-            defaults(argument, Collections.newSetFromMap(new IdentityHashMap<>()));
         method.setAccessible(true);
         method.invoke(null, arguments.toArray());
-        for (int i = 0; i < keys.size(); i++) input.set(keys.get(i), mapper.valueToTree(arguments.get(i + 2)));
+        participants.forEach((key, value) -> input.set(key, mapper.valueToTree(value)));
     }
 
     JsonNode readAccounts() throws Exception {

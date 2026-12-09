@@ -14,15 +14,6 @@ import org.springframework.beans.BeanWrapperImpl;
 public final class SppParticipants {
     private SppParticipants() { }
 
-    public static <T> T orNew(T input, Supplier<T> factory) {
-        return input == null ? factory.get() : input;
-    }
-
-    public static void copyConfirmation(Set<Object> confirmed, Object source, Object target) {
-        if (confirmed.contains(source)) confirmed.add(target);
-        else confirmed.remove(target);
-    }
-
     public static <T> T view(IdentityHashMap<Object, Map<Class<?>, Object>> views, Object participant,
                       Class<T> type, Supplier<T> factory) {
         if (participant == null) throw BusinessException.executionFailure("ROLE_PARTICIPANT_REQUIRED");

@@ -10,6 +10,7 @@ import com.servpp.lang.models.app.expr.*;
 import com.servpp.sdk.CompilationException;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -71,7 +72,7 @@ final class SpringExpressions {
             return path(target, true) + "(SppCollections.assign(" + existing + ", " + result + "));";
         }
         if (field.getArrayDimension() == 0 && field.getType() instanceof SppClass model && model.getType() != null)
-            return path(target, true) + "(SppParticipants.assign(" + path(target, false) + ", " + result + ", $confirmed));";
+            return path(target, true) + "(SppParticipants.assign(" + path(target, false) + ", " + result + ", $work.identities()));";
         return path(target, true) + "(" + result + ");";
     }
 
@@ -114,7 +115,7 @@ final class SpringExpressions {
             if (Set.of("boolean", "Boolean").contains(field(ref).getType().getName()))
                 return "Boolean.TRUE.equals(" + value(ref) + ")";
             if (field(ref).getType() instanceof SppClass model && model.getType() != null)
-                return "$confirmed.contains(" + value(ref) + ")";
+                return "$work.isIdentified(" + value(ref) + ")";
             return "(" + value(ref) + " != null)";
         }
         return value(expression);
@@ -222,21 +223,19 @@ final class SpringExpressions {
     String decimal(IExpression expression) throws CompilationException {
         switch (expression) {
             case Literal literal:
-                try {
-                    String number = prefabParameters == null ? literal.getValue()
-                            : literal.getValue().replace("_", "").replaceAll("[lLfFdD]$", "");
-                    return "new BigDecimal(" + EnumValue.javaLiteral(new BigDecimal(number).toString()) + ")";
-                } catch (NumberFormatException invalid) {
-                    throw unsupported("decimal literal " + literal.getValue());
-                }
+                return decimalLiteral(literal.getValue());
             case Reference reference:
                 if (prefabParameters != null && prefabParameters.contains(reference.getValue()))
                     return "SppMath.prefabArgument(" + identifier(reference.getValue()) + ")";
+                var fact = field(reference);
+                if (fact instanceof com.servpp.lang.models.SppConstant constant)
+                    return decimalLiteral(constant.getLiteral());
                 String value = path(reference, false);
-                String type = field(reference).getType().getName();
+                String type = fact.getType().getName();
                 return switch (type) {
                     case "decimal", "BigDecimal" -> value;
-                    case "int", "long" -> "BigDecimal.valueOf(" + value + ")";
+                    case "int", "long", "short" -> "BigDecimal.valueOf(" + value + ")";
+                    case "BigInteger" -> "new BigDecimal(" + value + ")";
                     default -> throw unsupported("decimal operand " + reference.getValue());
                 };
             case ConditionalExpression choice:
@@ -338,10 +337,13 @@ final class SpringExpressions {
                     + " in " + service.getFuncName());
         if (reference instanceof CalculationReference ref && ref.field instanceof com.servpp.lang.models.SppConstant constant) {
             if (setter) throw unsupported("constant assignment " + reference.getValue());
-            var literal = new Literal();
-            literal.setValue(constant.getLiteral());
-            return numeric(resolved.getType().getName()) && Set.of("decimal", "BigDecimal").contains(resolved.getType().getName())
-                    ? decimal(literal) : literal(literal);
+            String number = constant.getLiteral();
+            return switch (resolved.getType().getName()) {
+                case "long" -> new BigInteger(number).toString() + "L";
+                case "BigInteger" -> "new java.math.BigInteger(" + EnumValue.javaLiteral(number) + ")";
+                case "decimal", "BigDecimal" -> decimalLiteral(number);
+                default -> literal(number);
+            };
         }
         String path = reference.getValue();
         if (reference instanceof CalculationReference ref && ref.collectionMember != null) {
@@ -412,8 +414,26 @@ final class SpringExpressions {
     }
 
     private static String literal(Literal literal) throws CompilationException {
-        String value = literal.getValue();
-        if (Set.of("null", "true", "false").contains(value) || value.matches("-?[0-9]+")) return value;
+        return literal(literal.getValue());
+    }
+
+    private static String decimalLiteral(String value) throws CompilationException {
+        try {
+            String digits = value.replace("_", "").replaceAll("[lLfFdD]$", "");
+            return "new BigDecimal(" + EnumValue.javaLiteral(new BigDecimal(digits).toString()) + ")";
+        } catch (NumberFormatException invalid) {
+            throw unsupported("decimal literal " + value);
+        }
+    }
+
+    private static String literal(String value) throws CompilationException {
+        if (Set.of("null", "true", "false").contains(value)) return value;
+        if (value.matches("[+-]?[0-9]+")) {
+            var integer = new BigInteger(value);
+            if (integer.bitLength() < Integer.SIZE) return integer.toString();
+            if (integer.bitLength() < Long.SIZE) return integer + "L";
+            return "new java.math.BigInteger(" + EnumValue.javaLiteral(integer.toString()) + ")";
+        }
         if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) {
             try {
                 return EnumValue.javaLiteral(new com.fasterxml.jackson.databind.ObjectMapper().readValue(value, String.class));

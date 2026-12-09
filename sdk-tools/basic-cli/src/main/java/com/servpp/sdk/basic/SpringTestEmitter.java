@@ -242,7 +242,7 @@ final class SpringTestEmitter {
         if (hasConfiguration) configuration += ", " + fixtureClass + ".TestBeans.class";
         for (var testClass : testClasses.entrySet()) {
             var java = new StringBuilder(imports);
-            line(java, 0, "@SpringBootTest(classes = {" + configuration + "}, properties = \"spp.web-startup.enabled=false\")");
+            line(java, 0, "@SpringBootTest(classes = {" + configuration + "}, properties = {\"spp.web-startup.enabled=false\", \"spp.web.envelope-enabled=true\"})");
             line(java, 0, "@AutoConfigureMockMvc");
             line(java, 0, "@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)");
             line(java, 0, "class " + testClass.getKey() + " extends " + fixtureClass + " {");
@@ -377,16 +377,20 @@ final class SpringTestEmitter {
                     + ".class);");
             args.add(variable);
         }
-        line(javaCase, 2, "var confirmed = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Object, Boolean>());");
+        boolean needsWork = emitter.unitNeedsWork(service);
+        if (needsWork) line(javaCase, 2, "var work = new " + project.basePackage() + ".UnitOfWork();");
         String arguments = String.join(", ", args);
         String owner = emitter.unitOwner(service);
         String unit = owner.endsWith("Rules") ? owner : "context.getBean(" + owner + ".class)";
         String trace = emitter.unitNeedsTrace(service)
                 ? "context.getBean(" + project.basePackage() + ".InvocationTrace.class), " : "";
-        String invoke = unit + "." + service.getFuncName() + "(" + trace + "confirmed" + (arguments.isEmpty() ? "" : ", " + arguments) + ")";
+        String prefix = trace + (needsWork ? "work, " : "");
+        String invoke = unit + "." + service.getFuncName() + "("
+                + (arguments.isEmpty() && !prefix.isEmpty() ? prefix.substring(0, prefix.length() - 2) : prefix + arguments)
+                + ")";
         if (service.isImplicitParticipantCrud()) {
             invoke = "new org.springframework.transaction.support.TransactionTemplate(tx).executeWithoutResult(status -> " + unit + "."
-                    + service.getFuncName() + "(confirmed, new java.util.IdentityHashMap<>(), new java.util.IdentityHashMap<>(), true, "
+                    + service.getFuncName() + "(work, true, "
                     + arguments + "))";
         }
         String business = project.basePackage() + ".BusinessException";

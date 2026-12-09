@@ -13,7 +13,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-@SpringBootTest
+@SpringBootTest(properties = "spp.web.envelope-enabled=true")
 @AutoConfigureMockMvc
 @DirtiesContext
 class TransferWireFormatTest {

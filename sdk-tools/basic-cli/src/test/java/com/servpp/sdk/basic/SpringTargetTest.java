@@ -56,10 +56,15 @@ public class SpringTargetTest {
         assertTrue(tests.contains("Destination ceiling rolls the debit back"));
         assertTrue(tests.contains("SELECT \\\"BALANCE\\\" FROM \\\"SOURCE_ACCOUNTS\\\""));
         assertTrue(settlement.contains(".recordTransfer("));
+        String preview = Files.readString(output.resolve("src/main/java/example/client/transfercase/PreviewPaymentService.java"));
+        assertFalse(preview.contains("UnitOfWork"));
+        assertFalse(preview.contains("SppParticipants"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
-            Path test = output.resolve("src/test/java/example/client/transfercase/TransferWireFormatTest.java");
-            try (var input = getClass().getResourceAsStream("/spring-mybatis/TransferWireFormatTest.java")) {
-                Files.copy(Objects.requireNonNull(input), test);
+            for (String name : List.of("TransferWireFormatTest.java", "ResourceWireFormatTest.java")) {
+                Path test = output.resolve("src/test/java/example/client/transfercase/" + name);
+                try (var input = getClass().getResourceAsStream("/spring-mybatis/" + name)) {
+                    Files.copy(Objects.requireNonNull(input), test);
+                }
             }
             verify(output);
         }
@@ -69,16 +74,20 @@ public class SpringTargetTest {
         Path source = temporary.newFolder("concurrent-source").toPath();
         Files.writeString(source.resolve("ledger.spp"), """
                 domain ledger;
+                const long CEILING = 999999999999999;
                 Entity Account {
                     business("Account number") String accountId;
+                    String label;
                     quantum BigDecimal(18,2) balance;
                 }
                 Role SourceAccount short debit {
                     business("Debit account number") String accountId;
+                    String label;
                     quantum BigDecimal(18,2) balance;
                 }
                 Role DestinationAccount short credit {
                     business("Credit account number") String accountId;
+                    String label;
                     quantum BigDecimal(18,2) balance;
                 }
                 take Account as SourceAccount { mapsame; }
@@ -89,7 +98,11 @@ public class SpringTargetTest {
                 }
                 /** Transfer between two accounts using source bounds. */
                 Scenario serial transfer(SourceAccount, DestinationAccount, TransferOrder) {
-                    transaction { move bounds { debit.balance: [0, null]; credit.balance: [null, 2000]; }; }
+                    transaction { move bounds { debit.balance: [0, null]; credit.balance: [null, CEILING]; }; }
+                }
+                readonly Scenario serial readAccount(SourceAccount) {
+                    findSourceAccount;
+                    identify(debit);
                 }
                 """);
         Files.writeString(source.resolve("ledger.app"), """
@@ -101,13 +114,25 @@ public class SpringTargetTest {
                     }
                 }
                 tables entities { table ACCOUNTS(Account) { primarykey(Account.accountId); } }
-                scope { local { move; transfer; } }
-                web { expose transfer; }
+                scope { local { move; transfer; readAccount; } }
+                @parameter(path="balances/{accountId}", method="GET") { readAccount; }
+                web { expose transfer; expose readAccount; }
                 """);
         try (var input = getClass().getResourceAsStream("/spring-mybatis/transfer/transfercase.phy")) {
             String physics = new String(Objects.requireNonNull(input).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             Files.writeString(source.resolve("ledger.phy"), physics.replace("domain transfercase;", "domain ledger;"));
         }
+        Files.writeString(source.resolve("lookup.spptest"), """
+                domain ledger;
+                application ledgerApp;
+                test "Lookup hydrates the existing role from storage" scenario readAccount {
+                    given Account "a" { label = "saved"; balance = 25.00 }
+                    request { debit = { accountId = "a"; label = "caller" } }
+                    expect accepted;
+                    expect reply.debit.label == "saved";
+                    expect reply.debit.balance == 25.00;
+                }
+                """);
         Path output = temporary.getRoot().toPath().resolve("concurrent");
         Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", source.toString(),
                 "--out", output.toString(), "--package", "example.client"});
@@ -116,6 +141,12 @@ public class SpringTargetTest {
         String service = Files.readString(output.resolve("src/main/java/example/client/ledger/TransferSettlement.java"));
         assertTrue(service.contains("compare(debit.getAccountId(), credit.getAccountId())"));
         assertTrue(service.contains("if (rowOrder == 0)"));
+        assertTrue(entry.contains("new BigDecimal(\"999999999999999\")"));
+        String lookup = Files.readString(output.resolve("src/main/java/example/client/ledger/SourceAccountStore.java"));
+        assertTrue(lookup.contains("participant.setLabel"));
+        assertTrue(lookup.contains("participant.setBalance"));
+        String controller = Files.readString(output.resolve("src/main/java/example/client/ledger/ReadAccountController.java"));
+        assertTrue(controller.contains("@GetMapping(\"/ledger/balances/{accountId}\")"));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) {
             Path test = output.resolve("src/test/java/example/client/ledger/ConcurrentTransferTest.java");
             Files.createDirectories(test.getParent());
@@ -124,6 +155,18 @@ public class SpringTargetTest {
             }
             verify(output);
         }
+    }
+
+    @Test public void rendersExactIntegerLiteralsAtJavaTypeBoundaries() throws Exception {
+        var expressions = new SpringExpressions(null, java.util.Map.of());
+        var literal = new com.servpp.lang.models.app.expr.Literal();
+        literal.setValue("2147483648");
+        assertEquals("2147483648L", expressions.value(literal));
+        literal.setValue("-9223372036854775808");
+        assertEquals("-9223372036854775808L", expressions.value(literal));
+        literal.setValue("9223372036854775808");
+        assertEquals("new java.math.BigInteger(\"9223372036854775808\")", expressions.value(literal));
+        assertEquals("new BigDecimal(\"9223372036854775808\")", expressions.bound(literal));
     }
 
     @Test public void delegatesScalarQuantumTransferInTheCallerTransaction() throws Exception {

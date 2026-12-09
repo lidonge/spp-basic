@@ -47,9 +47,14 @@ final class SpringJava {
         String marker = "($traceArgument, ";
         int start = 0;
         while (tokens.find()) {
-            if (tokens.group().equals(token) && source.startsWith(marker, tokens.end())) {
+            if (!tokens.group().equals(token)) continue;
+            if (source.startsWith(marker, tokens.end())) {
                 result.append(source, start, tokens.start()).append(method).append('(').append(traceArgument);
                 start = tokens.end() + marker.length();
+            } else if (source.startsWith("($traceArgument)", tokens.end())) {
+                result.append(source, start, tokens.start()).append(method).append('(');
+                if (!traceArgument.isEmpty()) result.append(traceArgument, 0, traceArgument.length() - 2);
+                start = tokens.end() + "($traceArgument".length();
             }
         }
         return result.append(source, start, source.length()).toString();

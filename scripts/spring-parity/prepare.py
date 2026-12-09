@@ -8,6 +8,9 @@ from pathlib import Path
 scripts = Path(__file__).resolve().parent
 repo = scripts.parent.parent
 project = Path(sys.argv[1])
+properties = project / 'src/main/resources/application.properties'
+properties.write_text(properties.read_text().replace('spp.web.envelope-enabled=false',
+                                                    'spp.web.envelope-enabled=true'))
 native = repo / 'examples/demos/petstore/src/test'
 package = 'com/servpp/petdemo'
 destination = project / 'src/test/java' / package

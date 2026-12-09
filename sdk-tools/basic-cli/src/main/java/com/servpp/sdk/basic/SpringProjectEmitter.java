@@ -35,6 +35,7 @@ final class SpringProjectEmitter {
     private boolean hasTransfers;
     private boolean webCallContext;
     private boolean scenarioResponses;
+    private final Set<String> resourcePaths = new HashSet<>();
     private boolean sourceTransactions;
     private boolean jsonColumns;
     private final Set<String> storageIdentities = new TreeSet<>();
@@ -186,7 +187,10 @@ final class SpringProjectEmitter {
         if (!schema.isEmpty()) resource("schema.sql", schema.toString());
         emitBusinessErrors();
         if (webCallContext) helper(basePackage, "WebCallContext");
-        if (scenarioResponses) helper(basePackage, "ScenarioResponse");
+        if (scenarioResponses) {
+            helper(basePackage, "ScenarioResponse");
+            helper(basePackage, "RestProblems");
+        }
         if (collectionSettlement) helper(basePackage, "SppCollectionSettlement");
         if (scalarSettlement) helper(basePackage, "SppScalarSettlement");
         if (sourceTransactions) helper(basePackage, "SourceTransactions");
@@ -232,6 +236,11 @@ final class SpringProjectEmitter {
                         <dependency>
                             <groupId>org.springframework.boot</groupId>
                             <artifactId>spring-boot-starter-web</artifactId>
+                        </dependency>
+                        <dependency>
+                            <groupId>org.springdoc</groupId>
+                            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+                            <version>2.8.17</version>
                         </dependency>
                         <dependency>
                             <groupId>org.mybatis.spring.boot</groupId>
@@ -301,12 +310,16 @@ final class SpringProjectEmitter {
                 # Use DataSourceTransactionManager so a JDBC commit exception reports STATUS_UNKNOWN.
                 spring.dao.exceptiontranslation.enabled=false
                 mybatis.mapper-locations=classpath*:mappers/**/*.xml
+                spp.web.envelope-enabled=false
+                spring.mvc.problemdetails.enabled=true
                 """);
         write("README.md", """
                 # %s
 
                 Open the Maven project in IntelliJ with Java 21 or later.
                 Run `mvn verify` and launch it with `mvn spring-boot:run`.
+                Open `/swagger-ui.html` to try the REST API or download the definition from `/v3/api-docs`.
+                Enable `spp.web.envelope-enabled=true` for legacy scenario envelope clients.
                 The default database is in-memory H2 and its contents expire when the application stops.
                 To use PostgreSQL 16, configure SPRING_DATASOURCE_URL, SPRING_DATASOURCE_USERNAME,
                 and SPRING_DATASOURCE_PASSWORD. Apply schema.sql on a fresh database or set
@@ -679,11 +692,28 @@ final class SpringProjectEmitter {
         }
     }
 
+    private static String resourceRouteKey(String method, String path) {
+        return method + " " + path.replaceAll("\\{[^}]+}", "{}");
+    }
+
+    void reserveResourcePath(String method, String path) throws CompilationException {
+        if (!resourcePaths.add(resourceRouteKey(method, path)))
+            throw unsupported("duplicate APP REST route " + method + " " + path);
+    }
+
+    String resourcePath(String method, String path, String operation, String domain) throws CompilationException {
+        for (String candidate : List.of(path, path + "/" + operation, "/" + domain + path + "/" + operation)) {
+            if (resourcePaths.add(resourceRouteKey(method, candidate))) return candidate;
+        }
+        throw unsupported("duplicate REST route for " + domain + "." + operation + " (" + method + " " + path + ")");
+    }
+
     void useScenarioResponses() {
         scenarioResponses = true;
     }
 
     void domainUtility(String name, boolean test) throws IOException {
+        if ("UnitOfWork".equals(name)) domainUtility("SppParticipants", test);
         if ("SppCollections".equals(name)) domainUtility("SppParticipants", test);
         if (test) {
             if (testDomainUtilities.add(name)) testHelper(basePackage, name);

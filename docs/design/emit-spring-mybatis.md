@@ -711,3 +711,76 @@ Petstore has two test-only overrides with eight constructor parameters each.
 
 Recursive comparisons of the native `generate` output against `5bfad74`
 matched all 1,178 Petstore files and 785 Bank Deposit files byte for byte.
+
+## Phase 1i resource HTTP endpoints
+
+The Spring target derives public routes for scenarios exposed by APP `web`.
+It uses the first identified persisted participant as the primary resource,
+falling back to the first keyed lookup and then to the first participant backed
+by a table. A role uses its mapped player's resource name and the role's key
+names. Lookups can supply prerequisites for a create. When the scenario inserts
+a participant without updating the existing primary participant, the first
+inserted participant becomes the resource for the collection POST.
+
+Resource names are plural, kebab-case model names. APP primary key fields form
+the path in declared order, including composite keys. A read-only scenario or
+query entry uses GET and takes other inputs as query parameters. A mutation of
+an existing resource uses POST followed by its key and the kebab-case scenario
+verb. The emitter drops a trailing resource name from that verb. An `add`
+scenario that updates its parent and inserts a model named for a child of that
+parent posts to the child collection. For example, `addLine` inserts an
+`InvoiceLine` and updates an `Invoice`, producing
+`POST /invoices/{invoiceId}/lines`. A collection create returns 201. If derived
+routes collide, the emitter appends the scenario name and, if needed, prefixes
+the domain. Explicit routes take their declared form.
+
+A request body and successful reply use Java records with business facts as
+properties. The path provides the primary key without repeating it in the
+body. An identified participant supplies its other facts from storage. The
+request also omits scalar facts assigned unconditionally by a rule before they
+are read. When business fact names repeat across participants, path and
+request fields get first use of the unqualified name. The emitter prefixes
+other occurrences with the participant name. Rejected resource requests
+return `application/problem+json` with a stable `code`. The default status is
+404 for a missing participant, 409 for a conflict, 400 for an invalid request
+and 422 for other business rejections. APP can assign domain-specific statuses
+with `@rejectionStatus`.
+
+Use an APP `@parameter` annotation to override an ambiguous public path or
+method while keeping the derived DTOs. Write the path relative to the domain
+and use the primary key names for placeholders. For example, an override for an
+invoice read can use `@parameter(method="GET", path="billing/{invoiceId}") {
+readInvoice; }` in APP, which publishes `GET /invoicing/billing/{invoiceId}`.
+For another key name or a custom field projection, declare the companion
+`@payload` mapping. Existing explicit APP request and response projections
+keep their declared transport contract.
+
+Open `/swagger-ui.html` to exercise the API, or retrieve the OpenAPI document at
+`/v3/api-docs`. Emitted projects use the Maven Central
+`org.springdoc:springdoc-openapi-starter-webmvc-ui` dependency. Legacy
+`POST /api/<domain>.<scenario>` routes are available when
+`spp.web.envelope-enabled=true`. The property defaults to false. Generated
+`.spptest` and the parity scripts enable the envelope for their established
+participant assertions. The envelope routes are hidden from OpenAPI.
+
+The Spring target copies stored player facts into the existing role before it
+confirms identification. Numeric bounds retain their exact values through Java
+lowering. The generated services allocate a `UnitOfWork` for identification,
+guarded revisions or mapped views only when their calls require that state.
+Revision tracking is disabled for scenarios that cannot perform guarded
+updates. These changes are Spring-target implementations of phase 1i, based on
+`140e913` and [CORE-1 and EXT-2, revision 1](../../EXTENSION-CONTRACTS.md).
+
+| Phase 1i acceptance | Spring H2 | Spring PostgreSQL 16.14 |
+| --- | ---: | ---: |
+| Petstore | 68/68 | 68/68 |
+| Bank Deposit | 90/90 | 90/90 |
+| Invoicing | 12/12 | 12/12 |
+| Wallet ledger | 11/11 | 11/11 |
+| Booking | 9/9 | 9/9 |
+
+The portfolio README calls ran against the public REST endpoints on both
+databases. The smoke checks also verified the OpenAPI paths and record schemas,
+Swagger UI, problem responses and the default status of the envelope routes.
+Native generation with the phase 1i CLI and a freshly built `140e913` CLI
+matched byte for byte across 2,601 files from these five inputs.

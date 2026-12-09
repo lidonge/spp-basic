@@ -22,7 +22,7 @@ class ConcurrentTransferTest {
 
     @Test
     void oppositeTransfersConserveFunds() throws Exception {
-        db.update("INSERT INTO \"ACCOUNTS\" VALUES (?, ?), (?, ?)", "A", 500, "B", 500);
+        db.update("INSERT INTO \"ACCOUNTS\" (\"ACCOUNTID\", \"BALANCE\") VALUES (?, ?), (?, ?)", "A", 500, "B", 500);
         var start = new CyclicBarrier(2);
         var workers = Executors.newFixedThreadPool(2);
         try {
