@@ -16,7 +16,7 @@ java -jar "$jar" build --target spring-mybatis --environment testing \
     --source "$source" --tests "$tests" --out "$output"
 python3 "$scripts/prepare-carddemo.py" "$output/src/test/java/com/servpp/generated/carddemo"
 
-container="spp-carddemo-$$"
+container="spp-carddemo-$RANDOM-$$"
 docker run -d --rm --name "$container" -e POSTGRES_HOST_AUTH_METHOD=trust \
     -p 127.0.0.1::5432 postgres:16-alpine
 trap 'docker stop "$container" >/dev/null' EXIT
