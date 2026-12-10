@@ -94,6 +94,10 @@ Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), n
 | Arithmetic | `+ - * / %` `x ^ 2` (power, right assoc: `2 ^ 3 ^ 2` = 512; `x ^ 0.5` root) `x.ln` `x.abs` `\|a - b\|` `x.sign` `x.round(2)` `x.clamp(lo, hi)` `e` `min(a, b)` `max(a, b)` `floor(x)` `ceil(x)` `roundDown(x, n)` `+= -= *= /= ++ --` |
 | Compare / logic | `== != < <= > >=` `&& \|\| !` `c ? a : b` `a ~= b` (String, ASCII case ignored) |
 | Membership | `x in arr` (numbers, Strings, enums) `s in t` (substring) `d in [d1, d2]` (**Date only**, inclusive; numbers: `n >= 1 && n <= 5`) |
+| Constant set | `x in {A, B, C}` and `x not in {A, B, C}`: elements are enum values (`Phase.Saved`), literals or named constants of x's type; mixed types or non-constants are compile errors; emits an equality chain |
+| Array filter | `lines[status == Status.OPEN]`: inside `[]` a bare name is an element field, `==` is the only equality (`=` is an error), the condition must be boolean; a local with the same name as an element field is a compile error |
+| Filter terminals | `.first` `.last` (null when nothing matches) `.exists` `.empty` `.length`; `lines[cond].first.code` is the field of the first match or no value |
+| Projection, aggregates | `lines.amount` (array of the field), `lines[cond].amount.sum` (exact decimal, 0 when empty), `.min` `.max` (no value when empty: guard with `.exists`); array members win over an element field of the same name; every chain is one loop, no intermediate array |
 | String | `s<i>` one char `s<i:j>` i inclusive to j exclusive `s<:j>` `s<i:>` `s.length` `a + b` `s.isDigital` `#s` (text as number) |
 | Date | `d + 5 days` `d - 2 months` `d + 1 year` `(b - a) / 1 day` (or `month`, `year`) `d.monthEnd` `d.monthStart` `d.yearEnd` `d.daysInMonth` `d.year` `d.month` `d.day` `d.dayOfWeek` `d.isLeapYear` `"on " + d` |
 | Array | `xs.length` `xs += {amount: 5, code: "FEE"}` (new element, other fields default, quantum 0) `xs += x` `xs -= x` `append(xs, x)` `for (Line l : xs) { }` |
@@ -179,8 +183,5 @@ Contextual, usable as names: `in by first last pick unique fail self readonly or
 
 ## 9. Coming soon (NOT YET AVAILABLE; do not write until this box is removed)
 
-State at 2026-12-10; another agent is implementing these now.
-- Set literal: `x in {A, B, C}` (today a syntax error). Use `x == A || x == B || x == C`, or `x in arr` over an array.
-- Array filter and its tests: `xs[cond]` with `.first`, `.last`, `.exists`, `.empty`.
-  Probe at 0652f77: `.exists` and `.empty` fail (`Unknown array property`); `xs[price <= 5]`, `xs.first`, `xs.last` already pass `check`
-  (and `generate`) but are not documented as supported outside the hosted order-book code, and `xs.first.price` fails. Treat all of it as unavailable.
+State at 2026-12-10. Still pending (owner-approved, A-369): the `.one` terminator, and removing `pick` in favour of `xs[cond].one` / `.first` / `.last`. Until then `pick` stays.
+Array indexing `xs[i]` and `xs[i].f` do not compile (a number inside `[]` is rejected as a non-boolean filter).
