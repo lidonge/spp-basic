@@ -711,6 +711,9 @@ public final class BusinessCalculationValidator {
                 for (var filter : filters) {
                     if (!reference.getValue().contains(".") && filter.source.getReturnType() instanceof SppClass element
                             && element.getField(reference.getValue()) != null) {
+                        if (lookupLocal(reference.getValue()) != null)
+                            error("The name " + reference.getValue() + " in a filter [...] is both a field of the element and a local variable. "
+                                    + "Rename the local variable; inside the brackets a bare name always means the element field.");
                         field = element.getField(reference.getValue());
                         ref.filterReceiver = filter.elementName;
                         break;
@@ -719,6 +722,15 @@ public final class BusinessCalculationValidator {
                 ref.field = field; ref.root = lookupLocal(reference.getValue()); ref.local = ref.root != null;
                 ref.collectionMember = field != null && field.getName().startsWith("$collection.")
                         ? field.getName().substring("$collection.".length()) : null;
+                ref.projectionField = null;
+                if (field != null && field.getName().startsWith("$project.")) {
+                    ref.projectionField = field.getName().substring("$project.".length());
+                } else if (ref.collectionMember != null && reference.getValue().indexOf('.') > 0) {
+                    String prefix = reference.getValue().substring(0, reference.getValue().length() - ref.collectionMember.length() - 1);
+                    var projection = resolve(prefix);
+                    if (projection != null && projection.getName().startsWith("$project."))
+                        ref.projectionField = projection.getName().substring("$project.".length());
+                }
                 ref.textMember = field != null && field.getName().startsWith("$text.")
                         ? field.getName().substring("$text.".length()) : null;
                 if (ref.textMember != null) textOnly("." + ref.textMember);
@@ -1005,6 +1017,16 @@ public final class BusinessCalculationValidator {
         return Kind.OBJECT;
     }
 
+    /** A filter a[cond]: cond must be a boolean expression over the element's fields. */
+    private void filterPredicate(IExpression condition) {
+        Kind kind = type(condition);
+        if (kind == Kind.BOOLEAN) return;
+        if (kind == Kind.NUMBER)
+            error("A filter a[...] needs a boolean predicate such as a[status == OPEN]. A number inside the brackets (an index a[i]) is not supported.");
+        else if (kind != Kind.UNKNOWN)
+            error("A filter a[...] needs a boolean predicate, found " + kind + " " + condition.getExpr() + ".");
+    }
+
     private Kind arrayType(ArrayExpression array) {
         if (array.member != null && DATE_PROPERTIES.contains(array.member) && !(array.source instanceof Reference)) {
             Kind source = type(array.source);
@@ -1035,14 +1057,32 @@ public final class BusinessCalculationValidator {
         if (array.member == null) {
             array.setReturnType(array.source.getReturnType());
             filters.push(array);
-            try { bool(array.condition); } finally { filters.pop(); }
+            try { filterPredicate(array.condition); } finally { filters.pop(); }
             return Kind.OBJECT;
         }
-        if (!Set.of("first", "last", "length").contains(array.member)) {
-            error("Unknown array property " + array.member);
+        if (!COLLECTION_MEMBERS.contains(array.member)) {
+            // projection a.field: an array of the element field's values
+            if (array.source.getReturnType() instanceof SppClass element && element.getField(array.member) != null
+                    && element.getField(array.member).getArrayDimension() == 0 && !array.source.getReturnType().getName().isEmpty()) {
+                var field = element.getField(array.member);
+                array.projection = true;
+                array.setReturnType(field.getType());
+                array.field = new SppLocalVar(field.getType(), array.member);
+                array.field.setArrayDimension(1);
+                return Kind.OBJECT;
+            }
+            error("Unknown array property " + array.member + ". Use first, last, length, exists, empty, sum, min, max, or an element field.");
             return Kind.UNKNOWN;
         }
-        array.setReturnType("length".equals(array.member) ? new SppCompilationUnit("int") : array.source.getReturnType());
+        if (AGGREGATES.contains(array.member) && !NumericBinding.isNumeric(array.source.getReturnType().getName())) {
+            error(array.member + " needs an array of numbers, for example lines[...].amount." + array.member + ".");
+            return Kind.UNKNOWN;
+        }
+        array.setReturnType(switch (array.member) {
+            case "length" -> new SppCompilationUnit("int");
+            case "exists", "empty" -> new SppCompilationUnit("boolean");
+            default -> array.source.getReturnType();
+        });
         array.field = new SppLocalVar(array.getReturnType(), array.member);
         return fieldKind(array.field);
     }
@@ -1078,7 +1118,7 @@ public final class BusinessCalculationValidator {
     }
 
     private int dimensions(IExpression value) {
-        if (value instanceof ArrayExpression array) return array.member == null ? 1 : 0;
+        if (value instanceof ArrayExpression array) return array.member == null || array.projection ? 1 : 0;
         if (value instanceof OperationExpression operation) {
             if ("(".equals(operation.getOperation().getOperator())) return dimensions(operation.getRight());
             return operation.collectionDimension;
@@ -1094,6 +1134,10 @@ public final class BusinessCalculationValidator {
         return 0;
     }
 
+    /** Members of an array that win over an element field of the same name: a.length, a.first, a.exists, a.amount.sum ... */
+    static final Set<String> COLLECTION_MEMBERS = Set.of("length", "first", "last", "exists", "empty", "sum", "min", "max");
+    static final Set<String> AGGREGATES = Set.of("sum", "min", "max");
+
     private SppLocalVar resolve(String path) {
         String[] parts = path.split("\\.");
         SppLocalVar current = lookupLocal(path);
@@ -1107,10 +1151,23 @@ public final class BusinessCalculationValidator {
                     && "Date".equals(current.getType().getName()) && current.getType().getType() == null
                     && DATE_PROPERTIES.contains(parts[i]))
                 return new SppLocalVar(new SppCompilationUnit(dateProperty(parts[i])), "$date." + parts[i]);
-            if (current.getArrayDimension() == 1 && i == parts.length - 1
-                    && Set.of("length", "first", "last").contains(parts[i]))
-                return new SppLocalVar("length".equals(parts[i]) ? new SppCompilationUnit("int") : current.getType(),
-                        "$collection." + parts[i]);
+            if (current.getArrayDimension() == 1 && i == parts.length - 1 && COLLECTION_MEMBERS.contains(parts[i])) {
+                if (AGGREGATES.contains(parts[i]) && !NumericBinding.isNumeric(current.getType().getName())) return null;
+                return new SppLocalVar(switch (parts[i]) {
+                    case "length" -> new SppCompilationUnit("int");
+                    case "exists", "empty" -> new SppCompilationUnit("boolean");
+                    default -> current.getType();
+                }, "$collection." + parts[i]);
+            }
+            if (current.getArrayDimension() == 1 && !COLLECTION_MEMBERS.contains(parts[i]) && current.getType() instanceof SppClass element
+                    && !current.getName().startsWith("$project.") && element.getField(parts[i]) != null
+                    && element.getField(parts[i]).getArrayDimension() == 0) {
+                var field = element.getField(parts[i]);
+                var projected = new SppLocalVar(field.getType(), "$project." + parts[i]);
+                projected.setArrayDimension(1);
+                current = projected;
+                continue;
+            }
             current = current.getArrayDimension() == 0 && current.getType() instanceof SppClass cls ? cls.getField(parts[i]) : null;
         }
         return current;

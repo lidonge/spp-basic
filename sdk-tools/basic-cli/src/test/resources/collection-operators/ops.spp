@@ -1,0 +1,44 @@
+domain ops;
+Enum Status { OPEN, PAID, VOID }
+const int LIMIT = 2;
+Role Line short line { Status status; int qty; BigDecimal(12,2) amount; String code; }
+Role Order {
+    Status state;
+    String kind;
+    int qty;
+    BigDecimal(12,2) openTotal;
+    BigDecimal(12,2) allTotal;
+    BigDecimal(12,2) biggest;
+    int openCount;
+    boolean anyOpen;
+    boolean noneVoid;
+    String firstOpenCode;
+    String lastOpenCode;
+    boolean stateInSet;
+    boolean stateNotInSet;
+    boolean kindInSet;
+    boolean qtyInSet;
+}
+
+atomic calculate summarize(Order, Line[]) {
+    order.openTotal = lines[status == Status.OPEN].amount.sum;
+    order.allTotal = lines.amount.sum;
+    order.openCount = lines[status == Status.OPEN].length;
+    order.anyOpen = lines[status == Status.OPEN].exists;
+    if (order.anyOpen) { order.biggest = lines[status == Status.OPEN].amount.max; }
+    order.noneVoid = lines[status == Status.VOID].empty;
+    Line first = lines[status == Status.OPEN].first;
+    if (first != null) { order.firstOpenCode = first.code; }
+    Line last = lines[status == Status.OPEN].last;
+    if (last != null) { order.lastOpenCode = last.code; }
+}
+
+atomic calculate classify(Order) {
+    order.stateInSet = order.state in {Status.OPEN, Status.PAID};
+    order.stateNotInSet = order.state not in {Status.VOID};
+    order.kindInSet = order.kind in {"retail", "wholesale"};
+    order.qtyInSet = order.qty in {1, LIMIT, 7};
+}
+
+readonly Scenario serial summarizeOrder(Order, Line[]) { summarize; }
+readonly Scenario serial classifyOrder(Order) { classify; }

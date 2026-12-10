@@ -1,0 +1,18 @@
+domain ops;
+application opsApp;
+test "Set membership is true for a member" scenario classifyOrder {
+    request { order = { state = "PAID"; kind = "retail"; qty = 2 } }
+    expect accepted;
+    expect reply.order.stateInSet == true;
+    expect reply.order.stateNotInSet == true;
+    expect reply.order.kindInSet == true;
+    expect reply.order.qtyInSet == true;
+}
+test "Set membership is false for a non-member" scenario classifyOrder {
+    request { order = { state = "VOID"; kind = "other"; qty = 3 } }
+    expect accepted;
+    expect reply.order.stateInSet == false;
+    expect reply.order.stateNotInSet == false;
+    expect reply.order.kindInSet == false;
+    expect reply.order.qtyInSet == false;
+}

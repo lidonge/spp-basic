@@ -152,9 +152,114 @@ public final class ParticipantCollections {
         return value == null || new BigDecimal(value.toString()).signum() == 0;
     }
 
+    /** a[cond]: the matching elements, in order (a plain loop). */
     public static <T> List<T> filter(List<T> values, Predicate<T> condition) {
-        return values == null ? List.of() : values.stream().filter(condition).toList();
+        if (values == null) return List.of();
+        var result = new ArrayList<T>();
+        for (int i = 0, n = values.size(); i < n; i++) { T item = values.get(i); if (condition == null || condition.test(item)) result.add(item); }
+        return result;
     }
+
+    // Fused chains over a[cond].field.terminal: one loop, no intermediate array. A null predicate matches every element.
+    private static <T> List<T> view(T[] values) { return values == null ? null : Arrays.asList(values); }
+
+    /** a[cond].first: the first match, or null when nothing matches (the same no-value result as a.first of an empty array). */
+    public static <T> T first(List<T> values, Predicate<T> condition) {
+        if (values == null) return null;
+        for (int i = 0, n = values.size(); i < n; i++) { T item = values.get(i); if (condition == null || condition.test(item)) return item; }
+        return null;
+    }
+    public static <T> T first(T[] values, Predicate<T> condition) { return first(view(values), condition); }
+
+    /** a[cond].last: the last match, or null when nothing matches. */
+    public static <T> T last(List<T> values, Predicate<T> condition) {
+        if (values == null) return null;
+        for (int i = values.size() - 1; i >= 0; i--) { T item = values.get(i); if (condition == null || condition.test(item)) return item; }
+        return null;
+    }
+    public static <T> T last(T[] values, Predicate<T> condition) { return last(view(values), condition); }
+
+    /** a[cond].field.first: the field of the first match, or null. */
+    public static <T, R> R firstOf(List<T> values, Predicate<T> condition, Function<T, R> field) {
+        T item = first(values, condition);
+        return item == null ? null : field.apply(item);
+    }
+    public static <T, R> R firstOf(T[] values, Predicate<T> condition, Function<T, R> field) { return firstOf(view(values), condition, field); }
+    public static <T, R> R lastOf(List<T> values, Predicate<T> condition, Function<T, R> field) {
+        T item = last(values, condition);
+        return item == null ? null : field.apply(item);
+    }
+    public static <T, R> R lastOf(T[] values, Predicate<T> condition, Function<T, R> field) { return lastOf(view(values), condition, field); }
+
+    /** a[cond].exists: true when some element matches. */
+    public static <T> boolean exists(List<T> values, Predicate<T> condition) {
+        if (values == null) return false;
+        for (int i = 0, n = values.size(); i < n; i++) if (condition == null || condition.test(values.get(i))) return true;
+        return false;
+    }
+    public static <T> boolean exists(T[] values, Predicate<T> condition) { return exists(view(values), condition); }
+
+    /** a[cond].length: the number of matches. */
+    public static <T> int count(List<T> values, Predicate<T> condition) {
+        if (values == null) return 0;
+        int count = 0;
+        for (int i = 0, n = values.size(); i < n; i++) if (condition == null || condition.test(values.get(i))) count++;
+        return count;
+    }
+    public static <T> int count(T[] values, Predicate<T> condition) { return count(view(values), condition); }
+
+    /** a[cond].field: the field values of the matches, in order. */
+    public static <T, R> List<R> project(List<T> values, Predicate<T> condition, Function<T, R> field) {
+        var result = new ArrayList<R>();
+        if (values == null) return result;
+        for (int i = 0, n = values.size(); i < n; i++) { T item = values.get(i); if (condition == null || condition.test(item)) result.add(field.apply(item)); }
+        return result;
+    }
+    public static <T, R> List<R> project(T[] values, Predicate<T> condition, Function<T, R> field) { return project(view(values), condition, field); }
+
+    /** a[cond].field.sum: the exact decimal sum; 0 when nothing matches. A null field value counts as 0. */
+    public static <T> BigDecimal sum(List<T> values, Predicate<T> condition, Function<T, ?> field) {
+        BigDecimal total = BigDecimal.ZERO;
+        if (values == null) return total;
+        for (int i = 0, n = values.size(); i < n; i++) {
+            T item = values.get(i);
+            if (condition != null && !condition.test(item)) continue;
+            Object value = field.apply(item);
+            if (value == null) continue;
+            total = total.add(value instanceof BigDecimal decimal ? decimal : value instanceof Integer || value instanceof Long || value instanceof Short
+                    ? BigDecimal.valueOf(((Number) value).longValue()) : new BigDecimal(value.toString()));
+        }
+        return total;
+    }
+    public static <T> BigDecimal sum(T[] values, Predicate<T> condition, Function<T, ?> field) { return sum(view(values), condition, field); }
+
+    /** a[cond].field.min: the smallest field value, or null when nothing matches (the same no-value result as first). */
+    public static <T, R extends Comparable<? super R>> R min(List<T> values, Predicate<T> condition, Function<T, R> field) {
+        R best = null;
+        if (values == null) return null;
+        for (int i = 0, n = values.size(); i < n; i++) {
+            T item = values.get(i);
+            if (condition != null && !condition.test(item)) continue;
+            R value = field.apply(item);
+            if (value != null && (best == null || value.compareTo(best) < 0)) best = value;
+        }
+        return best;
+    }
+    public static <T, R extends Comparable<? super R>> R min(T[] values, Predicate<T> condition, Function<T, R> field) { return min(view(values), condition, field); }
+
+    /** a[cond].field.max: the largest field value, or null when nothing matches. */
+    public static <T, R extends Comparable<? super R>> R max(List<T> values, Predicate<T> condition, Function<T, R> field) {
+        R best = null;
+        if (values == null) return null;
+        for (int i = 0, n = values.size(); i < n; i++) {
+            T item = values.get(i);
+            if (condition != null && !condition.test(item)) continue;
+            R value = field.apply(item);
+            if (value != null && (best == null || value.compareTo(best) > 0)) best = value;
+        }
+        return best;
+    }
+    public static <T, R extends Comparable<? super R>> R max(T[] values, Predicate<T> condition, Function<T, R> field) { return max(view(values), condition, field); }
 
     public static <T> List<T> filter(T[] values, Predicate<T> condition) {
         return filter(list(values), condition);

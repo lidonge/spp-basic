@@ -10,6 +10,8 @@ public final class ArrayExpression extends Expression {
     public final String member;
     public final String elementName;
     SppLocalVar field;
+    /** a.field: an array of the element field's values (set by the validator). */
+    public boolean projection;
     /** {@code length} or {@code isDigital} of a String-valued source such as {@code s<i:j>}. */
     String textMember;
     /** A date property (year, monthEnd, ...) of a Date-valued source such as {@code (d + 1 month).year}. */

@@ -1,0 +1,24 @@
+domain ops;
+application opsApp;
+test "A filtered chain sums, counts, tests and picks in one pass" scenario summarizeOrder {
+    request { order = { qty = 0 }; lines = [
+        { status = "OPEN"; amount = 10.50; code = "a" },
+        { status = "PAID"; amount = 4; code = "b" },
+        { status = "OPEN"; amount = 20.25; code = "c" } ] }
+    expect accepted;
+    expect reply.order.openTotal == 30.75;
+    expect reply.order.allTotal == 34.75;
+    expect reply.order.biggest == 20.25;
+    expect reply.order.openCount == 2;
+    expect reply.order.anyOpen == true;
+    expect reply.order.noneVoid == true;
+    expect reply.order.firstOpenCode == "a";
+    expect reply.order.lastOpenCode == "c";
+}
+test "Nothing matches: sum is zero, first has no value" scenario summarizeOrder {
+    request { order = { qty = 0 }; lines = [ { status = "PAID"; amount = 4; code = "b" } ] }
+    expect accepted;
+    expect reply.order.openTotal == 0;
+    expect reply.order.openCount == 0;
+    expect reply.order.anyOpen == false;
+}

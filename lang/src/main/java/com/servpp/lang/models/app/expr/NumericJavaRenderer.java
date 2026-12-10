@@ -484,10 +484,8 @@ public final class NumericJavaRenderer {
     private String arraySelection(ArrayExpression array) {
         if (array.textMember != null) return TEXT + "." + array.textMember + "(" + expression(array.source) + ")";
         if (array.dateMember != null) return DATES + "." + array.dateMember + "(" + expression(array.source) + ")";
-        if (array.member != null)
-            return COLLECTIONS + "." + array.member + "(" + expression(array.source) + ")";
-        return COLLECTIONS + ".filter(" + expression(array.source) + ", " + array.elementName
-                + " -> " + condition(array.condition) + ")";
+        var chain = CollectionChain.of(array);
+        return chain.java(expression(chain.base), chain.filter == null ? null : condition(chain.filter.condition));
     }
 
     private String arrayChange(IExpression array, IExpression element, String operator, SppField policy) {
@@ -600,7 +598,7 @@ public final class NumericJavaRenderer {
                     }
                     return assignCollection(target, arrayChange(left, right, compound, policy));
                 }
-                if (right instanceof ArrayExpression array && array.member == null
+                if (right instanceof ArrayExpression array && (array.member == null || array.projection)
                         || right instanceof OperationExpression arrayOp && arrayOp.collectionDimension == 1)
                     return assignCollection(target, expression(right));
             }
