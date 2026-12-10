@@ -9,7 +9,7 @@ readonly Scenario guard(Command) {
     step(command);
 }
 readonly Scenario readItem(Item) {
-    findItem by Item.id = "expected";
+    findItem by item.id = "expected";
     identify(item) { stepRead(item); };
 }
 atomic calculate stepRead(Item) { item.label = "found"; }

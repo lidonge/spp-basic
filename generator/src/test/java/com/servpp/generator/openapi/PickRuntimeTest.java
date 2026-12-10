@@ -110,69 +110,69 @@ public class PickRuntimeTest {
             }
             quantum update moveSlip(Slip, Giving[], Receiving[]) {
                 for (Row line : slip.rows) {
-                    Giving source = pick givings by owner = slip.giver and kind = line.kind;
-                    Receiving target = pick receivings by owner = slip.taker and kind = line.kind;
+                    Giving source = givings[owner == slip.giver && kind == line.kind].one;
+                    Receiving target = receivings[owner == slip.taker && kind == line.kind].one;
                     source.pieces -> target.pieces : line.units;
                 }
             }
             // The amount reads the rank of the element a key that is too short may match twice.
             quantum update moveByRank(Slip, Slot[]) {
                 for (Row line : slip.rows) {
-                    Slot source = pick slots by owner = slip.giver and kind = line.kind;
-                    Slot target = pick slots by owner = slip.taker and kind = line.kind;
-                    Slot ranked = pick slots by kind = line.kind;
+                    Slot source = slots[owner == slip.giver && kind == line.kind].one;
+                    Slot target = slots[owner == slip.taker && kind == line.kind].one;
+                    Slot ranked = slots[kind == line.kind].one;
                     source.pieces -> target.pieces : line.units * ranked.rank;
                 }
             }
             quantum update moveByFirstRank(Slip, Slot[]) {
                 for (Row line : slip.rows) {
-                    Slot source = pick slots by owner = slip.giver and kind = line.kind;
-                    Slot target = pick slots by owner = slip.taker and kind = line.kind;
-                    Slot ranked = pick first slots by kind = line.kind;
+                    Slot source = slots[owner == slip.giver && kind == line.kind].one;
+                    Slot target = slots[owner == slip.taker && kind == line.kind].one;
+                    Slot ranked = slots[kind == line.kind].first;
                     source.pieces -> target.pieces : line.units * ranked.rank;
                 }
             }
             quantum update moveByLastRank(Slip, Slot[]) {
                 for (Row line : slip.rows) {
-                    Slot source = pick slots by owner = slip.giver and kind = line.kind;
-                    Slot target = pick slots by owner = slip.taker and kind = line.kind;
-                    Slot ranked = pick last slots by kind = line.kind;
+                    Slot source = slots[owner == slip.giver && kind == line.kind].one;
+                    Slot target = slots[owner == slip.taker && kind == line.kind].one;
+                    Slot ranked = slots[kind == line.kind].last;
                     source.pieces -> target.pieces : line.units * ranked.rank;
                 }
             }
             // The picks of a calculate decide slip.total; the transfer that follows moves it, so the journal shows the result.
             quantum update moveTotal(Slip, Slot[]) {
                 for (Row line : slip.rows) {
-                    Slot source = pick slots by owner = slip.giver and kind = line.kind;
-                    Slot target = pick slots by owner = slip.taker and kind = line.kind;
+                    Slot source = slots[owner == slip.giver && kind == line.kind].one;
+                    Slot target = slots[owner == slip.taker && kind == line.kind].one;
                     source.pieces -> target.pieces : slip.total;
                 }
             }
             atomic calculate tally(Slip, Slot[]) {
                 slip.total = 0;
                 for (Row line : slip.rows) {
-                    Slot held = pick slots by owner = slip.giver and kind = line.kind;
+                    Slot held = slots[owner == slip.giver && kind == line.kind].one;
                     slip.total += held.rank * line.units;
                 }
             }
             atomic calculate tallyAny(Slip, Slot[]) {
                 slip.total = 0;
                 for (Row line : slip.rows) {
-                    Slot held = pick slots by kind = line.kind;
+                    Slot held = slots[kind == line.kind].one;
                     slip.total += held.rank * line.units;
                 }
             }
             atomic calculate tallyFirst(Slip, Slot[]) {
                 slip.total = 0;
                 for (Row line : slip.rows) {
-                    Slot held = pick first slots by kind = line.kind;
+                    Slot held = slots[kind == line.kind].first;
                     slip.total += held.rank * line.units;
                 }
             }
             atomic calculate tallyLast(Slip, Slot[]) {
                 slip.total = 0;
                 for (Row line : slip.rows) {
-                    Slot held = pick last slots by kind = line.kind;
+                    Slot held = slots[kind == line.kind].last;
                     slip.total += held.rank * line.units;
                 }
             }

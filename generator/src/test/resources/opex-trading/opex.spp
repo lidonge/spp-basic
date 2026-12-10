@@ -369,10 +369,10 @@ atomic check checkFundsAccount(FundsRequest, Position) {
 }
 
 quantum update creditDeposit(FundsRequest, Gateway, Position) {
-    Gateway.balance -> Position.balance : FundsRequest.amount;
+    gateway.balance -> position.balance : funds.amount;
 }
 quantum update debitWithdrawal(FundsRequest, Position, Gateway) {
-    Position.balance -> Gateway.balance : FundsRequest.amount;
+    position.balance -> gateway.balance : funds.amount;
 }
 Scenario deposit(FundsRequest, Asset, Gateway, Position) {
     transaction {

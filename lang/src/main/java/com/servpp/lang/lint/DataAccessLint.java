@@ -53,6 +53,7 @@ public final class DataAccessLint {
         var atomic = unit.atomicservice();
         if (atomic == null && unit.scenario() == null) return;
         var definition = atomic == null ? unit.scenario().serviceDefinition() : atomic.serviceDefinition();
+        if (definition == null) return;
         var effect = atomic == null || atomic.quantumService() != null ? Effect.UNKNOWN : switch (atomic.servicetype().getText()) {
             case "query" -> Effect.QUERY;
             case "check" -> Effect.CHECK;

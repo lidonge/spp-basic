@@ -2,13 +2,13 @@
 
 ## Rule
 
-The local a `pick` declares is the element itself, not a copy. A transfer endpoint must stay a locked position, so the local cannot be assigned another value afterwards.
+The local a `.one` declares is the element itself, not a copy. A transfer endpoint must stay a locked position, so the local cannot be assigned another value afterwards.
 
 ## Example
 
 ```spp
-Slot source = pick slots by owner = slip.giver and kind = line.kind;
-Slot other = pick slots by owner = slip.taker and kind = line.kind;
+Slot source = slots[owner == slip.giver && kind == line.kind].one;
+Slot other = slots[owner == slip.taker && kind == line.kind].one;
 source = other;      // PICK_REASSIGNED
 ```
 

@@ -23,9 +23,7 @@ quantum update moveBalance(DebitAccount, CreditAccount, Payment) {
     debit.balance -> credit.balance : payment.amount;
 }
 
-readonly Scenario previewPayment(Payment) {
-    calculateAmount;
-}
+readonly Scenario previewPayment = calculateAmount;
 
 Scenario submitPayment(DebitAccount, CreditAccount, Payment) {
     transaction {

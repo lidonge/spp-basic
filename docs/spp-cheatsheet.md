@@ -106,7 +106,7 @@ Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), n
 `s<i>` and `s<i:j>` are **String substring operators** (zero-based code points; out of range rejects `SPP_TEXT_RANGE`; strings are not arrays and arrays have
 no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unless guarded by `s.isDigital`. `d + 5` (no unit), `5 days + d`,
 `d += 5 days` are errors. String and date operators are compile errors in quantum amounts.
-**Array indexing does not compile today**: `xs[i]`, `xs[0].f` and `xs[i] = v` all fail. Reach one element with `pick`, a loop, or a participant parameter.
+**Positional index**: `xs[i]` and `xs[i].f` read the element at position `i` (from 0). The brackets hold a filter when the expression is boolean (`xs[status == OPEN]`) and a position when it is a number (`xs[0]`, `xs[page.at + 1]`); the position cannot use element fields. A position outside the array (or not an integer) rejects `SPP_ARRAY_RANGE`: test `xs.length` first. `xs[i] = v` is not supported.
 
 ## 4. Data idioms
 
@@ -118,7 +118,8 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | All source facts + own | `take Funds as Wallet { takeall; quantum long amount; }` | |
 | Append a line | `page.lines += {debit: 1.00};` | `Line l = new Line(); l.debit = 1; page.lines += l;` |
 | Append a projected object | `Line line = account; page.lines += line;` | |
-| One element by key | `Item hit = pick items by acct = "A";` `pick first ..` `pick last ..` | search loop |
+| One element by key | `Item hit = items[acct == "A"].one;` (exactly one, else rejected; quantum endpoint) `items[acct == "A"].first` `.last` (no value when none) | search loop, `pick` (`SPP_LEGACY_SYNTAX`) |
+| Scenario that only calls one calculate | `Scenario applyPromotion = flatPercentItemTotal;` (same domain, takes the calculate's parameters; still a scenario) | `Scenario s(A, B) { calc; }` wrapper |
 | Keys from other participants | `findAccount by Selection, Pub;` (keys flow through `take`; APP declares the primary key) | setting key fields by hand |
 | Constant key | `findAccount by Selection, Pub.edition = CUR;` | positional keys |
 | Absent / present | `require(!payment, Rej.EXISTS);` `identify(account);` (scenario) | one-line presence checks |
@@ -134,7 +135,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 - Multi-leg = several transfers, one per line (see the domain above). There is no multi-leg syntax.
 - Every debited position needs a call-site bound: `bounds { origin.cash: [0, null]; }` (`[null, null]` = unlimited), else `SPP_QUANTUM_BOUND_REQUIRED`.
 - Two positions of one entity = two Roles of it. The same endpoint on both sides is an error; different fields of one object are fine (`origin.cash -> origin.hold`).
-- Collections: `quantum update moveSlip(Slip, Giving[], Receiving[]) { for (SlipLine l : slip.lines) { Giving s = pick givings by owner = slip.giver and kind = l.kind; Receiving t = pick receivings by owner = slip.taker and kind = l.kind; s.pieces -> t.pieces : l.units; } }`
+- Collections: `quantum update moveSlip(Slip, Giving[], Receiving[]) { for (SlipLine l : slip.lines) { Giving s = givings[owner == slip.giver && kind == l.kind].one; Receiving t = receivings[owner == slip.taker && kind == l.kind].one; s.pieces -> t.pieces : l.units; } }`
   with APP `scope { local { quantum resource(ledgerResource, Slot.pieces) moveSlip; } }` (`take Slot as Giving; take Slot as Receiving;`).
 - **Across domains** (one shared quantum store): the provider domain owns the position. The consumer declares a field-less role and plays it in APP, then
   finds it and uses its fields as endpoints, so one update moves both domains' quanta and is conservation-checked as a whole:
@@ -175,7 +176,8 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 | query in a loop; loop or `while` in a scenario | array query in the scenario, loop in a calculate |
 | `f(Account a)`, `f(Account, Account)` | `f(Account)`; second one = second Role |
 | `require(c, "text")` | `require(c, Rej.CODE)` |
-| `xs[i]`, `xs[0].f` | `pick`, a loop |
+| `pick xs by k = v`, `pick first/last ..` | `xs[k == v].one` `.first` `.last` |
+| `TypeName.field` (`Account.balance`) for a participant | the short name: `account.balance` (`SPP_LEGACY_SYNTAX`) |
 | `n in [1, 5]` for numbers | `n >= 1 && n <= 5` |
 | `String transactionId;`, `int version;` (warning) | `business("..") String transactionId;` or move to APP/PHY |
 | scenario `view` next to `Role View` | names differing only in first-letter case clash: rename |
@@ -183,7 +185,6 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 
 ## 9. Coming soon (NOT YET AVAILABLE; do not write until this box is removed)
 
-State at 2026-12-10. Still pending (owner-approved, A-369): the `.one` terminator, and removing `pick` in favour of `xs[cond].one` / `.first` / `.last`. Until then `pick` stays.
-Array indexing `xs[i]` and `xs[i].f` do not compile (a number inside `[]` is rejected as a non-boolean filter).
+State at the A-369 part 4b branch. Not yet in this branch (part 4a): Date literals, App.g4 legacy forms, encoding builtins, enums with values, `s.isBlank`.
 
-A-369 done so far: `Scenario` serial default, `quantum update`, decimal-only type, member math, `+=` append, UPPER_SNAKE enum members (compiler rejects PascalCase members), filter `==` only (`[a = b]` is `SPP_LEGACY_SYNTAX`), minimal literals, no bit operators/`++`/`--`. Keywords used as names (A-367) are never flagged.
+A-369 done so far: `.one` terminator and no `pick`, `Scenario name = calculate;` alias, participants only by short name, positional `xs[i]`, `Scenario` serial default, `quantum update`, decimal-only type, member math, `+=` append, UPPER_SNAKE enum members (compiler rejects PascalCase members), filter `==` only (`[a = b]` is `SPP_LEGACY_SYNTAX`), minimal literals, no bit operators/`++`/`--`. Keywords used as names (A-367) are never flagged.

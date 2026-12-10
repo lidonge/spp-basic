@@ -15,17 +15,30 @@ public final class CollectionChain {
     public final ArrayExpression filter;
     public final String projection;
     public final String terminal;
+    /** The position of a[i] / a[i].field (terminal {@code at}), else null. */
+    public final IExpression index;
 
     private CollectionChain(IExpression base, String basePath, boolean baseLocal, ArrayExpression filter, String projection, String terminal) {
-        this.base = base; this.basePath = basePath; this.baseLocal = baseLocal;
-        this.filter = filter; this.projection = projection; this.terminal = terminal;
+        this(base, basePath, baseLocal, filter, projection, terminal, null);
     }
+
+    private CollectionChain(IExpression base, String basePath, boolean baseLocal, ArrayExpression filter, String projection, String terminal,
+                            IExpression index) {
+        this.base = base; this.basePath = basePath; this.baseLocal = baseLocal;
+        this.filter = filter; this.projection = projection; this.terminal = terminal; this.index = index;
+    }
+
+    /** The expression an emitter renders next to the base: the position for a[i], the predicate for a filter, else null. */
+    public IExpression selector() { return index != null ? index : filter == null ? null : filter.condition; }
 
     /** The chain an array-selection expression denotes, or null when it is a String or Date property. */
     public static CollectionChain of(ArrayExpression array) {
         String terminal = null, projection = null;
         ArrayExpression node = array;
         if (node.textMember != null || node.dateMember != null) return null;
+        if (node.index) return new CollectionChain(node.source, null, false, null, null, "at", node.condition);
+        if (node.indexedField && node.source instanceof ArrayExpression indexed)
+            return new CollectionChain(indexed.source, null, false, null, node.member, "at", indexed.condition);
         if (node.member != null && BusinessCalculationValidator.COLLECTION_MEMBERS.contains(node.member)) {
             terminal = node.member;
             if (!(node.source instanceof ArrayExpression inner)) return new CollectionChain(node.source, null, false, null, null, terminal);
@@ -55,8 +68,11 @@ public final class CollectionChain {
     /** As {@link #java(String, String)}, calling the collection helpers of the given runtime class. */
     public String java(String runtime, String source, String predicate) {
         String element = filter != null ? filter.elementName : "$sppE";
-        String pred = predicate == null ? "null" : element + " -> " + predicate;
         String field = projection == null ? null : element + " -> " + NameUtil.getNameCall(element + "." + projection);
+        // a[i]: the predicate slot carries the rendered position
+        if (index != null) return projection == null ? runtime + ".at(" + source + ", " + predicate + ")"
+                : runtime + ".atOf(" + source + ", " + predicate + ", " + field + ")";
+        String pred = predicate == null ? "null" : element + " -> " + predicate;
         String identity = element + " -> " + element;
         if (terminal == null) return projection == null ? runtime + ".filter(" + source + ", " + pred + ")"
                 : runtime + ".project(" + source + ", " + pred + ", " + field + ")";

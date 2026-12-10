@@ -52,17 +52,17 @@ rule `SPP_QUANTUM_LOOP_ENDPOINT` refuses endpoints that are not parameters or
 elements of a loop over a participant collection parameter. A position keyed
 twice is `QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED`.
 
-### Choosing a position with pick
+### Choosing a position with `.one`
 
 Instead of a nested loop and an `if`, a transfer names its two positions with
-`pick`. Each iteration picks exactly one element out of the collection
-parameter by key, and the picked local is that element (an alias, not a copy).
+`coll[field == value && ...].one`. Each iteration takes exactly one element out of the
+collection parameter by key, and the local is that element (an alias, not a copy).
 
 ```spp
 quantum update moveSlip(Slip, Giving[], Receiving[]) {
     for (SlipLine line : slip.lines) {
-        Giving source = pick givings by owner = slip.giver and kind = line.kind;
-        Receiving target = pick receivings by owner = slip.taker and kind = line.kind;
+        Giving source = givings[owner == slip.giver && kind == line.kind].one;
+        Receiving target = receivings[owner == slip.taker && kind == line.kind].one;
         source.pieces -> target.pieces : line.units;
     }
 }
@@ -71,22 +71,20 @@ quantum update moveSlip(Slip, Giving[], Receiving[]) {
 The local may be a transfer endpoint. In a quantum update the key must hold for
 exactly one element: none is `QUANTUM_MATCH_MISSING`, several is
 `QUANTUM_MATCH_AMBIGUOUS`, and either rolls the whole transaction back instead
-of skipping or repeating the line. A pick that is a transfer endpoint must key
+of skipping or repeating the line. A `.one` that is a transfer endpoint must key
 every field that identifies one position (the table primary key, or the play key
 of a role), or the compiler reports `PICK_KEY_INCOMPLETE`. Fields that every
 element of the collection shares need not be keyed: when the scenario finds the
 collection with a query keyed by them through a scalar argument of its APP
 repository declaration (`repository held where (owner == key.owner) findHeld;`,
-`findHeld(Slot key, Slot[] held)`), `pick givings by kind = line.kind` is enough.
-If the compiler cannot see that, the fields must be keyed; the pick of a
+`findHeld(Slot key, Slot[] held)`), `givings[kind == line.kind].one` is enough.
+If the compiler cannot see that, the fields must be keyed; the selection from a
 collection that is not a parameter is refused by `SPP_QUANTUM_LOOP_ENDPOINT`.
-`pick first` and `pick last` state which of several matches to take (in
-collection order); in a quantum update a pick that finds nothing is still a
-rejection. A key whose value is null matches nothing. The collection is still
+`.first` and `.last` state which of several matches to take (in
+collection order). A key whose value is null matches nothing. The collection is still
 locked whole, sorted, before the body runs, so elements no line picks take part
 in the lock order, and net bounds and `QUANTUM_SELF_TRANSFER` apply as in the
-loop form. The local cannot be assigned (`PICK_REASSIGNED`). The compiler lowers a
-pick to the for-each and match count it abbreviates.
+loop form. The local cannot be assigned (`PICK_REASSIGNED`). The compiler lowers `.one` to the for-each and match count it abbreviates.
 
 Multiple statements express multiple transfers, each with its own amount.
 APP chooses the conservation resource and the deployment transaction. Grouping

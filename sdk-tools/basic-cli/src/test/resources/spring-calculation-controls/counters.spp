@@ -19,7 +19,7 @@ atomic calculate countRows(Counter, Row[]) {
     }
     while (counter.total < 5) { counter.total+= 1; }
     rows += { itemCode: counter.itemCode, amount: counter.total };
-    Row selected = pick first rows by itemCode = counter.itemCode;
+    Row selected = rows[itemCode == counter.itemCode].first;
     counter.total = selected.amount;
 }
 

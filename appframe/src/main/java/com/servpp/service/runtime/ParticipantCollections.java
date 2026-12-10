@@ -168,6 +168,28 @@ public final class ParticipantCollections {
 
     private static <T> List<T> view(T[] values) { return values == null ? null : Arrays.asList(values); }
 
+    /** a[i]: the element at position i (from 0); a position outside the array is rejected with SPP_ARRAY_RANGE. */
+    public static <T> T at(List<T> values, java.math.BigDecimal index) {
+        int size = values == null ? 0 : values.size();
+        int position;
+        try {
+            position = index == null ? -1 : index.intValueExact();
+        } catch (ArithmeticException notInteger) {
+            throw new TextRejection(TextRejection.ARRAY_RANGE, "Index " + index.toPlainString() + " is not an integer");
+        }
+        if (position < 0 || position >= size)
+            throw new TextRejection(TextRejection.ARRAY_RANGE, "Index " + (index == null ? "null" : index.toPlainString()) + " outside array of length " + size);
+        return values.get(position);
+    }
+    public static <T> T at(T[] values, java.math.BigDecimal index) { return at(view(values), index); }
+
+    /** a[i].field: the field of the element at position i, or null when the element has no value. */
+    public static <T, R> R atOf(List<T> values, java.math.BigDecimal index, Function<T, R> field) {
+        T item = at(values, index);
+        return item == null ? null : field.apply(item);
+    }
+    public static <T, R> R atOf(T[] values, java.math.BigDecimal index, Function<T, R> field) { return atOf(view(values), index, field); }
+
     /** a[cond].first: the first match, or null when nothing matches (the same no-value result as a.first of an empty array). */
     public static <T> T first(List<T> values, Predicate<T> condition) {
         if (values == null) return null;

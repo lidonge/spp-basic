@@ -40,5 +40,5 @@ atomic calculate classify(Order) {
     order.qtyInSet = order.qty in {1, LIMIT, 7};
 }
 
-readonly Scenario summarizeOrder(Order, Line[]) { summarize; }
-readonly Scenario classifyOrder(Order) { classify; }
+readonly Scenario summarizeOrder = summarize;
+readonly Scenario classifyOrder = classify;

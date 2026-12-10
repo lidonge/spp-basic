@@ -30,6 +30,11 @@ public class SppDomain {
         return sourcePositions.get(statement);
     }
 
+    /** The parameter list text of every calculate of the domain, as written (for scenario aliases: Scenario s = calc). */
+    private final Map<String, String> calculateParameters = new java.util.HashMap<>();
+    public void declareCalculateParameters(String calculate, String parameters) { calculateParameters.put(calculate, parameters); }
+    /** The parameter list text of the calculate, or null when the domain declares no calculate of that name. */
+    public String calculateParameters(String calculate) { return calculateParameters.get(calculate); }
     private final Map<String, SppConstant> constants = new java.util.LinkedHashMap<>();
     public Map<String, SppConstant> getConstants() { return constants; }
     private final List<SppPrefab> prefabs = new ArrayList<>();

@@ -19,4 +19,4 @@ atomic query choose(Filter criteria, EntryView[] rows);
 readonly Scenario readRange(Cursor, EntryView[]) { scan; }
 readonly Scenario readCodes(Filter, EntryView[]) { choose; }
 atomic calculate touch(Entry) { item.sequence += 1; }
-readonly Scenario preview(Entry) { touch; }
+readonly Scenario preview = touch;

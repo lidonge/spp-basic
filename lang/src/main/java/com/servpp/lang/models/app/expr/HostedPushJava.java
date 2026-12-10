@@ -1178,6 +1178,10 @@ public final class HostedPushJava {
     }
 
     private String selection(ArrayExpression array, LinkedHashMap<String, SppLocalVar> scope) {
+        if (array.index) return at(expression(array.source, scope), exactInt(array.condition, scope));
+        if (array.indexedField && array.source instanceof ArrayExpression indexed
+                && indexed.getReturnType() instanceof SppClass element && element.getField(array.member) != null)
+            return readField(at(expression(indexed.source, scope), exactInt(indexed.condition, scope)), element.getField(array.member));
         if (array.member != null) {
             if (("first".equals(array.member) || "last".equals(array.member))
                     && array.source instanceof ArrayExpression filter && filter.member == null) {
@@ -1505,6 +1509,14 @@ public final class HostedPushJava {
                 .append(type).append(" ").append(element).append(" : values) { if (").append(condition).append(") filtered.add(")
                 .append(element).append("); } return filtered; }\n");
         return method + "(call, " + source + (scope.isEmpty() ? "" : ", " + helperArguments(scope)) + ")";
+    }
+
+    /** a[i]: the element at position i, or CalcRejection SPP_ARRAY_RANGE. */
+    private String at(String values, String index) {
+        String declaration = "private static <E extends HostedPushRow> E at(List<E> values, int index)";
+        if (helpers.indexOf(declaration) < 0) helpers.append(declaration).append(" { if (index < 0 || index >= values.size())"
+                + " throw new CalcRejection(\"SPP_ARRAY_RANGE\"); return values.get(index); }\n");
+        return "at(" + values + ", " + index + ")";
     }
 
     private String first(String values, boolean last) {

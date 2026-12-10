@@ -288,6 +288,10 @@ public final class LegacySpelling {
                 }
             }
             case "Enum" -> enumDeclaration(i);
+            case "pick" -> {
+                var done = pickStatement(i, out);
+                if (done >= 0) return done;
+            }
             case "BigDecimal" -> {
                 report(i, "BigDecimal: write decimal (decimal(15,2), decimal(15,0,DOWN)).", "Replace BigDecimal with decimal.", true);
                 out.append("decimal");
@@ -453,6 +457,78 @@ public final class LegacySpelling {
         out.append(lhs).append(" += ").append(rewriteIsolated(args.get(1)[0], args.get(1)[1]));
         pos = tokens.get(close).getStopIndex() + 1;
         return close;
+    }
+
+    private boolean word(int i) { return i >= 0 && isDefault(i) && txt(i).matches("[A-Za-z_][A-Za-z0-9_]*"); }
+
+    /** True when the expression tokens need parentheses to become one term of a && chain. */
+    private boolean needsParentheses(int from, int to) {
+        int depth = 0;
+        for (int j = from; j < to; j++) {
+            if (!isDefault(j)) continue;
+            var u = txt(j);
+            if (u.equals("(") || u.equals("[") || u.equals("{")) { depth++; continue; }
+            if (u.equals(")") || u.equals("]") || u.equals("}")) { depth--; continue; }
+            if (depth != 0) continue;
+            if (u.equals("in") || u.equals("not")) return true;
+            if (word(j) || ".+-*/%#^,".contains(u) && u.length() == 1) continue;
+            var kind = symbol(j);
+            if (kind != null && kind.endsWith("Literal")) continue;
+            return true;
+        }
+        return false;
+    }
+
+    /** Type x = pick [first|last] coll by f = e and g = e2;  becomes  Type x = coll[f == e && g == e2].one|first|last; */
+    private int pickStatement(int i, StringBuilder out) {
+        if (!prevText(i).equals("=")) return -1;
+        int eq = prevDefault(i), name = prevDefault(eq), type = name < 0 ? -1 : prevDefault(name);
+        if (!word(name) || !word(type)) return -1;
+        int first = nextDefault(i);
+        String mode = null;
+        if (word(first) && (txt(first).equals("first") || txt(first).equals("last"))) {
+            int after = nextDefault(first);
+            if (after > 0 && !txt(after).equals("by")) { mode = txt(first); first = after; }
+        }
+        if (!word(first)) return -1;
+        int last = first;
+        while (nextText(last).equals(".")) {
+            last = nextDefault(nextDefault(last));
+            if (!word(last)) return -1;
+        }
+        int by = nextDefault(last);
+        if (by < 0 || !txt(by).equals("by")) return -1;
+        var terms = new ArrayList<String>();
+        int key = nextDefault(by), end = -1;
+        while (true) {
+            if (!word(key)) return -1;
+            int assign = nextDefault(key);
+            if (assign < 0 || !txt(assign).equals("=")) return -1;
+            int from = nextDefault(assign), depth = 0, stop = -1;
+            for (int j = from; j > 0 && j < tokens.size(); j++) {
+                if (!isDefault(j)) continue;
+                var u = txt(j);
+                if (u.equals("(") || u.equals("[") || u.equals("{")) depth++;
+                else if (u.equals(")") || u.equals("]") || u.equals("}")) depth--;
+                else if (depth == 0 && (u.equals(";") || u.equals("and"))) { stop = j; break; }
+                else if (depth < 0) return -1;
+            }
+            if (stop < 0 || from >= stop) return -1;
+            int lastToken = prevDefault(stop);
+            var value = rewriteIsolated(from, lastToken + 1);
+            terms.add(txt(key) + " == " + (needsParentheses(from, lastToken + 1) ? "(" + value + ")" : value));
+            end = lastToken;
+            if (txt(stop).equals(";")) break;
+            key = nextDefault(stop);
+        }
+        String terminal = mode == null ? "one" : mode;
+        report(i, "pick: write " + text.substring(tokens.get(first).getStartIndex(), tokens.get(last).getStopIndex() + 1)
+                + "[field == value && ...]." + terminal + (mode == null ? " (.first / .last for pick first / pick last)." : "."),
+                "Replace pick ... by with a filter and ." + terminal + ".", true);
+        out.append(text, tokens.get(first).getStartIndex(), tokens.get(last).getStopIndex() + 1)
+                .append('[').append(String.join(" && ", terms)).append("].").append(terminal);
+        pos = tokens.get(end).getStopIndex() + 1;
+        return end;
     }
 
     private void enumDeclaration(int i) {
