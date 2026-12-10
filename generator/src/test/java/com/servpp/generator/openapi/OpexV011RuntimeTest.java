@@ -135,8 +135,8 @@ public class OpexV011RuntimeTest {
         assertTrue(immutable.contains("hasEqLookup()"));
         // A write to the key field of a published element in any service: back to the scan, no hash lookup at all.
         String written = generateOrderBook(spp -> spp.replace(
-                "        QueueItem item = level.items[orderId = cancellation.orderId].first;\n",
-                "        QueueItem item = level.items[orderId = cancellation.orderId].first;\n"
+                "        QueueItem item = level.items[orderId == cancellation.orderId].first;\n",
+                "        QueueItem item = level.items[orderId == cancellation.orderId].first;\n"
                         + "        if (item != null) item.orderId = cancellation.orderId;\n"));
         assertFalse(written, written.contains(".eqLookup(") || written.contains("hasEqLookup()"));
         assertTrue(written.contains("lookup_"));

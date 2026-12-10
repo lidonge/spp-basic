@@ -179,7 +179,7 @@ final class SpringExpressions {
             case ArrayExpression array when CollectionChain.of(array) != null -> {
                 var chain = CollectionChain.of(array);
                 String rendered = chain.java("SppCollections", value(chain.base), chain.filter == null ? null : condition(chain.filter.condition));
-                yield chain.filter == null ? rendered : CollectionChain.captureLocals("SppCollections", "$local_", rendered);
+                yield chain.filter == null ? rendered : CollectionChain.captureLocals("SppCollections", "$local_", rendered, chain.terminal == null);
             }
             case CalculationFunction function when function.useQualifiedReference -> value(function.qualifiedReference);
             case CalculationFunction function when function.getName().equals("isAsciiDigits") ->

@@ -66,6 +66,8 @@ public final class SppCollections {
     }
     /** Passes a local into a predicate by value, so the predicate never captures a mutable variable. */
     public static <A, R> R let(A value, java.util.function.Function<A, R> body) { return body.apply(value); }
+    /** As let, for chains that yield a list: a definite List type keeps overloaded callers (reverse, filter) unambiguous. */
+    public static <A, R> List<R> letList(A value, java.util.function.Function<A, List<R>> body) { return body.apply(value); }
 
     private static <T> List<T> view(T[] values) { return values == null ? null : java.util.Arrays.asList(values); }
 

@@ -77,7 +77,7 @@ public final class CollectionChain {
      * A predicate lambda may only capture effectively final locals. Locals the predicate reads are therefore passed in by value:
      * runtime.let(local, $cap_local -> chain), so a local that is reassigned later still works.
      */
-    public static String captureLocals(String runtime, String localPrefix, String rendered) {
+    public static String captureLocals(String runtime, String localPrefix, String rendered, boolean array) {
         var matcher = java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(localPrefix) + "[A-Za-z0-9_]+").matcher(rendered);
         var names = new java.util.LinkedHashSet<String>();
         while (matcher.find()) names.add(matcher.group());
@@ -87,7 +87,7 @@ public final class CollectionChain {
             result = result.replaceAll(java.util.regex.Pattern.quote(name) + "(?![A-Za-z0-9_])", java.util.regex.Matcher.quoteReplacement(capture));
         }
         for (String name : new java.util.ArrayList<>(names).reversed())
-            result = runtime + ".let(" + name + ", $cap" + name.replace("$", "_") + " -> " + result + ")";
+            result = runtime + (array ? ".letList(" : ".let(") + name + ", $cap" + name.replace("$", "_") + " -> " + result + ")";
         return result;
     }
 }
