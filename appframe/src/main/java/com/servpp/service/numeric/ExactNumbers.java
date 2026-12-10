@@ -25,8 +25,15 @@ public final class ExactNumbers {
         try {
             return dividend.divide(divisor);
         } catch (ArithmeticException nonExact) {
-            return dividend.divide(divisor, MathContext.DECIMAL128);
+            // decimal128 for ordinary operands; wide quotients keep at least 19 fractional digits.
+            int integerDigits = Math.max(1, (dividend.precision() - dividend.scale()) - (divisor.precision() - divisor.scale()) + 1);
+            return dividend.divide(divisor, new MathContext(Math.max(34, integerDigits + 19), RoundingMode.HALF_EVEN));
         }
+    }
+
+    /** One rounding: the quotient is computed directly at the target scale. */
+    public static BigDecimal divideRounded(BigDecimal dividend, BigDecimal divisor, int places, RoundingMode mode) {
+        return dividend.divide(divisor, places, mode);
     }
 
     public static BigDecimal decimal(Number value) {
