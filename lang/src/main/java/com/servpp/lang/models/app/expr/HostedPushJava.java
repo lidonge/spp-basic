@@ -3226,6 +3226,12 @@ public final class HostedPushJava {
             else layout(out, type, !localRetirement || retiring.contains(type));
         }
         if (slotType != null) out.append(staticBookMethod());
+        String idle = domain.getRuleBlock().getHostedSettings().getOrDefault("hosted.matcher.idle", "spinThenPark");
+        switch (idle) {
+            case "spin" -> out.append("public boolean spinMatcherWhenIdle() { return true; }\n");
+            case "spinThenPark" -> { }
+            default -> throw unsupported("hosted.matcher.idle = " + idle + " (spin or spinThenPark)");
+        }
         return out.toString();
     }
 
