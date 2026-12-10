@@ -77,6 +77,7 @@ public class GeneratorUtil {
             try {
                 OpenApiGenerator.createNumericCodegenConfiguration(sppDomain, yamlOutputDirectory);
                 MustacheClassWriter.generateFile(ddlMustacheUrl,ddlGenerator,yamlOutputDirectory, multipleDomains ? "sql/" + sppDomain.getName() + "/ddl.sql" : "sql/ddl.sql");
+                StraightTableGenerator.generate(sppDomain, ddlGenerator, javaOutputDirectory, basePackage);
                 MybatisGenerator mybatisGenerator = new MybatisGenerator(sppDomain,ddlGenerator);
                 mybatisGenerator.generateManager(GeneratorUtil.class.getResource("/mustache/mybatis/manager.mustache")
                         , javaOutputDirectory,basePackage);

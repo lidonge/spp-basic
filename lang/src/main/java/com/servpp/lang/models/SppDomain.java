@@ -10613,6 +10613,10 @@ public class SppDomain {
     }
 
     public record RoleStoragePerformer(String slot, SppClass type, String member) { }
+    private final java.util.Map<String, com.servpp.lang.models.app.StraightTable> straightTables = new java.util.LinkedHashMap<>();
+    /** Typed table helpers the generator emitted for the straight-line scenario path, by entity name. */
+    public java.util.Map<String, com.servpp.lang.models.app.StraightTable> getStraightTables() { return straightTables; }
+
     public List<RoleStoragePerformer> roleStoragePerformers(SppClass role) {
         var types = new java.util.LinkedHashMap<String,SppClass>();
         for (var field : role.getSppFieldList()) if (field.getArrayDimension() == 0 && field.getType() instanceof SppClass type

@@ -160,8 +160,15 @@ and, for `concurrency: snapshot` tables, PostgreSQL's own `xmin`, which every wr
 
 ## Scenario path (`scenarioPath`)
 
-`scenarioPath: generic;` at domain level is the kill switch of the generated straight-line path for LOCAL scenarios.
-The key is accepted today; the straight-line path itself is not generated yet, so every scenario runs the generic path.
+`scenarioPath: straight;` at domain level (default `generic`, which is also the kill switch) generates a straight-line path for
+declared LOCAL transactions of a scenario. A transaction qualifies when every step is a lock read of a typed APP table, a plain
+calculate, or a versioned upsert of another object of such a table, optionally under `if`. The generator then emits per table a
+typed helper (`<Entity>Straight`: read/lock, versioned upsert, copy/restore) and per calculate a `$sppStraight` method with the
+business body only; the scenario runs: open one JDBC transaction, typed lock reads, business code, versioned writes, commit.
+No per-call role binding, saga plan, snapshot copies or tracing spans. Tables qualify when they use the version column and all
+columns are plain scalar facts (String, Long, Integer, Short, Boolean, BigDecimal, Double). Anything else, and a run inside an
+enclosing transaction, with fault-injection or remote wrappers, runs the generic body of the same transaction. Same failure
+codes, origin, outcome and rollback restore of the locked participants as the generic path.
 
 ## Runtime behaviour on main (no key)
 
