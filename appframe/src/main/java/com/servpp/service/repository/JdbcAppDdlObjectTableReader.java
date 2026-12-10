@@ -849,7 +849,9 @@ public class JdbcAppDdlObjectTableReader {
         if (property == null) {
             return ParticipantPlatformKeys.restore(value,propertyName,propertyValue,catalog);
         }
-        property.write(value, convert(propertyValue, property.type()));
+        Object converted = convert(propertyValue, property.type());
+        if (converted == null) converted = com.servpp.service.numeric.NumericDefaults.zero(property.type());
+        property.write(value, converted);
         return true;
     }
 

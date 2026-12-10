@@ -20,6 +20,8 @@ public final class SppTestApp implements AutoCloseable {
     public final String domain;
     public final String jdbcUrl;
     public final LocalGeneratedServiceRuntime runtime;
+    /** Domains deployed with the application under test; null when the test runs a single generated domain. */
+    public final java.util.List<String> deployedDomains;
     private final String urlProperty;
     private final String previousUrl;
     private boolean closed;
@@ -35,10 +37,12 @@ public final class SppTestApp implements AutoCloseable {
         DefaultServiceContainer.getInstance().clear();
         runtime = LocalGeneratedServiceRuntime.forLocalTests(
                 new DriverManagerJdbcDataSource("org.h2.Driver", jdbcUrl, null, null), mapper);
+        java.util.List<String> deployed = null;
         try {
             if (GeneratedApplicationDeployment.isPresent()) {
                 var deployment = GeneratedApplicationDeployment.install(runtime, selected);
-                if (!java.util.List.of(deployment.getProperty("domains").split(",")).contains(domain))
+                deployed = java.util.List.of(deployment.getProperty("domains").split(","));
+                if (!deployed.contains(domain))
                     throw new IllegalArgumentException("Domain " + domain + " is not deployed in application " + selected);
             } else {
                 runtime.loadPhysicalRuntimeCatalog("/META-INF/spp/physical.properties");
@@ -48,6 +52,7 @@ public final class SppTestApp implements AutoCloseable {
             cleanup();
             throw failure;
         }
+        this.deployedDomains = deployed;
     }
 
     public static SppTestApp start(String domain, String application, String urlProperty) {

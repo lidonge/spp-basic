@@ -1,0 +1,8 @@
+domain gaph;
+application gapapp;
+
+test "A role that maps two fields of a player with an uncoded enum is deployed" scenario peerBalance {
+    given Holder "P1" { id = "P1"; tier = GOLD; balance = 40 }
+    request { holder = { id = "P1" } }
+    expect accepted;
+}

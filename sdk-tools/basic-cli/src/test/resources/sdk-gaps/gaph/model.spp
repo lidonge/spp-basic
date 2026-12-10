@@ -1,0 +1,37 @@
+domain gaph;
+
+Enum Rej { NEGATIVE }
+Enum Tier { BASIC, GOLD }
+
+Entity Holder {
+    business("Holder id") String id;
+    Tier tier;
+    long balance;
+}
+
+Role Peer;
+take Holder as Peer;
+
+atomic check checkPeer(Peer) {
+    require(peer.balance >= 0, Rej.NEGATIVE);
+}
+
+readonly Scenario serial peerBalance(Holder, Peer) {
+    findHolder;
+    identify(holder);
+    findPeer by Holder;
+    checkPeer;
+}
+
+Contract Seed {
+    business("Seed note") String note;
+}
+
+atomic calculate seedHolder(Holder, Seed) {
+    holder.balance = holder.balance + 0;
+}
+
+Scenario serial openHolder(Holder, Seed) {
+    seedHolder;
+    transaction { insertHolder; }
+}

@@ -24,6 +24,9 @@ public final class DeploymentEnvironmentPlanner {
                     if (field instanceof SppRoleField mapping) renames.put(mapping.getEntityName(), mapping.getName());
         var mappings = new java.util.LinkedHashMap<>(play.fields());
         for (var field : player.getSppFieldList()) {
+            // An uncoded enum can only enter a role with a code table: unmapped, it stays with the player.
+            if (field.getType() instanceof SppEnum enumeration && enumeration.needsPlayCodeTable()
+                    && !renames.containsKey(field.getName()) && !play.codeTables().containsKey(field.getName())) continue;
             if (!mappings.containsValue(field.getName()))
                 mappings.putIfAbsent(renames.getOrDefault(field.getName(), field.getName()), field.getName());
         }

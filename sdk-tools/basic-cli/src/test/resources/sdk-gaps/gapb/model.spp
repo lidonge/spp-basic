@@ -1,0 +1,27 @@
+domain gapb;
+
+Enum Rej { DUPLICATE }
+
+Contract Stamp {
+    business("Text to record") String text;
+}
+
+Entity Note {
+    business("Note id") String id;
+    String text;
+}
+
+atomic calculate fill(Note, Stamp) {
+    note.text = stamp.text;
+}
+
+atomic check checkNew(Note) {
+    require(!note, Rej.DUPLICATE);
+}
+
+Scenario serial writeNote(Note, Stamp) {
+    findNote;
+    checkNew;
+    fill;
+    transaction { insertNote; }
+}
