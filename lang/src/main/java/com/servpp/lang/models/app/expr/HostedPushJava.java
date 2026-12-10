@@ -281,6 +281,7 @@ public final class HostedPushJava {
         if (reports.equals("tuples")) java = reportTuples(java);
         else if (!reports.equals("rows")) throw unsupported("hosted.reports = " + reports + " (rows or tuples)");
         if (lanesFused) java = fuseLaneRounds(java);
+        if (reverseRollback && reports.equals("tuples")) java = freshReportWrites(java);
         return new Source(packageName + "." + className, java);
     }
 
@@ -4487,6 +4488,59 @@ public final class HostedPushJava {
                     + "    public void laneResults(int service, HostedPushInvocation call, Object[] refs, int at, Object scheduled) {\n"
                     + "switch (service) {\n" + resultDispatch + "default: throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n}\n")
                 + bodies;
+    }
+
+    /**
+     * A-241 hot2, APP hosted.rollback = reverse with hosted.reports = tuples: a report row local (a create site that
+     * reportTuples turned into a reused scratch row, so its type passed the tuple preconditions: only created,
+     * written, read and appended to the result frame) is written directly. The row is created by the same command,
+     * so a rollback drops it and keeps nothing of it, and its type tracks no retirement: the host write calls had
+     * nothing to record. For a String field this also drops the host's type test of the value (for OPEX a load of
+     * each fill's order id header). Field writes of other types and all other rows are unchanged.
+     */
+    private static String freshReportWrites(String src) {
+        var create = java.util.regex.Pattern.compile("^(Row_\\w+) (local_\\w+) = call\\.create\\(call\\.reportTuples\\(\\) \\? scratch_\\1\\(call, \\d+\\) : new \\1\\(\\)\\);$");
+        var write = java.util.regex.Pattern.compile("^call\\.writeField\\((local_\\w+), (\\d+), (.*)\\);$");
+        var word = java.util.regex.Pattern.compile("^(local_\\w+)\\.write_(field_\\w+)\\(call, (.*)\\);$");
+        var locals = new java.util.HashMap<String, String>();
+        var classes = new java.util.HashMap<String, String>();
+        var out = new StringBuilder();
+        for (String line : src.split("\n", -1)) {
+            if (line.startsWith("private static ") && line.endsWith("{")) locals.clear();
+            var c = create.matcher(line);
+            if (c.matches()) {
+                String text = classes.computeIfAbsent(c.group(1), type -> rowClassText(src, type));
+                if (text.contains("public boolean tracksRetirement() { return false; }") && text.contains(" extends HostedPushRow {"))
+                    locals.put(c.group(2), c.group(1));
+                else locals.remove(c.group(2));
+                out.append(line).append("\n");
+                continue;
+            }
+            var w = write.matcher(line);
+            if (w.matches() && locals.containsKey(w.group(1))) {
+                String text = classes.get(locals.get(w.group(1)));
+                var names = fieldNames(text);
+                int slot = Integer.parseInt(w.group(2));
+                String field = slot < names.size() ? "field_" + names.get(slot) : null;
+                if (field != null && text.contains("\nprivate String " + field + ";\n")) {
+                    out.append(w.group(1)).append(".").append(field).append(" = ").append(w.group(3)).append(";\n");
+                    continue;
+                }
+            }
+            var v = word.matcher(line);
+            if (v.matches() && locals.containsKey(v.group(1))) {
+                String text = classes.get(locals.get(v.group(1)));
+                String f = v.group(2);
+                String plain = "private void write_" + f + "(HostedPushInvocation call, long value) { if (" + f + " == value) { call.touchRow(this); return; } call.beforeWord(this, ";
+                int at = text.indexOf(plain);
+                if (at >= 0 && text.startsWith(", " + f + "); " + f + " = value; }\n", text.indexOf(",", at + plain.length()))) {
+                    out.append(v.group(1)).append(".").append(f).append(" = ").append(v.group(3)).append(";\n");
+                    continue;
+                }
+            }
+            out.append(line).append("\n");
+        }
+        return out.substring(0, out.length() - 1);
     }
 
     /**
