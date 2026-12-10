@@ -32,8 +32,8 @@ public class DefaultTransactionManager {
     private final ThreadLocal<TransactionMode> nestedMode = new ThreadLocal<>();
 
     private final Map<TransactionMode, TransactionStrategy> strategies = new EnumMap<>(TransactionMode.class);
-    private QuantumJournalStore quantumJournalStore = new InMemoryQuantumJournalStore();
-    private QuantumAccessAdapter quantumAccessAdapter = SettlementQuantumAccessAdapter.journal(quantumJournalStore);
+    private volatile QuantumJournalStore quantumJournalStore = new InMemoryQuantumJournalStore();
+    private volatile QuantumAccessAdapter quantumAccessAdapter = SettlementQuantumAccessAdapter.journal(quantumJournalStore);
 
     public DefaultTransactionManager() {
         registerStrategy(new AtTransactionStrategy());
@@ -72,6 +72,20 @@ public class DefaultTransactionManager {
     public void setQuantumJournalStore(QuantumJournalStore quantumJournalStore) {
         this.quantumJournalStore = Objects.requireNonNull(quantumJournalStore, "quantumJournalStore");
         this.quantumAccessAdapter = SettlementQuantumAccessAdapter.journal(this.quantumJournalStore);
+    }
+
+    /**
+     * Installs the journal store and the quantum access adapter together. Re-installing the same pair is a no-op, so
+     * a runtime that re-installs on every call never exposes the journal adapter in between: with a store settled
+     * elsewhere (QService, TCC) a concurrent caller would otherwise settle in the local journal.
+     */
+    public synchronized void setQuantumStores(QuantumJournalStore journalStore, QuantumAccessAdapter accessAdapter) {
+        Objects.requireNonNull(journalStore, "quantumJournalStore");
+        Objects.requireNonNull(accessAdapter, "quantumAccessAdapter");
+        if (quantumJournalStore == journalStore && quantumAccessAdapter == accessAdapter) return;
+        // Adapter first: a reader never pairs the new journal with the journal adapter of an extension store.
+        quantumAccessAdapter = accessAdapter;
+        quantumJournalStore = journalStore;
     }
 
     public QuantumAccessAdapter getQuantumAccessAdapter() {

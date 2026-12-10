@@ -686,6 +686,11 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         if (!(context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore store)) {
             return;
         }
+        // Only the local journal store holds the current values; a store settled elsewhere (QService) owns them
+        // and returns the settled balances itself, so reading the leftover default journal is a wasted round trip.
+        if (!QuantumTransferExecution.usesLocalJournal(store)) {
+            return;
+        }
         for (int position : lockOrder()) {
             QuantumAttribute attribute = attributes.get(position);
             if (!attribute.isArgumentProperty() || participant(attribute) == null) continue;
