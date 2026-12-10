@@ -584,6 +584,25 @@ public class JdbcObjectRepository implements ObjectRepository {
         return physicalRow(type, id, lock).isPresent();
     }
 
+    /** Stored rows of one type for inspection: snapshot images, and the rows of a version-column table as facts. */
+    public List<ObjectSnapshot> storedSnapshots(String objectType) {
+        if (mapped(objectType) && appDdlCatalog.tableForBusinessType(objectType).orElseThrow().versioned()) {
+            var table = appDdlCatalog.tableForBusinessType(objectType).orElseThrow();
+            return appDdlObjectTableReader.rows(table, store.getTableName(), List.of(), List.of(), false, null).stream()
+                    .map(row -> new ObjectSnapshot(objectType, row.id(),
+                            objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision())).toList();
+        }
+        return store.findByType(objectType);
+    }
+
+    /** The stored spelling of a type name, ignoring case; the name itself when nothing is stored under it. */
+    public String storedTypeName(String name) {
+        if (appDdlCatalog != null) for (var table : appDdlCatalog.tables())
+            if (table.versioned() && table.businessType().equalsIgnoreCase(name)) return table.businessType();
+        for (var snapshot : store.findAll()) if (snapshot.objectType().equalsIgnoreCase(name)) return snapshot.objectType();
+        return name;
+    }
+
     boolean mapped(String type) {
         return appDdlObjectTableReader != null && appDdlCatalog.tableForBusinessType(type).isPresent();
     }
