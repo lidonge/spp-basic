@@ -12,6 +12,28 @@ domainName
     : Identifier
     ;
 
+// Keywords are contextual: wherever a business name stands, any keyword is a legal name (see Spp.g4).
+nameKeyword
+    @after { flattenKeyword(_localctx); }
+    : OtherKeyword
+        | 'domain' | 'decimal' | 'default' | 'as' | 'long' | 'after' | 'bind' | 'services' | 'on' | 'to'
+    | 'for' | 'header' | 'at' | 'system' | 'idempotency' | 'before' | 'insert' | 'update' | 'using'
+    | 'scope' | 'transactions' | 'saga' | 'resource' | 'mode' | 'key' | 'ordinaryUpdates' | 'requests'
+    | 'retention' | 'duplicateWindow' | 'number' | 'defaultLocale' | 'supportedLocales' | 'application'
+    | 'by' | 'participant' | 'facts' | 'identity' | 'existing' | 'web' | 'examples' | 'tables' | 'table'
+    | 'independent' | 'performers' | 'inline' | 'in' | 'current' | 'snapshot' | 'auto' | 'prefix'
+    | 'foreignkey' | 'references' | 'primarykey' | 'unique' | 'index' | 'notnull' | 'extends' | 'primary'
+    | 'map' | 'quantumStore' | 'attribute' | 'phy' | 'constants' | 'numeric' | 'config' | 'backend'
+    | 'adapter' | 'coordinator' | 'xa' | 'tcc' | 'quantum' | 'repository' | 'endpoint' | 'timeoutMillis'
+    | 'remote' | 'numberType' | 'minValue' | 'maxValue' | 'scale' | 'Default' | 'local' | 'out' | 'commit'
+    | 'async' | 'asycn' | 'reservation' | 'optional' | 'persist' | 'compensate' | 'remoteCompensate'
+    | 'irreversible' | 'business' | 'duplicate' | 'window' | 'compareVersion' | 'advanceVersion'
+    | 'insertIfAbsent' | 'upsert' | 'delete' | 'reserve' | 'confirm' | 'cancel' | 'argument'
+    | 'transaction' | 'platform' | 'singleton' | 'db' | 'require' | 'replace' | 'with' | 'override'
+    | 'resources' | 'deploy' | 'environment' | 'domainRoute' | 'boolean' | 'char' | 'String' | 'DateTime'
+    | 'short' | 'int' | 'float' | 'double' | 'BigDecimal' | 'BigInteger'
+    ;
+
 ruleBlock
     : annotateDefine* annotatableRule
     | annotate

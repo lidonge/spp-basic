@@ -298,15 +298,29 @@ public class SppDomain {
                                 .contains(field.getType().getType())))
                     errors.add("SPP field " + type.getName() + "." + name
                             + " can omit its instance name only for a participant type; scalar and enum facts need explicit names.");
-                boolean technical = name.equals("id") || name.endsWith("Id") || name.endsWith("ID")
-                        || java.util.Set.of("version", "rowKey", "rowId", "requestId", "recordId").contains(name);
-                if ((technical && field.getBusinessMeaning() == null)
-                        || (field.getBusinessMeaning() != null && field.getBusinessMeaning().isBlank()))
+                if (field.getBusinessMeaning() != null && field.getBusinessMeaning().isBlank())
                     errors.add("SPP field " + type.getName() + "." + name
                             + " requires an explicit business meaning; move technical identity/version/request metadata to APP/PHY.");
             }
         }
         return errors;
+    }
+
+    /** A field that looks like technical identity, version or request metadata and has no business("...") is a warning. */
+    public List<String> technicalFieldNameWarnings() {
+        List<String> warnings = new ArrayList<>();
+        for (var unit : mapsOfClass.values()) {
+            if (!(unit instanceof SppClass type) || type instanceof SppService) continue;
+            for (var field : type.getSppFieldList()) {
+                if (field.isSyntheticRolePerformer() || field.getBusinessMeaning() != null) continue;
+                String name = field.getName();
+                if (name.equals("id") || name.endsWith("Id") || name.endsWith("ID")
+                        || java.util.Set.of("version", "rowKey", "rowId", "requestId", "recordId").contains(name))
+                    warnings.add("[SPP_TECHNICAL_FIELD_NAME] SPP field " + type.getName() + "." + name
+                            + " requires an explicit business meaning; move technical identity/version/request metadata to APP/PHY.");
+            }
+        }
+        return warnings;
     }
 
     private Map<String, PushdownCompiler.Artifacts> pushdownArtifacts = Map.of();
@@ -815,7 +829,7 @@ public class SppDomain {
     }
 
     public List<String> unusedParticipantWarnings() {
-        List<String> warnings = new ArrayList<>();
+        List<String> warnings = new ArrayList<>(technicalFieldNameWarnings());
         for (SppCompilationUnit unit : mapsOfClass.values()) {
             if (unit instanceof SppService service) {
                 warnings.addAll(UnusedParticipantWarnings.collect(service));

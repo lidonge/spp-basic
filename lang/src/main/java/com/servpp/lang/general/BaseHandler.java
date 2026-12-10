@@ -160,6 +160,13 @@ public abstract class BaseHandler implements
 
     }
 
+    // A keyword used as a name is lifted into its parent when parsed (flattenKeyword), so these never fire.
+    @Override
+    public void enterNameKeyword(SppParser.NameKeywordContext ctx) { }
+
+    @Override
+    public void exitNameKeyword(SppParser.NameKeywordContext ctx) { }
+
     @Override
     public void enterDomainname(SppParser.DomainnameContext ctx) {
 

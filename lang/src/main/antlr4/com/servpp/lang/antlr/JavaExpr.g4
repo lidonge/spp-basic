@@ -3,6 +3,20 @@ grammar JavaExpr;
 import Base;
 
 @parser::members {
+    // A keyword in a name position: retype the token to Identifier and replace its rule node by the bare token,
+        // so the parse tree is the same as for an ordinary name.
+        private void flattenKeyword(ParserRuleContext keyword) {
+            if (!(keyword.getParent() instanceof ParserRuleContext parent) || parent.children == null
+                    || keyword.getChildCount() != 1 || !(keyword.getChild(0) instanceof org.antlr.v4.runtime.tree.TerminalNode name)
+                    || !(name.getSymbol() instanceof WritableToken token)) return;
+            int at = parent.children.lastIndexOf(keyword);
+            if (at < 0) return;
+            token.setType(Identifier);
+            var lifted = new org.antlr.v4.runtime.tree.TerminalNodeImpl(token);
+            lifted.setParent(parent);
+            parent.children.set(at, lifted);
+        }
+
     private boolean businessMath() { return getRuleIndex("calculationFunction") >= 0; }
 
     private void checkAbsoluteBar(Token bar) {
@@ -20,8 +34,8 @@ expression
         expression close=('|' | '||') {checkAbsoluteBar($close);} # absoluteExpr
     |   '[' expression ',' expression ']' # rangeExpr
     |   expression '[' expression ']' # arrayExpr
-    |   expression {businessMath()}? '.' Identifier '(' expression (',' expression)* ')' # numericPropertyCallExpr
-    |   expression '.' Identifier # memberExpr
+    |   expression {businessMath()}? '.' (Identifier | nameKeyword) '(' expression (',' expression)* ')' # numericPropertyCallExpr
+    |   expression '.' (Identifier | nameKeyword) # memberExpr
     |   expression ('++' | '--') # rightIncDecExpr
     |   expression {java.util.Set.of("day", "days", "month", "months", "year", "years").contains(getCurrentToken().getText())}? Identifier # quantityExpr
     |   <assoc=right> expression {businessMath()}? '^' expression # powerExpr

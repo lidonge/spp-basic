@@ -14,6 +14,21 @@ domainname
     : Identifier
     ;
 
+// Keywords are contextual. Wherever a business name stands (field, local, member, enum value, key, argument),
+// (Identifier | nameKeyword) accepts any keyword as the name; statement and declaration heads and type positions
+// keep the bare keywords. Only the literals null, true and false stay reserved. The keyword token is retyped
+// to Identifier and lifted into its parent (flattenKeyword in Base.g4), so the rest of the compiler sees a name.
+nameKeyword
+    @after { flattenKeyword(_localctx); }
+    : OtherKeyword
+        | 'domain' | 'const' | 'Enum' | 'Entity' | 'Reference' | 'from' | 'business' | 'String' | 'quantum'
+    | 'Role' | 'Contract' | 'short' | 'take' | 'as' | 'takeall' | 'mapsame' | 'Scenario' | 'serial'
+    | 'parallel' | 'atomic' | 'require' | 'check' | 'if' | 'else' | 'while' | 'for' | 'switch' | 'break'
+    | 'continue' | 'case' | 'default' | 'new' | 'query' | 'calculate' | 'update' | 'insert' | 'delete'
+    | 'transaction' | 'REQUIRED' | 'REQUIRES_NEW' | 'NESTED' | 'identify' | 'bounds' | 'boolean' | 'char'
+    | 'DateTime' | 'int' | 'long' | 'float' | 'double' | 'decimal' | 'BigDecimal' | 'BigInteger'
+    ;
+
 compilationUnits
     : (compilationUnit)*
     ;
@@ -69,7 +84,7 @@ enumBody
     ;
 
 enumBodyIdentifier
-    : Identifier (':' (StringLiteral (',' StringLiteral)* (':' enumFallback)? | enumFallback))?
+    : (Identifier | nameKeyword) (':' (StringLiteral (',' StringLiteral)* (':' enumFallback)? | enumFallback))?
     ;
 
 enumFallback
@@ -91,7 +106,7 @@ entityBodyDeclaration
 
 fieldDeclaration
     : ('business' '(' StringLiteral ')')?
-      (type variableDeclaratorId | 'String' '(' IntegerLiteral ')' Identifier | entitytype variableDeclaratorId?) arrayModifiers? ';'
+      (type variableDeclaratorId | 'String' '(' IntegerLiteral ')' (Identifier | nameKeyword) | entitytype variableDeclaratorId?) arrayModifiers? ';'
     ;
 
 arrayModifiers
@@ -102,7 +117,7 @@ arrayModifiers
 sppOrdered : {"ordered".equals(getCurrentToken().getText())}? Identifier;
 
 variableDeclaratorId
-    :   Identifier ('[' ']')*
+    :   (Identifier | nameKeyword) ('[' ']')*
     ;
 
 type
@@ -149,11 +164,11 @@ mapDeclaration
     ;
 
 mapfield
-    : (primitiveType | entitytype) Identifier '=' Identifier ';'
+    : (primitiveType | entitytype) (Identifier | nameKeyword) '=' (Identifier | nameKeyword) ';'
     ;
 
 mapExpression
-    : Identifier '=' expression ';'
+    : (Identifier | nameKeyword) '=' expression ';'
     ;
 
 takeall
@@ -223,22 +238,22 @@ rejectionCode
 // Type x = pick coll by field = expr [and field = expr]...; the words are contextual, so pick, first,
 // last, by and and stay usable as names.
 pickLocal
-    : Identifier Identifier '=' pickWord pickMode? pickSource pickBy pickKey (pickAnd pickKey)*
+    : Identifier (Identifier | nameKeyword) '=' pickWord pickMode? pickSource pickBy pickKey (pickAnd pickKey)*
     ;
 
 pickWord : {getCurrentToken().getText().equals("pick")}? Identifier;
 pickMode : {getCurrentToken().getText().equals("first") || getCurrentToken().getText().equals("last")}? Identifier;
-pickSource : Identifier ('.' Identifier)*;
+pickSource : (Identifier | nameKeyword) ('.' (Identifier | nameKeyword))*;
 pickBy : {getCurrentToken().getText().equals("by")}? Identifier;
 pickAnd : {getCurrentToken().getText().equals("and")}? Identifier;
-pickKey : Identifier '=' expression;
+pickKey : (Identifier | nameKeyword) '=' expression;
 
 calculationCase
     : ('case' expression | 'default') ':' calculationStatement*
     ;
 
 calculationLocal
-    : (primitiveType numericPrecision? | Identifier) ('[' ']')? Identifier ('=' expression)? (',' Identifier ('=' expression)?)*
+    : (primitiveType numericPrecision? | Identifier) ('[' ']')? (Identifier | nameKeyword) ('=' expression)? (',' (Identifier | nameKeyword) ('=' expression)?)*
     ;
 
 calculationUpdates
@@ -269,7 +284,7 @@ objectLiteral
     ;
 
 objectField
-    : Identifier ':' expression
+    : (Identifier | nameKeyword) ':' expression
     ;
 
 calculationFunction
@@ -303,9 +318,9 @@ parameterDeclarations
 
 parameterDeclaration
     locals [String bindingName, String wireName]
-    : queryKey roletype Identifier?
-    | type Identifier?
-    | roletype Identifier
+    : queryKey roletype (Identifier | nameKeyword)?
+    | type (Identifier | nameKeyword)?
+    | roletype (Identifier | nameKeyword)
     | roletype
     ;
 
@@ -365,12 +380,12 @@ readBinding
     ;
 
 readKey
-    : Identifier
+    : (Identifier | nameKeyword)
     | qualifiedName '=' readConstant
     ;
 
 readConstant
-    : Identifier
+    : (Identifier | nameKeyword)
     | '-'? (IntegerLiteral | FloatingPointLiteral)
     | StringLiteral
     | CharacterLiteral

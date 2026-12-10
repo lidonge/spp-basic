@@ -725,6 +725,13 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
 
     }
 
+    // A keyword used as a name is lifted into its parent when parsed (flattenKeyword), so these never fire.
+    @Override
+    public void enterNameKeyword(AppParser.NameKeywordContext ctx) { }
+
+    @Override
+    public void exitNameKeyword(AppParser.NameKeywordContext ctx) { }
+
     @Override
     public void enterDomainName(AppParser.DomainNameContext ctx) {
 

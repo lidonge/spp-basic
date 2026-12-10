@@ -19,8 +19,13 @@ grammar Base;
     }
 }
 
+// A keyword used as a name. Spp and App override this rule with their own keywords.
+nameKeyword
+    : OtherKeyword
+    ;
+
 qualifiedName
-    : Identifier ('[' ']')* ('.' Identifier ('[' ']')*)*
+    : (Identifier | nameKeyword) ('[' ']')* ('.' (Identifier | nameKeyword) ('[' ']')*)*
     ;
 
 // §3.10.7 The Null Literal
