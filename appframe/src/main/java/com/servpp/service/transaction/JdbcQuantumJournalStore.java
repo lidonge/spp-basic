@@ -157,7 +157,10 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             int split = key.indexOf('\u0000');
             String attribute = key.substring(0, split), object = key.substring(split + 1);
             Optional<BigDecimal> value = QuantumConservationParticipant.pendingValue(context, attribute, object);
-            if (value.isEmpty()) value = findCurrentValueForUpdate(attribute, object);
+            if (value.isEmpty()) {
+                value = findCurrentValueForUpdate(attribute, object);
+                if (value.isEmpty()) absentPositions(context).add(attribute + '\u0000' + normalizeObjectId(object));
+            }
             return value.orElseGet(() -> fallback.apply(key));
         }, QuantumPrefabs.local(), amountScale());
     }
@@ -542,7 +545,10 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         for (QuantumConservationRecord record : records) {
             // Decimal storage: one conditional write carries the before-value check and the bounds, so a position
             // costs one statement; the diagnostic read runs only when the write matched no row.
-            if (!textDecimals && settleExisting(connection, context, boundary, record)) continue;
+            // A position this transaction already read as absent skips the conditional write, which could only match
+            // no row; the checked path below decides it exactly as it would after a write that matched none.
+            if (!textDecimals && !absentPositions(context).contains(record.getAttributeId() + '\u0000'
+                    + normalizeObjectId(record.getObjectId())) && settleExisting(connection, context, boundary, record)) continue;
             boolean exists = verifyBeforeValue(connection, record);
             settleValue(connection, context, boundary, record, exists);
         }
@@ -577,6 +583,10 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             }
             return statement.executeUpdate() == 1;
         }
+    }
+
+    private static java.util.Set<String> absentPositions(TransactionContext context) {
+        return context.getOrCreateAttribute("spp.quantum.absentPositions", java.util.HashSet::new);
     }
 
     /** The locked before-value supplies the calculation basis; bounds are predicates of the write. */
