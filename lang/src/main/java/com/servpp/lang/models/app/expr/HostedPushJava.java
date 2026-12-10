@@ -3233,6 +3233,7 @@ public final class HostedPushJava {
         }
         if (slotType != null) out.append(staticBookMethod());
         if (bulkRingGrowth) out.append("public boolean bulkRingGrowth() { return true; }\n");
+        if (activationRetireFromRecord) out.append("public boolean activationRetireFromRecord() { return true; }\n");
         if (entryOrderIndexCapacity != 0) {
             out.append("public int entryOrderIndexCapacity() { return ").append(entryOrderIndexCapacity).append("; }\n")
                     .append("public String entryOrderIndexField() { return ").append(quote(leanKeyField.getName())).append("; }\n");
@@ -3903,7 +3904,7 @@ public final class HostedPushJava {
     private static final String SLOTS = "com.servpp.hosted.spi.HostedPushSlots";
     private static final java.util.Set<String> BOOK_KEYS = java.util.Set.of("hosted.book.layout", "hosted.book.items",
             "hosted.book.band", "hosted.book.tick", "hosted.book.ringCapacity", "hosted.book.cold", "hosted.book.coldArrays",
-            "hosted.book.orderIndex", "hosted.book.orderIndexCapacity", "hosted.book.ringGrowth");
+            "hosted.book.orderIndex", "hosted.book.orderIndexCapacity", "hosted.book.ringGrowth", "hosted.book.activationRetire");
     private static final int KEY_WORD = 3, FLAG_WORD = 7;
 
     /** kind: W word, I nullable integer word, H int half, E enum code, B boolean code, C cold (stable row). */
@@ -3913,6 +3914,7 @@ public final class HostedPushJava {
     private SppField slotItems;
     private long[] slotGeometry;
     private boolean bulkRingGrowth;
+    private boolean activationRetireFromRecord;
     private final Map<SppField, SlotField> slotFields = new java.util.IdentityHashMap<>();
     private final Set<SppLocalVar> slotLoopLocals = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
@@ -3938,6 +3940,16 @@ public final class HostedPushJava {
                 bulkRingGrowth = true;
             }
             default -> throw unsupported("hosted.book.ringGrowth = " + ringGrowth + " (slot or bulk)");
+        }
+        String activationRetire = settings.getOrDefault("hosted.book.activationRetire", "eager");
+        switch (activationRetire) {
+            case "eager" -> { }
+            case "record" -> {
+                if (!layout.equals("static"))
+                    throw unsupported("hosted.book.activationRetire = record needs hosted.book.layout = static");
+                activationRetireFromRecord = true;
+            }
+            default -> throw unsupported("hosted.book.activationRetire = " + activationRetire + " (eager or record)");
         }
         if (layout.equals("dynamic")) return;
         if (!layout.equals("static")) throw unsupported("hosted.book.layout = " + layout + " (static or dynamic)");
