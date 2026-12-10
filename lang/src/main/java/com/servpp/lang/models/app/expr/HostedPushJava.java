@@ -3425,7 +3425,15 @@ public final class HostedPushJava {
                     .append(" row, long amount) {\ncall.creditWord(row, ").append(slot(field)).append(", W_").append(member)
                     .append(".get(row), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
         }
-        out.append("@@TYPEDROWEND@@");
+        // the settle of a deferred typed credit: the same constant handle, no guard (no 128-bit field on this row)
+        out.append("public void settleWord(int slot, long amount, int precision) { switch (slot) {\n");
+        for (var field : words) {
+            String member = plainMember(field);
+            out.append("case ").append(slot(field)).append(": { long old, next; do { old = W_").append(member)
+                    .append(".get(this); next = com.servpp.hosted.spi.HostedPushWords.creditWord(old, amount, ").append(limit(field))
+                    .append("); } while (!W_").append(member).append(".cas(this, old, next)); return; }\n");
+        }
+        out.append("default: super.settleWord(slot, amount, precision); } }\n@@TYPEDROWEND@@");
     }
 
     /**
