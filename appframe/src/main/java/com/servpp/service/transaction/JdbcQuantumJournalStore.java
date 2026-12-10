@@ -499,11 +499,15 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
 
     private void appendInTransaction(Connection connection, TransactionContext context,
                                      QuantumEntanglementBoundary boundary) throws SQLException {
-        List<QuantumJournalEntry> existingEntries = findByTransactionId(connection, context.getId());
-        if (!existingEntries.isEmpty()) {
-            QuantumJournalIdempotency.requireMatchingRetry(context, boundary, existingEntries);
-            return;
+        // A freshly drawn transaction id that has not appended yet cannot have journal entries: skip the lookup.
+        if (context.journalMayExist()) {
+            List<QuantumJournalEntry> existingEntries = findByTransactionId(connection, context.getId());
+            if (!existingEntries.isEmpty()) {
+                QuantumJournalIdempotency.requireMatchingRetry(context, boundary, existingEntries);
+                return;
+            }
         }
+        context.journalAppended();
         insertJournal(connection, context, boundary);
         List<QuantumConservationRecord> records = boundary.getRecords();
         upsertValues(connection, context, boundary, records.subList(context.settledQuantumRecords(), records.size()));

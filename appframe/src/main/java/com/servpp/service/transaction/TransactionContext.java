@@ -29,6 +29,20 @@ public class TransactionContext {
                 BusinessTraceContext.currentGlobalSerialNumber().orElse(null),
                 resourceModes,
                 quantumJournalStore);
+        freshId = true;
+    }
+
+    /** The id was drawn at random here, so no journal can hold it until this context appends one. */
+    private boolean freshId;
+    private volatile boolean journalAppended;
+
+    /** Whether a journal written under this id may already exist (a supplied id, or an append already made). */
+    boolean journalMayExist() {
+        return !freshId || journalAppended;
+    }
+
+    void journalAppended() {
+        journalAppended = true;
     }
 
     private TransactionContext(String id,
