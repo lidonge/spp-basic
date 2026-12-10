@@ -631,7 +631,12 @@ public final class HostedPushJava {
                     int precision = precision(local);
                     var format = precision == 0 ? decimalDefault : new DecimalRepresentation(precision, scale(local),
                             precision <= 38 && (precision > 18 || !compact(local)));
-                    if (control.condition != null) {
+                    String word = precision == 0 && control.condition != null && !WIDE_OBJECTS && wordScale() != null
+                            ? wordValue(control.condition, scope, wordScale()) : null;
+                    if (word != null) {
+                        format = new DecimalRepresentation(19, wordScale(), false);
+                        out.append("long ").append(name).append(" = ").append(word).append(";\n");
+                    } else if (control.condition != null) {
                         if (WIDE_OBJECTS) {
                             String value = fixedAt(control.condition, scope, format.scale());
                             out.append(format.wide() ? "PushDecimal.Int128 " : "long ").append(name)
@@ -767,6 +772,12 @@ public final class HostedPushJava {
                 String value = fixedAssignment(target, right, compound, scope, fixedLocal.scale());
                 out.append(address.owner).append(" = ").append(storeFixed(value, fixedLocal)).append(";\n");
             } else {
+                String word = fixedLocal.wide() ? null : checkedAssignment(target, right, compound, scope, fixedLocal.scale());
+                if (word != null) {
+                    out.append(address.owner).append(" = ").append(fixedLocal.precision() > 18 ? word
+                            : "HostedPushNumbers.fitWord(" + word + ", 1" + "0".repeat(fixedLocal.precision()) + "L)").append(";\n");
+                    return;
+                }
                 out.append("{\n");
                 if (fixedLocal.wide()) {
                     storeLoweredPair(out, fixedAssignmentF(target, right, compound, scope, fixedLocal.scale()), fixedLocal, address.owner);
@@ -779,6 +790,14 @@ public final class HostedPushJava {
             return;
         }
         if (decimalDefault != null && field != null && (compact(field) || wide(field))) {
+            String word = WIDE_OBJECTS || wide(field) ? null : stored(field) != null
+                    ? checkedAssignment(target, right, compound, scope, scale(field))
+                    : compound == null && wordScale() != null && (unwrap(right) instanceof Reference || wordLiteral(unwrap(right)) != null)
+                    ? wordValue(right, scope, scale(field)) : null;
+            if (word != null) {
+                writeWord(out, address, field, "HostedPushNumbers.fitWord(" + word + ", " + limit(field) + ")");
+                return;
+            }
             if (!WIDE_OBJECTS) {
                 var assigned = fixedAssignmentF(target, right, compound, scope, scale(field));
                 out.append("{\n");
@@ -1438,6 +1457,12 @@ public final class HostedPushJava {
                 if (wide(leftField.field) && wide(rightField.field) && scale(leftField.field) == scale(rightField.field))
                     return wideComparison(leftField, rightField, operator);
             }
+            if (decimalDefault != null && !WIDE_OBJECTS && wordScale() != null && numericExpression(left)
+                    && numericExpression(right)) {
+                int common = Math.max(operandScale(left, scope), operandScale(right, scope));
+                String x = checkedWord(left, scope, common), y = x == null ? null : checkedWord(right, scope, common);
+                if (y != null) return "(" + x + " " + operator + " " + y + ")";
+            }
             if (leftField != null && leftField.field.isQuantum() && wide(leftField.field)
                     && "0L".equals(units(right, scope, 0, false)))
                 return "(HostedPushNumbers.signWide(" + wideArguments(leftField.owner, leftField.field) + ") " + operator + " 0)";
@@ -1706,6 +1731,20 @@ public final class HostedPushJava {
         int scale = scale(from.field);
         out.append("{ var ").append(source).append(" = ").append(from.owner).append("; var ")
                 .append(target).append(" = ").append(to.owner).append(";\n");
+        String word = unwrap(expression) instanceof Reference ? rawWord(expression, scope, scale)
+                : checkedWord(expression, scope, scale);
+        if (word != null) {
+            String amountWord = "$amount" + temporary++;
+            out.append("long ").append(amountWord).append(" = ").append(word).append(";\n")
+                    .append("if (HostedPushNumbers.transferSign(").append(amountWord).append(") != 0");
+            if (sameSlot) out.append(" && ").append(source).append(" != ").append(target);
+            out.append(") {\n");
+            String helper = wordTransferHelper(from.field, to.field);
+            if (entryStep) helper = entryWordTransferHelper(from.field, to.field, helper);
+            out.append(helper).append("(call, ").append(source).append(", ").append(target).append(", ")
+                    .append(amountWord).append(");\n} }\n");
+            return;
+        }
         var amount = lower(out, node(fixedAtF(expression, scope, scale)));
         if (amount.nullable)
             out.append("if (").append(amount.hi).append(" == ").append(ABSENT_HIGH)
@@ -2626,6 +2665,211 @@ public final class HostedPushJava {
 
     private record Word(String code, int digits) { }
 
+    private Integer wordScaleValue;
+    private boolean wordScaleKnown;
+
+    /**
+     * The one scale of the APP's 64-bit fields (A-313), or null. With it, a calculation whose every operand is a 64-bit
+     * field, a compact field, a word local or a literal runs in checked longs: undeclared locals hold this scale, and
+     * any intermediate that leaves the long range or needs more places is DECIMAL_OVERFLOW, never a silent wrap.
+     */
+    private Integer wordScale() {
+        if (!wordScaleKnown) {
+            wordScaleKnown = true;
+            var scales = domain.getRuleBlock().getFieldStorage().values().stream().map(DecimalRepresentation::scale)
+                    .distinct().toList();
+            wordScaleValue = decimalDefault != null && scales.size() == 1 ? scales.getFirst() : null;
+        }
+        return wordScaleValue;
+    }
+
+    private record WordOperand(String code, int scale) { }
+
+    private WordOperand wordOperand(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
+        expr = unwrap(expr);
+        if (!(expr instanceof Reference reference) || lengthExpression(expr)
+                || expr instanceof CalculationReference constant && constant.field instanceof SppConstant) return null;
+        var address = address(reference, scope);
+        if (address.field == null) {
+            var local = scope.get(address.owner);
+            var format = local == null ? null : fixedLocals.get(local);
+            if (format == null || format.wide()) return null;
+            return new WordOperand("HostedPushNumbers.requiredWord(" + address.owner + ")", format.scale());
+        }
+        var field = address.field;
+        if (field.getArrayDimension() != 0 || !decimal(field.getType()) || !compact(field)) return null;
+        String value = address.owner + "." + member(field);
+        return new WordOperand(field.isQuantum() ? "HostedPushNumbers.zeroWord(" + value + ")"
+                : "HostedPushNumbers.requiredWord(" + value + ")", scale(field));
+    }
+
+    /** A bare 64-bit reference at exactly this scale, unchecked for null (the caller rejects ABSENT), or null. */
+    private String rawWord(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int scale) {
+        if (wordScale() == null || WIDE_OBJECTS) return null;
+        var operand = wordOperand(expr, scope);
+        if (operand == null || operand.scale() != scale) return null;
+        String code = operand.code(), required = "HostedPushNumbers.requiredWord(";
+        return code.startsWith(required) ? code.substring(required.length(), code.length() - 1) : code;
+    }
+
+    /** A value as written: a bare reference keeps null (ABSENT), as the 128-bit path; anything else checked. */
+    private String wordValue(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int scale) {
+        if (unwrap(expr) instanceof ConditionalExpression choice) {
+            String first = wordValue(choice.getWhenTrue(), scope, scale);
+            String second = first == null ? null : wordValue(choice.getWhenFalse(), scope, scale);
+            return second == null ? null : "(" + expression(choice.getCondition(), scope) + " ? " + first + " : " + second + ")";
+        }
+        return unwrap(expr) instanceof Reference && wordLiteral(unwrap(expr)) == null ? rawWord(expr, scope, scale)
+                : checkedWord(expr, scope, scale);
+    }
+
+    private java.math.BigDecimal wordLiteral(IExpression expr) {
+        String text = switch (expr) {
+            case Literal literal when numericExpression(literal) -> literal.getValue();
+            case CalculationReference reference when reference.field instanceof SppConstant constant
+                    && numeric(constant.getType()) -> constant.getLiteral();
+            default -> null;
+        };
+        if (text == null) return null;
+        try {
+            return new java.math.BigDecimal(NumericJavaRenderer.normalizeLiteral(text));
+        } catch (NumberFormatException notNumeric) {
+            return null;
+        }
+    }
+
+    /** The scale an operand is read at: its own (field, local, literal), else the word scale. */
+    private int operandScale(IExpression expr, LinkedHashMap<String, SppLocalVar> scope) {
+        expr = unwrap(expr);
+        var literal = wordLiteral(expr);
+        if (literal != null) return Math.max(0, Math.min(wordScale(), literal.stripTrailingZeros().scale()));
+        if (expr instanceof ConditionalExpression choice)
+            return Math.max(operandScale(choice.getWhenTrue(), scope), operandScale(choice.getWhenFalse(), scope));
+        var operand = wordOperand(expr, scope);
+        return operand != null ? operand.scale() : wordScale();
+    }
+
+    /** Rounding places: a literal stays a literal (no Int128 materialized), anything else as the 128-bit path. */
+    private String wordPlaces(List<IExpression> args, LinkedHashMap<String, SppLocalVar> scope) {
+        if (args.size() == 1) return "0";
+        var literal = wordLiteral(unwrap(args.get(1)));
+        if (literal != null) {
+            try {
+                return Integer.toString(literal.intValueExact());
+            } catch (ArithmeticException notInt) {
+                return exactInt(args.get(1), scope);
+            }
+        }
+        return exactInt(args.get(1), scope);
+    }
+
+    /** The expression as a checked long at the given scale, or null when an operand is not a 64-bit value. */
+    private String checkedWord(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int scale) {
+        if (wordScale() == null) return null;
+        expr = unwrap(expr);
+        var literal = wordLiteral(expr);
+        if (literal != null) {
+            try {
+                return literal.movePointRight(scale).longValueExact() + "L";
+            } catch (ArithmeticException inexact) {
+                return null;
+            }
+        }
+        if (expr instanceof Reference) {
+            var operand = wordOperand(expr, scope);
+            if (operand == null || operand.scale() > scale) return null;
+            return operand.scale() == scale ? operand.code()
+                    : "com.servpp.hosted.spi.HostedPushWords.up(" + operand.code() + ", " + (scale - operand.scale()) + ")";
+        }
+        if (expr instanceof ConditionalExpression choice) {
+            String first = checkedWord(choice.getWhenTrue(), scope, scale);
+            String second = first == null ? null : checkedWord(choice.getWhenFalse(), scope, scale);
+            return second == null ? null : "(" + expression(choice.getCondition(), scope) + " ? " + first + " : " + second + ")";
+        }
+        if (expr instanceof CalculationFunction function) return checkedFunction(function, scope, scale);
+        if (expr instanceof IOperationExpression operation
+                && !(operation instanceof OperationExpression change && change.collectionDimension != 0)) {
+            String operator = operation.getOperation().getOperator();
+            if (operation.getLeft() == null) {
+                return switch (operator) {
+                    case "(", "+" -> checkedWord(operation.getRight(), scope, scale);
+                    case "-" -> {
+                        String value = checkedWord(operation.getRight(), scope, scale);
+                        yield value == null ? null : "com.servpp.hosted.spi.HostedPushWords.negate(" + value + ")";
+                    }
+                    default -> null;
+                };
+            }
+            if ("+".equals(operator) || "-".equals(operator)) {
+                String left = checkedWord(operation.getLeft(), scope, scale);
+                String right = left == null ? null : checkedWord(operation.getRight(), scope, scale);
+                return right == null ? null
+                        : "com.servpp.hosted.spi.HostedPushWords." + ("+".equals(operator) ? "add(" : "subtract(") + left + ", " + right + ")";
+            }
+            if ("*".equals(operator)) {
+                int leftScale = operandScale(operation.getLeft(), scope), rightScale = operandScale(operation.getRight(), scope);
+                String left = checkedWord(operation.getLeft(), scope, leftScale);
+                String right = left == null ? null : checkedWord(operation.getRight(), scope, rightScale);
+                return right == null ? null : "com.servpp.hosted.spi.HostedPushWords.product(" + left + ", " + leftScale + ", " + right + ", " + rightScale
+                        + ", " + scale + ", RoundingMode.UNNECESSARY)";
+            }
+        }
+        return null;
+    }
+
+    private String checkedFunction(CalculationFunction function, LinkedHashMap<String, SppLocalVar> scope, int scale) {
+        var args = function.getArguments();
+        String name = function.getName();
+        if ("abs".equals(name) && args.size() == 1) {
+            String value = checkedWord(args.getFirst(), scope, scale);
+            return value == null ? null : "com.servpp.hosted.spi.HostedPushWords.abs(" + value + ")";
+        }
+        if (("min".equals(name) || "max".equals(name)) && args.size() == 2) {
+            String left = checkedWord(args.getFirst(), scope, scale);
+            String right = left == null ? null : checkedWord(args.get(1), scope, scale);
+            return right == null ? null : "HostedPushNumbers." + name + "Word(" + left + ", " + right + ")";
+        }
+        String mode = switch (name) {
+            case "roundDown" -> "DOWN";
+            case "roundUp" -> "UP";
+            case "roundHalfUp" -> "HALF_UP";
+            case "roundHalfEven" -> "HALF_EVEN";
+            case "floor" -> "FLOOR";
+            case "ceil" -> "CEILING";
+            default -> null;
+        };
+        if (mode == null || args.isEmpty() || args.size() > 2) return null;
+        var source = unwrap(args.getFirst());
+        String places;
+        if (source instanceof IOperationExpression op && op.getLeft() != null
+                && List.of("*", "/").contains(op.getOperation().getOperator())) {
+            int leftScale = operandScale(op.getLeft(), scope), rightScale = operandScale(op.getRight(), scope);
+            String left = checkedWord(op.getLeft(), scope, leftScale);
+            String right = left == null ? null : checkedWord(op.getRight(), scope, rightScale);
+            if (right == null) return null;
+            places = wordPlaces(args, scope);
+            return "com.servpp.hosted.spi.HostedPushWords." + ("*".equals(op.getOperation().getOperator()) ? "roundedProduct(" : "roundedQuotient(")
+                    + left + ", " + leftScale + ", " + right + ", " + rightScale + ", " + places + ", " + scale
+                    + ", RoundingMode." + mode + ")";
+        }
+        int valueScale = operandScale(source, scope);
+        String value = checkedWord(source, scope, valueScale);
+        if (value == null) return null;
+        places = wordPlaces(args, scope);
+        return "com.servpp.hosted.spi.HostedPushWords.round(" + value + ", " + valueScale + ", " + places + ", " + scale + ", RoundingMode." + mode + ")";
+    }
+
+    /** An assignment (plain or compound) as a checked long at the target's scale, or null. */
+    private String checkedAssignment(IExpression target, IExpression right, String compound,
+                                     LinkedHashMap<String, SppLocalVar> scope, int scale) {
+        if (wordScale() == null) return null;
+        if (compound == null) return wordValue(right, scope, scale);
+        if (!"+".equals(compound) && !"-".equals(compound)) return null;
+        String left = checkedWord(target, scope, scale);
+        String value = left == null ? null : checkedWord(right, scope, scale);
+        return value == null ? null : "com.servpp.hosted.spi.HostedPushWords." + ("+".equals(compound) ? "add(" : "subtract(") + left + ", " + value + ")";
+    }
+
     private String units(IExpression expr, LinkedHashMap<String, SppLocalVar> scope, int scale, boolean nullable) {
         var result = wordExpression(expr, scope, scale, nullable);
         return result == null ? null : result.code;
@@ -3316,7 +3560,7 @@ public final class HostedPushJava {
                     .append(format.precision()).append(");\n");
             return objectOf(w);
         }
-        return narrowCode(w, "1" + "0".repeat(format.precision()) + "L");
+        return narrowCode(w, format.precision() > 18 ? "Long.MAX_VALUE" : "1" + "0".repeat(format.precision()) + "L");
     }
 
     /** Wide local: check, then assign the two words (name_hi, name_lo). */
