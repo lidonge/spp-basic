@@ -291,7 +291,10 @@ public final class SourceTransactionPlan {
                     () -> bind(ParticipantIdentity.bind(ExampleServiceFaults.bind(ExampleJdbcFaults.bind(
                     com.servpp.service.repository.CurrentObjectContext.bind(() -> InvocationContext.with(header, () -> {
                         executeStage(next, completed, false); return null;
-                    }))))))));
+                    })))))),
+                    // The stored rows the stage writes: distinct argument objects may still write one row.
+                    next.calls().stream().flatMap(call -> DefaultTransactionManager.writtenRows(call).stream())
+                            .collect(java.util.stream.Collectors.toSet())));
             UpdateScheduling.executePrepared(tasks);
 
         }

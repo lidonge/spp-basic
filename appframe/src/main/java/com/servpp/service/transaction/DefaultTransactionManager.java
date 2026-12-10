@@ -300,7 +300,7 @@ public class DefaultTransactionManager {
     }
 
     /** Stored rows the update writes, so a delete and a re-insert of the same row are never run in parallel. */
-    private static java.util.Set<String> writtenRows(com.servpp.service.scenario.IExecutor executor) {
+    static java.util.Set<String> writtenRows(com.servpp.service.scenario.IExecutor executor) {
         if (executor.getService() instanceof com.servpp.service.repository.RepositoryWriteRuleProvider writer)
             return com.servpp.service.repository.RepositoryWriteSession.footprint(writer.getRepositoryWriteRules(), executor.getArguments());
         return java.util.Set.of();
