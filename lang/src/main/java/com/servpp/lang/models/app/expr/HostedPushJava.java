@@ -62,6 +62,7 @@ public final class HostedPushJava {
                 services.put(service.getFuncName(), service);
         }
         staticBook();
+        atomicSettings();
     }
 
     public static Source generate(SppDomain domain, String group, Map<String, Object> projection) {
@@ -259,6 +260,7 @@ public final class HostedPushJava {
                 decimalDefault == null ? "" : "import com.servpp.hosted.spi.HostedPushFixed;\n",
                 className, constants, layouts, counts, bindingMethod, bind, badService, dispatch, badService,
                 results, badService, splitText, methods, retirement, helpers);
+        if (typedTransfers) java = resolveTyped(java);
         if (slotType != null) java = resolveSlots(java);
         return new Source(packageName + "." + className, java);
     }
@@ -1781,6 +1783,7 @@ public final class HostedPushJava {
         helpers.append(declaration).append("long amount) {\n")
                 .append("if (call.atomicEntry() && @@SHARED:").append(debitType).append('_').append(slot(debit))
                 .append(':').append(creditType).append('_').append(slot(credit)).append("@@) {\n")
+                .append(typedTransfer(debit, credit, from, to))
                 .append("call.atomicTransfer(source, ").append(slot(debit)).append(", target, ").append(slot(credit))
                 .append(", 0L, amount, ").append(precision(debit)).append(", ").append(precision(credit))
                 .append(", false);\nreturn;\n}\n")
@@ -3218,6 +3221,7 @@ public final class HostedPushJava {
             out.append("case ").append(slot(field)).append(": return W_").append(member(field))
                     .append(".cas(this, expect, update);\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
+        typedWords(out, type, words);
     }
 
     private void wideLayout(StringBuilder out, SppField field, String member) {
@@ -3326,6 +3330,127 @@ public final class HostedPushJava {
         return new IllegalArgumentException("PUSH_GROUP_CODEGEN_UNSUPPORTED: " + feature);
     }
 
+
+    // ---- A-241 x1: typed one-pass transfers (APP hosted.atomic.typedTransfers / hosted.atomic.coalesceCredits) ----
+    //
+    // Off (the default), every 64-bit move on the matching thread goes through call.atomicTransfer: the host resolves
+    // shared vs private per row at run time and applies each side through HostedPushAtomic (field handle looked up per
+    // call, bound list scanned, credits settled one by one). On, the generator decides at compile time:
+    // - matcher-private: the static book's item type (hosted.book.items element; its quantum words live in the slot
+    //   rings and only the matching thread reaches an activated item) is written in place; the undo is the old word
+    //   (call.beforeWord), exactly as the host's private path.
+    // - shared: a row type that no service creates and that has no 128-bit quantum field (rows only ever provisioned).
+    //   The row class carries static debit_/credit_ methods: the debit is one CAS through the row's constant word
+    //   handle with a branch-only precision check, logged for a rollback (call.debited); the credit is deferred
+    //   (call.creditWord) with its precision precheck against the current word.
+    // At run time call.typedTransfers() is true only on the matching thread for a command without request-frame
+    // bounds; otherwise the general path runs unchanged. Semantics are the owner's one pass: debits first, credits
+    // last, a failure re-credits the applied debits. hosted.atomic.coalesceCredits sums the deferred credits of one
+    // command per (row, field) and settles each once (credits are invisible until commit, so nothing observable moves).
+
+    private static final java.util.Set<String> ATOMIC_KEYS = java.util.Set.of("hosted.atomic.typedTransfers",
+            "hosted.atomic.coalesceCredits");
+    private boolean typedTransfers;
+    private boolean coalesceCredits;
+
+    private void atomicSettings() {
+        var settings = domain.getRuleBlock().getHostedSettings();
+        for (var key : settings.keySet())
+            if (key.startsWith("hosted.atomic.") && !ATOMIC_KEYS.contains(key)) throw unsupported("APP setting " + key);
+        typedTransfers = flag(settings, "hosted.atomic.typedTransfers");
+        coalesceCredits = flag(settings, "hosted.atomic.coalesceCredits");
+        if (coalesceCredits && !typedTransfers)
+            throw unsupported("hosted.atomic.coalesceCredits = true needs hosted.atomic.typedTransfers = true");
+    }
+
+    private static boolean flag(Map<String, String> settings, String key) {
+        String value = settings.getOrDefault(key, "false");
+        if (!value.equals("true") && !value.equals("false")) throw unsupported(key + " = " + value + " (true or false)");
+        return value.equals("true");
+    }
+
+    /** "P" for a matcher-private slot word, the row type for a shared 64-bit row, or null (general path). */
+    private String typedSide(SppField field) {
+        var type = (SppClass) field.getParent();
+        if (slotRow(type)) return slotFields.get(field) != null && slotFields.get(field).kind == 'W' ? "P" : null;
+        if (stored(field) == null || !sharedWordRow(type)) return null;
+        return javaType(type);
+    }
+
+    private boolean sharedWordRow(SppClass type) {
+        if (slotRow(type)) return false;
+        for (var field : type.getSppFieldList()) if (field.isQuantum() && stored(field) == null) return false;
+        return true;
+    }
+
+    /** The typed block of one word move helper (empty when the key is off or a side is not typed). */
+    private String typedTransfer(SppField debit, SppField credit, String from, String to) {
+        if (!typedTransfers) return "";
+        String debitSide = typedSide(debit), creditSide = typedSide(credit);
+        if (debitSide == null || creditSide == null) return "";
+        var out = new StringBuilder("@@TYPED:").append(debitSide).append(':').append(creditSide).append("@@")
+                .append("if (call.typedTransfers()) {\n");
+        typedMove(out, debit, "source", from, true);
+        typedMove(out, credit, "target", to, false);
+        return out.append("return;\n}\n@@TYPEDEND@@").toString();
+    }
+
+    private void typedMove(StringBuilder out, SppField field, String row, String word, boolean debit) {
+        var type = (SppClass) field.getParent();
+        if (slotRow(type)) {
+            out.append("{ long previous = ").append(word).append(";\nlong next = com.servpp.hosted.spi.HostedPushWords.next(previous, amount, ")
+                    .append(debit).append(", ").append(limit(field)).append(");\ncall.beforeWord(").append(row).append(", ")
+                    .append(slot(field)).append(", previous);\n").append(word).append(" = next; }\n");
+            if (debit) out.append("call.debitDone();\n");
+            return;
+        }
+        out.append(javaType(type)).append('.').append(debit ? "debit_" : "credit_").append(plainMember(field))
+                .append("(call, ").append(row).append(", amount);\n");
+        if (type.getRetireCondition() != null) out.append("call.touchRow(").append(row).append(");\n");
+    }
+
+    /** Static typed debit/credit methods of a shared 64-bit row (resolved away if the type turns out to be created). */
+    private void typedWords(StringBuilder out, SppClass type, List<SppField> words) {
+        if (!typedTransfers || !sharedWordRow(type)) return;
+        String row = javaType(type);
+        out.append("@@TYPEDROW:").append(row).append("@@");
+        for (var field : words) {
+            String member = plainMember(field);
+            out.append("static void debit_").append(member).append("(HostedPushInvocation call, ").append(row)
+                    .append(" row, long amount) {\nlong old, next;\ndo { old = W_").append(member)
+                    .append(".get(row); next = com.servpp.hosted.spi.HostedPushWords.debitWord(old, amount, ").append(limit(field))
+                    .append("); } while (!W_").append(member).append(".cas(row, old, next));\ncall.debited(row, ")
+                    .append(slot(field)).append(", amount);\n}\n");
+            out.append("static void credit_").append(member).append("(HostedPushInvocation call, ").append(row)
+                    .append(" row, long amount) {\ncall.creditWord(row, ").append(slot(field)).append(", W_").append(member)
+                    .append(".get(row), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
+        }
+        out.append("@@TYPEDROWEND@@");
+    }
+
+    /**
+     * Keeps a typed block only when each shared side is a row type no service creates (its rows are provisioned,
+     * so they are shared with the entry threads); otherwise the block is dropped and the general path stays.
+     */
+    private String resolveTyped(String text) {
+        var shared = new java.util.HashMap<String, Boolean>();
+        java.util.function.Function<String, Boolean> ok = type -> type.equals("P")
+                || shared.computeIfAbsent(type, t -> !text.contains("call.create(new " + t + "())"));
+        var out = new StringBuilder();
+        int last = 0;
+        var marker = java.util.regex.Pattern.compile("@@TYPEDROW:(\\w+)@@|@@TYPED:(\\w+):(\\w+)@@");
+        var m = marker.matcher(text);
+        while (m.find(last)) {
+            boolean row = m.group(1) != null;
+            String end = row ? "@@TYPEDROWEND@@" : "@@TYPEDEND@@";
+            int close = text.indexOf(end, m.end());
+            boolean keep = row ? ok.apply(m.group(1)) : ok.apply(m.group(2)) && ok.apply(m.group(3));
+            out.append(text, last, m.start());
+            if (keep) out.append(text, m.end(), close);
+            last = close + end.length();
+        }
+        return out.append(text.substring(last)).toString();
+    }
 
     // ---- A-241 item 4: static book (APP hosted.book.layout = static) ----
     //
