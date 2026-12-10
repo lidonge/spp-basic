@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Set;
 
 /**
  * Prepared-statement cache of one pooled physical connection (PHY {@code statementCacheSize}, default 64; 0 turns it
@@ -98,8 +97,7 @@ final class StatementCachingConnections {
                 evict();
             }
             entry.inUse = true;
-            return (PreparedStatement) Proxy.newProxyInstance(StatementCachingConnections.class.getClassLoader(),
-                    new Class<?>[]{PreparedStatement.class}, new StatementHandler(this, entry));
+            return new CachedStatement(this, entry);
         }
 
         private void evict() {
@@ -130,48 +128,157 @@ final class StatementCachingConnections {
         }
     }
 
-    /** Setters after which a statement no longer matches a freshly prepared one; such a statement is not reused. */
-    private static final Set<String> CONFIGURING = Set.of("setFetchSize", "setFetchDirection", "setQueryTimeout",
-            "setLargeMaxRows", "setEscapeProcessing", "setCursorName", "setPoolable", "closeOnCompletion",
-            "setMaxFieldSize");
-
-    private static final class StatementHandler implements InvocationHandler {
+    /**
+     * A checked-out cached statement: plain delegation (no reflective proxy on the per-statement path), with the
+     * settings that change what a fresh statement would do tracked for release.
+     */
+    private static final class CachedStatement implements PreparedStatement {
         private final ConnectionHandler connection;
         private final Entry entry;
         private final PreparedStatement target;
         private final List<ResultSet> results = new ArrayList<>(1);
         private boolean closed, configured, batched, limited;
 
-        StatementHandler(ConnectionHandler connection, Entry entry) {
+        CachedStatement(ConnectionHandler connection, Entry entry) {
             this.connection = connection;
             this.entry = entry;
             this.target = entry.statement;
         }
 
-        @Override
-        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-            String name = method.getName();
-            if (name.equals("close") && (args == null || args.length == 0)) {
-                release();
-                return null;
-            }
-            if (name.equals("isClosed") && (args == null || args.length == 0)) return closed;
-            if (name.equals("equals") && args != null && args.length == 1) return proxy == args[0];
-            if (name.equals("hashCode") && (args == null || args.length == 0)) return System.identityHashCode(proxy);
-            if (name.equals("toString") && (args == null || args.length == 0)) return target.toString();
+        private void open() throws SQLException {
             if (closed) throw new SQLException("Statement is closed");
-            if (name.equals("getConnection")) return connection.self;
-            if (name.equals("unwrap") && args != null && args[0] instanceof Class<?> type && type.isInstance(proxy))
-                return proxy;
-            if (name.equals("isWrapperFor") && args != null && args[0] instanceof Class<?> type && type.isInstance(proxy))
-                return true;
-            if (CONFIGURING.contains(name)) configured = true;
-            else if (name.equals("setMaxRows")) limited = true;
-            else if (name.equals("addBatch")) batched = true;
-            Object result = call(target, method, args);
-            if (result instanceof ResultSet set) results.add(set);
-            return result;
         }
+
+        private ResultSet track(ResultSet set) {
+            if (set != null) results.add(set);
+            return set;
+        }
+
+        private void configure() throws SQLException {
+            open();
+            configured = true;
+        }
+
+        @Override public void close() throws SQLException { release(); }
+        @Override public boolean isClosed() { return closed; }
+        @Override public Connection getConnection() throws SQLException { open(); return connection.self; }
+        @Override public void setMaxRows(int max) throws SQLException { open(); limited = true; target.setMaxRows(max); }
+        @Override public void addBatch() throws SQLException { open(); batched = true; target.addBatch(); }
+        @Override public void addBatch(String sql) throws SQLException { open(); batched = true; target.addBatch(sql); }
+        @Override public <T> T unwrap(Class<T> type) throws SQLException {
+            return type.isInstance(this) ? type.cast(this) : target.unwrap(type);
+        }
+        @Override public boolean isWrapperFor(Class<?> type) throws SQLException {
+            return type.isInstance(this) || target.isWrapperFor(type);
+        }
+        @Override public void setFetchSize(int rows) throws SQLException { configure(); target.setFetchSize(rows); }
+        @Override public void setFetchDirection(int direction) throws SQLException { configure(); target.setFetchDirection(direction); }
+        @Override public void setQueryTimeout(int seconds) throws SQLException { configure(); target.setQueryTimeout(seconds); }
+        @Override public void setLargeMaxRows(long max) throws SQLException { configure(); target.setLargeMaxRows(max); }
+        @Override public void setEscapeProcessing(boolean enable) throws SQLException { configure(); target.setEscapeProcessing(enable); }
+        @Override public void setCursorName(String name) throws SQLException { configure(); target.setCursorName(name); }
+        @Override public void setPoolable(boolean poolable) throws SQLException { configure(); target.setPoolable(poolable); }
+        @Override public void closeOnCompletion() throws SQLException { configure(); target.closeOnCompletion(); }
+        @Override public void setMaxFieldSize(int max) throws SQLException { configure(); target.setMaxFieldSize(max); }
+        @Override public String toString() { return target.toString(); }
+
+    @Override public void cancel() throws java.sql.SQLException { open(); target.cancel(); }
+    @Override public void clearBatch() throws java.sql.SQLException { open(); target.clearBatch(); }
+    @Override public void clearParameters() throws java.sql.SQLException { open(); target.clearParameters(); }
+    @Override public void clearWarnings() throws java.sql.SQLException { open(); target.clearWarnings(); }
+    @Override public java.lang.String enquoteIdentifier(java.lang.String a0, boolean a1) throws java.sql.SQLException { open(); return target.enquoteIdentifier(a0, a1); }
+    @Override public java.lang.String enquoteLiteral(java.lang.String a0) throws java.sql.SQLException { open(); return target.enquoteLiteral(a0); }
+    @Override public java.lang.String enquoteNCharLiteral(java.lang.String a0) throws java.sql.SQLException { open(); return target.enquoteNCharLiteral(a0); }
+    @Override public int[] executeBatch() throws java.sql.SQLException { open(); return target.executeBatch(); }
+    @Override public long[] executeLargeBatch() throws java.sql.SQLException { open(); return target.executeLargeBatch(); }
+    @Override public long executeLargeUpdate() throws java.sql.SQLException { open(); return target.executeLargeUpdate(); }
+    @Override public long executeLargeUpdate(java.lang.String a0, int[] a1) throws java.sql.SQLException { open(); return target.executeLargeUpdate(a0, a1); }
+    @Override public long executeLargeUpdate(java.lang.String a0, java.lang.String[] a1) throws java.sql.SQLException { open(); return target.executeLargeUpdate(a0, a1); }
+    @Override public long executeLargeUpdate(java.lang.String a0, int a1) throws java.sql.SQLException { open(); return target.executeLargeUpdate(a0, a1); }
+    @Override public long executeLargeUpdate(java.lang.String a0) throws java.sql.SQLException { open(); return target.executeLargeUpdate(a0); }
+    @Override public java.sql.ResultSet executeQuery() throws java.sql.SQLException { open(); return track(target.executeQuery()); }
+    @Override public java.sql.ResultSet executeQuery(java.lang.String a0) throws java.sql.SQLException { open(); return track(target.executeQuery(a0)); }
+    @Override public int executeUpdate() throws java.sql.SQLException { open(); return target.executeUpdate(); }
+    @Override public int executeUpdate(java.lang.String a0, int[] a1) throws java.sql.SQLException { open(); return target.executeUpdate(a0, a1); }
+    @Override public int executeUpdate(java.lang.String a0, java.lang.String[] a1) throws java.sql.SQLException { open(); return target.executeUpdate(a0, a1); }
+    @Override public int executeUpdate(java.lang.String a0, int a1) throws java.sql.SQLException { open(); return target.executeUpdate(a0, a1); }
+    @Override public int executeUpdate(java.lang.String a0) throws java.sql.SQLException { open(); return target.executeUpdate(a0); }
+    @Override public boolean execute() throws java.sql.SQLException { open(); return target.execute(); }
+    @Override public boolean execute(java.lang.String a0, int[] a1) throws java.sql.SQLException { open(); return target.execute(a0, a1); }
+    @Override public boolean execute(java.lang.String a0, java.lang.String[] a1) throws java.sql.SQLException { open(); return target.execute(a0, a1); }
+    @Override public boolean execute(java.lang.String a0, int a1) throws java.sql.SQLException { open(); return target.execute(a0, a1); }
+    @Override public boolean execute(java.lang.String a0) throws java.sql.SQLException { open(); return target.execute(a0); }
+    @Override public int getFetchDirection() throws java.sql.SQLException { open(); return target.getFetchDirection(); }
+    @Override public int getFetchSize() throws java.sql.SQLException { open(); return target.getFetchSize(); }
+    @Override public java.sql.ResultSet getGeneratedKeys() throws java.sql.SQLException { open(); return track(target.getGeneratedKeys()); }
+    @Override public long getLargeMaxRows() throws java.sql.SQLException { open(); return target.getLargeMaxRows(); }
+    @Override public long getLargeUpdateCount() throws java.sql.SQLException { open(); return target.getLargeUpdateCount(); }
+    @Override public int getMaxFieldSize() throws java.sql.SQLException { open(); return target.getMaxFieldSize(); }
+    @Override public int getMaxRows() throws java.sql.SQLException { open(); return target.getMaxRows(); }
+    @Override public java.sql.ResultSetMetaData getMetaData() throws java.sql.SQLException { open(); return target.getMetaData(); }
+    @Override public boolean getMoreResults() throws java.sql.SQLException { open(); return target.getMoreResults(); }
+    @Override public boolean getMoreResults(int a0) throws java.sql.SQLException { open(); return target.getMoreResults(a0); }
+    @Override public java.sql.ParameterMetaData getParameterMetaData() throws java.sql.SQLException { open(); return target.getParameterMetaData(); }
+    @Override public int getQueryTimeout() throws java.sql.SQLException { open(); return target.getQueryTimeout(); }
+    @Override public int getResultSetConcurrency() throws java.sql.SQLException { open(); return target.getResultSetConcurrency(); }
+    @Override public int getResultSetHoldability() throws java.sql.SQLException { open(); return target.getResultSetHoldability(); }
+    @Override public int getResultSetType() throws java.sql.SQLException { open(); return target.getResultSetType(); }
+    @Override public java.sql.ResultSet getResultSet() throws java.sql.SQLException { open(); return track(target.getResultSet()); }
+    @Override public int getUpdateCount() throws java.sql.SQLException { open(); return target.getUpdateCount(); }
+    @Override public java.sql.SQLWarning getWarnings() throws java.sql.SQLException { open(); return target.getWarnings(); }
+    @Override public boolean isCloseOnCompletion() throws java.sql.SQLException { open(); return target.isCloseOnCompletion(); }
+    @Override public boolean isPoolable() throws java.sql.SQLException { open(); return target.isPoolable(); }
+    @Override public boolean isSimpleIdentifier(java.lang.String a0) throws java.sql.SQLException { open(); return target.isSimpleIdentifier(a0); }
+    @Override public void setArray(int a0, java.sql.Array a1) throws java.sql.SQLException { open(); target.setArray(a0, a1); }
+    @Override public void setAsciiStream(int a0, java.io.InputStream a1, int a2) throws java.sql.SQLException { open(); target.setAsciiStream(a0, a1, a2); }
+    @Override public void setAsciiStream(int a0, java.io.InputStream a1, long a2) throws java.sql.SQLException { open(); target.setAsciiStream(a0, a1, a2); }
+    @Override public void setAsciiStream(int a0, java.io.InputStream a1) throws java.sql.SQLException { open(); target.setAsciiStream(a0, a1); }
+    @Override public void setBigDecimal(int a0, java.math.BigDecimal a1) throws java.sql.SQLException { open(); target.setBigDecimal(a0, a1); }
+    @Override public void setBinaryStream(int a0, java.io.InputStream a1, int a2) throws java.sql.SQLException { open(); target.setBinaryStream(a0, a1, a2); }
+    @Override public void setBinaryStream(int a0, java.io.InputStream a1, long a2) throws java.sql.SQLException { open(); target.setBinaryStream(a0, a1, a2); }
+    @Override public void setBinaryStream(int a0, java.io.InputStream a1) throws java.sql.SQLException { open(); target.setBinaryStream(a0, a1); }
+    @Override public void setBlob(int a0, java.io.InputStream a1, long a2) throws java.sql.SQLException { open(); target.setBlob(a0, a1, a2); }
+    @Override public void setBlob(int a0, java.io.InputStream a1) throws java.sql.SQLException { open(); target.setBlob(a0, a1); }
+    @Override public void setBlob(int a0, java.sql.Blob a1) throws java.sql.SQLException { open(); target.setBlob(a0, a1); }
+    @Override public void setBoolean(int a0, boolean a1) throws java.sql.SQLException { open(); target.setBoolean(a0, a1); }
+    @Override public void setByte(int a0, byte a1) throws java.sql.SQLException { open(); target.setByte(a0, a1); }
+    @Override public void setBytes(int a0, byte[] a1) throws java.sql.SQLException { open(); target.setBytes(a0, a1); }
+    @Override public void setCharacterStream(int a0, java.io.Reader a1, int a2) throws java.sql.SQLException { open(); target.setCharacterStream(a0, a1, a2); }
+    @Override public void setCharacterStream(int a0, java.io.Reader a1, long a2) throws java.sql.SQLException { open(); target.setCharacterStream(a0, a1, a2); }
+    @Override public void setCharacterStream(int a0, java.io.Reader a1) throws java.sql.SQLException { open(); target.setCharacterStream(a0, a1); }
+    @Override public void setClob(int a0, java.io.Reader a1, long a2) throws java.sql.SQLException { open(); target.setClob(a0, a1, a2); }
+    @Override public void setClob(int a0, java.io.Reader a1) throws java.sql.SQLException { open(); target.setClob(a0, a1); }
+    @Override public void setClob(int a0, java.sql.Clob a1) throws java.sql.SQLException { open(); target.setClob(a0, a1); }
+    @Override public void setDate(int a0, java.sql.Date a1, java.util.Calendar a2) throws java.sql.SQLException { open(); target.setDate(a0, a1, a2); }
+    @Override public void setDate(int a0, java.sql.Date a1) throws java.sql.SQLException { open(); target.setDate(a0, a1); }
+    @Override public void setDouble(int a0, double a1) throws java.sql.SQLException { open(); target.setDouble(a0, a1); }
+    @Override public void setFloat(int a0, float a1) throws java.sql.SQLException { open(); target.setFloat(a0, a1); }
+    @Override public void setInt(int a0, int a1) throws java.sql.SQLException { open(); target.setInt(a0, a1); }
+    @Override public void setLong(int a0, long a1) throws java.sql.SQLException { open(); target.setLong(a0, a1); }
+    @Override public void setNCharacterStream(int a0, java.io.Reader a1, long a2) throws java.sql.SQLException { open(); target.setNCharacterStream(a0, a1, a2); }
+    @Override public void setNCharacterStream(int a0, java.io.Reader a1) throws java.sql.SQLException { open(); target.setNCharacterStream(a0, a1); }
+    @Override public void setNClob(int a0, java.io.Reader a1, long a2) throws java.sql.SQLException { open(); target.setNClob(a0, a1, a2); }
+    @Override public void setNClob(int a0, java.io.Reader a1) throws java.sql.SQLException { open(); target.setNClob(a0, a1); }
+    @Override public void setNClob(int a0, java.sql.NClob a1) throws java.sql.SQLException { open(); target.setNClob(a0, a1); }
+    @Override public void setNString(int a0, java.lang.String a1) throws java.sql.SQLException { open(); target.setNString(a0, a1); }
+    @Override public void setNull(int a0, int a1, java.lang.String a2) throws java.sql.SQLException { open(); target.setNull(a0, a1, a2); }
+    @Override public void setNull(int a0, int a1) throws java.sql.SQLException { open(); target.setNull(a0, a1); }
+    @Override public void setObject(int a0, java.lang.Object a1, int a2, int a3) throws java.sql.SQLException { open(); target.setObject(a0, a1, a2, a3); }
+    @Override public void setObject(int a0, java.lang.Object a1, int a2) throws java.sql.SQLException { open(); target.setObject(a0, a1, a2); }
+    @Override public void setObject(int a0, java.lang.Object a1, java.sql.SQLType a2, int a3) throws java.sql.SQLException { open(); target.setObject(a0, a1, a2, a3); }
+    @Override public void setObject(int a0, java.lang.Object a1, java.sql.SQLType a2) throws java.sql.SQLException { open(); target.setObject(a0, a1, a2); }
+    @Override public void setObject(int a0, java.lang.Object a1) throws java.sql.SQLException { open(); target.setObject(a0, a1); }
+    @Override public void setRef(int a0, java.sql.Ref a1) throws java.sql.SQLException { open(); target.setRef(a0, a1); }
+    @Override public void setRowId(int a0, java.sql.RowId a1) throws java.sql.SQLException { open(); target.setRowId(a0, a1); }
+    @Override public void setSQLXML(int a0, java.sql.SQLXML a1) throws java.sql.SQLException { open(); target.setSQLXML(a0, a1); }
+    @Override public void setShort(int a0, short a1) throws java.sql.SQLException { open(); target.setShort(a0, a1); }
+    @Override public void setString(int a0, java.lang.String a1) throws java.sql.SQLException { open(); target.setString(a0, a1); }
+    @Override public void setTime(int a0, java.sql.Time a1, java.util.Calendar a2) throws java.sql.SQLException { open(); target.setTime(a0, a1, a2); }
+    @Override public void setTime(int a0, java.sql.Time a1) throws java.sql.SQLException { open(); target.setTime(a0, a1); }
+    @Override public void setTimestamp(int a0, java.sql.Timestamp a1, java.util.Calendar a2) throws java.sql.SQLException { open(); target.setTimestamp(a0, a1, a2); }
+    @Override public void setTimestamp(int a0, java.sql.Timestamp a1) throws java.sql.SQLException { open(); target.setTimestamp(a0, a1); }
+    @Override public void setURL(int a0, java.net.URL a1) throws java.sql.SQLException { open(); target.setURL(a0, a1); }
+    @Override public void setUnicodeStream(int a0, java.io.InputStream a1, int a2) throws java.sql.SQLException { open(); target.setUnicodeStream(a0, a1, a2); }
 
         private void release() throws SQLException {
             if (closed) return;
