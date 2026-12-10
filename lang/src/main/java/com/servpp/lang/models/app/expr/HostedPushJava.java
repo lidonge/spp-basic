@@ -100,6 +100,7 @@ public final class HostedPushJava {
             if (plan.resultCount() > 0)
                 bindingCounts.append("if (").append(quote(name)).append(".equals(service)) return ")
                         .append(parameters.size() + plan.resultCount()).append(";\n");
+            int bindStart = bind.length(), resultsStart = results.length();
             bind.append("if (").append(quote(name)).append(".equals(service)) {\n");
             results.append("if (").append(quote(name)).append(".equals(service)) {\n");
             for (int i = 0; i < parameters.size(); i++) {
@@ -128,6 +129,7 @@ public final class HostedPushJava {
             for (int i = 0; i < parameters.size(); i++) bind.append("arguments[").append(i).append("] = ")
                     .append(variable(parameters.get(i).getName(), false)).append(";\n");
             bind.append("return arguments;\n}\n");
+            bindTexts.put(name, bind.substring(bindStart));
             if (plan.explicit() && entryNames.contains(name)) splitInfo.put(name, new SplitInfo(parameters, plan, new LinkedHashMap<>(scope)));
             dispatch.append("if (").append(quote(name)).append(".equals(service)) {");
             if (plan.explicit()) {
@@ -147,6 +149,7 @@ public final class HostedPushJava {
                         .append(read(root, variable(parts[0], false), parts, 1)).append(");\n");
             }
             results.append("return;\n}\n");
+            resultTexts.put(name, results.substring(resultsStart));
         }
         var generated = new java.util.HashSet<String>();
         while (generated.size() < functions.size()) {
@@ -178,10 +181,12 @@ public final class HostedPushJava {
             if (publishableBook.contains(split))
                 publishDispatch.append("if (").append(quote(split)).append(".equals(service)) { book_")
                         .append(javaName(split)).append("(").append(args).append(", carry); return true; }\n");
+            int bookStart = bookDispatchText.length();
             bookDispatchText.append("if (").append(quote(split)).append(".equals(service)) {\n");
             bookDispatch = true;
             dispatch(bookDispatchText, info.parameters(), info.plan(), info.scope());
             bookDispatch = false;
+            bookTexts.put(split, bookDispatchText.substring(bookStart));
             bookDispatchText.append("return; }\n");
         }
         if (!splitCarry.isEmpty()) {
@@ -206,6 +211,13 @@ public final class HostedPushJava {
         resolveCreditCells(retirement);
         resolveSharedTransfers();
         var layouts = layouts(retiring);
+        if (TYPED_CALLS && !publishableBook.isEmpty()) {
+            var lanes = laneMethods(new ArrayList<>(members.keySet()), methods.toString());
+            if (!lanes.isEmpty()) {
+                splitText.append(lanes);
+                layouts = laneResets(layouts);
+            }
+        }
         var constants = new StringBuilder();
         numbers.forEach((value, name) -> constants.append("private static final BigDecimal ").append(name)
                 .append(" = HostedPushNumbers.literal(").append(quote(value)).append(");\n"));
@@ -3977,6 +3989,15 @@ public final class HostedPushJava {
         out.append("private static final String[] FIELDS = {")
                 .append(fields.stream().map(field -> quote(field.getName())).collect(Collectors.joining(", ")))
                 .append("};\npublic String[] fieldNames() { return FIELDS; }\n");
+        // A-241 round loop: which fields stay on the stable row, and the word of each field (-1: cold)
+        out.append("private static final int[] COLD = {")
+                .append(fields.stream().filter(field -> slotFields.get(field).kind == 'C')
+                        .map(field -> Integer.toString(fields.indexOf(field))).collect(Collectors.joining(", ")))
+                .append("};\npublic int[] coldSlots() { return COLD; }\n")
+                .append("private static final int[] WORD_OF = {")
+                .append(fields.stream().map(field -> Integer.toString(slotFields.get(field).kind == 'C' ? -1 : slotFields.get(field).word))
+                        .collect(Collectors.joining(", ")))
+                .append("};\npublic int slotWord(int field) { return WORD_OF[field]; }\n");
         out.append("private static final int[] LINKS = {")
                 .append(fields.stream().filter(field -> participant(field.getType())).map(field -> Integer.toString(slot(field)))
                         .collect(Collectors.joining(", ")))
@@ -4136,6 +4157,201 @@ public final class HostedPushJava {
 
     private static final boolean INLINE_MULTIPLY = Boolean.parseBoolean(System.getProperty("spp.hostedPush.inlineMultiply", "false"));
     private static final boolean WIDE_OBJECTS = Boolean.getBoolean("spp.hostedPush.wideObjects");
+    // ---- A-241 typed calls (APP key hosted.calls.typed; generator property spp.hostedPush.typedCalls) ----
+
+    /** {@code hosted.calls.typed}: book entries get a typed lane method (int dispatch, reused rows, no argument arrays). */
+    private static final boolean TYPED_CALLS = Boolean.getBoolean("spp.hostedPush.typedCalls");
+    private final Map<String, String> bindTexts = new LinkedHashMap<>();
+    private final Map<String, String> resultTexts = new LinkedHashMap<>();
+    private final Map<String, String> bookTexts = new LinkedHashMap<>();
+    private static final java.util.regex.Pattern CREATE_LINE =
+            java.util.regex.Pattern.compile("^(\\w+) (\\w+) = call\\.create\\(new (\\w+)\\(\\)\\);$");
+
+    /**
+     * The typed lane entry of each publishable book service: binds into rows reused by the calling thread, runs the
+     * entry part on a reused book item and returns it; the bound participant rows go to the lane slot (the created
+     * ones as null: the round part of the service never reads them, checked here). Services that do not fit are
+     * left out, and the runtime takes their ordinary path.
+     */
+    private String laneMethods(List<String> serviceOrder, String methodText) {
+        var dispatch = new StringBuilder();
+        var indexes = new StringBuilder();
+        var bodies = new StringBuilder();
+        var roundDispatch = new StringBuilder();
+        var resultDispatch = new StringBuilder();
+        for (String name : publishableBook) {
+            String plain = javaName(name);
+            String bindText = bindTexts.get(name), book = bookTexts.get(name), result = resultTexts.get(name);
+            int entryStart = methodText.indexOf("private static Object[] entry_" + plain + "(HostedPushInvocation call");
+            int entryEnd = methodText.indexOf("private static void book_" + plain + "(", entryStart);
+            if (bindText == null || book == null || result == null || entryStart < 0 || entryEnd < 0) continue;
+            var lane = new StringBuilder("private static final class Lane_" + plain + " {\n");
+            var bound = new StringBuilder();
+            var parameters = new ArrayList<String>();
+            var created = new ArrayList<String>();
+            boolean fits = true;
+            String[] lines = bindText.split("\n");
+            for (int i = 1; i < lines.length; i++) {
+                String line = lines[i];
+                if (line.startsWith("Object[] arguments = call.argumentSlots(")) break;
+                var create = CREATE_LINE.matcher(line);
+                if (create.matches() && create.group(1).equals(create.group(3))) {
+                    lane.append("final ").append(create.group(1)).append(" ").append(create.group(2)).append(" = new ")
+                            .append(create.group(1)).append("();\n");
+                    bound.append(create.group(1)).append(" ").append(create.group(2)).append(" = call.create(lane.")
+                            .append(create.group(2)).append(".laneReset());\n");
+                    created.add(create.group(2));
+                    continue;
+                }
+                if (line.contains("call.create(new ")) fits = false;
+                bound.append(line).append("\n");
+            }
+            for (String line : lines) {
+                var argument = java.util.regex.Pattern.compile("^arguments\\[(\\d+)\\] = (\\w+);$").matcher(line);
+                if (argument.matches()) parameters.add(argument.group(2));
+            }
+            // the round part (book dispatch after publication, and the results) must not read a created parameter
+            for (String variable : created) {
+                var use = java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(variable) + "\\b");
+                for (String line : (book + result).split("\n")) {
+                    if (line.matches("^\\w+ " + java.util.regex.Pattern.quote(variable) + " = \\(\\w+\\) arguments\\[\\d+\\];$")) continue;
+                    if (line.startsWith("if (!call.bookPublished()) book_" + plain + "(")) continue;
+                    if (use.matcher(line).find()) fits = false;
+                }
+            }
+            String entry = methodText.substring(entryStart, entryEnd);
+            int open = entry.indexOf(") {\n");
+            String header = entry.substring(0, open);
+            String body = entry.substring(open + 4, entry.lastIndexOf("}"));
+            var carry = java.util.regex.Pattern.compile("return new Object\\[\\]\\{(\\w+)\\};\n").matcher(body);
+            if (!fits || !carry.find()) continue;
+            String item = carry.group(1);
+            var itemCreate = java.util.regex.Pattern.compile("(?m)^(\\w+) " + item + " = call\\.create\\(new (\\w+)\\(\\)\\);$").matcher(body);
+            if (!itemCreate.find() || !itemCreate.group(1).equals(itemCreate.group(2))) continue;
+            lane.append("final ").append(itemCreate.group(1)).append(" item = new ").append(itemCreate.group(1)).append("();\n}\n");
+            body = body.substring(0, itemCreate.start()) + itemCreate.group(1) + " " + item
+                    + " = call.create(lane.item.laneReset());" + body.substring(itemCreate.end());
+            body = body.replace("return new Object[]{" + item + "};\n", "return " + item + ";\n");
+            String parameterList = header.substring(header.indexOf("(HostedPushInvocation call") + "(HostedPushInvocation call".length());
+            int index = serviceOrder.indexOf(name);
+            bodies.append(lane);
+            bodies.append("private static HostedPushRow laneentry_").append(plain).append("(HostedPushInvocation call, Lane_")
+                    .append(plain).append(" lane").append(parameterList).append(") {\n").append(body).append("}\n");
+            bodies.append("private static HostedPushRow lane_").append(plain)
+                    .append("(HostedPushInvocation call, Object[] refs, int argumentsAt) {\n")
+                    .append("Lane_").append(plain).append(" lane = (Lane_").append(plain).append(") call.laneScratch(").append(index).append(");\n")
+                    .append("if (lane == null) { lane = new Lane_").append(plain).append("(); call.laneScratch(").append(index).append(", lane); }\n")
+                    .append(bound);
+            for (int i = 0; i < parameters.size(); i++)
+                bodies.append("refs[argumentsAt + ").append(i).append("] = ")
+                        .append(created.contains(parameters.get(i)) ? "null" : parameters.get(i)).append(";\n");
+            bodies.append("return laneentry_").append(plain).append("(call, lane");
+            for (String parameter : parameters) bodies.append(", ").append(parameter);
+            bodies.append(");\n}\n");
+            String round = laneRound(plain, book, result, parameters.size());
+            if (round != null) {
+                bodies.append(round);
+                roundDispatch.append("case ").append(index).append(": return laneround_").append(plain).append("(call, refs, at);\n");
+                resultDispatch.append("case ").append(index).append(": laneresults_").append(plain).append("(call, refs, at, scheduled); return;\n");
+            }
+            dispatch.append("case ").append(index).append(": return lane_").append(plain).append("(call, refs, argumentsAt);\n");
+            indexes.append("if (").append(quote(name)).append(".equals(service)) return ").append(index).append(";\n");
+        }
+        if (dispatch.isEmpty()) return "";
+        return "    public boolean typedLanes() { return true; }\n"
+                + "    public int laneIndex(String service) {\n" + indexes + "return -1;\n}\n"
+                + "    public HostedPushRow laneEntry(int service, HostedPushInvocation call, Object[] refs, int argumentsAt) {\n"
+                + "switch (service) {\n" + dispatch + "default: return null;\n}\n}\n"
+                + (roundDispatch.isEmpty() ? "" : "    public boolean laneRounds() { return true; }\n"
+                    + "    public Object laneBook(int service, HostedPushInvocation call, Object[] refs, int at) {\n"
+                    + "switch (service) {\n" + roundDispatch + "default: throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n}\n"
+                    + "    public void laneResults(int service, HostedPushInvocation call, Object[] refs, int at, Object scheduled) {\n"
+                    + "switch (service) {\n" + resultDispatch + "default: throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n}\n")
+                + bodies;
+    }
+
+    /**
+     * A-241 round loop: the round part of a typed lane service (its book dispatch after activation, then its results)
+     * over the lane slot's bound participants (refs[at + i]) instead of an argument array; the one scheduled row the
+     * book part creates (the result frame) is returned and handed to the results. Null when the service does not fit
+     * (more than one scheduled row, or a read of the carry).
+     */
+    private static String laneRound(String plain, String book, String result, int parameters) {
+        var argument = java.util.regex.Pattern.compile("arguments\\[(\\d+)\\]");
+        String bookBody = book.substring(book.indexOf('\n') + 1);
+        String resultBody = result.substring(result.indexOf('\n') + 1);
+        resultBody = resultBody.substring(0, resultBody.lastIndexOf('}'));
+        bookBody = bookBody.replace(", carry);", ", null);");
+        if (bookBody.contains("carry")) return null;
+        int scheduled = -1;
+        var assign = java.util.regex.Pattern.compile("(?m)^arguments\\[(\\d+)\\] = ([\\w$]+);$").matcher(bookBody);
+        var out = new StringBuffer();
+        while (assign.find()) {
+            int slot = Integer.parseInt(assign.group(1));
+            if (slot < parameters || scheduled >= 0 && scheduled != slot) return null;
+            scheduled = slot;
+            assign.appendReplacement(out, java.util.regex.Matcher.quoteReplacement("scheduled = " + assign.group(2) + ";"));
+        }
+        assign.appendTail(out);
+        bookBody = out.toString();
+        for (String text : new String[] {bookBody, resultBody}) {
+            var read = argument.matcher(text);
+            while (read.find()) {
+                int slot = Integer.parseInt(read.group(1));
+                if (slot >= parameters && slot != scheduled) return null;
+            }
+        }
+        final int schedule = scheduled;
+        java.util.function.Function<String, String> mapped = text -> argument.matcher(text).replaceAll(match -> {
+            int slot = Integer.parseInt(match.group(1));
+            return slot == schedule ? "scheduled" : "refs[at + " + slot + "]";
+        });
+        return "private static Object laneround_" + plain + "(HostedPushInvocation call, Object[] refs, int at) {\n"
+                + "Object scheduled = null;\n" + mapped.apply(bookBody) + "return scheduled;\n}\n"
+                + "private static void laneresults_" + plain + "(HostedPushInvocation call, Object[] refs, int at, Object scheduled) {\n"
+                + mapped.apply(resultBody) + "}\n";
+    }
+
+    /** Every generated row gets laneReset(): host metadata and every field back to a new row's values. */
+    private static String laneResets(String layouts) {
+        var out = new StringBuilder();
+        var field = java.util.regex.Pattern.compile("^private (?!static)([\\w.<>\\[\\]]+) (field_\\w+.*);$");
+        var slotField = java.util.regex.Pattern.compile("^(?!private |public |static )([\\w.<>\\[\\]]+) (field_\\w+.*);$");
+        String[] lines = layouts.split("\n", -1);
+        for (int i = 0; i < lines.length; i++) {
+            out.append(lines[i]).append("\n");
+            var header = java.util.regex.Pattern.compile("^private static final class (Row_\\w+) extends (HostedPushRow|com\\.servpp\\.hosted\\.spi\\.HostedPushSlots\\.Row) \\{$").matcher(lines[i]);
+            if (!header.matches()) continue;
+            boolean slots = !header.group(2).equals("HostedPushRow");
+            var reset = new StringBuilder(header.group(1) + " laneReset() {\nresetHost();\n");
+            for (int k = i + 1; k < lines.length && !lines[k].startsWith("private static final class "); k++) {
+                if (slots && lines[k].startsWith("public " + header.group(1) + "() { super(false);")) {
+                    // a static-book item: its own slot words back to the constructor's (A-241 round)
+                    String body = lines[k].substring(lines[k].indexOf("super(false);") + "super(false);".length(), lines[k].lastIndexOf('}'));
+                    reset.append(body.trim()).append("\n");
+                    continue;
+                }
+                var declaration = (slots ? slotField : field).matcher(lines[k]);
+                if (!declaration.matches()) continue;
+                String type = declaration.group(1);
+                for (String declarator : declaration.group(2).split(",\\s*(?=field_)")) {
+                    int equals = declarator.indexOf(" = ");
+                    String name = equals < 0 ? declarator.trim() : declarator.substring(0, equals).trim();
+                    String value = equals >= 0 ? declarator.substring(equals + 3).trim()
+                            : switch (type) {
+                                case "long", "int", "short", "byte", "char", "double", "float" -> "0";
+                                case "boolean" -> "false";
+                                default -> "null";
+                            };
+                    reset.append(name).append(" = ").append(value).append(";\n");
+                }
+            }
+            out.append(reset).append("return this;\n}\n");
+        }
+        out.setLength(out.length() - 1);
+        return out.toString();
+    }
+
     /**
      * A-241/A-313 concurrency option, selected per field by configuration (default: none, credit-only cells as
      * before): a comma list of Type.field clearing fields, e.g. MarketAccount.cash. A selected field that no entry
