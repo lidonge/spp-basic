@@ -14,7 +14,7 @@ public class TechnicalServicesTest {
             Files.writeString(source, """
                     domain demo;
                     Role Buyer { String name; }
-                    atomic calculate compute(Buyer) { Buyer.name = "computed"; }
+                    atomic calculate compute(Buyer) { buyer.name = "computed"; }
                     Scenario preview(Buyer) { findBuyer; compute; }
                     """);
             var project = new SppProject(); new SppCompiler(source.toFile(), project).compile();

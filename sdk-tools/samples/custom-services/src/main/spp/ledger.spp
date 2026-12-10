@@ -19,9 +19,7 @@ atomic calculate twice(Facts) {
     facts.amount *= 2;
 }
 
-readonly Scenario preview(Facts) {
-    twice;
-}
+readonly Scenario preview = twice;
 
 atomic calculate applyRevision(Entry, Revision) {
     entry.note = revision.note;

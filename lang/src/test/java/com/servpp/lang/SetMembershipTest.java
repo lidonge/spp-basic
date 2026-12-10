@@ -36,25 +36,25 @@ public class SetMembershipTest {
 
     @Test public void acceptsEnumStringNumberCharAndNamedConstantSets() throws Exception {
         for (String s : java.util.List.of(
-                "T.ok = T.phase in {Phase.OPEN, Phase.SAVED};", "T.ok = T.phase not in {Phase.OPEN};", "T.ok = T.n in {1, 2, 3};",
-                "T.ok = T.n in {LOW, 5};", "T.ok = T.s in {\"a\", \"b\", KIND};", "T.ok = T.s not in {\"a\"};",
-                "T.ok = T.amount in {0.5, 1};",
-                "if (T.phase in {Phase.OPEN, Phase.FAILED} && T.n > 0) { T.n = 1; }", "T.ok = !(T.n in {1, 2});",
-                "T.ok = T.s in T.names;", "T.ok = T.s not in T.names;", "T.ok = T.s not in \"abc\";")) {
+                "t.ok = t.phase in {Phase.OPEN, Phase.SAVED};", "t.ok = t.phase not in {Phase.OPEN};", "t.ok = t.n in {1, 2, 3};",
+                "t.ok = t.n in {LOW, 5};", "t.ok = t.s in {\"a\", \"b\", KIND};", "t.ok = t.s not in {\"a\"};",
+                "t.ok = t.amount in {0.5, 1};",
+                "if (t.phase in {Phase.OPEN, Phase.FAILED} && t.n > 0) { t.n = 1; }", "t.ok = !(t.n in {1, 2});",
+                "t.ok = t.s in t.names;", "t.ok = t.s not in t.names;", "t.ok = t.s not in \"abc\";")) {
             assertEquals(s, java.util.List.of(), body(s));
         }
     }
 
     @Test public void rejectsMixedElementTypesAndNonConstants() throws Exception {
-        var mixed = body("T.ok = T.s in {\"a\", 1};");
+        var mixed = body("t.ok = t.s in {\"a\", 1};");
         assertTrue(mixed.toString(), mixed.stream().anyMatch(e -> e.contains("Set elements must all have the type of the left side")));
-        var mixedNumber = body("T.ok = T.n in {1, \"x\"};");
+        var mixedNumber = body("t.ok = t.n in {1, \"x\"};");
         assertTrue(mixedNumber.toString(), mixedNumber.stream().anyMatch(e -> e.contains("Set elements must all have the type")));
-        var variable = body("T.ok = T.n in {1, T.n};");
+        var variable = body("t.ok = t.n in {1, t.n};");
         assertTrue(variable.toString(), variable.stream().anyMatch(e -> e.contains("must be a constant")));
-        var enumeration = body("T.ok = T.phase in {Phase.OPEN, \"NOPE\"};");
+        var enumeration = body("t.ok = t.phase in {Phase.OPEN, \"NOPE\"};");
         assertTrue(enumeration.toString(), !enumeration.isEmpty());
-        var array = body("T.ok = T.names in {\"a\"};");
+        var array = body("t.ok = t.names in {\"a\"};");
         assertTrue(array.toString(), array.stream().anyMatch(e -> e.contains("scalar")));
     }
 }

@@ -34,11 +34,11 @@ public class NativeScenarioRequestTest {
                     int rounded;
                 }
                 atomic calculate evaluate(Input) {
-                    Input.power = Input.base ^ Input.exponent;
-                    Input.logarithm = (Input.base + 1).ln;
-                    Input.literalLogarithm = 3.ln;
-                    Input.distance = ((Input.base - 5).abs - Input.exponent.abs).abs;
-                    Input.rounded = 2.5.roundHalfEven(0);
+                    input.power = input.base ^ input.exponent;
+                    input.logarithm = (input.base + 1).ln;
+                    input.literalLogarithm = 3.ln;
+                    input.distance = ((input.base - 5).abs - input.exponent.abs).abs;
+                    input.rounded = 2.5.roundHalfEven(0);
                 }
                 Scenario computeMath(Input) { evaluate; }
                 """);
@@ -59,7 +59,7 @@ public class NativeScenarioRequestTest {
         Files.writeString(source.resolve("quota.spp"), """
                 domain quota;
                 Role Quota { int capacity; int remaining; }
-                atomic calculate assess(Quota) { Quota.remaining = Quota.capacity; }
+                atomic calculate assess(Quota) { quota.remaining = quota.capacity; }
                 readonly Scenario preview(Quota) { assess; }
                 Scenario assessQuota(Quota) { assess; }
                 readonly Scenario previewWithHeader(Quota) { assess; }

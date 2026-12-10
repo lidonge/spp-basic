@@ -22,7 +22,7 @@ public class RoleCompositionTest {
     @Test public void declaredMembersProvideIntrinsicCompositionAndTypeNamedAccess() throws Exception {
         var domain = compile("Role Buyer { String name; } Role Goods { String name; } "
                 + "Role CartLine { Buyer; Goods; int quantity; } "
-                + "atomic calculate prepare(CartLine) { CartLine.quantity = 2; CartLine.Goods.name = CartLine.Buyer.name; }");
+                + "atomic calculate prepare(CartLine) { cartLine.quantity = 2; cartLine.Goods.name = cartLine.Buyer.name; }");
         assertTrue(domain.validateAppDeclarations().toString(),domain.validateAppDeclarations().isEmpty());
         var role = (SppClass)domain.getSppClass("CartLine");
         assertEquals(3,role.getSppFieldList().size());
@@ -75,7 +75,7 @@ public class RoleCompositionTest {
     }
     @Test public void explicitlyNamedIntrinsicMembersDoNotNeedAnAmbiguousTypeBinding() throws Exception {
         var domain = compile("Role Buyer { String name; } Role Deal { Buyer first; Buyer second; } "
-                + "atomic calculate prepare(Deal) { Deal.first.name = Deal.second.name; }");
+                + "atomic calculate prepare(Deal) { deal.first.name = deal.second.name; }");
         assertTrue(domain.validateAppDeclarations().toString(),domain.validateAppDeclarations().isEmpty());
         assertEquals(List.of("Buyer_first","Buyer_second"),domain.roleStoragePerformers((SppClass)domain.getSppClass("Deal")).stream().map(SppDomain.RoleStoragePerformer::slot).toList());
     }

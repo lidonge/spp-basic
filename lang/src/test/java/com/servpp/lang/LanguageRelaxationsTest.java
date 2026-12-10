@@ -41,11 +41,11 @@ public class LanguageRelaxationsTest {
 
     @Test public void negativeConstantsAndUnaryMinusCompile() throws Exception {
         for (String statements : java.util.List.of(
-                "T.n = NOT_FOUND;", "T.m = BIG;", "T.amount = RATE * T.amount;", "T.amount = PLUS + RATE;",
-                "T.n = -1;", "T.amount = -T.amount;", "T.flag = T.n > -100;", "T.n = - -T.n;", "T.n = -(T.n + 1);",
-                "T.flag = T.amount >= -0.5 && T.n != -1;", "T.n = T.flag ? -1 : 1;", "T.n = T.n * -1;", "T.n = T.n - -1;",
-                "T.n = -NOT_FOUND;", "switch (T.n) { case -1: T.m = 1; break; default: T.m = 2; }",
-                "for (int i = -3; i < 0; i+= 1) { T.n = i; }", "int low = -5; T.n = low;")) {
+                "t.n = NOT_FOUND;", "t.m = BIG;", "t.amount = RATE * t.amount;", "t.amount = PLUS + RATE;",
+                "t.n = -1;", "t.amount = -t.amount;", "t.flag = t.n > -100;", "t.n = - -t.n;", "t.n = -(t.n + 1);",
+                "t.flag = t.amount >= -0.5 && t.n != -1;", "t.n = t.flag ? -1 : 1;", "t.n = t.n * -1;", "t.n = t.n - -1;",
+                "t.n = -NOT_FOUND;", "switch (t.n) { case -1: t.m = 1; break; default: t.m = 2; }",
+                "for (int i = -3; i < 0; i+= 1) { t.n = i; }", "int low = -5; t.n = low;")) {
             assertEquals(statements, java.util.List.of(), body(statements));
         }
     }
@@ -61,9 +61,9 @@ public class LanguageRelaxationsTest {
         assertTrue(rejected("domain rules; const String S = \"x\"; const int N = -S; Role Role1 { int n; }"));   // a literal, not a name
         assertTrue(rejected("domain rules; const int N = - -1; Role Role1 { int n; }"));
         assertTrue(rejected("domain rules; const int N = 1 - 2; Role Role1 { int n; }"));
-        assertTrue(rejected(TYPES + "atomic calculate c(T) { T.n = -T.s; }"));
-        assertTrue(rejected(TYPES + "atomic calculate c(T) { T.flag = -T.flag; }"));
-        assertTrue(rejected(TYPES + "atomic calculate c(T) { T.s = -\"x\"; }"));
+        assertTrue(rejected(TYPES + "atomic calculate c(T) { t.n = -t.s; }"));
+        assertTrue(rejected(TYPES + "atomic calculate c(T) { t.flag = -t.flag; }"));
+        assertTrue(rejected(TYPES + "atomic calculate c(T) { t.s = -\"x\"; }"));
     }
 
     @Test public void constantsKeepTheirNegativeValueInJava() throws Exception {
@@ -81,27 +81,27 @@ public class LanguageRelaxationsTest {
 
     @Test public void objectLiteralAppendCompiles() throws Exception {
         for (String statements : java.util.List.of(
-                "T.lines += {amount: T.amount};", "T.lines += {amount: T.amount, n: 1, code: \"FEE\", flag: true};", "T.lines += {};",
-                "T.lines += {n: -2};", "T.lines += {amount: -T.amount, n: T.n + 1};", "T.lines += {code: T.s};",
-                "decimal(12,2) fee = 1.5; T.lines += {amount: fee};",
-                "for (int i = 0; i < 3; i+= 1) { T.lines += {n: i}; }",
-                "T.lines += {amount: 1}; T.lines += {amount: 2};", "T.lines += {kids: T.lines};",
-                "T.xs += 5; T.names += \"x\"; T.lines -= T.one;")) {
+                "t.lines += {amount: t.amount};", "t.lines += {amount: t.amount, n: 1, code: \"FEE\", flag: true};", "t.lines += {};",
+                "t.lines += {n: -2};", "t.lines += {amount: -t.amount, n: t.n + 1};", "t.lines += {code: t.s};",
+                "decimal(12,2) fee = 1.5; t.lines += {amount: fee};",
+                "for (int i = 0; i < 3; i+= 1) { t.lines += {n: i}; }",
+                "t.lines += {amount: 1}; t.lines += {amount: 2};", "t.lines += {kids: t.lines};",
+                "t.xs += 5; t.names += \"x\"; t.lines -= t.one;")) {
             assertEquals(statements, java.util.List.of(), body(statements));
         }
     }
 
     @Test public void objectLiteralAppendMisuseIsRejected() throws Exception {
         for (String statements : java.util.List.of(
-                "T.lines += {nope: 1};",                       // field must exist
-                "T.lines += {n: \"x\"};", "T.lines += {code: 1};", "T.lines += {flag: 1};", "T.lines += {amount: T.s};", // types are checked
-                "T.lines += {n: 1, n: 2};",                    // a field once
-                "T.lines += {pieces: 5};",                     // quantum fields start at 0 and move by transfer
-                "T.xs += {n: 1};", "T.names += {n: 1};",       // only participant collections
-                "T.one += {n: 1};", "T.s += {n: 1};", "T.n += {n: 1};",
-                "T.lines = {n: 1};", "T.lines -= {n: 1};", "T.n = {n: 1};",
-                "T.lines += {n: T.missing};",
-                "T.lines += {n: 1,};")) {
+                "t.lines += {nope: 1};",                       // field must exist
+                "t.lines += {n: \"x\"};", "t.lines += {code: 1};", "t.lines += {flag: 1};", "t.lines += {amount: t.s};", // types are checked
+                "t.lines += {n: 1, n: 2};",                    // a field once
+                "t.lines += {pieces: 5};",                     // quantum fields start at 0 and move by transfer
+                "t.xs += {n: 1};", "t.names += {n: 1};",       // only participant collections
+                "t.one += {n: 1};", "t.s += {n: 1};", "t.n += {n: 1};",
+                "t.lines = {n: 1};", "t.lines -= {n: 1};", "t.n = {n: 1};",
+                "t.lines += {n: t.missing};",
+                "t.lines += {n: 1,};")) {
             java.util.List<String> found;
             try { found = body(statements); } catch (java.io.IOException syntax) { found = java.util.List.of(syntax.getMessage()); }
             assertNotEquals(statements, java.util.List.of(), found);
