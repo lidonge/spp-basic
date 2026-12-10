@@ -1,6 +1,6 @@
 # S++ 语法速查表 (authoritative syntax cheat sheet)
 
-Updated 2026-12-10 against spp-basic `main` @ 0652f77. Every example here was compiled with `spp-basic check` from that commit
+Updated 2026-12-10 against spp-basic `main` @ c3a9e44 plus the SDK gap fixes 1bfcc666. Every example here was compiled with `spp-basic check` from that commit
 (inside a minimal domain; `Account` etc. stand for your own types). **Anything not on this sheet is unverified: do not guess; grep `docs/`
 or ask.** If a construct here stops compiling, fix this file (`docs/spp-cheatsheet.md`).
 Check: `java -jar sdk-tools/basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar check --source <dir>` (add `--environment <env>` for multi-domain
@@ -123,7 +123,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | Constant key | `findAccount by Selection, Pub.edition = CUR;` | positional keys |
 | Absent / present | `require(!payment, Rej.EXISTS);` `identify(account);` (scenario) | one-line presence checks |
 | Persist | `transaction { insertPayment; updateAccount; deleteAccount; }` | SQL, DB calls |
-| Null / default | `d == null`, `x != null`; dates accept only `==` `!=`; unset `boolean` is `false` | |
+| Null / default | `d == null`, `x != null`; dates accept only `==` `!=`; unset `boolean` is `false`; an unset numeric (`long` `int` `BigDecimal`: left out of a request, or a stored row with no value) is `0`, so a field added later reads 0 in old data | |
 | Rejection code | `require(c, Rej.BAD)` or an enum value `require(c, req.code)` | `require(c, "BAD")` (rejected) |
 
 ## 5. Quantum
@@ -142,6 +142,14 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
   (verified in spp-credit-card: `check --source src --environment testing`, 12 domains, 77 scenarios).
 - **Rollback and reversal (冲正)**: no undo log, no two-phase. On failure the runtime reverses the executed transfers. A *business* reversal is its own
   quantum update with the arrows flipped: `quantum update payBack(Origin, Dest, Transfer) { dest.cash -> origin.cash : transfer.amount; }`.
+
+## 5b. Native tests (`.spptest`)
+
+- `domain d; application app;` then `test "name" scenario s { request { x = { f = 1 } } expect accepted; }`. A plain domain test requests scenarios of its own domain only.
+- **Journey across domains**: when the application deploys several domains, one test may `request other.scenario { .. }` for any domain of that deployment; cross-domain
+  calls then run for real (a `fake other.query returns { .. }` still wins for the call it names), and `expect Entity "key".field == v` reads entities of any domain.
+  A domain not deployed in the test's application is refused (`is outside the test domain`).
+- A played role (`play R by Entity { .. }`) takes codes only for the enum fields it maps; unmapped uncoded enums of the player stay with the player.
 
 ## 6. Service call rules (compiler-enforced)
 
