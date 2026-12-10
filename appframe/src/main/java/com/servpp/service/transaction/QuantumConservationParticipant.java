@@ -696,7 +696,8 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
             if (!attribute.isArgumentProperty() || participant(attribute) == null) continue;
             String identity = objectId(attribute);
             Optional<BigDecimal> currentValue = pendingValue(context, attribute.attributeId(), identity);
-            if (currentValue.isEmpty()) currentValue = store.findCurrentValueForUpdate(attribute.attributeId(), identity);
+            if (currentValue.isEmpty()) currentValue = store.findOrOpenForUpdate(attribute.attributeId(), identity,
+                    heldValue(attribute));
             if (bookedObjectIds.containsKey(attribute)) {
                 writeNumberProperty(participant(attribute), actualProperty(attribute.argumentIndex(), attribute.propertyName()),
                         currentValue.orElse(BigDecimal.ZERO));
@@ -705,6 +706,11 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
                         actualProperty(attribute.argumentIndex(), attribute.propertyName()), value));
             }
         }
+    }
+
+    /** The value the participant holds for the position before the store is consulted; unset counts as zero. */
+    private BigDecimal heldValue(QuantumAttribute attribute) {
+        return toBigDecimal(attribute.reader().get());
     }
 
     private void selectPerformer(int index, PlayedAttribute played, Map<PerformerKey, Boolean> performers) {
