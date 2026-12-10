@@ -64,6 +64,7 @@ public final class HostedPushJava {
         staticBook();
         atomicSettings();
         rowColumns();
+        coldArrays();
     }
 
     public static Source generate(SppDomain domain, String group, Map<String, Object> projection) {
@@ -1809,10 +1810,18 @@ public final class HostedPushJava {
         String source = "$source" + temporary++;
         String target = "$target" + temporary++;
         int scale = scale(from.field);
-        out.append("{ var ").append(source).append(" = ").append(from.owner).append("; var ")
-                .append(target).append(" = ").append(to.owner).append(";\n");
+        var ref = entryStep || sameSlot ? null : ITEM_REF.matcher(to.owner);
+        SppField refField = ref != null && ref.matches() ? slotType.getSppFieldList().get(Integer.parseInt(ref.group(2))) : null;
+        boolean atRef = refField != null && itemRefIndex(refField) >= 0 && refField.getType() == to.field.getParent()
+                && columnFields.contains(to.field) && typedTransfers && typedSide(from.field) != null
+                && ((SppClass) to.field.getParent()).getRetireCondition() == null;
+        out.append("{ var ").append(source).append(" = ").append(from.owner).append(";");
+        // A-241 k1: a move to a book item's cold columnar reference reads no stable row unless it falls back
+        if (!atRef) out.append(" var ").append(target).append(" = ").append(to.owner).append(";");
+        out.append("\n");
         String word = unwrap(expression) instanceof Reference ? rawWord(expression, scope, scale)
                 : checkedWord(expression, scope, scale);
+        if (atRef && word == null) throw unsupported("hosted.book.coldArrays: a move to " + to.field.getName() + " needs a 64-bit amount");
         if (word != null) {
             String amountWord = "$amount" + temporary++;
             out.append("long ").append(amountWord).append(" = ").append(word).append(";\n")
@@ -1821,14 +1830,10 @@ public final class HostedPushJava {
             out.append(") {\n");
             String helper = wordTransferHelper(from.field, to.field);
             if (entryStep) helper = entryWordTransferHelper(from.field, to.field, helper);
-            var ref = entryStep ? null : ITEM_REF.matcher(to.owner);
-            SppField refField = ref != null && ref.matches() ? slotType.getSppFieldList().get(Integer.parseInt(ref.group(2))) : null;
-            if (refField != null && itemRefIndex(refField) >= 0 && refField.getType() == to.field.getParent()
-                    && columnFields.contains(to.field) && typedTransfers && typedSide(from.field) != null
-                    && ((SppClass) to.field.getParent()).getRetireCondition() == null) {
+            if (atRef) {
                 String at = "$at" + temporary++;
                 out.append("@@TYPED:").append(typedSide(from.field)).append(':').append(javaType((SppClass) to.field.getParent()))
-                        .append("@@int ").append(at).append(" = call.itemRef(").append(ref.group(1)).append(", ")
+                        .append("@@int ").append(at).append(" = ").append(ref.group(1)).append(".colRef(")
                         .append(itemRefIndex(refField)).append(");\nif (").append(at).append(" >= 0) ")
                         .append(atTransferHelper(from.field, to.field)).append("(call, ").append(source).append(", ").append(at)
                         .append(", ").append(amountWord).append(");\nelse @@TYPEDEND@@");
@@ -3564,7 +3569,10 @@ public final class HostedPushJava {
             else out.append("call.debited(row, ").append(slot(field)).append(", amount);\n}\n");
             out.append("static void credit_").append(member).append("(HostedPushInvocation call, ").append(row)
                     .append(" row, long amount) {\n");
-            if (column) {
+            if (column && !coldArrays)
+                out.append("int i = row.column$;\ncall.creditColumn(").append(handle).append(".id(), i, ").append(handle)
+                        .append(".get(i), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
+            else if (column) {
                 out.append("credit_").append(member).append("_at(call, row.column$, amount);\n}\n");
                 out.append("static void credit_").append(member).append("_at(HostedPushInvocation call, int i, long amount) {\n")
                         .append("call.creditColumn(").append(handle).append(".id(), i, ").append(handle)
@@ -3683,9 +3691,37 @@ public final class HostedPushJava {
 
     private static final java.util.regex.Pattern ITEM_REF = java.util.regex.Pattern.compile("\u0002?(\\w+)\\.\u0001C(\\d+)\u0001");
 
+    // A-241 k1: APP hosted.book.coldArrays = true (default false: byte-identical output). The static book item's cold
+    // references to columnar rows keep their column positions in the ring-parallel cols word (set by restoreField, on
+    // the entry thread for a new order), so a typed fill credits slot -> position -> column with no stable-row or
+    // referenced-row dereference; the first other cold reference (OPEX orderId) is the lean key: on the lane round
+    // path the host keeps no stable row per order (the key object sits in the ring's refs), and generated reads of
+    // that field go through cold$<field>() (the refs entry, or the stable row once one exists).
+    private boolean coldArrays;
+    private SppField leanKeyField, leanPriceField, slotLevelKey;
+
+    private void coldArrays() {
+        var settings = domain.getRuleBlock().getHostedSettings();
+        coldArrays = flag(settings, "hosted.book.coldArrays");
+        if (!coldArrays) return;
+        if (slotType == null || columnFields.isEmpty() || !typedTransfers)
+            throw unsupported("hosted.book.coldArrays = true needs hosted.book.layout = static, hosted.rows.layout = columnar"
+                    + " and hosted.atomic.typedTransfers = true");
+        for (var field : slotType.getSppFieldList()) {
+            var slot = slotFields.get(field);
+            if (slot == null || slot.kind != 'C' || field.getArrayDimension() != 0 || itemRefIndex(field) >= 0) continue;
+            if (field.getType() instanceof SppClass || "String".equals(javaType(field.getType()))) { leanKeyField = field; break; }
+            if (!compact(field)) break;
+        }
+        // the cold item price equal to the level price (the host checks it per lean template): read from the ring
+        var price = slotLevelKey == null ? null : slotType.getField(slotLevelKey.getName());
+        if (price != null && slotFields.get(price) != null && slotFields.get(price).kind == 'C' && compact(price) && !wide(price)
+                && scale(price) == scale(slotLevelKey)) leanPriceField = price;
+    }
+
     /** 0 or 1: the k of a cold reference of the book item type to a columnar row type; -1 otherwise. */
     private int itemRefIndex(SppField field) {
-        if (slotType == null || field.getParent() != slotType || !(field.getType() instanceof SppClass type)
+        if (!coldArrays || slotType == null || field.getParent() != slotType || !(field.getType() instanceof SppClass type)
                 || field.getArrayDimension() != 0 || slotFields.get(field) == null || slotFields.get(field).kind != 'C') return -1;
         if (columnFields.stream().noneMatch(column -> column.getParent() == type)) return -1;
         int k = 0;
@@ -3799,7 +3835,7 @@ public final class HostedPushJava {
 
     private static final String SLOTS = "com.servpp.hosted.spi.HostedPushSlots";
     private static final java.util.Set<String> BOOK_KEYS = java.util.Set.of("hosted.book.layout", "hosted.book.items",
-            "hosted.book.band", "hosted.book.tick", "hosted.book.ringCapacity", "hosted.book.cold");
+            "hosted.book.band", "hosted.book.tick", "hosted.book.ringCapacity", "hosted.book.cold", "hosted.book.coldArrays");
     private static final int KEY_WORD = 3, FLAG_WORD = 7;
 
     /** kind: W word, I nullable integer word, H int half, E enum code, B boolean code, C cold (stable row). */
@@ -3852,6 +3888,7 @@ public final class HostedPushJava {
             }
         }
         if (levelKey == null || !compact(levelKey)) throw unsupported("hosted.book: no unique level array keyed by a compact decimal");
+        slotLevelKey = levelKey;
         int scale = scale(levelKey);
         String[] bounds = band.split(":");
         if (bounds.length != 2) throw unsupported("hosted.book.band = low : high: " + band);
@@ -3997,7 +4034,8 @@ public final class HostedPushJava {
             String value;
             switch (slot.kind) {
                 case 'W' -> value = word;
-                case 'C' -> value = name + ".s()." + plainMember(field);
+                case 'C' -> value = (field == leanKeyField || field == leanPriceField && leanKeyField != null) && !assigned
+                        ? name + ".cold$" + plainMember(field) + "()" : name + ".s()." + plainMember(field);
                 case 'I' -> {
                     if (assigned) throw unsupported("hosted.book: direct store to integer slot field " + field.getName());
                     String call = "HostedPushNumbers.integerWord(";
@@ -4076,6 +4114,7 @@ public final class HostedPushJava {
             }
         }
         words.forEach((word, value) -> init.append(" w[at + ").append(word).append("] = ").append(value).append("L;"));
+        if (coldArrays) init.append(" ring.cols[(int) pos & ring.mask] = -1L;");
         out.append("public ").append(row).append("() { super(false);").append(init).append(" }\n")
                 .append("private ").append(row).append("(boolean cursor) { super(cursor); }\n")
                 .append("protected ").append(SLOTS).append(".Row newCursor() { return new ").append(row).append("(true); }\n")
@@ -4134,7 +4173,6 @@ public final class HostedPushJava {
                     out.append(storageType(field)).append(" ").append(member);
                     if (compact(field)) out.append(" = HostedPushNumbers.ABSENT");
                     out.append(";\n");
-                    if (itemRefIndex(field) >= 0) out.append("int ref$").append(member).append(" = -1;\n");
                     if (compact(field))
                         out.append("private void write_").append(member).append("(HostedPushInvocation call, long value) { var t = s(); ")
                                 .append("if (t.").append(member).append(" == value) { call.touchRow(t); return; } call.beforeWord(t, ")
@@ -4201,15 +4239,18 @@ public final class HostedPushJava {
                         .append("_hi; out[1] = t.").append(member).append("_lo; return 2; }\n");
         }
         out.append("default: return 0; } }\n");
-        var refs = fields.stream().filter(field -> itemRefIndex(field) >= 0).toList();
-        if (!refs.isEmpty()) {
-            out.append("public long columnRefs() { var t = s(); return ");
-            for (var field : refs) {
-                int k = itemRefIndex(field);
-                out.append(k == 0 ? "(t.ref$" + plainMember(field) + " & 0xFFFFFFFFL)" : " | (long) t.ref$" + plainMember(field) + " << 32");
-            }
-            if (refs.size() == 1) out.append(" | 0xFFFFFFFF00000000L");
-            out.append("; }\n");
+        if (leanKeyField != null) {
+            String member = plainMember(leanKeyField), keyType = javaType(leanKeyField.getType());
+            out.append("public int leanKey() { return ").append(slot(leanKeyField)).append("; }\n")
+                    .append(keyType).append(" cold$").append(member).append("() { if (!cursor) return ").append(member)
+                    .append("; Object o = ring.refs[(int) pos & ring.mask]; return o instanceof ").append(row)
+                    .append(" t ? t.").append(member).append(" : (").append(keyType).append(") o; }\n");
+        }
+        if (leanKeyField != null && leanPriceField != null) {
+            String member = plainMember(leanPriceField);
+            out.append("long cold$").append(member).append("() { if (!cursor) return ").append(member)
+                    .append("; return ring.refs[(int) pos & ring.mask] instanceof ").append(row).append(" t ? t.").append(member)
+                    .append(" : ring.price; }\n");
         }
         out.append("@SuppressWarnings(\"unchecked\") public void restoreField(int slot, Object value) { var t = s(); switch (slot) {\n");
         for (var field : fields) {
@@ -4229,8 +4270,8 @@ public final class HostedPushJava {
                 default -> {
                     out.append(restoreAssignment("t.", field));
                     if (itemRefIndex(field) >= 0)
-                        out.append(" t.ref$").append(member).append(" = value == null ? -1 : ((").append(javaType(field.getType()))
-                                .append(") value).column$;");
+                        out.append(" t.colRefSet(").append(itemRefIndex(field)).append(", value == null ? -1 : ((")
+                                .append(javaType(field.getType())).append(") value).column$);");
                 }
             }
             out.append(" return;\n");
