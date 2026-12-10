@@ -306,7 +306,7 @@ public final class SppTestRun implements AutoCloseable {
         String objectId = keys.size() == 1 ? keys.getFirst().toString()
                 : com.servpp.service.repository.CompositeObjectId.encode(keys);
         var repository = (JdbcObjectRepository) app.runtime.objectRepository();
-        repository.getStore().find(type, objectId).ifPresent(snapshot ->
+        repository.find(type, objectId).ifPresent(snapshot ->
                 com.servpp.service.repository.RepositoryParticipantSnapshots.loaded(participant, repository, snapshot));
     }
 
@@ -658,8 +658,8 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private JsonNode storedEntity(String entity, String key, String firstPath) {
-        var store = ((JdbcObjectRepository) app.runtime.objectRepository()).getStore();
-        var snapshots = new ArrayList<>(store.findByType(canonicalType(entity)));
+        var repository = (JdbcObjectRepository) app.runtime.objectRepository();
+        var snapshots = new ArrayList<>(repository.storedSnapshots(canonicalType(entity)));
         if (snapshots.isEmpty()) throw fail("expect " + entity + (key == null ? "" : " " + key) + "." + firstPath,
                 "a stored " + entity, "no stored " + entity + " at all");
         JsonNode chosen = null; String objectId = null; int matches = 0;
@@ -689,9 +689,7 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private String canonicalType(String entity) {
-        var store = ((JdbcObjectRepository) app.runtime.objectRepository()).getStore();
-        for (var snapshot : store.findAll()) if (snapshot.objectType().equalsIgnoreCase(entity)) return snapshot.objectType();
-        return entity;
+        return ((JdbcObjectRepository) app.runtime.objectRepository()).storedTypeName(entity);
     }
 
     private static boolean compare(JsonNode actual, String op, Object expected) {
