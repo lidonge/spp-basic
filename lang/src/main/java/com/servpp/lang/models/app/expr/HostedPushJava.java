@@ -3347,6 +3347,7 @@ public final class HostedPushJava {
      */
     private String laneMethods(List<String> serviceOrder, String methodText) {
         var dispatch = new StringBuilder();
+        var indexes = new StringBuilder();
         var bodies = new StringBuilder();
         for (String name : publishableBook) {
             String plain = javaName(name);
@@ -3418,9 +3419,11 @@ public final class HostedPushJava {
             for (String parameter : parameters) bodies.append(", ").append(parameter);
             bodies.append(");\n}\n");
             dispatch.append("case ").append(index).append(": return lane_").append(plain).append("(call, refs, argumentsAt);\n");
+            indexes.append("if (").append(quote(name)).append(".equals(service)) return ").append(index).append(";\n");
         }
         if (dispatch.isEmpty()) return "";
         return "    public boolean typedLanes() { return true; }\n"
+                + "    public int laneIndex(String service) {\n" + indexes + "return -1;\n}\n"
                 + "    public HostedPushRow laneEntry(int service, HostedPushInvocation call, Object[] refs, int argumentsAt) {\n"
                 + "switch (service) {\n" + dispatch + "default: return null;\n}\n}\n" + bodies;
     }
