@@ -320,7 +320,7 @@ public class BasicCompilerTest {
     }
 
     @Test
-    public void enumFallbackKeywordsAreReservedAndEachCanBeAssignedOnce() throws Exception {
+    public void enumFallbackMarkersAreRejectedWhenMisusedAndEachCanBeAssignedOnce() throws Exception {
         Path source = temporary.newFolder().toPath();
         for (String declaration : java.util.List.of(
                 "Enum Choice { FIRST:other, SECOND:other }",
@@ -331,7 +331,6 @@ public class BasicCompilerTest {
                 "Enum Choice { FIRST:\"01\",\"02\", SECOND:\"02\" }",
                 "Enum Choice { FIRST:\"01\",\"01\" }",
                 "Enum Choice { FIRST:\"01\",\"SECOND\", SECOND }",
-                "Role Facts { String other; }",
                 "Role Facts { String null; }")) {
             Files.writeString(source.resolve("choices.spp"), "domain choices; " + declaration);
             assertThrows(declaration, MojoExecutionException.class,

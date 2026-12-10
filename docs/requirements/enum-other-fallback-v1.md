@@ -29,8 +29,9 @@ atomic calculate selectAccountRoute(Account, AccountRoute) {
 }
 ```
 
-An enum can declare one `other` member and one `null` member. Both
-markers are reserved language keywords. A quoted string is a wire
+An enum can declare one `other` member and one `null` member. `null` is a
+reserved literal; `other` is a marker only after the second colon of a member
+(`FIRST:"01":other`), and is otherwise an ordinary name (a field or an enum value). A quoted string is a wire
 alias. A member can accept multiple quoted aliases separated by commas.
 When a member also declares a fallback marker, the aliases come first.
 Every alias must identify a single member. Generated JSON and typed JDBC
