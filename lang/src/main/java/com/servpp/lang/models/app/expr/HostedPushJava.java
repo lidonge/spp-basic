@@ -3980,6 +3980,40 @@ public final class HostedPushJava {
             String item = carry.group(1);
             var itemCreate = java.util.regex.Pattern.compile("(?m)^(\\w+) " + item + " = call\\.create\\(new (\\w+)\\(\\)\\);$").matcher(body);
             if (!itemCreate.find() || !itemCreate.group(1).equals(itemCreate.group(2))) continue;
+            // A-241 life2: a nullable integer input copied whole into an integer slot word of the item ('I') goes
+            // through two lane longs instead of a boxed Long on the bound request row (same null check, same word)
+            if (slotType != null && itemCreate.group(1).equals("Row_" + slotType.getName())) {
+                var copy = java.util.regex.Pattern.compile("(?m)^call\\.writeField\\(" + item
+                        + ", (\\d+), Objects\\.requireNonNull\\((\\w+)\\.field_(\\w+)\\)\\);$").matcher(body);
+                var rewritten = new StringBuilder();
+                while (copy.find()) {
+                    int fieldSlot = Integer.parseInt(copy.group(1));
+                    String row = copy.group(2), fieldName = copy.group(3), source = row + ".field_" + fieldName;
+                    SlotField target = null;
+                    for (var slotEntry : slotFields.entrySet())
+                        if (slot(slotEntry.getKey()) == fieldSlot && slotType.getField(slotEntry.getKey().getName()) == slotEntry.getKey()) target = slotEntry.getValue();
+                    var input = java.util.regex.Pattern.compile("(?m)^\\{ Object value = call\\.input\\((\\d+)\\); "
+                            + java.util.regex.Pattern.quote(source) + " = HostedPushNumbers\\.longValue\\(value\\); \\}$").matcher(bound);
+                    boolean single = body.split(java.util.regex.Pattern.quote(source), -1).length == 2
+                            && bound.toString().split(java.util.regex.Pattern.quote(source), -1).length == 2;
+                    if (target == null || target.kind() != 'I' || !created.contains(row) || !single || !input.find()) {
+                        copy.appendReplacement(rewritten, java.util.regex.Matcher.quoteReplacement(copy.group()));
+                        continue;
+                    }
+                    String lanePresent = "lane.p$" + fieldName, laneValue = "lane.l$" + fieldName;
+                    lane.append("long l$").append(fieldName).append(";\nboolean p$").append(fieldName).append(";\n");
+                    String bind = lanePresent + " = call.inputPresent(" + input.group(1) + "); " + laneValue + " = " + lanePresent
+                            + " ? call.inputLong(" + input.group(1) + ") : 0L;";
+                    String boundText = bound.toString();
+                    bound.setLength(0);
+                    bound.append(boundText, 0, input.start()).append(bind).append(boundText.substring(input.end()));
+                    copy.appendReplacement(rewritten, java.util.regex.Matcher.quoteReplacement("if (!" + lanePresent
+                            + ") throw new NullPointerException(); call.touchRow(" + item + "); " + item + ".w[" + item + ".at + "
+                            + target.word() + "] = " + laneValue + ";"));
+                }
+                copy.appendTail(rewritten);
+                body = rewritten.toString();
+            }
             lane.append("final ").append(itemCreate.group(1)).append(" item = new ").append(itemCreate.group(1)).append("();\n}\n");
             body = body.substring(0, itemCreate.start()) + itemCreate.group(1) + " " + item
                     + " = call.create(lane.item.laneReset());" + body.substring(itemCreate.end());
