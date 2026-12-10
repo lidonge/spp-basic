@@ -89,13 +89,34 @@ public final class MaterializedRolePerformers {
         try {
             for (Class<?> type : definition.entities()) {
                 Object entity = previous.stream().filter(type::isInstance).findFirst().orElse(null);
-                if (entity == null) entity = type.getConstructor().newInstance();
+                if (entity == null) {
+                    var constructor = CONSTRUCTORS.get(type);
+                    if (constructor == null) throw new NoSuchMethodException(type.getName() + ".<init>()");
+                    entity = constructor.newInstance();
+                }
                 entities.put(type.getSimpleName(),entity);
             }
-            definition.mapper().getClass().getMethod("roleToEntity",definition.role(),Map.class).invoke(definition.mapper(),role,entities);
+            roleToEntity(definition).invoke(definition.mapper(),role,entities);
             RoleIdentityContext.attachPerformers(role,definition.role().getSimpleName(),entities.values().toArray());
             return entities;
         } catch (ReflectiveOperationException failure) { throw new IllegalStateException("ROLE_ENTITY_MAPPING_FAILED",failure); }
+    }
+    /** Reflective lookups repeated on every materialization, resolved once per class. */
+    private static final ClassValue<java.lang.reflect.Constructor<?>> CONSTRUCTORS = new ClassValue<>() {
+        @Override protected java.lang.reflect.Constructor<?> computeValue(Class<?> type) {
+            try { return type.getConstructor(); }
+            catch (NoSuchMethodException absent) { return null; }
+        }
+    };
+    private static final Map<List<Class<?>>, java.lang.reflect.Method> ROLE_TO_ENTITY = new java.util.concurrent.ConcurrentHashMap<>();
+    private static java.lang.reflect.Method roleToEntity(Definition definition) throws NoSuchMethodException {
+        var key = List.<Class<?>>of(definition.mapper().getClass(), definition.role());
+        var method = ROLE_TO_ENTITY.get(key);
+        if (method == null) {
+            method = definition.mapper().getClass().getMethod("roleToEntity", definition.role(), Map.class);
+            ROLE_TO_ENTITY.put(key, method);
+        }
+        return method;
     }
     public static void bind(List<Definition> definitions,Object[] roots) {
         Set<Object> visited=Collections.newSetFromMap(new IdentityHashMap<>());

@@ -83,10 +83,11 @@ public class ObjectSnapshotTransactionParticipant implements ArgumentAwareTransa
             return result;
         }
         try {
-            Object copy = value.getClass().getDeclaredConstructor().newInstance();
+            Shape shape = SHAPES.get(value.getClass());
+            if (shape.constructor() == null) throw shape.missing();
+            Object copy = shape.constructor().newInstance();
             visited.put(value, copy);
-            for (Field field : fieldsOf(value.getClass())) {
-                field.setAccessible(true);
+            for (Field field : shape.fields()) {
                 field.set(copy, copy(field.get(value), visited));
             }
             return copy;
@@ -138,8 +139,7 @@ public class ObjectSnapshotTransactionParticipant implements ArgumentAwareTransa
             return;
         }
         try {
-            for (Field field : fieldsOf(target.getClass())) {
-                field.setAccessible(true);
+            for (Field field : SHAPES.get(target.getClass()).fields()) {
                 Object targetValue = field.get(target);
                 Object snapshotValue = field.get(snapshot);
                 if (canRestoreInPlace(targetValue, snapshotValue)) {
@@ -161,7 +161,24 @@ public class ObjectSnapshotTransactionParticipant implements ArgumentAwareTransa
                 && (!target.getClass().isArray() || Array.getLength(target) == Array.getLength(snapshot));
     }
 
-    private List<Field> fieldsOf(Class<?> type) {
+    /** Per-class copy plan: the no-argument constructor and the opened instance fields, looked up once. */
+    private record Shape(java.lang.reflect.Constructor<?> constructor, ReflectiveOperationException failure, Field[] fields) {
+        ReflectiveOperationException missing() { return failure; }
+    }
+
+    private static final ClassValue<Shape> SHAPES = new ClassValue<>() {
+        @Override protected Shape computeValue(Class<?> type) {
+            java.lang.reflect.Constructor<?> constructor = null;
+            ReflectiveOperationException failure = null;
+            try { constructor = type.getDeclaredConstructor(); }
+            catch (NoSuchMethodException absent) { failure = absent; }
+            List<Field> fields = fieldsOf(type);
+            for (Field field : fields) field.setAccessible(true);
+            return new Shape(constructor, failure, fields.toArray(Field[]::new));
+        }
+    };
+
+    private static List<Field> fieldsOf(Class<?> type) {
         List<Field> fields = new ArrayList<>();
         Class<?> current = type;
         while (current != null && current != Object.class) {
