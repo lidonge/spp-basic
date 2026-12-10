@@ -23,7 +23,7 @@ atomic check checkInterestPeriod(InterestPeriod) {
 atomic check checkBankDate(BankDate) {
     require(start.encoded != null && start.encoded != 0, RejectionCode.EEC28);
     require(start.encoded >= 10000101 && start.encoded <= 99991231, RejectionCode.EE374);
-    require(isGregorianDate(start.encoded), RejectionCode.EE374);
+    require(isDate((start.encoded / 10000).roundDown(0), (start.encoded % 10000 / 100).roundDown(0), start.encoded % 100), RejectionCode.EE374);
 }
 
 atomic check checkBankDays(BankDate, PeriodEnd, InterestCalendar) {
@@ -61,10 +61,10 @@ Role InterestCalendar {
 }
 
 atomic calculate decodeBankDate(BankDate) {
-    start.year = dateYear(start.encoded);
-    start.month = dateMonth(start.encoded);
-    start.day = dateDay(start.encoded);
-    start.epochDay = dateEpochDay(start.encoded);
+    start.year = (start.encoded / 10000).roundDown(0);
+    start.month = (start.encoded % 10000 / 100).roundDown(0);
+    start.day = start.encoded % 100;
+    start.epochDay = (Date(start.year, start.month, start.day) - Date(1970, 1, 1)) / 1 day;
 }
 
 atomic calculate calculateBankDays(BankDate, PeriodEnd, InterestCalendar, InterestPeriod) {

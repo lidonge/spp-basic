@@ -74,7 +74,7 @@ atomic check checkAccrualDates(
     AgreementBand[]
 ) {
     require(
-        isGregorianDate(depositAccrualState.lastProductDate) && isGregorianDate(businessDay.date),
+        isDate((depositAccrualState.lastProductDate / 10000).roundDown(0), (depositAccrualState.lastProductDate % 10000 / 100).roundDown(0), depositAccrualState.lastProductDate % 100) && isDate((businessDay.date / 10000).roundDown(0), (businessDay.date % 10000 / 100).roundDown(0), businessDay.date % 100),
         RejectionCode.EE374
     );
     require(depositAccrualState.lastProductDate <= businessDay.date, RejectionCode.E1175);
@@ -84,8 +84,8 @@ atomic check checkAccrualDates(
             || interestCalendar.convention == "360360",
         RejectionCode.EEC28
     );
-    require(agreementTerm.effectiveDate == 0 || isGregorianDate(agreementTerm.effectiveDate), RejectionCode.EE374);
-    require(agreementTerm.cancelDate == 0 || isGregorianDate(agreementTerm.cancelDate), RejectionCode.EE374);
+    require(agreementTerm.effectiveDate == 0 || isDate((agreementTerm.effectiveDate / 10000).roundDown(0), (agreementTerm.effectiveDate % 10000 / 100).roundDown(0), agreementTerm.effectiveDate % 100), RejectionCode.EE374);
+    require(agreementTerm.cancelDate == 0 || isDate((agreementTerm.cancelDate / 10000).roundDown(0), (agreementTerm.cancelDate % 10000 / 100).roundDown(0), agreementTerm.cancelDate % 100), RejectionCode.EE374);
     int expected = 5;
     for (AgreementBand band : agreementBands) {
         require(band.slot == expected && band.threshold >= 0, RejectionCode.INVALID_AGREEMENT_BANDS);
