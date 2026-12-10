@@ -95,6 +95,8 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     }
 
     private final Map<QuantumAttribute, String> createdIds = new LinkedHashMap<>();
+    /** APP {@code attribute X.q account X.key;}: the business account field of a position, read directly. */
+    private Map<QuantumAttribute, String> accountKeys = Map.of();
     /** Identities resolved from the call arguments during one execution; key facts do not change inside a quantum update. */
     private final Map<QuantumAttribute, String> resolvedObjectIds = new java.util.HashMap<>();
     private int scalarAttributeCount;
@@ -145,6 +147,17 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
                         actualProperty(argumentIndex, propertyName)),
                 argumentIndex, propertyName, null));
         scalarAttributeCount++;
+        return this;
+    }
+
+    /**
+     * APP key {@code attribute Owner.quantity account Owner.field;}: the business account of the attribute added last
+     * is the declared field of its owner (no role-identity resolution; the field is the account's business key, and
+     * the technical layer maps it to the technical account number).
+     */
+    public QuantumConservationParticipant accountKey(String property) {
+        if (accountKeys.isEmpty()) accountKeys = new java.util.IdentityHashMap<>();
+        accountKeys.put(attributes.get(attributes.size() - 1), Objects.requireNonNull(property, "property"));
         return this;
     }
 
@@ -764,9 +777,21 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         if (booked != null) return booked;
         String resolved = resolvedObjectIds.get(attribute);
         if (resolved != null) return resolved;
-        resolved = resolveObjectId(attribute);
+        resolved = declaredAccount(attribute);
+        if (resolved == null) resolved = resolveObjectId(attribute);
         resolvedObjectIds.put(attribute, resolved);
         return resolved;
+    }
+
+    /** The declared business account of the position, or null when none is declared or the field is empty. */
+    private String declaredAccount(QuantumAttribute attribute) {
+        String property = accountKeys.get(attribute);
+        if (property == null || !attribute.isArgumentProperty()) return null;
+        Object owner = participant(attribute);
+        Object value = owner == null ? null : com.servpp.service.repository.ObjectPropertyAccess.read(owner, property);
+        if (value == null) return null;
+        String text = value.toString();
+        return text.isBlank() ? null : text;
     }
 
     private String resolveObjectId(QuantumAttribute attribute) {

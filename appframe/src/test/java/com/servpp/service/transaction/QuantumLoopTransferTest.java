@@ -151,6 +151,37 @@ public class QuantumLoopTransferTest {
         assertEquals("B", openings.get(0)[1]);
     }
 
+    /** APP {@code attribute Position.pieces account Position.id;}: the declared field is the business account. */
+    private static final class MoveOneByAccount implements AtomicService, com.servpp.service.runtime.QuantumServiceMetadataProvider {
+        private final MoveOne body = new MoveOne();
+        @Override public Object execute(Object... arguments) { return body.execute(arguments); }
+        @Override public List<String> getQuantumAttributeIds() { return List.of("Position.pieces"); }
+        @Override public boolean hasQuantumTransfers() { return true; }
+        @Override public String getName() { return "moveOneByAccount"; }
+        @Override public String getTransactionResourceId() { return "ledger"; }
+        @Override public TransactionMode getTransactionMode() { return TransactionMode.QUANTUM; }
+
+        @Override
+        public TransactionParticipant getTransactionParticipant() {
+            return new QuantumConservationParticipant("ledger")
+                    .conserveArgument(0, "g", "Position.pieces", "pieces").accountKey("id")
+                    .conserveArgument(1, "g", "Position.pieces", "pieces").accountKey("id")
+                    .resolveObjectIdentities((type, arguments) -> {
+                        throw new AssertionError("a declared account key needs no identity resolution");
+                    });
+        }
+    }
+
+    @Test
+    public void aDeclaredAccountKeyIsTheBusinessAccountWithoutIdentityResolution() {
+        Position created = unset("B-7");
+        new DefaultTransactionManager().execute(List.of(executor(new MoveOneByAccount(), new Position("A-1", "10"), created)));
+        assertEquals(0, created.pieces.compareTo(new BigDecimal("4")));
+        var boundary = DefaultTransactionManager.getLastContext().getQuantumEntanglementBoundary();
+        assertEquals("B-7", boundary.getOpenings().get(0)[1]);
+        assertTrue(boundary.getRecords().stream().anyMatch(record -> record.getObjectId().equals("A-1")));
+    }
+
     @Test
     public void anUnsetQuantumOfANewMemberOfACollectionIsZero() {
         List<Position> givers = positions("A", "10");

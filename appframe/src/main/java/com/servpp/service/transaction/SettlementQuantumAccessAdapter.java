@@ -39,6 +39,12 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
     private final String namespace;
     private final Map<String, QuantumDefinition> definitions;
     private final int notReceivedRetries;
+    /**
+     * The technical layer's account numbers: business position -> technical account number, learned once per
+     * position from the store (the number is born with the binding). Absent numbers are asked again later.
+     */
+    private final java.util.concurrent.ConcurrentHashMap<LogicalQuantumKey, Long> accountNumbers =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     public SettlementQuantumAccessAdapter(QuantumSettlementService service, String namespace,
                                           Map<String, QuantumDefinition> definitionsByAttribute) {
@@ -398,7 +404,8 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                     entry.getValue().stripTrailingZeros().toPlainString(),
                     interval == null ? Optional.empty() : Optional.of(new QuantumMutation.Interval(
                             interval[0] == null ? null : interval[0].stripTrailingZeros().toPlainString(),
-                            interval[1] == null ? null : interval[1].stripTrailingZeros().toPlainString()))));
+                            interval[1] == null ? null : interval[1].stripTrailingZeros().toPlainString())),
+                    accountNumber(entry.getKey(), definition)));
         }
         if (mutations.isEmpty() && transfers.isEmpty()) {
             return Optional.empty();
@@ -416,6 +423,15 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 operation == Operation.SETTLE ? Optional.empty() : Optional.of(original),
                 boundary.getServiceId(), transfers.isEmpty() ? SettlementCommand.deriveShape(mutations)
                         : SettlementCommand.AtomicGroupShape.NETTED, mutations, transfers));
+    }
+
+    /** The position's technical account number, asked from the store once and then carried; -1 when it has none. */
+    long accountNumber(LogicalQuantumKey key, QuantumDefinition definition) {
+        Long known = accountNumbers.get(key);
+        if (known != null) return known;
+        long number = service.accountNumber(key, definition);
+        if (number >= 0) accountNumbers.put(key, number);
+        return number < 0 ? -1 : number;
     }
 
     private void requireNamespace() {
