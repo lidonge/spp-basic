@@ -578,6 +578,12 @@ public class JdbcObjectRepository implements ObjectRepository {
         }
     }
 
+    /** True when {@code type} is a version-column table and its row exists (read under lock when asked). */
+    public boolean versionedRowExists(String type, String id, boolean lock) {
+        if (!mapped(type) || !appDdlCatalog.tableForBusinessType(type).orElseThrow().versioned()) return false;
+        return physicalRow(type, id, lock).isPresent();
+    }
+
     boolean mapped(String type) {
         return appDdlObjectTableReader != null && appDdlCatalog.tableForBusinessType(type).isPresent();
     }
