@@ -62,6 +62,18 @@ only.
 The 64-bit declaration is the base for most keys below. Columnar rows,
 typed transfers and static-book slot words all need 64-bit quantum fields.
 
+**Word arithmetic (a runtime rule, not a key).** Under `as long(P,S)`, a
+product, rescale or round of 64-bit operands forms the full product with one
+`multiplyHigh` and one plain multiply. When the product fits one signed word,
+the division by `10^k` is one reciprocal multiplication. Otherwise the 128-bit
+intermediate is divided by `10^k` with a precomputed reciprocal. No hardware
+division runs on either path. Only scale differences above 18 places take the
+exact `BigDecimal` path. Every rounding mode gives the same value, and the same
+`DECIMAL_OVERFLOW`, as the plain division. This was checked on 24 million
+random and edge-case operands, against the previous implementation and against
+`BigDecimal`. A division by a runtime decimal (not a power of ten) still uses
+the hardware divider.
+
 ## Static book
 
 | Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
