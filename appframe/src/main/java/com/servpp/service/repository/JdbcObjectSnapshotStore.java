@@ -39,6 +39,7 @@ public class JdbcObjectSnapshotStore {
     private final String createTransactionArchiveResourcePhaseIndexSql;
     private final String deleteOneSql;
     private final String insertOneSql;
+    private final String rewriteOneSql;
     private final String insertTransactionHistorySql;
     private final String archiveTransactionHistoryBeforeSql;
     private final String archiveTransactionHistoryByResourceBeforeSql;
@@ -129,6 +130,11 @@ public class JdbcObjectSnapshotStore {
                 insert into %s (
                     object_type, object_id, payload_json, updated_at, revision_token, composite_key
                 ) values (?, ?, ?, ?, ?, ?)
+                """.formatted(this.tableName);
+        this.rewriteOneSql = """
+                update %s
+                   set payload_json = ?, updated_at = ?, revision_token = ?, composite_key = ?
+                 where object_type = ? and object_id = ?
                 """.formatted(this.tableName);
         this.insertTransactionHistorySql = """
                 insert into %s (
@@ -752,21 +758,31 @@ public class JdbcObjectSnapshotStore {
     }
 
     private void save(Connection connection, String objectType, String objectId, Object value) throws SQLException {
-        try (PreparedStatement delete = connection.prepareStatement(deleteOneSql);
-             PreparedStatement insert = connection.prepareStatement(insertOneSql)) {
-            String payloadJson = serializer.apply(value);
-            Timestamp updatedAt = Timestamp.from(Instant.now());
-            delete.setString(1, objectType);
-            delete.setString(2, objectId);
-            delete.executeUpdate();
-
+        String payloadJson = serializer.apply(value);
+        Timestamp updatedAt = Timestamp.from(Instant.now());
+        String revision = UUID.randomUUID().toString();
+        // Rewrite the row in place and insert only when it is absent: the same final row as delete + insert (every
+        // column is written), one statement instead of two for an existing snapshot.
+        int rewritten;
+        try (PreparedStatement rewrite = connection.prepareStatement(rewriteOneSql)) {
+            rewrite.setString(1, payloadJson);
+            rewrite.setTimestamp(2, updatedAt);
+            rewrite.setString(3, revision);
+            rewrite.setString(4, CompositeObjectId.lookupKey(objectId));
+            rewrite.setString(5, objectType);
+            rewrite.setString(6, objectId);
+            rewritten = rewrite.executeUpdate();
+        }
+        if (rewritten == 0) try (PreparedStatement insert = connection.prepareStatement(insertOneSql)) {
             insert.setString(1, objectType);
             insert.setString(2, objectId);
             insert.setString(3, payloadJson);
             insert.setTimestamp(4, updatedAt);
-            insert.setString(5, UUID.randomUUID().toString());
+            insert.setString(5, revision);
             insert.setString(6, CompositeObjectId.lookupKey(objectId));
             insert.executeUpdate();
+        }
+        {
 
             if (TRANSACTION_SNAPSHOT_TYPE.equals(objectType)) {
                 saveTransactionHistory(connection, objectType, objectId, value, payloadJson, updatedAt);
