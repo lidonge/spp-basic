@@ -161,6 +161,9 @@ public final class ParticipantCollections {
     }
 
     // Fused chains over a[cond].field.terminal: one loop, no intermediate array. A null predicate matches every element.
+    /** Passes a local into a predicate by value, so the predicate never captures a mutable variable. */
+    public static <A, R> R let(A value, java.util.function.Function<A, R> body) { return body.apply(value); }
+
     private static <T> List<T> view(T[] values) { return values == null ? null : Arrays.asList(values); }
 
     /** a[cond].first: the first match, or null when nothing matches (the same no-value result as a.first of an empty array). */

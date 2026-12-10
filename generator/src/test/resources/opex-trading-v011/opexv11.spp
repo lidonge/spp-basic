@@ -119,7 +119,7 @@ Role Remainder {
 Role CancelTicket short ticket { String(64) cancelled; }
 
 quantum update recordBuy(OrderRequest, TraderContract, Position, Settlement, MarketAccount) {
-    BookQueue level = market.bids[price = request.price].first;
+    BookQueue level = market.bids[price == request.price].first;
     if (level == null) {
         level = new BookQueue();
         level.price = request.price;
@@ -144,7 +144,7 @@ quantum update recordBuy(OrderRequest, TraderContract, Position, Settlement, Mar
 }
 
 quantum update recordSell(OrderRequest, TraderContract, Position, Settlement, MarketAccount) {
-    BookQueue level = market.asks[price = request.price].first;
+    BookQueue level = market.asks[price == request.price].first;
     if (level == null) {
         level = new BookQueue();
         level.price = request.price;
@@ -170,9 +170,9 @@ quantum update recordSell(OrderRequest, TraderContract, Position, Settlement, Ma
 
 quantum update cancelOrder(CancelRequest, MarketAccount, CancelTicket) {
     ticket.cancelled = null;
-    BookQueue level = (cancellation.side == OrderSide.BUY ? market.bids : market.asks)[price = cancellation.price].first;
+    BookQueue level = (cancellation.side == OrderSide.BUY ? market.bids : market.asks)[price == cancellation.price].first;
     if (level != null) {
-        QueueItem item = level.items[orderId = cancellation.orderId].first;
+        QueueItem item = level.items[orderId == cancellation.orderId].first;
         if (item != null && item.pay.trader == cancellation.trader) {
             if (item.side == OrderSide.BUY) {
                 BigDecimal remaining = -item.qty;

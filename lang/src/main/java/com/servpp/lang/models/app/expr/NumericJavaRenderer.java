@@ -485,7 +485,8 @@ public final class NumericJavaRenderer {
         if (array.textMember != null) return TEXT + "." + array.textMember + "(" + expression(array.source) + ")";
         if (array.dateMember != null) return DATES + "." + array.dateMember + "(" + expression(array.source) + ")";
         var chain = CollectionChain.of(array);
-        return chain.java(expression(chain.base), chain.filter == null ? null : condition(chain.filter.condition));
+        String rendered = chain.java(expression(chain.base), chain.filter == null ? null : condition(chain.filter.condition));
+        return chain.filter == null ? rendered : CollectionChain.captureLocals(CollectionChain.RUNTIME, "$sppLocal_", rendered);
     }
 
     private String arrayChange(IExpression array, IExpression element, String operator, SppField policy) {

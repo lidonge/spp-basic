@@ -870,6 +870,8 @@ public class SpringTargetTest {
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
     }
 
+    static void verifyProject(Path project) throws Exception { new SpringTargetTest().verify(project); }
+
     private void verify(Path project) throws Exception {
         String repository = System.getProperty("maven.repo.local");
         var command = new java.util.ArrayList<>(List.of("mvn", "-B", "verify"));

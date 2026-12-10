@@ -1081,6 +1081,7 @@ public final class BusinessCalculationValidator {
         array.setReturnType(switch (array.member) {
             case "length" -> new SppCompilationUnit("int");
             case "exists", "empty" -> new SppCompilationUnit("boolean");
+            case "sum" -> new SppCompilationUnit("decimal");
             default -> array.source.getReturnType();
         });
         array.field = new SppLocalVar(array.getReturnType(), array.member);
@@ -1156,6 +1157,7 @@ public final class BusinessCalculationValidator {
                 return new SppLocalVar(switch (parts[i]) {
                     case "length" -> new SppCompilationUnit("int");
                     case "exists", "empty" -> new SppCompilationUnit("boolean");
+                    case "sum" -> new SppCompilationUnit("decimal");
                     default -> current.getType();
                 }, "$collection." + parts[i]);
             }

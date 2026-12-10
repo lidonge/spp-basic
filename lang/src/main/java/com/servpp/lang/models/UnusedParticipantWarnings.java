@@ -100,12 +100,15 @@ final class UnusedParticipantWarnings {
     static void expression(IExpression expression, Set<String> used) {
         if (expression instanceof Reference reference) {
             // Resolved lexical locals must not count as formal participants.
-            if (!(reference instanceof CalculationReference calculation && calculation.local)) {
+            if (!(reference instanceof CalculationReference calculation && (calculation.local || calculation.filterReceiver != null))) {
                 path(reference.getValue(), used);
             }
         } else if (expression instanceof IOperationExpression operation) {
             expression(operation.getLeft(), used);
             expression(operation.getRight(), used);
+        } else if (expression instanceof ArrayExpression array) {
+            expression(array.source, used);
+            expression(array.condition, used);
         } else if (expression instanceof EnumConstruction construction) {
             expression(construction.getCode(), used);
         } else if (expression instanceof CalculationFunction function) {

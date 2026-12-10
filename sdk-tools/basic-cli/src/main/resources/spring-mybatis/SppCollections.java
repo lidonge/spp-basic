@@ -64,4 +64,107 @@ public final class SppCollections {
     public static <T> T last(T[] values) {
         return last(iterable(values));
     }
+    /** Passes a local into a predicate by value, so the predicate never captures a mutable variable. */
+    public static <A, R> R let(A value, java.util.function.Function<A, R> body) { return body.apply(value); }
+
+    private static <T> List<T> view(T[] values) { return values == null ? null : java.util.Arrays.asList(values); }
+
+    public static <T> List<T> filter(List<T> values, java.util.function.Predicate<T> condition) {
+        var result = new java.util.ArrayList<T>();
+        if (values == null) return result;
+        for (int i = 0, n = values.size(); i < n; i++) { T item = values.get(i); if (condition == null || condition.test(item)) result.add(item); }
+        return result;
+    }
+    public static <T> List<T> filter(T[] values, java.util.function.Predicate<T> condition) { return filter(view(values), condition); }
+
+    public static <T> T first(List<T> values, java.util.function.Predicate<T> condition) {
+        if (values == null) return null;
+        for (int i = 0, n = values.size(); i < n; i++) { T item = values.get(i); if (condition == null || condition.test(item)) return item; }
+        return null;
+    }
+    public static <T> T first(T[] values, java.util.function.Predicate<T> condition) { return first(view(values), condition); }
+
+    public static <T> T last(List<T> values, java.util.function.Predicate<T> condition) {
+        if (values == null) return null;
+        for (int i = values.size() - 1; i >= 0; i--) { T item = values.get(i); if (condition == null || condition.test(item)) return item; }
+        return null;
+    }
+    public static <T> T last(T[] values, java.util.function.Predicate<T> condition) { return last(view(values), condition); }
+
+    public static <T, R> R firstOf(List<T> values, java.util.function.Predicate<T> condition, java.util.function.Function<T, R> field) {
+        T item = first(values, condition);
+        return item == null ? null : field.apply(item);
+    }
+    public static <T, R> R firstOf(T[] values, java.util.function.Predicate<T> condition, java.util.function.Function<T, R> field) { return firstOf(view(values), condition, field); }
+
+    public static <T, R> R lastOf(List<T> values, java.util.function.Predicate<T> condition, java.util.function.Function<T, R> field) {
+        T item = last(values, condition);
+        return item == null ? null : field.apply(item);
+    }
+    public static <T, R> R lastOf(T[] values, java.util.function.Predicate<T> condition, java.util.function.Function<T, R> field) { return lastOf(view(values), condition, field); }
+
+    public static <T> boolean exists(List<T> values, java.util.function.Predicate<T> condition) {
+        if (values == null) return false;
+        for (int i = 0, n = values.size(); i < n; i++) if (condition == null || condition.test(values.get(i))) return true;
+        return false;
+    }
+    public static <T> boolean exists(T[] values, java.util.function.Predicate<T> condition) { return exists(view(values), condition); }
+
+    public static <T> int count(List<T> values, java.util.function.Predicate<T> condition) {
+        if (values == null) return 0;
+        int count = 0;
+        for (int i = 0, n = values.size(); i < n; i++) if (condition == null || condition.test(values.get(i))) count++;
+        return count;
+    }
+    public static <T> int count(T[] values, java.util.function.Predicate<T> condition) { return count(view(values), condition); }
+
+    public static <T, R> List<R> project(List<T> values, java.util.function.Predicate<T> condition, java.util.function.Function<T, R> field) {
+        var result = new java.util.ArrayList<R>();
+        if (values == null) return result;
+        for (int i = 0, n = values.size(); i < n; i++) { T item = values.get(i); if (condition == null || condition.test(item)) result.add(field.apply(item)); }
+        return result;
+    }
+    public static <T, R> List<R> project(T[] values, java.util.function.Predicate<T> condition, java.util.function.Function<T, R> field) { return project(view(values), condition, field); }
+
+    /** The exact decimal sum of the field over the matches; 0 when nothing matches. */
+    public static <T> java.math.BigDecimal sum(List<T> values, java.util.function.Predicate<T> condition, java.util.function.Function<T, ?> field) {
+        java.math.BigDecimal total = java.math.BigDecimal.ZERO;
+        if (values == null) return total;
+        for (int i = 0, n = values.size(); i < n; i++) {
+            T item = values.get(i);
+            if (condition != null && !condition.test(item)) continue;
+            Object value = field.apply(item);
+            if (value == null) continue;
+            total = total.add(value instanceof java.math.BigDecimal decimal ? decimal : value instanceof Integer || value instanceof Long || value instanceof Short
+                    ? java.math.BigDecimal.valueOf(((Number) value).longValue()) : new java.math.BigDecimal(value.toString()));
+        }
+        return total;
+    }
+    public static <T> java.math.BigDecimal sum(T[] values, java.util.function.Predicate<T> condition, java.util.function.Function<T, ?> field) { return sum(view(values), condition, field); }
+
+    public static <T, R extends Comparable<? super R>> R min(List<T> values, java.util.function.Predicate<T> condition, java.util.function.Function<T, R> field) {
+        R best = null;
+        if (values == null) return null;
+        for (int i = 0, n = values.size(); i < n; i++) {
+            T item = values.get(i);
+            if (condition != null && !condition.test(item)) continue;
+            R value = field.apply(item);
+            if (value != null && (best == null || value.compareTo(best) < 0)) best = value;
+        }
+        return best;
+    }
+    public static <T, R extends Comparable<? super R>> R min(T[] values, java.util.function.Predicate<T> condition, java.util.function.Function<T, R> field) { return min(view(values), condition, field); }
+
+    public static <T, R extends Comparable<? super R>> R max(List<T> values, java.util.function.Predicate<T> condition, java.util.function.Function<T, R> field) {
+        R best = null;
+        if (values == null) return null;
+        for (int i = 0, n = values.size(); i < n; i++) {
+            T item = values.get(i);
+            if (condition != null && !condition.test(item)) continue;
+            R value = field.apply(item);
+            if (value != null && (best == null || value.compareTo(best) > 0)) best = value;
+        }
+        return best;
+    }
+    public static <T, R extends Comparable<? super R>> R max(T[] values, java.util.function.Predicate<T> condition, java.util.function.Function<T, R> field) { return max(view(values), condition, field); }
 }

@@ -97,7 +97,7 @@ final class TsNestEmitter {
             part.files().write("src/rules.ts", part.scenarios().rules());
         }
         for (String file : List.of("package.json", "package-lock.json", "tsconfig.json", "README.md",
-                "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/wire.ts", "src/dates.ts", "src/text.ts"))
+                "src/bootstrap.ts", "src/main.ts", "src/decimal.ts", "src/problem.ts", "src/wire.ts", "src/dates.ts", "src/text.ts", "src/collections.ts"))
             copy(file);
         if (testCount > 0) {
             copy("src/provider-fakes.ts");
@@ -166,7 +166,7 @@ final class TsNestEmitter {
         var scenarios = part.scenarios();
         var controller = new TsController(domain, repository, scenarios, paths, namespaced());
         if (namespaced())
-            for (String name : List.of("decimal", "problem", "wire", "dates", "text"))
+            for (String name : List.of("decimal", "problem", "wire", "dates", "text", "collections"))
                 write("src/" + name + ".ts", "export * from '../../" + name + "';\n");
         if (TsRequests.needed(domain)) copy("src/requests.ts");
         if (TsTrace.enabled(domain)) copy("src/trace.ts");

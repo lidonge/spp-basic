@@ -42,7 +42,7 @@ expression
     |   expression {!businessMath()}? '|' expression # bitOrExpr
     |   expression '&&' expression # logicAndExpr
     |   expression '||' expression # logicOrExpr
-    |   expression '?' expression ':' expression # questionExpr
+    |   <assoc=right> expression '?' expression ':' expression # questionExpr
     |   <assoc=right> expression
         (   '='
         |   '+='

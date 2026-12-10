@@ -34,7 +34,7 @@ public class CollectionOperatorsNativeTest {
     private int runNativeSuite(java.nio.file.Path source, java.nio.file.Path suite) throws Throwable {
         var output = temporary.getRoot().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),
-                "--environment", "testing"});
+                "--environment", "develop"});
         var generated = SppTestCompiler.compile(suite.getFileName().toString(), Files.readString(suite));
         var testJava = temporary.newFile(generated.className() + ".java").toPath();
         Files.writeString(testJava, generated.javaSource());

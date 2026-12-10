@@ -50,23 +50,44 @@ public final class CollectionChain {
     public static final String RUNTIME = "com.servpp.service.runtime.ParticipantCollections";
 
     /** Java for the chain, given the rendered base and predicate. */
-    public String java(String source, String predicate) {
+    public String java(String source, String predicate) { return java(RUNTIME, source, predicate); }
+
+    /** As {@link #java(String, String)}, calling the collection helpers of the given runtime class. */
+    public String java(String runtime, String source, String predicate) {
         String element = filter != null ? filter.elementName : "$sppE";
         String pred = predicate == null ? "null" : element + " -> " + predicate;
         String field = projection == null ? null : element + " -> " + NameUtil.getNameCall(element + "." + projection);
         String identity = element + " -> " + element;
-        if (terminal == null) return projection == null ? RUNTIME + ".filter(" + source + ", " + pred + ")"
-                : RUNTIME + ".project(" + source + ", " + pred + ", " + field + ")";
+        if (terminal == null) return projection == null ? runtime + ".filter(" + source + ", " + pred + ")"
+                : runtime + ".project(" + source + ", " + pred + ", " + field + ")";
         if (predicate == null && projection == null && java.util.Set.of("length", "first", "last").contains(terminal))
-            return RUNTIME + "." + terminal + "(" + source + ")";
+            return runtime + "." + terminal + "(" + source + ")";
         return switch (terminal) {
-            case "length" -> RUNTIME + ".count(" + source + ", " + pred + ")";
-            case "exists" -> RUNTIME + ".exists(" + source + ", " + pred + ")";
-            case "empty" -> "!" + RUNTIME + ".exists(" + source + ", " + pred + ")";
-            case "first", "last" -> projection == null ? RUNTIME + "." + terminal + "(" + source + ", " + pred + ")"
-                    : RUNTIME + "." + terminal + "Of(" + source + ", " + pred + ", " + field + ")";
-            case "sum", "min", "max" -> RUNTIME + "." + terminal + "(" + source + ", " + pred + ", " + (field == null ? identity : field) + ")";
+            case "length" -> runtime + ".count(" + source + ", " + pred + ")";
+            case "exists" -> runtime + ".exists(" + source + ", " + pred + ")";
+            case "empty" -> "!" + runtime + ".exists(" + source + ", " + pred + ")";
+            case "first", "last" -> projection == null ? runtime + "." + terminal + "(" + source + ", " + pred + ")"
+                    : runtime + "." + terminal + "Of(" + source + ", " + pred + ", " + field + ")";
+            case "sum", "min", "max" -> runtime + "." + terminal + "(" + source + ", " + pred + ", " + (field == null ? identity : field) + ")";
             default -> throw new IllegalArgumentException("Unknown array member " + terminal);
         };
+    }
+
+    /**
+     * A predicate lambda may only capture effectively final locals. Locals the predicate reads are therefore passed in by value:
+     * runtime.let(local, $cap_local -> chain), so a local that is reassigned later still works.
+     */
+    public static String captureLocals(String runtime, String localPrefix, String rendered) {
+        var matcher = java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(localPrefix) + "[A-Za-z0-9_]+").matcher(rendered);
+        var names = new java.util.LinkedHashSet<String>();
+        while (matcher.find()) names.add(matcher.group());
+        String result = rendered;
+        for (String name : names) {
+            String capture = "$cap" + name.replace("$", "_");
+            result = result.replaceAll(java.util.regex.Pattern.quote(name) + "(?![A-Za-z0-9_])", java.util.regex.Matcher.quoteReplacement(capture));
+        }
+        for (String name : new java.util.ArrayList<>(names).reversed())
+            result = runtime + ".let(" + name + ", $cap" + name.replace("$", "_") + " -> " + result + ")";
+        return result;
     }
 }

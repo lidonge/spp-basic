@@ -79,6 +79,13 @@ final class TsExpressions {
         return switch (expression) {
             case Reference reference -> {
                 if (prefabParameters.contains(reference.getValue())) yield path(reference.getValue());
+                if (reference instanceof CalculationReference typed && typed.filterReceiver != null && typed.field != null)
+                    yield typed.filterReceiver + "." + reference.getValue();
+                if (reference instanceof CalculationReference typed && (typed.projectionField != null
+                        || typed.collectionMember != null && !Set.of("length", "first", "last").contains(typed.collectionMember))) {
+                    var chain = CollectionChain.of(typed);
+                    yield chain(chain, referencePath(typed, chain.basePath));
+                }
                 if (reference instanceof CalculationReference typed && typed.collectionMember != null) {
                     String collection = referencePath(typed, reference.getValue().substring(0, reference.getValue().lastIndexOf('.')));
                     yield switch (typed.collectionMember) {
@@ -106,6 +113,12 @@ final class TsExpressions {
                     yield "(" + result + " ?? model." + enumeration.getName() + "." + enumeration.getMissingItem().getName() + ")";
                 yield result;
             }
+            case ArrayExpression array when CollectionChain.of(array) != null && !(array.member != null && DATE_MEMBERS.contains(array.member) && array.condition == null && date(array.source))
+                    && !(array.member != null && Set.of("length", "isDigital").contains(array.member) && array.condition == null && !(array.source instanceof ArrayExpression)
+                        && array.source.getReturnType() != null && "String".equals(array.source.getReturnType().getName())) -> {
+                var chain = CollectionChain.of(array);
+                yield chain(chain, value(chain.base));
+            }
             case ArrayExpression member when member.member != null && DATE_MEMBERS.contains(member.member)
                     && member.condition == null && date(member.source) ->
                 "dateFact." + member.member + "(" + value(member.source) + ")";
@@ -132,6 +145,25 @@ final class TsExpressions {
             case CalculationFunction function -> function(function);
             default -> throw unsupported("expression " + expression.getClass().getSimpleName()
                     + " in " + service.getFuncName());
+        };
+    }
+
+    /** The chain a[cond].field.terminal as one call into the collections runtime (plain loops, no intermediate array). */
+    private String chain(CollectionChain chain, String base) throws CompilationException {
+        String element = chain.filter != null ? chain.filter.elementName : "$sppE";
+        String predicate = chain.filter == null ? "null" : "(" + element + ") => " + ruleCondition(chain.filter.condition);
+        String field = "(" + element + ") => " + element + (chain.projection == null ? "" : "." + chain.projection);
+        String terminal = chain.terminal;
+        if (terminal == null) return chain.projection == null ? "collect.filter(" + base + ", " + predicate + ")"
+                : "collect.project(" + base + ", " + predicate + ", " + field + ")";
+        return switch (terminal) {
+            case "length" -> "decimal(collect.count(" + base + ", " + predicate + "))";
+            case "exists" -> "collect.exists(" + base + ", " + predicate + ")";
+            case "empty" -> "!collect.exists(" + base + ", " + predicate + ")";
+            case "first", "last" -> chain.projection == null ? "collect." + terminal + "(" + base + ", " + predicate + ")"
+                    : "collect." + terminal + "Of(" + base + ", " + predicate + ", " + field + ")";
+            case "sum", "min", "max" -> "collect." + terminal + "(" + base + ", " + predicate + ", " + field + ")";
+            default -> throw unsupported("array member " + terminal);
         };
     }
 
@@ -379,6 +411,7 @@ final class TsExpressions {
                 && !(reference instanceof CalculationReference typed && (typed.dateMember != null || typed.textMember != null))
                 || expression instanceof CalculationFunction function
                 && Set.of("dateYear", "dateMonth", "dateDay", "dateEpochDay").contains(function.getName())
+                || expression instanceof ArrayExpression array && Set.of("min", "max", "first", "last").contains(array.member)
                 || expression instanceof ConditionalExpression || expression instanceof OperationExpression op
                 && "(".equals(op.getOperation().getOperator());
         return nullable ? "decimal(" + value + ")" : value;

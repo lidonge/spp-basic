@@ -176,6 +176,11 @@ final class SpringExpressions {
             case EnumConstruction construction -> identifier(construction.getReturnType().getName())
                     + ".fromCode(" + value(construction.getCode()) + ")";
             case ParticipantConstruction constructor -> construct(constructor);
+            case ArrayExpression array when CollectionChain.of(array) != null -> {
+                var chain = CollectionChain.of(array);
+                String rendered = chain.java("SppCollections", value(chain.base), chain.filter == null ? null : condition(chain.filter.condition));
+                yield chain.filter == null ? rendered : CollectionChain.captureLocals("SppCollections", "$local_", rendered);
+            }
             case CalculationFunction function when function.useQualifiedReference -> value(function.qualifiedReference);
             case CalculationFunction function when function.getName().equals("isAsciiDigits") ->
                     "SppText.isAsciiDigits(" + value(function.getArguments().getFirst()) + ")";
@@ -364,6 +369,14 @@ final class SpringExpressions {
                     case "BigInteger" -> "new BigDecimal(" + value + ")";
                     default -> throw unsupported("decimal operand " + reference.getValue());
                 };
+            case ArrayExpression array: {
+                String chained = value(array);
+                return switch (array.getReturnType().getName()) {
+                    case "int", "long", "short" -> "BigDecimal.valueOf(" + chained + ")";
+                    case "BigInteger" -> "new BigDecimal(" + chained + ")";
+                    default -> chained;
+                };
+            }
             case ConditionalExpression choice:
                 return "(" + value(choice.getCondition()) + " ? " + decimal(choice.getWhenTrue())
                         + " : " + decimal(choice.getWhenFalse()) + ")";
@@ -474,11 +487,14 @@ final class SpringExpressions {
             };
         }
         String path = reference.getValue();
-        if (reference instanceof CalculationReference ref && ref.collectionMember != null) {
-            if (setter || !Set.of("length", "first", "last").contains(ref.collectionMember))
-                throw unsupported("collection member " + path);
-            String collection = path.substring(0, path.lastIndexOf('.'));
-            return "SppCollections." + ref.collectionMember + "(" + pathAccess(reference, collection, false) + ")";
+        if (reference instanceof CalculationReference ref && ref.filterReceiver != null) {
+            if (setter) throw unsupported("assignment to a filter element " + path);
+            return ref.filterReceiver + ".get" + upper(identifier(path)) + "()";
+        }
+        if (reference instanceof CalculationReference ref && (ref.collectionMember != null || ref.projectionField != null)) {
+            if (setter) throw unsupported("collection member " + path);
+            var chain = CollectionChain.of(ref);
+            return chain.java("SppCollections", pathAccess(reference, chain.basePath, false), null);
         }
         return pathAccess(reference, path, setter);
     }
@@ -498,6 +514,7 @@ final class SpringExpressions {
 
     private SppLocalVar field(Reference reference) throws CompilationException {
         if (reference instanceof CalculationReference ref) {
+            if (ref.filterReceiver != null && ref.field != null && ref.textMember == null && ref.dateMember == null) return ref.field;
             if (ref.filterReceiver != null || ref.textMember != null || ref.dateMember != null)
                 throw unsupported("local or derived reference " + reference.getValue());
             if (ref.field != null) return ref.field;

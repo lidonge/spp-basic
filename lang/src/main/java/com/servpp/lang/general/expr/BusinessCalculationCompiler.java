@@ -576,7 +576,9 @@ public final class BusinessCalculationCompiler {
             if (!pure) return new ArrayExpression(expression(member.expression(), domain, referenceName, false, filter),
                     null, name, null);
         }
-        boolean filterEquality = filter && ctx instanceof SppParser.AssignExprContext && "=".equals(ctx.getChild(1).getText());
+        if (filter && ctx instanceof SppParser.AssignExprContext && "=".equals(ctx.getChild(1).getText()))
+            throw new IllegalArgumentException(sourceLocation(ctx.getStart()) + " Inside a filter a[...] compare with ==, as everywhere else: " + ctx.getText() + ".");
+        boolean filterEquality = false;
         if ((!filterEquality && ctx instanceof SppParser.AssignExprContext) || ctx instanceof SppParser.ArrayExprContext
                 || ctx instanceof SppParser.MemberExprContext
                 || ctx instanceof SppParser.RightIncDecExprContext || ctx instanceof SppParser.ShiftExprContext

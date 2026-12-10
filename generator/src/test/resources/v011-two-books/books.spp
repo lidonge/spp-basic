@@ -88,7 +88,7 @@ Role MatchReport short report {
 Role CancelTicket short ticket { String(64) cancelled; }
 
 quantum update recordBuy(OrderRequest, TraderContract, PayPosition, ReceivePosition, MarketAccount) {
-    BookQueue level = market.bids[price = request.price].first;
+    BookQueue level = market.bids[price == request.price].first;
     if (level == null) {
         level = new BookQueue();
         level.price = request.price;
@@ -111,7 +111,7 @@ quantum update recordBuy(OrderRequest, TraderContract, PayPosition, ReceivePosit
 }
 
 quantum update recordSell(OrderRequest, TraderContract, PayPosition, ReceivePosition, MarketAccount) {
-    BookQueue level = market.asks[price = request.price].first;
+    BookQueue level = market.asks[price == request.price].first;
     if (level == null) {
         level = new BookQueue();
         level.price = request.price;
@@ -176,8 +176,8 @@ quantum update reconcile(Market, MarketAccount, FeeBaseAccount, FeeQuoteAccount,
 }
 
 quantum update cancelOrder(CancelRequest, MarketAccount, CancelTicket) {
-    BookQueue level = (cancellation.side == OrderSide.BUY ? market.bids : market.asks)[price = cancellation.price].first;
-    QueueItem item = level.items[orderId = cancellation.orderId].first;
+    BookQueue level = (cancellation.side == OrderSide.BUY ? market.bids : market.asks)[price == cancellation.price].first;
+    QueueItem item = level.items[orderId == cancellation.orderId].first;
     if (item.side == OrderSide.BUY) {
         BigDecimal remaining = -item.qty;
         item.claim -> item.qty : remaining;
