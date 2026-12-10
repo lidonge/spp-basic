@@ -349,7 +349,7 @@ tableDefine
 roleIdentityDefine : 'identity' 'independent' ';';
 
 /** Per-table concurrency control: {@code concurrency: snapshot;} keeps the snapshot image; the default is a version column. */
-concurrencyDefine : {getCurrentToken().getText().equals("concurrency")}? Identifier ':' value=Identifier ';';
+concurrencyDefine : {getCurrentToken().getText().equals("concurrency")}? Identifier ':' value=(Identifier | 'snapshot') ';';
 
 performerStorageDefine : 'performers' ('inline' | 'in' Identifier) ';';
 
