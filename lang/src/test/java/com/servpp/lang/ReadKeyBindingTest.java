@@ -68,7 +68,7 @@ public class ReadKeyBindingTest {
         var domain = compile("""
                 Scenario read(Item item, Selection fromInput, Release release, Copy[] matches) {
                     findItem by Selection, release;
-                    listCopies(item, matches) by EditionOverride.number = EDITION, Item.code = "RS";
+                    listCopies(item, matches) by editionOverride.number = EDITION, Item.code = "RS";
                 }
                 """);
         var errors = domain.validateAppDeclarations();

@@ -186,28 +186,28 @@ public class CrossDomainQuantumTransferTest {
 
     @Test public void bindsPlayedReadKeysWithConstantsAndTakeMappings() throws Exception {
         var project = project(PLAY + "\n" + ALTERNATE, "quantum decimal");
-        parseRead(project, "ConsumerRole.accountCode = \"sample\", ConsumerRole.currency = \"01\"");
+        parseRead(project, "consumerRole.accountCode = \"sample\", consumerRole.currency = \"01\"");
         compile(project);
         assertEquals(Map.of("played.accountCode", "\"sample\"", "played.currency", "\"01\""), readSources(project));
 
         project = project(PLAY, "quantum decimal");
-        parseRead(project, "FromInput, CurrencyInput.code = \"01\"");
+        parseRead(project, "FromInput, currencyInput.code = \"01\"");
         compile(project);
         assertEquals(Map.of("played.accountCode", "fromInput.getChosen()", "played.currency", "\"01\""), readSources(project));
     }
 
     @Test public void rejectsMissingDuplicateMistypedAndOverwidthPlayedReadSources() throws Exception {
         rejectsRead("FromInput", "missing source for currency");
-        rejectsRead("FromInput, ConsumerRole.accountCode = \"sample\", ConsumerRole.currency = \"01\"",
+        rejectsRead("FromInput, consumerRole.accountCode = \"sample\", consumerRole.currency = \"01\"",
                 "duplicate source for accountCode");
-        rejectsRead("FromInput, ConsumerRole.currency = 1", "type mismatch for currency");
-        rejectsRead("FromInput, ConsumerRole.currency = \"001\"", "declared-width mismatch for currency");
+        rejectsRead("FromInput, consumerRole.currency = 1", "type mismatch for currency");
+        rejectsRead("FromInput, consumerRole.currency = \"001\"", "declared-width mismatch for currency");
     }
 
     @Test public void rejectsPlayedReadWhenAlternativesUseDifferentConsumerKeyFields() throws Exception {
         var project = project(PLAY + "\n" + ALTERNATE.replace("currency = currency", "alternateCurrency = currency"),
                 "quantum decimal");
-        parseRead(project, "FromInput, ConsumerRole.currency = \"01\"");
+        parseRead(project, "FromInput, consumerRole.currency = \"01\"");
         assertReadDiagnostic(project, "requires the same primary-key fields for every APP play binding");
     }
 
