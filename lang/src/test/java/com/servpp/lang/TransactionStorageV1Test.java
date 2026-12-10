@@ -87,7 +87,7 @@ public class TransactionStorageV1Test {
             Files.writeString(source,"domain owners; Entity Person { String code; } Role Buyer { String tier; } take Person as Buyer { takeall; } atomic update first(Buyer); atomic update second(Buyer);");
             new SppCompiler(source.toFile(),project).compile();
             project.getDomain("owners").dealEntityToRoleMaps();
-            Files.writeString(app,"domain owners; transactions { default at resource records; } tables entities { table PEOPLE(Person) { primarykey(Person.code); } } tables roles { table BUYERS(Buyer) { primarykey(Buyer.code); } } scope { local { at resource(records) persist(update, argument(0, Buyer.code)) first; saga resource(actions) persist(update, argument(0, Buyer.code)) second; } }");
+            Files.writeString(app,"domain owners; transactions { default at resource records; } tables entities { table PEOPLE(Person) { primarykey(Person.code); } } tables roles { table BUYERS(Buyer) { primarykey(Buyer.code); } } scope { local { at resource(records) persist buyer update keys (code) first; saga resource(actions) persist buyer update keys (code) second; } }");
             new AppCompiler(app.toFile(),project).compile();
             assertTrue(DomainDeploymentValidator.validate(project).stream().anyMatch(message -> message.contains("must use one transaction mode")));
         } finally { Files.deleteIfExists(source); Files.deleteIfExists(app); }

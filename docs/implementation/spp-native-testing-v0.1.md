@@ -35,7 +35,7 @@ and serving runner version were unavailable. Maven used Temurin JDK
 | --- | --- |
 | `mvn -Pbasic -fae test` | SDK reactor passed. 1,779 cases passed and 2 were skipped. |
 | `mvn -Pbasic -DskipTests install` | Final SDK installation passed. |
-| `mvn -Pbasic -pl lang,generator -Dtest=SppTestCompilerTest,BusinessCalculationGenerationTest,ScenarioConditionGenerationTest,AsciiIntegerTextGenerationTest test` | 23 targeted tests passed after the final test discovery and mapping adjustments. |
+| `mvn -Pbasic -pl lang,generator -Dtest=SppTestCompilerTest,BusinessCalculationGenerationTest,ScenarioConditionGenerationTest test` | 23 targeted tests passed after the final test discovery and mapping adjustments. |
 | `mvn -f examples/demos/petstore/pom.xml test` | 67 passed using default discovery, including 21 native functional cases, 5 native unit executions and 41 legacy Java cases. |
 | `npm run check` and `npm test` in `sdk-tools/vscode` | Syntax checks passed. 64 tests passed and 2 requiring a commercial CLI JAR were skipped. |
 

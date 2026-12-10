@@ -285,6 +285,33 @@ public final class BusinessCalculationCompiler {
     /** Internal names of the date operators: {@code n days} (also @months, @years) and {@code d in [a, b]}. */
     public static final String DATE_DAYS = "@days", DATE_MONTHS = "@months", DATE_YEARS = "@years", DATE_IN = "@in";
 
+    /** Date(text) / Date(y, m, d) builds a date; isDate(y, m, d) tests whether y-m-d is a real calendar day. */
+    public static final String DATE_OF = "@date", DATE_VALID = "@isDate";
+
+    /** Internal name prefix of {@code period.months}: the value an enum member carries (Enum Period(int months)). */
+    public static final String ENUM_VALUE = ".enum.";
+
+    /** {@code s.isBlank} is {@code s == BLANK}: what BLANK matches is decided by the APP read settings of s. */
+    private static final String BLANK_MEMBER = "isBlank";
+
+    private static IExpression blankCheck(IExpression subject, SppDomain domain) {
+        var equal = new OperationExpression();
+        LogicOperation equality = new LogicOperation();
+        equality.setOperator("==");
+        equality.setType(IOperation.Opers_Type.Double);
+        equal.setOperation(equality);
+        equal.setLeft(subject);
+        equal.setRight(new BlankLiteral(domain));
+        var group = new OperationExpression();
+        BracketOperation brackets = new BracketOperation();
+        brackets.setRightBracket(")");
+        brackets.setOperator("(");
+        brackets.setType(IOperation.Opers_Type.Left);
+        group.setOperation(brackets);
+        group.setRight(equal);
+        return group;
+    }
+
     private static final java.util.Set<String> NUMERIC_PROPERTIES = java.util.Set.of("abs", "sign", "ln");
 
     /** Receiver-style members written x.floor, x.ceil, x.copy and x.roundDown(n): the function of the same name. */
@@ -305,6 +332,10 @@ public final class BusinessCalculationCompiler {
             math = new CalculationFunction("." + member, List.of(mathReference(path.substring(0, dot), domain, referenceName)));
         } else if (dot >= 0 && MEMBER_FUNCTIONS.contains(member)) {
             math = new CalculationFunction(member, List.of(mathReference(path.substring(0, dot), domain, referenceName)));
+        } else if (dot >= 0 && domain != null && domain.isEnumValueField(member)) {
+            math = new CalculationFunction(ENUM_VALUE + member, List.of(mathReference(path.substring(0, dot), domain, referenceName)));
+        } else if (dot >= 0 && member.equals(BLANK_MEMBER)) {
+            return blankCheck(mathReference(path.substring(0, dot), domain, referenceName), domain);
         } else return reference(mapped);
         math.qualifiedReference = reference(mapped);
         return math;
@@ -404,10 +435,41 @@ public final class BusinessCalculationCompiler {
                 }
                 return new EnumConstruction(enumeration, arguments.get(0));
             }
+            if (name.equals("Date") || name.equals("isDate") && arguments.size() == 3) {
+                var date = new CalculationFunction(name.equals("Date") ? DATE_OF : DATE_VALID, arguments);
+                date.sourceLocation = sourceLocation(function.getStart());
+                checkDateConstruction(date, name);
+                return date;
+            }
             var call = new CalculationFunction(name, arguments);
             call.sourceLocation = sourceLocation(function.getStart());
             return call;
             }
+
+    private static void checkDateConstruction(CalculationFunction date, String spelling) {
+        var args = date.getArguments();
+        if (spelling.equals("Date") && args.size() != 1 && args.size() != 3)
+            throw new IllegalArgumentException(date.sourceLocation + " [date-literal] Date(...) takes an ISO date text, Date(\"2026-12-10\"), or year, month and day, Date(2026, 12, 10).");
+        if (args.size() == 1 && args.get(0) instanceof Literal literal && literal.getValue().startsWith("\"")) {
+            String text = literal.getValue().substring(1, literal.getValue().length() - 1);
+            if (!text.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))
+                throw new IllegalArgumentException(date.sourceLocation + " [date-literal] Date(" + literal.getValue() + ") needs an ISO date yyyy-MM-dd.");
+            try { java.time.LocalDate.parse(text); }
+            catch (java.time.DateTimeException invalid) {
+                throw new IllegalArgumentException(date.sourceLocation + " [date-literal] Date(" + literal.getValue() + ") is not a real calendar day.");
+            }
+        }
+        if (args.size() == 3 && args.stream().allMatch(a -> a instanceof Literal l && l.getValue().matches("[0-9]+"))) {
+            try {
+                var parts = args.stream().map(a -> Integer.parseInt(((Literal) a).getValue())).toList();
+                java.time.LocalDate.of(parts.get(0), parts.get(1), parts.get(2));
+            } catch (java.time.DateTimeException | NumberFormatException invalid) {
+                if (spelling.equals("Date"))
+                    throw new IllegalArgumentException(date.sourceLocation + " [date-literal] Date(" + args.stream().map(a -> ((Literal) a).getValue())
+                            .collect(java.util.stream.Collectors.joining(", ")) + ") is not a real calendar day. Test unknown values with isDate(y, m, d).");
+            }
+        }
+    }
 
     public static IExpression expression(SppParser.ExpressionContext ctx, SppDomain domain) {
         return expression(ctx, domain, java.util.function.UnaryOperator.identity(), false, false);
@@ -589,6 +651,8 @@ public final class BusinessCalculationCompiler {
             }
             if (MEMBER_FUNCTIONS.contains(name))
                 return new CalculationFunction(name, List.of(expression(unparenthesized(member.expression()), domain, referenceName, pure, filter)));
+            if (name.equals(BLANK_MEMBER))
+                return blankCheck(expression(member.expression(), domain, referenceName, pure, filter), domain);
             if (!pure) {
                 var source = expression(member.expression(), domain, referenceName, false, filter);
                 // rows[cond].first.n is the n of the first match, or no value: the same as rows[cond].n.first

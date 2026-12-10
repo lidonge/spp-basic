@@ -978,11 +978,6 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     }
 
     @Override
-    public void exitArgumentSnapshotTarget(AppParser.ArgumentSnapshotTargetContext ctx) {
-
-    }
-
-    @Override
     public void exitCurrentSnapshotTarget(AppParser.CurrentSnapshotTargetContext ctx) {
 
     }

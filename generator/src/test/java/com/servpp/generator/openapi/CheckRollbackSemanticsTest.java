@@ -56,8 +56,8 @@ public class CheckRollbackSemanticsTest {
                     table MARKERS(Marker) { primarykey(Marker.markerCode); }
                 }
                 scope { local {
-                    persist(insert, argument(0, Voucher.voucherCode)) storeVoucher;
-                    persist(insert, argument(0, Marker.markerCode)) storeMarker;
+                    persist voucher insert keys (voucherCode) storeVoucher;
+                    persist marker insert keys (markerCode) storeMarker;
                 } }
                 phy { repository records {
                     adapter jdbcObjectRepository; config default = true;

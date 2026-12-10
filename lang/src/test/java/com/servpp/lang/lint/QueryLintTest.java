@@ -123,7 +123,7 @@ public class QueryLintTest {
                 "transaction { listEntries; } fail { clear; }", "transaction REQUIRES_NEW { listEntries; }"))
             assertNone("SPP_READ_ONLY_TRANSACTION", scene("{ " + block + " }"));
         assertNone("SPP_READ_ONLY_TRANSACTION", scene("{ transaction { listEntries; } }"),
-                app("scope { local { repository(argument(0, Entry.tag), rows) for update listEntries; } }"));
+                app("scope { local { repository rows where (tag == selector.tag) for update listEntries; } }"));
     }
 
     @Test public void transferChecksTheActualDebitedPositionOnce() {

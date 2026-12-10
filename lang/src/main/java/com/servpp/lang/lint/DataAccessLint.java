@@ -76,7 +76,7 @@ public final class DataAccessLint {
                 for (var item : local.scopeItem()) {
                     for (var modifier : item.scopeModifier()) {
                         if (modifier instanceof AppParser.TransModifierContext tx && tx.getText().equals("quantum")
-                                || modifier instanceof AppParser.RepositoryModifierContext repo
+                                || modifier instanceof AppParser.RepositoryQueryModifierContext repo
                                 && repo.children.stream().anyMatch(child -> child.getText().equals("for"))) {
                             externalOrLocking.add(method(item.scopeItemIdentifier().getText()));
                         }

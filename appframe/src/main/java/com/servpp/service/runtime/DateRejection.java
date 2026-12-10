@@ -12,6 +12,7 @@ public final class DateRejection extends BusinessTransactionRejection implements
     public static final String NULL = "SPP_DATE_NULL";
     public static final String AMOUNT = "SPP_DATE_AMOUNT";
     public static final String RANGE = "SPP_DATE_RANGE";
+    public static final String INVALID = "SPP_DATE_INVALID";
 
     private final String code;
     private final String detail;

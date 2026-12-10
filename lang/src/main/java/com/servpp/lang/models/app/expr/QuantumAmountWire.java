@@ -118,7 +118,7 @@ final class QuantumAmountWire {
         if (expression instanceof ConditionalExpression choice)
             return "(" + node(choice.getCondition()) + " ? " + node(choice.getWhenTrue()) + " : " + node(choice.getWhenFalse()) + ")";
         if (expression instanceof CalculationFunction function) {
-            if (function.useQualifiedReference) return node(function.qualifiedReference);
+            if (function.useQualifiedReference) return node(function.substitute());
             if (com.servpp.amount.DecimalMath.arity(function.getName()) >= 0)
                 return "math_" + function.getName().substring(1) + "("
                         + String.join(", ", function.getArguments().stream().map(this::node).toList()) + ")";

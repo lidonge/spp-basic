@@ -49,6 +49,25 @@ public abstract class BaseHandler implements
             logSppError(ctx, "Duplicate business constant " + name);
     }
     @Override public void exitConstantDeclaration(SppParser.ConstantDeclarationContext ctx) { }
+    @Override public void enterConstantDate(SppParser.ConstantDateContext ctx) {
+        String name = ctx.name.getText();
+        String day = ctx.StringLiteral().getText();
+        if (!ctx.typeWord.getText().equals("Date") || !ctx.callWord.getText().equals("Date")) {
+            logSppError(ctx, "A constant of this type is not supported: write const Date " + name + " = Date(\"2026-12-31\");, or a number, String or boolean literal.");
+            return;
+        }
+        try {
+            if (!day.substring(1, day.length() - 1).matches("[0-9]{4}-[0-9]{2}-[0-9]{2}")) throw new java.time.DateTimeException(day);
+            java.time.LocalDate.parse(day.substring(1, day.length() - 1));
+        } catch (java.time.DateTimeException invalid) {
+            logSppError(ctx, "const Date " + name + " needs a real ISO date, Date(\"2026-12-31\"), found " + day + ".");
+            return;
+        }
+        var constant = new com.servpp.lang.models.SppConstant(getSppDomain().getSppClass(null, "Date"), name, getSppDomain().getName(), day);
+        if (getSppDomain().getConstants().putIfAbsent(name, constant) != null)
+            logSppError(ctx, "Duplicate business constant " + name);
+    }
+    @Override public void exitConstantDate(SppParser.ConstantDateContext ctx) { }
 
     /** Records a prefab declaration; the compiler checks it with the rest of the domain (SppDomain.validatePrefabs). */
     @Override public void enterPrefabDeclaration(SppParser.PrefabDeclarationContext ctx) {

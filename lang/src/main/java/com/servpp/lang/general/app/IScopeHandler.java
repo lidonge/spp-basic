@@ -369,19 +369,6 @@ public interface IScopeHandler extends IApplicationHandler {
     }
 
     @Override
-    default void enterArgumentSnapshotTarget(AppParser.ArgumentSnapshotTargetContext ctx) {
-        RuleBlock ruleBlock = getCurrentRuleBlock();
-        ScopeDefine scopeDefine = getLastElement(ruleBlock.getAppScope().getScopelist());
-        ScopeItem scopeItem = getLastElement(scopeDefine.getScopeItems());
-        warnIndexedArgument(ctx);
-        ObjectSnapshotRule rule = new ObjectSnapshotRule(ObjectSnapshotRule.Source.argument,
-                Integer.parseInt(ctx.IntegerLiteral().getText()), ctx.qualifiedName().getText(),
-                snapshotTiming(ctx), snapshotRepositoryName(ctx));
-        scopeItem.addObjectSnapshotRule(rule);
-        validateSnapshotObjectPath(ctx, rule);
-    }
-
-    @Override
     default void enterNamedSnapshotTarget(AppParser.NamedSnapshotTargetContext ctx) {
         ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
         item.addObjectSnapshotRule(new ObjectSnapshotRule(ObjectSnapshotRule.Source.argument, -1,
@@ -503,34 +490,6 @@ public interface IScopeHandler extends IApplicationHandler {
     }
 
     @Override
-    default void enterRepositoryModifier(AppParser.RepositoryModifierContext ctx) {
-        RuleBlock ruleBlock = getCurrentRuleBlock();
-        ScopeDefine scopeDefine = getLastElement(ruleBlock.getAppScope().getScopelist());
-        ScopeItem scopeItem = getLastElement(scopeDefine.getScopeItems());
-        List<KeyTarget> targets = new ArrayList<>();
-        for (var targetContext : ctx.repositoryTarget()) targets.add(persistenceTarget(targetContext));
-        RepositoryHydrationRule rule = new RepositoryHydrationRule(
-                targets,
-                com.servpp.lang.general.NameUtil.normalizeParticipantReference(ctx.qualifiedName().getText()),
-                ctx.repositoryUsing() == null ? null : ctx.repositoryUsing().Identifier().getText());
-        if (ctx.repositoryKeyInterception() != null) {
-            rule = rule.withKeyRewrites(repositoryKeyRewrites(ctx.repositoryKeyInterception(), rule));
-        }
-        scopeItem.addRepositoryHydrationRule(rule);
-        if (ctx.children.stream().anyMatch(child -> "for".equals(child.getText()))) {
-            scopeItem.declareRepositoryReadLock();
-        }
-        for (int i = 0; i < ctx.repositoryTarget().size(); i++) {
-            validateRepositoryObjectPath(ctx.repositoryTarget(i), rule.keyTargets().get(i));
-        }
-        validateRepositoryKeyObjectTypes(ctx, rule);
-    }
-
-    @Override
-    default void exitRepositoryModifier(AppParser.RepositoryModifierContext ctx) {
-    }
-
-    @Override
     default void enterRepositoryQueryModifier(AppParser.RepositoryQueryModifierContext ctx) {
         ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
         item.getPendingRepositoryQueries().add(ctx);
@@ -619,7 +578,7 @@ public interface IScopeHandler extends IApplicationHandler {
         if (write && argument.getType() instanceof SppClass role && findAppTableByBusinessType(type) == null) {
             var player = SharedPlayerBinding.player(getSppDomian(), role);
             if (player != null && player != role && findAppTableByBusinessType(player.getName()) != null
-                    && SharedPlayerBinding.resolve(getSppDomian(), role, player) != null) type = player.getName();
+                    && SharedPlayerBinding.resolvePlayerPatch(getSppDomian(), role, player) != null) type = player.getName();
         }
         var resolved = new KeyTarget(service.getServiceBody().getSppLocalVarList().indexOf(argument), type + "." + path);
         validateRepositoryObjectPath(ctx, resolved);
@@ -830,12 +789,6 @@ public interface IScopeHandler extends IApplicationHandler {
         getLogger().error(diagnostic);
     }
 
-    private void warnIndexedArgument(ParserRuleContext ctx) {
-        CompilerDiagnostics.warning("APP_INDEXED_ARGUMENT_DEPRECATED", getAntlrFile(),
-                ctx.getStart().getLine(), ctx.getStart().getCharPositionInLine() + 1,
-                "Indexed argument(...) targets are deprecated. Use signature parameter names.");
-    }
-
     @Override default void enterRepositoryKeyInterception(AppParser.RepositoryKeyInterceptionContext ctx) { }
     @Override default void exitRepositoryKeyInterception(AppParser.RepositoryKeyInterceptionContext ctx) { }
     @Override default void enterRepositoryKeyRewrite(AppParser.RepositoryKeyRewriteContext ctx) { }
@@ -898,17 +851,6 @@ public interface IScopeHandler extends IApplicationHandler {
     @Override default void exitOptionalRepositoryModifier(AppParser.OptionalRepositoryModifierContext ctx) { }
 
     @Override
-    default void enterPersistenceModifier(AppParser.PersistenceModifierContext ctx) {
-        ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
-        List<KeyTarget> keys = ctx.repositoryTarget().stream().map(this::persistenceTarget).toList();
-        item.getPersistenceRules().add(new com.servpp.lang.models.app.PersistenceRule(
-                ctx.persistenceOperation().getText(), keys));
-        for (int i = 0; i < keys.size(); i++) {
-            validateRepositoryObjectPath(ctx.repositoryTarget(i), keys.get(i));
-        }
-    }
-
-    @Override
     default void enterPersistWriteModifier(AppParser.PersistWriteModifierContext ctx) {
         ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
         List<KeyTarget> keys = new ArrayList<>();
@@ -919,12 +861,6 @@ public interface IScopeHandler extends IApplicationHandler {
     @Override default void exitPersistWriteModifier(AppParser.PersistWriteModifierContext ctx) { }
     @Override default void enterPersistKeysWord(AppParser.PersistKeysWordContext ctx) { }
     @Override default void exitPersistKeysWord(AppParser.PersistKeysWordContext ctx) { }
-    @Override default void enterLegacyKeyTarget(AppParser.LegacyKeyTargetContext ctx) { }
-    @Override default void exitLegacyKeyTarget(AppParser.LegacyKeyTargetContext ctx) { }
-    @Override default void enterNamedKeyTarget(AppParser.NamedKeyTargetContext ctx) { }
-    @Override default void exitNamedKeyTarget(AppParser.NamedKeyTargetContext ctx) { }
-
-    @Override default void exitPersistenceModifier(AppParser.PersistenceModifierContext ctx) { }
     @Override default void enterPersistenceOperation(AppParser.PersistenceOperationContext ctx) { }
     @Override default void exitPersistenceOperation(AppParser.PersistenceOperationContext ctx) { }
 
@@ -944,14 +880,9 @@ public interface IScopeHandler extends IApplicationHandler {
     @Override
     default void enterPersistenceVersionModifier(AppParser.PersistenceVersionModifierContext ctx) {
         ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
-        KeyTarget expected = persistenceTarget(ctx.keyTarget(0));
-        KeyTarget proposed = ctx.keyTarget().size() == 1 ? expected : persistenceTarget(ctx.keyTarget(1));
+        KeyTarget expected = persistenceTarget(ctx.qualifiedName(0));
+        KeyTarget proposed = ctx.qualifiedName().size() == 1 ? expected : persistenceTarget(ctx.qualifiedName(1));
         item.getPersistenceVersions().add(new com.servpp.lang.models.app.PersistenceVersion(expected, proposed, ctx.advance != null));
-        if (!expected.isUnresolved() && !expected.isPlatform() && ctx.keyTarget(0) instanceof AppParser.LegacyKeyTargetContext legacy)
-            validateRepositoryObjectPath(legacy.repositoryTarget(), expected);
-        if (ctx.keyTarget().size() > 1 && !proposed.isUnresolved() && !proposed.isPlatform()
-                && ctx.keyTarget(1) instanceof AppParser.LegacyKeyTargetContext legacy)
-            validateRepositoryObjectPath(legacy.repositoryTarget(), proposed);
     }
 
     @Override default void exitPersistenceVersionModifier(AppParser.PersistenceVersionModifierContext ctx) { }
@@ -960,25 +891,11 @@ public interface IScopeHandler extends IApplicationHandler {
     default void enterBusinessNumberModifier(AppParser.BusinessNumberModifierContext ctx) {
         ScopeItem item = getLastElement(getLastElement(getCurrentRuleBlock().getAppScope().getScopelist()).getScopeItems());
         String literal = ctx.StringLiteral().getText();
-        item.getBusinessNumbers().add(new ScopeItem.BusinessNumber(persistenceTarget(ctx.keyTarget()), literal.substring(1,literal.length()-1)));
+        item.getBusinessNumbers().add(new ScopeItem.BusinessNumber(persistenceTarget(ctx.qualifiedName()), literal.substring(1,literal.length()-1)));
     }
 
-    private KeyTarget persistenceTarget(AppParser.KeyTargetContext context) {
-        if (context instanceof AppParser.NamedKeyTargetContext named) return new KeyTarget(-1, named.qualifiedName().getText());
-        return persistenceTarget(((AppParser.LegacyKeyTargetContext) context).repositoryTarget());
-    }
-
-    private KeyTarget persistenceTarget(AppParser.RepositoryTargetContext context) {
-        if (context instanceof AppParser.PlatformRepositoryTargetContext target) {
-            String path = target.qualifiedName().getText(); int dot = path.indexOf('.');
-            if (dot < 0) throw new IllegalArgumentException("Platform target requires Type.column");
-            return new KeyTarget(Integer.parseInt(target.IntegerLiteral().getText()), path.substring(0,dot)+".@platform:"+path.substring(dot+1));
-        }
-        if (context instanceof AppParser.SingletonRepositoryTargetContext target)
-            return new KeyTarget(Integer.parseInt(target.IntegerLiteral().getText()), target.Identifier().getText()+".@singleton");
-        AppParser.ArgumentRepositoryTargetContext target = (AppParser.ArgumentRepositoryTargetContext) context;
-        warnIndexedArgument(target);
-        return new KeyTarget(Integer.parseInt(target.IntegerLiteral().getText()), target.qualifiedName().getText());
+    private KeyTarget persistenceTarget(AppParser.QualifiedNameContext name) {
+        return new KeyTarget(-1, name.getText());
     }
 
     @Override
@@ -1071,23 +988,7 @@ public interface IScopeHandler extends IApplicationHandler {
     }
 
     @Override
-    default void enterPlatformRepositoryTarget(AppParser.PlatformRepositoryTargetContext ctx) {}
-    @Override
-    default void exitPlatformRepositoryTarget(AppParser.PlatformRepositoryTargetContext ctx) {}
-    @Override
-    default void enterSingletonRepositoryTarget(AppParser.SingletonRepositoryTargetContext ctx) {}
-    @Override
-    default void exitSingletonRepositoryTarget(AppParser.SingletonRepositoryTargetContext ctx) {}
-    @Override
     default void exitBusinessNumberModifier(AppParser.BusinessNumberModifierContext ctx) {}
-
-    @Override
-    default void enterArgumentRepositoryTarget(AppParser.ArgumentRepositoryTargetContext ctx) {
-    }
-
-    @Override
-    default void exitArgumentRepositoryTarget(AppParser.ArgumentRepositoryTargetContext ctx) {
-    }
 
     @Override
     default void enterScopeItemIdentifier(AppParser.ScopeItemIdentifierContext ctx){
@@ -1682,11 +1583,6 @@ public interface IScopeHandler extends IApplicationHandler {
         return false;
     }
 
-    default void validateRepositoryObjectPath(AppParser.RepositoryTargetContext ctx, KeyTarget target) {
-        if (target.isSingleton() || target.isPlatform()) return;
-        validateRepositoryObjectPath((org.antlr.v4.runtime.ParserRuleContext) ctx, target);
-    }
-
     default void validateRepositoryObjectPath(org.antlr.v4.runtime.ParserRuleContext ctx, KeyTarget target) {
         SppCompilationUnit objectType = getSppDomian().getSppClass(target.getObjectType());
         if (!(objectType instanceof SppClass objectClass)) {
@@ -1719,11 +1615,6 @@ public interface IScopeHandler extends IApplicationHandler {
         }
         return appTable.getAppColumns().stream()
                 .anyMatch(column -> repositoryPath.equals(column.getName()) && !column.isObjectBacked());
-    }
-
-    default void validateRepositoryKeyObjectTypes(AppParser.RepositoryModifierContext ctx,
-                                                  RepositoryHydrationRule rule) {
-        validateRepositoryKeyObjectTypes((org.antlr.v4.runtime.ParserRuleContext) ctx, rule);
     }
 
     default void validateRepositoryKeyObjectTypes(org.antlr.v4.runtime.ParserRuleContext ctx,

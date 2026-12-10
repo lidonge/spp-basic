@@ -381,13 +381,18 @@ public class BasicCompilerTest {
                 atomic query lookup(Record, Record[]);
                 Scenario search(Record, Record[]) { lookup; }
                 """);
+        Files.writeString(source.resolve("catalog.phy"), """
+                domain catalog;
+                phy { repository records { adapter jdbcObjectRepository; config default = true;
+                    config datasourceUrl = "jdbc:h2:mem:catalog"; config driverClassName = "org.h2.Driver"; } }
+                """);
         Path app = source.resolve("catalog.app");
         String binding = """
                 domain catalog;
+                tables entities { table RECORDS(Record) { primarykey(Record.category, Record.code, Record.regionNumber); } }
                 scope {
                     local {
-                        repository(argument(0, Record.category), argument(0, Record.code),
-                            argument(0, Record.regionNumber), matches) intercept key {
+                        repository matches where (category == selection.category and code == selection.code and regionNumber == selection.regionNumber) intercept key {
                             %s
                         } lookup;
                     }

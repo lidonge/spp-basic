@@ -76,7 +76,7 @@ final class NumericRoundingWarnings {
     private Scale functionScale(CalculationFunction function) {
         List<IExpression> args = function.getArguments();
         return switch (function.getName()) {
-            case "floor", "ceil", "parseUnsignedInteger", "addUtcMonths", "dateYear", "dateMonth", "dateDay", "dateEpochDay"
+            case "floor", "ceil"
                     -> new Scale(0L, false, false);
             case "roundDown", "roundUp", "roundHalfUp", "roundHalfEven" -> new Scale(
                     args.size() == 2 ? roundingPlaces(args.get(1)) : null, false, false);

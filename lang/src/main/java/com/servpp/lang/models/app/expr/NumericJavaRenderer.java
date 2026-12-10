@@ -559,7 +559,7 @@ public final class NumericJavaRenderer {
                     + " : " + expression(conditional.getWhenFalse()) + ")";
         }
         if (expression instanceof CalculationFunction function) {
-            if (function.useQualifiedReference) return expression(function.qualifiedReference);
+            if (function.useQualifiedReference) return expression(function.substitute());
             if (function.getName().equals("append")) {
                 return "com.servpp.service.runtime.ParticipantCollections.append(" + expression(function.getArguments().get(0))
                         + ", " + roleValue(function.getArguments().get(1), function.getReturnType(), 0) + ")";
@@ -568,7 +568,6 @@ public final class NumericJavaRenderer {
             if (function.getName().equals("copy")) {
                 return "com.servpp.service.runtime.ParticipantCopies.copy(" + expression(function.getArguments().get(0)) + ")";
             }
-            if (java.util.Set.of("isGregorianDate", "isAsciiDigits").contains(function.getName())) { return function(function, null); }
             if (TEXT_VALUES.contains(function.getName())) return textValue(function);
             if (DATE_VALUES.contains(function.getName())) return dateValue(function);
             String adapter = findAdapter(function);
@@ -778,12 +777,24 @@ public final class NumericJavaRenderer {
     private static final String DATES = "com.servpp.service.runtime.SppDates";
     private static final java.util.Set<String> DATE_VALUES = java.util.Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_DAYS,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_MONTHS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_YEARS,
-            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN);
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID);
 
-    /** {@code n days} and {@code d in [a, b]}. */
+    /** {@code n days}, {@code d in [a, b]}, {@code Date(...)} and {@code isDate(y, m, d)}. */
     private String dateValue(CalculationFunction function) {
         var args = function.getArguments();
         String name = function.getName();
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF) && args.size() == 1) {
+            if (args.get(0) instanceof Literal literal) {
+                var day = java.time.LocalDate.parse(literal.getValue().substring(1, literal.getValue().length() - 1));
+                return "java.time.LocalDate.of(" + day.getYear() + ", " + day.getMonthValue() + ", " + day.getDayOfMonth() + ")";
+            }
+            return DATES + ".parse(" + expression(args.get(0)) + ")";
+        }
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF))
+            return DATES + ".of(" + decimal(args.get(0)) + ", " + decimal(args.get(1)) + ", " + decimal(args.get(2)) + ")";
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID))
+            return DATES + ".isDate(" + decimal(args.get(0)) + ", " + decimal(args.get(1)) + ", " + decimal(args.get(2)) + ")";
         if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN))
             return DATES + ".between(" + expression(args.get(0)) + ", " + expression(args.get(1)) + ", " + expression(args.get(2)) + ")";
         return DATES + ".quantity(" + decimal(args.get(0)) + ", " + DATES + ".Unit." + name.substring(1).toUpperCase(java.util.Locale.ROOT) + ")";
@@ -999,8 +1010,8 @@ public final class NumericJavaRenderer {
     private boolean numeric(IExpression expression) {
         if (expression instanceof ArrayExpression array)
             return array.field != null && NumericBinding.isNumeric(array.field.getType().getName());
-        if (expression instanceof CalculationFunction function && function.useQualifiedReference) return numeric(function.qualifiedReference);
-        if (expression instanceof CalculationFunction function) { return !java.util.Set.of("copy", "append", "isGregorianDate", "isAsciiDigits", "sameFacts").contains(function.getName())
+        if (expression instanceof CalculationFunction function && function.useQualifiedReference) return numeric(function.substitute());
+        if (expression instanceof CalculationFunction function) { return !java.util.Set.of("copy", "append", "sameFacts").contains(function.getName())
                 && !TEXT_VALUES.contains(function.getName()) && !DATE_VALUES.contains(function.getName()); }
         if (expression instanceof ConditionalExpression conditional) {
             return numeric(conditional.getWhenTrue()) && numeric(conditional.getWhenFalse());
@@ -1073,7 +1084,7 @@ public final class NumericJavaRenderer {
         var args = function.getArguments();
         String name = function.getName();
         if (function.useQualifiedReference)
-            return adapter == null ? decimal(function.qualifiedReference) : adapted(function.qualifiedReference, adapter);
+            return adapter == null ? decimal(function.substitute()) : adapted(function.substitute(), adapter);
         if (com.servpp.amount.DecimalMath.arity(name) >= 0) {
             String arguments = args.stream().map(argument -> ", " + decimal(argument)).collect(java.util.stream.Collectors.joining());
             String value = MATH + ".numericProperty(" + checked() + ", \"" + name + "\"" + arguments + ")";
@@ -1091,23 +1102,6 @@ public final class NumericJavaRenderer {
         if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER)) {
             String value = TEXT + ".number(" + expression(args.get(0)) + ")";
             return adapter == null ? value : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
-        }
-        if (java.util.Set.of("isAsciiDigits", "parseUnsignedInteger").contains(name)) {
-            if (args.size() != 1) { throw new IllegalArgumentException(name + " requires one String argument."); }
-            String value = "com.servpp.service.numeric.AsciiIntegerText." + name + "(" + expression(args.get(0)) + ")";
-            return adapter == null || name.equals("isAsciiDigits") ? value
-                    : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
-        }
-        if (name.equals("addUtcMonths")) {
-            if (args.size() != 2) throw new IllegalArgumentException("addUtcMonths requires two arguments.");
-            String value = "com.servpp.service.calendar.GregorianDates.addUtcMonths(" + decimal(args.get(0)) + ", " + decimal(args.get(1)) + ")";
-            return adapter == null ? value : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
-        }
-        if (java.util.Set.of("isGregorianDate", "dateYear", "dateMonth", "dateDay", "dateEpochDay").contains(name)) {
-            if (args.size() != 1) { throw new IllegalArgumentException(name + " requires one encoded date."); }
-            String value = "com.servpp.service.calendar.GregorianDates." + name + "(" + decimal(args.get(0)) + ")";
-            return adapter == null || name.equals("isGregorianDate") ? value
-                    : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
         }
         int expected = java.util.Set.of("abs", "floor", "ceil").contains(name) ? 1 : 2;
         if (args.size() != expected) { throw new IllegalArgumentException(name + " requires " + expected + " arguments."); }

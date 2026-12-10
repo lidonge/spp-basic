@@ -146,18 +146,18 @@ public class PickExpressionTest {
 
     @Test public void keysFixedByTheHydratingQueryNeedNotBeRepeated() throws Exception {
         // findHeld is keyed by the scalar probe's owner, so every element of slots has that owner.
-        var fixed = DomainDeploymentValidator.validate(project(HYDRATED, "move", "repository(argument(0, Slot.owner), held) findHeld;"));
+        var fixed = DomainDeploymentValidator.validate(project(HYDRATED, "move", "repository held where (owner == key.owner) findHeld;"));
         assertTrue(fixed.toString(), fixed.stream().noneMatch(error -> error.contains("PICK_KEY_INCOMPLETE")));
     }
 
     @Test public void keysNotFixedByHydrationStillMustBeGiven() throws Exception {
         // Keyed by kind instead: owner still varies, so the pick by kind does not identify a position.
-        var errors = DomainDeploymentValidator.validate(project(HYDRATED, "move", "repository(argument(0, Slot.kind), held) findHeld;"));
+        var errors = DomainDeploymentValidator.validate(project(HYDRATED, "move", "repository held where (kind == key.kind) findHeld;"));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("[PICK_KEY_INCOMPLETE]")
                 && error.contains("owner") && error.contains("omit")));
         // No scenario shows how the collection is found: the explicit keys are required.
         var unknown = DomainDeploymentValidator.validate(project(HYDRATED.replace("transaction { findHeld(probe, slots); move(slip, slots); }",
-                "transaction { move(slip, slots); }"), "move", "repository(argument(0, Slot.owner), held) findHeld;"));
+                "transaction { move(slip, slots); }"), "move", "repository held where (owner == key.owner) findHeld;"));
         assertTrue(unknown.toString(), unknown.stream().anyMatch(error -> error.contains("[PICK_KEY_INCOMPLETE]")));
     }
 

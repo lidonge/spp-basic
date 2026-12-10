@@ -1,7 +1,7 @@
 domain scoped;
-tables entities { table ITEMS(Item) { primarykey(Item.id); } }
+tables entities { table ITEMS(Item) { primarykey(Item.id); index byLabel(Item.label); } }
 scope { local {
-    repository(argument(0, Item.label), items) using records listMatchingItems;
+    repository items where (label == item.label) using records listMatchingItems;
     query items using mybatis "mappers/items.xml#matching" readWithSql;
     byRepository;
     bySql;

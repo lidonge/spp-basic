@@ -72,7 +72,7 @@ public class ReadKeyBindingPersistenceTest {
                     table RELEASES(Release) { primarykey(Release.edition); }
                 }
                 scope { local {
-                    repository(argument(0, Item.edition), argument(0, Item.code), matches) using records listItems;
+                    repository matches where (edition == item.edition and code == item.code) using records listItems;
                 } }
                 phy { repository records {
                     adapter jdbcObjectRepository;

@@ -11,6 +11,24 @@ import java.util.List;
 public class SppEnum extends SppCompilationUnit{
     List<SppEnumItem> items = new ArrayList<>();
 
+    /** A value every member carries: {@code Enum Period(int months) { MONTHLY(1) }} declares months. */
+    public record ValueField(String type, String name) { }
+
+    private final List<ValueField> valueFields = new ArrayList<>();
+
+    public List<ValueField> getValueFields() { return valueFields; }
+
+    public ValueField valueField(String name) {
+        return valueFields.stream().filter(field -> field.name().equals(name)).findFirst().orElse(null);
+    }
+
+    /** The literal text of a member's value for the named field, or null. */
+    public String valueOf(SppEnumItem item, String name) {
+        for (int i = 0; i < valueFields.size(); i++)
+            if (valueFields.get(i).name().equals(name) && i < item.getValues().size()) return item.getValues().get(i);
+        return null;
+    }
+
     public SppEnum(String name) {
         super(name);
         setType(IConstance.CompilationUnitType.Enum);

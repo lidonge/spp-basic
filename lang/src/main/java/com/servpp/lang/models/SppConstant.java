@@ -13,6 +13,10 @@ public final class SppConstant extends SppLocalVar {
     public String getQualifiedName() { return domain + "." + getName(); }
     public String getJavaValue() {
         String value = literal;
+        if ("Date".equals(getType().getName()) && literal.startsWith("\"")) {
+            var day = java.time.LocalDate.parse(literal.substring(1, literal.length() - 1));
+            return "java.time.LocalDate.of(" + day.getYear() + ", " + day.getMonthValue() + ", " + day.getDayOfMonth() + ")";
+        }
         if ("java.math.BigDecimal".equals(getJavaType())) value = "new java.math.BigDecimal(\"" + literal + "\")";
         if ("java.math.BigInteger".equals(getJavaType())) value = "new java.math.BigInteger(\"" + literal + "\")";
         if (needsLongSuffix()) value = literal.startsWith("-") ? "(" + literal + "L)" : literal + "L";

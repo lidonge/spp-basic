@@ -192,16 +192,10 @@ the key columns explicitly. A version check, business number, or argument
 snapshot names the signature parameter and field, for example
 `snapshot(entry.accountId)` or `number(entry.receiptNumber, "RC")`.
 
-## Migrate existing declarations
+## Retired forms
 
-```sh
-spp-basic migrate-app-syntax path/to/sources --dry-run
-spp-basic migrate-app-syntax path/to/sources
-```
-
-The command reads the APP and SPP source together and reports planned or applied
-edits with located failures. A signature extension requires one take-mapped
-provider available to every implicit scenario caller. Declarations with
-unresolved signatures, mappings, or key prefixes stay in compatibility form.
-Exit status 2 means the report contains unresolved declarations or source parse
-errors. Legacy `argument(index, path)` targets produce a compiler warning.
+`argument(index, path)`, `platform(...)`, `singleton(...)`, `persist(operation, target, ...)` and
+`repository(target, ..., result)` no longer parse (A-369). Use `repository <result> where (...)`,
+`persist <participant> <operation> keys (...)` and the participant-named `snapshot(entry.field)`,
+`number(entry.field, "P")` and `compareVersion(entry.version)`. The compiler reports a retired form
+as `SPP_LEGACY_SYNTAX` with the new spelling.

@@ -37,6 +37,30 @@ public final class SppDates {
         }
     }
 
+    /** {@code Date(text)}: an ISO date yyyy-MM-dd that exists; anything else rejects with SPP_DATE_INVALID. */
+    public static LocalDate parse(String text) {
+        if (text == null) throw new DateRejection(DateRejection.NULL, "A date text is null");
+        if (text.length() != 10) throw new DateRejection(DateRejection.INVALID, "Not an ISO date yyyy-MM-dd: " + text);
+        try { return LocalDate.parse(text); }
+        catch (DateTimeException invalid) { throw new DateRejection(DateRejection.INVALID, "Not an ISO date yyyy-MM-dd: " + text); }
+    }
+
+    /** {@code Date(y, m, d)}: rejects a day that does not exist (SPP_DATE_INVALID); {@link #isDate} tests without rejecting. */
+    public static LocalDate of(BigDecimal year, BigDecimal month, BigDecimal day) {
+        if (year == null || month == null || day == null) throw new DateRejection(DateRejection.NULL, "A date part is null");
+        try { return LocalDate.of(year.intValueExact(), month.intValueExact(), day.intValueExact()); }
+        catch (DateTimeException | ArithmeticException invalid) {
+            throw new DateRejection(DateRejection.INVALID, "Not a calendar day: " + year + "-" + month + "-" + day);
+        }
+    }
+
+    /** {@code isDate(y, m, d)}: true when y-m-d is a real calendar day (a null part is not). */
+    public static boolean isDate(BigDecimal year, BigDecimal month, BigDecimal day) {
+        if (year == null || month == null || day == null) return false;
+        try { LocalDate.of(year.intValueExact(), month.intValueExact(), day.intValueExact()); return true; }
+        catch (DateTimeException | ArithmeticException invalid) { return false; }
+    }
+
     public static LocalDate plus(LocalDate date, Quantity quantity) { return shift(nonNull(date), quantity, 1); }
 
     public static LocalDate minus(LocalDate date, Quantity quantity) { return shift(nonNull(date), quantity, -1); }

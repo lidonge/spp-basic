@@ -23,7 +23,7 @@ final class TsExpressions {
             "floor", "ROUND_FLOOR", "ceil", "ROUND_CEIL", ".round", "ROUND_HALF_EVEN");
     private static final Set<String> DATE_QUANTITIES = Set.of("@days", "@months", "@years");
     private static final Set<String> NUMERIC_FUNCTIONS = Set.of("abs", ".abs", ".ln", ".sqrt", ".root", ".clamp", ".sign",
-            "min", "max", "#", "parseUnsignedInteger", "dateYear", "dateMonth", "dateDay", "dateEpochDay");
+            "min", "max", "#");
     private static final Set<String> DATE_MEMBERS = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear",
             "isLeapYear", "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
     private final SppService service;
@@ -53,7 +53,7 @@ final class TsExpressions {
             case Reference reference -> prefabParameters.contains(reference.getValue()) || numeric(field(reference));
             case Literal literal -> number(literal.getValue());
             case ConditionalExpression choice -> numeric(choice.getWhenTrue()) && numeric(choice.getWhenFalse());
-            case CalculationFunction function -> function.useQualifiedReference ? numeric(function.qualifiedReference)
+            case CalculationFunction function -> function.useQualifiedReference ? numeric(function.substitute())
                     : ROUNDING.containsKey(function.getName()) || NUMERIC_FUNCTIONS.contains(function.getName())
                     || service.getDeclaringDomain().findPrefab(function.getName()) != null;
             case OperationExpression operation -> {
@@ -189,7 +189,7 @@ final class TsExpressions {
     }
 
     private String function(CalculationFunction function) throws CompilationException {
-        if (function.useQualifiedReference) return value(function.qualifiedReference);
+        if (function.useQualifiedReference) return value(function.substitute());
         var args = function.getArguments();
         String name = function.getName();
         var prefab = service.getDeclaringDomain().findPrefab(name);
@@ -235,11 +235,10 @@ final class TsExpressions {
             case ".root" -> "root(" + decimal(args.getFirst()) + ", " + decimal(args.getLast()) + ")";
             case "min", "max" -> "DecimalValue." + name + "(" + decimal(args.getFirst()) + ", " + decimal(args.getLast()) + ")";
             case ".clamp" -> "clamp(" + decimal(args.get(0)) + ", " + decimal(args.get(1)) + ", " + decimal(args.get(2)) + ")";
-            case "dateDay", "dateMonth", "dateYear", "dateEpochDay" ->
-                    "gregorianFact." + name + "(" + nullableDecimal(args.getFirst()) + ")";
-            case "isGregorianDate" -> "isGregorianDate(" + nullableDecimal(args.getFirst()) + ")";
-            case "#", "isAsciiDigits", "parseUnsignedInteger" ->
-                    "textFact." + (name.equals("#") ? "number" : name) + "(" + value(args.getFirst()) + ")";
+            case "@date" -> args.size() == 1 ? "dateOf(" + value(args.getFirst()) + ")"
+                    : "dateFrom(" + nullableDecimal(args.get(0)) + ", " + nullableDecimal(args.get(1)) + ", " + nullableDecimal(args.get(2)) + ")";
+            case "@isDate" -> "isDate(" + nullableDecimal(args.get(0)) + ", " + nullableDecimal(args.get(1)) + ", " + nullableDecimal(args.get(2)) + ")";
+            case "#" -> "textFact.number(" + value(args.getFirst()) + ")";
             case "<i>" -> "textAt(" + value(args.getFirst()) + ", " + nullableDecimal(args.get(1)) + ")";
             case "<i:j>" -> "textSlice(" + value(args.getFirst()) + ", " + nullableDecimal(args.get(1))
                     + ", " + nullableDecimal(args.get(2)) + ")";
@@ -414,8 +413,6 @@ final class TsExpressions {
         boolean nullable = expression instanceof Reference reference && !prefabParameters.contains(reference.getValue())
                 && !(field(reference) instanceof SppConstant)
                 && !(reference instanceof CalculationReference typed && (typed.dateMember != null || typed.textMember != null))
-                || expression instanceof CalculationFunction function
-                && Set.of("dateYear", "dateMonth", "dateDay", "dateEpochDay").contains(function.getName())
                 || expression instanceof ArrayExpression array && Set.of("min", "max", "first", "last").contains(array.member)
                 || expression instanceof ConditionalExpression || expression instanceof OperationExpression op
                 && "(".equals(op.getOperation().getOperator());

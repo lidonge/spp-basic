@@ -46,7 +46,7 @@ public class PhysicalRuntimePropertiesGeneratorTest {
 
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(salesOrder.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                     remote (in baseIn, out baseOut){
@@ -343,7 +343,7 @@ public class PhysicalRuntimePropertiesGeneratorTest {
 
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(salesOrder.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -449,9 +449,10 @@ public class PhysicalRuntimePropertiesGeneratorTest {
                 """, """
                 domain commerce;
 
+                tables contracts{ table SALES_ORDER(SalesOrder){ primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """

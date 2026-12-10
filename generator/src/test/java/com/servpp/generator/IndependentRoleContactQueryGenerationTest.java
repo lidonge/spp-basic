@@ -26,7 +26,7 @@ public class IndependentRoleContactQueryGenerationTest {
                 tables roles { table ACCOUNTS(AccountHolder) {
                     primarykey String accountRowId; identity independent; index contact(AccountHolder.email);
                 } }
-                scope { local { optional repository(argument(0, AccountHolder.email), AccountHolder) using records lookupByEmail; } }
+                scope { local { optional repository AccountHolder where (email == accountHolder.email) using records lookupByEmail; } }
                 phy { repository records { adapter jdbcObjectRepository; config default = true;
                     config persistenceMode = LOCAL; config persistenceResource = records;
                     config datasourceUrl = "jdbc:h2:mem:contact_query"; config driverClassName = "org.h2.Driver";
@@ -40,7 +40,7 @@ public class IndependentRoleContactQueryGenerationTest {
         assertEquals("true",properties.getProperty("table.ACCOUNTS.roleStorage.independent"));
         assertEquals("AccountHolder.email",properties.getProperty("table.ACCOUNTS.index.contact.paths"));
         String contact=Files.readString(root.resolve("java/example/accounts/service/SimpleLookupByEmail.java"));
-        assertTrue(contact,contact.contains("\"email\", \"@participant:0:\""));assertTrue(contact,contact.contains(".asOptional()"));
+        assertTrue(contact,contact.contains("KeyTarget(0, \"AccountHolder\", \"email\", \"email\")), \"@participant:0:\""));assertTrue(contact,contact.contains(".asOptional()"));
         String identity=Files.readString(root.resolve("java/example/accounts/service/SimpleFindAccountHolder.java"));
         assertTrue(identity,identity.contains("@storageIdentity"));assertTrue(identity,identity.contains("APP_DDL_STORAGE_IDENTITY"));
         String schema=Files.readString(root.resolve("yaml/accounts.spp.yaml"));assertFalse(schema,schema.contains("accountRowId:"));

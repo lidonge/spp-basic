@@ -5,21 +5,13 @@ import { rememberStorageIdentity, storageIdentity } from "./wire";
 
 const isDigital = (value: string | null) =>
   value !== null && /^-?[0-9]+(?:\.[0-9]+)?$(?![\s\S])/.test(value);
-const isAsciiDigits = (value: string | null) =>
-  value !== null && /^[0-9]+$(?![\s\S])/.test(value);
 
 export const textFact = {
   isDigital,
-  isAsciiDigits,
   length: (value: string | null) => decimal(Array.from(value ?? "").length),
   number(value: string | null) {
     if (value === null || !isDigital(value))
       throw new Rejection("SPP_TEXT_NOT_NUMBER");
-    return decimal(value);
-  },
-  parseUnsignedInteger(value: string | null) {
-    if (value === null || !isAsciiDigits(value))
-      throw new Rejection("QUANTUM_AMOUNT_ARITHMETIC");
     return decimal(value);
   },
 };

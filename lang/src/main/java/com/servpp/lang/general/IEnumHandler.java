@@ -14,7 +14,20 @@ public interface IEnumHandler extends ICompilationUnitHandler{
         if(getSppDomain().getSppClass(name)!= null){
             logSppError(ctx, "Duplicate enum " + name);
         }
-        getSppDomain().addClass(new SppEnum(name));
+        var enumeration = new SppEnum(name);
+        if (ctx.enumValueFields() != null) {
+            for (var field : ctx.enumValueFields().enumValueField()) {
+                String type = field.primitiveType().getText();
+                String fieldName = field.Identifier() != null ? field.Identifier().getText() : field.nameKeyword().getText();
+                if (!java.util.Set.of("int", "long", "decimal", "boolean", "String").contains(type))
+                    getSppDomain().addAppParseError("Enum " + name + " value " + fieldName + " must be int, long, decimal, boolean or String (line "
+                            + ctx.getStart().getLine() + ").");
+                if (enumeration.valueField(fieldName) != null)
+                    getSppDomain().addAppParseError("Enum " + name + " declares value " + fieldName + " twice (line " + ctx.getStart().getLine() + ").");
+                enumeration.getValueFields().add(new SppEnum.ValueField(type, fieldName));
+            }
+        }
+        getSppDomain().addClass(enumeration);
     }
 
     @Override
@@ -58,6 +71,30 @@ public interface IEnumHandler extends ICompilationUnitHandler{
                 item.setFallback(fallback);
             }
         }
+        var fields = sppEnum.getValueFields();
+        var supplied = ctx.enumValues() == null ? java.util.List.<SppParser.EnumValueContext>of() : ctx.enumValues().enumValue();
+        if (supplied.size() != fields.size()) {
+            getSppDomain().addAppParseError("Enum " + sppEnum.getName() + " member " + item.getName() + " gives " + supplied.size()
+                    + " value(s), the enum declares " + fields.size() + " (line " + ctx.getStart().getLine() + ").");
+        } else {
+            var texts = new java.util.ArrayList<String>();
+            for (int i = 0; i < fields.size(); i++) {
+                var value = supplied.get(i);
+                var literal = value.literal();
+                String type = fields.get(i).type();
+                boolean fits = switch (type) {
+                    case "int", "long" -> literal.IntegerLiteral() != null;
+                    case "decimal" -> literal.IntegerLiteral() != null || literal.FloatingPointLiteral() != null;
+                    case "boolean" -> literal.BooleanLiteral() != null && value.constantSign == null;
+                    case "String" -> literal.StringLiteral() != null && value.constantSign == null;
+                    default -> false;
+                };
+                if (!fits) getSppDomain().addAppParseError("Enum " + sppEnum.getName() + " member " + item.getName() + ": " + value.getText()
+                        + " is not a " + type + " (line " + ctx.getStart().getLine() + ").");
+                texts.add((value.constantSign != null && value.constantSign.getText().equals("-") ? "-" : "") + literal.getText());
+            }
+            item.setValues(texts);
+        }
         sppEnum.getItems().add(item);
     }
 
@@ -65,6 +102,15 @@ public interface IEnumHandler extends ICompilationUnitHandler{
     default void exitEnumBodyIdentifier(SppParser.EnumBodyIdentifierContext ctx){
 
     }
+
+    @Override default void enterEnumValueFields(SppParser.EnumValueFieldsContext ctx) { }
+    @Override default void exitEnumValueFields(SppParser.EnumValueFieldsContext ctx) { }
+    @Override default void enterEnumValueField(SppParser.EnumValueFieldContext ctx) { }
+    @Override default void exitEnumValueField(SppParser.EnumValueFieldContext ctx) { }
+    @Override default void enterEnumValues(SppParser.EnumValuesContext ctx) { }
+    @Override default void exitEnumValues(SppParser.EnumValuesContext ctx) { }
+    @Override default void enterEnumValue(SppParser.EnumValueContext ctx) { }
+    @Override default void exitEnumValue(SppParser.EnumValueContext ctx) { }
 
     @Override
     default void enterEnumFallback(SppParser.EnumFallbackContext ctx) {

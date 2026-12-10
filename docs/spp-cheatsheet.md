@@ -80,12 +80,13 @@ Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), n
 | Type / literal | Notes |
 |---|---|
 | `int long boolean` (numbers: `decimal`) | ints `12`, `1_000`; decimals `0.5`, `3.0` (digits.digits); sign only on a const: `const int N = -1;`. Removed (`SPP_LEGACY_SYNTAX`): `short float double char BigInteger DateTime`, hex/octal/binary/`L`/`1e3`/`.5`/`'a'`, bit operators, `++ --` (write `x += 1`) |
-| `String`, `String(10)`, `"x"` | `BLANK` is the abstract empty text (`x == BLANK`, `x = BLANK`); APP decides padding |
+| `String`, `String(10)`, `"x"` | `BLANK` is the abstract empty text (`x == BLANK`, `x = BLANK`, or `x.isBlank`, which is `x == BLANK`); APP decides padding |
 | `decimal(15,2)`, `decimal(15,0,DOWN)`, `decimal(18,3)` (`BigDecimal` is `SPP_LEGACY_SYNTAX`) | declare scale and rounding on the field/local; plain `a / b` rounds once on assignment (default DOWN, with a warning) |
-| `Date` (no zone), `DateTime` | dates use operators (section 3) |
+| `Date` (no zone), `DateTime` | dates use operators (section 3). Literal `Date("2026-12-10")` or `Date(2026, 12, 10)` (an invalid day is a compile error when constant, `SPP_DATE_INVALID` rejection at run time); `const Date Cutoff = Date("2026-12-31");`; `isDate(y, m, d)` tests parts. Keep a date in a `Date` field: the 8-digit-int helpers `isGregorianDate dateYear dateMonth dateDay dateEpochDay addUtcMonths` are `SPP_LEGACY_SYNTAX` (use `d.year`, `d.month`, `d.day`, `d + n months`) |
 | `quantum long x` / `quantum decimal(16,0) x` | changed only by `->` |
 | `T[]` | arrays of participants, numbers, Strings, enums |
 | Enum member / convert | `Rej.BAD`; `Rej(text)` maps a raw code to a member (unknown code gives the `other` member) |
+| Enum with values | `Enum Period(int months, int days) { MONTHLY(1, 0), WEEKLY(0, 7) }`; `p.months` is that member's value (compile-time table, literals only; every member gives every value) |
 
 ## 3. Operators (there is no function library: text, dates and math are operators)
 
@@ -98,7 +99,7 @@ Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), n
 | Array filter | `lines[status == Status.OPEN]`: inside `[]` a bare name is an element field, `==` is the only equality (`=` is an error), the condition must be boolean; a local with the same name as an element field is a compile error |
 | Filter terminals | `.first` `.last` (null when nothing matches) `.exists` `.empty` `.length`; `lines[cond].first.code` is the field of the first match or no value |
 | Projection, aggregates | `lines.amount` (array of the field), `lines[cond].amount.sum` (exact decimal, 0 when empty), `.min` `.max` (no value when empty: guard with `.exists`); array members win over an element field of the same name; every chain is one loop, no intermediate array |
-| String | `s<i>` one char `s<i:j>` i inclusive to j exclusive `s<:j>` `s<i:>` `s.length` `a + b` `s.isDigital` `#s` (text as number) |
+| String | `s<i>` one char `s<i:j>` i inclusive to j exclusive `s<:j>` `s<i:>` `s.length` `a + b` `s.isDigital` `#s` (text as number) `s.isBlank`; `isAsciiDigits(s)` and `parseUnsignedInteger(s)` are `SPP_LEGACY_SYNTAX` (use `s.isDigital`, `#s`) |
 | Date | `d + 5 days` `d - 2 months` `d + 1 year` `(b - a) / 1 day` (or `month`, `year`) `d.monthEnd` `d.monthStart` `d.yearEnd` `d.daysInMonth` `d.year` `d.month` `d.day` `d.dayOfWeek` `d.isLeapYear` `"on " + d` |
 | Array | `xs.length` `xs += {amount: 5, code: "FEE"}` (new element, other fields default, quantum 0) `xs += x` `xs -= x` `x.copy` (snapshot; `copy(x)` and `append(xs, x)` are `SPP_LEGACY_SYNTAX`) `for (Line l : xs) { }` |
 | Flow in a calculate | `long n = 0;` `Line l = new Line();` `if else while for switch break continue` |

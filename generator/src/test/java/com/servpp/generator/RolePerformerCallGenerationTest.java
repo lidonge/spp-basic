@@ -31,9 +31,9 @@ public class RolePerformerCallGenerationTest {
         Files.writeString(source.resolve("people.app"),"""
                 domain people;
                 transactions { default at resource records; }
-                tables entities { table PEOPLE(Person) { primarykey String personRowId; identity independent; } }
+                tables entities { table PEOPLE(Person) { primarykey String personRowId; identity independent; index byEmail(Person.email); } }
                 tables roles { table HOLDERS(Holder) { primarykey String holderRowId; identity independent; } }
-                scope { local { optional repository(argument(0, Person.email), Person) using records lookupPerson; } }
+                scope { local { optional repository Person where (email == person.email) using records lookupPerson; } }
                 phy { repository records { adapter jdbcObjectRepository; config default = true;
                     config persistenceMode = LOCAL; config persistenceResource = records;
                     config datasourceUrl = "jdbc:h2:mem:performer"; config driverClassName = "org.h2.Driver";
@@ -45,7 +45,7 @@ public class RolePerformerCallGenerationTest {
                 tables contracts { table REGISTRATIONS(Registration) {
                     primarykey(Registration.receipt); auto Registration.receipt prefix "REG";
                 } }
-                scope { local { optional repository(argument(0, Registration.receipt), Registration) using records lookupRegistration; } }
+                scope { local { optional repository Registration where (receipt == registration.receipt) using records lookupRegistration; } }
                 phy { repository records { adapter jdbcObjectRepository; config default = true;
                     config persistenceMode = LOCAL; config persistenceResource = records;
                     config datasourceUrl = "jdbc:h2:mem:performer"; config driverClassName = "org.h2.Driver";

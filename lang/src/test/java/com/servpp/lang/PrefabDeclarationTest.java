@@ -137,7 +137,7 @@ public class PrefabDeclarationTest {
     public void aPrefabCallsNeitherAnotherPrefabNorItselfNorAForeignFunction() throws Exception {
         String decls = FEE + "prefab decimal(18,2) twice(decimal a) { return feeByTier(a, 1, 0); }\n"
                 + "prefab decimal(18,2) loop(decimal a) { return loop(a); }\n"
-                + "prefab decimal(18,2) foreign(decimal a) { return parseUnsignedInteger(a); }\n";
+                + "prefab decimal(18,2) foreign(decimal a) { return foreignFunction(a); }\n";
         var errors = compile(decls, CHARGE).validateBusinessCalculations();
         assertRule(errors, "SPP_PREFAB_IMPURE_REFERENCE", 7);
         assertRule(errors, "SPP_PREFAB_IMPURE_REFERENCE", 8);

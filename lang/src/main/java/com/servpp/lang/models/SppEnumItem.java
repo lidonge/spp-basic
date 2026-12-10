@@ -11,6 +11,12 @@ public class SppEnumItem {
     String name;
     private List<String> aliases = List.of();
     private Fallback fallback;
+    private List<String> values = List.of();
+
+    /** Literal texts of the member's values, in the order of the enum's value fields. */
+    public List<String> getValues() { return values; }
+
+    public void setValues(List<String> values) { this.values = List.copyOf(values); }
 
     public String getName() {
         return name;

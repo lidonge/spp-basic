@@ -45,7 +45,7 @@ public class SerialValidationTest {
                 application ledgers { deploy ledger; }
                 %s
                 tables contracts { table VOUCHERS(Voucher) { primarykey(Voucher.voucherCode); %s } }
-                scope { local { persist(insert, argument(0, Voucher.voucherCode)) storeVoucher; } }
+                scope { local { persist voucher insert keys (voucherCode) storeVoucher; } }
                 phy { repository records { adapter jdbcObjectRepository; config default = true;
                     config datasourceUrl = "jdbc:h2:mem:serial_validation"; config driverClassName = "org.h2.Driver"; } }
                 """.formatted(declarations, tableBody));

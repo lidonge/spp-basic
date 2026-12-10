@@ -30,29 +30,35 @@ public final class SppDates {
         }
     }
 
-    // Encoded calendar values use the same Gregorian validation as the native runtime.
-    private static LocalDate decode(BigDecimal encoded) {
-        if (encoded == null) throw new IllegalArgumentException("MISSING_CALENDAR_DATE");
+    /** Date(text): an ISO date yyyy-MM-dd that exists. */
+    public static LocalDate parse(String text) {
+        if (text == null) throw new BusinessException("SPP_DATE_NULL");
+        if (text.length() != 10) throw new BusinessException("SPP_DATE_INVALID");
         try {
-            int value = encoded.intValueExact();
-            if (value < 10101 || value > 99991231) throw new IllegalArgumentException("INVALID_CALENDAR_DATE");
-            return LocalDate.of(value / 10000, value / 100 % 100, value % 100);
-        } catch (DateTimeException | ArithmeticException invalid) {
-            throw new IllegalArgumentException("INVALID_CALENDAR_DATE", invalid);
+            return LocalDate.parse(text);
+        } catch (DateTimeException invalid) {
+            throw new BusinessException("SPP_DATE_INVALID");
         }
     }
 
-    public static boolean isGregorianDate(BigDecimal encoded) {
+    /** Date(y, m, d): rejects a day that does not exist. */
+    public static LocalDate of(BigDecimal year, BigDecimal month, BigDecimal day) {
+        if (year == null || month == null || day == null) throw new BusinessException("SPP_DATE_NULL");
         try {
-            decode(encoded);
+            return LocalDate.of(year.intValueExact(), month.intValueExact(), day.intValueExact());
+        } catch (DateTimeException | ArithmeticException invalid) {
+            throw new BusinessException("SPP_DATE_INVALID");
+        }
+    }
+
+    /** isDate(y, m, d): true when y-m-d is a real calendar day. */
+    public static boolean isDate(BigDecimal year, BigDecimal month, BigDecimal day) {
+        if (year == null || month == null || day == null) return false;
+        try {
+            LocalDate.of(year.intValueExact(), month.intValueExact(), day.intValueExact());
             return true;
-        } catch (IllegalArgumentException invalid) {
+        } catch (DateTimeException | ArithmeticException invalid) {
             return false;
         }
     }
-
-    public static BigDecimal dateYear(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).getYear()); }
-    public static BigDecimal dateMonth(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).getMonthValue()); }
-    public static BigDecimal dateDay(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).getDayOfMonth()); }
-    public static BigDecimal dateEpochDay(BigDecimal encoded) { return BigDecimal.valueOf(decode(encoded).toEpochDay()); }
 }

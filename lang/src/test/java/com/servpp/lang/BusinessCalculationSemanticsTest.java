@@ -110,47 +110,83 @@ public class BusinessCalculationSemanticsTest {
         assertEquals("7", domain.getConstants().get("Plain").getJavaValue());
     }
 
-    @Test public void asciiIntegerTextHasDistinctBooleanAndExactNumericResults() throws Exception {
-        var domain = compile("""
-                domain rules;
-                Enum Fault { INVALID_TEXT } Role Text { String digits; decimal(30,0) value; boolean valid; }
-                atomic calculate decode(Text text) {
-                    text.valid = isAsciiDigits(text.digits);
-                    if (text.valid) { text.value = parseUnsignedInteger(text.digits); }
-                }
-                atomic check checkText(Text text) { require(isAsciiDigits(text.digits), Fault.INVALID_TEXT); }
-                """);
-        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
-        var service = (SppService) domain.getSppClass("Decode");
-        service.setNumericGeneration(true);
-        String generated = service.getJavaStatements().stream().map(s -> s.getJavaStatement())
-                .collect(java.util.stream.Collectors.joining("\n"));
-        assertTrue(generated, generated.contains("AsciiIntegerText.isAsciiDigits"));
-        assertTrue(generated, generated.contains("AsciiIntegerText.parseUnsignedInteger"));
-        assertTrue(compile(ROLE + "atomic check checkText(Values v) { require(isAsciiDigits(null), Fault.INVALID); }")
+    @Test public void retiredEncodingBuiltinsAreRejectedWithTheNewSpelling() throws Exception {
+        for (String call : java.util.List.of("isAsciiDigits(t.s)", "parseUnsignedInteger(t.s)", "isGregorianDate(t.n)",
+                "dateYear(t.n)", "dateMonth(t.n)", "dateDay(t.n)", "dateEpochDay(t.n)", "addUtcMonths(t.n, 3)")) {
+            var failure = assertThrows(call, java.io.IOException.class, () -> compile("domain rules; Role T { String s; decimal n; boolean b; } "
+                    + "atomic calculate c(T t) { t.b = " + call + " == 1; }"));
+            assertTrue(failure.getMessage(), failure.getMessage().contains("SPP legacy syntax") && failure.getMessage().contains("retired"));
+        }
+        // a service or field named like a retired builtin stays legal
+        assertTrue(compile("domain rules; Role T { decimal dateYear; } atomic calculate dateYear(T t) { t.dateYear = 1; }")
                 .validateAppDeclarations().isEmpty());
     }
-    @Test public void asciiIntegerTextRejectsWrongArityAndNonStringArguments() throws Exception {
-        for (String name : java.util.List.of("isAsciiDigits", "parseUnsignedInteger")) {
-            assertThrows(java.io.IOException.class, () -> compile(ROLE
-                    + "atomic calculate decode(Values v) { v.a = " + name + "(); }"));
-            for (String args : java.util.List.of("v.label, v.label", "v.a", "v.allowed", "v", "v.labels")) {
-                String assignment = name.equals("isAsciiDigits") ? "v.allowed" : "v.a";
-                var domain = compile("domain rules; Role Values { decimal a; boolean allowed; String label; String[] labels; } "
-                        + "atomic calculate decode(Values v) { " + assignment + " = " + name + "(" + args + "); }");
-                assertFalse(name + "(" + args + ")", domain.validateAppDeclarations().isEmpty());
-            }
+
+    @Test public void dateConstructionAndTheIsDateTestCompileAndGenerate() throws Exception {
+        var domain = compile("""
+                domain rules;
+                const Date Cutoff = Date("2026-12-31");
+                Role Clock { Date day; int y; boolean ok; }
+                atomic calculate set(Clock clock) {
+                    clock.day = Date("2026-12-10");
+                    clock.ok = isDate(clock.y, 2, 29);
+                    if (clock.ok) { clock.day = Date(clock.y, 2, 29); }
+                    clock.day = Date(2026, 1, 31).monthEnd;
+                }
+                """);
+        assertTrue(domain.getConstants().toString(), domain.getConstants().containsKey("Cutoff"));
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        var service = (SppService) domain.getSppClass("Set");
+        service.setNumericGeneration(true);
+        String generated = service.getJavaStatements().stream().map(s -> s.getJavaStatement()).collect(java.util.stream.Collectors.joining("\n"));
+        assertTrue(generated, generated.contains("java.time.LocalDate.of(2026, 12, 10)"));
+        assertTrue(generated, generated.contains("SppDates.of("));
+        assertTrue(generated, generated.contains("SppDates.isDate("));
+        assertEquals("java.time.LocalDate.of(2026, 12, 31)", domain.getConstants().get("Cutoff").getJavaValue());
+        for (String bad : java.util.List.of("Date(\"2026-02-30\")", "Date(\"2026-1-1\")", "Date(2026, 13, 1)", "Date(1, 2)")) {
+            String messages;
+            try {
+                messages = compile("domain rules; Role C { Date d; } atomic calculate s(C c) { c.d = " + bad + "; }").validateAppDeclarations().toString();
+            } catch (Exception failure) { messages = String.valueOf(failure.getMessage()); }
+            assertTrue(bad + ": " + messages, messages.contains("date-literal"));
         }
+        assertFalse(compile("domain rules; Role C { Date d; } atomic calculate s(C c) { c.d = Date(true); }").validateAppDeclarations().isEmpty());
     }
-    @Test public void utcMonthArithmeticRequiresTwoNumbersAndGeneratesGenericCalendarCall() throws Exception {
-        var domain=compile("domain rules; Role Clock { long now; long end; } atomic calculate advance(Clock clock) { clock.end = addUtcMonths(clock.now, 3); }");
-        assertTrue(domain.validateAppDeclarations().toString(),domain.validateAppDeclarations().isEmpty());
-        var service=(SppService)domain.getSppClass("Advance");service.setNumericGeneration(true);
-        assertTrue(service.getJavaStatements().toString(),service.getJavaStatements().stream().anyMatch(statement -> statement.getJavaStatement().contains("GregorianDates.addUtcMonths")));
-        for(String expression:java.util.List.of("addUtcMonths(clock.now)","addUtcMonths(clock.now, true)")) {
-            var invalid=compile("domain rules; Role Clock { long now; long end; } atomic calculate advance(Clock clock) { clock.end = "+expression+"; }");
-            assertFalse(invalid.validateAppDeclarations().isEmpty());
-        }
+
+    @Test public void enumsCarryValuesThatReadAsCompileTimeTables() throws Exception {
+        var domain = compile("""
+                domain rules;
+                Enum Period(int months, int days, boolean calendar, String label) {
+                    DAILY(0, 1, false, "d"), MONTHLY(1, 0, true, "m"), ANNUAL(12, 0, true, "y")
+                }
+                Role Plan { Period period; int months; int days; boolean calendar; String label; int twelve; }
+                atomic calculate resolve(Plan plan) {
+                    plan.months = plan.period.months;
+                    plan.days = plan.period.days;
+                    plan.calendar = plan.period.calendar;
+                    plan.label = plan.period.label;
+                    plan.twelve = Period.ANNUAL.months;
+                }
+                """);
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        var service = (SppService) domain.getSppClass("Resolve");
+        service.setNumericGeneration(true);
+        String generated = service.getJavaStatements().stream().map(s -> s.getJavaStatement()).collect(java.util.stream.Collectors.joining("\n"));
+        assertTrue(generated, generated.contains("fromValue(\"DAILY\")") && generated.contains("fromValue(\"MONTHLY\")"));
+        assertFalse(generated, generated.contains("fromValue(\"ANNUAL\")") && generated.contains("Period.ANNUAL.months"));
+        assertTrue(rejected("domain rules; Enum P(int a) { X(1), Y }"));
+        assertTrue(rejected("domain rules; Enum P(int a) { X(1, 2) } Role R { P p; int n; } atomic calculate c(R r) { r.n = r.p.a; }"));
+        assertTrue(rejected("domain rules; Enum P(int a) { X(\"s\") } Role R { P p; int n; } atomic calculate c(R r) { r.n = r.p.a; }"));
+        var unknown = compile("domain rules; Enum P(int a) { X(1) } Role R { P p; int n; } atomic calculate c(R r) { r.n = r.p.b; }");
+        assertFalse(unknown.validateAppDeclarations().isEmpty());
+    }
+
+    @Test public void isBlankIsTheBlankComparison() throws Exception {
+        var domain = compile("domain rules; Role N { String note; boolean none; int count; } "
+                + "atomic calculate c(N n) { n.none = n.note.isBlank; if (!n.note.isBlank) { n.count = 1; } }");
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        var wrong = compile("domain rules; Role N { int count; boolean none; } atomic calculate c(N n) { n.none = n.count.isBlank; }");
+        assertFalse(wrong.validateAppDeclarations().isEmpty());
     }
     @Test public void sameFactsRequiresMatchingDeclaredParticipantsOrCollectionDimensions() throws Exception {
         String source = """
@@ -470,6 +506,10 @@ public class BusinessCalculationSemanticsTest {
             if (previous == null) System.clearProperty(property);
             else System.setProperty(property, previous);
         }
+    }
+
+    private boolean rejected(String source) {
+        try { return !compile(source).validateAppDeclarations().isEmpty(); } catch (Exception failure) { return true; }
     }
 
     private SppDomain compile(String source) throws Exception {

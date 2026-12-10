@@ -1011,7 +1011,7 @@ public final class HostedPushJava {
 
     private static IExpression unwrap(IExpression expr) {
         return switch (expr) {
-            case CalculationFunction call when call.useQualifiedReference -> unwrap(call.qualifiedReference);
+            case CalculationFunction call when call.useQualifiedReference -> unwrap(call.substitute());
             case IOperationExpression operation when "(".equals(operation.getOperation().getOperator()) ->
                     unwrap(operation.getRight());
             case null, default -> expr;
@@ -1133,7 +1133,7 @@ public final class HostedPushJava {
                     : "call.create(new " + javaType(value.getReturnType()) + "())";
             case ArrayExpression array -> selection(array, scope);
             case CalculationFunction function -> function.useQualifiedReference
-                    ? expression(function.qualifiedReference, scope) : function(function, scope);
+                    ? expression(function.substitute(), scope) : function(function, scope);
             case IOperationExpression operation -> operation(operation, scope);
             case null, default -> throw unsupported("expression " + expression);
         };
@@ -3471,7 +3471,7 @@ public final class HostedPushJava {
         return switch (expression) {
             case Literal literal -> !List.of("null", "true", "false").contains(literal.getValue())
                     && !literal.getValue().startsWith("\"") && !literal.getValue().startsWith("'");
-            case CalculationFunction call -> !call.useQualifiedReference || numericExpression(call.qualifiedReference);
+            case CalculationFunction call -> !call.useQualifiedReference || numericExpression(call.substitute());
             case ConditionalExpression choice -> numericExpression(choice.getWhenTrue()) && numericExpression(choice.getWhenFalse());
             case IOperationExpression operation -> List.of("+", "-", "*", "/", "%", "^", "(")
                     .contains(operation.getOperation().getOperator())

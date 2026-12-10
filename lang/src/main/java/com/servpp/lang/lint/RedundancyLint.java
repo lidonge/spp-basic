@@ -102,10 +102,8 @@ public final class RedundancyLint {
     private static boolean usesNamedArguments(AppParser.ScopeModifierContext modifier) {
         return modifier instanceof AppParser.RepositoryQueryModifierContext
                 || modifier instanceof AppParser.PersistWriteModifierContext
-                || modifier instanceof AppParser.BusinessNumberModifierContext number
-                && number.keyTarget() instanceof AppParser.NamedKeyTargetContext
-                || modifier instanceof AppParser.PersistenceVersionModifierContext version
-                && version.keyTarget().stream().anyMatch(AppParser.NamedKeyTargetContext.class::isInstance)
+                || modifier instanceof AppParser.BusinessNumberModifierContext
+                || modifier instanceof AppParser.PersistenceVersionModifierContext
                 || modifier instanceof AppParser.SnapshotModifierContext snapshot
                 && snapshot.snapshotTarget().stream().anyMatch(AppParser.NamedSnapshotTargetContext.class::isInstance);
     }

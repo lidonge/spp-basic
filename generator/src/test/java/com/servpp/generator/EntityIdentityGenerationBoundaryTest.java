@@ -49,7 +49,7 @@ public class EntityIdentityGenerationBoundaryTest {
                     auto RegistrationAgreement.receipt prefix "REG";
                 } }
                 scope { local {
-                    optional repository(argument(0, Person.email), Person) using records lookupPerson;
+                    optional repository Person where (email == person.email) using records lookupPerson;
                 } }
                 phy { repository records {
                     adapter jdbcObjectRepository;

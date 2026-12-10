@@ -41,7 +41,20 @@ public class AppCompiler extends AntlrCompiler{
         return block.annotatableRule() != null && block.annotatableRule().tables() != null;
     }
 
+    private void rejectLegacySpelling() throws IOException {
+        var found = com.servpp.lang.lint.LegacySpelling.checkApp(java.nio.file.Files.readString(antlrFile.toPath()));
+        if (found.isEmpty()) return;
+        var message = new StringBuilder("APP legacy syntax:");
+        for (var f : found) {
+            com.servpp.lang.lint.CompilerDiagnostics.error("SPP_LEGACY_SYNTAX", antlrFile, f.line(), f.column(), f.message(), f.hint());
+            message.append(System.lineSeparator()).append(antlrFile).append(":").append(f.line()).append(":")
+                    .append(f.column()).append(" ").append(f.message());
+        }
+        throw new IOException(message.toString());
+    }
+
     public AppParser.ProgramContext parse() throws IOException {
+        rejectLegacySpelling();
         var parser = (AppParser) getParser();
         return (AppParser.ProgramContext) parseTree(parser, parser::program);
     }
@@ -103,6 +116,7 @@ public class AppCompiler extends AntlrCompiler{
 
     @Override
     public ParseTreeListener compile() throws IOException {
+        rejectLegacySpelling();
         AppParser appParser = (AppParser) getParser();
         AppGeneralHandler listener = new AppGeneralHandler(antlrFile, sppProject);
 

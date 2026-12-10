@@ -24,6 +24,7 @@ final class ServiceRedundancy {
     private final Set<String> contracts = new HashSet<>();
     private final Map<String, Set<String>> repositoryInputs = new HashMap<>();
     private final Map<String, Set<String>> repositoryFields = new HashMap<>();
+    private final Map<String, AppParser.RepositoryQueryModifierContext> repositoryQueries = new HashMap<>();
     private final Set<String> roles = new HashSet<>();
     private final Set<String> constants = new HashSet<>();
     private final Map<String, Set<String>> keys = new HashMap<>();
@@ -39,19 +40,8 @@ final class ServiceRedundancy {
             if (source.tree() instanceof AppParser.ProgramContext app) {
                 visit(app, AppParser.TableDefineContext.class, this::table);
                 visit(app, AppParser.ScopeItemContext.class, item -> {
-                    for (var modifier : item.scopeModifier()) if (modifier instanceof AppParser.RepositoryModifierContext repo) {
-                        var indexes = repositoryInputs.computeIfAbsent(method(item.scopeItemIdentifier().getText()), k -> new HashSet<>());
-                        var fields = repositoryFields.computeIfAbsent(method(item.scopeItemIdentifier().getText()), k -> new HashSet<>());
-                        for (var target : repo.repositoryTarget()) {
-                            if (target instanceof AppParser.ArgumentRepositoryTargetContext arg) {
-                                indexes.add(arg.IntegerLiteral().getText());
-                                fields.add(arg.qualifiedName().getText());
-                            } else {
-                                indexes.add("unsupported");
-                            }
-                        }
-                        if (repo.repositoryKeyInterception() != null) fields.add("intercepted");
-                    }
+                    for (var modifier : item.scopeModifier()) if (modifier instanceof AppParser.RepositoryQueryModifierContext repo)
+                        repositoryQueries.put(method(item.scopeItemIdentifier().getText()), repo);
                 });
             } else if (source.tree() instanceof ProgramContext program) {
                 visit(program, AtomiccallContext.class, call -> {
@@ -352,6 +342,7 @@ final class ServiceRedundancy {
             var params = parameters(query.definition());
             var selectors = params.stream().filter(p -> p.queryKey() != null).toList();
             if (selectors.isEmpty()) {
+                repositoryFacts(find);
                 var inputs = repositoryInputs.getOrDefault(find, Set.of());
                 if (inputs.size() == 1) {
                     for (int index = 0; index < params.size(); index++)
@@ -367,6 +358,7 @@ final class ServiceRedundancy {
         // A constant lookup interception is executable there; a partial SPP "by" is not.
         if (query != null && assignments.size() == 1 && callCounts.getOrDefault(find, 0) == 1) {
             var a = assignments.get(0);
+            repositoryFacts(find);
             var fields = repositoryFields.getOrDefault(find, Set.of());
             if (!keys.get(type).contains(a.target.name) && a.value instanceof PrimExprContext literal
                     && literal.primaryExpr().primaryExprLiteral() != null
@@ -484,6 +476,7 @@ final class ServiceRedundancy {
         // A prefix or secondary-index selector is observable in APP even when SPP "by" would
         // require additional primary-key fields. Match the entire repository predicate.
         String query = method(read.Identifier().getText());
+        repositoryFacts(query);
         var predicates = repositoryFields.get(query);
         if (predicates == null || predicates.size() != assignments.size()) return false;
         var params = parameters(setter.definition());
@@ -523,6 +516,35 @@ final class ServiceRedundancy {
         var matches = parameters(scenario.serviceDefinition()).stream().filter(p -> p.roletype()!=null
                 && p.roletype().getText().equals(type)).toList();
         return matches.size()==1 ? name(matches.get(0)) : null;
+    }
+
+    /** Reads `repository result where (col == param.field and ...)` once the services are known: the parameter indexes and Type.column filters. */
+    private void repositoryFacts(String find) {
+        if (repositoryInputs.containsKey(find)) return;
+        var inputs = new HashSet<String>();
+        var fields = new HashSet<String>();
+        repositoryInputs.put(find, inputs);
+        repositoryFields.put(find, fields);
+        var repo = repositoryQueries.get(find);
+        var service = services.get(find);
+        if (repo == null || service == null || repo.repositoryWhere() == null) return;
+        var params = parameters(service.definition());
+        String result = repo.resultName.getText().split("\\.", 2)[0];
+        String type = params.stream().filter(p -> name(p).equals(result) && p.roletype() != null)
+                .map(p -> p.roletype().Identifier().getText()).findFirst().orElse(null);
+        for (var term : repo.repositoryWhere().queryTerm()) {
+            java.util.List<String> columns, values;
+            if (term instanceof AppParser.QueryComparisonContext c) { columns = List.of(c.column.getText()); values = List.of(c.value.getText()); }
+            else if (term instanceof AppParser.QueryInContext in) { columns = List.of(in.column.getText()); values = List.of(in.value.getText()); }
+            else if (term instanceof AppParser.QueryTupleContext t) {
+                columns = t.leftColumns.stream().map(x -> x.getText()).toList(); values = t.rightValues.stream().map(x -> x.getText()).toList();
+            } else continue;
+            if (type != null) for (String column : columns) fields.add(type + "." + column);
+            for (String value : values) {
+                String root = value.split("\\.", 2)[0];
+                for (int i = 0; i < params.size(); i++) if (name(params.get(i)).equals(root)) inputs.add(Integer.toString(i));
+            }
+        }
     }
 
     private static List<ParameterDeclarationContext> parameters(ServiceDefinitionContext definition) {

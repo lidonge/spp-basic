@@ -15,6 +15,8 @@ public final class EnumValue extends Expression {
 
     public String getValue() { return item.getWireValue(); }
 
+    public SppEnumItem item() { return item; }
+
     @Override public String getExpr() {
         // Use the wire value: generated Java member names need not match SPP member names.
         return javaType((SppEnum) getReturnType()) + ".fromValue(" + javaLiteral(getValue()) + ")";

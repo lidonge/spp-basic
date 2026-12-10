@@ -120,22 +120,6 @@ public final class SppText {
     }
 
     private static String quote(String value) { return value == null ? "null" : "\"" + value + "\""; }
-    public static boolean isAsciiDigits(String text) {
-        if (text == null || text.isEmpty()) { return false; }
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c < '0' || c > '9') { return false; }
-        }
-        return true;
-    }
-
-    public static BigDecimal parseUnsignedInteger(String text) {
-        if (!isAsciiDigits(text)) {
-            throw new IllegalArgumentException("Expected nonempty ASCII unsigned integer text.");
-        }
-        return new BigDecimal(text);
-    }
-
     public static String canonicalBlank(String value, boolean readNull, boolean readEmpty, boolean readSpaces,
                                         String canonical) {
         return matches(value, readNull, readEmpty, readSpaces) ? canonical : value;

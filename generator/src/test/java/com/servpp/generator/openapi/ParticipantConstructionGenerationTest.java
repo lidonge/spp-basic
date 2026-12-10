@@ -9,7 +9,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ParticipantConstructionGenerationTest {
-    @Test public void constructorsAndCalendarFunctionsExecuteWithBigIntegerPhysicalFields() throws Exception {
+    @Test public void constructorsExecuteWithBigIntegerPhysicalFields() throws Exception {
         Path source=Files.createTempFile("spp-new-calendar", ".spp");
         Files.writeString(source,"""
                 domain rules;
@@ -24,12 +24,6 @@ public class ParticipantConstructionGenerationTest {
                     local.encoded = 20240229;
                     DateValue[] dates = new DateValue[] { local };
                     for (DateValue date : dates) { h.value.encoded = date.encoded; }
-
-                    h.value.valid = isGregorianDate(local.encoded);
-                    h.value.year = dateYear(local.encoded);
-                    h.value.month = dateMonth(local.encoded);
-                    h.value.day = dateDay(local.encoded);
-                    h.value.epoch = dateEpochDay(local.encoded);
                 }
                 """);
         SppProject project=new SppProject();new SppCompiler(source.toFile(),project).compile();
@@ -52,13 +46,13 @@ public class ParticipantConstructionGenerationTest {
                     public static class Holder { public java.util.List<DateValue> dates; public java.util.List<DateValue> getDates(){return dates;} public void setDates(java.util.List<DateValue> x){dates=x;} public DateValue value; public DateValue getValue(){return value;} public void setValue(DateValue x){value=x;} }
                     public static String run(){ Holder h=new Holder(); %s
                         if(h.dates.size()!=2 || h.dates.get(0)==null || h.dates.get(1)!=null) throw new AssertionError("invalid collection");
-                        return h.value.year+"/"+h.value.month+"/"+h.value.day+":"+h.value.valid;
+                        return h.value.encoded.toString();
                     }
                 }
                 """.formatted(body));
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,"-classpath",System.getProperty("java.class.path"),"-d",root.toString(),root.resolve("Fixture.java").toString()));
         try(URLClassLoader loader=new URLClassLoader(new java.net.URL[]{root.toUri().toURL()},getClass().getClassLoader())) {
-            assertEquals("2024/2/29:true",loader.loadClass("Fixture").getMethod("run").invoke(null));
+            assertEquals("20240229",loader.loadClass("Fixture").getMethod("run").invoke(null));
         }
     }
 }

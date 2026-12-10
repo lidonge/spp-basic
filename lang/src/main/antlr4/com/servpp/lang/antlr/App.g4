@@ -28,8 +28,8 @@ nameKeyword
     | 'remote' | 'numberType' | 'minValue' | 'maxValue' | 'scale' | 'Default' | 'local' | 'out' | 'commit'
     | 'async' | 'asycn' | 'reservation' | 'optional' | 'persist' | 'compensate' | 'remoteCompensate'
     | 'irreversible' | 'business' | 'duplicate' | 'window' | 'compareVersion' | 'advanceVersion'
-    | 'insertIfAbsent' | 'upsert' | 'delete' | 'reserve' | 'confirm' | 'cancel' | 'argument'
-    | 'transaction' | 'platform' | 'singleton' | 'db' | 'require' | 'replace' | 'with' | 'override'
+    | 'insertIfAbsent' | 'upsert' | 'delete' | 'reserve' | 'confirm' | 'cancel'
+    | 'transaction' | 'db' | 'require' | 'replace' | 'with' | 'override'
     | 'resources' | 'deploy' | 'environment' | 'domainRoute' | 'boolean' | 'char' | 'String' | 'DateTime'
     | 'short' | 'int' | 'float' | 'double' | 'BigDecimal' | 'BigInteger'
     ;
@@ -749,7 +749,6 @@ scopeModifier
     | 'resource' '(' Identifier (',' qualifiedName (',' qualifiedName)*)? ')' # resourceModifier
     | 'reservation' '(' qualifiedName '->' qualifiedName ')' # tccReservationModifier
     | 'snapshot' '(' (snapshotTiming ',')? snapshotTarget (',' snapshotTarget)* ')' snapshotUsing? # snapshotModifier
-    | 'repository' '(' repositoryTarget (',' repositoryTarget)* ',' qualifiedName ')' repositoryUsing? ('for' 'update')? repositoryKeyInterception? # repositoryModifier
     | 'repository' resultName=qualifiedName repositoryWhere? repositoryFirst? repositoryUsing? ('for' 'update')? optionalWord='optional'? repositoryKeyInterception? # repositoryQueryModifier
     | {getCurrentToken().getText().equals("query")}? Identifier resultName=qualifiedName 'using' provider=Identifier reference=StringLiteral # queryBindingModifier
     | 'persist' persistTarget=qualifiedName persistenceOperation persistKeysWord '(' keyColumns+=Identifier (',' keyColumns+=Identifier)* ')' # persistWriteModifier
@@ -762,9 +761,8 @@ scopeModifier
     | 'idempotency' 'business' # businessIdempotencyModifier
     | ('idempotency' | 'duplicate') 'key' '(' keyPaths+=qualifiedName (',' keyPaths+=qualifiedName)* ')' 'facts' '(' factPaths+=qualifiedName (',' factPaths+=qualifiedName)* ')' ('window' requestDuration)? # declaredIdempotencyModifier
     | 'optional' # optionalRepositoryModifier
-    | 'persist' '(' persistenceOperation ',' repositoryTarget (',' repositoryTarget)* ')' # persistenceModifier
-    | 'number' '(' keyTarget ',' StringLiteral ')' # businessNumberModifier
-    | 'compareVersion' '(' keyTarget (',' keyTarget)? ')' advance='advanceVersion'? # persistenceVersionModifier
+    | 'number' '(' qualifiedName ',' StringLiteral ')' # businessNumberModifier
+    | 'compareVersion' '(' qualifiedName (',' qualifiedName)? ')' advance='advanceVersion'? # persistenceVersionModifier
     ;
 
 repositoryWhere
@@ -810,8 +808,7 @@ tccResourceBlockItem
     ;
 
 snapshotTarget
-    : 'argument' '(' IntegerLiteral ',' qualifiedName ')' # argumentSnapshotTarget
-    | Identifier '.' qualifiedName # namedSnapshotTarget
+    : Identifier '.' qualifiedName # namedSnapshotTarget
     | 'current' '(' qualifiedName ')' # currentSnapshotTarget
     | 'transaction' # transactionSnapshotTarget
     | Identifier 'by' 'index' Identifier # inferredSnapshotByIndexTarget
@@ -827,17 +824,6 @@ snapshotTiming
 
 snapshotUsing
     : 'using' Identifier
-    ;
-
-repositoryTarget
-    : 'argument' '(' IntegerLiteral ',' qualifiedName ')' # argumentRepositoryTarget
-    | 'platform' '(' IntegerLiteral ',' qualifiedName ')' # platformRepositoryTarget
-    | 'singleton' '(' IntegerLiteral ',' Identifier ')' # singletonRepositoryTarget
-    ;
-
-keyTarget
-    : repositoryTarget # legacyKeyTarget
-    | qualifiedName # namedKeyTarget
     ;
 
 repositoryUsing

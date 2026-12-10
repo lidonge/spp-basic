@@ -545,7 +545,7 @@ public final class PushdownCompiler {
             case CalculationFunction function -> {
                 String name = function.getName();
                 var args = function.getArguments();
-                if (function.useQualifiedReference) yield expression(function.qualifiedReference, symbols, at, amount);
+                if (function.useQualifiedReference) yield expression(function.substitute(), symbols, at, amount);
                 if (name.equals("append") && args.size() == 2 && !amount) {
                     var target = args.getFirst();
                     Map<String, Object> collection;

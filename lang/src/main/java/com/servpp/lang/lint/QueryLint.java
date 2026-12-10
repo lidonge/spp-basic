@@ -28,7 +28,7 @@ public final class QueryLint {
     private final Set<String> ambiguous = new HashSet<>();
     private final Map<String, Map<String, String>> fields;
     private final Map<String, List<AppParser.TableDefineContext>> tables = new HashMap<>();
-    private final Map<String, List<AppParser.RepositoryModifierContext>> repositoryTargets = new HashMap<>();
+    private final Map<String, List<AppParser.RepositoryQueryModifierContext>> repositoryTargets = new HashMap<>();
     private final Set<String> externalProviders = new HashSet<>();
     private final Set<String> physicalFloors = new HashSet<>();
     private final List<ActasContext> takes = new ArrayList<>();
@@ -56,7 +56,7 @@ public final class QueryLint {
                         tables.computeIfAbsent(type.getText(), ignored -> new ArrayList<>()).add(table);
                 for (var item : nodes(app, AppParser.ScopeItemContext.class))
                     for (var mod : item.scopeModifier())
-                        if (mod instanceof AppParser.RepositoryModifierContext repo)
+                        if (mod instanceof AppParser.RepositoryQueryModifierContext repo)
                             repositoryTargets.computeIfAbsent(method(item.scopeItemIdentifier().getText()), ignored -> new ArrayList<>())
                                     .add(repo);
                 for (var def : nodes(app, AppParser.PhyQuantumDefinitionContext.class))
@@ -133,7 +133,7 @@ public final class QueryLint {
             var targets = repositoryTargets.get(name);
             if (targets != null && service != null) {
                 for (int i = 0; i < count; i++)
-                    if (targets.size() == 1 && targets.get(0).qualifiedName().getText().equals(name(formals.get(i)))) output = i;
+                    if (targets.size() == 1 && targets.get(0).resultName.getText().equals(name(formals.get(i)))) output = i;
             } else if (count == 1) output = 0;
             else if (count == 2) {
                 for (int i = 0; i < count; i++)
@@ -249,9 +249,19 @@ public final class QueryLint {
         var bindings = repositoryTargets.get(method(invocation.call.Identifier().getText()));
         if (bindings == null) return array(invocation.actuals.get(invocation.output));
         // A repository can read key fields on the destination before it hydrates it.
-        var targets = bindings.get(0).repositoryTarget();
-        return targets.stream().allMatch(t -> t instanceof AppParser.ArgumentRepositoryTargetContext arg
-                && !arg.IntegerLiteral().getText().equals(Integer.toString(invocation.output)));
+        var where = bindings.get(0).repositoryWhere();
+        if (where == null || invocation.service() == null) return true;
+        String output = name(parameters(invocation.service().serviceDefinition()).get(invocation.output));
+        return where.queryTerm().stream().noneMatch(term -> keySources(term).stream()
+                .anyMatch(source -> source.equals(output) || source.startsWith(output + ".")));
+    }
+
+    /** The parameter paths a where term reads its values from. */
+    private static List<String> keySources(AppParser.QueryTermContext term) {
+        if (term instanceof AppParser.QueryComparisonContext comparison) return List.of(comparison.value.getText());
+        if (term instanceof AppParser.QueryInContext in) return List.of(in.value.getText());
+        if (term instanceof AppParser.QueryTupleContext tuple) return tuple.rightValues.stream().map(value -> value.getText()).toList();
+        return List.of();
     }
 
     private static boolean cleared(CalculationBodyContext body, ParameterDeclarationContext formal) {

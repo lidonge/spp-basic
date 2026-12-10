@@ -30,7 +30,7 @@ public class ScenarioCompensationSemanticsTest {
             scope { local (in trace, out response) {
                 quantum resource(records) store; quantum resource(records) restore;
                 commitWork;
-                at resource(nodes) snapshot(argument(0, Work.code)) compensate(recover) node;
+                at resource(nodes) snapshot(work.code) compensate(recover) node;
                 saga workflow;
             """ + bindings + "} }");
         var project = new SppProject(); new SppCompiler(spp.toFile(), project).compile(); new AppCompiler(app.toFile(), project).compile();

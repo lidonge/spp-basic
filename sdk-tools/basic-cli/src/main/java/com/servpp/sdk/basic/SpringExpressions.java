@@ -192,9 +192,7 @@ final class SpringExpressions {
                 String rendered = chain.java("SppCollections", value(chain.base), chain.filter == null ? null : condition(chain.filter.condition));
                 yield chain.filter == null ? rendered : CollectionChain.captureLocals("SppCollections", "$local_", rendered, chain.terminal == null);
             }
-            case CalculationFunction function when function.useQualifiedReference -> value(function.qualifiedReference);
-            case CalculationFunction function when function.getName().equals("isAsciiDigits") ->
-                    "SppText.isAsciiDigits(" + value(function.getArguments().getFirst()) + ")";
+            case CalculationFunction function when function.useQualifiedReference -> value(function.substitute());
             case CalculationFunction function when function.getName().equals("sameFacts") -> {
                 var arguments = function.getArguments();
                 var model = (SppClass) arguments.getFirst().getReturnType();
@@ -206,8 +204,19 @@ final class SpringExpressions {
             case CalculationFunction function when Set.of("<i>", "<i:j>", " in").contains(function.getName()) ->
                     textFunction(function);
             case CalculationFunction function when numeric(function) -> decimal(function);
-            case CalculationFunction function when function.getName().equals("isGregorianDate") ->
-                    "SppDates.isGregorianDate(" + decimal(function.getArguments().getFirst()) + ")";
+            case CalculationFunction function when function.getName().equals("@date") && function.getArguments().size() == 1
+                    && function.getArguments().getFirst() instanceof Literal day -> {
+                var iso = java.time.LocalDate.parse(day.getValue().substring(1, day.getValue().length() - 1));
+                yield "LocalDate.of(" + iso.getYear() + ", " + iso.getMonthValue() + ", " + iso.getDayOfMonth() + ")";
+            }
+            case CalculationFunction function when function.getName().equals("@date") && function.getArguments().size() == 1 ->
+                    "SppDates.parse(" + value(function.getArguments().getFirst()) + ")";
+            case CalculationFunction function when function.getName().equals("@date") ->
+                    "SppDates.of(" + decimal(function.getArguments().get(0)) + ", " + decimal(function.getArguments().get(1))
+                            + ", " + decimal(function.getArguments().get(2)) + ")";
+            case CalculationFunction function when function.getName().equals("@isDate") ->
+                    "SppDates.isDate(" + decimal(function.getArguments().get(0)) + ", " + decimal(function.getArguments().get(1))
+                            + ", " + decimal(function.getArguments().get(2)) + ")";
             case CalculationFunction function when function.getName().equals("copy") && function.getArguments().size() == 1
                     && function.getReturnType() instanceof SppClass model && model.getType() != null ->
                     "SppParticipants.hydrateCopy(null, " + value(function.getArguments().getFirst()) + ")";
@@ -392,7 +401,7 @@ final class SpringExpressions {
                 return "(" + value(choice.getCondition()) + " ? " + decimal(choice.getWhenTrue())
                         + " : " + decimal(choice.getWhenFalse()) + ")";
             case CalculationFunction function:
-                if (function.useQualifiedReference) return decimal(function.qualifiedReference);
+                if (function.useQualifiedReference) return decimal(function.substitute());
                 if (prefabParameters != null && function.qualifiedReference != null
                         && prefabParameters.contains(function.qualifiedReference.getValue()))
                     return decimal(function.qualifiedReference);
@@ -435,14 +444,9 @@ final class SpringExpressions {
         }
         return switch (name) {
             case "#" -> "SppText.number(" + value(args.getFirst()) + ")";
-            case "parseUnsignedInteger" -> "SppText.parseUnsignedInteger(" + value(args.getFirst()) + ")";
             case "min", "max" -> decimal(args.getFirst()) + "." + name + "(" + decimal(args.get(1)) + ")";
             case "floor", "ceil" -> round(name, args.getFirst(), null);
             case "roundHalfUp", "roundHalfEven", "roundDown", "roundUp" -> round(name, args.getFirst(), args.get(1));
-            case "dateYear", "dateMonth", "dateDay", "dateEpochDay" -> {
-                if (prefabParameters != null) throw unsupported("prefab function " + name);
-                yield "SppDates." + name + "(" + decimal(args.getFirst()) + ")";
-            }
             default -> throw unsupported((prefabParameters == null ? "decimal" : "prefab") + " function " + name);
         };
     }
@@ -494,6 +498,10 @@ final class SpringExpressions {
                 case "long" -> new BigInteger(number).toString() + "L";
                 case "BigInteger" -> "new java.math.BigInteger(" + EnumValue.javaLiteral(number) + ")";
                 case "decimal", "BigDecimal" -> decimalLiteral(number);
+                case "Date" -> {
+                    var iso = java.time.LocalDate.parse(number.substring(1, number.length() - 1));
+                    yield "LocalDate.of(" + iso.getYear() + ", " + iso.getMonthValue() + ", " + iso.getDayOfMonth() + ")";
+                }
                 default -> literal(number);
             };
         }
@@ -555,7 +563,7 @@ final class SpringExpressions {
         if (expression instanceof CalculationFunction function) {
             String name = function.getName();
             return Set.of("abs", ".abs", ".ln", ".round", "min", "max", "floor", "ceil", "roundDown", "roundUp",
-                    "roundHalfUp", "roundHalfEven", "#", "parseUnsignedInteger", "dateYear", "dateMonth", "dateDay", "dateEpochDay").contains(name)
+                    "roundHalfUp", "roundHalfEven", "#").contains(name)
                     || service.getDeclaringDomain() != null && service.getDeclaringDomain().findPrefab(name) != null;
         }
         return expression != null && expression.getReturnType() != null && numeric(expression.getReturnType().getName());

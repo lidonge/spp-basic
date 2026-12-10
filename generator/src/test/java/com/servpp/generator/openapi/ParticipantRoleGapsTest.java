@@ -72,7 +72,7 @@ public class ParticipantRoleGapsTest {
                 play Outgoing by catalog.Stock { outgoingSku = sku; }
                 tables entities { table STOCK(Stock) { primarykey(Stock.sku); index bySku(Stock.sku); } }
                 scope { local {
-                    repository(argument(0, Stock.sku), incoming) lookup;
+                    repository incoming where (sku == stock.sku) lookup;
                     repository(Stock by index bySku) lookupAll;
                 } }
                 phy { repository records {
@@ -104,12 +104,12 @@ public class ParticipantRoleGapsTest {
                     tables entities { table STOCK(Stock) { primarykey(Stock.sku); index bySku(Stock.sku); } }
                     scope { local { %s load; } }
                     phy { repository records { adapter jdbcObjectRepository; config default = true; } }
-                    """.formatted(ambiguous ? "repository(Stock by index bySku)" : "repository(argument(0, Stock.sku), upload)"));
+                    """.formatted(ambiguous ? "repository(Stock by index bySku)" : "repository upload where (sku == stock.sku)"));
             var exception = assertThrows(org.apache.maven.plugin.MojoFailureException.class,
                     () -> com.servpp.generator.GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(),
                             root.resolve("java").toFile(), "generated"));
             assertTrue(exception.getMessage(), exception.getMessage().contains(ambiguous
-                    ? "result collection is ambiguous" : "must have participant type Stock"));
+                    ? "result collection is ambiguous" : "[QUERY_COLUMN_UNKNOWN]"));
         }
     }
 

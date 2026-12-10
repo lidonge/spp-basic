@@ -74,7 +74,7 @@ public record SharedPlayerBinding(SppClass source, Map<String, String> fields, b
         return resolve(domain, new SppParameter(from, from.getName()), new SppParameter(to, to.getName()));
     }
 
-    static SharedPlayerBinding resolvePlayerPatch(SppDomain domain, SppClass role, SppClass player) {
+    public static SharedPlayerBinding resolvePlayerPatch(SppDomain domain, SppClass role, SppClass player) {
         return resolve(domain, new SppParameter(role, role.getName()), new SppParameter(player, player.getName()), true);
     }
 

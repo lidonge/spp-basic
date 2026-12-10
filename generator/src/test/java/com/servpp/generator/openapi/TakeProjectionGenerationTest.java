@@ -28,7 +28,7 @@ public class TakeProjectionGenerationTest {
                 Entity Image short image { String accountNumber; int businessVersion; decimal balance; }
                 take Account as Image { mapsame; }
                 take Image as Account { mapsame; }
-                Role Stamp short stamp { int businessVersion; String direction; decimal balance; }
+                Role Stamp short stamp { String accountNumber; int businessVersion; String direction; decimal balance; }
                 take Account as Stamp { mapsame; }
                 Contract Change short change { int nextVersion; }
                 Contract Posting short posting { String direction; }
@@ -44,8 +44,8 @@ public class TakeProjectionGenerationTest {
                 take Account as Line { mapsame; debitAmount = direction == DEBIT_MARK ? balance : 0.00; }
                 Contract Page short page { Line[] lines; }
                 atomic calculate capture(Account, Image) { image = account; }
-                atomic calculate stampVersion(Stamp) by Change, Posting, self(balance);
-                atomic update updateStamp(Stamp) by Change, Posting, self(balance);
+                atomic calculate stampVersion(Stamp) by Change, Posting, self(balance, accountNumber);
+                atomic update updateStamp(Stamp) by Change, Posting, self(balance, accountNumber);
                 atomic calculate applyStamp(Account, Change, Posting) { stampVersion(account); }
                 atomic calculate changeBalance(Account) { account.balance = 15.00; }
                 atomic calculate restoreFacts(Account, Image) { account = image; }
@@ -89,12 +89,12 @@ public class TakeProjectionGenerationTest {
                     table IMAGES(Image) { primarykey(Image.accountNumber, Image.businessVersion); }
                 }
                 scope { local {
-                    repository(argument(0, Account.accountNumber), account) using records findAccount;
-                    repository(argument(0, Image.accountNumber), argument(0, Image.businessVersion), image) using records findImage;
-                    persist(insert, argument(0, Image.accountNumber), argument(0, Image.businessVersion)) insertImage;
-                    persist(update, argument(0, Account.accountNumber)) updateAccount;
-                    persist(update, argument(0, Account.accountNumber)) updateStamp;
-                    persist(delete, argument(0, Image.accountNumber), argument(0, Image.businessVersion)) deleteImage;
+                    repository account where (accountNumber == account.accountNumber) using records findAccount;
+                    repository(Image) using records findImage;
+                    persist image insert keys (accountNumber, businessVersion) insertImage;
+                    persist account update keys (accountNumber) updateAccount;
+                    persist stamp update keys (accountNumber) updateStamp;
+                    persist image delete keys (accountNumber, businessVersion) deleteImage;
                 } }
                 phy { repository records {
                     adapter jdbcObjectRepository;

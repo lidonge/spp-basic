@@ -271,13 +271,12 @@ public class GeneratorUtilValidationTest {
 
                 scope{
                     local (in baseIn, out baseOut){
-                        repository(argument(0, CreditAccount.customer.membershipNumber), account)
                             queryCreditAccount;
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.customer.membershipNumber))
+                            snapshot(creditAccount.customer.membershipNumber)
                             reserveCredit;
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo))
+                        at resource(salesOrder) snapshot(salesOrder.orderNo)
                             openSalesOrder;
                     }
                 }
@@ -375,7 +374,7 @@ public class GeneratorUtilValidationTest {
                         queryCustomer;
                     }
                     local{
-                        repository(argument(0, Product.productCode), product) queryProduct;
+                        repository product where (productCode == product.productCode) queryProduct;
                     }
                 }
                 """);
@@ -484,7 +483,7 @@ public class GeneratorUtilValidationTest {
 
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(inventory) snapshot(argument(0, Inventory.availableQty)) reserveInventory;
+                        at resource(inventory) snapshot(inventory.availableQty) reserveInventory;
                     }
                 }
 
@@ -531,7 +530,7 @@ public class GeneratorUtilValidationTest {
 
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(salesOrder.orderNo) openSalesOrder;
                     }
                 }
 
@@ -1151,7 +1150,7 @@ public class GeneratorUtilValidationTest {
 
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == salesOrder.orderNo) queryOrder;
                     }
                 }
                 """);
@@ -1199,7 +1198,7 @@ public class GeneratorUtilValidationTest {
 
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(salesOrder.orderNo) openSalesOrder;
                     }
                 }
                 """);

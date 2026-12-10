@@ -41,6 +41,7 @@ compilationUnit
     | atomicservice
     | scenario
     | constantDeclaration
+    | constantDate
     | prefabDeclaration
     ;
 
@@ -74,9 +75,32 @@ prefabReturn : {getCurrentToken().getText().equals("return")}? Identifier;
 
 constantDeclaration
     : 'const' primitiveType Identifier '=' constantSign=('-' | '+')? literal ';'
+;
+
+// const Date CUTOFF = Date("2026-12-31"); the type and constructor words are checked by the handler.
+constantDate
+    : 'const' typeWord=Identifier name=Identifier '=' callWord=Identifier '(' StringLiteral ')' ';'
     ;
 enumeration
-    : 'Enum' Identifier '{' enumBody '}'
+    : 'Enum' Identifier enumValueFields? '{' enumBody '}'
+    ;
+
+// Enum members that carry values: Enum Period(int months, int days) { MONTHLY(1, 0), WEEKLY(0, 7) }.
+// period.months is then that member's value (compile-time table, no runtime lookup).
+enumValueFields
+    : '(' enumValueField (',' enumValueField)* ')'
+    ;
+
+enumValueField
+    : primitiveType numericPrecision? (Identifier | nameKeyword)
+    ;
+
+enumValues
+    : '(' enumValue (',' enumValue)* ')'
+    ;
+
+enumValue
+    : constantSign=('-' | '+')? literal
     ;
 
 enumBody
@@ -84,7 +108,7 @@ enumBody
     ;
 
 enumBodyIdentifier
-    : (Identifier | nameKeyword) (':' (StringLiteral (',' StringLiteral)* (':' enumFallback)? | enumFallback))?
+    : (Identifier | nameKeyword) enumValues? (':' (StringLiteral (',' StringLiteral)* (':' enumFallback)? | enumFallback))?
     ;
 
 enumFallback

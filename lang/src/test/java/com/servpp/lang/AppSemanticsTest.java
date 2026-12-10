@@ -2793,16 +2793,17 @@ public class AppSemanticsTest {
                 atomic update releaseReservedInventory(Inventory inventory);
                 """, """
                 domain creditcommerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 header baseIn{ notnull String caller; }
                 header baseOut{ notnull String appId(Default = "creditcommerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
+                        repository customer where (customerId == customer.customerId) queryCustomer;
                         quantum resource(creditAccounting, CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.customer.customerId), current(SalesOrder.orderNo))
+                            snapshot(account.customer.customerId, current(SalesOrder.orderNo))
                             reserveCredit;
                         tcc resource(inventoryTcc, deductReservedInventory, releaseReservedInventory)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
                     }
                 }
@@ -2869,7 +2870,7 @@ public class AppSemanticsTest {
                             reserve Inventory.availableQty -> Inventory.lockedQty;
                             confirm deductReservedInventory;
                             cancel releaseReservedInventory;
-                            snapshot(before, argument(0, Inventory.goods_skuid));
+                            snapshot(before, inventory.goods_skuid);
                             snapshot(transaction);
                         } reserveInventory;
                     }
@@ -3139,7 +3140,7 @@ public class AppSemanticsTest {
                         queryCustomer;
                     }
                     local(in localIn, out localOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -4038,11 +4039,11 @@ public class AppSemanticsTest {
                 scope{
                     local{
                         tcc resource(inventoryTcc, deductReservedInventory, releaseReservedInventory)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             deductReservedInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             releaseReservedInventory;
                     }
                 }
@@ -4062,9 +4063,9 @@ public class AppSemanticsTest {
                     local{
                         tcc resource(inventoryTcc, deductReservedInventory, releaseReservedInventory)
                             reserveInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             deductReservedInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             releaseReservedInventory;
                     }
                 }
@@ -4086,10 +4087,10 @@ public class AppSemanticsTest {
                 scope{
                     local{
                         tcc resource(inventoryTcc, deductReservedInventory, releaseReservedInventory)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
                         tcc resource(inventoryTcc) deductReservedInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             releaseReservedInventory;
                     }
                 }
@@ -4111,11 +4112,11 @@ public class AppSemanticsTest {
                 scope{
                     local{
                         tcc resource(inventoryTcc, deductReservedInventory, releaseReservedInventory)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.lockedQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.lockedQty)
                             deductReservedInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(1, SalesItem.itemNo))
+                        tcc resource(inventoryTcc) snapshot(item.itemNo)
                             releaseReservedInventory;
                     }
                 }
@@ -4143,16 +4144,16 @@ public class AppSemanticsTest {
                 scope{
                     local{
                         tcc resource(inventoryTcc, missingConfirm, releaseReservedInventory)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventoryWithMissingLifecycle;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             releaseReservedInventory;
                         tcc resource(inventoryTcc, confirmOtherResource, releaseReservedInventory)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventoryWithOtherLifecycleResource;
                         tcc resource(otherTcc) confirmOtherResource;
                         tcc resource(inventoryTcc, queryInventory, cancelWithWrongSignature)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
                         tcc resource(inventoryTcc) cancelWithWrongSignature;
                     }
@@ -4200,7 +4201,7 @@ public class AppSemanticsTest {
                 scope{
                     local{
                         tcc resource(inventoryTcc, Inventory.availableQty, Inventory.lockedQty)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
                     }
                 }
@@ -4234,11 +4235,11 @@ public class AppSemanticsTest {
                     local{
                         tcc resource(inventoryTcc, deductReservedInventory, releaseReservedInventory)
                             reservation(Inventory.availableQty -> Inventory.lockedQty)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             deductReservedInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             releaseReservedInventory;
                     }
                 }
@@ -4261,7 +4262,7 @@ public class AppSemanticsTest {
                     local{
                         tcc resource(inventoryTcc)
                             reservation(Inventory.availableQty -> Inventory.lockedQty)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
                     }
                 }
@@ -4290,11 +4291,11 @@ public class AppSemanticsTest {
                     local{
                         tcc resource(inventoryTcc, deductReservedInventory, releaseReservedInventory)
                             reservation(Inventory.availableQty -> Inventory.lockedQty)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             deductReservedInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             releaseReservedInventory;
                     }
                 }
@@ -4319,7 +4320,7 @@ public class AppSemanticsTest {
                     local{
                         tcc resource(inventoryTcc)
                             reservation(Inventory.availableQty -> CreditAccount.usedCredit)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
                     }
                 }
@@ -4344,7 +4345,7 @@ public class AppSemanticsTest {
                     local{
                         tcc resource(inventoryTcc)
                             reservation(Inventory.availableQty -> Inventory.inventoryId)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
                     }
                 }
@@ -4370,7 +4371,7 @@ public class AppSemanticsTest {
                     local{
                         tcc resource(inventoryTcc)
                             reservation(Inventory.availableQty -> Inventory.lockedQty)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
                     }
                 }
@@ -4390,7 +4391,7 @@ public class AppSemanticsTest {
                     local{
                         tcc resource(inventoryTcc)
                             reservation(Inventory.availableQty -> Inventory.lockedQty)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
                     }
                 }
@@ -4437,7 +4438,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             reserveInventory;
                     }
                 }
@@ -4465,16 +4466,16 @@ public class AppSemanticsTest {
                 scope{
                     local{
                         tcc resource(inventoryTcc, deductReservedInventory, releaseReservedInventory)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             reserveInventory;
                         tcc resource(inventoryTcc, finalizeDeduction, rollbackDeduction)
-                            snapshot(argument(0, Inventory.availableQty))
+                            snapshot(inventory.availableQty)
                             deductReservedInventory;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             finalizeDeduction;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             rollbackDeduction;
-                        tcc resource(inventoryTcc) snapshot(argument(0, Inventory.availableQty))
+                        tcc resource(inventoryTcc) snapshot(inventory.availableQty)
                             releaseReservedInventory;
                     }
                 }
@@ -4502,7 +4503,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(before, argument(0, CreditAccount.accountNo))
+                        snapshot(before, account.accountNo)
                             snapshot(commit, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
                     }
@@ -4531,7 +4532,7 @@ public class AppSemanticsTest {
                     local (in baseIn, out baseOut){
                         snapshot(transaction)
                             snapshot(before, transaction)
-                            snapshot(argument(0, CreditAccount.accountNo)) reserveCredit;
+                            snapshot(account.accountNo) reserveCredit;
                     }
                 }
                 """);
@@ -4568,7 +4569,7 @@ public class AppSemanticsTest {
                 scope{
                     local (in baseIn, out baseOut){
                         snapshot(transaction)
-                            snapshot(argument(0, CreditAccount.accountNo)) reserveCredit;
+                            snapshot(account.accountNo) reserveCredit;
                     }
                 }
                 """);
@@ -4591,7 +4592,7 @@ public class AppSemanticsTest {
                 scope{
                     local (in baseIn, out baseOut){
                         snapshot(transaction)
-                            snapshot(argument(0, CreditAccount.accountNo)) reserveCredit;
+                            snapshot(account.accountNo) reserveCredit;
                     }
                 }
                 """);
@@ -4641,10 +4642,11 @@ public class AppSemanticsTest {
                 atomic update releasePricing(PriceQuote quote);
                 """, """
                 domain pricing;
+tables entities { table PRODUCT_T(Product) { primarykey(Product.productId); } }
                 scope{
                     remote{
-                        repository(argument(0, Product.productId), product) queryPricing;
-                        snapshot(argument(0, PriceQuote.quoteId)) auditPricing;
+                        repository product where (productId == product.productId) queryPricing;
+                        snapshot(quote.quoteId) auditPricing;
                         at resource(pricingDb) updatePricing;
                         quantum resource(priceAccounting, PriceQuote.amount, PriceBudget.availableAmount)
                             reservePricing;
@@ -4679,13 +4681,14 @@ public class AppSemanticsTest {
                 atomic update updateCustomer(Customer customer);
                 """, """
                 domain commerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
                         queryCustomer;
                         updateCustomer;
                     }
                     remote{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
+                        repository customer where (customerId == customer.customerId) queryCustomer;
                         at resource(customerDb) updateCustomer;
                     }
                 }
@@ -4802,9 +4805,10 @@ public class AppSemanticsTest {
                 atomic query queryCustomer(Customer customer);
                 """, """
                 domain commerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
+                        repository customer where (customerId == customer.customerId) queryCustomer;
                     }
                 }
                 """);
@@ -4817,10 +4821,11 @@ public class AppSemanticsTest {
                 Scenario submitCustomer(Customer customer){ transaction{} }
                 """, """
                 domain commerce;
+                tables t { table CUSTOMERS(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
-                        repository(argument(0, Customer.customerId), customer) updateCustomer;
-                        repository(argument(0, Customer.customerId), customer) submitCustomer;
+                        repository customer where (customerId == customer.customerId) updateCustomer;
+                        repository customer where (customerId == customer.customerId) submitCustomer;
                     }
                 }
                 """);
@@ -4837,9 +4842,10 @@ public class AppSemanticsTest {
                 atomic query queryCustomer(Customer customer);
                 """, """
                 domain commerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     remote{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
+                        repository customer where (customerId == customer.customerId) queryCustomer;
                     }
                 }
                 """);
@@ -4857,9 +4863,10 @@ public class AppSemanticsTest {
                 atomic query queryCustomer(Customer customer);
                 """, """
                 domain commerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
+                        repository customer where (customerId == customer.customerId) queryCustomer;
                     }
                 }
                 """);
@@ -4896,9 +4903,10 @@ public class AppSemanticsTest {
                 atomic query queryCustomer(Customer customer);
                 """, """
                 domain commerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
-                        repository(argument(0, Customer.customerId), customer) using objectStore queryCustomer;
+                        repository customer where (customerId == customer.customerId) using objectStore queryCustomer;
                     }
                 }
                 """, """
@@ -4923,9 +4931,10 @@ public class AppSemanticsTest {
                 atomic query queryCustomer(Customer customer);
                 """, """
                 domain commerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
-                        repository(argument(0, Customer.customerId), customer) using missingStore queryCustomer;
+                        repository customer where (customerId == customer.customerId) using missingStore queryCustomer;
                     }
                 }
                 """, """
@@ -4948,9 +4957,10 @@ public class AppSemanticsTest {
                 atomic query queryCustomer(Customer customer);
                 """, """
                 domain commerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
+                        repository customer where (customerId == customer.customerId) queryCustomer;
                     }
                 }
                 """, """
@@ -4976,9 +4986,10 @@ public class AppSemanticsTest {
                 atomic query queryCustomer(Customer customer);
                 """, """
                 domain commerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
+                        repository customer where (customerId == customer.customerId) queryCustomer;
                     }
                 }
                 """, """
@@ -5002,9 +5013,10 @@ public class AppSemanticsTest {
                 atomic query queryCustomer(Customer customer);
                 """, """
                 domain commerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
+                        repository customer where (customerId == customer.customerId) queryCustomer;
                     }
                 }
                 """, """
@@ -5028,9 +5040,10 @@ public class AppSemanticsTest {
                 atomic query queryCustomer(Customer customer);
                 """, """
                 domain commerce;
+tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
+                        repository customer where (customerId == customer.customerId) queryCustomer;
                     }
                 }
                 """, """
@@ -5058,7 +5071,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(customerTx) snapshot(argument(0, Customer.customerId)) using objectStore updateCustomer;
+                        at resource(customerTx) snapshot(customer.customerId) using objectStore updateCustomer;
                     }
                 }
                 """, """
@@ -5089,7 +5102,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(customerTx) snapshot(argument(0, Customer.customerId)) using missingStore updateCustomer;
+                        at resource(customerTx) snapshot(customer.customerId) using missingStore updateCustomer;
                     }
                 }
                 """, """
@@ -5114,7 +5127,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(customerTx) snapshot(argument(0, Customer.customerId)) using objectStore updateCustomer;
+                        at resource(customerTx) snapshot(customer.customerId) using objectStore updateCustomer;
                     }
                 }
                 """, """
@@ -5136,7 +5149,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(customerTx) snapshot(argument(0, Customer.customerId)) updateCustomer;
+                        at resource(customerTx) snapshot(customer.customerId) updateCustomer;
                     }
                 }
                 """, """
@@ -5164,7 +5177,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(customerTx) snapshot(argument(0, Customer.customerId)) updateCustomer;
+                        at resource(customerTx) snapshot(customer.customerId) updateCustomer;
                     }
                 }
                 """, """
@@ -5190,7 +5203,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(customerTx) snapshot(argument(0, Customer.customerId)) updateCustomer;
+                        at resource(customerTx) snapshot(customer.customerId) updateCustomer;
                     }
                 }
                 """, """
@@ -5216,7 +5229,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(customerTx) snapshot(argument(0, Customer.customerId)) updateCustomer;
+                        at resource(customerTx) snapshot(customer.customerId) updateCustomer;
                     }
                 }
                 """, """
@@ -5244,7 +5257,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(customerTx) snapshot(argument(0, Customer.customerId)) updateCustomer;
+                        at resource(customerTx) snapshot(customer.customerId) updateCustomer;
                     }
                 }
                 """, """
@@ -5715,7 +5728,7 @@ public class AppSemanticsTest {
                 scope{
                     local(in baseIn, out baseOut){
                         queryCustomer;
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -6216,7 +6229,7 @@ public class AppSemanticsTest {
                 scope{
                     local(in baseIn, out baseOut){
                         queryCustomer;
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -6274,7 +6287,7 @@ public class AppSemanticsTest {
                 scope{
                     local(in baseIn, out baseOut){
                         queryGoods;
-                        at resource(salesItem) snapshot(argument(0, SalesItem.requestedQty)) reserveSalesItem;
+                        at resource(salesItem) snapshot(item.requestedQty) reserveSalesItem;
                         saga submitItem;
                     }
                 }
@@ -6454,7 +6467,7 @@ public class AppSemanticsTest {
                 }
                 scope{
                     local{
-                        repository(argument(0, CreditAccount.accountNo), account) queryCreditAccount;
+                        repository account where (accountNo == account.accountNo) queryCreditAccount;
                     }
                 }
                 """, """
@@ -6642,22 +6655,14 @@ public class AppSemanticsTest {
                 }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                     }
                 }
                 """);
 
         List<String> errors = invalid.validateAppDdlReplacementDeclarations();
 
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Repository query queryOrder uses explicit argument key paths orderNo")));
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "APP DDL APP_DDL_PRIMARY_KEY already covers orderNo")));
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "actions=replaceRepositoryArgumentEscapeHatch+useRepositoryTypeOrRepositoryByIndex")));
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "action=replaceRepositoryArgumentEscapeHatch+useRepositoryTypeOrRepositoryByIndex")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
                 "Snapshot rule for service openSalesOrder object SalesOrder uses explicit object key paths orderNo")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
@@ -6666,27 +6671,6 @@ public class AppSemanticsTest {
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
                 "action=declareAppDdlKeyOrIndex+replaceSnapshotArgumentEscapeHatch"
                         + "+useSnapshotTypeOrSnapshotByIndex")));
-
-        SppDomain missingRepositoryAppDdlKey = compileDomain("""
-                domain commerce;
-                Contract SalesOrder{ String orderNo; String status; }
-                atomic query queryOrder(SalesOrder order);
-                """, """
-                domain commerce;
-                scope{
-                    local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
-                    }
-                }
-                """);
-        List<String> missingRepositoryKeyErrors =
-                missingRepositoryAppDdlKey.validateAppDdlReplacementDeclarations();
-        assertTrue(missingRepositoryKeyErrors.toString(), missingRepositoryKeyErrors.stream().anyMatch(error ->
-                error.contains("Repository query queryOrder uses explicit argument key paths orderNo")
-                        && error.contains("actions=declareAppDdlKeyOrIndex+replaceRepositoryArgumentEscapeHatch"
-                                + "+useRepositoryTypeOrRepositoryByIndex")
-                        && error.contains("action=declareAppDdlKeyOrIndex+replaceRepositoryArgumentEscapeHatch"
-                                + "+useRepositoryTypeOrRepositoryByIndex")));
 
         SppDomain valid = compileDomain("""
                 domain commerce;
@@ -6731,8 +6715,8 @@ public class AppSemanticsTest {
                 }
                 scope{
                     local(in baseIn, out baseOut){
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                     }
                 }
                 """);
@@ -6755,8 +6739,8 @@ public class AppSemanticsTest {
                 }
                 scope{
                     local(in baseIn, out baseOut){
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                     }
                 }
                 """, """
@@ -6787,7 +6771,7 @@ public class AppSemanticsTest {
                 scope{
                     local(in baseIn, out baseOut){
                         at resource(credit) snapshot(transaction)
-                            snapshot(argument(0, CreditAccount.accountNo)) reserveCredit;
+                            snapshot(account.accountNo) reserveCredit;
                     }
                 }
                 """, """
@@ -6829,7 +6813,7 @@ public class AppSemanticsTest {
                 }
                 scope{
                     local{
-                        repository(argument(0, Goods.skuId), goods) queryGoods;
+                        repository goods where (skuId == goods.skuId) queryGoods;
                     }
                 }
                 """, """
@@ -7347,9 +7331,8 @@ public class AppSemanticsTest {
                 scope{
                     local (in baseIn, out baseOut){
                         at resource(creditReservation)
-                            snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo))
+                            snapshot(account.accountNo, current(SalesOrder.orderNo))
                             reserveCredit;
-                        repository(argument(0, SalesOrder.orderNo), SalesOrder) findSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -7377,9 +7360,8 @@ public class AppSemanticsTest {
                 scope{
                     local (in baseIn, out baseOut){
                         at resource(creditReservation)
-                            snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo))
+                            snapshot(account.accountNo, current(SalesOrder.orderNo))
                             reserveCredit;
-                        repository(argument(0, SalesOrder.orderNo), SalesOrder) findSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -7415,9 +7397,8 @@ public class AppSemanticsTest {
                 scope{
                     local (in baseIn, out baseOut){
                         at resource(creditReservation)
-                            snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo))
+                            snapshot(account.accountNo, current(SalesOrder.orderNo))
                             reserveCredit;
-                        repository(argument(0, SalesOrder.orderNo), SalesOrder) findSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -7449,7 +7430,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId; }
                 scope{
                     local(in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                     }
                 }
                 """);
@@ -7469,7 +7450,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId; }
                 scope{
                     local(in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                     }
                 }
                 """, """
@@ -7606,11 +7587,11 @@ public class AppSemanticsTest {
                     local(in baseIn, out baseOut){
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.availableCredit))
+                            snapshot(account.availableCredit)
                             compensate(releaseCredit) reserveCredit;
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.availableCredit)) releaseCredit;
+                            snapshot(account.availableCredit) releaseCredit;
                     }
                 }
                 """, """
@@ -7643,11 +7624,11 @@ public class AppSemanticsTest {
                     local(in baseIn, out baseOut){
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.availableCredit))
+                            snapshot(account.availableCredit)
                             compensate(releaseCredit) reserveCredit;
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.availableCredit)) releaseCredit;
+                            snapshot(account.availableCredit) releaseCredit;
                     }
                 }
                 """, """
@@ -7691,11 +7672,11 @@ public class AppSemanticsTest {
                     local(in baseIn, out baseOut){
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.availableCredit))
+                            snapshot(account.availableCredit)
                             compensate(releaseCredit) reserveCredit;
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.availableCredit)) releaseCredit;
+                            snapshot(account.availableCredit) releaseCredit;
                     }
                 }
                 services{
@@ -7753,11 +7734,11 @@ public class AppSemanticsTest {
                     local(in baseIn, out baseOut){
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.availableCredit))
+                            snapshot(account.availableCredit)
                             compensate(releaseCredit) reserveCredit;
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.availableCredit)) releaseCredit;
+                            snapshot(account.availableCredit) releaseCredit;
                     }
                 }
                 services{
@@ -8158,7 +8139,7 @@ public class AppSemanticsTest {
                     local{
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount)
-                            snapshot(argument(0, CreditAccount.availableCredit))
+                            snapshot(account.availableCredit)
                             compensate(releaseCredit) reserveCredit;
                         quantum resource(creditAccounting,
                             CreditAccount.availableCredit, OrderAmount.occupiedAmount) releaseCredit;
@@ -8559,10 +8540,10 @@ public class AppSemanticsTest {
                 }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                         saga submitOrder;
                         at resource(salesOrder)
-                            snapshot(argument(0, SalesOrder.orderNo))
+                            snapshot(order.orderNo)
                             snapshot(current(SalesOrder.orderNo)) openSalesOrder;
                     }
                     remote{
@@ -9375,7 +9356,7 @@ public class AppSemanticsTest {
                 scope{
                     local{
                         at resource(inventoryAccounting)
-                            snapshot(argument(0, Inventory.goods_skuid))
+                            snapshot(inventory.goods_skuid)
                             deductInventory;
                     }
                 }
@@ -9399,10 +9380,11 @@ public class AppSemanticsTest {
                 atomic query queryCustomer(Customer customer);
                 """, """
                 domain commerce;
+                tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); index byPhone(Customer.phoneNo); } }
                 scope{
                     local{
-                        repository(argument(0, Customer.customerId), customer)
-                            repository(argument(0, Customer.phoneNo), customer) queryCustomer;
+                        repository customer where (customerId == customer.customerId)
+                            repository customer where (phoneNo == customer.phoneNo) queryCustomer;
                     }
                 }
                 """);
@@ -9415,109 +9397,42 @@ public class AppSemanticsTest {
 
     @Test
     public void repositoryHydrationMustTargetQueryResponseField() throws Exception {
-        SppDomain valid = compileDomain("""
+        String spp = """
                 domain commerce;
                 Entity Customer{ business("customerId business credential") String customerId; String name; }
-                atomic query queryCustomer(Customer customer);
-                """, """
-                domain commerce;
-                scope{
-                    local{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
-                    }
-                }
-                """);
+                Entity Goods{ business("skuId business credential") String skuId; String title; }
+                atomic query queryCustomer(Customer customer, Goods goods);
+                atomic query queryCustomers(Customer selection, Customer[] customer);
+                atomic query queryNested(Customer selection, Customer[][] customer);
+                """;
+        String tables = "tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }\n";
+        java.util.function.Function<String, SppDomain> compile = rule -> {
+            try {
+                return compileDomain(spp, "domain commerce;\n" + tables + "scope{ local{ " + rule + " } }");
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        };
+        SppDomain valid = compile.apply("repository customer where (customerId == customer.customerId) queryCustomer;");
         assertTrue(valid.validateRepositoryHydrationDeclarations().isEmpty());
+        assertTrue(valid.getAppParseErrors().toString(), valid.getAppParseErrors().isEmpty());
 
-        SppDomain missingResponseField = compileDomain("""
-                domain commerce;
-                Entity Customer{ business("customerId business credential") String customerId; String name; }
-                atomic query queryCustomer(Customer customer);
-                """, """
-                domain commerce;
-                scope{
-                    local{
-                        repository(argument(0, Customer.customerId), buyer) queryCustomer;
-                    }
-                }
-                """);
-        List<String> missingErrors = missingResponseField.validateRepositoryHydrationDeclarations();
-        assertEquals(1, missingErrors.size());
-        assertTrue(missingErrors.get(0), missingErrors.get(0).contains(
-                "Repository query queryCustomer must hydrate a declared participant or its collection: buyer"));
+        SppDomain missingResponseField = compile.apply("repository buyer where (customerId == customer.customerId) queryCustomer;");
+        assertTrue(missingResponseField.getAppParseErrors().toString(),
+                missingResponseField.getAppParseErrors().stream().anyMatch(error -> error.contains("[QUERY_RESULT]")));
 
-        SppDomain wrongType = compileDomain("""
-                domain commerce;
-                Entity Customer{ business("customerId business credential") String customerId; String name; }
-                Entity Goods{ business("skuId business credential") String skuId; String title; }
-                atomic query queryCustomer(Customer customer, Goods goods);
-                """, """
-                domain commerce;
-                scope{
-                    local{
-                        repository(argument(0, Customer.customerId), goods) queryCustomer;
-                    }
-                }
-                """);
-        List<String> typeErrors = wrongType.validateRepositoryHydrationDeclarations();
-        assertEquals(1, typeErrors.size());
-        assertTrue(typeErrors.get(0), typeErrors.get(0).contains(
-                "Repository query target goods must have participant type Customer"));
+        SppDomain wrongType = compile.apply("repository goods where (customerId == customer.customerId) queryCustomer;");
+        assertTrue(wrongType.getAppParseErrors().toString(),
+                wrongType.getAppParseErrors().stream().anyMatch(error -> error.contains("[QUERY_COLUMN_UNKNOWN]")));
 
-        SppDomain arrayResponse = compileDomain("""
-                domain commerce;
-                Entity Customer{ business("customerId business credential") String customerId; String name; }
-                atomic query queryCustomer(Customer selection, Customer[] customer);
-                """, """
-                domain commerce;
-                scope{
-                    local{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
-                    }
-                }
-                """);
-        List<String> arrayErrors = arrayResponse.validateRepositoryHydrationDeclarations();
-        assertTrue(arrayErrors.toString(), arrayErrors.isEmpty());
+        SppDomain arrayResponse = compile.apply("repository customer where (customerId == selection.customerId) queryCustomers;");
+        assertTrue(arrayResponse.getAppParseErrors().toString(), arrayResponse.getAppParseErrors().isEmpty());
+        assertTrue(arrayResponse.validateRepositoryHydrationDeclarations().toString(),
+                arrayResponse.validateRepositoryHydrationDeclarations().isEmpty());
 
-        SppDomain nestedArrayResponse = compileDomain("""
-                domain commerce;
-                Entity Customer{ business("customerId business credential") String customerId; String name; }
-                atomic query queryCustomer(Customer selection, Customer[][] customer);
-                """, """
-                domain commerce;
-                scope{
-                    local{
-                        repository(argument(0, Customer.customerId), customer) queryCustomer;
-                    }
-                }
-                """);
-        List<String> nestedArrayErrors = nestedArrayResponse.validateRepositoryHydrationDeclarations();
-        assertEquals(1, nestedArrayErrors.size());
-        assertTrue(nestedArrayErrors.get(0), nestedArrayErrors.get(0).contains(
-                "Repository queries support scalar participants or one-dimensional participant collections."));
-
-
-        SppDomain multipleTargetErrors = compileDomain("""
-                domain commerce;
-                Entity Customer{ business("customerId business credential") String customerId; String name; }
-                Entity Goods{ business("skuId business credential") String skuId; String title; }
-                atomic query queryCustomer(Customer customer, Goods goods);
-                """, """
-                domain commerce;
-                scope{
-                    local{
-                        repository(argument(0, Customer.customerId), buyer)
-                            repository(argument(0, Customer.customerId), goods) queryCustomer;
-                    }
-                }
-                """);
-        List<String> multipleErrors = multipleTargetErrors.validateRepositoryHydrationDeclarations();
-        assertEquals(multipleErrors.toString(), 2, multipleErrors.size());
-        assertTrue(multipleErrors.toString(), multipleErrors.stream().anyMatch(error -> error.contains(
-                "Repository query queryCustomer must hydrate a declared participant or its collection: buyer")));
-        assertTrue(multipleErrors.toString(), multipleErrors.stream().anyMatch(error -> error.contains(
-                "Repository query target goods must have participant type Customer")));
-
+        SppDomain nestedArrayResponse = compile.apply("repository customer where (customerId == selection.customerId) queryNested;");
+        assertTrue(nestedArrayResponse.getAppParseErrors().toString(),
+                nestedArrayResponse.getAppParseErrors().stream().anyMatch(error -> error.contains("[QUERY_RESULT]")));
     }
 
     @Test
@@ -9535,32 +9450,29 @@ public class AppSemanticsTest {
                 atomic query queryCustomerByAddressArray(Customer customer);
                 """, """
                 domain commerce;
+                tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); } }
                 scope{
                     local{
-                        repository(argument(1, Customer.customerId), customer) queryCustomer;
-                        repository(argument(0, Customer.customerId), customer) queryCustomerByGoods;
-                        repository(argument(0, Customer.missingId), customer) queryCustomerWithoutId;
-                        repository(argument(0, Customer.customerId), customer) queryCustomerBatch;
-                        repository(argument(0, Customer.address), customer) queryCustomerByAddress;
-                        repository(argument(0, Customer.addresses.addressId), customer) queryCustomerByAddressArray;
+                        repository customer where (customerId == customer.customerId) queryCustomer;
+                        repository customer where (customerId == goods.customerId) queryCustomerByGoods;
+                        repository customer where (missingId == customer.missingId) queryCustomerWithoutId;
+                        repository customer where (customerId == customers.customerId) queryCustomerBatch;
+                        repository customer where (address == customer.address) queryCustomerByAddress;
+                        repository customer where (addresses == customer.addresses) queryCustomerByAddressArray;
                     }
                 }
                 """);
 
-        List<String> errors = invalid.validateRepositoryHydrationDeclarations();
-        assertEquals(errors.toString(), 6, errors.size());
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Repository argument index 1 is outside service queryCustomer parameter list")));
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Repository argument(0, Customer.customerId) object type must match service parameter type Goods")));
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Repository object id path Customer.missingId not found")));
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Repository query queryCustomerBatch collection keys must hydrate the same participant collection")));
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Repository object id path Customer.address must resolve to a scalar field")));
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Repository object id path Customer.addresses.addressId must not traverse array field Customer.addresses")));
+        List<String> errors = invalid.getAppParseErrors();
+        assertEquals(errors.toString(), 5, errors.size());
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("[QUERY_COLUMN_UNKNOWN]")
+                && error.contains("missingId")));
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("[QUERY_PARAMETER_TYPE]")
+                && error.contains("customers.customerId")));
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("[QUERY_RANGE_TYPE]")
+                && error.contains("address")));
+        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("[QUERY_RANGE_TYPE]")
+                && error.contains("addresses")));
     }
 
     @Test
@@ -9748,7 +9660,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(argument(0, CreditAccount.accountNo)) reserveCredit;
+                        snapshot(account.accountNo) reserveCredit;
                     }
                 }
                 """);
@@ -9763,8 +9675,8 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(argument(0, CreditAccount.accountNo)) queryCredit;
-                        snapshot(argument(0, CreditAccount.accountNo)) submitOrder;
+                        snapshot(account.accountNo) queryCredit;
+                        snapshot(order.accountNo) submitOrder;
                     }
                 }
                 """);
@@ -9792,27 +9704,25 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(argument(1, CreditAccount.accountNo)) reserveCredit;
-                        snapshot(argument(0, CreditAccount.accountNo)) reserveCreditForOrder;
-                        snapshot(argument(0, CreditAccount.missingAccountNo)) reserveCreditWithoutId;
-                        snapshot(argument(0, CreditAccount.accountNo)) reserveCreditBatch;
-                        snapshot(argument(0, SalesOrder.customers.customerId)) reserveCreditForOrderCustomer;
+                        snapshot(creditAccount.accountNo) reserveCredit;
+                        snapshot(order.accountNo) reserveCreditForOrder;
+                        snapshot(account.missingAccountNo) reserveCreditWithoutId;
+                        snapshot(accounts.accountNo) reserveCreditBatch;
+                        snapshot(order.customers.customerId) reserveCreditForOrderCustomer;
                     }
                 }
                 """);
 
-        List<String> errors = invalid.validateSnapshotDeclarations();
-        assertEquals(errors.toString(), 5, errors.size());
+        List<String> errors = new java.util.ArrayList<>(invalid.getAppParseErrors());
+        errors.addAll(invalid.validateSnapshotDeclarations());
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Snapshot argument index 1 is outside service reserveCredit parameter list")));
+                "object id path SalesOrder.accountNo not found")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Snapshot argument(0, CreditAccount.accountNo) object type must match service parameter type SalesOrder")));
+                "object id path CreditAccount.missingAccountNo not found")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Snapshot object id path CreditAccount.missingAccountNo not found")));
+                "must refer to a single object parameter, but service parameter type is CreditAccount[]")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Snapshot argument(0, CreditAccount.accountNo) must refer to a single object parameter, but service parameter type is CreditAccount[]")));
-        assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Snapshot object id path SalesOrder.customers.customerId must not traverse array field SalesOrder.customers")));
+                "object id path SalesOrder.customers.customerId must not traverse array field SalesOrder.customers")));
     }
 
     @Test
@@ -9831,8 +9741,8 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo))
-                            snapshot(after, argument(0, CreditAccount.accountNo))
+                        snapshot(account.accountNo)
+                            snapshot(after, account.accountNo)
                             snapshot(commit, current(SalesOrder.orderNo))
                             snapshot(commit, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
@@ -9893,7 +9803,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(argument(0, CreditAccount.customer)) reserveCredit;
+                        snapshot(account.customer) reserveCredit;
                     }
                 }
                 """);
@@ -9915,9 +9825,9 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(argument(0, CreditAccount.accountNo))
+                        snapshot(account.accountNo)
                             compensate(releaseCredit) reserveCredit;
-                        snapshot(argument(0, CreditAccount.accountNo)) releaseCredit;
+                        snapshot(account.accountNo) releaseCredit;
                     }
                 }
                 """);
@@ -9933,7 +9843,7 @@ public class AppSemanticsTest {
                 scope{
                     local{
                         compensate(releaseCredit) reserveCredit;
-                        snapshot(argument(0, CreditAccount.accountNo)) releaseCredit;
+                        snapshot(account.accountNo) releaseCredit;
                     }
                 }
                 """);
@@ -9954,7 +9864,7 @@ public class AppSemanticsTest {
                     local{
                         snapshot(current(SalesOrder.orderNo))
                             compensate(releaseCredit) reserveCredit;
-                        snapshot(argument(0, CreditAccount.accountNo)) releaseCredit;
+                        snapshot(account.accountNo) releaseCredit;
                     }
                 }
                 """);
@@ -9972,9 +9882,9 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(before, argument(0, CreditAccount.accountNo))
+                        snapshot(before, account.accountNo)
                             compensate(releaseCredit) reserveCredit;
-                        snapshot(argument(0, CreditAccount.accountNo)) releaseCredit;
+                        snapshot(account.accountNo) releaseCredit;
                     }
                 }
                 """);
@@ -9992,9 +9902,9 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(commit, argument(0, CreditAccount.accountNo))
+                        snapshot(commit, account.accountNo)
                             compensate(releaseCredit) reserveCredit;
-                        snapshot(argument(0, CreditAccount.accountNo)) releaseCredit;
+                        snapshot(account.accountNo) releaseCredit;
                     }
                 }
                 """);
@@ -10012,7 +9922,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(argument(0, CreditAccount.accountNo))
+                        snapshot(account.accountNo)
                             compensate(releaseCredit) reserveCredit;
                         releaseCredit;
                     }
@@ -10032,9 +9942,9 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(argument(0, CreditAccount.accountNo))
+                        snapshot(account.accountNo)
                             compensate(releaseCredit) reserveCredit;
-                        snapshot(before, argument(0, CreditAccount.accountNo)) releaseCredit;
+                        snapshot(before, account.accountNo) releaseCredit;
                     }
                 }
                 """);
@@ -10053,9 +9963,9 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(argument(0, CreditAccount.accountNo))
+                        snapshot(account.accountNo)
                             compensate(releaseCredit) reserveCredit;
-                        snapshot(commit, argument(0, CreditAccount.accountNo)) releaseCredit;
+                        snapshot(commit, account.accountNo) releaseCredit;
                     }
                 }
                 """);
@@ -10074,9 +9984,9 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        snapshot(argument(0, CreditAccount.accountNo))
+                        snapshot(account.accountNo)
                             compensate(releaseCredit) reserveCredit;
-                        snapshot(argument(0, CreditAccount.ledgerNo)) releaseCredit;
+                        snapshot(account.ledgerNo) releaseCredit;
                     }
                 }
                 """);
@@ -10097,7 +10007,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(creditReservation) snapshot(argument(0, CreditAccount.accountNo)) reserveCredit;
+                        at resource(creditReservation) snapshot(account.accountNo) reserveCredit;
                         at resource(creditRelease) releaseCredit;
                         saga compensate(releaseCredit) submitOrder;
                     }
@@ -10121,8 +10031,8 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(creditReservation) snapshot(argument(0, CreditAccount.accountNo)) reserveCredit;
-                        at resource(creditRelease) snapshot(argument(0, CreditAccount.accountNo)) releaseCredit;
+                        at resource(creditReservation) snapshot(account.accountNo) reserveCredit;
+                        at resource(creditRelease) snapshot(account.accountNo) releaseCredit;
                         saga compensate(releaseCredit) submitOrder;
                     }
                 }
@@ -10802,7 +10712,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -10972,8 +10882,8 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(orderReservation) snapshot(argument(0, SalesOrder.orderNo)) reserveOrder;
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(orderReservation) snapshot(order.orderNo) reserveOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -11002,8 +10912,8 @@ public class AppSemanticsTest {
                 scope{
                     local (in baseIn, out baseOut){
                         reserveOrderStep;
-                        at resource(orderReservation) snapshot(argument(0, SalesOrder.orderNo)) reserveOrder;
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(orderReservation) snapshot(order.orderNo) reserveOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -11030,7 +10940,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
                     }
                 }
@@ -11052,7 +10962,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo),
+                        snapshot(account.accountNo,
                             current(SalesOrder.customer.customerId)) reserveCredit;
                         saga submitOrder;
                     }
@@ -11078,7 +10988,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
                         saga submitQuick;
                     }
@@ -11103,7 +11013,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
                     }
                 }
@@ -11131,7 +11041,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         reserveStep;
                         saga submitOrder;
                     }
@@ -11153,7 +11063,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
                     }
                 }
@@ -11177,7 +11087,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         submitOrder;
                     }
                 }
@@ -11201,7 +11111,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.missingOrderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.missingOrderNo)) reserveCredit;
                         saga submitOrder;
                     }
                 }
@@ -11227,7 +11137,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
                     }
                 }
@@ -11254,7 +11164,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
                     }
                 }
@@ -11294,7 +11204,7 @@ public class AppSemanticsTest {
                 }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
                     }
                 }
@@ -11319,7 +11229,7 @@ public class AppSemanticsTest {
                 }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
                     }
                 }
@@ -11344,7 +11254,7 @@ public class AppSemanticsTest {
                 }
                 scope{
                     local (in baseIn, out baseOut){
-                        snapshot(argument(0, CreditAccount.accountNo), current(SalesOrder.orderNo)) reserveCredit;
+                        snapshot(account.accountNo, current(SalesOrder.orderNo)) reserveCredit;
                         saga submitOrder;
                     }
                 }
@@ -11457,7 +11367,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                     remote (in baseIn, out baseOut){
@@ -11524,7 +11434,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -11566,7 +11476,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                     remote (in baseIn, out baseOut){
@@ -11698,7 +11608,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                     }
                     remote{
                         queryCustomer;
@@ -12758,9 +12668,10 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 """, """
                 domain commerce;
+tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """
@@ -12790,9 +12701,10 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 """, """
                 domain commerce;
+tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """
@@ -12816,9 +12728,10 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 """, """
                 domain commerce;
+tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """
@@ -12845,9 +12758,10 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 """, """
                 domain commerce;
+tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """
@@ -12868,9 +12782,10 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 """, """
                 domain commerce;
+tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """
@@ -12922,7 +12837,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                     }
                 }
                 """, """
@@ -12945,9 +12860,10 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 """, """
                 domain commerce;
+tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """
@@ -12976,9 +12892,10 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 """, """
                 domain commerce;
+tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """
@@ -13003,9 +12920,10 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 """, """
                 domain commerce;
+tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """
@@ -13034,9 +12952,10 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 """, """
                 domain commerce;
+tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """
@@ -13064,9 +12983,10 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 """, """
                 domain commerce;
+tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo); } }
                 scope{
                     local{
-                        repository(argument(0, SalesOrder.orderNo), order) queryOrder;
+                        repository order where (orderNo == order.orderNo) queryOrder;
                     }
                 }
                 """, """
@@ -13582,7 +13502,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                     }
                 }
                 """, """
@@ -13612,7 +13532,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                     }
                 }
                 """, """
@@ -13644,7 +13564,7 @@ public class AppSemanticsTest {
                 scope{
                     local (in baseIn, out baseOut){
                         queryLocalOrder;
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -13743,7 +13663,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -13784,7 +13704,7 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -13826,8 +13746,8 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
-                        at resource(orderCancel) snapshot(argument(0, SalesOrder.orderNo)) cancelSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
+                        at resource(orderCancel) snapshot(order.orderNo) cancelSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -13863,8 +13783,8 @@ public class AppSemanticsTest {
                 header baseOut{ notnull String appId(Default = "commerce"); }
                 scope{
                     local (in baseIn, out baseOut){
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
-                        at resource(orderCancel) snapshot(argument(0, SalesOrder.orderNo)) cancelSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
+                        at resource(orderCancel) snapshot(order.orderNo) cancelSalesOrder;
                         saga submitOrder;
                     }
                 }
@@ -14112,7 +14032,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 scope{
                     local{
-                        at resource(salesOrder) snapshot(argument(0, SalesOrder.orderNo)) openSalesOrder;
+                        at resource(salesOrder) snapshot(order.orderNo) openSalesOrder;
                     }
                 }
                 phy{
@@ -14432,17 +14352,20 @@ public class AppSemanticsTest {
                 Entity Slot { String owner; quantum decimal(15,0) pieces; }
                 Role Giving;
                 take Slot as Giving;
-                atomic query findGivings(Giving[] givings);
+                atomic query findGivings(Giving key, Giving[] givings);
                 """;
         String app = """
                 domain pieces;
                 tables entities { table SLOTS(Slot) { primarykey(Slot.owner); } }
-                scope { local { repository(argument(0, %s.owner), givings) findGivings; } }
+                scope { local { repository givings where (owner == key.owner) findGivings; } }
                 """;
-        var byRole = compileDomainWithRepository(spp, app.formatted("Giving")).validateRepositoryHydrationDeclarations();
-        assertTrue(byRole.toString(), byRole.stream().anyMatch(error -> error.contains("keys the role collection Giving by the role")));
-        var byPlayer = compileDomainWithRepository(spp, app.formatted("Slot")).validateRepositoryHydrationDeclarations();
-        assertTrue(byPlayer.toString(), byPlayer.isEmpty());
+        var domain = compileDomainWithRepository(spp, app);
+        assertTrue(domain.getAppParseErrors().toString(), domain.getAppParseErrors().isEmpty());
+        var rule = domain.getSppClass("FindGivings") instanceof SppService service
+                ? service.getScopeItem().getRepositoryHydrationRules().get(0) : null;
+        assertEquals("Slot", rule.objectType());
+        assertTrue(domain.validateRepositoryHydrationDeclarations().toString(),
+                domain.validateRepositoryHydrationDeclarations().isEmpty());
     }
 
     @Test

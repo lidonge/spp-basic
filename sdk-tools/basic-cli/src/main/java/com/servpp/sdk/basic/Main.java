@@ -60,7 +60,7 @@ public final class Main {
                     + " | spp trace diff A B | spp-basic explain CODE | i18n extract --locale TAG [--source DIR]"
                     + " | calc deploy --url URL [--token-file FILE] [--insecure]"
                     + " | prefab deploy --url URL [--token-file FILE] [--insecure]"
-                    + " | migrate-app-syntax DIR [--dry-run] | fix (--code CODE|--all-safe)"
+                    + " | fix (--code CODE|--all-safe)"
                     + " | build --target spring-mybatis|ts-nest --out DIR [--group-id NAME] [--tests DIR]"
                     + " | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR]"
                     + " [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");
@@ -78,14 +78,6 @@ public final class Main {
         if (Set.of("calc", "prefab").contains(arguments[0]))
             throw new CompilationException("EXTENSION_REQUIRED", arguments[0]
                     + " deploy publishes to QService and requires spp-distributed (QService tools) on the class path.");
-        if (arguments[0].equals("migrate-app-syntax")) {
-            if (arguments.length < 2 || arguments.length > 3
-                    || arguments.length == 3 && !arguments[2].equals("--dry-run"))
-                throw invalid("Use migrate-app-syntax DIR [--dry-run].");
-            Path source = Path.of(arguments[1]);
-            if (!java.nio.file.Files.isDirectory(source)) throw invalid("Choose an existing source directory.");
-            return AppSyntaxMigration.run(source, arguments.length == 3);
-        }
         boolean build = arguments[0].equals("build");
         boolean fix = arguments[0].equals("fix");
         if(!Set.of("check","generate","fix","build").contains(arguments[0]))throw invalid("Unknown command; use --help.");

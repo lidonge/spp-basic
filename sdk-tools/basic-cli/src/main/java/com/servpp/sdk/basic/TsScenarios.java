@@ -15,7 +15,7 @@ import static com.servpp.sdk.basic.SpringDomainEmitter.variable;
 final class TsScenarios {
     private static final String EXPRESSION_IMPORTS = """
             import { add, assignDecimal, clamp, decimal, decimalEquals, DecimalValue, type Decimal, divide, divideRounded, integer, logarithm, multiply, power, remainder, root, round, subtract } from './decimal';
-            import { compareDates, dateBetween, dateDifference, dateFact, dateQuantity, divideDates, gregorianFact, isGregorianDate, shiftDate } from './dates';
+            import { compareDates, dateBetween, dateDifference, dateFact, dateFrom, dateOf, dateQuantity, divideDates, isDate, shiftDate } from './dates';
             import { confirmIdentity, copyFacts, isIdentified, mergeProviderCollection, sameFacts, sameIdentity } from './wire';
             import { collect } from './collections';
             import { appendFact, hydrateFacts, compareText, concat, matchesBlank, sameScalar, equalsAsciiIgnoreCase, includesFact, textAt, textFact, textSlice } from './text';

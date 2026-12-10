@@ -41,7 +41,7 @@ public class BlankPersistenceTest {
                 tables contracts { table RECEIPTS(Receipt) { primarykey(Receipt.receiptNumber); } }
                 tables roles { table LABELS(Label) { primarykey(Label.labelCode, Label.category); } }
                 scope { local {
-                    persist(insert, argument(0, Receipt.receiptNumber)) storeReceipt;
+                    persist receipt insert keys (receiptNumber) storeReceipt;
                 } }
                 phy { repository records {
                     adapter jdbcObjectRepository;

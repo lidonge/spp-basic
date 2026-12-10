@@ -14,16 +14,16 @@ public class PersistenceDeclarationTest {
         } finally { Files.deleteIfExists(spp); Files.deleteIfExists(app); }
     }
     @Test public void deleteSupportsCompositeCollectionsAndRejectsUpdateVersionGuards() throws Exception {
-        var scalar=compile("Stored record", "persist(delete, argument(0, Stored.id))");
+        var scalar=compile("Stored record", "persist record delete keys (id)");
         assertTrue(scalar.validatePersistenceDeclarations().toString(), scalar.validatePersistenceDeclarations().isEmpty());
         assertTrue(((SppService)scalar.getSppClass("Store")).getPersistenceRuleMethods().contains("Operation.DELETE"));
-        assertTrue(compile("Stored[] records", "persist(delete, argument(0, Stored.id), argument(0, Stored.version))")
+        assertTrue(compile("Stored[] records", "persist records delete keys (id, version)")
                 .validatePersistenceDeclarations().isEmpty());
-        assertFalse(compile("Stored before, Stored after", "persist(delete, argument(1, Stored.id)) compareVersion(argument(0, Stored.version), argument(1, Stored.version))")
+        assertFalse(compile("Stored before, Stored after", "persist after delete keys (id) compareVersion(before.version, after.version)")
                 .validatePersistenceDeclarations().isEmpty());
     }
     @Test public void generatesWritesAndVersionGuardInsideInvocation() throws Exception {
-        var domain=compile("Stored before, Stored after","persist(update, argument(1, Stored.id)) compareVersion(argument(0, Stored.version), argument(1, Stored.version))");
+        var domain=compile("Stored before, Stored after","persist after update keys (id) compareVersion(before.version, after.version)");
         assertTrue(domain.validatePersistenceDeclarations().toString(),domain.validatePersistenceDeclarations().isEmpty());
         var service=(SppService)domain.getSppClass("Store");
         assertTrue(service.getPersistenceRuleMethods().contains("Operation.UPDATE"));
@@ -32,7 +32,7 @@ public class PersistenceDeclarationTest {
         assertTrue(service.getPersistenceCompletionStatement().contains(".persist()"));
     }
     @Test public void versionPathDoesNotEnableAutomaticAdvance() throws Exception {
-        String modifiers = "persist(update, argument(0, Stored.id)) compareVersion(argument(0, Stored.advanceVersionCounter))";
+        String modifiers = "persist record update keys (id) compareVersion(record.advanceVersionCounter)";
         var domain = compile("Stored record", modifiers);
         assertTrue(domain.validatePersistenceDeclarations().toString(), domain.validatePersistenceDeclarations().isEmpty());
         var service = (SppService) domain.getSppClass("Store");
@@ -42,23 +42,23 @@ public class PersistenceDeclarationTest {
         assertTrue(advancing.getPersistenceRuleMethods().contains("VersionCheck(0, \"advanceVersionCounter\", \"advanceVersionCounter\", true)"));
     }
     @Test public void singleParticipantVersionGuardUsesItsQueryBaseline() throws Exception {
-        var d=compile("Stored record","persist(update, argument(0, Stored.id)) compareVersion(argument(0, Stored.version), argument(0, Stored.version))");
+        var d=compile("Stored record","persist record update keys (id) compareVersion(record.version, record.version)");
         assertTrue(d.validatePersistenceDeclarations().toString(), d.validatePersistenceDeclarations().isEmpty());
         assertTrue(((SppService)d.getSppClass("Store")).getPersistenceRuleMethods().contains("VersionCheck(0, \"version\", \"version\", false)"));
     }
     @Test public void insertCannotCarryVersionUpdateGuard() throws Exception {
-        var d=compile("Stored before, Stored after","persist(insert, argument(1, Stored.id)) compareVersion(argument(0, Stored.version), argument(1, Stored.version))");
+        var d=compile("Stored before, Stored after","persist after insert keys (id) compareVersion(before.version, after.version)");
         assertFalse(d.validatePersistenceDeclarations().isEmpty());
     }
     @Test public void writesSupportCollectionsWithoutScalarVersionGuard() throws Exception {
-        var d=compile("Stored[] records","persist(insert, argument(0, Stored.id))");
+        var d=compile("Stored[] records","persist records insert keys (id)");
         assertTrue(d.validatePersistenceDeclarations().toString(),d.validatePersistenceDeclarations().isEmpty());
     }
     @Test public void outOfRangeAndRepeatedKeysAreRejected() throws Exception {
-        assertFalse(compile("Stored record","persist(insert, argument(1, Stored.id))").validatePersistenceDeclarations().isEmpty());
-        assertFalse(compile("Stored record","persist(insert, argument(0, Stored.id), argument(0, Stored.id))").validatePersistenceDeclarations().isEmpty());
+        assertFalse(compile("Stored record","persist before insert keys (id)").validatePersistenceDeclarations().isEmpty());
+        assertFalse(compile("Stored record","persist record insert keys (id, id)").validatePersistenceDeclarations().isEmpty());
     }    @Test public void quantumPersistenceEnlistsPreparedRecordsWithoutFakeConservationAttributes() throws Exception {
-        var domain=compile("Stored record","quantum resource(records) persist(insert, argument(0, Stored.id))");
+        var domain=compile("Stored record","quantum resource(records) persist record insert keys (id)");
         assertTrue(domain.validatePersistenceDeclarations().toString(),domain.validatePersistenceDeclarations().isEmpty());
         var service=(SppService)domain.getSppClass("Store");
         assertEquals("QUANTUM",service.getTransactionModeName());assertTrue(service.getQuantumServiceAttributes().isEmpty());

@@ -170,7 +170,7 @@ public class ServiceRedundancyTest {
                 }
                 """;
         var schema = app("domain ledger; tables t { table R(Row) { primarykey(Row.id); } } "
-                + "scope { local { repository(argument(1, Row.id), results) readRows; } }");
+                + "scope { local { repository results where (id == filter.id) readRows; } }");
         assertTrue(analyze(spp(body), schema).stream().anyMatch(f -> f.code().endsWith("KEY_SETTER")
                 && f.message().contains("readRows(rows,r) by k")));
         assertFalse(codes(analyze(spp(body.replace("if (true)", "parallel")), schema)).contains("SPP_REDUNDANT_KEY_SETTER"));
@@ -186,10 +186,10 @@ public class ServiceRedundancyTest {
                 Scenario run(Item f, Item[] rows) { prepare(f); listItems(f, rows); }
                 """);
         String config = "domain d; tables t { table I(Item) { primarykey(Item.id); } } "
-                + "scope { local { repository(argument(0, Item.kind), results) listItems; } }";
+                + "scope { local { repository results where (kind == filter.kind) listItems; } }";
         assertTrue(analyze(source, app(config)).stream().anyMatch(f -> f.code().endsWith("KEY_SETTER")
                 && f.message().contains("intercept key { kind = \"C\"; }")));
-        assertFalse(codes(analyze(source, app(config.replace("Item.kind", "Item.id")))).contains("SPP_REDUNDANT_KEY_SETTER"));
+        assertFalse(codes(analyze(source, app(config.replace("kind == filter.kind", "id == filter.id")))).contains("SPP_REDUNDANT_KEY_SETTER"));
     }
 
     @Test public void followsAnExplicitByOperandOnlyForItsCompleteMappedKey() {
@@ -213,7 +213,7 @@ public class ServiceRedundancyTest {
                 Scenario lookup(Request i, Row r, Row[] result) { choose(i,r); listRows(r,result); }
                 """;
         var app = app("domain d; tables roles { table R(Row){ primarykey(Row.sku); } } "
-                + "scope { local { repository(argument(0, Row.unit), rows) listRows; } }");
+                + "scope { local { repository rows where (unit == sel.unit) listRows; } }");
         assertTrue(analyze(spp(text), app).stream().anyMatch(f -> f.code().endsWith("KEY_SETTER")
                 && f.message().contains("unit=i.unit")));
         assertFalse(codes(analyze(spp(text.replace("r.unit = i.unit;", "r.fee = i.unit;")), app)).contains("SPP_REDUNDANT_KEY_SETTER"));

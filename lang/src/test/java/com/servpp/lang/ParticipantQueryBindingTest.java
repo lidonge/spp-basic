@@ -23,7 +23,7 @@ public class ParticipantQueryBindingTest {
                 + (take ? "take Local as Offered { mapsame; } " : "")
                 + "atomic query search(Local" + (arrayInput ? "[]" : "") + " selection, Local[] matches);", ".spp");
         parse(project,"domain provider; tables roles { table OFFERED(Offered) { primarykey(Offered.code); } } "
-                + "scope { local { repository(argument(0,Offered.code), matches) using records lookup; } } phy { repository records { adapter jdbcObjectRepository; config default = true; config datasourceUrl = \"jdbc:h2:mem:binding\"; config driverClassName = \"org.h2.Driver\"; } }", ".app");
+                + "scope { local { repository matches where (code == selection.code) using records lookup; } } phy { repository records { adapter jdbcObjectRepository; config default = true; config datasourceUrl = \"jdbc:h2:mem:binding\"; config driverClassName = \"org.h2.Driver\"; } }", ".app");
         parse(project,"domain client; bind search to provider.lookup; scope { local {} }", ".app");
         return project;
     }

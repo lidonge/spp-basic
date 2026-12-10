@@ -68,6 +68,39 @@ public final class LegacySpelling {
         return new LegacySpelling(text, Map.of()).run().findings();
     }
 
+    private static final Set<String> RETIRED_BUILTINS = Set.of("isAsciiDigits", "parseUnsignedInteger", "isGregorianDate",
+            "dateYear", "dateMonth", "dateDay", "dateEpochDay", "addUtcMonths");
+
+    /**
+     * A-369 item 14: the retired indexed APP forms argument(i, T.f), platform(i, T.f), singleton(i, T) and the bracketed
+     * persist(op, target) write. Token based, so a name that happens to be argument or platform stays legal.
+     */
+    public static List<Finding> checkApp(String text) {
+        var lexer = new com.servpp.lang.antlr.AppLexer(CharStreams.fromString(text));
+        lexer.removeErrorListeners();
+        var tokens = new ArrayList<Token>();
+        for (var token = lexer.nextToken(); token.getType() != Token.EOF; token = lexer.nextToken())
+            if (token.getChannel() == Token.DEFAULT_CHANNEL) tokens.add(token);
+        var found = new ArrayList<Finding>();
+        for (int i = 0; i + 1 < tokens.size(); i++) {
+            var t = tokens.get(i);
+            String word = t.getText();
+            boolean open = tokens.get(i + 1).getText().equals("(");
+            boolean indexed = open && i + 2 < tokens.size() && tokens.get(i + 2).getText().matches("[0-9]+");
+            if (indexed && Set.of("argument", "platform", "singleton").contains(word)) {
+                found.add(new Finding(t.getLine(), t.getCharPositionInLine() + 1,
+                        word + "(i, ...): indexed APP targets are retired. Name the signature parameter: repository <result> where (column == param.field), "
+                                + "persist <param> <operation> keys (columns), snapshot(param.field), number(param.field, \"P\"), compareVersion(param.field).",
+                        "Run migrate-app-syntax of the pre-A-369 build (a369-v3) on the sources first.", false));
+            } else if (open && word.equals("persist") && (i == 0 || !tokens.get(i - 1).getText().equals("."))) {
+                found.add(new Finding(t.getLine(), t.getCharPositionInLine() + 1,
+                        "persist(operation, target): write persist <param> <operation> keys (columns).",
+                        "Run migrate-app-syntax of the pre-A-369 build (a369-v3) on the sources first.", false));
+            }
+        }
+        return found;
+    }
+
     /** Rewrites what can be rewritten mechanically; the findings are what was found (rewritten or not). */
     public static Result migrate(String text, Map<String, String> enumRenames) {
         return new LegacySpelling(text, enumRenames).run();
@@ -369,6 +402,9 @@ public final class LegacySpelling {
             case "CharacterLiteral" -> report(i, "Character literals are removed: use a one-character String.", "Use \"c\".", false);
             default -> { }
         }
+        if (RETIRED_BUILTINS.contains(t) && next.equals("(") && operandPosition(prev)) {
+            report(i, retiredBuiltin(t), "Keep dates in a Date field and test text with s.isDigital / #s.", false);
+        }
         if (ROUNDING.contains(t) || PROPERTY_FUNCTIONS.contains(t)) {
             if (next.equals("(") && !prev.equals(".")) return functionCall(i, t, out);
         }
@@ -385,6 +421,22 @@ public final class LegacySpelling {
             if (done >= 0) return done;
         }
         return -1;
+    }
+
+    /** A function name in an expression follows an operator or an opening bracket, never a statement start or a declaration word. */
+    private static boolean operandPosition(String prev) {
+        return Set.of("(", ",", "=", "==", "!=", "!", "&&", "||", "?", ":", "+", "-", "*", "/", "%", "<", ">", "<=", ">=",
+                "+=", "-=", "*=", "/=", "[", "return").contains(prev);
+    }
+
+    private static String retiredBuiltin(String name) {
+        return switch (name) {
+            case "isAsciiDigits" -> "isAsciiDigits(s) is an XBOD encoding helper and is retired: use s.isDigital (it also accepts a sign and decimals, so add a length or sign check where only digits are legal).";
+            case "parseUnsignedInteger" -> "parseUnsignedInteger(s) is an XBOD encoding helper and is retired: write #s, after s.isDigital.";
+            case "isGregorianDate" -> "isGregorianDate(n) decodes an 8-digit date and is retired: keep the field a Date, or test parts with isDate(y, m, d).";
+            case "addUtcMonths" -> "addUtcMonths(epoch, n) is retired: use Date arithmetic, d + n months.";
+            default -> name + "(n) decodes an 8-digit date and is retired: keep the field a Date and use d.year, d.month, d.day, or Date(y, m, d).";
+        };
     }
 
     private static final Set<String> TYPE_WORDS = Set.of("BigDecimal", "float", "double", "char", "BigInteger", "DateTime", "short");
@@ -458,6 +510,10 @@ public final class LegacySpelling {
     private void enumDeclaration(int i) {
         var name = nextDefault(i);
         var open = name < 0 ? -1 : nextDefault(name);
+        if (open > 0 && txt(open).equals("(")) {
+            var headerClose = closing(open);
+            open = headerClose < 0 ? -1 : nextDefault(headerClose);
+        }
         if (open < 0 || !txt(open).equals("{") || !isIdentifier(name)) return;
         int depth = 0;
         boolean member = true;

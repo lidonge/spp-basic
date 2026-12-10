@@ -25,8 +25,8 @@ public class PersistenceGenerationTest {
         Files.writeString(source.resolve("rules.app"),"""
                 domain rules;
                 scope { local { loadStored; saveRecord; eraseRecord; at resource(records)
-                    persist(update, argument(0, Stored.code)) store;
-                    at resource(records) persist(delete, argument(0, Stored.code)) erase;
+                    persist stored update keys (code) store;
+                    at resource(records) persist stored delete keys (code) erase;
                 } }
                 services { store { stored.value += 10; } }
                 """);

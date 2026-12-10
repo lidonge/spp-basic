@@ -770,6 +770,9 @@ public final class BusinessCalculationValidator {
                 return kind;
             }
         }
+        if (value instanceof CalculationFunction member && member.getName().startsWith(com.servpp.lang.general.expr.BusinessCalculationCompiler.ENUM_VALUE)) {
+            return enumValue(member);
+        }
         if (value instanceof CalculationFunction math && com.servpp.amount.DecimalMath.arity(math.getName()) >= 0) {
             String name = math.getName();
             int arity = com.servpp.amount.DecimalMath.arity(name);
@@ -827,30 +830,6 @@ public final class BusinessCalculationValidator {
                 if (kind != Kind.OBJECT && kind != Kind.NULL) { error("copy requires a participant or collection."); }
                 function.setReturnType(source.getReturnType());
                 return kind;
-            }
-            if (Set.of("isAsciiDigits", "parseUnsignedInteger").contains(function.getName())) {
-                if (function.getArguments().size() != 1) { error(function.getName() + " requires one String argument."); }
-                for (IExpression argument : function.getArguments()) {
-                    Kind kind = type(argument);
-                    if ((kind != Kind.STRING && kind != Kind.NULL) || dimensions(argument) != 0) {
-                        error(function.getName() + " requires one scalar String argument.");
-                    }
-                }
-                return function.getName().equals("isAsciiDigits") ? Kind.BOOLEAN : Kind.NUMBER;
-            }
-            if (function.getName().equals("addUtcMonths")) {
-                if (function.getArguments().size() != 2) error("addUtcMonths requires epoch seconds and calendar months.");
-                for (IExpression argument : function.getArguments()) {
-                    if (type(argument) != Kind.NUMBER) error("addUtcMonths requires numeric arguments.");
-                }
-                return Kind.NUMBER;
-            }
-            if (Set.of("isGregorianDate", "dateYear", "dateMonth", "dateDay", "dateEpochDay").contains(function.getName())) {
-                if (function.getArguments().size() != 1) { error(function.getName() + " requires one encoded date."); }
-                for (IExpression argument : function.getArguments()) {
-                    if (type(argument) != Kind.NUMBER) { error("Gregorian date representation must be numeric."); }
-                }
-                return function.getName().equals("isGregorianDate") ? Kind.BOOLEAN : Kind.NUMBER;
             }
             if (!Set.of("abs", "min", "max", "roundHalfUp", "roundHalfEven", "roundDown", "roundUp", "floor", "ceil")
                     .contains(function.getName())) {
@@ -1330,13 +1309,68 @@ public final class BusinessCalculationValidator {
         return Kind.STRING;
     }
 
+    /**
+     * {@code period.months}: the value that a member of an enum with values carries. It is a compile-time table: a
+     * member constant, or the chain {@code period == A ? a : period == B ? b : ...}; a missing (null) value reads as
+     * the enum's null/other member, else the last one. Every emitter renders the chain like hand-written SPP.
+     */
+    private Kind enumValue(CalculationFunction function) {
+        String member = function.getName().substring(com.servpp.lang.general.expr.BusinessCalculationCompiler.ENUM_VALUE.length());
+        var receiver = function.getArguments().get(0);
+        Kind kind = type(receiver);
+        if (kind == Kind.UNKNOWN) return Kind.UNKNOWN;
+        if (kind != Kind.ENUM || dimensions(receiver) != 0 || !(receiver.getReturnType() instanceof SppEnum enumeration)
+                || enumeration.valueField(member) == null) {
+            error("." + member + " is not a field of the receiver; it is a value of an enum with values (Enum Period(int " + member
+                    + ") { ... }), and the receiver is not a single such enum.");
+            return Kind.UNKNOWN;
+        }
+        var field = enumeration.valueField(member);
+        IExpression lowered;
+        if (receiver instanceof EnumValue constant) {
+            lowered = enumLiteral(enumeration.valueOf(constant.item(), member));
+        } else {
+            var items = enumeration.getItems();
+            var fallback = enumeration.getMissingItem() != null ? enumeration.getMissingItem() : items.get(items.size() - 1);
+            lowered = enumLiteral(enumeration.valueOf(fallback, member));
+            for (int i = items.size() - 1; i >= 0; i--) {
+                var item = items.get(i);
+                if (item == fallback && i == items.size() - 1 && fallback != enumeration.getMissingItem()) continue;
+                var equal = new OperationExpression();
+                LogicOperation equality = new LogicOperation();
+                equality.setOperator("==");
+                equality.setType(IOperation.Opers_Type.Double);
+                equal.setOperation(equality);
+                equal.setLeft(receiver);
+                equal.setRight(new EnumValue(enumeration, item));
+                lowered = new ConditionalExpression(equal, enumLiteral(enumeration.valueOf(item, member)), lowered);
+            }
+        }
+        type(lowered);
+        function.lowered = lowered;
+        function.useQualifiedReference = true;
+        function.setReturnType(new SppCompilationUnit(field.type()));
+        return switch (field.type()) {
+            case "boolean" -> Kind.BOOLEAN;
+            case "String" -> Kind.STRING;
+            default -> Kind.NUMBER;
+        };
+    }
+
+    private static IExpression enumLiteral(String text) {
+        var literal = new Literal();
+        literal.setValue(text);
+        return literal;
+    }
+
     /** Lambda parameter naming the collection member in a per-member quantum bound endpoint. */
     public static final String BOUND_MEMBER = "$sppMember";
     static final Set<String> DATE_PROPERTIES = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear", "isLeapYear",
             "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
     private static final Set<String> DATE_FUNCTIONS = Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_DAYS,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_MONTHS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_YEARS,
-            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN);
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID);
 
     private static String dateProperty(String name) {
         return switch (name) {
@@ -1357,6 +1391,19 @@ public final class BusinessCalculationValidator {
         String name = function.getName();
         String where = function.sourceLocation == null ? "" : function.sourceLocation + " ";
         var args = function.getArguments();
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF)
+                || name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID)) {
+            boolean valid = name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID);
+            dateOnly(valid ? "isDate(y, m, d)" : "Date(...)");
+            if (args.size() == 1) {
+                if (type(args.get(0)) != Kind.STRING || dimensions(args.get(0)) != 0)
+                    error(where + "Date(text) needs an ISO date text, Date(\"2026-12-10\").");
+            } else for (IExpression argument : args)
+                if (type(argument) != Kind.NUMBER || dimensions(argument) != 0)
+                    error(where + (valid ? "isDate" : "Date") + "(y, m, d) needs three numbers.");
+            function.setReturnType(new SppCompilationUnit(valid ? "boolean" : "Date"));
+            return valid ? Kind.BOOLEAN : Kind.DATE;
+        }
         if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN)) {
             dateOnly("in [a, b]");
             boolean dates = true;

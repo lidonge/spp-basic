@@ -60,4 +60,33 @@ public class LegacySpellingTest {
         clean("Scenario run(R r) { check(r); }");
         clean("Role R { String atomic; quantum long quantum_atomic; }");
     }
+
+    @Test public void retiredEncodingBuiltinsAreReportedOnlyAsCalls() {
+        flagged("calculate f(R r) { r.ok = isGregorianDate(r.n); }", "isGregorianDate(n)");
+        flagged("calculate f(R r) { r.y = dateYear(r.n); }", "dateYear(n)");
+        flagged("calculate f(R r) { r.e = addUtcMonths(r.n, 2); }", "addUtcMonths");
+        flagged("calculate f(R r) { r.ok = isAsciiDigits(r.s); }", "isAsciiDigits");
+        flagged("calculate f(R r) { r.n = parseUnsignedInteger(r.s); }", "parseUnsignedInteger");
+        // A field or local called dateYear stays a legal name.
+        clean("Role R { int dateYear; String isAsciiDigits; }");
+        clean("calculate f(R r) { r.dateYear = 1; int dateDay = r.dateYear; }");
+    }
+
+    @Test public void retiredAppFormsAreReportedByName() {
+        var forms = LegacySpelling.checkApp("scope { local { repository(argument(0, Order.no), order) q; "
+                + "persist(insert, argument(0, Order.no)) w; } }");
+        assertEquals(forms.toString(), 3, forms.size());
+        assertTrue(forms.toString(), forms.stream().anyMatch(f -> f.message().contains("argument(i, ...)")));
+        assertTrue(forms.toString(), forms.stream().anyMatch(f -> f.message().contains("persist(operation, target)")));
+        assertFalse(LegacySpelling.checkApp("scope { local { repository(platform(0, Order.no), order) q; } }").isEmpty());
+        assertFalse(LegacySpelling.checkApp("scope { local { repository(singleton(0, Order), order) q; } }").isEmpty());
+    }
+
+    @Test public void currentAppFormsAndKeywordNamesAreClean() {
+        assertTrue(LegacySpelling.checkApp("scope { local { repository order where (no == order.no) q; "
+                + "persist order insert keys (no) w; repository(Order) r; repository(Order by index byNo) s; "
+                + "snapshot(order.no) t; } }").isEmpty());
+        // argument, platform and singleton are ordinary names unless an index follows.
+        assertTrue(LegacySpelling.checkApp("scope { local { repository argument where (platform == singleton.platform) q; } }").isEmpty());
+    }
 }

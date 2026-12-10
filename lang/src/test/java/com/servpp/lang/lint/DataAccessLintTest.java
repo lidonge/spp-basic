@@ -89,7 +89,7 @@ public class DataAccessLintTest {
         var entry = spp("entry.spp", DOMAIN + DECLARATIONS + "Scenario preview(Entry row) { lookup(row); }");
         for (String config : List.of("bind lookup to alternate.inspect;", "scope { remote { lookup; } }",
                 "scope { local { quantum lookup; } }",
-                "scope { local { repository(argument(0, Entry), Entry.postingNumber) for update lookup; } }")) {
+                "scope { local { repository row where (postingNumber == row.postingNumber) for update lookup; } }")) {
             assertTrue(config, forCode("SPP_MISSING_READONLY", entry, app(config)).isEmpty());
         }
     }

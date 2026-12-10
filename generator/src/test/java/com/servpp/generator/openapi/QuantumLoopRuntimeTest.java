@@ -185,9 +185,9 @@ public class QuantumLoopRuntimeTest {
                 tables entities { table SLOTS(Slot) { primarykey(Slot.owner, Slot.kind); } }
                 quantumStore values { attribute Slot.pieces; }
                 scope { local {
-                    repository(argument(0, Slot.owner), argument(0, Slot.kind), givings) using records findGivings;
-                    repository(argument(0, Slot.owner), argument(0, Slot.kind), receivings) using records findReceivings;
-                    repository(argument(0, Slot.owner), argument(0, Slot.kind), slots) using records findSlots;
+                    repository(Slot) using records findGivings;
+                    repository(Slot) using records findReceivings;
+                    repository(Slot) using records findSlots;
                     quantum resource(movement, Slot.pieces) moveSlip;
                     quantum resource(movement, Slot.pieces) moveWithin;
                     quantum resource(movement, Slot.pieces) moveBoth;

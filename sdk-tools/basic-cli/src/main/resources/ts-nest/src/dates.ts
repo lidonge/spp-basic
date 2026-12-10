@@ -217,38 +217,35 @@ export const dateFact = {
   },
 };
 
-function gregorian(value: Decimal | null): Day {
-  if (
-    value === null ||
-    !value.isInteger() ||
-    value.lt(10101) ||
-    value.gt(99991231)
-  )
-    throw new Rejection("QUANTUM_AMOUNT_ARITHMETIC");
-  const digits = value.toFixed().padStart(8, "0");
+// Date(text): an ISO date yyyy-MM-dd that exists.
+export function dateOf(value: string | null): string {
+  if (value === null) throw new Rejection("SPP_DATE_NULL");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Rejection("SPP_DATE_INVALID");
   try {
-    return parse(
-      digits.slice(0, 4) + "-" + digits.slice(4, 6) + "-" + digits.slice(6),
-    );
+    return iso(parse(value));
   } catch {
-    throw new Rejection("QUANTUM_AMOUNT_ARITHMETIC");
+    throw new Rejection("SPP_DATE_INVALID");
   }
 }
 
-export function isGregorianDate(value: Decimal | null) {
-  try {
-    gregorian(value);
-    return true;
-  } catch (error) {
-    if (error instanceof Rejection) return false;
-    throw error;
-  }
+function realDay(year: Decimal | null, month: Decimal | null, day: Decimal | null) {
+  if (year === null || month === null || day === null) return null;
+  if (!year.isInteger() || !month.isInteger() || !day.isInteger()) return null;
+  const [y, m, d] = [year.toNumber(), month.toNumber(), day.toNumber()];
+  if (y < 0 || y > 9999 || m < 1 || m > 12 || d < 1 || d > monthLength(y, m))
+    return null;
+  return { year: y, month: m, day: d };
 }
 
-export const gregorianFact = {
-  dateYear: (value: Decimal | null) => decimal(gregorian(value).year),
-  dateMonth: (value: Decimal | null) => decimal(gregorian(value).month),
-  dateDay: (value: Decimal | null) => decimal(gregorian(value).day),
-  dateEpochDay: (value: Decimal | null) =>
-    decimal(epoch(gregorian(value)) - unixEpoch),
-};
+// Date(y, m, d): rejects a day that does not exist.
+export function dateFrom(year: Decimal | null, month: Decimal | null, day: Decimal | null): string {
+  if (year === null || month === null || day === null) throw new Rejection("SPP_DATE_NULL");
+  const found = realDay(year, month, day);
+  if (found === null) throw new Rejection("SPP_DATE_INVALID");
+  return iso(found);
+}
+
+// isDate(y, m, d): true when y-m-d is a real calendar day.
+export function isDate(year: Decimal | null, month: Decimal | null, day: Decimal | null) {
+  return realDay(year, month, day) !== null;
+}

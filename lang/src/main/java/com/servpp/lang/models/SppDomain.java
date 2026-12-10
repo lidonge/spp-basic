@@ -261,6 +261,13 @@ public class SppDomain {
         participantNames = names;
     }
 
+    /** True when some enum of this domain declares a value field of that name (Enum Period(int months)). */
+    public boolean isEnumValueField(String name) {
+        for (var unit : mapsOfClass.values())
+            if (unit instanceof SppEnum enumeration && enumeration.valueField(name) != null) return true;
+        return false;
+    }
+
     public SppCompilationUnit getSppClass(String clsName) {
         return  mapsOfClass.get(clsName);
     }

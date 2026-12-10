@@ -147,7 +147,7 @@ public class AppRepositoryPredicateTest {
         }
     }
 
-    @Test public void resolvesWriteAndSnapshotParameterNamesAndWarnsOnLegacyIndexes() throws Exception {
+    @Test public void resolvesWriteAndSnapshotParameterNames() throws Exception {
         var diagnostics = new ArrayList<RepairDiagnostic>();
         var domain = compile("""
                 atomic update add(Entry row);
@@ -163,11 +163,9 @@ public class AppRepositoryPredicateTest {
                     compareVersion(old.version, currentEntry.version) snapshot(currentEntry.groupCode) change;
                 persist entry upsert keys (groupCode, itemCode, sequence) store;
                 persist rows delete keys (groupCode, itemCode, sequence) remove;
-                repository(argument(0, Entry.groupCode), entry) oldLookup;
+                repository entry where (groupCode == entry.groupCode) oldLookup;
                 """, diagnostics);
-        assertEquals(diagnostics.toString(), 1, diagnostics.size());
-        assertEquals("warning", diagnostics.getFirst().severity());
-        assertEquals("APP_INDEXED_ARGUMENT_DEPRECATED", diagnostics.getFirst().code());
+        assertEquals(diagnostics.toString(), 0, diagnostics.size());
         var change = ((SppService) domain.getSppClass("Change")).getScopeItem();
         assertEquals(1, change.getPersistenceRules().getFirst().argumentIndex());
         assertEquals(List.of("groupCode", "itemCode", "sequence"), change.getPersistenceRules().getFirst()
@@ -175,5 +173,15 @@ public class AppRepositoryPredicateTest {
         assertEquals(0, change.getPersistenceVersions().getFirst().expected().argumentIndex());
         assertEquals(1, change.getPersistenceVersions().getFirst().proposed().argumentIndex());
         assertEquals(1, change.getObjectSnapshotRules().getFirst().argumentIndex());
+    }
+
+    @Test public void indexedTargetsAndBracketPersistAreRetired() {
+        for (String old : List.of("repository(argument(0, Entry.groupCode), entry) oldLookup;",
+                "persist(update, argument(0, Entry.groupCode)) oldLookup;", "platform(0, Entry.groupCode)", "singleton(0, Entry)")) {
+            var diagnostics = new ArrayList<RepairDiagnostic>();
+            assertThrows(old, IOException.class, () -> compile("atomic query oldLookup(Entry);", old, diagnostics));
+            assertTrue(old + diagnostics, diagnostics.stream().anyMatch(d -> d.code().equals("SPP_LEGACY_SYNTAX")));
+        }
+        assertTrue(com.servpp.lang.lint.LegacySpelling.checkApp("scope { local { repository argument where (platform == row.argument) lookup; } }").isEmpty());
     }
 }
