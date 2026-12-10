@@ -444,7 +444,7 @@ final class TsExpressions {
         String result = unparenthesized(right) instanceof BlankLiteral
                 ? TsBlank.write(blankPolicy(field), field) : value(right);
         if (!"null".equals(result) && numeric(field)) {
-            result = compound ? arithmetic(operator, decimal(target), decimal(right)) : decimal(right);
+            result = compound ? arithmetic(operator, decimal(target), decimal(right)) : assignedDecimal(field, right);
             result = convert(field, result);
         }
         String projected = projectedValue(field, right, result);
@@ -471,7 +471,7 @@ final class TsExpressions {
             return TsBlank.write(blankPolicy(field), field);
         String value = value(initializer);
         return numeric(field) && !"null".equals(value)
-                ? convert(field, decimal(initializer)) : projectedValue(field, initializer, value);
+                ? convert(field, assignedDecimal(field, initializer)) : projectedValue(field, initializer, value);
     }
 
     private String projectedValue(SppLocalVar field, IExpression value, String expression) throws CompilationException {
@@ -519,6 +519,27 @@ final class TsExpressions {
             return items + ".map(($source) => { " + project + " })";
         }
         return "(($source) => { if ($source == null) return null; " + project + " })(" + expression + ")";
+    }
+
+    /** A quotient assigned straight to a declared-rounding field is divided once, at the field scale. */
+    private String assignedDecimal(SppLocalVar field, IExpression right) throws CompilationException {
+        IExpression base = right;
+        while (base instanceof OperationExpression paren && "(".equals(paren.getOperation().getOperator()))
+            base = paren.getRight();
+        var dimensions = NumericBinding.dimensions(Objects.toString(
+                field.getPhysicalNumericSpecification(), field.getDeclaredNumericSpecification()));
+        var rounding = field.getDeclaredRoundingMode();
+        Integer scale = dimensions == null ? null : rounding == null ? Integer.valueOf(dimensions[1]) : field.getDeclaredNumericScale();
+        if (scale != null && rounding != java.math.RoundingMode.UNNECESSARY && base instanceof OperationExpression divide
+                && "/".equals(divide.getOperation().getOperator()) && divide.getLeft() != null && !quantity(divide.getRight())) {
+            String mode = switch (rounding) {
+                case null -> "DecimalValue.ROUND_DOWN";
+                case CEILING -> "DecimalValue.ROUND_CEIL";
+                default -> "DecimalValue.ROUND_" + rounding.name();
+            };
+            return "divideRounded(" + decimal(divide.getLeft()) + ", " + decimal(divide.getRight()) + ", " + scale + ", " + mode + ")";
+        }
+        return decimal(right);
     }
 
     static String convert(SppLocalVar field, String result) {

@@ -94,6 +94,16 @@ final class SpringExpressions {
         }
         boolean number = field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !isNull(right);
         String result = number ? decimal(right) : value(right);
+        if (number && field instanceof SppLocalVar && unparenthesized(right) instanceof OperationExpression divide
+                && "/".equals(divide.getOperation().getOperator()) && divide.getLeft() != null) {
+            String mode = field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
+            String physical = field.getPhysicalNumericSpecification();
+            var dimensions = NumericBinding.dimensions(physical == null ? field.getDeclaredNumericSpecification() : physical);
+            Integer scale = field.getDeclaredRoundingMode() != null || dimensions == null
+                    ? field.getDeclaredNumericScale() : Integer.valueOf(dimensions[1]);
+            if (scale != null && !"UNNECESSARY".equals(mode))
+                result = decimal(divide.getLeft()) + ".divide(" + decimal(divide.getRight()) + ", " + scale + ", RoundingMode." + mode + ")";
+        }
         if (number && Set.of("short", "int", "long", "BigInteger").contains(field.getType().getName())
                 && usesTextNumber(right))
             result = "SppText.integral(" + result + ")";
