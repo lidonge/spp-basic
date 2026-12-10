@@ -1821,6 +1821,21 @@ public final class HostedPushJava {
             out.append(") {\n");
             String helper = wordTransferHelper(from.field, to.field);
             if (entryStep) helper = entryWordTransferHelper(from.field, to.field, helper);
+            var ref = entryStep ? null : ITEM_REF.matcher(to.owner);
+            SppField refField = ref != null && ref.matches() ? slotType.getSppFieldList().get(Integer.parseInt(ref.group(2))) : null;
+            if (refField != null && itemRefIndex(refField) >= 0 && refField.getType() == to.field.getParent()
+                    && columnFields.contains(to.field) && typedTransfers && typedSide(from.field) != null
+                    && ((SppClass) to.field.getParent()).getRetireCondition() == null) {
+                String at = "$at" + temporary++;
+                out.append("@@TYPED:").append(typedSide(from.field)).append(':').append(javaType((SppClass) to.field.getParent()))
+                        .append("@@int ").append(at).append(" = call.itemRef(").append(ref.group(1)).append(", ")
+                        .append(itemRefIndex(refField)).append(");\nif (").append(at).append(" >= 0) ")
+                        .append(atTransferHelper(from.field, to.field)).append("(call, ").append(source).append(", ").append(at)
+                        .append(", ").append(amountWord).append(");\nelse @@TYPEDEND@@");
+                out.append(helper).append("(call, ").append(source).append(", ").append(to.owner).append(", ")
+                        .append(amountWord).append(");\n} }\n");
+                return;
+            }
             out.append(helper).append("(call, ").append(source).append(", ").append(target).append(", ")
                     .append(amountWord).append(");\n} }\n");
             return;
@@ -3549,9 +3564,12 @@ public final class HostedPushJava {
             else out.append("call.debited(row, ").append(slot(field)).append(", amount);\n}\n");
             out.append("static void credit_").append(member).append("(HostedPushInvocation call, ").append(row)
                     .append(" row, long amount) {\n");
-            if (column)
-                out.append("int i = row.column$;\ncall.creditColumn(").append(handle).append(".id(), i, ").append(handle)
+            if (column) {
+                out.append("credit_").append(member).append("_at(call, row.column$, amount);\n}\n");
+                out.append("static void credit_").append(member).append("_at(HostedPushInvocation call, int i, long amount) {\n")
+                        .append("call.creditColumn(").append(handle).append(".id(), i, ").append(handle)
                         .append(".get(i), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
+            }
             else
                 out.append("call.creditWord(row, ").append(slot(field)).append(", W_").append(member)
                         .append(".get(row), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
@@ -3655,6 +3673,43 @@ public final class HostedPushJava {
         for (var type : columnCapacity.keySet())
             if (columnFields.stream().noneMatch(field -> field.getParent() == type))
                 throw unsupported("hosted.rows.capacity: " + type.getName() + " has no column");
+    }
+
+    // A-241 c1 + item handles: a static book item carries the column positions of its cold references to columnar
+    // rows (OPEX QueueItem.pay/receive -> Position), set when the reference is written (the entry thread) and copied
+    // into the market's handle table when the item becomes resident. A typed move to such a reference then reaches the
+    // column through call.itemRef(item, k) (the handle in the slot word, no stable-row or Position dereference); -1
+    // (no handle, not typed) takes the row path.
+
+    private static final java.util.regex.Pattern ITEM_REF = java.util.regex.Pattern.compile("\u0002?(\\w+)\\.\u0001C(\\d+)\u0001");
+
+    /** 0 or 1: the k of a cold reference of the book item type to a columnar row type; -1 otherwise. */
+    private int itemRefIndex(SppField field) {
+        if (slotType == null || field.getParent() != slotType || !(field.getType() instanceof SppClass type)
+                || field.getArrayDimension() != 0 || slotFields.get(field) == null || slotFields.get(field).kind != 'C') return -1;
+        if (columnFields.stream().noneMatch(column -> column.getParent() == type)) return -1;
+        int k = 0;
+        for (var other : slotType.getSppFieldList()) {
+            if (other == field) return k < 2 ? k : -1;
+            if (other.getType() instanceof SppClass t && other.getArrayDimension() == 0 && slotFields.get(other) != null
+                    && slotFields.get(other).kind == 'C' && columnFields.stream().anyMatch(column -> column.getParent() == t)) k++;
+        }
+        return -1;
+    }
+
+    /** The typed move to a column position (the target named by its position, not its row). */
+    private String atTransferHelper(SppField debit, SppField credit) {
+        String debitType = javaType(debit.getParent());
+        String creditType = javaType(credit.getParent());
+        String name = "transferAt_" + debitType + "_" + slot(debit) + "_" + creditType + "_" + slot(credit) + "_w";
+        String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType + " source, int target, ";
+        if (helpers.indexOf(declaration) >= 0) return name;
+        var out = new StringBuilder();
+        typedMove(out, debit, "source", "source." + member(debit), true);
+        helpers.append("@@TYPED:").append(typedSide(debit)).append(':').append(creditType).append("@@")
+                .append(declaration).append("long amount) {\n").append(out).append(creditType).append(".credit_")
+                .append(plainMember(credit)).append("_at(call, target, amount);\n}\n@@TYPEDEND@@");
+        return name;
     }
 
     /** The word handle of a 64-bit field: its column, or its row field handle. */
@@ -4079,6 +4134,7 @@ public final class HostedPushJava {
                     out.append(storageType(field)).append(" ").append(member);
                     if (compact(field)) out.append(" = HostedPushNumbers.ABSENT");
                     out.append(";\n");
+                    if (itemRefIndex(field) >= 0) out.append("int ref$").append(member).append(" = -1;\n");
                     if (compact(field))
                         out.append("private void write_").append(member).append("(HostedPushInvocation call, long value) { var t = s(); ")
                                 .append("if (t.").append(member).append(" == value) { call.touchRow(t); return; } call.beforeWord(t, ")
@@ -4145,6 +4201,16 @@ public final class HostedPushJava {
                         .append("_hi; out[1] = t.").append(member).append("_lo; return 2; }\n");
         }
         out.append("default: return 0; } }\n");
+        var refs = fields.stream().filter(field -> itemRefIndex(field) >= 0).toList();
+        if (!refs.isEmpty()) {
+            out.append("public long columnRefs() { var t = s(); return ");
+            for (var field : refs) {
+                int k = itemRefIndex(field);
+                out.append(k == 0 ? "(t.ref$" + plainMember(field) + " & 0xFFFFFFFFL)" : " | (long) t.ref$" + plainMember(field) + " << 32");
+            }
+            if (refs.size() == 1) out.append(" | 0xFFFFFFFF00000000L");
+            out.append("; }\n");
+        }
         out.append("@SuppressWarnings(\"unchecked\") public void restoreField(int slot, Object value) { var t = s(); switch (slot) {\n");
         for (var field : fields) {
             var slot = slotFields.get(field);
@@ -4160,7 +4226,12 @@ public final class HostedPushJava {
                         .append(" : ").append(SLOTS).append(".index(NAMES_").append(member).append(", (String) value));");
                 case 'B' -> out.append(own(slot)).append(" = ").append(SLOTS).append(".withCode(").append(own(slot)).append(", ")
                         .append(slot.shift).append(", ").append(slot.bits).append(", value == null ? 3 : (Boolean) value ? 1 : 0);");
-                default -> out.append(restoreAssignment("t.", field));
+                default -> {
+                    out.append(restoreAssignment("t.", field));
+                    if (itemRefIndex(field) >= 0)
+                        out.append(" t.ref$").append(member).append(" = value == null ? -1 : ((").append(javaType(field.getType()))
+                                .append(") value).column$;");
+                }
             }
             out.append(" return;\n");
         }
