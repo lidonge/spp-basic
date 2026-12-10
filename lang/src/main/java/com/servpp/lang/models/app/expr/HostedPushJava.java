@@ -1596,7 +1596,7 @@ public final class HostedPushJava {
                 + "_lo, " + normalizedWideHigh(right) + ", " + right.owner + "." + member(right.field) + "_lo) " + operator + " 0)";
     }
 
-    private static String normalizedWideHigh(Address field) {
+    private String normalizedWideHigh(Address field) {
         return "HostedPushNumbers." + (field.field.isQuantum() ? "zeroWideHigh" : "requiredWideHigh")
                 + "(" + field.owner + "." + member(field.field) + "_hi)";
     }
@@ -1606,8 +1606,9 @@ public final class HostedPushJava {
         if (field.getArrayDimension() == 1)
             return "HostedPushRow.elements(" + member + ")";
         if (compact(field) || wide(field)) {
-            String value = "HostedPushNumbers.decimal(" + wideArguments(owner, field) + ", " + scale(field) + ")";
-            return field.isQuantum() ? "HostedPushNumbers.zero(" + value + ", " + scale(field) + ")" : value;
+            String value = "HostedPushNumbers.decimal(" + wideArguments(owner, field) + ", " + scale(field)
+                    + presented(field) + ")";
+            return field.isQuantum() ? "HostedPushNumbers.zero(" + value + ", " + declaredScale(field) + ")" : value;
         }
         if (field.isQuantum()) return "HostedPushNumbers.zero(" + member + ", " + scale(field) + ")";
         if ("boolean".equals(field.getType().getName())) return "HostedPushNumbers.flag(" + member + ")";
@@ -1631,6 +1632,16 @@ public final class HostedPushJava {
         var debit = from.field;
         var credit = to.field;
         boolean sameSlot = debit.getParent() == credit.getParent() && slot(debit) == slot(credit);
+        if (stored(debit) != null || stored(credit) != null) {
+            // A-313 64-bit storage: one word per value, so both sides must be stored the same way
+            if (stored(debit) == null || stored(credit) == null || scale(debit) != scale(credit) || WIDE_OBJECTS
+                    || decimalDefault == null)
+                throw unsupported("quantum transfer " + debit.getParent().getName() + "." + debit.getName() + " -> "
+                        + credit.getParent().getName() + "." + credit.getName()
+                        + ": declare both sides with the same 64-bit storage (decimal ... as long(P,S))");
+            transferWord(out, from, to, expression, scope, sameSlot);
+            return;
+        }
         if (wide(debit) && wide(credit) && scale(debit) == scale(credit)) {
             transferWide(out, from, to, expression, scope, sameSlot);
             return;
@@ -1681,6 +1692,82 @@ public final class HostedPushJava {
             quantumWrite(out, target, credit, nextCredit);
         }
         out.append("} }\n");
+    }
+
+    /**
+     * A transfer between two fields the APP stores as 64-bit words (A-313): the amount is computed exactly as for
+     * any fixed transfer, then narrowed to one word (DECIMAL_OVERFLOW when it does not fit), and moved by a word
+     * helper: single-word arithmetic, or one atomic word update per side when the host runs concurrent entry.
+     */
+    private void transferWord(StringBuilder out, Address from, Address to, IExpression expression,
+                              LinkedHashMap<String, SppLocalVar> scope, boolean sameSlot) {
+        String source = "$source" + temporary++;
+        String target = "$target" + temporary++;
+        int scale = scale(from.field);
+        out.append("{ var ").append(source).append(" = ").append(from.owner).append("; var ")
+                .append(target).append(" = ").append(to.owner).append(";\n");
+        var amount = lower(out, node(fixedAtF(expression, scope, scale)));
+        if (amount.nullable)
+            out.append("if (").append(amount.hi).append(" == ").append(ABSENT_HIGH)
+                    .append(") throw new CalcRejection(\"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n");
+        out.append("if (HostedPushNumbers.transferSign(").append(amount.hi).append(", ").append(amount.lo).append(") != 0");
+        if (sameSlot) out.append(" && ").append(source).append(" != ").append(target);
+        out.append(") {\n");
+        String helper = wordTransferHelper(from.field, to.field);
+        if (entryStep) helper = entryWordTransferHelper(from.field, to.field, helper);
+        out.append(helper).append("(call, ").append(source).append(", ").append(target)
+                .append(", HostedPushNumbers.narrowWord(").append(amount.hi).append(", ").append(amount.lo)
+                .append(", Long.MAX_VALUE));\n} }\n");
+    }
+
+    /** The word move of one (debit, credit) field pair: atomic on shared rows under concurrent entry, else plain. */
+    private String wordTransferHelper(SppField debit, SppField credit) {
+        String debitType = javaType(debit.getParent());
+        String creditType = javaType(credit.getParent());
+        String name = "transfer_" + debitType + "_" + slot(debit) + "_" + creditType + "_" + slot(credit) + "_w";
+        String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType
+                + " source, " + creditType + " target, ";
+        if (helpers.indexOf(declaration) >= 0) return name;
+        String from = "source." + member(debit);
+        String to = "target." + member(credit);
+        helpers.append(declaration).append("long amount) {\n")
+                .append("if (call.atomicEntry() && @@SHARED:").append(debitType).append('_').append(slot(debit))
+                .append(':').append(creditType).append('_').append(slot(credit)).append("@@) {\n")
+                .append("call.atomicTransfer(source, ").append(slot(debit)).append(", target, ").append(slot(credit))
+                .append(", 0L, amount, ").append(precision(debit)).append(", ").append(precision(credit))
+                .append(", false);\nreturn;\n}\n")
+                .append("long debit = HostedPushNumbers.moveWord(").append(from).append(", amount, ").append(scale(debit))
+                .append(", ").append(limit(debit)).append(", true);\n")
+                .append("long credit = HostedPushNumbers.moveWord(").append(to).append(", amount, ").append(scale(credit))
+                .append(", ").append(limit(credit)).append(", false);\n")
+                .append("call.beforeTransfer(source, ").append(slot(debit)).append(", ").append(from).append(", target, ")
+                .append(slot(credit)).append(", ").append(to).append(");\n")
+                .append(from).append(" = debit;\n").append(to).append(" = credit;\n}\n");
+        return name;
+    }
+
+    /** The entry form of a word move, as {@link #entryTransferHelper} for wide fields (same cell selection). */
+    private String entryWordTransferHelper(SppField debit, SppField credit, String plain) {
+        String debitType = javaType(debit.getParent());
+        String creditType = javaType(credit.getParent());
+        String debitKey = debitType + "_" + slot(debit);
+        String creditKey = creditType + "_" + slot(credit);
+        entryDebits.add(debitKey);
+        if (ENTRY_CELLS.contains(debit.getParent().getName() + "." + debit.getName()))
+            entryDebitMembers.putIfAbsent(debitKey, member(debit));
+        if (ENTRY_CELLS.contains(credit.getParent().getName() + "." + credit.getName())) clearingCredits.add(creditKey);
+        entryCredits.putIfAbsent(creditKey, member(credit));
+        String name = "entry_" + plain;
+        String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType
+                + " source, " + creditType + " target, ";
+        if (helpers.indexOf(declaration) >= 0) return name;
+        helpers.append(declaration).append("long amount) {\n")
+                .append("if (!call.atomicEntry()) { ").append(plain).append("(call, source, target, amount); return; }\n")
+                .append("call.atomicTransfer(source, ").append(slot(debit)).append(", target, ").append(slot(credit))
+                .append(", 0L, amount, ").append(precision(debit)).append(", ").append(precision(credit)).append(", ")
+                .append(ENTRY_CELLS.isEmpty() ? "" : "@@DEBITCELL:" + debitKey + "@@, ")
+                .append("@@CREDITCELL:").append(creditKey).append("@@);\n}\n");
+        return name;
     }
 
     private void transferFixed(StringBuilder out, Address from, Address to, IExpression expression,
@@ -1798,7 +1885,7 @@ public final class HostedPushJava {
         return true;
     }
 
-    private static String checkedFieldHigh(String high, String low, SppField field) {
+    private String checkedFieldHigh(String high, String low, SppField field) {
         return "HostedPushNumbers.checkStoredWideHigh(" + high + ", " + low + ", " + precision(field) + ")";
     }
 
@@ -2369,7 +2456,7 @@ public final class HostedPushJava {
         return new WideTerm(wideLocal(out, checked), nextLow, scale(field));
     }
 
-    private static void writeWide(StringBuilder out, String owner, SppField field, WideTerm value) {
+    private void writeWide(StringBuilder out, String owner, SppField field, WideTerm value) {
         out.append(owner).append(".write_").append(member(field)).append("(call, ")
                 .append(value.high).append(", ").append(value.low).append(");\n");
     }
@@ -2634,17 +2721,56 @@ public final class HostedPushJava {
         return reference(path, scope) + ".size()";
     }
 
-    private static int precision(SppLocalVar field) {
+    private int precision(SppLocalVar field) {
+        var stored = stored(field);
+        if (stored != null) return stored.precision();
         var specification = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
         return specification == null || !decimal(field.getType()) ? 0 : specification[0];
     }
 
-    private static int scale(SppLocalVar field) {
+    private int scale(SppLocalVar field) {
+        var stored = stored(field);
+        if (stored != null) return stored.scale();
         var specification = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
         return specification == null ? 0 : specification[1];
     }
 
+    /**
+     * The APP's 64-bit storage for this field ({@code decimal Type.field as long(P,S);}, A-313), or null. Checked
+     * once per field: a decimal of at least P digits and S places, so every stored value is the exact declared value.
+     */
+    private DecimalRepresentation stored(SppLocalVar field) {
+        if (!(field instanceof SppField member) || field.getArrayDimension() != 0 || member.getParent() == null) return null;
+        var format = domain.getRuleBlock().fieldStorage(member.getParent().getName(), member.getName());
+        if (format == null) return null;
+        var declared = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
+        if (!decimal(field.getType()) || declared == null || format.precision() - format.scale() > declared[0] - declared[1]
+                || format.scale() > declared[1])
+            throw unsupported("64-bit storage (" + format.precision() + "," + format.scale() + ") for "
+                    + member.getParent().getName() + "." + member.getName() + ": the field must be a decimal declared"
+                    + " with at least as many integer digits and places");
+        return format;
+    }
+
+    /** A word stored at fewer places than declared is presented at the declared scale (outputs stay byte-exact). */
+    private String presented(SppLocalVar field) {
+        return narrowedScale(field) ? ", " + declaredScale(field) : "";
+    }
+
+    private int declaredScale(SppLocalVar field) {
+        if (stored(field) == null) return scale(field);
+        return NumericBinding.dimensions(field.getDeclaredNumericSpecification())[1];
+    }
+
+    /** True when the field stores fewer places than it declares: a value that needs them is rejected, not rounded. */
+    private boolean narrowedScale(SppLocalVar field) {
+        var stored = stored(field);
+        if (stored == null) return false;
+        return stored.scale() < NumericBinding.dimensions(field.getDeclaredNumericSpecification())[1];
+    }
+
     private boolean compact(SppLocalVar field) {
+        if (stored(field) != null) return true;
         if (field.getArrayDimension() != 0 || precision(field) == 0) return false;
         var format = domain.getRuleBlock().decimalRepresentation(precision(field), scale(field));
         return format == null ? precision(field) <= 18 : !format.wide();
@@ -2654,13 +2780,14 @@ public final class HostedPushJava {
         return field.getArrayDimension() == 0 && precision(field) > 0 && precision(field) <= 38 && !compact(field);
     }
 
-    private static String limit(SppLocalVar field) { return "1" + "0".repeat(precision(field)) + "L"; }
+    private String limit(SppLocalVar field) { return "1" + "0".repeat(precision(field)) + "L"; }
 
-    private static String rounding(SppLocalVar field) {
+    private String rounding(SppLocalVar field) {
+        if (narrowedScale(field)) return "UNNECESSARY";
         return field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
     }
 
-    private static String word(SppLocalVar field, String source, String rounding) {
+    private String word(SppLocalVar field, String source, String rounding) {
         return "HostedPushNumbers.word(" + source + ", " + scale(field) + ", " + limit(field)
                 + ", RoundingMode." + rounding + ")";
     }
@@ -2756,11 +2883,13 @@ public final class HostedPushJava {
                         .append("if (").append(member).append(" == value) { call.touchRow(this); return; } call.beforeWord(this, ")
                         .append(slot(field)).append(", ").append(member).append("); ").append(member).append(" = value; }\n");
         }
+        atomicWords(out, type, fields);
         out.append("public Object field(int slot) { switch (slot) {\n");
         for (var field : fields) {
             String member = member(field);
             String value = compact(field) || wide(field)
-                    ? "HostedPushNumbers.decimal(" + wideArguments("this", field) + ", " + scale(field) + ")" : member;
+                    ? "HostedPushNumbers.decimal(" + wideArguments("this", field) + ", " + scale(field) + presented(field) + ")"
+                    : member;
             out.append("case ").append(slot(field)).append(": return ").append(value).append(";\n");
         }
         out.append("default: throw new IllegalArgumentException(); } }\n");
@@ -2810,7 +2939,33 @@ public final class HostedPushJava {
         out.append("}\n");
     }
 
-    private static void wideLayout(StringBuilder out, SppField field, String member) {
+    /** CAS access to the APP's 64-bit quantum fields (A-313) through constant VarHandles; none otherwise. */
+    private void atomicWords(StringBuilder out, SppClass type, List<SppField> fields) {
+        var words = fields.stream().filter(field -> field.isQuantum() && stored(field) != null).toList();
+        if (words.isEmpty()) return;
+        String row = javaType(type);
+        for (var field : words)
+            out.append("private static final java.lang.invoke.VarHandle W_").append(member(field)).append(";\n");
+        out.append("static { try { var lookup = java.lang.invoke.MethodHandles.lookup();\n");
+        for (var field : words)
+            out.append("W_").append(member(field)).append(" = lookup.findVarHandle(").append(row).append(".class, \"")
+                    .append(member(field)).append("\", long.class);\n");
+        out.append("} catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); } }\n");
+        out.append("public boolean atomicWord(int slot) { switch (slot) {\n");
+        for (var field : words) out.append("case ").append(slot(field)).append(": return true;\n");
+        out.append("default: return false; } }\n");
+        out.append("public long wordVolatile(int slot) { switch (slot) {\n");
+        for (var field : words)
+            out.append("case ").append(slot(field)).append(": return (long) W_").append(member(field)).append(".getVolatile(this);\n");
+        out.append("default: throw new IllegalArgumentException(); } }\n");
+        out.append("public boolean casWord(int slot, long expect, long update) { switch (slot) {\n");
+        for (var field : words)
+            out.append("case ").append(slot(field)).append(": return W_").append(member(field))
+                    .append(".compareAndSet(this, expect, update);\n");
+        out.append("default: throw new IllegalArgumentException(); } }\n");
+    }
+
+    private void wideLayout(StringBuilder out, SppField field, String member) {
         out.append("private long ").append(member).append("_hi = HostedPushNumbers.ABSENT_HIGH, ")
                 .append(member).append("_lo;\n");
         out.append("private void set_").append(member).append("(PushDecimal.Int128 value) { ")
@@ -2838,7 +2993,7 @@ public final class HostedPushJava {
         out.append("default: return ").append(defaultValue).append("; } }\n");
     }
 
-    private static String convert(SppLocalVar field, String value) {
+    private String convert(SppLocalVar field, String value) {
         if (!numeric(field.getType())) return value;
         String source = "HostedPushNumbers.decimal(" + value + ")";
         if (decimal(field.getType())) {
@@ -2855,7 +3010,7 @@ public final class HostedPushJava {
         return "BigDecimal.valueOf(" + source + "." + method + "())";
     }
 
-    private static String dimensions(SppLocalVar field) {
+    private String dimensions(SppLocalVar field) {
         int[] dimensions = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
         if (dimensions == null) throw unsupported("decimal dimensions for " + field.getName());
         return dimensions[0] + ", " + dimensions[1];

@@ -64,6 +64,25 @@ public class RuleBlock {
         return decimalRepresentations.get(List.of(precision, scale));
     }
 
+    /**
+     * A-313: per-field 64-bit storage chosen by the APP ({@code decimal Type.field, ... as long(P,S);}). The business
+     * declaration is unchanged; the hosted code stores the field as one long at scale S and rejects any value that
+     * does not fit P digits at that scale, or that would need rounding there, with DECIMAL_OVERFLOW.
+     */
+    private final Map<String, DecimalRepresentation> fieldStorage = new java.util.LinkedHashMap<>();
+
+    public DecimalRepresentation fieldStorage(String type, String field) { return fieldStorage.get(type + "." + field); }
+
+    public Map<String, DecimalRepresentation> getFieldStorage() { return fieldStorage; }
+
+    public void declareFieldStorage(String field, DecimalRepresentation representation) {
+        if (representation.wide()) throw new IllegalArgumentException("Per-field decimal storage must be long.");
+        if (field.chars().filter(c -> c == '.').count() != 1)
+            throw new IllegalArgumentException("Per-field decimal storage names Type.field: " + field);
+        if (fieldStorage.putIfAbsent(field, representation) != null)
+            throw new IllegalArgumentException("Duplicate decimal storage for " + field + ".");
+    }
+
     public void declareDecimal(DecimalRepresentation representation, boolean defaultType) {
         if (defaultType) {
             if (decimalDefault != null) throw new IllegalArgumentException("Duplicate default decimal representation.");

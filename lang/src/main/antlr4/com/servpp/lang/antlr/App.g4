@@ -32,6 +32,8 @@ ruleBlock
 decimalRepresentation
     : 'decimal' defaultType='default'? '(' decimalPrecision=IntegerLiteral ',' decimalScale=IntegerLiteral ')'
       'as' representation=('long' | Identifier) ';'
+    | 'decimal' storedFields+=qualifiedName (',' storedFields+=qualifiedName)* 'as' representation=('long' | Identifier)
+      '(' decimalPrecision=IntegerLiteral ',' decimalScale=IntegerLiteral ')' ';'
     ;
 
 pushRollbackCheck

@@ -26,6 +26,10 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
             };
             var representation = new com.servpp.lang.models.app.RuleBlock.DecimalRepresentation(
                     Integer.parseInt(ctx.decimalPrecision.getText()), Integer.parseInt(ctx.decimalScale.getText()), wide);
+            if (!ctx.storedFields.isEmpty()) {
+                for (var field : ctx.storedFields) getCurrentRuleBlock().declareFieldStorage(field.getText(), representation);
+                return;
+            }
             getCurrentRuleBlock().declareDecimal(representation, ctx.defaultType != null);
         } catch (IllegalArgumentException error) {
             logSppError(ctx, error.getMessage());
