@@ -1136,7 +1136,7 @@ public final class BusinessCalculationValidator {
     }
 
     /** Members of an array that win over an element field of the same name: a.length, a.first, a.exists, a.amount.sum ... */
-    static final Set<String> COLLECTION_MEMBERS = Set.of("length", "first", "last", "exists", "empty", "sum", "min", "max");
+    public static final Set<String> COLLECTION_MEMBERS = Set.of("length", "first", "last", "exists", "empty", "sum", "min", "max");
     static final Set<String> AGGREGATES = Set.of("sum", "min", "max");
 
     private SppLocalVar resolve(String path) {

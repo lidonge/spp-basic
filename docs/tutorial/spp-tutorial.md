@@ -178,6 +178,48 @@ adapter with that output's classpath: it must fail with `Business check rejected
 preview`. Restore `14` afterwards. The message string is just a business rejection
 code/message; changing it does not change the condition.
 
+
+## Sets, filters and aggregates over arrays
+
+`x in {A, B, C}` and `x not in {A, B, C}` test a scalar against a set of
+constants. The elements are enum values, literals or named constants of the
+type of `x`; a mixed set (`s in {"a", 1}`) or a non-constant element is a
+compile error. The compiler emits the same equality chain you would write by
+hand, so there is no run-time set object:
+
+```spp
+if (order.phase in {Phase.Saved, Phase.Deleted}) { reset; }
+order.known = order.kind not in {"retail", "wholesale"};
+```
+
+`a[cond]` filters an array of participants. Inside the brackets a bare name is
+a field of the element, `==` is equality, and the condition must be boolean (an
+index `a[i]` is not supported). If the bare name is also a local variable of the
+calculation, the compiler reports an error: rename the local. A chain of
+`a[cond]` and the members below compiles to **one loop with no intermediate
+array**:
+
+| Form | Result |
+| --- | --- |
+| `lines[status == OPEN]` | the matching elements, in order |
+| `lines[status == OPEN].first` / `.last` | one element, or no value (null) when nothing matches |
+| `lines[status == OPEN].first.code` | the field of the first match, or no value |
+| `lines[status == OPEN].exists` / `.empty` | boolean |
+| `lines[status == OPEN].length` | number of matches |
+| `lines.amount` or `lines[status == OPEN].amount` | projection: the field values as an array |
+| `lines[status == OPEN].amount.sum` | exact decimal sum; 0 when nothing matches; a null field counts as 0 |
+| `.min` / `.max` on a numeric projection | smallest or largest value; no value (null) when nothing matches, like `.first` |
+
+An array member (`length`, `first`, `last`, `exists`, `empty`, `sum`, `min`,
+`max`) wins over an element field of the same name. Assigning "no value" to a
+number is a business rejection, so guard `.min`/`.max`/`.first.field` with
+`.exists`:
+
+```spp
+if (lines[status == OPEN].exists) { order.biggest = lines[status == OPEN].amount.max; }
+order.openTotal = lines[status == OPEN].amount.sum;
+```
+
 ## 6. Add identity, queries and persistence
 
 Continue with the complete

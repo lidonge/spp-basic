@@ -573,8 +573,14 @@ public final class BusinessCalculationCompiler {
                 return new CalculationFunction("." + name,
                         List.of(expression(member.expression(), domain, referenceName, pure, filter)));
             }
-            if (!pure) return new ArrayExpression(expression(member.expression(), domain, referenceName, false, filter),
-                    null, name, null);
+            if (!pure) {
+                var source = expression(member.expression(), domain, referenceName, false, filter);
+                // rows[cond].first.n is the n of the first match, or no value: the same as rows[cond].n.first
+                if (source instanceof ArrayExpression terminal && terminal.member != null && java.util.Set.of("first", "last").contains(terminal.member)
+                        && !com.servpp.lang.models.app.expr.BusinessCalculationValidator.COLLECTION_MEMBERS.contains(name))
+                    return new ArrayExpression(new ArrayExpression(terminal.source, null, name, null), null, terminal.member, null);
+                return new ArrayExpression(source, null, name, null);
+            }
         }
         if (filter && ctx instanceof SppParser.AssignExprContext && "=".equals(ctx.getChild(1).getText()))
             throw new IllegalArgumentException(sourceLocation(ctx.getStart()) + " Inside a filter a[...] compare with ==, as everywhere else: " + ctx.getText() + ".");
