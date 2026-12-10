@@ -19,6 +19,19 @@ public class PhysicalBackendTransactionParticipant
         this.resolvedBackend = resolvedBackend;
     }
 
+    /** The backend resolved for the transaction in progress; every phase of one transaction sees the same one. */
+    private TransactionContext resolvedFor;
+    private Optional<ResolvedBackend> resolvedForContext;
+
+    private Optional<ResolvedBackend> resolved(TransactionContext context) {
+        if (context == null) return resolvedBackend.get();
+        if (resolvedFor != context) {
+            resolvedForContext = resolvedBackend.get();
+            resolvedFor = context;
+        }
+        return resolvedForContext;
+    }
+
     @Override
     public String getResourceId() {
         return resourceId;
@@ -31,55 +44,55 @@ public class PhysicalBackendTransactionParticipant
 
     @Override
     public void begin(TransactionContext context) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
+        resolved(context).ifPresent(resolved -> resolved.adapter()
                 .begin(resolved.assignment(), context, arguments.clone()));
     }
 
     @Override
     public void beforeExecute(TransactionContext context) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
+        resolved(context).ifPresent(resolved -> resolved.adapter()
                 .beforeExecute(resolved.assignment(), context, arguments.clone()));
     }
 
     @Override
     public void afterExecute(TransactionContext context) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
+        resolved(context).ifPresent(resolved -> resolved.adapter()
                 .afterExecute(resolved.assignment(), context, arguments.clone()));
     }
 
     @Override
     public void commit(TransactionContext context) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
+        resolved(context).ifPresent(resolved -> resolved.adapter()
                 .commit(resolved.assignment(), context, arguments.clone()));
     }
 
     @Override
     public void rollback(TransactionContext context, Throwable cause) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
+        resolved(context).ifPresent(resolved -> resolved.adapter()
                 .rollback(resolved.assignment(), context, arguments.clone(), cause));
     }
 
     @Override
     public void beforeTry(TransactionContext context) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
+        resolved(context).ifPresent(resolved -> resolved.adapter()
                 .beforeTry(resolved.assignment(), context, arguments.clone()));
     }
 
     @Override
     public void afterTry(TransactionContext context) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
+        resolved(context).ifPresent(resolved -> resolved.adapter()
                 .afterTry(resolved.assignment(), context, arguments.clone()));
     }
 
     @Override
     public void confirm(TransactionContext context) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
+        resolved(context).ifPresent(resolved -> resolved.adapter()
                 .confirm(resolved.assignment(), context, arguments.clone()));
     }
 
     @Override
     public void cancel(TransactionContext context, Throwable cause) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
+        resolved(context).ifPresent(resolved -> resolved.adapter()
                 .cancel(resolved.assignment(), context, arguments.clone(), cause));
     }
 
