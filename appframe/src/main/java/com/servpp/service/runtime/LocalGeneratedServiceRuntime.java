@@ -10,6 +10,8 @@ import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -6471,10 +6473,23 @@ public class LocalGeneratedServiceRuntime {
         if (roleType == null || roleType.isBlank()) {
             return List.of();
         }
-        return generatedRoleParticipantPlans.stream()
-                .filter(plan -> roleType.equals(plan.roleType()))
-                .toList();
+        List<RoleParticipantPlan> source = generatedRoleParticipantPlans;
+        PlanIndex index = planIndex;
+        if (index == null || index.source() != source) {
+            Map<String, List<RoleParticipantPlan>> byRole = new HashMap<>();
+            for (RoleParticipantPlan plan : source) {
+                byRole.computeIfAbsent(plan.roleType(), key -> new ArrayList<>()).add(plan);
+            }
+            byRole.replaceAll((key, plans) -> List.copyOf(plans));
+            index = new PlanIndex(source, byRole);
+            planIndex = index;
+        }
+        return index.byRole().getOrDefault(roleType, List.of());
     }
+
+    private record PlanIndex(List<RoleParticipantPlan> source, Map<String, List<RoleParticipantPlan>> byRole) { }
+
+    private volatile PlanIndex planIndex;
 
     public Optional<RoleParticipantIdentity> resolveRoleParticipantIdentity(String roleType, Object roleValue) {
         if (roleValue == null) {
@@ -6635,19 +6650,21 @@ public class LocalGeneratedServiceRuntime {
     }
 
     private boolean roleParticipantPlanMatchesPerformers(RoleParticipantPlan plan, Object... performers) {
-        List<Object> safePerformers = performers == null ? List.of() : java.util.Arrays.stream(performers)
-                .filter(Objects::nonNull)
-                .toList();
         List<String> performerTypes = plan.performerTypes();
-        if (performerTypes.size() != safePerformers.size()) {
-            return false;
-        }
-        for (int index = 0; index < performerTypes.size(); index++) {
-            if (!performerTypes.get(index).equals(simpleName(safePerformers.get(index).getClass().getName()))) {
-                return false;
+        int matched = 0;
+        if (performers != null) {
+            for (Object performer : performers) {
+                if (performer == null) {
+                    continue;
+                }
+                if (matched >= performerTypes.size()
+                        || !performerTypes.get(matched).equals(simpleNameOf(performer.getClass()))) {
+                    return false;
+                }
+                matched++;
             }
         }
-        return true;
+        return matched == performerTypes.size();
     }
 
     private Optional<RoleIdentity> resolveRepositoryRoleIdentity(String roleType, Object[] arguments) {
@@ -6656,7 +6673,7 @@ public class LocalGeneratedServiceRuntime {
         }
         Optional<RoleParticipantIdentity> roleArgumentIdentity = java.util.Arrays.stream(arguments)
                 .filter(Objects::nonNull)
-                .filter(argument -> roleType.equals(simpleName(argument.getClass().getName())))
+                .filter(argument -> roleType.equals(simpleNameOf(argument.getClass())))
                 .findFirst()
                 .flatMap(argument -> resolveRoleParticipantIdentity(roleType, argument));
         Optional<RoleParticipantIdentity> identity = roleArgumentIdentity
@@ -6670,14 +6687,14 @@ public class LocalGeneratedServiceRuntime {
 
     private Optional<String> resolveQuantumObjectIdentity(String objectType, Object[] arguments) {
         if (arguments != null) for (Object participant : arguments) {
-            if (participant == null || !objectType.equals(simpleName(participant.getClass().getName()))) continue;
+            if (participant == null || !objectType.equals(simpleNameOf(participant.getClass()))) continue;
             var loaded = com.servpp.service.repository.RepositoryParticipantSnapshots.objectIdentity(participant, objectType);
             if (loaded.isPresent()) return loaded;
         }
-        AppDdlCatalog.Table table = appDdlCatalog.tableForBusinessType(objectType).orElse(null);
+        AppDdlCatalog.Table table = ddlTable(objectType);
         if (table != null && !table.platformPrimaryKeys().isEmpty() && arguments != null) {
             for (Object participant : arguments) {
-                if (participant == null || !objectType.equals(simpleName(participant.getClass().getName()))) continue;
+                if (participant == null || !objectType.equals(simpleNameOf(participant.getClass()))) continue;
                 Map<String, Object> platform = com.servpp.service.repository.RepositoryParticipantSnapshots.platformFacts(participant);
                 List<Object> values = table.platformPrimaryKeys().stream().map(platform::get).toList();
                 if (values.stream().allMatch(this::usableIdentityValue)) return encodedObjectIdentity(values);
@@ -6774,23 +6791,51 @@ public class LocalGeneratedServiceRuntime {
         return value != null && !value.toString().isBlank();
     }
 
+    private record TableIndex(AppDdlCatalog source, Map<String, AppDdlCatalog.Table> byType) { }
+
+    private volatile TableIndex tableIndex;
+
+    /** The APP DDL table of a business type (first table of that type), from an index built once per catalog. */
+    private AppDdlCatalog.Table ddlTable(String businessType) {
+        AppDdlCatalog catalog = appDdlCatalog;
+        TableIndex index = tableIndex;
+        if (index == null || index.source() != catalog) {
+            Map<String, AppDdlCatalog.Table> byType = new HashMap<>();
+            for (AppDdlCatalog.Table table : catalog.tables()) {
+                byType.putIfAbsent(table.businessType(), table);
+            }
+            index = new TableIndex(catalog, byType);
+            tableIndex = index;
+        }
+        return index.byType().get(businessType);
+    }
+
     private Optional<RoleIdentity> resolveAppDdlObjectIdentity(String objectType, Object[] arguments) {
         if (objectType == null || objectType.isBlank() || arguments == null || arguments.length == 0) {
             return Optional.empty();
         }
-        AppDdlCatalog.Table table = appDdlCatalog.tableForBusinessType(objectType).orElse(null);
+        AppDdlCatalog.Table table = ddlTable(objectType);
         if (table == null) {
             return Optional.empty();
         }
         return java.util.Arrays.stream(arguments)
                 .filter(Objects::nonNull)
-                .filter(argument -> objectType.equals(simpleName(argument.getClass().getName())))
+                .filter(argument -> objectType.equals(simpleNameOf(argument.getClass())))
                 .map(argument -> appDdlObjectIdentity(table, argument))
                 .flatMap(Optional::stream)
                 .findFirst();
     }
 
-    private Optional<RoleIdentity> appDdlObjectIdentity(AppDdlCatalog.Table table, Object argument) {
+    /** The normalised key paths a table can identify an object by, in order, with their columns (static per table). */
+    private record DdlCandidates(AppDdlCatalog.Table table, List<List<String>> paths, List<List<String>> columns) { }
+
+    private final Map<String, DdlCandidates> ddlCandidates = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private DdlCandidates ddlCandidates(AppDdlCatalog.Table table) {
+        DdlCandidates known = ddlCandidates.get(table.businessType());
+        if (known != null && known.table() == table) {
+            return known;
+        }
         List<List<String>> candidatePaths = new ArrayList<>();
         if (!table.primaryKeys().isEmpty()) {
             candidatePaths.add(normalizeRepositoryPaths(table.primaryKeys(), table.businessType()));
@@ -6801,14 +6846,31 @@ public class LocalGeneratedServiceRuntime {
         table.indexes().stream()
                 .map(path -> normalizeRepositoryPaths(List.of(path), table.businessType()))
                 .forEach(candidatePaths::add);
+        List<List<String>> columns = new ArrayList<>();
         for (List<String> paths : candidatePaths) {
-            List<Object> values = paths.stream()
-                    .map(path -> readPath(argument, path))
-                    .toList();
-            if (values.size() == paths.size()
-                    && values.stream().allMatch(value -> value != null && !value.toString().isBlank())) {
-                return Optional.of(new RoleIdentity(table.businessType(), paths, values,
-                        repositoryColumns(table, paths), "APP_DDL_OBJECT_KEY", true));
+            columns.add(repositoryColumns(table, paths));
+        }
+        known = new DdlCandidates(table, List.copyOf(candidatePaths), List.copyOf(columns));
+        ddlCandidates.put(table.businessType(), known);
+        return known;
+    }
+
+    private Optional<RoleIdentity> appDdlObjectIdentity(AppDdlCatalog.Table table, Object argument) {
+        DdlCandidates candidates = ddlCandidates(table);
+        for (int c = 0; c < candidates.paths().size(); c++) {
+            List<String> paths = candidates.paths().get(c);
+            List<Object> values = new ArrayList<>(paths.size());
+            boolean complete = true;
+            for (String path : paths) {
+                Object value = readPath(argument, path);
+                values.add(value);
+                if (value == null || value.toString().isBlank()) {
+                    complete = false;
+                }
+            }
+            if (complete) {
+                return Optional.of(new RoleIdentity(table.businessType(), paths, Collections.unmodifiableList(values),
+                        candidates.columns().get(c), "APP_DDL_OBJECT_KEY", true));
             }
         }
         return Optional.empty();
@@ -6853,7 +6915,7 @@ public class LocalGeneratedServiceRuntime {
             if (performer == null) {
                 continue;
             }
-            if (performerType.equals(simpleName(performer.getClass().getName()))) {
+            if (performerType.equals(simpleNameOf(performer.getClass()))) {
                 return performer;
             }
         }
@@ -6861,12 +6923,17 @@ public class LocalGeneratedServiceRuntime {
         return index >= 0 && index < performers.length ? performers[index] : null;
     }
 
-    private String simpleName(String typeName) {
-        if (typeName == null || typeName.isBlank()) {
-            return "";
+    private static final ClassValue<String> SIMPLE_NAMES = new ClassValue<>() {
+        @Override protected String computeValue(Class<?> type) {
+            String typeName = type.getName();
+            int dot = Math.max(typeName.lastIndexOf('.'), typeName.lastIndexOf('$'));
+            return dot < 0 ? typeName : typeName.substring(dot + 1);
         }
-        int dot = Math.max(typeName.lastIndexOf('.'), typeName.lastIndexOf('$'));
-        return dot < 0 ? typeName : typeName.substring(dot + 1);
+    };
+
+    /** The simple name of a class (text after the last . or $), computed once per class. */
+    private static String simpleNameOf(Class<?> type) {
+        return SIMPLE_NAMES.get(type);
     }
 
     private Object readPath(Object value, String path) {
@@ -6874,7 +6941,7 @@ public class LocalGeneratedServiceRuntime {
         if (path == null || path.isBlank()) {
             return current;
         }
-        for (String segment : path.split("\\.")) {
+        for (String segment : PATH_SEGMENTS.computeIfAbsent(path, key -> key.split("\\."))) {
             if (current == null || segment.isBlank()) {
                 return null;
             }
@@ -6883,26 +6950,56 @@ public class LocalGeneratedServiceRuntime {
         return current;
     }
 
-    private Object readProperty(Object value, String property) {
-        Class<?> current = value.getClass();
+    private static final Map<String, String[]> PATH_SEGMENTS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** One way of reading a property: a public no-argument method, or a (possibly inherited) declared field. */
+    private interface PropertyRead { Object read(Object value) throws ReflectiveOperationException; }
+
+    private static final ClassValue<Map<String, PropertyRead[]>> PROPERTY_READS = new ClassValue<>() {
+        @Override protected Map<String, PropertyRead[]> computeValue(Class<?> type) {
+            return new java.util.concurrent.ConcurrentHashMap<>();
+        }
+    };
+
+    /** The same lookups, in the same order, as an uncached read: getX(), x(), then the field up the hierarchy. */
+    private static PropertyRead[] propertyReads(Class<?> type, String property) {
+        List<PropertyRead> reads = new ArrayList<>();
         for (String methodName : List.of("get" + Character.toUpperCase(property.charAt(0)) + property.substring(1),
                 property)) {
             try {
-                Method method = current.getMethod(methodName);
+                Method method = type.getMethod(methodName);
                 if (method.getParameterCount() == 0) {
-                    return method.invoke(value);
+                    reads.add(method::invoke);
                 }
             } catch (ReflectiveOperationException ignored) {
-                // Fall through to declared fields and superclasses.
+                // not a method: next
             }
         }
-        while (current != null) {
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
             try {
                 Field field = current.getDeclaredField(property);
                 field.setAccessible(true);
-                return field.get(value);
+                reads.add(field::get);
             } catch (ReflectiveOperationException ignored) {
-                current = current.getSuperclass();
+                // not declared here: superclass
+            }
+        }
+        return reads.toArray(new PropertyRead[0]);
+    }
+
+    private Object readProperty(Object value, String property) {
+        Class<?> type = value.getClass();
+        Map<String, PropertyRead[]> perClass = PROPERTY_READS.get(type);
+        PropertyRead[] reads = perClass.get(property);
+        if (reads == null) {
+            reads = propertyReads(type, property);
+            perClass.put(property, reads);
+        }
+        for (PropertyRead read : reads) {
+            try {
+                return read.read(value);
+            } catch (ReflectiveOperationException ignored) {
+                // Fall through to the next way of reading it.
             }
         }
         return null;
