@@ -16,8 +16,8 @@ public class ParallelUpdateGroupingTest {
         try {
             Files.writeString(source, "domain demo; Enum Fault { BAD } Role First { int amount; } Role Second { int amount; } "
                     + "Role Third { int amount; } Role Fourth { int amount; } "
-                    + "atomic check valid(First) { require(First.amount > 0, Fault.BAD); } "
-                    + "atomic calculate derive(Second) { Second.amount += 1; } "
+                    + "atomic check valid(First) { require(first.amount > 0, Fault.BAD); } "
+                    + "atomic calculate derive(Second) { second.amount += 1; } "
                     + "Scenario save(First, Second, Third, Fourth) { " + body + " }");
             new SppCompiler(source.toFile(), project).compile();
             project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);

@@ -33,9 +33,9 @@ public class BasicCompilerTest {
                 """;
         Files.writeString(check, declarations + """
                 atomic check checkAccount(Input) {
-                    require(Input.valid, AccountError.NUMBER_REQUIRED);
-                    require(Input.valid, AccountError.NOT_FOUND);
-                    require(Input.rejection == null, Input.rejection);
+                    require(input.valid, AccountError.NUMBER_REQUIRED);
+                    require(input.valid, AccountError.NOT_FOUND);
+                    require(input.rejection == null, input.rejection);
                 }
                 """);
         Path output = temporary.getRoot().toPath().resolve("enum-rejection");
@@ -49,7 +49,7 @@ public class BasicCompilerTest {
 
         for (String code : List.of("\"LITERAL\"", "UnknownError.NUMBER_REQUIRED", "AccountError.UNKNOWN", "Input.valid")) {
             Files.writeString(check, declarations + """
-                    atomic check checkAccount(Input) { require(Input.valid, %s); }
+                    atomic check checkAccount(Input) { require(input.valid, %s); }
                     """.formatted(code));
             assertThrows(code, MojoExecutionException.class,
                     () -> Main.run(new String[]{"check", "--source", source.toString()}));

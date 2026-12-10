@@ -20,17 +20,17 @@ quantum update moveFunds(Funds, ProviderPlayedRole, TransferInput) {
     consumerFunds.amount -> played.claim : transfer.amount;
 }
 
-Scenario serial transferFunds(Funds, ProviderPlayedRole, TransferInput) {
+Scenario transferFunds(Funds, ProviderPlayedRole, TransferInput) {
     transaction {
         moveFunds bounds { consumerFunds.amount: [null, null]; played.claim: [null, 0]; };
     }
 }
 
-Scenario serial readClaim(ProviderPlayedRole) {
+Scenario readClaim(ProviderPlayedRole) {
     findProviderPlayedRole;
 }
 
-Scenario serial readClaimBy(ProviderPlayedRole) {
+Scenario readClaimBy(ProviderPlayedRole) {
     findProviderPlayedRole by played.accountCode = "P-1",
         played.currency = "UNIT";
 }
@@ -46,7 +46,7 @@ quantum update settleFunds(Funds, SettlementPosition, TransferInput) {
     consumerFunds.amount -> position.claim : transfer.amount;
 }
 
-Scenario serial settlePosition(Funds, SettlementPosition, TransferInput) {
+Scenario settlePosition(Funds, SettlementPosition, TransferInput) {
     transaction { settleFunds bounds { consumerFunds.amount: [null, null]; position.claim: [null, 0]; }; }
 }
 
@@ -54,7 +54,7 @@ quantum update movePosition(ProviderPlayedRole, SettlementPosition, TransferInpu
     played.claim -> position.claim : transfer.amount;
 }
 
-Scenario serial transferPosition(ProviderPlayedRole, SettlementPosition, TransferInput) {
+Scenario transferPosition(ProviderPlayedRole, SettlementPosition, TransferInput) {
     transaction { movePosition bounds { played.claim: [0, null]; position.claim: [null, 10]; }; }
 }
 
@@ -71,11 +71,11 @@ quantum update moveWallet(OriginWallet, DestinationWallet, TransferInput) {
     origin.amount -> destination.amount : transfer.amount;
 }
 
-Scenario serial transferWallet(OriginWallet, DestinationWallet, TransferInput) {
+Scenario transferWallet(OriginWallet, DestinationWallet, TransferInput) {
     transaction { moveWallet(origin, destination, transfer) bounds { origin.amount: [0, null]; destination.amount: [null, 10]; }; }
 }
 
-readonly Scenario serial readWalletRoles(OriginWallet, DestinationWallet) {
+readonly Scenario readWalletRoles(OriginWallet, DestinationWallet) {
     findOriginWallet;
     findDestinationWallet;
 }

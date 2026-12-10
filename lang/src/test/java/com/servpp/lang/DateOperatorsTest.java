@@ -11,7 +11,7 @@ import static org.junit.Assert.*;
 /** Date operators: grammar shape and type rules. */
 public class DateOperatorsTest {
     private static String shape(String expression) {
-        String source = "domain rules; atomic calculate c(T) { T.v = " + expression + "; }";
+        String source = "domain rules; atomic calculate c(T) { t.v = " + expression + "; }";
         var parser = new SppParser(new CommonTokenStream(new SppLexer(CharStreams.fromString(source))));
         parser.removeErrorListeners();
         var tree = parser.program();
@@ -88,50 +88,50 @@ public class DateOperatorsTest {
 
     @Test public void validOperatorsCompile() throws Exception {
         for (String body : java.util.List.of(
-                "T.finish = T.start + 5 days;", "T.finish = T.start - 5 days;", "T.finish = T.start + 1 day;",
-                "T.finish = T.start + 2 months;", "T.finish = T.start - 1 month;", "T.finish = T.start + 1 year;", "T.finish = T.start - 3 years;",
-                "T.finish = T.start + T.n days;", "T.finish = T.start + (T.n + 1) days;", "T.finish = T.start + T.amount days;",
-                "T.finish = T.start + 2 months + 1 year - 3 days;",
-                "T.n = (T.finish - T.start) / 1 day;", "T.n = (T.finish - T.start) / 7 days;", "T.n = (T.finish - T.start) / 1 month;",
-                "T.m = (T.finish - T.start) / 1 year + 1;", "T.flag = (T.finish - T.start) / 1 day > 30;",
-                "T.flag = T.start == T.finish;", "T.flag = T.start != T.finish;", "T.flag = T.start == null;", "T.flag = null != T.start;",
-                "T.flag = T.start < T.finish;", "T.flag = T.start <= T.finish;", "T.flag = T.start > T.finish;", "T.flag = T.start >= T.finish && T.finish > T.third;",
-                "T.flag = T.third in [T.start, T.finish];", "T.flag = T.third in [T.start + 1 day, T.finish - 1 day];",
-                "T.n = T.start.year;", "T.n = T.start.month;", "T.n = T.start.day;", "T.n = T.start.dayOfWeek;", "T.n = T.start.dayOfYear;",
-                "T.n = T.start.daysInMonth;", "T.flag = T.start.isLeapYear;", "T.finish = T.start.monthStart;", "T.finish = T.start.monthEnd;",
-                "T.finish = T.start.yearStart;", "T.finish = T.start.yearEnd;", "T.n = (T.start + 1 day).year;", "T.finish = (T.start + 1 month).monthEnd;",
-                "T.flag = T.start.monthEnd == T.start;", "T.flag = T.start.dayOfWeek == 6 || T.start.dayOfWeek == 7;",
-                "Date d = T.start + 1 day; T.finish = d;", "Date d; d = T.start; T.finish = d + 1 day;", "T.finish = T.third;", "T.finish = null;",
-                "T.text = \"on \" + T.start;", "T.flag = T.flag ? T.start < T.finish : T.third in [T.start, T.finish];",
-                "T.finish = T.flag ? T.start + 1 day : T.start - 1 day;", "T.flag = T.start in T.dates;")) {
+                "t.finish = t.start + 5 days;", "t.finish = t.start - 5 days;", "t.finish = t.start + 1 day;",
+                "t.finish = t.start + 2 months;", "t.finish = t.start - 1 month;", "t.finish = t.start + 1 year;", "t.finish = t.start - 3 years;",
+                "t.finish = t.start + t.n days;", "t.finish = t.start + (t.n + 1) days;", "t.finish = t.start + t.amount days;",
+                "t.finish = t.start + 2 months + 1 year - 3 days;",
+                "t.n = (t.finish - t.start) / 1 day;", "t.n = (t.finish - t.start) / 7 days;", "t.n = (t.finish - t.start) / 1 month;",
+                "t.m = (t.finish - t.start) / 1 year + 1;", "t.flag = (t.finish - t.start) / 1 day > 30;",
+                "t.flag = t.start == t.finish;", "t.flag = t.start != t.finish;", "t.flag = t.start == null;", "t.flag = null != t.start;",
+                "t.flag = t.start < t.finish;", "t.flag = t.start <= t.finish;", "t.flag = t.start > t.finish;", "t.flag = t.start >= t.finish && t.finish > t.third;",
+                "t.flag = t.third in [t.start, t.finish];", "t.flag = t.third in [t.start + 1 day, t.finish - 1 day];",
+                "t.n = t.start.year;", "t.n = t.start.month;", "t.n = t.start.day;", "t.n = t.start.dayOfWeek;", "t.n = t.start.dayOfYear;",
+                "t.n = t.start.daysInMonth;", "t.flag = t.start.isLeapYear;", "t.finish = t.start.monthStart;", "t.finish = t.start.monthEnd;",
+                "t.finish = t.start.yearStart;", "t.finish = t.start.yearEnd;", "t.n = (t.start + 1 day).year;", "t.finish = (t.start + 1 month).monthEnd;",
+                "t.flag = t.start.monthEnd == t.start;", "t.flag = t.start.dayOfWeek == 6 || t.start.dayOfWeek == 7;",
+                "Date d = t.start + 1 day; t.finish = d;", "Date d; d = t.start; t.finish = d + 1 day;", "t.finish = t.third;", "t.finish = null;",
+                "t.text = \"on \" + t.start;", "t.flag = t.flag ? t.start < t.finish : t.third in [t.start, t.finish];",
+                "t.finish = t.flag ? t.start + 1 day : t.start - 1 day;", "t.flag = t.start in t.dates;")) {
             assertEquals(body, java.util.List.of(), errors(body));
         }
     }
 
     @Test public void misuseIsRejected() throws Exception {
         for (String body : java.util.List.of(
-                "T.finish = T.start + 5;",                    // a bare number is not a quantity
-                "T.finish = 5 days;",                         // a quantity is not a date
-                "T.finish = T.start + 1.5 days;",            // whole numbers only
-                "T.n = T.finish - T.start;",                  // the difference is a duration, divide it
-                "T.n = (T.finish - T.start) / 2;",            // a duration is divided by a quantity
-                "T.n = (T.finish - T.start) * 2;",
-                "T.finish = T.start + T.finish;",
-                "T.finish = T.start - 1;",
-                "T.finish = T.start * 2;",
-                "T.finish = -T.start;",
-                "T.finish = 1 day + T.start;",               // write the date first
-                "T.flag = T.start < 5;", "T.flag = T.start == 5;", "T.flag = T.start == \"2026-01-01\";", "T.flag = T.start < T.s;",
-                "T.flag = T.n in [1, 2];", "T.flag = T.start in [T.finish];", "T.flag = T.start in [T.finish, T.third, T.start];",
-                "T.flag = T.n days;", "T.flag = T.s days;", "T.n = T.start days;",
-                "T.n = [T.start, T.finish];",                 // a range only follows in
-                "T.start.year = 2020;",                       // properties are read-only
-                "T.start += 5 days;", "T.n = T.s.year;", "T.n = T.n.year;", "T.finish = T.start.nope;",
-                "T.n = T.start.isLeapYear;", "T.flag = T.start.year;", "T.n = T.start.monthEnd;",
-                "T.finish = T.start + T.s days;", "T.finish = T.start + T.flag days;",
-                "Date d = 5;", "T.n = T.start;", "T.s = T.start;",
-                "T.flag = (T.finish - T.start) < (T.third - T.start);",
-                "T.flag = T.start < null;")) {
+                "t.finish = t.start + 5;",                    // a bare number is not a quantity
+                "t.finish = 5 days;",                         // a quantity is not a date
+                "t.finish = t.start + 1.5 days;",            // whole numbers only
+                "t.n = t.finish - t.start;",                  // the difference is a duration, divide it
+                "t.n = (t.finish - t.start) / 2;",            // a duration is divided by a quantity
+                "t.n = (t.finish - t.start) * 2;",
+                "t.finish = t.start + t.finish;",
+                "t.finish = t.start - 1;",
+                "t.finish = t.start * 2;",
+                "t.finish = -t.start;",
+                "t.finish = 1 day + t.start;",               // write the date first
+                "t.flag = t.start < 5;", "t.flag = t.start == 5;", "t.flag = t.start == \"2026-01-01\";", "t.flag = t.start < t.s;",
+                "t.flag = t.n in [1, 2];", "t.flag = t.start in [t.finish];", "t.flag = t.start in [t.finish, t.third, t.start];",
+                "t.flag = t.n days;", "t.flag = t.s days;", "t.n = t.start days;",
+                "t.n = [t.start, t.finish];",                 // a range only follows in
+                "t.start.year = 2020;",                       // properties are read-only
+                "t.start += 5 days;", "t.n = t.s.year;", "t.n = t.n.year;", "t.finish = t.start.nope;",
+                "t.n = t.start.isLeapYear;", "t.flag = t.start.year;", "t.n = t.start.monthEnd;",
+                "t.finish = t.start + t.s days;", "t.finish = t.start + t.flag days;",
+                "Date d = 5;", "t.n = t.start;", "t.s = t.start;",
+                "t.flag = (t.finish - t.start) < (t.third - t.start);",
+                "t.flag = t.start < null;")) {
             java.util.List<String> found;
             try { found = errors(body); } catch (java.io.IOException syntax) { found = java.util.List.of(syntax.getMessage()); }
             assertNotEquals(body, java.util.List.of(), found);

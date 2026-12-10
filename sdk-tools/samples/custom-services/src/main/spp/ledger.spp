@@ -19,23 +19,21 @@ atomic calculate twice(Facts) {
     facts.amount *= 2;
 }
 
-readonly Scenario serial preview(Facts) {
-    twice;
-}
+readonly Scenario preview = twice;
 
 atomic calculate applyRevision(Entry, Revision) {
     entry.note = revision.note;
     entry.amount = revision.amount;
 }
 
-Scenario serial createRecord(Entry, Revision) {
+Scenario createRecord(Entry, Revision) {
     applyRevision;
     transaction {
         insertEntry;
     }
 }
 
-Scenario serial readRecord(Entry) {
+Scenario readRecord(Entry) {
     findEntry;
 }
 
@@ -43,13 +41,13 @@ atomic calculate projectAmount(Entry, Facts) {
     facts.amount = entry.amount * 2;
 }
 
-readonly Scenario serial previewRecord(Entry, Facts) {
+readonly Scenario previewRecord(Entry, Facts) {
     findEntry;
     identify(entry);
     projectAmount;
 }
 
-Scenario serial reviseRecord(Entry, Revision) {
+Scenario reviseRecord(Entry, Revision) {
     findEntry;
     applyRevision;
     transaction {
@@ -65,6 +63,6 @@ take Lookup as Entry {
     String code = entryCode;
 }
 
-readonly Scenario serial readSelectedRecord(Entry, Lookup) {
+readonly Scenario readSelectedRecord(Entry, Lookup) {
     findEntry by lookup;
 }

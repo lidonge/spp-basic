@@ -11,7 +11,7 @@ atomic calculate prepare(Receipt, Handover) {
     handover.receiptNumber = receipt.receiptNumber;
 }
 quantum update receive(Receipt, Handover, Till) { handover.cash -> till.cash : receipt.amount; }
-Scenario serial confirm(Receipt, Handover, Till, Intake, Accepted) {
+Scenario confirm(Receipt, Handover, Till, Intake, Accepted) {
     findTill by receipt;
     identify(till);
     prepareIntake;
@@ -31,7 +31,7 @@ atomic update insertAccepted(Accepted);
 atomic calculate stageAccepted(Receipt, Accepted) { accepted.receiptNumber = receipt.receiptNumber; }
 
 atomic calculate chooseMissingReceipt(Receipt) { receipt.receiptNumber = "MISSING"; }
-Scenario serial confirmAbsent(Receipt, Handover, Till, Intake, Accepted) {
+Scenario confirmAbsent(Receipt, Handover, Till, Intake, Accepted) {
     findTill by receipt;
     identify(till);
     prepareIntake;
@@ -44,7 +44,7 @@ Scenario serial confirmAbsent(Receipt, Handover, Till, Intake, Accepted) {
         insertAccepted;
     }
 }
-Scenario serial confirmSkipped(Receipt, Handover, Till, Intake, Accepted) {
+Scenario confirmSkipped(Receipt, Handover, Till, Intake, Accepted) {
     findTill by receipt;
     identify(till);
     prepareIntake;
@@ -62,7 +62,7 @@ Scenario serial confirmSkipped(Receipt, Handover, Till, Intake, Accepted) {
 quantum update skipReceive(Receipt, Handover, Till) {
     if (receipt.amount < 0) { handover.cash -> till.cash : receipt.amount; }
 }
-Scenario serial confirmNoMovement(Receipt, Handover, Till, Intake, Accepted) {
+Scenario confirmNoMovement(Receipt, Handover, Till, Intake, Accepted) {
     findTill by receipt;
     identify(till);
     prepareIntake;

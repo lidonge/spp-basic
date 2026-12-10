@@ -7,7 +7,7 @@ atomic update insertCustodyHandover(CustodyHandover);
 atomic update insertCustodyTill(CustodyTill);
 Contract TillOpening { String receiptNumber; }
 atomic calculate identifyOpening(TillOpening, CustodyTill) { custodyTill.receiptNumber = tillOpening.receiptNumber; }
-Scenario serial openTill(TillOpening, CustodyTill) {
+Scenario openTill(TillOpening, CustodyTill) {
     identifyOpening;
     transaction { insertCustodyTill; }
 }

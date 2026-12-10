@@ -11,7 +11,7 @@ atomic calculate prepare(Receipt, Handover) {
     handover.receiptNumber = receipt.receiptNumber;
 }
 quantum update receive(Receipt, Handover, Till) { handover.cash -> till.cash : receipt.amount; }
-Scenario serial confirm(Receipt, Handover, Till, Intake, Accepted) {
+Scenario confirm(Receipt, Handover, Till, Intake, Accepted) {
     findTill by receipt;
     identify(till);
     prepareIntake;

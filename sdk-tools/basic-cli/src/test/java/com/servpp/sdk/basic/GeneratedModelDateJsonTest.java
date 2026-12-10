@@ -21,7 +21,7 @@ public class GeneratedModelDateJsonTest {
         Files.writeString(input.resolve("sample.spp"), """
                 domain sample;
                 Role Loan short loan { Date start; Date maturity; String name; }
-                atomic calculate touch(Loan) { Date d = Loan.start + 1 day; Loan.maturity = d; }
+                atomic calculate touch(Loan) { Date d = loan.start + 1 day; loan.maturity = d; }
                 """);
         var output = temporary.getRoot().toPath().resolve("out");
         Main.run(new String[]{"generate", "--source", input.toString(), "--output", output.toString()});

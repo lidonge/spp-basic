@@ -127,7 +127,7 @@ public class SpringTargetTest {
         Files.writeString(source.resolve("facts.spp"), """
                 domain valuescase;
                 Contract Result { boolean confirmed; long quantity; }
-                atomic calculate determineQuantity(Result) { Result.quantity = 3 / 2; }
+                atomic calculate determineQuantity(Result) { result.quantity = 3 / 2; }
                 readonly Scenario describe(Result) { determineQuantity; }
                 """);
         Files.writeString(source.resolve("facts.app"), """
@@ -406,7 +406,7 @@ public class SpringTargetTest {
                 }
                 Scenario tryShip(Stock[], Order, Disposition) {
                     transaction { reserveStock bounds { stocks.available: [0, null]; stocks.reserved: [0, null]; }; }
-                    fail(Disposition) {
+                    fail(disposition) {
                         if (ResultInfo.failure.recoveryStatus == "ROLLED_BACK") { markRejected; }
                     }
                 }
@@ -911,18 +911,18 @@ public class SpringTargetTest {
                 Scenario addOffer(Offer, OfferRegistration) { transaction { insertOffer; } }
                 Scenario ensureOffer(Offer, OfferRegistration) {
                     findOffer;
-                    if (!Offer) {
+                    if (!offer) {
                         checkRegistration;
                         transaction { insertOffer; }
                     }
                 }
                 Scenario reviseOffer(Offer, StateRevision) {
                     findOffer;
-                    identify(Offer);
+                    identify(offer);
                     setState;
                     transaction { updateOffer; }
                 }
-                atomic calculate setState(Offer, StateRevision) { Offer.active = revision.active; }
+                atomic calculate setState(Offer, StateRevision) { offer.active = revision.active; }
                 readonly Scenario fetchRemotePrice(RemotePrice) { calculatePrice; }
                 """);
         Files.writeString(source.resolve("catalogue.app"), """
@@ -1110,7 +1110,7 @@ public class SpringTargetTest {
         Files.writeString(source.resolve("example.spp"), """
                 domain example;
                 Role Input { int amount; }
-                atomic calculate setAmount(Input) { Input.amount = 1; }
+                atomic calculate setAmount(Input) { input.amount = 1; }
                 Scenario parallel settle(Input) { setAmount; }
                 """);
         Path output = temporary.getRoot().toPath().resolve("emitted");
