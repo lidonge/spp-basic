@@ -168,7 +168,8 @@ final class ReadKeyBindings {
             errors.add(label + " has an unknown constant: " + binding.constant());
             return;
         }
-        if (constant && (qualifier.equals(targetName) || qualifier.equals(target.getName()))) {
+        if (constant && (qualifier.equals(targetName) || qualifier.equals(target.getName())
+                || (domain.getSppClassByShortName(qualifier) != null && domain.getSppClassByShortName(qualifier) == domain.getSppClass(target.getName())))) {
             if (keys.contains(parts[1])) addSource(parts[1], value, sources, label, errors);
             else errors.add(label + (unique ? " constant does not bind a scalar field: " : " constant does not bind a primary-key field: ") + binding.path());
             return;
