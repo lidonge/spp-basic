@@ -1,0 +1,152 @@
+# Performance keys (hosted push)
+
+**Rule.** Every optimisation of generated hosted-push code is an explicit,
+documented APP key. The compiler applies nothing that is not selected here,
+and it applies only what the business declarations already allow. With a key
+omitted or set to its default, the generator output is byte-identical to the
+output without the key.
+
+This page lists every A-241 performance key: its effect, its preconditions and
+its semantic guarantee. It reflects Basic `main` f654187 and QService `main`
+007613d3. Key names were checked against `HostedPushJava.java` and `App.g4` on
+Basic `main`, and against the `spp.push.*` properties of the QService runtime.
+
+## Status labels
+
+| Label | Meaning |
+| --- | --- |
+| **APP (main)** | Parsed from APP by the Basic generator on `main`. An unknown key under the same prefix is a generation error. |
+| **Property (main)** | Merged on `main`, but still selected with a JVM property. The APP key name is reserved. Wiring it into APP is open work under the rule above. |
+| **Runtime (main)** | Fixed behaviour of the QService runtime on `main`. It needs no selection and has no off mode. |
+| **Experimental** | Not part of the supported set. It may be on a branch only, or merged but not recommended. It may change or be removed. |
+
+## Syntax
+
+A hosted setting is one line in APP: `hosted.` followed by a dotted name, `=`,
+a value and `;`. The value is the joined token text (`App.g4`, rule
+`hostedSetting`).
+
+```app
+// 64-bit storage (declaration, not a hosted key)
+decimal Position.balance, MarketAccount.cash as long(19,10);
+
+// static book
+hosted.book.layout = static;
+hosted.book.items = BookQueue.items;
+hosted.book.band = 50.00 : 150.00;
+hosted.book.tick = 0.01;
+hosted.book.ringCapacity = 64;
+hosted.book.cold = QueueItem.price;
+hosted.reconcile.fresh = single;
+
+// columnar quantum rows and cold arrays
+hosted.atomic.typedTransfers = true;
+hosted.rows.layout = columnar;
+hosted.rows.columns = Position.balance;
+hosted.rows.capacity = Position : 1048576;
+hosted.book.coldArrays = true;
+
+// report tuples
+hosted.reports = tuples;
+```
+
+The type and field names come from the OPEX exchange model and are examples
+only.
+
+## 64-bit decimal storage
+
+| Declaration | Values and default | Effect | Preconditions | Semantic guarantee | Status |
+| --- | --- | --- | --- | --- | --- |
+| `decimal Type.field, … as long(P,S);` | Per field. Omitted: the declared (128-bit) representation. `P ≤ 18`, or `P = 19` for the full signed long range. | Stores each named field in one 64-bit word at scale `S`. Quantum moves between two selected fields use one word update per side (CAS under concurrent entry). Rows with selected quantum fields get constant `VarHandle` word accessors. When every operand is a 64-bit value at one scale, expressions run in checked `long` arithmetic. | `S` must not exceed the declared scale. Integer digits must not exceed the declared digits. A transfer between a 64-bit side and a wide side is a generation error. | The business declaration is unchanged. A value that needs more than `S` places or more than `P` digits raises `DECIMAL_OVERFLOW`. It is never rounded. Output is presented at the declared scale. Without the declaration the output is byte-identical. | APP (main) |
+
+The 64-bit declaration is the base for most keys below. Columnar rows,
+typed transfers and static-book slot words all need 64-bit quantum fields.
+
+## Static book
+
+| Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
+| --- | --- | --- | --- | --- | --- |
+| `hosted.book.layout` | `dynamic` (default) or `static` | `static`: the book items keep their hot fields in eight-word slots of per-level `long[]` rings. Levels form a per-tick array with a live-level bitmap. Reconcile loops walk the bitmap and read slot words through per-item locals, with no level-iterator objects and no accessor calls. | Needs `items`, `band` and `tick`. The levels must be the unique arrays of the level type, keyed by one compact decimal. Prices must lie on the tick grid. | Same price and time order, committed state and replies as `dynamic` for valid input. A price off the grid raises `PUSH_STATIC_BOOK_OFF_TICK`. A price outside the band grows the band. An amount that is not exact in its slot word raises `DECIMAL_OVERFLOW`. | APP (main) |
+| `hosted.book.items` | `Type.field`. No default; required for `static`. | Names the ordered, non-unique item array whose element type becomes slot rows. | The array has an order key and is not unique. | The declared item order is preserved. | APP (main) |
+| `hosted.book.band` | `low : high`. No default; required for `static`. | Sets the initial level directory, in price units. | `low < high`, both exact at the level key scale, spanning a whole number of ticks. | Geometry only. Prices outside the band grow it. | APP (main) |
+| `hosted.book.tick` | Positive decimal. No default; required for `static`. | Sets the spacing between levels. | Exact at the level key scale. | Prices off the grid are rejected, never rounded. | APP (main) |
+| `hosted.book.ringCapacity` | `1` to `16777216`, default `64` | Sets the initial slots per level ring, rounded up to a power of two. A full ring grows by copying. | — | Allocation only. Growth keeps item order. | APP (main) |
+| `hosted.book.cold` | `Type.field, …`. Default empty. | Keeps the listed item fields on the stable row instead of in slot words. Example: `QueueItem.price` equals the level price and is not read in the matching loop. | Fields of the item type. | Reads return the same values. | APP (main) |
+| `hosted.book.coldArrays` | `false` (default) or `true` | Keeps the column positions of the item's cold references to columnar rows (OPEX `QueueItem.pay` and `receive`) in a ring-parallel array. A typed fill then credits slot → position → column, with no row dereference. On the lane round path the runtime makes no stable row per order (a *lean item*). A stable row is made only for generic paths: a cancel lookup hit, a snapshot, or a write to a cold field. | Needs `hosted.book.layout = static`, `hosted.rows.layout = columnar` and `hosted.atomic.typedTransfers = true`. Lean items apply only to typed lane templates whose first other cold reference is the lean key. Per order, the key must be non-null and not a row; otherwise the order takes the ordinary path. Runtime off switch: `-Dspp.push.book.lean=false`. | Same committed state and replies. The undo journal works by ring and position and runs in reverse order, so positions stay valid on rollback. | APP (main) |
+| `hosted.reconcile.fresh` | `array` (default) or `single` | `single`: the unordered "fresh" item array (OPEX `MarketAccount.fresh`) becomes one hidden slot field on the owner row. Append places the item in the slot, clear writes null, and loops over it run at most once. | Static book. Exactly one unordered item array. At most one append between clears, such as one order per command with a clear on every reconcile. | Same empty and one-item behaviour. A second append before a clear raises `PUSH_FRESH_NOT_SINGLE`. | APP (main) |
+
+**Slot layout (a generator rule, not a key).** Quantum words come first. The
+ring order key is at word 3. Enum codes (with no unknown wire values) and
+Boolean codes are in word 7, bits 0–7. Compact decimals of up to 9 digits are
+paired as 32-bit halves. Other compact, 64-bit and long fields follow in
+declaration order. Overflow fields, text and references stay cold. With
+`as long(P,S)`, a slot word holds the value itself at scale `S`.
+
+## Columnar quantum rows
+
+| Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
+| --- | --- | --- | --- | --- | --- |
+| `hosted.rows.layout` | `object` (default) or `columnar` | `columnar`: each listed field lives in a preallocated `long[]` column per row type, and the row keeps only its position. Every access goes through the column: entry CAS, matcher debit and credit, bounds, snapshot and restore. The undo journal logs column moves as primitives (column, position, amount) with no row references. | Needs `columns` and `capacity`. `columns` or `capacity` without `columnar` is a generation error. | Same committed state, replies and snapshots. Positions of unreachable rows are reused. | APP (main) |
+| `hosted.rows.columns` | `Type.field, …` | Selects the column fields. | Each field is a 64-bit quantum field (`decimal … as long`) and not a static-book slot field. | — | APP (main) |
+| `hosted.rows.capacity` | `Type : n, …`, with `1 ≤ n ≤ 2147483647` | Sets the column length per row type. Positions are `char` when the capacity is at most 65536, otherwise `int`. | One entry for every type with a column, and no entry for a type without one. Capacity must cover the live rows of that type. | **Fails closed**: creating a row beyond capacity raises `PUSH_ROW_COLUMNS_FULL`. Columns never grow silently. | APP (main) |
+
+## Reports
+
+| Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
+| --- | --- | --- | --- | --- | --- |
+| `hosted.reports` | `rows` (default) or `tuples` | `tuples`: in the lane round of a typed static-book service, report rows (OPEX `MatchReport.fills`, `canceled` and `killed`) are written as fixed tuples into per-round buffers instead of rows in arrays. A tuple holds up to 4 decimal words and up to 2 strings. Report row locals are reused per create site. The report thread encodes the reply with the generated `laneEncode`. Outside the lane round, the generated code uses the row path. Runtime switch: `-Dspp.push.reports.tuples=false` forces rows. | Report element types have only `String` fields and 64-bit decimal words (at most 4 words and 2 strings), plain field names and a `laneReset`. Their locals are only created, written, read and appended to the result frame. The result frame arrays are read only by the results part. All of this is checked at generation. Otherwise the generator refuses with `PUSH_GROUP_CODEGEN_UNSUPPORTED`. | Reply bytes and snapshot SHA-256 are identical to `rows`: keys in canonical order, the same null and ABSENT skipping, and the same decimal text and precision check. | APP (main) |
+| `hosted.reports.async` | `false` (default) or `true` | The matcher commits without encoding. A report thread encodes the same bytes from the committed outputs and completes orders in round order, then calls the round listener. | Report rows are fresh per order and never written after commit. Completion callbacks must accept the report thread. | Sync and async runs gave identical replies, round records and snapshots. | Property (main): `-Dspp.push.asyncReports` |
+| `hosted.reports.chunk` | Positive integer, default `256` | Orders per report-thread task. | Async reports on. | Task boundaries only. Encoding and completion order are unchanged. | Property (main): `-Dspp.push.reportChunk` |
+
+## Entry: lanes, typed calls and entry cells
+
+| Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
+| --- | --- | --- | --- | --- | --- |
+| `hosted.lanes.capacity` | `0` (off, default) or a positive integer, rounded up to a power of two | Gives each caller thread a static single-producer, single-consumer lane per market: a preallocated ring of 64-byte records and a parallel reference ring. The caller writes a slot and releases the tail. The matcher drains the lane in acceptance order. Entry API: `HostedPushExecutor.enter(Request, Completion)`. `prepareLane()` preallocates outside timed code. | When rounds are manual, capacity must cover a staged batch. A custom `roundOrder` comparator uses the ordinary path. | A full lane spins, then parks and asks for a round. It never drops an order or allocates. Acceptance order and replies are preserved. | Property (main): `-Dspp.push.lanes.capacity` |
+| `hosted.lanes.record` | Eight word specifications, then `;` and reference names. Default: `qty,claim,price,acceptNo,acceptTs,budget,makerRate\|takerRate,side:1\|tif:3;orderId,pay,receive` | Maps the book item to eight words. A plain name is one 64-bit word, `a\|b` is two 32-bit halves, and `x:n\|y:m` is enum codes in bits. With the static book, the lane record *is* the item slot, with the level price in word 2 and lane bits in word 7, bits 8–20. | The level key and the item order key must be record words, and acceptance inputs must equal their record words. Static book: at most 3 other cold fields, and the bound book owner equals the one captured at entry. Checked on the first entry per service. Per order with `-Dspp.push.lanes.check=true`. | An order that does not fit is rolled back and takes the ordinary path. Entry values are unchanged. | Property (main): `-Dspp.push.lanes.record` |
+| `hosted.lanes.round` | `true` (default when lanes are on) or `false` | The round processes typed static-book lane records in place, with no staging or round sort. It merges lanes by (acceptTs, acceptNo, ticket), with ordinary commands as ticket boundaries. Callers note round order as they publish, so the round loop checks each lane in O(1). | Lanes on and a unit with generated lane rounds. Each lane in ticket and acceptance order. No entered or failed command waiting in the round queue. No `roundOrder` comparator. Otherwise the round sort runs. | Same round order, results and reply bytes. | Property (main): `-Dspp.push.lanes.round` |
+| `hosted.calls.typed` | `false` (generator default) or `true` | Generates `laneEntry` per service: int dispatch, bind rows reused per caller thread (`laneReset`), the entry part on a reused item, and bound participants passed straight to the lane slot. No `Object[]` arguments or carry. | Lanes on. The round part never reads bind rows created at entry. This is checked per service at generation, and an ineligible service gets no typed lane. | Off: byte-identical generator output. On: same entry results and replies. | Property (main): generator `-Dspp.hostedPush.typedCalls`. Runtime `-Dspp.push.calls.typed` is on by default when the unit has typed lanes. |
+| `hosted.entry.cells` (reserved name) | `Type.field, …`. Default empty. | Debits and credits each selected clearing field through per-caller signed cells, which the matcher folds. The field is no longer one write point for every caller. | Only fields that no entry code reads and that no request frame bounds. | Same folded balance and replies under those conditions. Empty: byte-identical output. | Property (main): generator `-Dspp.hostedPush.entryCells` |
+
+**Typed lane entry (a generator rule, not a key).** A nullable integer input
+that is copied whole into an integer slot word (OPEX `acceptNo`, `acceptTs`)
+is read with `inputPresent` and `inputLong` into lane fields, with no boxed
+`Long`. An absent value raises the same `NullPointerException` as before, and
+the word is the same.
+
+## Runtime behaviour on main (no key)
+
+| Behaviour | Effect | Semantic guarantee | Status |
+| --- | --- | --- | --- |
+| One-pass transfers | A debit is applied at once (CAS and bound check). A shared credit is deferred and settled before results. Rollback re-credits debits, newest first. | A debit never spends a credit of its own update. Rollback is reverse transfers, with no undo log of values and no pending credits. | Runtime (main) |
+| Low-word CAS fast path | For high/low split fields, a low-word CAS without the row guard when there is no carry or borrow. | Same checked transfer result. | Runtime (main) |
+| Relocated book items | The matcher clones the caller-built item at activation. Off: `-Dspp.push.relocateItems=false`. | Placement only. | Runtime (main) |
+| Flat round sort keys, reuse of cleared arrays, open-addressing equality index | Primitive sort keys. An array emptied by `clear()` is reused. Typed array lookups use open addressing. | Stable acceptance order. Same logical clear and rollback. The first live entry for a key. | Runtime (main) |
+| Lane round lifecycle | Round arrays are reused across rounds. Lane-round commands close lean. The level factory is built once. Settle runs once per order. | Same results. | Runtime (main) |
+
+These behaviours predate the owner rule. Each still needs an APP key with an
+off mode, or a statement that it is part of the language semantics.
+
+## Experimental
+
+These keys are **not** part of the supported set. Do not use them in
+production APP.
+
+| Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
+| --- | --- | --- | --- | --- | --- |
+| `hosted.atomic.typedTransfers` | `false` (default) or `true` | Emits typed code for 64-bit quantum moves on the matching thread. Matcher-private items are written in place (undo is the old word). A shared row debits with one CAS on a constant word handle and settles deferred credits with the generated `settleWord`. | Matching thread only, for commands without request-frame bounds. Shared rows are only provisioned and have no 128-bit quantum field. Otherwise the general path runs. | Same one-pass settlement, rollback and replies. Both atomic keys off: byte-identical output. | **Experimental.** The generator on `main` parses it, and `hosted.book.coldArrays` requires it. It measured neutral end-to-end (memory-bound) and is not yet promoted. |
+| `hosted.atomic.coalesceCredits` | `false` (default) or `true` | Sums the deferred typed credits of one command per (row, field), looking among the last 8, and settles each sum with one CAS. | Needs `typedTransfers = true`; otherwise it is a generation error. | Credits stay invisible until commit. Each credit is precision-checked, and the sum is checked at settle. Same committed state and replies. | **Experimental.** Parsed on `main`, not promoted. |
+| `hosted.book.handles` | Runtime `-Dspp.push.book.handles` | Gives resident items an int handle in word 7, bits 32–63, with a handle table per market owner. Undo journals are kept by handle. | Static book. | Handles are freed on retirement commit or append undo. | **Experimental, not merged.** QService branch `fix/a241-handles` only. |
+| `hosted.book.staticLevels` | Prototype `low:tick:count` | Level lookup by tick in O(1). | Prices on the tick grid. | — | Dropped (neutral). Superseded by `hosted.book.layout = static`. |
+| `hosted.book.slotScale` | Prototype fixed at 10 | Slot amounts as words at scale 10. | — | — | Dropped. Superseded by `as long(P,S)` and the generated slot layout. |
+| `hosted.book.prefetch` | — | Early read of the pay and receive column lines. | — | — | Dropped. It measured slower. |
+
+## Measured effect
+
+All numbers come from generated code (S++ + APP + compiler, with no
+hand-written server code) on 2× AMD EPYC 7571 (Zen 1, 2.2 GHz).
+
+| Benchmark | Before | After |
+| --- | --- | --- |
+| Matcher alone (OPEX model) | 4.56 µs/order at the start of A-241 (200k orders) | 2079 ns/order at 1M orders on `main` |
+| Multi-market, 16 markets × 4 callers | 1.84M matched orders/s with the A-241 keys off | 3.00M matched orders/s with the A-241 keys on (load 33–45) |
