@@ -143,19 +143,32 @@ public final class ServiceInterceptors {
         }
         ServiceInterceptors selected = interceptors;
         return (Service)Proxy.newProxyInstance(service.getClass().getClassLoader(), interfaces.toArray(Class[]::new),
-                (proxy, method, arguments) -> {
-                    if (method.getDeclaringClass() == Object.class) return switch (method.getName()) {
-                        case "equals" -> proxy == arguments[0]; case "hashCode" -> System.identityHashCode(proxy);
-                        default -> service.toString();
-                    };
-                    if (method.getName().equals("getDelegateService")) return service;
-                    Supplier<Object> action = () -> invokeMethod(service, method, arguments);
-                    return method.getName().equals("execute") || businessMethods.contains(method.getName())
-                            ? selected.invoke(service.getName(), service instanceof GeneratedServiceKindProvider kind
-                                ? kind.getGeneratedServiceKind() : GeneratedServiceKind.UNKNOWN,
-                                invocationArguments(method,arguments), action)
-                            : action.get();
-                });
+                new InterceptingHandler(service, selected, businessMethods));
+    }
+
+    /** True when {@code handler} belongs to an interception proxy that has no hook: it only forwards. */
+    public static boolean forwardsOnly(java.lang.reflect.InvocationHandler handler) {
+        return handler instanceof InterceptingHandler intercepting && intercepting.selected.hooks.isEmpty();
+    }
+
+    private static final class InterceptingHandler implements java.lang.reflect.InvocationHandler {
+        private final Service service; private final ServiceInterceptors selected; private final Set<String> businessMethods;
+        InterceptingHandler(Service service, ServiceInterceptors selected, Set<String> businessMethods) {
+            this.service = service; this.selected = selected; this.businessMethods = businessMethods;
+        }
+        @Override public Object invoke(Object proxy, Method method, Object[] arguments) {
+            if (method.getDeclaringClass() == Object.class) return switch (method.getName()) {
+                case "equals" -> proxy == arguments[0]; case "hashCode" -> System.identityHashCode(proxy);
+                default -> service.toString();
+            };
+            if (method.getName().equals("getDelegateService")) return service;
+            Supplier<Object> action = () -> invokeMethod(service, method, arguments);
+            return method.getName().equals("execute") || businessMethods.contains(method.getName())
+                    ? selected.invoke(service.getName(), service instanceof GeneratedServiceKindProvider kind
+                        ? kind.getGeneratedServiceKind() : GeneratedServiceKind.UNKNOWN,
+                        invocationArguments(method,arguments), action)
+                    : action.get();
+        }
     }
     private static Object[] invocationArguments(Method method, Object[] arguments) {
         if ("execute".equals(method.getName()) && arguments != null && arguments.length == 1
