@@ -257,7 +257,7 @@ public class SerialServiceGenerationTest {
             com.servpp.service.runtime.BusinessChecks.restoreScenarioResult(null);
             var data = new HashMap<String, Object>();
             data.put("voucherCode", id); data.put("branch", branch); data.put("rejected", rejected);
-            data.put("businessDate", "2026-11-26T10:00:00Z");
+            data.put("businessDate", "2026-11-26");
             runtime.executeGeneratedService("ledger.record", mapper.convertValue(Map.of("voucher", data), requestType));
             return null;
         }

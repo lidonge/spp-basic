@@ -111,14 +111,15 @@ public class TakeProjectionGenerationTest {
         Files.writeString(source, """
                 domain takes;
                 Entity Account { String id; }
-                Role Line { int number; String code; }
-                take Account as Line { number = id; code = id.copy; }
+                Role Line { int number; String code; String note; }
+                take Account as Line { number = id; code = max(1, 2); note = id.copy; }
                 """);
         var project = new SppProject();
         new SppCompiler(source.toFile(), project).compile();
         var errors = project.getDomain("takes").validateBusinessCalculations().toString();
         assertTrue(errors, errors.contains("must match the declared fact type of number"));
         assertTrue(errors, errors.contains("cannot use calls"));
+        assertTrue(errors, errors.contains("copy requires a participant or collection"));
     }
 
     @Test public void providerUpdatesRequireExactlyOneSourceForEachRoleFact() throws Exception {

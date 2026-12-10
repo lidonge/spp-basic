@@ -75,12 +75,12 @@ public class NumericPhysicalGenerationTest {
 
     @Test
     public void unconstrainedDecimalKeepsExactOrHighPrecisionQuotient() throws Exception {
-        SppDomain domain = compile(BUSINESS, "amount.a = amount.b / amount.c;", "numeric decimal as decimal;");
+        SppDomain domain = compile(BUSINESS, "amount.a = amount.b / amount.c;", "numeric decimal as BigDecimal;");
         assertTrue(domain.validateAppDeclarations().isEmpty());
         String statement = service(domain).getJavaStatements().get(0).getJavaStatement();
-        // A plain decimal is decimal(17,2): the quotient is rounded once, on assignment, at the target scale.
-        assertEquals(new BigDecimal("0.50"), execute(statement, "java.math.BigDecimal", "java.math.BigDecimal", BigDecimal.ONE, 2));
-        assertEquals(new BigDecimal("0.33"), execute(statement, "java.math.BigDecimal", "java.math.BigDecimal", BigDecimal.ONE, 3));
+        assertEquals(new BigDecimal("0.5"), execute(statement, "java.math.BigDecimal", "java.math.BigDecimal", BigDecimal.ONE, 2));
+        assertEquals(BigDecimal.ONE.divide(new BigDecimal("3"), MathContext.DECIMAL128),
+                execute(statement, "java.math.BigDecimal", "java.math.BigDecimal", BigDecimal.ONE, 3));
     }
 
     @Test
@@ -128,7 +128,7 @@ public class NumericPhysicalGenerationTest {
         }
         String java = Files.readString(generated);
         assertTrue(java, java.contains("ExactNumbers.decimal"));
-        assertTrue(java, java.contains("ExactNumbers.doubleExact"));
+        assertTrue(java, java.contains(".longValueExact()"));
     }
 
     @Test

@@ -17,13 +17,13 @@ public class BusinessCalculationGenerationTest {
         var domain = compile("""
                 int n = 3;
                 v.a = -v.b^2 + 2^n^2 + 10^-3;
-                v.allowed = v.a == 508.001 && (|v.b| > 0 || 0.ln > 0) &&
-                        | |v.b - 5| - |v.b| | == 1 && -|v.b| * 2 ^ 3 == -16 &&
-                        |v.b| + |v.b - 5| == 5 &&
+                v.allowed = v.a == 508.001 && (v.b.abs > 0 || 0.ln > 0) &&
+                        ((v.b - 5).abs - v.b.abs).abs == 1 && -v.b.abs * 2 ^ 3 == -16 &&
+                        v.b.abs + (v.b - 5).abs == 5 &&
                         2^(1/12) == 1.059463094359295264561825294946342 &&
                         e^1 == 2.718281828459045235360287471352662;
-                v.a = |v.b - 3.245|.round(2).clamp(1, 1.5) + (-5).sign;
-                """, "numeric double as BigDecimal;");
+                v.a = (v.b - 3.245).abs.roundHalfEven(2).clamp(1, 1.5) + (-5).sign;
+                """, "numeric decimal as BigDecimal;");
         String java = statements(domain);
         assertTrue(java, java.contains("BusinessChecks.power(") && java.contains("\".root\"") && java.contains("\".ln\""));
         assertFalse(java, java.contains("Math.pow"));
@@ -54,23 +54,23 @@ public class BusinessCalculationGenerationTest {
         Files.writeString(java, """
                 import java.util.*;
                 public class Fixture {
-                    public static class Item { public Double amount; public Double getAmount(){return amount;} }
+                    public static class Item { public java.math.BigDecimal amount; public java.math.BigDecimal getAmount(){return amount;} }
                     public static class Batch {
                         public Item entry; public List<Item> items;
                         public Item getEntry(){return entry;} public void setEntry(Item value){entry=value;}
                         public List<Item> getItems(){return items;} public void setItems(List<Item> value){items=value;}
                     }
-                    public static double run() {
-                        Item item=new Item();item.amount=10d;
+                    public static java.math.BigDecimal run() {
+                        Item item=new Item();item.amount=new java.math.BigDecimal("10");
                         Batch original=new Batch();original.entry=item;Batch target=new Batch();List<Item> items=new ArrayList<>(List.of(item));
                         %s
-                        item.amount=99d;
-                        return target.entry.amount + target.items.get(0).amount;
+                        item.amount=new java.math.BigDecimal("99");
+                        return target.entry.amount.add(target.items.get(0).amount);
                     }
                 }
                 """.formatted(body));
         compileJava(root,List.of(java.toString()));
-        try(URLClassLoader loader=loader(root)) { assertEquals(20d,loader.loadClass("Fixture").getMethod("run").invoke(null)); }
+        try(URLClassLoader loader=loader(root)) { assertEquals(0, new java.math.BigDecimal("20").compareTo((java.math.BigDecimal) loader.loadClass("Fixture").getMethod("run").invoke(null))); }
     }
 
     private static final String ROLE = """
@@ -86,7 +86,7 @@ public class BusinessCalculationGenerationTest {
     @Test public void javaControlStatementsPreserveFallthroughAndLoopUpdates() throws Exception {
         SppDomain domain = compile("""
                 v.a = 0;
-                for (int i = 0; i < 5; i++) {
+                for (int i = 0; i < 5; i += 1) {
                     if (i == 1) continue;
                     switch (i) {
                         case 0: v.a += 1;
@@ -95,9 +95,9 @@ public class BusinessCalculationGenerationTest {
                     }
                 }
                 int n = 0;
-                while (n < 3) { ++n; if (n == 2) break; v.a += 1; }
+                while (n < 3) { n += 1; if (n == 2) break; v.a += 1; }
                 if (false) v.a = 0; else if (true) v.allowed = true; else v.allowed = false;
-                """, "numeric double as BigDecimal; numeric int as BigInteger;");
+                """, "numeric decimal as BigDecimal; numeric int as BigInteger;");
         Object[] result = execute(domain, "java.math.BigDecimal", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
         assertEquals(new BigDecimal("222"), result[0]); assertEquals(true, result[1]);
     }
@@ -111,7 +111,7 @@ public class BusinessCalculationGenerationTest {
                     case 2: v.a += 1000; break;
                 }
                 switch (v.label) { case "new": v.allowed = true; break; default: v.allowed = false; }
-                """, "numeric double as BigDecimal;");
+                """, "numeric decimal as BigDecimal;");
         assertEquals(new BigDecimal("1110"), execute(domain, "java.math.BigDecimal", BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ZERO)[0]);
         assertEquals(new BigDecimal("1100"), execute(domain, "java.math.BigDecimal", new BigDecimal("9"), BigDecimal.ZERO, BigDecimal.ZERO)[0]);
         assertEquals(new BigDecimal("1000"), execute(domain, "java.math.BigDecimal", new BigDecimal("2"), BigDecimal.ZERO, BigDecimal.ZERO)[0]);
@@ -119,9 +119,9 @@ public class BusinessCalculationGenerationTest {
 
     @Test public void customNumericLocalsAndSwitchNeverRequireDecimalBridge() throws Exception {
         SppDomain domain = compile("""
-                double fraction = v.b / v.c;
+                decimal fraction = v.b / v.c;
                 v.a = 0;
-                for (double i = 0; i < 3; ++i) { v.a += fraction; }
+                for (decimal i = 0; i < 3; i += 1) { v.a += fraction; }
                 switch (v.a) { case 1: v.allowed = true; break; default: v.allowed = false; }
                 """, customBinding());
         Object[] result = execute(domain, FRACTION, new Fraction(BigInteger.ONE, BigInteger.ONE),
@@ -136,24 +136,24 @@ public class BusinessCalculationGenerationTest {
         SppDomain domain = project.getSppDomainMap().get("rules");
         assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
         Path root = Files.createTempDirectory("spp-foreach-java"); Path java = root.resolve("Fixture.java");
-        Files.writeString(java, "public class Fixture { " + modelSource("double", "double").replace("public class Values", "public static class Values")
-                + " public static double run() { Values v = new Values(); Values p = new Values(); p.b=2; Values q = new Values(); q.b=-3; Values[] items={p,q,p}; "
+        Files.writeString(java, "public class Fixture { " + modelSource("java.math.BigDecimal", "java.math.BigDecimal").replace("public class Values", "public static class Values")
+                + " public static java.math.BigDecimal run() { Values v = new Values(); Values p = new Values(); p.b=java.math.BigDecimal.valueOf(2); Values q = new Values(); q.b=java.math.BigDecimal.valueOf(-3); Values[] items={p,q,p}; "
                 + statements(domain) + " return v.a; } }");
         compileJava(root, List.of(java.toString()));
-        try (URLClassLoader loader = loader(root)) { assertEquals(4d, loader.loadClass("Fixture").getMethod("run").invoke(null)); }
+        try (URLClassLoader loader = loader(root)) { assertEquals(0, bd("4").compareTo((BigDecimal) loader.loadClass("Fixture").getMethod("run").invoke(null))); }
     }
 
     @Test public void javaForFormsAndDanglingElseExecute() throws Exception {
         SppDomain domain = compile("""
                 v.a = 0;
-                for (int i=0, j=4; i<j; i++, j--) v.a += i+j;
+                for (int i=0, j=4; i<j; i += 1, j -= 1) v.a += i+j;
                 int x=0, y=0;
-                for (x=0,y=0; x<2; ++x,++y) v.a += 1;
+                for (x=0,y=0; x<2; x += 1,y += 1) v.a += 1;
                 for (;;) { v.a += 1; break; }
                 if (true) if (false) v.a=0; else v.a+=10;
                 switch (v.c) { case -1: v.a+=100; break; default: ; }
                 v.allowed = x==2 && y==2;
-                """, "numeric double as BigDecimal;");
+                """, "numeric decimal as BigDecimal;");
         Object[] result = execute(domain, "java.math.BigDecimal", BigDecimal.ZERO, new BigDecimal("-1"), BigDecimal.ZERO);
         assertEquals(new BigDecimal("121"), result[0]); assertEquals(true, result[1]);
     }
@@ -175,7 +175,9 @@ public class BusinessCalculationGenerationTest {
             var method = loader.loadClass("Fixture").getMethod("run", BigDecimal[].class);
             assertEquals(new BigDecimal("5"), method.invoke(null, (Object)new BigDecimal[]{new BigDecimal("2"), new BigDecimal("3")}));
             assertTrue(assertThrows(java.lang.reflect.InvocationTargetException.class,
-                    () -> method.invoke(null, (Object)new BigDecimal[]{new BigDecimal("32768")})).getCause() instanceof ArithmeticException);
+                    () -> method.invoke(null, (Object)new BigDecimal[]{new BigDecimal("2147483648")})).getCause() instanceof ArithmeticException);
+            // a fractional element is truncated toward zero when it is bound to an int local (setScale(0, DOWN))
+            assertEquals(new BigDecimal("1"), method.invoke(null, (Object)new BigDecimal[]{new BigDecimal("1.5")}));
         }
     }
 
@@ -185,7 +187,7 @@ public class BusinessCalculationGenerationTest {
                 v.a = v.b + v.c;
                 v.allowed = v.a == v.total && v.b % v.c == 0;
                 if (v.allowed) { v.a += 100; } else { v.label = "invalid"; }
-                """, "numeric double as BigDecimal;");
+                """, "numeric decimal as BigDecimal;");
         Object[] ok = execute(domain, "java.math.BigDecimal", new BigDecimal("100"), new BigDecimal("50"), new BigDecimal("150"));
         assertEquals(new BigDecimal("250"), ok[0]); assertEquals(true, ok[1]);
         Object[] invalid = execute(domain, "java.math.BigDecimal", new BigDecimal("101"), new BigDecimal("50"), new BigDecimal("151"));
@@ -202,31 +204,34 @@ public class BusinessCalculationGenerationTest {
                 v.label = v.allowed ? "accepted" : "skipped";
                 v.exempt = v.a > 0 || v.b / v.c > 0;
                 """, "");
-        Object[] result = execute(domain, "double", 1d, 0d, 0d);
-        assertEquals(6d, result[0]); assertEquals(false, result[1]); assertEquals("skipped", result[2]);
+        Object[] result = execute(domain, "java.math.BigDecimal", bd("1"), bd("0"), bd("0"));
+        assertEquals(0, bd("6").compareTo((BigDecimal) result[0])); assertEquals(false, result[1]); assertEquals("skipped", result[2]);
     }
 
-    @Test public void characterBusinessFlagsAgreeWithStringWireModels() throws Exception {
-        Path source = Files.createTempFile("spp-character-rule", ".spp");
-        Files.writeString(source, business("v.label = 'Y'; v.allowed = v.label == 'Y';").replace("String label", "char label"));
-        SppProject project = new SppProject(); new SppCompiler(source.toFile(), project).compile();
-        SppDomain domain = project.getSppDomainMap().get("rules");
-        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
-        Object[] result = execute(domain, "double", 0d, 0d, 0d);
+    @Test public void charTypeAndCharacterLiteralsAreRejectedAsLegacySyntax() throws Exception {
+        // char and 'Y' no longer exist: a one-character String ("Y") carries the flag on the wire and in the model.
+        Path legacy = Files.createTempFile("spp-character-rule", ".spp");
+        Files.writeString(legacy, business("v.label = 'Y'; v.allowed = v.label == 'Y';").replace("String label", "char label"));
+        var rejected = assertThrows(java.io.IOException.class, () -> new SppCompiler(legacy.toFile(), new SppProject()).compile());
+        assertTrue(rejected.getMessage(), rejected.getMessage().contains("SPP legacy syntax"));
+        assertTrue(rejected.getMessage(), rejected.getMessage().contains("char is not an S++ type"));
+        assertTrue(rejected.getMessage(), rejected.getMessage().contains("Character literals are removed"));
+        SppDomain domain = compile("v.label = \"Y\"; v.allowed = v.label == \"Y\";", "");
+        Object[] result = execute(domain, "java.math.BigDecimal", BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
         assertEquals("Y", result[2]); assertEquals(true, result[1]);
     }
 
     @Test public void explicitRoundingIncludesDivisionAndNegativeValues() throws Exception {
-        String[] expressions = {"roundHalfUp(v.b / v.c, 2)", "roundHalfEven(v.b, 2)", "roundDown(v.b, 2)",
-                "roundUp(v.b, 2)", "floor(v.b)", "ceil(v.b)", "max(abs(v.b), min(v.c, 2))"};
+        String[] expressions = {"(v.b / v.c).roundHalfUp(2)", "v.b.roundHalfEven(2)", "v.b.roundDown(2)",
+                "v.b.roundUp(2)", "v.b.floor", "v.b.ceil", "max(v.b.abs, min(v.c, 2))"};
         String[] expected = {"-0.33", "-1.24", "-1.23", "-1.24", "-2", "-1", "2"};
         for (int i = 0; i < expressions.length; i++) {
-            SppDomain domain = compile("v.a = " + expressions[i] + ";", "numeric double as BigDecimal;");
+            SppDomain domain = compile("v.a = " + expressions[i] + ";", "numeric decimal as BigDecimal;");
             Object[] result = execute(domain, "java.math.BigDecimal", i == 0 ? new BigDecimal("-1") : new BigDecimal("-1.235"),
                     new BigDecimal("3"), BigDecimal.ZERO);
             assertEquals(expressions[i], 0, new BigDecimal(expected[i]).compareTo((BigDecimal) result[0]));
         }
-        SppDomain intermediate = compile("v.a = v.b / v.c;", "numeric double as BigDecimal;");
+        SppDomain intermediate = compile("v.a = v.b / v.c;", "numeric decimal as BigDecimal;");
         assertEquals(BigDecimal.ONE.divide(new BigDecimal("3"), MathContext.DECIMAL128),
                 execute(intermediate, "java.math.BigDecimal", BigDecimal.ONE, new BigDecimal("3"), BigDecimal.ZERO)[0]);
     }
@@ -237,14 +242,14 @@ public class BusinessCalculationGenerationTest {
         for (int i = 0; i < modes.length; i++) {
             SppDomain domain = compile("v.a = v.b; v.a /= v.c;", "", "decimal(15,0," + modes[i] + ")");
             assertEquals(modes[i], new BigDecimal(expected[i]),
-                    execute(domain, "java.math.BigDecimal", "double", -5d, 2d, 0d)[0]);
+                    execute(domain, "java.math.BigDecimal", "java.math.BigDecimal", bd("-5"), bd("2"), bd("0"))[0]);
         }
         SppDomain down = compile("v.a = v.b / v.c;", "", "decimal(15,0,DOWN)");
-        assertEquals(new BigDecimal("9"), execute(down, "java.math.BigDecimal", "double", 0.29d, 0.03d, 0d)[0]);
+        assertEquals(new BigDecimal("9"), execute(down, "java.math.BigDecimal", "java.math.BigDecimal", bd("0.29"), bd("0.03"), bd("0"))[0]);
         SppDomain compound = compile("v.a = -2; v.a += (v.b / v.c) * 3;", "", "decimal(15,0,HALF_UP)");
-        assertEquals(new BigDecimal("6"), execute(compound, "java.math.BigDecimal", "double", 5d, 2d, 0d)[0]);
+        assertEquals(new BigDecimal("6"), execute(compound, "java.math.BigDecimal", "java.math.BigDecimal", bd("5"), bd("2"), bd("0"))[0]);
         SppDomain implicit = compile("v.a = v.b / v.c;", "", "decimal(15,0)");
-        assertEquals(new BigDecimal("9"), execute(implicit, "java.math.BigDecimal", "double", 0.29d, 0.03d, 0d)[0]);
+        assertEquals(new BigDecimal("9"), execute(implicit, "java.math.BigDecimal", "java.math.BigDecimal", bd("0.29"), bd("0.03"), bd("0"))[0]);
         assertTrue(implicit.numericRoundingWarnings().get(0).contains("v.a may need rounding"));
     }
 
@@ -253,26 +258,26 @@ public class BusinessCalculationGenerationTest {
                 decimal(15,0,HALF_EVEN) local = v.b / v.c;
                 v.a = local - 0.3;
                 """, "numeric { replace decimal(15,0) with decimal(20,2); }", "decimal(15,0,FLOOR)");
-        assertEquals(new BigDecimal("-3.00"), execute(builtin, "java.math.BigDecimal", "double", -5d, 2d, 0d)[0]);
+        assertEquals(new BigDecimal("-3.00"), execute(builtin, "java.math.BigDecimal", "java.math.BigDecimal", bd("-5"), bd("2"), bd("0"))[0]);
         SppDomain custom = compile("v.a = v.b / v.c;",
                 "numeric Values.a as " + FRACTION + " using " + ADAPTER + ";", "decimal(15,0,CEILING)");
         assertEquals(new Fraction(BigInteger.valueOf(-2), BigInteger.ONE),
-                execute(custom, FRACTION, "double", -5d, 2d, 0d)[0]);
+                execute(custom, FRACTION, "java.math.BigDecimal", bd("-5"), bd("2"), bd("0"))[0]);
     }
 
     @Test public void undeclaredModePreservesExactValuesWithinWidenedPhysicalScale() throws Exception {
         SppDomain domain = compile("v.a = v.b;",
                 "numeric { replace decimal(19,2) with decimal(25,6); }", "decimal(19,2)");
         assertEquals(new BigDecimal("1.005000"),
-                execute(domain, "java.math.BigDecimal", "double", 1.005d, 0d, 0d)[0]);
+                execute(domain, "java.math.BigDecimal", "java.math.BigDecimal", bd("1.005"), bd("0"), bd("0"))[0]);
     }
 
     @Test public void bigIntegerBindingAvoidsMachineRangeAndRejectsFractionalAssignment() throws Exception {
-        SppDomain domain = compile("v.a = v.b * v.c + 5;", "numeric double as BigInteger;");
+        SppDomain domain = compile("v.a = v.b * v.c + 5;", "numeric decimal as BigInteger;");
         BigInteger input = new BigInteger("123456789012345678901234567890");
         assertEquals(input.multiply(BigInteger.valueOf(3)).add(BigInteger.valueOf(5)),
                 execute(domain, "java.math.BigInteger", input, BigInteger.valueOf(3), BigInteger.ZERO)[0]);
-        SppDomain fraction = compile("v.a = v.b / v.c;", "numeric double as BigInteger;");
+        SppDomain fraction = compile("v.a = v.b / v.c;", "numeric decimal as BigInteger;");
         assertTrue(assertThrows(java.lang.reflect.InvocationTargetException.class,
                 () -> execute(fraction, "java.math.BigInteger", BigInteger.ONE, BigInteger.TWO, BigInteger.ZERO))
                 .getCause() instanceof ArithmeticException);
@@ -295,7 +300,7 @@ public class BusinessCalculationGenerationTest {
                 "numeric Values.a as " + FRACTION + " using " + ADAPTER + ";");
         String java = statements(domain);
         assertTrue(java, java.contains(".convert("));
-        Object[] result = execute(domain, FRACTION, "double", 1d, 2d, 0d);
+        Object[] result = execute(domain, FRACTION, "java.math.BigDecimal", bd("1"), bd("2"), bd("0"));
         assertEquals(new Fraction(BigInteger.ONE, BigInteger.TWO), result[0]); assertEquals(true, result[1]);
     }
 
@@ -305,7 +310,7 @@ public class BusinessCalculationGenerationTest {
                 v.a = v.b / v.c; v.allowed = v.a * v.c == v.b;
                 if (v.allowed) { v.total = v.a; } else { v.total = 0; }
                 v.label = v.allowed ? "yes" : "no";
-                """).replace("double total;", "decimal(15,2,HALF_UP) total;") + " Scenario exercise(Values) { decide(v); }");
+                """).replace("decimal total;", "decimal(15,2,HALF_UP) total;") + " Scenario exercise(Values) { decide(v); }");
         Files.writeString(source.resolve("rules.app"), "domain rules; scope { local { decide; exercise; } }");
         Files.writeString(source.resolve("rules.phy"), "domain rules; phy { " + customBinding()
                 + " numeric Values.total as " + FRACTION + " using " + ADAPTER + "; }");
@@ -346,18 +351,19 @@ public class BusinessCalculationGenerationTest {
         }
         var catalog = com.servpp.service.runtime.PhysicalRuntimeCatalog.fromProperties(
                 Files.newInputStream(root.resolve("resources/META-INF/spp/physical.properties")));
-        assertEquals(FRACTION, catalog.numericBindings().get("double"));
-        assertEquals(ADAPTER, catalog.numericAdapters().get("double"));
+        assertEquals(FRACTION, catalog.numericBindings().get("decimal"));
+        assertEquals(ADAPTER, catalog.numericAdapters().get("decimal"));
     }
 
-    private static String customBinding() { return "numeric double as " + FRACTION + " using " + ADAPTER + ";"; }
+    private static BigDecimal bd(String value) { return new BigDecimal(value); }
+    private static String customBinding() { return "numeric decimal as " + FRACTION + " using " + ADAPTER + ";"; }
     private static String business(String body) { return ROLE + "atomic calculate decide(Values) { " + body + " }"; }
     private SppDomain compile(String body, String binding) throws Exception {
-        return compile(body, binding, "double");
+        return compile(body, binding, "decimal");
     }
     private SppDomain compile(String body, String binding, String targetType) throws Exception {
         Path root = Files.createTempDirectory("spp-business-language");
-        Files.writeString(root.resolve("rules.spp"), business(body).replace("double a;", targetType + " a;"));
+        Files.writeString(root.resolve("rules.spp"), business(body).replace("decimal a;", targetType + " a;"));
         Files.writeString(root.resolve("rules.phy"), "domain rules; phy { " + binding + " }");
         SppProject project = new SppProject(); new SppCompiler(root.resolve("rules.spp").toFile(), project).compile();
         SppDomain domain = project.getSppDomainMap().get("rules"); domain.dealEntityToRoleMaps();

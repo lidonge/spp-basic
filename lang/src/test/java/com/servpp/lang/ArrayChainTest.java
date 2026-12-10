@@ -74,6 +74,9 @@ public class ArrayChainTest {
 
     @Test public void defectB_equalityIsDoubleEqualsAndBindsTighterThanAnd() throws Exception {
         accepts("order.ok = lines[flag == true && qty != 0].exists;");
+        // single = inside a filter is the retired spelling (it silently bound as assignment): SPP_LEGACY_SYNTAX names ==
+        var legacy = assertThrows(java.io.IOException.class, () -> compile("order.ok = lines[flag = true && qty != 0].exists;"));
+        assertTrue(legacy.getMessage(), legacy.getMessage().contains("compare with =="));
     }
 
     @Test public void defectD_nestedConditionalIsRightAssociative() throws Exception {

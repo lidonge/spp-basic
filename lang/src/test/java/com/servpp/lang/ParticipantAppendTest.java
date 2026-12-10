@@ -13,5 +13,15 @@ public class ParticipantAppendTest {
     @Test public void appendChecksElementTypeAndCollectionDimension() throws Exception {
         assertTrue(validate("batch.items += batch.item;").isEmpty());
         assertFalse(validate("batch.items += batch.secondary;").isEmpty());
+        assertFalse(validate("batch.item += batch.item;").isEmpty());
+        assertFalse(validate("batch.items += batch.items;").isEmpty());
+        assertTrue(validate("Item[] local = items; local += batch.item; batch.items = local;").isEmpty());
+    }
+    @Test public void appendFunctionFormIsLegacySyntax() throws Exception {
+        for (String body : java.util.List.of("batch.items = append(batch.items, batch.item);",
+                "Item[] local = append(items, batch.item);")) {
+            var failure = assertThrows(java.io.IOException.class, () -> validate(body));
+            assertTrue(failure.getMessage(), failure.getMessage().contains("SPP legacy syntax"));
+        }
     }
 }

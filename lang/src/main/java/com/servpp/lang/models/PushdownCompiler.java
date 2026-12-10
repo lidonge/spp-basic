@@ -425,7 +425,17 @@ public final class PushdownCompiler {
                     write(reference, symbols, assignment);
                     var value = expression(assignment.getRight(), symbols, assignment, false);
                     String compound = ((IAssignOperation) assignment.getOperation()).getAssocOperation();
-                    if (compound != null && !compound.isBlank()) {
+                    var parts = path(reference.getValue());
+                    var collectionSymbol = symbols.get(parts.getFirst());
+                    SppLocalVar collectionField = reference instanceof CalculationReference resolved ? resolved.field : null;
+                    boolean collection = parts.size() == 1
+                            ? collectionSymbol != null && collectionSymbol.variable().getArrayDimension() > 0
+                            : collectionField != null && collectionField.getArrayDimension() > 0;
+                    if ("+".equals(compound) && collection) {
+                        // xs += x appends one element (the same lowering as the former xs = append(xs, x))
+                        value = object("kind", "append", "target", parts.size() == 1 ? ref(reference.getValue())
+                                : expression(reference, symbols, assignment, false), "value", value);
+                    } else if (compound != null && !compound.isBlank()) {
                         value = object("kind", "binary", "op", compound, "left",
                                 expression(reference, symbols, assignment, false), "right", value);
                     }

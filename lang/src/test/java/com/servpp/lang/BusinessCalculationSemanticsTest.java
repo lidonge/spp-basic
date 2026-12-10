@@ -88,6 +88,9 @@ public class BusinessCalculationSemanticsTest {
             assertTrue(argument, domain.validateAppDeclarations().stream()
                     .anyMatch(error -> error.contains("Enum Rejection requires one scalar String argument.")));
         }
+        // a character literal is no longer an argument form at all: it is legacy syntax
+        var legacy = assertThrows(java.io.IOException.class, () -> compile(source + calculation.formatted("Rejection('X')")));
+        assertTrue(legacy.getMessage(), legacy.getMessage().contains("SPP legacy syntax"));
         var domain = compile(source + calculation.formatted("OtherCode(result.code)"));
         assertTrue(domain.validateAppDeclarations().stream()
                 .anyMatch(error -> error.contains("Enum type mismatch: Rejection and OtherCode")));

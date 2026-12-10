@@ -63,7 +63,7 @@ public class DDLGeneratorTest {
         assertEquals(4096, table.getColumns().get("value_text").getPrecision());
         assertEquals(JDBCType.VARCHAR, table.getColumns().get("count_text").getJdbcType());
         assertEquals(100, table.getColumns().get("count_text").getPrecision());
-        assertEquals("double", ((SppClass) domain.getSppClass("Evidence")).getField("value").getType().getName());
+        assertEquals("decimal", ((SppClass) domain.getSppClass("Evidence")).getField("value").getType().getName());
         assertTrue(table.getColumns().get("value") == null);
         assertTrue(table.getColumns().get("count") == null);
 

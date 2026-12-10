@@ -79,7 +79,7 @@ public class PushdownCompilerTest {
                 spp("WRITE_TARGET", LOOP, "operands.left = operands.right;"),
                 spp("PERSIST_MISMATCH", LOOP, "for (Cell cell : cells) { cell.level = operands.left; }"),
                 spp("BUDGET", LOOP, "for (Cell cell : cells) {\n" + "answer.value = operands.left;\n".repeat(260) + "}"),
-                spp("POOL_SCHEMA", "String(8) cellCode;\n    decimal(24,8) level", "String(8) cellCode; DateTime updatedAt;\n    decimal(24,8) level"),
+                spp("POOL_SCHEMA", "String(8) cellCode;\n    decimal(24,8) level", "String(8) cellCode; Date updatedAt;\n    decimal(24,8) level"),
                 app("BACKEND_UNSUPPORTED", "adapter jdbcObjectRepository;", "adapter qservicePool; config capabilities = \"SERVER_SIDE_AMOUNT\";"),
                 app("REQUIRED", "pushdown measure to pool;", "").withHostedAdapter());
         for (var fixture : cases) {
@@ -183,7 +183,7 @@ public class PushdownCompilerTest {
     @Test public void decimalMathSurvivesCheckedPushdown() throws Exception {
         Path root = temp.newFolder().toPath();
         String spp = SPP.replace(LOOP, """
-                answer.value = |(operands.left ^ (1/12)).ln - 3.ln| + e^1 + 2.5.round(0);
+                answer.value = ((operands.left ^ (1/12)).ln - 3.ln).abs + e^1 + 2.5.roundHalfEven(0);
                 """);
         generate(root, source(root, spp, APP));
         var calc = read(root.resolve(CATALOG).resolve("calcs/measure.calc"));

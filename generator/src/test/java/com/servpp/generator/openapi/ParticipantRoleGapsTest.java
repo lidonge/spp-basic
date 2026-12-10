@@ -25,7 +25,7 @@ public class ParticipantRoleGapsTest {
                 atomic calculate arrange(Incoming[], Outgoing[]) {
                     outgoingLots = incomingLots;
                     for (Stock member : outgoingLots) { member.quantity += 1; }
-                    outgoingLots += new Incoming();
+                    outgoingLots += new Outgoing();
                 }
                 atomic insert createStock(Stock);
                 atomic query lookup(Stock, Incoming);

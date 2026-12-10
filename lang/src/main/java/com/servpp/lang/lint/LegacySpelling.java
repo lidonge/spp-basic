@@ -253,10 +253,12 @@ public final class LegacySpelling {
         var type = symbol(i);
         var next = nextText(i);
         var prev = prevText(i);
+        if (isNameUse(t, prev, next)) return -1;
         switch (t) {
             case "Scenario" -> {
                 var n = nextDefault(i);
-                if (n > 0 && txt(n).equals("serial")) {
+                var afterSerial = n > 0 ? nextText(n) : "";
+                if (n > 0 && txt(n).equals("serial") && !afterSerial.equals("(") && !afterSerial.isEmpty()) {
                     report(n, "Scenario serial: scenarios are serial by default. Write Scenario name(...) (Scenario parallel for a parallel one).",
                             "Remove the word serial.", true);
                     out.append(t);
@@ -266,7 +268,7 @@ public final class LegacySpelling {
             }
             case "quantum" -> {
                 var n = nextDefault(i);
-                if (n > 0 && txt(n).equals("atomic")) {
+                if (n > 0 && txt(n).equals("atomic") && nextText(n).equals("update")) {
                     report(n, "quantum atomic update: write quantum update; the atomic keyword is dropped.",
                             "Remove the word atomic.", true);
                     out.append(t);
@@ -286,11 +288,6 @@ public final class LegacySpelling {
                 }
             }
             case "Enum" -> enumDeclaration(i);
-            case "check" -> {
-                if (next.equals("(") && (prev.equals(";") || prev.equals("{") || prev.equals("}")))
-                    report(i, "The check(...) statement is removed: write a require(...) in the service or put the constraint in the quantum service.",
-                            "Remove the statement.", false);
-            }
             case "BigDecimal" -> {
                 report(i, "BigDecimal: write decimal (decimal(15,2), decimal(15,0,DOWN)).", "Replace BigDecimal with decimal.", true);
                 out.append("decimal");
@@ -388,6 +385,23 @@ public final class LegacySpelling {
             if (done >= 0) return done;
         }
         return -1;
+    }
+
+    private static final Set<String> TYPE_WORDS = Set.of("BigDecimal", "float", "double", "char", "BigInteger", "DateTime", "short");
+    private static final Set<String> AFTER_NAME = Set.of(";", "=", ",", ".", "+=", "-=", "*=", "/=", "%=", "==", "!=", "<=", ">=",
+            "<", ">", "+", "-", "*", "/", "%", "}", ":", "?", "&&", "||", ")", "]", "[");
+
+    /**
+     * A-367: every keyword is a legal field/local/member name. A legacy type word is a name, not a type, when it is a member
+     * access ({@code x.double}) or is followed by something only a name can be followed by (an operator, ';', ',').
+     * Type positions are followed by a name, '(' (precision) or '[' (array).
+     */
+    private boolean isNameUse(String t, String prev, String next) {
+        if (!TYPE_WORDS.contains(t)) return false;
+        if (prev.equals(".")) return true;
+        if (prev.equals("as")) return false;
+        if (next.equals("[") || next.equals("(")) return false;
+        return AFTER_NAME.contains(next);
     }
 
     private Token token(int i) { return tokens.get(i); }

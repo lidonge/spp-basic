@@ -20,6 +20,10 @@ public class ParticipantCopySemanticsTest {
         assertFalse(validate("b.item = items.copy;").isEmpty());
         assertFalse(validate("b.items = a.item.copy;").isEmpty());
     }
+    @Test public void copyFunctionFormIsLegacySyntax() throws Exception {
+        var failure = assertThrows(java.io.IOException.class, () -> validate("b.item = copy(a.item);"));
+        assertTrue(failure.getMessage(), failure.getMessage().contains("SPP legacy syntax"));
+    }
     @Test public void numbersAreNotParticipantSnapshots() throws Exception {
         assertFalse(validate("b.item.amount = a.item.amount.copy;").isEmpty());
         assertFalse(validate("b.item = copy(a.item, b.item);").isEmpty());

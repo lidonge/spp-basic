@@ -38,9 +38,9 @@ public class ScenarioConditionGenerationTest {
                     private static final List<String> events = new ArrayList<>();
                     private static final Action write = new Action("write"), pending = new Action("pending"), rejected = new Action("rejected");
                     public static class Values {
-                        boolean allowed, fail; double amount;
+                        boolean allowed, fail; java.math.BigDecimal amount;
                         public Boolean getAllowed() { return allowed; }
-                        public Double getAmount() { return amount; }
+                        public java.math.BigDecimal getAmount() { return amount; }
                     }
                     public static class Action implements AtomicService {
                         final String name;
@@ -59,7 +59,7 @@ public class ScenarioConditionGenerationTest {
                             };
                         }
                     }
-                    public static List<String> run(boolean allowed,double amount,boolean fail) {
+                    public static List<String> run(boolean allowed,java.math.BigDecimal amount,boolean fail) {
                         events.clear(); Values v=new Values();v.allowed=allowed;v.amount=amount;v.fail=fail;
                         %s
                         return List.copyOf(events);
@@ -73,11 +73,11 @@ public class ScenarioConditionGenerationTest {
                         "-d",classes.toString(),root.resolve("Fixture.java").toString()));
         try (URLClassLoader loader = new URLClassLoader(new java.net.URL[]{classes.toUri().toURL()},getClass().getClassLoader())) {
             Class<?> fixture = loader.loadClass("Fixture");
-            var run = fixture.getMethod("run",boolean.class,double.class,boolean.class);
-            assertEquals(List.of("begin","write","commit"),run.invoke(null,true,10d,false));
-            assertEquals(List.of("pending"),run.invoke(null,false,10d,false));
-            assertEquals(List.of("rejected"),run.invoke(null,true,0d,false));
-            var failure = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> run.invoke(null,true,10d,true));
+            var run = fixture.getMethod("run",boolean.class,java.math.BigDecimal.class,boolean.class);
+            assertEquals(List.of("begin","write","commit"),run.invoke(null,true,java.math.BigDecimal.TEN,false));
+            assertEquals(List.of("pending"),run.invoke(null,false,java.math.BigDecimal.TEN,false));
+            assertEquals(List.of("rejected"),run.invoke(null,true,java.math.BigDecimal.ZERO,false));
+            var failure = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> run.invoke(null,true,java.math.BigDecimal.TEN,true));
             assertEquals("injected",failure.getCause().getMessage());
             assertEquals(List.of("begin","write","rollback"),fixture.getMethod("events").invoke(null));
         } finally { com.servpp.service.transaction.DefaultTransactionManager.clearLastContext(); }
