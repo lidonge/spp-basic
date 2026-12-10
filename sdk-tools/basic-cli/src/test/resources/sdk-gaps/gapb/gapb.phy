@@ -1,0 +1,21 @@
+domain gapb;
+
+phy {
+    environment testing {
+        repository records {
+            adapter jdbcObjectRepository;
+            config default = true;
+            config appDdlTables = true;
+            config datasourceUrl = "${gapapp.url:jdbc:h2:mem:gapapp;DB_CLOSE_DELAY=-1}";
+            config driverClassName = "${gapapp.driver:org.h2.Driver}";
+            config table = "gapapp_records";
+        }
+        backend recordsDb {
+            adapter localJdbc;
+            at gapDb;
+            repository records;
+            config datasourceUrl = "${gapapp.url:jdbc:h2:mem:gapapp;DB_CLOSE_DELAY=-1}";
+            config driverClassName = "${gapapp.driver:org.h2.Driver}";
+        }
+    }
+}

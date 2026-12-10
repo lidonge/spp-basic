@@ -12,8 +12,9 @@ function arithmeticError(): never {
   throw new Rejection("QUANTUM_AMOUNT_ARITHMETIC");
 }
 
-export function decimal(value: string | number | Decimal | null): Decimal {
-  if (value === null) return arithmeticError();
+export function decimal(value: string | number | Decimal | null | undefined): Decimal {
+  // A numeric with no value (an unset field) is zero.
+  if (value === null || value === undefined) return new Decimal(0);
   const result = new Decimal(value);
   if (!result.isFinite()) return arithmeticError();
   return result;

@@ -50,6 +50,7 @@ public final class SppTestRun implements AutoCloseable {
     private final String unitService;
     private int line;
     private final Map<String, Map<String, Object>> fakes = new LinkedHashMap<>();
+    private boolean journey;
     private final Set<String> seenJournal = new HashSet<>();
     private boolean requested;
     private Set<String> baselineJournal = Set.of();
@@ -230,7 +231,8 @@ public final class SppTestRun implements AutoCloseable {
 
     private final class Faker implements CrossDomainHook.Handler {
         @Override public boolean intercepts(String qualifiedService) {
-            return !qualifiedService.startsWith(app.domain + ".");
+            // In a journey the other deployed domains run for real; a fake still wins for the service it names.
+            return !qualifiedService.startsWith(app.domain + ".") && (!journey || fakes.containsKey(qualifiedService));
         }
 
         @Override public void call(String qualifiedService, Object[] participants, boolean query,
@@ -337,12 +339,20 @@ public final class SppTestRun implements AutoCloseable {
     // ------------------------------------------------------------------ request
     private String resolveService(String name) {
         String qualified = name.contains(".") ? name : app.domain + "." + name;
-        if (!qualified.startsWith(app.domain + "."))
-            throw fail("Service " + qualified + " is outside the test domain", app.domain, qualified);
+        if (!qualified.startsWith(app.domain + ".")) {
+            // A test in a deployment (an application of several domains) may run a journey across its domains.
+            String other = qualified.substring(0, Math.max(0, qualified.indexOf('.')));
+            if (app.deployedDomains == null || !app.deployedDomains.contains(other))
+                throw fail("Service " + qualified + " is outside the test domain", app.domain, qualified);
+            journey = true;
+        }
         if (!SppTestApp.catalogue(qualified.substring(0, qualified.indexOf('.'))).containsKey(qualified))
             throw fail("unknown service " + qualified, "a service declared in the S++ sources", "not found");
         return qualified;
     }
+
+    /** The test requests scenarios of several domains of its deployment: cross-domain calls run unless faked. */
+    public void journey() { journey = true; }
 
     public void scenario(String name) {
         String qualified = resolveService(name);

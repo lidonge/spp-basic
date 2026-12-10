@@ -365,8 +365,7 @@ final class SpringExpressions {
                 String value = path(reference, false);
                 String type = fact.getType().getName();
                 return switch (type) {
-                    case "decimal", "BigDecimal" -> value;
-                    case "int", "long", "short" -> "BigDecimal.valueOf(" + value + ")";
+                    case "decimal", "BigDecimal", "int", "long", "short" -> "SppMath.decimal(" + value + ")";
                     case "BigInteger" -> "new BigDecimal(" + value + ")";
                     default -> throw unsupported("decimal operand " + reference.getValue());
                 };

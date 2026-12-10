@@ -1,0 +1,144 @@
+package com.servpp.sdk.basic;
+
+import com.servpp.lang.test.SppTestCompiler;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.lang.reflect.InvocationTargetException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import javax.tools.ToolProvider;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
+
+/**
+ * Gaps found building a platform of several domains: an unset numeric reads as zero (G4), a native test in a
+ * deployment can request scenarios of all its domains (G3), and a played role takes codes only for the enums it maps (G2).
+ */
+public class SdkGapsNativeTest {
+    @Rule public TemporaryFolder temporary = new TemporaryFolder();
+
+    private Path fixture() { return Path.of("src", "test", "resources", "sdk-gaps").toAbsolutePath(); }
+
+    @Test public void unsetNumericFactsReadAsZero() throws Throwable {
+        assertEquals(3, runNativeSuite(fixture(), fixture().resolve("g4.spptest"), "testing"));
+    }
+
+    @Test public void journeyRequestsScenariosOfTheDeployedDomains() throws Throwable {
+        assertEquals(1, runNativeSuite(fixture(), fixture().resolve("g3.spptest"), "testing"));
+    }
+
+    @Test public void playedRoleNeedsCodesOnlyForMappedEnums() throws Throwable {
+        assertEquals(1, runNativeSuite(fixture(), fixture().resolve("g2.spptest"), "testing"));
+    }
+
+    /** One domain of the fixture with an application of its own, for the Spring and TypeScript targets. */
+    private Path soloSource() throws Exception {
+        var source = temporary.newFolder("solo").toPath();
+        for (String name : List.of("model.spp", "gapa.phy"))
+            Files.copy(fixture().resolve("gapa").resolve(name), source.resolve(name));
+        Files.copy(fixture().resolve("g4.spptest"), source.resolve("g4.spptest"));
+        String app = Files.readString(fixture().resolve("gapa").resolve("gapa.app")).replaceFirst("^domain gapa;\\s*", "");
+        Files.writeString(source.resolve("gapa.app"), """
+                domain gapa;
+                application gapapp { environment testing { deploy gapa; transactions { mode: LOCAL; resource: gapDb; } } }
+                """ + app);
+        return source;
+    }
+
+    @Test public void springReadsAnUnsetNumericAsZero() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("spring");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", soloSource().toString(), "--out",
+                output.toString(), "--package", "ex.gaps", "--group-id", "ex", "--environment", "testing"});
+        String rules = Files.readString(output.resolve("src/main/java/ex/gaps/gapa/ModelRules.java"));
+        assertTrue(rules, rules.contains("SppMath.decimal(acct.getFee())") && rules.contains("SppMath.decimal(acct.getRate())"));
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            var math = files.filter(file -> file.getFileName().toString().equals("SppMath.java")).findFirst().orElseThrow();
+            assertTrue(Files.readString(math).replaceAll("\\s+", " ").contains("if (value == null) { return BigDecimal.ZERO; }"));
+        }
+    }
+
+    @Test public void typeScriptReadsAnUnsetNumericAsZero() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("ts");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", soloSource().toString(), "--out",
+                output.toString(), "--package", "ex.gaps", "--environment", "testing"});
+        String decimal = Files.readString(output.resolve("src/decimal.ts"));
+        assertTrue(decimal, decimal.contains("value === null || value === undefined) return new Decimal(0)"));
+    }
+
+    @Test public void domainTestStillRefusesAnotherDomainOutsideItsDeployment() throws Throwable {
+        var source = Path.of("src", "test", "resources", "collection-operators").toAbsolutePath();
+        var suite = temporary.newFile("outside.spptest").toPath();
+        Files.writeString(suite, """
+                domain ops;
+                application opsApp;
+                test "Another domain is outside the deployment" scenario classifyOrder {
+                    request { order = { state = "PAID"; kind = "retail"; qty = 2 } }
+                    expect accepted;
+                    request gapb.writeNote { note = { id = "N1" } }
+                    expect accepted;
+                }
+                """);
+        try {
+            runNativeSuite(source, suite, "develop");
+            fail("a request into a domain outside the deployment must be refused");
+        } catch (Throwable refused) {
+            assertTrue(String.valueOf(refused.getMessage()), String.valueOf(refused.getMessage())
+                    .contains("gapb.writeNote is outside the test domain"));
+        }
+    }
+
+    private int runNativeSuite(java.nio.file.Path source, java.nio.file.Path suite, String environment) throws Throwable {
+        var output = temporary.getRoot().toPath().resolve("generated");
+        Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),
+                "--environment", environment});
+        var generated = SppTestCompiler.compile(suite.getFileName().toString(), Files.readString(suite));
+        var testJava = temporary.newFile(generated.className() + ".java").toPath();
+        Files.writeString(testJava, generated.javaSource());
+
+        var classes = temporary.newFolder().toPath();
+        String classpath = System.getProperty("java.class.path");
+        var arguments = new ArrayList<>(List.of("-classpath", classpath, "-d", classes.toString(), testJava.toString()));
+        try (var files = Files.walk(output.resolve("src/main/java"))) {
+            files.filter(file -> file.toString().endsWith(".java")).map(Object::toString).sorted().forEach(arguments::add);
+        }
+        var diagnostics = new ByteArrayOutputStream();
+        int compiled = ToolProvider.getSystemJavaCompiler()
+                .run(null, diagnostics, diagnostics, arguments.toArray(String[]::new));
+        assertEquals(diagnostics.toString(), 0, compiled);
+
+        // The native runner loads generated catalogues from its own classloader.
+        var urls = new ArrayList<>(List.of(classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()));
+        for (String entry : classpath.split(File.pathSeparator)) urls.add(new File(entry).toURI().toURL());
+        var thread = Thread.currentThread();
+        var previous = thread.getContextClassLoader();
+        try (var loader = new URLClassLoader(urls.toArray(URL[]::new), ClassLoader.getPlatformClassLoader())) {
+            thread.setContextClassLoader(loader);
+            var testClass = loader.loadClass(SppTestCompiler.PACKAGE + "." + generated.className());
+            var nativeTest = loader.loadClass("org.junit.jupiter.api.Test").asSubclass(java.lang.annotation.Annotation.class);
+            var test = testClass.getConstructor().newInstance();
+            int executed = 0;
+            for (var method : testClass.getDeclaredMethods()) {
+                if (!method.isAnnotationPresent(nativeTest)) continue;
+                method.setAccessible(true);
+                try {
+                    method.invoke(test);
+                } catch (InvocationTargetException failure) {
+                    throw failure.getCause();
+                }
+                executed++;
+            }
+            return executed;
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
+    }
+}
