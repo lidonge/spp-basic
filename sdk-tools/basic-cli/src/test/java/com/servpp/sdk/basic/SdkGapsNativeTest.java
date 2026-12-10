@@ -16,6 +16,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -40,6 +41,10 @@ public class SdkGapsNativeTest {
         assertEquals(1, runNativeSuite(fixture(), fixture().resolve("g2.spptest"), "testing"));
     }
 
+    @Test public void playedRoleUpdateWritesBackToThePlayerRow() throws Throwable {
+        assertEquals(2, runNativeSuite(fixture(), fixture().resolve("g1.spptest"), "testing"));
+    }
+
     /** One domain of the fixture with an application of its own, for the Spring and TypeScript targets. */
     private Path soloSource() throws Exception {
         var source = temporary.newFolder("solo").toPath();
@@ -52,6 +57,32 @@ public class SdkGapsNativeTest {
                 application gapapp { environment testing { deploy gapa; transactions { mode: LOCAL; resource: gapDb; } } }
                 """ + app);
         return source;
+    }
+
+    /** The domain gaph alone: it plays its own Holder as Peer. */
+    private Path playSource() throws Exception {
+        var source = temporary.newFolder("play").toPath();
+        for (String name : List.of("model.spp", "gaph.phy", "gaph.app"))
+            Files.copy(fixture().resolve("gaph").resolve(name), source.resolve(name));
+        Files.writeString(source.resolve("gaph.app"), Files.readString(source.resolve("gaph.app"))
+                .replace("deploy gapa;", "").replace("deploy gapb;", ""));
+        return source;
+    }
+
+    /** Spring and TypeScript have no APP role provider plays at all, so a played-role update cannot slip through them. */
+    @Test public void springRefusesAPlayedRoleAndSoItsUpdate() throws Exception {
+        var failure = assertThrows(com.servpp.sdk.CompilationException.class, () -> Main.run(new String[]{"build", "--target",
+                "spring-mybatis", "--source", playSource().toString(), "--out",
+                temporary.getRoot().toPath().resolve("spring-play").toString(), "--package", "ex.gaps", "--group-id", "ex",
+                "--environment", "testing"}));
+        assertTrue(failure.getMessage(), failure.getMessage().contains("does not support APP role provider play Peer"));
+    }
+
+    @Test public void typeScriptRefusesAPlayedRoleAndSoItsUpdate() throws Exception {
+        var failure = assertThrows(com.servpp.sdk.CompilationException.class, () -> Main.run(new String[]{"build", "--target",
+                "ts-nest", "--source", playSource().toString(), "--out",
+                temporary.getRoot().toPath().resolve("ts-play").toString(), "--package", "ex.gaps", "--environment", "testing"}));
+        assertTrue(failure.getMessage(), failure.getMessage().contains("ts-nest does not support role lookup"));
     }
 
     @Test public void springReadsAnUnsetNumericAsZero() throws Exception {

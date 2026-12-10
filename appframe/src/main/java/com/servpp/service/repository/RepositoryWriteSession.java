@@ -131,6 +131,12 @@ public final class RepositoryWriteSession {
         var projection = rule.projection();
         if (projection != null) {
             Object performer = RoleArgumentAliases.original(value);
+            boolean playedPlayer = false;
+            if (projection.requiresPerformer() && !projection.rowType().isInstance(performer)) {
+                Object played = LocalDomainServices.playedPerformer(performer);
+                if (played == null) played = LocalDomainServices.playedPerformer(value);
+                if (played != null) { performer = played; playedPlayer = true; }
+            }
             boolean updatesPerformer = rule.operation() == RepositoryWriteRule.Operation.UPDATE
                     && projection.rowType().isInstance(performer);
             if (projection.requiresPerformer() && !updatesPerformer) {
@@ -139,6 +145,8 @@ public final class RepositoryWriteSession {
             Object player;
             if (updatesPerformer) {
                 player = ParticipantCopies.copy(performer);
+                // A play reads only the mapped facts; the row's other facts must be written back unchanged.
+                if (playedPlayer) completeFromRow(rule, player, projection.rowType());
                 var playerFields = new LinkedHashMap<String, String>();
                 projection.fields().forEach((field, roleField) -> playerFields.put(roleField, field));
                 LocalDomainServices.mergeRole(player, value, playerFields);
@@ -153,6 +161,19 @@ public final class RepositoryWriteSession {
                 RepositoryParticipantSnapshots.transfer(player, performer);
             }
         } else writeRow(rule, value, expectedVersion, expectedId);
+    }
+
+    private void completeFromRow(RepositoryWriteRule rule, Object player, Class<?> rowType) {
+        try {
+            Object stored = repository.hydrate(rule.objectType(), objectId(rule, player), rowType.getConstructor().newInstance());
+            var all = new LinkedHashMap<String, String>();
+            for (var property : java.beans.Introspector.getBeanInfo(rowType, Object.class).getPropertyDescriptors())
+                if (property.getReadMethod() != null && property.getWriteMethod() != null)
+                    all.put(property.getName(), property.getName());
+            LocalDomainServices.mergeRole(player, stored, all);
+        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
+            throw new IllegalStateException("PERSISTENCE_PLAYER_ROW_UNREADABLE", failure);
+        }
     }
 
     private void writeRow(RepositoryWriteRule rule, Object value, Object expectedVersion, String expectedId) {
