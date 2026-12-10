@@ -157,6 +157,12 @@ when main code reads a system property anywhere else. Idempotency keys:
 `idempotency.validity` (PHY, default 24 h), `idempotency.ring.retention` and
 `idempotency.ring.maxEntries` (APP).
 
+An S++ application is only a user of the space coordinator. Its PHY says how to
+reach QService (endpoint, transport) and nothing more: the space topology (how
+many spaces, where each runs, memory or disk store) and the space coordinator's
+own settings are QService deployment configuration (kind DEPLOY, QService
+startup config `qservice.spaces` and friends), never S++ APP/PHY.
+
 ## JDBC resource keys (PHY)
 
 These keys belong to a JDBC resource in PHY (`config <key> = "<value>";` on the
