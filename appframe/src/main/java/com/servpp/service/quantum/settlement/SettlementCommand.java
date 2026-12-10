@@ -4,22 +4,35 @@ import java.math.BigDecimal;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 
-/** Netted, conserved mutations under one idempotent key. */
+/**
+ * Netted, conserved mutations under one idempotent key. {@code requestTimeMillis} is the time the ORIGINAL request was
+ * first issued (minted with the key, never refreshed by a retry); the service rejects a request older than its
+ * idempotency validity period. Empty = unknown, the service then does not check.
+ */
 public record SettlementCommand(SettlementKey key, Optional<String> originalRequestKey,
                                 String resourceName, AtomicGroupShape shape,
-                                List<QuantumMutation> mutations, List<AmountTransfer> transfers) {
+                                List<QuantumMutation> mutations, List<AmountTransfer> transfers,
+                                OptionalLong requestTimeMillis) {
     public enum AtomicGroupShape { NONE, ONE_TO_MANY, MANY_TO_ONE, NETTED }
 
     /** A command of fixed legs only. */
     public SettlementCommand(SettlementKey key, Optional<String> originalRequestKey, String resourceName,
                              AtomicGroupShape shape, List<QuantumMutation> mutations) {
-        this(key, originalRequestKey, resourceName, shape, mutations, List.of());
+        this(key, originalRequestKey, resourceName, shape, mutations, List.of(), OptionalLong.empty());
+    }
+
+    /** A command without a request time. */
+    public SettlementCommand(SettlementKey key, Optional<String> originalRequestKey, String resourceName,
+                             AtomicGroupShape shape, List<QuantumMutation> mutations, List<AmountTransfer> transfers) {
+        this(key, originalRequestKey, resourceName, shape, mutations, transfers, OptionalLong.empty());
     }
 
     public SettlementCommand {
         transfers = transfers == null ? List.of() : List.copyOf(transfers);
+        requestTimeMillis = requestTimeMillis == null ? OptionalLong.empty() : requestTimeMillis;
         key = Values.required(key, "key");
         originalRequestKey = Values.required(originalRequestKey, "originalRequestKey");
         if (originalRequestKey.isPresent()) {
