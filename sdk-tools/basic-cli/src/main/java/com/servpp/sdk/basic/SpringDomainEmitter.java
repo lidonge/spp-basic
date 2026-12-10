@@ -852,6 +852,9 @@ final class SpringDomainEmitter {
     Table table(AppTable table) throws CompilationException {
         if (table.getEntity().getReferenceSource() != null)
             throw unsupported("persistence of external reference " + table.getEntity().getName());
+        if (!table.isVersioned())
+            System.err.println("warning: " + domain.getName() + "." + table.getName() + ": APP concurrency: snapshot has no effect on the Spring target;"
+                    + " the table keeps its SPP_REVISION column (optimistic revision check)");
         var platformIdentity = platformIdentityColumn(table);
         var relationships = relationships(table);
         if (table.getPrimaryKeys().isEmpty() && platformIdentity == null)
