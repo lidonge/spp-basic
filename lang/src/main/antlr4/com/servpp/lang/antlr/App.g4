@@ -27,11 +27,21 @@ ruleBlock
     | pushdownCheck
     | schedule
     | decimalRepresentation
+    | hostedSetting
+    ;
+
+// Explicit hosted-runtime options (A-241, owner 12-09: every optimisation is a documented APP key), e.g.
+// hosted.book.layout = static; hosted.book.band = 50.00 : 150.00; the value is the joined token text.
+hostedSetting
+    : {"hosted".equals(getCurrentToken().getText()) && ".".equals(_input.LT(2).getText())}?
+      keys+=Identifier ('.' keys+=Identifier)+ '=' (values+=~';')+ ';'
     ;
 
 decimalRepresentation
     : 'decimal' defaultType='default'? '(' decimalPrecision=IntegerLiteral ',' decimalScale=IntegerLiteral ')'
       'as' representation=('long' | Identifier) ';'
+    | 'decimal' storedFields+=qualifiedName (',' storedFields+=qualifiedName)* 'as' representation=('long' | Identifier)
+      '(' decimalPrecision=IntegerLiteral ',' decimalScale=IntegerLiteral ')' ';'
     ;
 
 pushRollbackCheck

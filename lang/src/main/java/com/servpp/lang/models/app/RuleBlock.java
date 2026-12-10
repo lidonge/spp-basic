@@ -50,7 +50,8 @@ public class RuleBlock {
 
     public record DecimalRepresentation(int precision, int scale, boolean wide) {
         public DecimalRepresentation {
-            if (precision < 1 || precision > (wide ? 38 : 18) || scale < 0 || scale > precision)
+            // 19 digits for long: the whole 64-bit range (per-field storage only, see declareFieldStorage)
+            if (precision < 1 || precision > (wide ? 38 : 19) || scale < 0 || scale > precision)
                 throw new IllegalArgumentException("Decimal dimensions do not fit the declared representation.");
         }
     }
@@ -64,7 +65,38 @@ public class RuleBlock {
         return decimalRepresentations.get(List.of(precision, scale));
     }
 
+    /**
+     * A-313: per-field 64-bit storage chosen by the APP ({@code decimal Type.field, ... as long(P,S);}). The business
+     * declaration is unchanged; the hosted code stores the field as one long at scale S and rejects any value that
+     * does not fit P digits at that scale, or that would need rounding there, with DECIMAL_OVERFLOW. P = 19 means
+     * the whole long range (|unscaled| < 2^63 - 1).
+     */
+    private final Map<String, DecimalRepresentation> fieldStorage = new java.util.LinkedHashMap<>();
+
+    public DecimalRepresentation fieldStorage(String type, String field) { return fieldStorage.get(type + "." + field); }
+
+    public Map<String, DecimalRepresentation> getFieldStorage() { return fieldStorage; }
+
+    public void declareFieldStorage(String field, DecimalRepresentation representation) {
+        if (representation.wide()) throw new IllegalArgumentException("Per-field decimal storage must be long.");
+        if (field.chars().filter(c -> c == '.').count() != 1)
+            throw new IllegalArgumentException("Per-field decimal storage names Type.field: " + field);
+        if (fieldStorage.putIfAbsent(field, representation) != null)
+            throw new IllegalArgumentException("Duplicate decimal storage for " + field + ".");
+    }
+
+    /** Explicit hosted-runtime options ({@code hosted.<area>.<name> = value;}), checked by the hosted generator. */
+    private final Map<String, String> hostedSettings = new java.util.LinkedHashMap<>();
+
+    public Map<String, String> getHostedSettings() { return hostedSettings; }
+
+    public void declareHostedSetting(String key, String value) {
+        if (hostedSettings.putIfAbsent(key, value) != null) throw new IllegalArgumentException("Duplicate APP setting " + key + ".");
+    }
+
     public void declareDecimal(DecimalRepresentation representation, boolean defaultType) {
+        if (!representation.wide() && representation.precision() > 18)
+            throw new IllegalArgumentException("Decimal dimensions do not fit the declared representation.");
         if (defaultType) {
             if (decimalDefault != null) throw new IllegalArgumentException("Duplicate default decimal representation.");
             decimalDefault = representation;

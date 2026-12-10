@@ -32,6 +32,10 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
             };
             var representation = new com.servpp.lang.models.app.RuleBlock.DecimalRepresentation(
                     Integer.parseInt(ctx.decimalPrecision.getText()), Integer.parseInt(ctx.decimalScale.getText()), wide);
+            if (!ctx.storedFields.isEmpty()) {
+                for (var field : ctx.storedFields) getCurrentRuleBlock().declareFieldStorage(field.getText(), representation);
+                return;
+            }
             getCurrentRuleBlock().declareDecimal(representation, ctx.defaultType != null);
         } catch (IllegalArgumentException error) {
             logSppError(ctx, error.getMessage());
@@ -39,6 +43,18 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     }
 
     @Override public void exitDecimalRepresentation(AppParser.DecimalRepresentationContext ctx) { }
+
+    @Override public void enterHostedSetting(AppParser.HostedSettingContext ctx) {
+        String key = ctx.keys.stream().map(org.antlr.v4.runtime.Token::getText).collect(java.util.stream.Collectors.joining("."));
+        String value = ctx.values.stream().map(org.antlr.v4.runtime.Token::getText).collect(java.util.stream.Collectors.joining());
+        try {
+            getCurrentRuleBlock().declareHostedSetting(key, value);
+        } catch (IllegalArgumentException error) {
+            logSppError(ctx, error.getMessage());
+        }
+    }
+
+    @Override public void exitHostedSetting(AppParser.HostedSettingContext ctx) { }
 
     @Override public void enterSchedule(AppParser.ScheduleContext ctx) {
         var schedule = new com.servpp.lang.models.app.ServiceSchedule(ctx.scheduled.getText(),
