@@ -79,7 +79,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
                     entry.getKey().attributeId().equals(id) && entry.getValue().equals(identity)))
                 throw new IllegalStateException("STRUCTURED_QUANTUM_DUPLICATE_POSITION: " + id);
             if (created && (pendingValue(graphContext, id, identity).isPresent()
-                    || jdbc.findCurrentValueForUpdate(id, identity).isPresent()))
+                    || jdbc.findCurrentValueForUpdate(graphContext, id, identity).isPresent()))
                 throw new IllegalStateException("STRUCTURED_QUANTUM_POSITION_ALREADY_EXISTS: " + id);
         } else {
             Map<Object, String> ids = graphContext.getOrCreateAttribute(GRAPH_IDS, java.util.IdentityHashMap::new);
@@ -691,7 +691,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
             if (!attribute.isArgumentProperty() || participant(attribute) == null) continue;
             String identity = objectId(attribute);
             Optional<BigDecimal> currentValue = pendingValue(context, attribute.attributeId(), identity);
-            if (currentValue.isEmpty()) currentValue = store.findCurrentValueForUpdate(attribute.attributeId(), identity);
+            if (currentValue.isEmpty()) currentValue = store.findCurrentValueForUpdate(context, attribute.attributeId(), identity);
             if (bookedObjectIds.containsKey(attribute)) {
                 writeNumberProperty(participant(attribute), actualProperty(attribute.argumentIndex(), attribute.propertyName()),
                         currentValue.orElse(BigDecimal.ZERO));

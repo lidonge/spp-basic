@@ -158,8 +158,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             String attribute = key.substring(0, split), object = key.substring(split + 1);
             Optional<BigDecimal> value = QuantumConservationParticipant.pendingValue(context, attribute, object);
             if (value.isEmpty()) {
-                value = findCurrentValueForUpdate(attribute, object);
-                if (value.isEmpty()) absentPositions(context).add(attribute + '\u0000' + normalizeObjectId(object));
+                value = findCurrentValueForUpdate(context, attribute, object);
             }
             return value.orElseGet(() -> fallback.apply(key));
         }, QuantumPrefabs.local(), amountScale());
@@ -308,6 +307,16 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot query quantum attribute value for update", e);
         }
+    }
+
+    /**
+     * Reads a position under the row lock of the transaction and remembers, in {@code context}, a position that has
+     * no row yet, so its settlement writes the opening row directly.
+     */
+    public Optional<BigDecimal> findCurrentValueForUpdate(TransactionContext context, String attributeId, String objectId) {
+        Optional<BigDecimal> value = findCurrentValueForUpdate(attributeId, objectId);
+        if (value.isEmpty()) absentPositions(context).add(attributeId + '\u0000' + normalizeObjectId(objectId));
+        return value;
     }
 
     public void executeInTransaction(Runnable action) {
@@ -542,16 +551,109 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
 
     private void upsertValues(Connection connection, TransactionContext context, QuantumEntanglementBoundary boundary,
                               List<QuantumConservationRecord> records) throws SQLException {
+        if (textDecimals) {
+            for (QuantumConservationRecord record : records)
+                settleValue(connection, context, boundary, record, verifyBeforeValue(connection, record));
+            return;
+        }
+        java.util.Set<String> absent = absentPositions(context);
+        // Positions this transaction read as absent (under its locks) are opened by batched inserts that carry the
+        // bounds as predicates; a row a batch did not write is the bound rejection of its record. A position that
+        // occurs more than once in the records is settled in order by the per-record path.
+        List<QuantumConservationRecord> opened = null;
+        if (!absent.isEmpty()) {
+            java.util.Map<String, Integer> occurrences = new java.util.HashMap<>();
+            for (QuantumConservationRecord record : records) occurrences.merge(positionKey(record), 1, Integer::sum);
+            for (QuantumConservationRecord record : records) {
+                String key = positionKey(record);
+                if (!absent.contains(key) || occurrences.get(key) != 1) continue;
+                if (opened == null) opened = new ArrayList<>();
+                opened.add(record);
+            }
+        }
+        // The rejection is raised when the loop reaches its record, so a failure of an earlier record wins as before.
+        QuantumConservationRecord rejected = null;
+        if (opened != null) {
+            rejected = insertOpened(connection, context, boundary, opened);
+            for (QuantumConservationRecord record : opened) absent.remove(positionKey(record));
+        }
         for (QuantumConservationRecord record : records) {
+            if (record == rejected) throw new QuantumBoundRejection(record);
+            if (opened != null && containsIdentity(opened, record)) continue;
             // Decimal storage: one conditional write carries the before-value check and the bounds, so a position
             // costs one statement; the diagnostic read runs only when the write matched no row.
             // A position this transaction already read as absent skips the conditional write, which could only match
             // no row; the checked path below decides it exactly as it would after a write that matched none.
-            if (!textDecimals && !absentPositions(context).contains(record.getAttributeId() + '\u0000'
-                    + normalizeObjectId(record.getObjectId())) && settleExisting(connection, context, boundary, record)) continue;
+            String key = positionKey(record);
+            if (!absent.contains(key) && settleExisting(connection, context, boundary, record)) continue;
             boolean exists = verifyBeforeValue(connection, record);
             settleValue(connection, context, boundary, record, exists);
+            absent.remove(key);
         }
+    }
+
+    private static String positionKey(QuantumConservationRecord record) {
+        return record.getAttributeId() + '\u0000' + normalizeObjectId(record.getObjectId());
+    }
+
+    private static boolean containsIdentity(List<QuantumConservationRecord> records, QuantumConservationRecord record) {
+        for (QuantumConservationRecord candidate : records) if (candidate == record) return true;
+        return false;
+    }
+
+    /**
+     * Inserts the opening rows of absent positions, one batch per bound shape. Returns the first record, in record
+     * order, whose row a bound predicate kept out, or null.
+     */
+    private QuantumConservationRecord insertOpened(Connection connection, TransactionContext context, QuantumEntanglementBoundary boundary,
+                              List<QuantumConservationRecord> records) throws SQLException {
+        for (QuantumConservationRecord record : records) {
+            BigDecimal stored = record.getAfterValue().setScale(12, java.math.RoundingMode.UNNECESSARY);
+            if (stored.precision() > 38) throw new IllegalStateException("QUANTUM_DECIMAL_STORAGE_CAPACITY_EXCEEDED");
+        }
+        QuantumConservationRecord rejected = null;
+        for (int shape = 0; shape < 4; shape++) {
+            List<QuantumConservationRecord> batch = null;
+            for (QuantumConservationRecord record : records)
+                if (boundShape(record) == shape) {
+                    if (batch == null) batch = new ArrayList<>();
+                    batch.add(record);
+                }
+            if (batch == null) continue;
+            String sql = "insert into " + valueTable
+                    + " (group_id, boundary_service_id, transaction_id, current_value, attribute_id, object_id)"
+                    + " select ?, ?, ?, ?, ?, ? where 1 = 1"
+                    + ((shape & 1) != 0 ? " and ? >= ?" : "") + ((shape & 2) != 0 ? " and ? <= ?" : "");
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                for (QuantumConservationRecord record : batch) {
+                    statement.setString(1, record.getGroupId());
+                    statement.setString(2, boundary.getServiceId());
+                    statement.setString(3, context.getId());
+                    statement.setBigDecimal(4, record.getAfterValue());
+                    statement.setString(5, record.getAttributeId());
+                    statement.setString(6, normalizeObjectId(record.getObjectId()));
+                    int index = 7;
+                    if (record.getMinimum() != null) {
+                        statement.setBigDecimal(index++, record.getAfterValue());
+                        statement.setBigDecimal(index++, record.getMinimum());
+                    }
+                    if (record.getMaximum() != null) {
+                        statement.setBigDecimal(index++, record.getAfterValue());
+                        statement.setBigDecimal(index, record.getMaximum());
+                    }
+                    if (batch.size() > 1) statement.addBatch();
+                }
+                int[] counts = batch.size() == 1 ? new int[] {statement.executeUpdate()} : statement.executeBatch();
+                for (int i = 0; i < counts.length; i++)
+                    if (counts[i] != 1 && (rejected == null || records.indexOf(batch.get(i)) < records.indexOf(rejected)))
+                        rejected = batch.get(i);
+            }
+        }
+        return rejected;
+    }
+
+    private static int boundShape(QuantumConservationRecord record) {
+        return (record.getMinimum() != null ? 1 : 0) + (record.getMaximum() != null ? 2 : 0);
     }
 
     /**
