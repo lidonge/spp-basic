@@ -63,6 +63,7 @@ public final class HostedPushJava {
         }
         staticBook();
         atomicSettings();
+        rowColumns();
     }
 
     public static Source generate(SppDomain domain, String group, Map<String, Object> projection) {
@@ -261,6 +262,7 @@ public final class HostedPushJava {
                 className, constants, layouts, counts, bindingMethod, bind, badService, dispatch, badService,
                 results, badService, splitText, methods, retirement, helpers);
         if (typedTransfers) java = resolveTyped(java);
+        if (!columnFields.isEmpty()) java = resolveColumns(java);
         if (slotType != null) java = resolveSlots(java);
         return new Source(packageName + "." + className, java);
     }
@@ -3178,10 +3180,17 @@ public final class HostedPushJava {
                 .append(fields.stream().filter(field -> participant(field.getType())).map(field -> Integer.toString(slot(field)))
                         .collect(Collectors.joining(", ")))
                 .append("};\npublic int[] storageLinks() { return LINKS; }\n");
+        columnLayout(out, type);
         for (var field : fields) {
             String member = member(field);
             if (wide(field)) {
                 wideLayout(out, field, member);
+                continue;
+            }
+            if (columnFields.contains(field)) {
+                out.append("private void write_").append(plainMember(field)).append("(HostedPushInvocation call, long value) { ")
+                        .append("if (").append(member).append(" == value) { call.touchRow(this); return; } call.beforeWord(this, ")
+                        .append(slot(field)).append(", ").append(member).append("); ").append(member).append(" = value; }\n");
                 continue;
             }
             out.append("private ").append(storageType(field)).append(" ").append(member);
@@ -3261,7 +3270,7 @@ public final class HostedPushJava {
         var words = fields.stream().filter(field -> field.isQuantum() && stored(field) != null).toList();
         if (words.isEmpty()) return;
         String row = javaType(type);
-        for (var field : words)
+        for (var field : words) if (!columnFields.contains(field))
             out.append("private static final com.servpp.hosted.spi.HostedPushWords.Word W_").append(plainMember(field))
                     .append(" = com.servpp.hosted.spi.HostedPushWords.word(new ").append(row).append("(), \"").append(member(field)).append("\");\n");
         out.append("public boolean atomicWord(int slot) { switch (slot) {\n");
@@ -3269,12 +3278,13 @@ public final class HostedPushJava {
         out.append("default: return false; } }\n");
         out.append("public long wordVolatile(int slot) { switch (slot) {\n");
         for (var field : words)
-            out.append("case ").append(slot(field)).append(": return W_").append(member(field)).append(".get(this);\n");
+            out.append("case ").append(slot(field)).append(": return ").append(wordAccess(field, "this")).append(".get(")
+                    .append(wordIndex(field, "this")).append(");\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
         out.append("public boolean casWord(int slot, long expect, long update) { switch (slot) {\n");
         for (var field : words)
-            out.append("case ").append(slot(field)).append(": return W_").append(member(field))
-                    .append(".cas(this, expect, update);\n");
+            out.append("case ").append(slot(field)).append(": return ").append(wordAccess(field, "this")).append(".cas(")
+                    .append(wordIndex(field, "this")).append(", expect, update);\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
         typedWords(out, type, words);
     }
@@ -3471,22 +3481,31 @@ public final class HostedPushJava {
         out.append("@@TYPEDROW:").append(row).append("@@");
         for (var field : words) {
             String member = plainMember(field);
+            boolean column = columnFields.contains(field);
+            String handle = wordAccess(field, "row");
+            String index = column ? "i" : "row";
             out.append("static void debit_").append(member).append("(HostedPushInvocation call, ").append(row)
-                    .append(" row, long amount) {\nlong old, next;\ndo { old = W_").append(member)
-                    .append(".get(row); next = com.servpp.hosted.spi.HostedPushWords.debitWord(old, amount, ").append(limit(field))
-                    .append("); } while (!W_").append(member).append(".cas(row, old, next));\ncall.debited(row, ")
-                    .append(slot(field)).append(", amount);\n}\n");
+                    .append(" row, long amount) {\n").append(column ? "int i = row.column$;\n" : "").append("long old, next;\ndo { old = ")
+                    .append(handle).append(".get(").append(index).append("); next = com.servpp.hosted.spi.HostedPushWords.debitWord(old, amount, ")
+                    .append(limit(field)).append("); } while (!").append(handle).append(".cas(").append(index).append(", old, next));\n");
+            if (column) out.append("call.debitedColumn(").append(handle).append(".id(), i, amount);\n}\n");
+            else out.append("call.debited(row, ").append(slot(field)).append(", amount);\n}\n");
             out.append("static void credit_").append(member).append("(HostedPushInvocation call, ").append(row)
-                    .append(" row, long amount) {\ncall.creditWord(row, ").append(slot(field)).append(", W_").append(member)
-                    .append(".get(row), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
+                    .append(" row, long amount) {\n");
+            if (column)
+                out.append("int i = row.column$;\ncall.creditColumn(").append(handle).append(".id(), i, ").append(handle)
+                        .append(".get(i), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
+            else
+                out.append("call.creditWord(row, ").append(slot(field)).append(", W_").append(member)
+                        .append(".get(row), amount, ").append(precision(field)).append(", ").append(coalesceCredits).append(");\n}\n");
         }
         // the settle of a deferred typed credit: the same constant handle, no guard (no 128-bit field on this row)
         out.append("public void settleWord(int slot, long amount, int precision) { switch (slot) {\n");
         for (var field : words) {
-            String member = plainMember(field);
-            out.append("case ").append(slot(field)).append(": { long old, next; do { old = W_").append(member)
-                    .append(".get(this); next = com.servpp.hosted.spi.HostedPushWords.creditWord(old, amount, ").append(limit(field))
-                    .append("); } while (!W_").append(member).append(".cas(this, old, next)); return; }\n");
+            String handle = wordAccess(field, "this"), index = wordIndex(field, "this");
+            out.append("case ").append(slot(field)).append(": { long old, next; do { old = ").append(handle)
+                    .append(".get(").append(index).append("); next = com.servpp.hosted.spi.HostedPushWords.creditWord(old, amount, ").append(limit(field))
+                    .append("); } while (!").append(handle).append(".cas(").append(index).append(", old, next)); return; }\n");
         }
         out.append("default: super.settleWord(slot, amount, precision); } }\n@@TYPEDROWEND@@");
     }
@@ -3513,6 +3532,148 @@ public final class HostedPushJava {
             last = close + end.length();
         }
         return out.append(text.substring(last)).toString();
+    }
+
+    // ---- A-241 c1: columnar quantum rows (APP hosted.rows.layout = columnar; owner decision 12-10) ----
+    //
+    // Off (the default, hosted.rows.layout = object), every field is a field of its row object and the output is
+    // unchanged. On, each field the APP lists in hosted.rows.columns (a 64-bit quantum field, `as long(P,S)`) lives in
+    // a preallocated static long[] column of its row type (HostedPushColumns), at the 64-bit storage scale; the row
+    // keeps only its position in the columns (column$: a char when hosted.rows.capacity of the type is at most 65536,
+    // else an int). Every access goes through the column: the CAS paths of the matcher and the entry threads
+    // (wordVolatile/casWord, the typed debit_/credit_), restore and snapshot (field/decimalWord/restoreField/
+    // restoreWord) and the private fallback path. The typed one-pass journal logs a column move as primitives
+    // (column id, position, amount). Capacity is fixed: a row created when every position is taken fails closed with
+    // PUSH_ROW_COLUMNS_FULL; positions of unreachable rows are reused.
+    //
+    // Generation: member(field) of a columnar field is a token \u0003Row_T#slot\u0003; resolveColumns rewrites
+    // `owner.token = expr;` to `Row_T.C_f.set(owner.column$, expr);` and any other `owner.token` to
+    // `Row_T.C_f.plain(owner.column$)` (a bare token is owner `this`).
+
+    private static final java.util.Set<String> ROW_KEYS = java.util.Set.of("hosted.rows.layout", "hosted.rows.columns",
+            "hosted.rows.capacity");
+    private final java.util.Set<SppField> columnFields = new java.util.LinkedHashSet<>();
+    private final Map<SppClass, Integer> columnCapacity = new java.util.HashMap<>();
+
+    private void rowColumns() {
+        var settings = domain.getRuleBlock().getHostedSettings();
+        for (var key : settings.keySet())
+            if (key.startsWith("hosted.rows.") && !ROW_KEYS.contains(key)) throw unsupported("APP setting " + key);
+        String layout = settings.getOrDefault("hosted.rows.layout", "object");
+        if (layout.equals("object")) {
+            if (settings.containsKey("hosted.rows.columns") || settings.containsKey("hosted.rows.capacity"))
+                throw unsupported("hosted.rows.columns / hosted.rows.capacity need hosted.rows.layout = columnar");
+            return;
+        }
+        if (!layout.equals("columnar")) throw unsupported("hosted.rows.layout = " + layout + " (object or columnar)");
+        String columns = settings.get("hosted.rows.columns"), capacity = settings.get("hosted.rows.capacity");
+        if (columns == null || capacity == null)
+            throw unsupported("hosted.rows.layout = columnar needs hosted.rows.columns and hosted.rows.capacity");
+        for (String name : columns.split(",")) {
+            if (name.isBlank()) continue;
+            String[] path = name.trim().split("\\.");
+            if (path.length != 2) throw unsupported("hosted.rows.columns = Type.field, ...: " + name.trim());
+            var type = domainClass(path[0]);
+            var field = type.getField(path[1]);
+            if (field == null) throw unsupported("hosted.rows.columns: no field " + name.trim());
+            if (!field.isQuantum() || stored(field) == null)
+                throw unsupported("hosted.rows.columns: " + name.trim() + " is not a 64-bit quantum field (decimal ... as long)");
+            if (type == slotType) throw unsupported("hosted.rows.columns: " + name.trim() + " is a static book slot field");
+            columnFields.add(field);
+        }
+        if (columnFields.isEmpty()) throw unsupported("hosted.rows.columns names no field");
+        for (String entry : capacity.split(",")) {
+            if (entry.isBlank()) continue;
+            String[] pair = entry.split(":");
+            if (pair.length != 2) throw unsupported("hosted.rows.capacity = Type : n, ...: " + entry.trim());
+            var type = domainClass(pair[0].trim());
+            long n;
+            try { n = Long.parseLong(pair[1].trim()); } catch (NumberFormatException bad) { n = -1; }
+            if (n < 1 || n > Integer.MAX_VALUE) throw unsupported("hosted.rows.capacity " + entry.trim());
+            columnCapacity.put(type, (int) n);
+        }
+        for (var field : columnFields)
+            if (!columnCapacity.containsKey((SppClass) field.getParent()))
+                throw unsupported("hosted.rows.capacity: no capacity for " + ((SppClass) field.getParent()).getName());
+        for (var type : columnCapacity.keySet())
+            if (columnFields.stream().noneMatch(field -> field.getParent() == type))
+                throw unsupported("hosted.rows.capacity: " + type.getName() + " has no column");
+    }
+
+    /** The word handle of a 64-bit field: its column, or its row field handle. */
+    private String wordAccess(SppField field, String owner) {
+        return columnFields.contains(field) ? javaType((SppClass) field.getParent()) + ".C_" + plainMember(field)
+                : "W_" + plainMember(field);
+    }
+
+    /** The first argument of a word handle call: the position (columns) or the row. */
+    private String wordIndex(SppField field, String owner) {
+        return columnFields.contains(field) ? owner + ".column$" : owner;
+    }
+
+    /** Table, columns and position of a row type with columnar fields; nothing otherwise. */
+    private void columnLayout(StringBuilder out, SppClass type) {
+        var columns = type.getSppFieldList().stream().filter(columnFields::contains).toList();
+        if (columns.isEmpty()) return;
+        int capacity = columnCapacity.get(type);
+        String index = capacity <= 65536 ? "char" : "int";
+        out.append("private static final com.servpp.hosted.spi.HostedPushColumns.Table T$ = com.servpp.hosted.spi.HostedPushColumns.table(")
+                .append(quote(type.getName())).append(", ").append(capacity).append(");\n");
+        for (var field : columns)
+            out.append("static final com.servpp.hosted.spi.HostedPushColumns.Column C_").append(plainMember(field))
+                    .append(" = T$.column(").append(quote(field.getName())).append(");\n");
+        out.append("private ").append(index).append(" column$ = (").append(index).append(") T$.allocate(this);\n");
+        out.append("protected void relocatedColumns(HostedPushRow original) { var from = (").append(javaType(type))
+                .append(") original; column$ = (").append(index).append(") T$.allocate(this);\n");
+        for (var field : columns)
+            out.append("C_").append(plainMember(field)).append(".set(column$, C_").append(plainMember(field))
+                    .append(".get(from.column$));\n");
+        out.append("}\n");
+    }
+
+    private static final java.util.regex.Pattern COLUMN_TOKEN = java.util.regex.Pattern.compile(
+            "(?:([A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*)\\.)?\u0003(\\w+)#(\\d+)\u0003");
+
+    /** Resolves the column tokens of the generated text (see the section comment). */
+    private String resolveColumns(String text) {
+        var bySlot = new java.util.HashMap<String, SppField>();
+        for (var field : columnFields) bySlot.put(javaType((SppClass) field.getParent()) + "#" + slot(field), field);
+        var out = new StringBuilder();
+        var matcher = COLUMN_TOKEN.matcher(text);
+        int last = 0;
+        while (matcher.find(last)) {
+            String owner = matcher.group(1) == null ? "this" : matcher.group(1);
+            var field = bySlot.get(matcher.group(2) + "#" + matcher.group(3));
+            if (field == null) throw unsupported("hosted.rows: unknown column token " + matcher.group(2) + "#" + matcher.group(3));
+            String column = matcher.group(2) + ".C_" + plainMember(field), position = owner + ".column$";
+            out.append(text, last, matcher.start());
+            int end = matcher.end();
+            var assignment = java.util.regex.Pattern.compile("^\\s*=(?!=)").matcher(text.substring(end, Math.min(text.length(), end + 8)));
+            if (assignment.find()) {
+                int from = end + assignment.end(), at = from, depth = 0;
+                for (; at < text.length(); at++) {
+                    char c = text.charAt(at);
+                    if (c == '"') { do at++; while (text.charAt(at) != '"' || text.charAt(at - 1) == '\\'); continue; }
+                    if (c == '(' || c == '[' || c == '{') depth++;
+                    else if (c == ')' || c == ']' || c == '}') depth--;
+                    else if (c == ';' && depth == 0) break;
+                }
+                String value = resolveColumns(text.substring(from, at)).trim();
+                out.append(column).append(".set(").append(position).append(", ").append(value).append(")");
+                last = at;                       // the ';' stays
+            } else {
+                out.append(column).append(".plain(").append(position).append(")");
+                last = end;
+            }
+        }
+        out.append(text.substring(last));
+        String resolved = out.toString();
+        if (resolved.indexOf('\u0003') >= 0) {
+            int at = resolved.indexOf('\u0003');
+            throw unsupported("hosted.rows: unresolved column access near "
+                    + resolved.substring(Math.max(0, at - 80), Math.min(resolved.length(), at + 20)).replace('\u0003', '#'));
+        }
+        return resolved;
     }
 
     // ---- A-241 item 4: static book (APP hosted.book.layout = static) ----
@@ -3683,6 +3844,8 @@ public final class HostedPushJava {
     private static String plainMember(SppField field) { return "field_" + javaName(field.getName()); }
 
     private String member(SppField field) {
+        if (columnFields.contains(field))
+            return "\u0003" + javaType((SppClass) field.getParent()) + "#" + slot(field) + "\u0003";
         if (slotType == null || field.getParent() != slotType) return plainMember(field);
         var slot = slotFields.get(field);
         return "\u0001" + slot.kind + slot(field) + "\u0001";
