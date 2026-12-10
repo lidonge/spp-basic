@@ -61,23 +61,28 @@ tables roles {
         primarykey(PrincipalRecoveryAccount.accountNumber);
     }
     table CASH_REVERSAL_POSTINGS(CashReversalPostingLine) {
+        concurrency: snapshot;   // tests inspect the snapshot representation
         primarykey(CashReversalPostingLine.reversal, CashReversalPostingLine.slot);
         foreignkey(CashReversalPostingLine.reversal) references CashReversalAgreement;
     }
     table ACCOUNT_ACCRUAL(DepositAccrualState) {
+        concurrency: snapshot;   // tests inspect the snapshot representation
         primarykey(DepositAccrualState.accountNumber);
     }
     table CASH_POSTINGS(DepositPostingLine) {
+        concurrency: snapshot;   // tests inspect the snapshot representation
         primarykey(DepositPostingLine.deposit, DepositPostingLine.slot);
         foreignkey(DepositPostingLine.deposit) references CashDepositAgreement;
     }
     table DEPOSIT_ACCOUNTS(DepositAccount) {
+        concurrency: snapshot;   // tests inspect the snapshot representation
         primarykey(DepositAccount.accountNumber);
     }
     table CASH_SETTLEMENT_ACCOUNTS(CashSettlementAccount) {
         primarykey(CashSettlementAccount.accountNumber);
     }
     table ACCOUNT_ELIGIBILITY(AccountEligibility) {
+        concurrency: snapshot;   // tests inspect the snapshot representation
         primarykey(AccountEligibility.accountNumber);
     }
     table FEE_RATES(DepositFeeRate) {
@@ -92,6 +97,7 @@ tables roles {
 
 tables contracts {
     table CASH_DEPOSITS(CashDepositAgreement) {
+        concurrency: snapshot;   // tests inspect the snapshot representation
         snapshot(CashDepositAgreement.postingEvidence);
         primarykey(CashDepositAgreement.depositNumber);
         auto CashDepositAgreement.depositNumber prefix "DEPOSIT";
@@ -102,6 +108,7 @@ tables contracts {
         foreignkey(CashDepositAgreement.principalRecovery) references PrincipalRecoveryAccount;
     }
     table CASH_REVERSALS(CashReversalAgreement) {
+        concurrency: snapshot;   // tests inspect the snapshot representation
         primarykey(CashReversalAgreement.reversalNumber);
         auto CashReversalAgreement.reversalNumber prefix "REVERSAL";
         foreignkey(CashReversalAgreement.original) references CashDepositAgreement;
