@@ -280,6 +280,7 @@ public final class HostedPushJava {
         String reports = this.domain.getRuleBlock().getHostedSettings().getOrDefault("hosted.reports", "rows");
         if (reports.equals("tuples")) java = reportTuples(java);
         else if (!reports.equals("rows")) throw unsupported("hosted.reports = " + reports + " (rows or tuples)");
+        if (lanesFused) java = fuseLaneRounds(java);
         return new Source(packageName + "." + className, java);
     }
 
@@ -3497,15 +3498,29 @@ public final class HostedPushJava {
             "hosted.atomic.coalesceCredits");
     private boolean typedTransfers;
     private boolean coalesceCredits;
+    /** A-241 hot2: APP hosted.rollback = reverse (private slot moves journaled as transfers, see typedMove). */
+    private boolean reverseRollback;
+    /** A-241 hot2: APP hosted.lanes.fused = true (typed lane round parts and the host's fused record path). */
+    private boolean lanesFused;
 
     private void atomicSettings() {
         var settings = domain.getRuleBlock().getHostedSettings();
-        for (var key : settings.keySet())
+        for (var key : settings.keySet()) {
             if (key.startsWith("hosted.atomic.") && !ATOMIC_KEYS.contains(key)) throw unsupported("APP setting " + key);
+            if (key.startsWith("hosted.lanes.") && !key.equals("hosted.lanes.fused")) throw unsupported("APP setting " + key);
+            if (key.startsWith("hosted.rollback.")) throw unsupported("APP setting " + key);
+        }
         typedTransfers = flag(settings, "hosted.atomic.typedTransfers");
         coalesceCredits = flag(settings, "hosted.atomic.coalesceCredits");
         if (coalesceCredits && !typedTransfers)
             throw unsupported("hosted.atomic.coalesceCredits = true needs hosted.atomic.typedTransfers = true");
+        String rollback = settings.getOrDefault("hosted.rollback", "journal");
+        if (!rollback.equals("journal") && !rollback.equals("reverse"))
+            throw unsupported("hosted.rollback = " + rollback + " (journal or reverse)");
+        reverseRollback = rollback.equals("reverse");
+        if (reverseRollback && !typedTransfers)
+            throw unsupported("hosted.rollback = reverse needs hosted.atomic.typedTransfers = true");
+        lanesFused = flag(settings, "hosted.lanes.fused");
     }
 
     private static boolean flag(Map<String, String> settings, String key) {
@@ -3542,6 +3557,16 @@ public final class HostedPushJava {
 
     private void typedMove(StringBuilder out, SppField field, String row, String word, boolean debit) {
         var type = (SppClass) field.getParent();
+        if (slotRow(type) && reverseRollback) {
+            // hosted.rollback = reverse: the word moves in place, then the host keeps the move itself (the reverse
+            // transfer is the undo; a null word keeps its old value; a slot appended by this command keeps nothing)
+            out.append("{ long previous = ").append(word).append(";\n").append(word)
+                    .append(" = com.servpp.hosted.spi.HostedPushWords.next(previous, amount, ").append(debit).append(", ")
+                    .append(limit(field)).append(");\ncall.moved(").append(row).append(", ").append(slot(field))
+                    .append(", previous, amount, ").append(debit).append("); }\n");
+            if (debit) out.append("call.debitDone();\n");
+            return;
+        }
         if (slotRow(type)) {
             out.append("{ long previous = ").append(word).append(";\nlong next = com.servpp.hosted.spi.HostedPushWords.next(previous, amount, ")
                     .append(debit).append(", ").append(limit(field)).append(");\ncall.beforeWord(").append(row).append(", ")
@@ -4462,6 +4487,47 @@ public final class HostedPushJava {
                     + "    public void laneResults(int service, HostedPushInvocation call, Object[] refs, int at, Object scheduled) {\n"
                     + "switch (service) {\n" + resultDispatch + "default: throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n}\n")
                 + bodies;
+    }
+
+    /**
+     * A-241 hot2, APP hosted.lanes.fused = true: the typed call path of the lane round parts. A bound lane participant
+     * that the round part reads only in its unpublished-book branch (the ordinary path; on the lane round the item is
+     * already active) is no longer cast at the top: the cast would load the participant's header (for OPEX the
+     * trader's Position, a cache miss per order) for nothing. The cast moves into that branch, so both paths see the
+     * same values. The unit then reports {@code laneFused()} and the host runs its fused lane record path. A unit
+     * without lane rounds is unchanged.
+     */
+    private static String fuseLaneRounds(String src) {
+        if (!src.contains("    public boolean laneRounds() { return true; }\n")) return src;
+        var method = java.util.regex.Pattern.compile("(?m)^private static Object laneround_\\w+\\(HostedPushInvocation call, Object\\[\\] refs, int at\\) \\{$");
+        var m = method.matcher(src);
+        var out = new StringBuilder();
+        int last = 0;
+        while (m.find()) {
+            int end = src.indexOf("\n}\n", m.end());
+            String body = src.substring(m.end(), end);
+            var cast = java.util.regex.Pattern.compile("(?m)^(Row_\\w+) (parameter_\\w+) = \\(\\1\\) refs\\[at \\+ (\\d+)\\];\n").matcher(body);
+            var casts = new ArrayList<String[]>();
+            while (cast.find()) casts.add(new String[] {cast.group(), cast.group(1), cast.group(2), cast.group(3)});
+            for (var c : casts) {
+                var use = java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(c[2]) + "\\b");
+                String rest = body.replace(c[0], "");
+                boolean onlyBook = true;
+                for (String line : rest.split("\n", -1))
+                    if (use.matcher(line).find() && !line.startsWith("if (!call.bookPublished()) ")) onlyBook = false;
+                if (!onlyBook) continue;
+                var lines = rest.split("\n", -1);
+                for (int i = 0; i < lines.length; i++)
+                    if (lines[i].startsWith("if (!call.bookPublished()) "))
+                        lines[i] = use.matcher(lines[i]).replaceAll(java.util.regex.Matcher.quoteReplacement("(" + c[1] + ") refs[at + " + c[3] + "]"));
+                body = String.join("\n", lines);
+            }
+            out.append(src, last, m.end()).append(body);
+            last = end;
+        }
+        out.append(src.substring(last));
+        return out.toString().replace("    public boolean laneRounds() { return true; }\n",
+                "    public boolean laneRounds() { return true; }\n    public boolean laneFused() { return true; }\n");
     }
 
     /**
