@@ -24,9 +24,9 @@ public class AccessorNamingGenerationTest {
                 domain acc;
                 Entity Account { String(20) accountNumber; String(20) cProduct; int aFound; int total; }
                 atomic calculate bump(Account) {
-                    Account.aFound = Account.aFound + 1;
-                    Account.total = Account.aFound;
-                    Account.cProduct = BLANK;
+                    account.aFound = account.aFound + 1;
+                    account.total = account.aFound;
+                    account.cProduct = BLANK;
                 }
                 """);
         Files.writeString(source.resolve("acc.app"), "domain acc;\ntables entities { table ACCOUNTS(Account) { primarykey(Account.accountNumber); } }\n");

@@ -266,6 +266,17 @@ public class SppDomain {
         participantNames = names;
     }
 
+    /** The one class whose scalar short name is the given name (a role named in a constant key without being a participant). */
+    public SppCompilationUnit getSppClassByShortName(String shortName) {
+        SppCompilationUnit found = null;
+        for (var entry : mapsOfClass.entrySet()) {
+            if (!participantNames.name(getName(), new com.servpp.lang.ParticipantNames.Shape(entry.getKey(), 0, false)).equals(shortName)) continue;
+            if (found != null) return null;
+            found = entry.getValue();
+        }
+        return found;
+    }
+
     public SppCompilationUnit getSppClass(String clsName) {
         return  mapsOfClass.get(clsName);
     }

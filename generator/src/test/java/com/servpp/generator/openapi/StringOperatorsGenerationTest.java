@@ -19,25 +19,25 @@ public class StringOperatorsGenerationTest {
                 String at; String slice; String head; String tail; String joined; String described;
             }
             atomic calculate textOps(Text) {
-                Text.length = Text.a.length;
-                Text.digital = Text.a.isDigital;
-                Text.same = Text.a ~= Text.b;
-                Text.inside = Text.b in Text.a;
-                Text.member = Text.b in Text.codes;
-                Text.numberMember = Text.i in Text.numbers;
-                Text.less = Text.a<Text.i:Text.j> < Text.b;
-                Text.at = Text.a<Text.i>;
-                Text.slice = Text.a<Text.i:Text.j>;
-                Text.head = Text.a<:Text.j>;
-                Text.tail = Text.a<Text.i:>;
-                Text.joined = Text.a + Text.b;
-                Text.described = Text.a + Text.i + Text.amount;
+                text.length = text.a.length;
+                text.digital = text.a.isDigital;
+                text.same = text.a ~= text.b;
+                text.inside = text.b in text.a;
+                text.member = text.b in text.codes;
+                text.numberMember = text.i in text.numbers;
+                text.less = text.a<text.i:text.j> < text.b;
+                text.at = text.a<text.i>;
+                text.slice = text.a<text.i:text.j>;
+                text.head = text.a<:text.j>;
+                text.tail = text.a<text.i:>;
+                text.joined = text.a + text.b;
+                text.described = text.a + text.i + text.amount;
             }
             atomic calculate numbers(Text) {
-                Text.exact = #Text.a + 10;
-                Text.amount = #Text.a * #Text.b;
-                Text.whole = #Text.a;
-                Text.big = #Text.b + 1;
+                text.exact = #text.a + 10;
+                text.amount = #text.a * #text.b;
+                text.whole = #text.a;
+                text.big = #text.b + 1;
             }
             """;
 

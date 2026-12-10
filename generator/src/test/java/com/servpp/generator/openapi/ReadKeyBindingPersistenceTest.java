@@ -28,14 +28,14 @@ public class ReadKeyBindingPersistenceTest {
                 Role Release { int edition; }
                 take Selection, Release as Item { String code = wanted; mapsame; }
                 Entity Stock short item { String code; int edition; String title; }
-                Role Lookup short selection { String wanted; }
+                Role Lookup short lookup { String wanted; }
                 take Stock as Lookup { String wanted = code; }
                 Enum ReadError { DUPLICATE:"D02", MISSING:"M00" }
                 Contract Marker short marker { String receipt; }
                 atomic check checkItem(Stock) { require(item, ReadError.MISSING); }
                 Scenario readUnique(Stock, Lookup, Marker) {
                     transaction {
-                        unique findStock by selection;
+                        unique findStock by lookup;
                         checkItem,breakTransaction;
                         insertMarker;
                     }
@@ -51,13 +51,13 @@ public class ReadKeyBindingPersistenceTest {
                 const int CURRENT = 3;
                 atomic query listItems(key Item, Item[]);
                 Scenario readSelected(Item, Selection, Release) {
-                    findItem by Selection, Release;
+                    findItem by selection, release;
                 }
                 Scenario readDefault(Item) {
-                    findItem by Selection.wanted = "A", item.edition = CURRENT;
+                    findItem by selection.wanted = "A", item.edition = CURRENT;
                 }
                 Scenario readList(Item, Item[]) {
-                    listItems(item, matches) by Selection.wanted = "A", item.edition = CURRENT;
+                    listItems(item, matches) by selection.wanted = "A", item.edition = CURRENT;
                 }
                 """);
         Files.writeString(source.resolve("reads.app"), """
@@ -121,7 +121,7 @@ public class ReadKeyBindingPersistenceTest {
                     for (String key : List.of("missing", "B", "C")) {
                         String marker = scenario + key;
                         var response = execute(runtime, mapper, scenario, Map.of("item", stale,
-                                "selection", Map.of("wanted", key), "marker", Map.of("receipt", marker)));
+                                scenario.equals("ReadUnique") ? "lookup" : "selection", Map.of("wanted", key), "marker", Map.of("receipt", marker)));
                         var result = com.servpp.service.runtime.BusinessChecks.scenarioResult();
                         if (key.equals("B")) {
                             assertTrue(result.toString(), result.passed());

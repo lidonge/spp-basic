@@ -22,7 +22,7 @@ public class RolePerformerCallGenerationTest {
                 Reference Holder from people.Holder { String email; boolean active; }
                 Contract Registration { business("Receipt") String receipt; Holder holder; }
                 atomic query lookupRegistration(Registration);
-                atomic calculate prepare(Holder, Registration) { Holder.active = true; Registration.holder = Holder; }
+                atomic calculate prepare(Holder, Registration) { holder.active = true; registration.holder = holder; }
                 Scenario register(Holder, Registration) {
                     prepare;
                     transaction { serial { %s insertHolder; insertRegistration; } }
@@ -64,7 +64,7 @@ public class RolePerformerCallGenerationTest {
         return output;
     }
     @Test public void referenceRoleCanExplicitlyInsertItsOwnedPerformer()throws Exception {
-        verify(generate("take Person as Holder { mapsame; }", "insertPerson(Holder);"));
+        verify(generate("take Person as Holder { mapsame; }", "insertPerson(holder);"));
     }
     @Test public void implicitCallCanResolveTheUniquePerformer()throws Exception {
         verify(generate("take Person as Holder { mapsame; }", "insertPerson;"));
@@ -72,7 +72,7 @@ public class RolePerformerCallGenerationTest {
     @Test public void alternativeTakesCannotBeGuessedByAReverseCall()throws Exception {
         Exception failure=assertThrows(Exception.class,()->generate(
                 "Entity Other { String email; } atomic query findOther(Other); take Person as Holder { mapsame; } take Other as Holder { mapsame; }",
-                "insertPerson(Holder);"));
+                "insertPerson(holder);"));
         assertTrue(failure.getMessage(),failure.getMessage().contains("requires one unambiguous Person"));
     }
     @Test public void reverseCollectionsRequireExplicitIdentityMatchingSupport()throws Exception {
