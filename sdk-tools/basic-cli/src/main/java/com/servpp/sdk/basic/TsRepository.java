@@ -276,10 +276,10 @@ final class TsRepository {
             if (revision) {
                 emitRevisionCheck(ts, revisionKey, revisionExpression(table));
                 ts.append("""
-                        const result = await checked.returning(sql<string>`""" + revisionExpression(table) + """`.as('sppRevision')).executeTakeFirst();
+                        const result = await checked.returning(sql<string>`%s`.as('sppRevision')).executeTakeFirst();
                         if (!result) throw new Rejection(previous === null ? 'PERSISTENCE_NOT_FOUND' : 'PERSISTENCE_VERSION_CONFLICT');
                         rememberStorageRevision(value, { key, revision: result.sppRevision });
-                        """);
+                        """.formatted(revisionExpression(table)));
             }
             else ts.append("    const result = await query.executeTakeFirst();\n")
                     .append("    if (result.numUpdatedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n");
@@ -361,8 +361,8 @@ final class TsRepository {
                 .append("""
                         const previous = storageRevision(value);
                         if (previous !== null && previous.key !== key) throw new Rejection('PERSISTENCE_READ_REVISION_REQUIRED');
-                        const checked = previous === null ? query : query.where(sql<string>`""" + revisionExpression + """`, '=', previous.revision);
-                        """);
+                        const checked = previous === null ? query : query.where(sql<string>`%s`, '=', previous.revision);
+                        """.formatted(revisionExpression));
     }
 
     private String storageKey(Table table) throws CompilationException {
