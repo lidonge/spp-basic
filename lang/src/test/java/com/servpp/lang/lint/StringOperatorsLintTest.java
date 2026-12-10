@@ -20,7 +20,7 @@ public class StringOperatorsLintTest {
         return found;
     }
 
-    private static final String TYPES = "Enum Fault { BAD } Role T { String s; String t; BigDecimal(12,2) amount; int n; boolean ok; }\n";
+    private static final String TYPES = "Enum Fault { BAD } Role T { String s; String t; decimal(12,2) amount; int n; boolean ok; }\n";
 
     @Test public void textNumberNeedsAGuard() {
         assertEquals(List.of("4:#"), findings("SPP_TEXT_NUMBER_UNGUARDED", TYPES + """

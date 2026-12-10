@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial cancelPaidShopOrder(Buyer, Merchant, StockLine[], ShopOrder, PaidCancellationAgreement) {
+Scenario cancelPaidShopOrder(Buyer, Merchant, StockLine[], ShopOrder, PaidCancellationAgreement) {
     checkBuyerCredential;
     initializePaidCancellationAgreement;
     checkPaidCancellationAgreementInput;

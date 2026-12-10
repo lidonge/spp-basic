@@ -33,7 +33,7 @@ public class ReadKeyBindingPersistenceTest {
                 Enum ReadError { DUPLICATE:"D02", MISSING:"M00" }
                 Contract Marker short marker { String receipt; }
                 atomic check checkItem(Stock) { require(item, ReadError.MISSING); }
-                Scenario serial readUnique(Stock, Lookup, Marker) {
+                Scenario readUnique(Stock, Lookup, Marker) {
                     transaction {
                         unique findStock by selection;
                         checkItem,breakTransaction;
@@ -41,7 +41,7 @@ public class ReadKeyBindingPersistenceTest {
                     }
                 }
                 atomic check checkRole(Item) { require(item, ReadError.MISSING); }
-                Scenario serial readUniqueNamed(Item, Selection, Marker) {
+                Scenario readUniqueNamed(Item, Selection, Marker) {
                     transaction {
                         unique findItem by selection else ReadError.DUPLICATE;
                         checkRole,breakTransaction;
@@ -50,13 +50,13 @@ public class ReadKeyBindingPersistenceTest {
                 }
                 const int CURRENT = 3;
                 atomic query listItems(key Item, Item[]);
-                Scenario serial readSelected(Item, Selection, Release) {
+                Scenario readSelected(Item, Selection, Release) {
                     findItem by Selection, Release;
                 }
-                Scenario serial readDefault(Item) {
+                Scenario readDefault(Item) {
                     findItem by Selection.wanted = "A", item.edition = CURRENT;
                 }
-                Scenario serial readList(Item, Item[]) {
+                Scenario readList(Item, Item[]) {
                     listItems(item, matches) by Selection.wanted = "A", item.edition = CURRENT;
                 }
                 """);

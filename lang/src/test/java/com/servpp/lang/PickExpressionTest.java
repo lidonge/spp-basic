@@ -14,8 +14,8 @@ import static org.junit.Assert.*;
 public class PickExpressionTest {
     private static final String TYPES = """
             domain picks;
-            Entity Slot { String owner; String kind; int rank; boolean open; quantum BigDecimal(15,0) pieces; }
-            Contract Line { String kind; BigDecimal(15,0) units; }
+            Entity Slot { String owner; String kind; int rank; boolean open; quantum decimal(15,0) pieces; }
+            Contract Line { String kind; decimal(15,0) units; }
             Contract Slip { String giver; String taker; Line[] lines; Slot[] held; }
             """;
     private static final String APP = """
@@ -140,7 +140,7 @@ public class PickExpressionTest {
                     source.pieces -> target.pieces : line.units;
                 }
             }
-            Scenario serial run(Slip slip, Slot probe, Slot[] slots) {
+            Scenario run(Slip slip, Slot probe, Slot[] slots) {
                 transaction { findHeld(probe, slots); move(slip, slots); }
             }""";
 

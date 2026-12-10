@@ -21,10 +21,10 @@ public class UnifiedServiceSourceTransactionTest {
         File dir = Files.createTempDirectory("spp-unified-service-transaction").toFile();
         Files.writeString(new File(dir, "ledger.spp").toPath(), """
                 domain ledger;
-                Role Account { String accountNo; quantum BigDecimal(19,2) available; }
-                Role Hold { String holdNo; BigDecimal(19,2) amount; quantum BigDecimal(19,2) reserved; }
+                Role Account { String accountNo; quantum decimal(19,2) available; }
+                Role Hold { String holdNo; decimal(19,2) amount; quantum decimal(19,2) reserved; }
                 quantum update reserve(Account account, Hold hold) { account.available -> hold.reserved : hold.amount; }
-                Scenario serial reserveOrder(Account account, Hold hold) { transaction { reserve; } }
+                Scenario reserveOrder(Account account, Hold hold) { transaction { reserve; } }
                 """);
         Files.writeString(new File(dir, "ledger.app").toPath(), """
                 domain ledger;

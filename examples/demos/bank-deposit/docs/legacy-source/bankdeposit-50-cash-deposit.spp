@@ -17,7 +17,7 @@ atomic check checkCoreCashAccount(CashAccountControl control) {
     // the legacy query module permits real-estate deposits only through business code 1182, not cash 1102.
     require(control.productKind != "RealEstate", "EI090");
 }
-Scenario serial assessNormalCashDeposit(DepositRequest d, CashAccountControl control, AccountEligibility a,
+Scenario assessNormalCashDeposit(DepositRequest d, CashAccountControl control, AccountEligibility a,
     DepositProduct product, BusinessDay day, CashChannel channel, CashAuthorizationPolicy policy,
     AuthorizationEvidence evidence, context AdmissionDecision decision) {
     checkCashInput(d, day);
@@ -29,14 +29,14 @@ Scenario serial assessNormalCashDeposit(DepositRequest d, CashAccountControl con
 
 // the legacy deposit program: business amount categories before runtime accounting rule selection.
 Contract DepositAccounting {
-    double transactionAmount;
-    double depositIncrease;
-    double depositDecrease;
-    double principalPaid;
-    double interestPaid;
-    double collectionPaid;
-    double fundingTotal;
-    double allocationTotal;
+    decimal transactionAmount;
+    decimal depositIncrease;
+    decimal depositDecrease;
+    decimal principalPaid;
+    decimal interestPaid;
+    decimal collectionPaid;
+    decimal fundingTotal;
+    decimal allocationTotal;
 }
 atomic calculate classifyDepositAccounting(DepositRequest d, context DepositPlan plan, context DepositAccounting amounts) {
     amounts.transactionAmount = d.amount;
@@ -58,8 +58,8 @@ atomic check checkDepositAccounting(context DepositAccounting amounts) {
     require(amounts.fundingTotal == amounts.allocationTotal, "DEPOSIT_ACCOUNTING_NOT_BALANCED");
 }
 // Explicit demo rule slots, not a reconstruction of the unavailable ART subject configuration.
-Role DepositPostingLine { int slot; String subject; String side; quantum double amount; }
-Contract DepositPostingTotals { double debit; double credit; double fee; }
+Role DepositPostingLine { int slot; String subject; String side; quantum decimal amount; }
+Contract DepositPostingTotals { decimal debit; decimal credit; decimal fee; }
 atomic calculate calculateDepositPostings(context DepositAccounting amounts, context DepositFeePlan fee,
     DepositPostingLine[] lines, context DepositPostingTotals totals) {
     int expected = 1;
@@ -68,7 +68,7 @@ atomic calculate calculateDepositPostings(context DepositAccounting amounts, con
         if (line.slot == 1 || line.slot == 2 || line.slot == 7) {
             require(line.side == "Debit", "INVALID_DEPOSIT_POSTING_SIDE");
         } else { require(line.side == "Credit", "INVALID_DEPOSIT_POSTING_SIDE"); }
-        expected++;
+        expected+= 1;
     }
     require(expected == 9 && fee.fee >= 0, "INVALID_DEPOSIT_POSTING_RULES");
     totals.debit = 0;
@@ -92,7 +92,7 @@ atomic calculate calculateDepositPostings(context DepositAccounting amounts, con
 atomic check checkDepositPostings(context DepositPostingTotals totals) {
     require(totals.debit == totals.credit, "DEPOSIT_POSTINGS_NOT_BALANCED");
 }
-Scenario serial prepareDepositPostings(DepositRequest d, DepositAccount a, context DepositPlan plan,
+Scenario prepareDepositPostings(DepositRequest d, DepositAccount a, context DepositPlan plan,
     context DepositAccounting amounts, context DepositFeePlan fee, DepositPostingLine[] lines,
     context DepositPostingTotals totals) {
     depositKernel(d, a, plan);
@@ -137,7 +137,7 @@ atomic check checkNormalCashDemoPath(CashChannel channel, DepositFeeContext feeC
     require(channel.teller && channel.channel == "Teller" && channel.transactionId == "DEP_CASH"
         && channel.channel == feeContext.channel, "UNSUPPORTED_CASH_DEMO_PATH");
 }
-Scenario serial prepareNormalCashDeposit(DepositRequest d, DepositAccount before, CashAccountControl control,
+Scenario prepareNormalCashDeposit(DepositRequest d, DepositAccount before, CashAccountControl control,
     AccountEligibility eligibility, DepositProduct product, BusinessDay day, CashChannel channel,
     CashAuthorizationPolicy authorizationPolicy, AuthorizationEvidence evidence, context AdmissionDecision admission,
     DepositFeeParty feeParty, DepositFeeContext feeContext, DepositFeeRate rate, context DepositFeePlan fee,

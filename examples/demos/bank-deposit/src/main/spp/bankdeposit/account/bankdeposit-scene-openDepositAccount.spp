@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial openDepositAccount(
+Scenario openDepositAccount(
     BankAccount,
     DepositAccount,
     AccountEligibility,

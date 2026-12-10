@@ -4,33 +4,33 @@ domain bankdeposit;
 // Account is an immutable input snapshot; plan contains proposed changes.
 
 Role DepositRequest {
-    BigDecimal(19, 2) amount;
+    decimal(19, 2) amount;
     String currency;
     int valueDate;
 }
 
 Role DepositAccount {
     String accountNumber;
-    quantum BigDecimal(19, 2) interestBase;
-    quantum BigDecimal(19, 2) frozenAmount;
-    quantum BigDecimal(19, 2) authorizedAmount;
-    quantum BigDecimal(19, 2) overdraftInterest;
-    quantum BigDecimal(19, 2) collectionInterest;
-    quantum BigDecimal(19, 2) overdraftPrincipal;
-    BigDecimal(19, 2) overdraftExposure;
+    quantum decimal(19, 2) interestBase;
+    quantum decimal(19, 2) frozenAmount;
+    quantum decimal(19, 2) authorizedAmount;
+    quantum decimal(19, 2) overdraftInterest;
+    quantum decimal(19, 2) collectionInterest;
+    quantum decimal(19, 2) overdraftPrincipal;
+    decimal(19, 2) overdraftExposure;
     LoanState loanState; // Normal, BadDebt, WrittenOff: decoded business states, not deployment flags.
 }
 
 Role DepositPlan {
-    BigDecimal(19, 2) interestPaid;
-    BigDecimal(19, 2) collectionInterestPaid;
-    BigDecimal(19, 2) principalPaid;
-    BigDecimal(19, 2) newInterestBase;
-    BigDecimal(19, 2) newAvailableBalance;
-    BigDecimal(19, 2) newOverdraftExposure;
-    BigDecimal(19, 2) newAccountBalance;
-    BigDecimal(19, 2) interestBaseIncrease;
-    BigDecimal(19, 2) interestBaseDecrease;
+    decimal(19, 2) interestPaid;
+    decimal(19, 2) collectionInterestPaid;
+    decimal(19, 2) principalPaid;
+    decimal(19, 2) newInterestBase;
+    decimal(19, 2) newAvailableBalance;
+    decimal(19, 2) newOverdraftExposure;
+    decimal(19, 2) newAccountBalance;
+    decimal(19, 2) interestBaseIncrease;
+    decimal(19, 2) interestBaseDecrease;
 }
 
 atomic check checkKernelInput(DepositRequest) {
@@ -40,7 +40,7 @@ atomic check checkKernelInput(DepositRequest) {
 atomic calculate calculateDepositPlan(DepositRequest, DepositAccount, DepositPlan) {
     boolean principalFirst = depositAccount.loanState == LoanState.BAD_DEBT
         || depositAccount.loanState == LoanState.WRITTEN_OFF;
-    BigDecimal remaining = depositRequest.amount + depositAccount.interestBase - depositAccount.frozenAmount;
+    decimal remaining = depositRequest.amount + depositAccount.interestBase - depositAccount.frozenAmount;
     depositPlan.interestPaid = 0;
     depositPlan.collectionInterestPaid = 0;
     depositPlan.principalPaid = 0;

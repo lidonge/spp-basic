@@ -43,7 +43,7 @@ atomic check verifyClampedExposureMovementExample(FinancialInverseExampleFacts e
     require(example.movement.exposureDelta == -5, "EXAMPLE_ORIGINAL_CLAMPED_EXPOSURE_DELTA");
 }
 atomic calculate forgeFinancialInverseMovementExample(context FinancialInverseExampleFacts example) { example.movement.amount = 11; }
-Scenario serial financialInverseRulesExampleRun(context FinancialInverseExampleFacts example) {
+Scenario financialInverseRulesExampleRun(context FinancialInverseExampleFacts example) {
     initializeFinancialInverseExample(example);
     configureFinancialInverseCase01(example);
     depositKernel(example.request, example.before, example.originalPlan);

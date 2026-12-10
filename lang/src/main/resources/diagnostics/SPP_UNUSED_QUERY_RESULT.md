@@ -10,7 +10,7 @@ Both queries fill the same collection. Only the second result reaches the caller
 
 ```spp
 atomic query listEntries(key Region selector, Entry[] rows);
-Scenario serial review(Region east, Region west, Entry[] rows) {
+Scenario review(Region east, Region west, Entry[] rows) {
     listEntries(east, rows);
     listEntries(west, rows);
 }

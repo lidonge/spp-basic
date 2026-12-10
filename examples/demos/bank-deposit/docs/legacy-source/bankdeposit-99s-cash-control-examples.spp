@@ -43,7 +43,7 @@ atomic calculate configureCashControlRealEstateExample(context CashControlExampl
     example.control.productKind = "RealEstate";
     example.expectedCode = "EI090";
 }
-Scenario serial cashAccountControlExampleRun(context CashControlExampleFacts example) {
+Scenario cashAccountControlExampleRun(context CashControlExampleFacts example) {
     initializeCashControlExample(example);
     checkCashAccountControl(example.control, example.eligibility);
     checkCoreCashAccount(example.control);

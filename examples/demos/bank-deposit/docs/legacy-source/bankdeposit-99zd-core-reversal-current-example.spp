@@ -5,7 +5,7 @@ atomic calculate configureCoreReversalLaterDepositExample(context CoreReversalEl
     example.fixture.cash.command.attemptId = "SOURCE-CORE-ELIGIBILITY-LATER-COMMIT";
 }
 atomic calculate prepareFrozenCoreReversalAccountExample(context CoreReversalEligibilityExample example) {
-    example.prior = copy(example.fixture.cash.observed); example.proposed = copy(example.prior);
+    example.prior = example.fixture.cash.observed.copy; example.proposed = example.prior.copy;
     example.proposed.version = example.prior.version + 1; example.proposed.eligibility.status = "Frozen";
     example.proposed.bankProfile.passbookLoss = "Written"; example.proposed.bankProfile.depositRange = "SameBranch";
     example.expectedCode = "EN111"; example.failure = null;
@@ -36,7 +36,7 @@ atomic check verifyCoreReversalPreparationNoWriteExample(CoreReversalEligibility
         "EXAMPLE_CORE_REVERSAL_CALLER_MUTATED_CANDIDATE");
 }
 atomic calculate prepareCancelledCoreReversalAccountExample(context CoreReversalEligibilityExample example) {
-    example.prior = copy(example.fixture.cash.observed); example.proposed = copy(example.prior);
+    example.prior = example.fixture.cash.observed.copy; example.proposed = example.prior.copy;
     example.proposed.version = example.prior.version + 1; example.proposed.control.cancelledOn = 20261007;
     example.request.operator.transactionPrefix = "SA01116"; example.failure = null;
 }
@@ -51,7 +51,7 @@ atomic calculate prepareCoreReversalEvidenceKeysExample(context CoreReversalElig
     example.fixture.cash.postingKey.tradeId = example.request.originalTradeId;
     example.linkKey = new CashTradeReversalLink(); example.linkKey.id = example.request.originalTradeId;
 }
-Scenario serial observeCoreReversalEvidenceExample(context CoreReversalEligibilityExample example) {
+Scenario observeCoreReversalEvidenceExample(context CoreReversalEligibilityExample example) {
     prepareCoreReversalEvidenceKeysExample(example);
     example.audits = queryCoreReversalExampleAudits(example.auditKey);
     example.originalPostings = queryCashPostingRecords(example.fixture.cash.postingKey);
@@ -59,16 +59,16 @@ Scenario serial observeCoreReversalEvidenceExample(context CoreReversalEligibili
 }
 atomic check verifyCoreReversalEvidenceUnchangedExample(CoreReversalEligibilityExample example) {
     int audits = 0;
-    for (CashAuditRecord audit : example.audits) { audits++; require(audit.event == "Committed", "EXAMPLE_CORE_PREPARATION_AUDIT_CHANGED"); }
-    int postings = 0; double debit = 0; double credit = 0;
+    for (CashAuditRecord audit : example.audits) { audits+= 1; require(audit.event == "Committed", "EXAMPLE_CORE_PREPARATION_AUDIT_CHANGED"); }
+    int postings = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.originalPostings) {
-        postings++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        postings+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     require(audits == 1 && postings == 8 && debit == 602 && credit == 602, "EXAMPLE_CORE_PREPARATION_WROTE_EVIDENCE");
     require(example.link.version == 0 && example.link.reversalId == "", "EXAMPLE_CORE_PREPARATION_SUBMITTED_REVERSAL");
 }
 
-Scenario serial coreReversalCurrentFactsExampleRun(context CoreReversalEligibilityExample example) {
+Scenario coreReversalCurrentFactsExampleRun(context CoreReversalEligibilityExample example) {
     initializeCoreReversalEligibilityExample(example); initializeCashReversalExample(example.fixture);
     prepareOrdinaryCashExample(example.fixture.cash); configureCrossBranchFeeExample(example.fixture.cash);
     configureCashReversalExample(example.fixture); configureCoreReversalEligibilityExample(example);

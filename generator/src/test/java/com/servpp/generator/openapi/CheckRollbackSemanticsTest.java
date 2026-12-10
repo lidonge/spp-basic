@@ -35,17 +35,17 @@ public class CheckRollbackSemanticsTest {
                 atomic check alwaysReject() { require(false, Fault.REJECTED); }
                 atomic update storeVoucher(Voucher);
                 atomic update storeMarker(Marker);
-                Scenario serial recordNoArgs(Voucher) { transaction { storeVoucher; alwaysReject; } }
-                Scenario serial recordDirect(Voucher) { transaction { storeVoucher; guard; } }
-                Scenario serial recordIf(Voucher) { transaction { storeVoucher; if (voucher.rejected) { guard; } } }
-                Scenario serial recordNested(Voucher, Marker) { transaction { storeVoucher; serial { guard; } storeMarker; } }
-                Scenario serial recordNestedBreak(Voucher, Marker) { transaction { storeVoucher; serial { guard,breakTransaction; } storeMarker; } }
-                Scenario serial recordOutside(Voucher) { guard; }
+                Scenario recordNoArgs(Voucher) { transaction { storeVoucher; alwaysReject; } }
+                Scenario recordDirect(Voucher) { transaction { storeVoucher; guard; } }
+                Scenario recordIf(Voucher) { transaction { storeVoucher; if (voucher.rejected) { guard; } } }
+                Scenario recordNested(Voucher, Marker) { transaction { storeVoucher; serial { guard; } storeMarker; } }
+                Scenario recordNestedBreak(Voucher, Marker) { transaction { storeVoucher; serial { guard,breakTransaction; } storeMarker; } }
+                Scenario recordOutside(Voucher) { guard; }
                 atomic check later(Voucher) { require(voucher.rejected == false, Fault.LATER); }
-                Scenario serial recordOutsideIf(Voucher) { if (voucher.rejected) { guard; } later; }
-                Scenario serial recordOutsideGuard(Voucher) { guard { guard; }; later; }
-                Scenario serial recordOutsideElse(Voucher) { if (voucher.voucherCode == "none") { later; } else { guard; } later; }
-                Scenario serial recordThenFail(Voucher, Marker) { transaction { storeVoucher; storeMarker; } }
+                Scenario recordOutsideIf(Voucher) { if (voucher.rejected) { guard; } later; }
+                Scenario recordOutsideGuard(Voucher) { guard { guard; }; later; }
+                Scenario recordOutsideElse(Voucher) { if (voucher.voucherCode == "none") { later; } else { guard; } later; }
+                Scenario recordThenFail(Voucher, Marker) { transaction { storeVoucher; storeMarker; } }
                 """);
         Files.writeString(source.resolve("ledger.app"), """
                 domain ledger;

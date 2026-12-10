@@ -106,7 +106,7 @@ public class StringOperatorsTest {
     private static final String TYPES = """
             domain rules;
             Enum Fault { BAD_TEXT } Enum Color { RED, BLUE }
-            Role T { String s; String t; String[] codes; int[] numbers; Color[] colors; Color color; BigDecimal(12,2) amount;
+            Role T { String s; String t; String[] codes; int[] numbers; Color[] colors; Color color; decimal(12,2) amount;
                      int n; boolean flag; String out; Role2 peer; Role2[] peers; }
             Role Role2 { int n; }
             """;
@@ -147,7 +147,7 @@ public class StringOperatorsTest {
     @Test public void quantumServicesRejectStringOperators() throws Exception {
         String base = """
                 domain rules;
-                Entity Slot { String owner; String kind; quantum BigDecimal(16,0) pieces; }
+                Entity Slot { String owner; String kind; quantum decimal(16,0) pieces; }
                 Role Giving short giving; Role Receiving short receiving; Role Line short line { String units; String kind; }
                 take Slot as Giving; take Slot as Receiving;
                 """;

@@ -27,8 +27,8 @@ public class SystemServicesGenerationTest {
                 Enum Fault { NEGATIVE } atomic check checkFacts(Facts) { require(input.value >= 0, Fault.NEGATIVE); }
                 atomic calculate calculateFacts(Facts) { input.value *= 2; }
                 atomic update changeFacts(Facts);
-                Scenario serial preview(Facts) { checkFacts(input); }
-                Scenario serial changeFlow(Facts) { changeFacts(input); }
+                Scenario preview(Facts) { checkFacts(input); }
+                Scenario changeFlow(Facts) { changeFacts(input); }
                 """);
         Files.writeString(source.resolve("rules.app"), "domain rules; "
                 + (idempotency == null ? "" : "system services { idempotency: " + idempotency

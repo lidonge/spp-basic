@@ -19,8 +19,8 @@ public class PersistenceGenerationTest {
                 atomic query loadStored(Stored);
                 atomic update store(Stored);
                 atomic update erase(Stored);
-                Scenario serial saveRecord(Stored) { loadStored(stored); store(stored); store(stored); }
-                Scenario serial eraseRecord(Stored) { erase(stored); }
+                Scenario saveRecord(Stored) { loadStored(stored); store(stored); store(stored); }
+                Scenario eraseRecord(Stored) { erase(stored); }
                 """);
         Files.writeString(source.resolve("rules.app"),"""
                 domain rules;

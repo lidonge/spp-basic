@@ -17,9 +17,9 @@ public class ScenarioCollectionGenerationTest {
                 domain rules;
                 Role Item short item { int value; }
                 Role Holder short holder { Item[] items; }
-                atomic calculate count(Item[], Holder) { holder.items = copy(items); }
-                Scenario serial relay(Item[], Holder) { count(items, holder); }
-                Scenario serial nested(Holder) { count(holder.items, holder); }
+                atomic calculate count(Item[], Holder) { holder.items = items.copy; }
+                Scenario relay(Item[], Holder) { count(items, holder); }
+                Scenario nested(Holder) { count(holder.items, holder); }
                 """);
         Files.writeString(source.resolve("rules.app"),"domain rules; header requestContext { unique String globalSerialNumber; } scope { local(in requestContext, out requestContext) { count; relay; idempotency business nested; } }");
         GeneratorUtil.execute(source.toFile(),root.resolve("yaml").toFile(),root.resolve("java").toFile(),"example");

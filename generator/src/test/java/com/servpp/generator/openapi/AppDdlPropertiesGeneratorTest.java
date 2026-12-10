@@ -24,7 +24,7 @@ public class AppDdlPropertiesGeneratorTest {
         SppDomain domain = compileDomain("""
                 domain catalog;
                 Entity Product{ String productId; String name; }
-                Role Goods{ String skuId; Product product; double salePrice; }
+                Role Goods{ String skuId; Product product; decimal salePrice; }
                 """, """
                 domain catalog;
                 @insideEntity(namingType="snake_case")

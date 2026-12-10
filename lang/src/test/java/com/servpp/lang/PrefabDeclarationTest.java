@@ -20,12 +20,12 @@ import static org.junit.Assert.assertTrue;
 /** The SPP {@code prefab} declaration: grammar, compiler checks with stable ids and locations, the hashed artifact. */
 public class PrefabDeclarationTest {
     private static final String FEE = "prefab decimal(18,2) feeByTier(decimal amount, decimal rate, decimal minimum) "
-            + "{ return max(roundHalfUp(amount * rate, 2), minimum); }\n";
+            + "{ return max((amount * rate).roundHalfUp(2), minimum); }\n";
     private static final String ROLES = """
             domain cashflow;
-            Role Account { quantum BigDecimal(15,2) balance; }
-            Role Bank { quantum BigDecimal(15,2) balance; }
-            Role Ask { BigDecimal(15,2) rate; BigDecimal(15,2) minimum; String tag; }
+            Role Account { quantum decimal(15,2) balance; }
+            Role Bank { quantum decimal(15,2) balance; }
+            Role Ask { decimal(15,2) rate; decimal(15,2) minimum; String tag; }
             const decimal flat = 5;
             """;
     private static final String CHARGE = """
@@ -96,7 +96,7 @@ public class PrefabDeclarationTest {
         String first = compile(FEE, CHARGE).getPrefabArtifacts().get(0).hash();
         assertEquals(first, compile(FEE, CHARGE).getPrefabArtifacts().get(0).hash());
         String reformatted = "prefab   decimal(18,2)   feeByTier ( decimal amount ,decimal rate,\n decimal minimum )\n"
-                + "{\n    return   max( roundHalfUp( (amount*rate) , 2 ),minimum ) ;\n}\n";
+                + "{\n    return   max( (amount*rate).roundHalfUp(2),minimum ) ;\n}\n";
         assertEquals(first, compile(reformatted, CHARGE).getPrefabArtifacts().get(0).hash());
         // the artifact does not depend on the declared result type or on where the declaration is
         assertEquals(first, compile(FEE.replace("decimal(18,2) feeByTier", "decimal(20,2) feeByTier"), CHARGE)
@@ -149,7 +149,7 @@ public class PrefabDeclarationTest {
     public void aBodyOtherThanOneReturnIsAWrongBodyShape() throws Exception {
         String[] bodies = {
                 "{ }", "{ return a; return a + 1; }",
-                "{ while (a > 0) a = a - 1; return a; }", "{ for (int i = 0; i < 3; i++) a = a + 1; return a; }",
+                "{ while (a > 0) a = a - 1; return a; }", "{ for (int i = 0; i < 3; i += 1) a = a + 1; return a; }",
                 "{ decimal b = a * 2; return b; }", "{ a = 3; return a; }", "{ if (a > 0) return a; }"};
         for (String body : bodies) {
             var errors = compile("prefab decimal(18,2) bad(decimal a) " + body + "\n", "").validateBusinessCalculations();

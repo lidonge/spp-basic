@@ -23,7 +23,7 @@ public class AppSyntaxMigrationTest {
                 atomic query scan(Entry, Entry[]);
                 atomic update add(Entry rowToAdd);
                 atomic update change(Entry);
-                Scenario serial insertReceipts(Receipt[]) { transaction { insertReceipt(receipts); } }
+                Scenario insertReceipts(Receipt[]) { transaction { insertReceipt(receipts); } }
                 """);
         String old = """
                 domain entries;
@@ -67,8 +67,8 @@ public class AppSyntaxMigrationTest {
                 take Selector as Entry { String id = code; }
                 atomic query findRows(Entry[]);
                 atomic query fillRows(Entry[]);
-                readonly Scenario serial read(Selector, Entry[]) { findRows; }
-                readonly Scenario serial hydrate(Entry[]) { fillRows(rows); }
+                readonly Scenario read(Selector, Entry[]) { findRows; }
+                readonly Scenario hydrate(Entry[]) { fillRows(rows); }
                 """);
         var app = Files.writeString(root.resolve("entries.app"), """
                 domain entries;

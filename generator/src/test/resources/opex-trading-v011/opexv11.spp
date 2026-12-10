@@ -18,7 +18,7 @@ Enum OrderFailure {
 
 Entity MarketAccount short market {
     String(16) symbol;
-    quantum BigDecimal(32,14) cash;
+    quantum decimal(32,14) cash;
     Position baseFee;
     Position quoteFee;
     BookQueue[] bids ordered by price unique;
@@ -27,7 +27,7 @@ Entity MarketAccount short market {
 }
 
 Role BookQueue {
-    BigDecimal(18,10) price;
+    decimal(18,10) price;
     QueueItem[] items ordered by acceptNo;
     retire when items.length == 0;
 }
@@ -36,17 +36,17 @@ Role QueueItem {
     business("Public order identifier") String(64) orderId;
     long acceptNo;
     long acceptTs;
-    BigDecimal(18,10) price;
-    BigDecimal(32,14) budget;
+    decimal(18,10) price;
+    decimal(32,14) budget;
     OrderSide side;
     TimeInForce tif;
-    BigDecimal(8,6) makerRate;
-    BigDecimal(8,6) takerRate;
+    decimal(8,6) makerRate;
+    decimal(8,6) takerRate;
     Position pay;
     Position receive;
-    quantum BigDecimal(32,14) qty;
-    quantum BigDecimal(32,14) claim;
-    quantum BigDecimal(32,14) improvement;
+    quantum decimal(32,14) qty;
+    quantum decimal(32,14) claim;
+    quantum decimal(32,14) improvement;
     retire when qty == 0 && claim == 0 && improvement == 0;
 }
 
@@ -54,30 +54,30 @@ Contract OrderRequest short request {
     business("Public order identifier") String(64) orderId;
     long acceptNo;
     long acceptTs;
-    BigDecimal(18,10) price;
-    BigDecimal(32,14) quantity;
+    decimal(18,10) price;
+    decimal(32,14) quantity;
     TimeInForce tif;
     OrderType orderType;
     boolean defaultMarketPrice;
-    BigDecimal(32,14) budget;
+    decimal(32,14) budget;
 }
 
 Contract CancelRequest short cancellation {
     String(64) trader;
     business("Public order identifier") String(64) orderId;
-    BigDecimal(18,10) price;
+    decimal(18,10) price;
     OrderSide side;
 }
 
 Contract TraderContract short rates {
-    BigDecimal(8,6) makerRate;
-    BigDecimal(8,6) takerRate;
+    decimal(8,6) makerRate;
+    decimal(8,6) takerRate;
 }
 
 Role Position short pay {
     String(64) account;
     String(64) trader;
-    quantum BigDecimal(32,14) balance;
+    quantum decimal(32,14) balance;
 }
 
 Role Settlement short settlement {
@@ -90,19 +90,19 @@ Role Market short config {
     boolean available;
     boolean limitEnabled;
     boolean marketEnabled;
-    BigDecimal(18,10) priceTick;
-    BigDecimal(32,14) quantityTick;
-    BigDecimal(32,14) minOrder;
-    BigDecimal(32,14) maxOrder;
+    decimal(18,10) priceTick;
+    decimal(32,14) quantityTick;
+    decimal(32,14) minOrder;
+    decimal(32,14) maxOrder;
 }
 
 Role Fill {
     business("Buyer order identifier") String(64) bidId;
     business("Seller order identifier") String(64) askId;
-    BigDecimal(18,10) price;
-    BigDecimal(32,14) quantity;
-    BigDecimal(32,14) buyerFee;
-    BigDecimal(32,14) sellerFee;
+    decimal(18,10) price;
+    decimal(32,14) quantity;
+    decimal(32,14) buyerFee;
+    decimal(32,14) sellerFee;
 }
 
 Role MatchReport short report {
@@ -113,7 +113,7 @@ Role MatchReport short report {
 
 Role Remainder {
     business("Public order identifier") String(64) orderId;
-    BigDecimal(32,14) quantity;
+    decimal(32,14) quantity;
 }
 
 Role CancelTicket short ticket { String(64) cancelled; }
@@ -175,7 +175,7 @@ quantum update cancelOrder(CancelRequest, MarketAccount, CancelTicket) {
         QueueItem item = level.items[orderId == cancellation.orderId].first;
         if (item != null && item.pay.trader == cancellation.trader) {
             if (item.side == OrderSide.BUY) {
-                BigDecimal remaining = -item.qty;
+                decimal remaining = -item.qty;
                 item.claim -> item.qty : remaining;
                 market.cash -> item.pay.balance : remaining * level.price;
                 if (item.improvement > 0) { item.improvement -> item.pay.balance : item.improvement; }
@@ -198,16 +198,16 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
     for (QueueItem incoming : market.fresh) {
         if (incoming.tif == TimeInForce.FOK || incoming.tif == TimeInForce.FOK_BUDGET) {
             boolean useBudget = incoming.tif == TimeInForce.FOK_BUDGET;
-            BigDecimal budgetLeft = incoming.budget;
-            BigDecimal avail = 0;
-            BigDecimal need = abs(incoming.qty);
+            decimal budgetLeft = incoming.budget;
+            decimal avail = 0;
+            decimal need = incoming.qty.abs;
             if (incoming.side == OrderSide.BUY) {
                 for (BookQueue al : market.asks[price <= incoming.price]) {
                     if (avail >= need) { break; }
                     for (QueueItem ask : al.items) {
-                        BigDecimal availableQty = ask.qty;
+                        decimal availableQty = ask.qty;
                         if (useBudget) {
-                            availableQty = min(availableQty, roundDown(budgetLeft / (al.price * config.quantityTick), 0) * config.quantityTick);
+                            availableQty = min(availableQty, (budgetLeft / (al.price * config.quantityTick)).roundDown(0) * config.quantityTick);
                             budgetLeft -= availableQty * al.price;
                         }
                         avail += availableQty;
@@ -218,9 +218,9 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
                 for (BookQueue bl : -market.bids[price >= incoming.price]) {
                     if (avail >= need) { break; }
                     for (QueueItem bid : bl.items) {
-                        BigDecimal availableQty = -bid.qty;
+                        decimal availableQty = -bid.qty;
                         if (useBudget) {
-                            availableQty = min(availableQty, roundDown(budgetLeft / (bl.price * config.quantityTick), 0) * config.quantityTick);
+                            availableQty = min(availableQty, (budgetLeft / (bl.price * config.quantityTick)).roundDown(0) * config.quantityTick);
                             budgetLeft -= availableQty * bl.price;
                         }
                         avail += availableQty;
@@ -257,23 +257,23 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
                     if (bid.qty == 0) { continue; }
                     boolean bidFirst = bid.acceptTs < ask.acceptTs
                         || (bid.acceptTs == ask.acceptTs && bid.acceptNo < ask.acceptNo);
-                    BigDecimal p = bidFirst ? bl.price : al.price;
-                    BigDecimal q = min(-bid.qty, ask.qty);
+                    decimal p = bidFirst ? bl.price : al.price;
+                    decimal q = min(-bid.qty, ask.qty);
                     boolean bidBudget = bid.tif == TimeInForce.IOC_BUDGET || bid.tif == TimeInForce.FOK_BUDGET;
                     if (bidBudget) {
-                        q = min(q, roundDown(bid.budget / (p * config.quantityTick), 0) * config.quantityTick);
+                        q = min(q, (bid.budget / (p * config.quantityTick)).roundDown(0) * config.quantityTick);
                     }
                     if (askBudget) {
-                        q = min(q, roundDown(ask.budget / (p * config.quantityTick), 0) * config.quantityTick);
+                        q = min(q, (ask.budget / (p * config.quantityTick)).roundDown(0) * config.quantityTick);
                     }
                     if (q == 0) { continue; }
-                    BigDecimal buyerFee = roundUp(q * (bidFirst ? bid.makerRate : bid.takerRate), config.baseScale);
-                    BigDecimal sellerFee = roundUp(q * p * (bidFirst ? ask.takerRate : ask.makerRate), config.quoteScale);
+                    decimal buyerFee = (q * (bidFirst ? bid.makerRate : bid.takerRate)).roundUp(config.baseScale);
+                    decimal sellerFee = (q * p * (bidFirst ? ask.takerRate : ask.makerRate)).roundUp(config.quoteScale);
                     ask.qty -> bid.qty : q;
                     bid.claim -> bid.receive.balance : q - buyerFee;
                     bid.claim -> market.baseFee.balance : buyerFee;
-                    BigDecimal askNotional = q * al.price;
-                    BigDecimal feeFromClaim = min(sellerFee, askNotional);
+                    decimal askNotional = q * al.price;
+                    decimal feeFromClaim = min(sellerFee, askNotional);
                     ask.claim -> ask.receive.balance : askNotional - feeFromClaim;
                     ask.claim -> market.quoteFee.balance : feeFromClaim;
                     if (p < bl.price) { market.cash -> bid.improvement : q * (bl.price - p); }
@@ -281,7 +281,7 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
                         bid.improvement -> bid.pay.balance : bid.improvement;
                     }
                     if (p > al.price) {
-                        BigDecimal feeFromCash = sellerFee - feeFromClaim;
+                        decimal feeFromCash = sellerFee - feeFromClaim;
                         market.cash -> ask.receive.balance : q * (p - al.price) - feeFromCash;
                         if (feeFromCash > 0) { market.cash -> market.quoteFee.balance : feeFromCash; }
                     }
@@ -312,7 +312,7 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
         if ((ioc || fok) && incoming.qty != 0) {
             Remainder rest = new Remainder();
             rest.orderId = incoming.orderId;
-            rest.quantity = abs(incoming.qty);
+            rest.quantity = incoming.qty.abs;
             if (ioc) { report.canceled += rest; } else { report.killed += rest; }
             if (incoming.side == OrderSide.BUY) {
                 incoming.claim -> incoming.qty : rest.quantity;
@@ -344,7 +344,7 @@ atomic check checkOrderMarket(OrderRequest, Market) {
     require(request.quantity != null, OrderFailure.SIZE_REQUIRED);
     require(request.price != null || request.orderType == OrderType.MARKET, OrderFailure.SIZE_REQUIRED);
     // The gateway checks a missing market price as zero before using the execution limit.
-    BigDecimal value = 0;
+    decimal value = 0;
     if (request.price != null && request.defaultMarketPrice != true) { value = request.quantity * request.price; }
     require(value >= config.minOrder, OrderFailure.BELOW_MIN_ORDER);
     require(value <= config.maxOrder, OrderFailure.ABOVE_MAX_ORDER);
@@ -365,7 +365,7 @@ atomic check checkMarketPrecision(Market) {
         OrderFailure.PRECISION_UNSUPPORTED);
 }
 
-Scenario serial openMarket(Market) {
+Scenario openMarket(Market) {
     transaction {
         checkMarketPrecision(config), breakTransaction;
     }
@@ -401,7 +401,7 @@ atomic check checkCanceled(CancelTicket) {
 
 // Order entry only; reconcile is its own transaction, scheduled by the APP
 // (schedule reconcile after recordBuy, recordSell;). Fills, cancels and kills arrive in MatchReport.
-Scenario serial submitBuy(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
+Scenario submitBuy(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
     transaction {
         marketBuyLimit(request);
         checkOrderMarket(request, config), breakTransaction;
@@ -413,7 +413,7 @@ Scenario serial submitBuy(OrderRequest, TraderContract, Position, Settlement, Ma
     }
 }
 
-Scenario serial submitSell(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
+Scenario submitSell(OrderRequest, TraderContract, Position, Settlement, MarketAccount, Market) {
     transaction {
         marketSellLimit(request, config);
         checkOrderMarket(request, config), breakTransaction;
@@ -425,7 +425,7 @@ Scenario serial submitSell(OrderRequest, TraderContract, Position, Settlement, M
     }
 }
 
-Scenario serial submitCancel(CancelRequest, MarketAccount, CancelTicket) {
+Scenario submitCancel(CancelRequest, MarketAccount, CancelTicket) {
     transaction {
         cancelOrder(cancellation, market, ticket) bounds { market.cash: [null, null]; };
         checkCanceled(ticket), breakTransaction;

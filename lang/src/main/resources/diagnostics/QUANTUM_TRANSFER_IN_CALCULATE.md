@@ -12,7 +12,7 @@ quantum update settle(Payer, Recipient) {
     payer.balance -> recipient.balance : 5;
 }
 
-Scenario serial pay(Payer, Recipient) {
+Scenario pay(Payer, Recipient) {
     transaction {
         settle(payer, recipient) bounds { payer.balance: [0, null]; };
     }

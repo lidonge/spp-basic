@@ -15,7 +15,7 @@ Enum FundsError {
     ACCOUNT_NOT_FOUND: "FX004", ACCOUNT_NOT_OWNED: "FX005", ACCOUNT_ASSET: "FX006"
 }
 
-Entity Position { String(24) account; String(24) trader; String(8) asset; quantum BigDecimal(30,10) balance; }
+Entity Position { String(24) account; String(24) trader; String(8) asset; quantum decimal(30,10) balance; }
 Role PayPosition short pay;
 Role ReceivePosition short receive;
 Role FeeQuoteAccount short feeQuote;
@@ -29,10 +29,10 @@ Entity Market short market {
     String(16) symbol;
     String(8) paymentAsset;
     String(8) commodityAsset;
-    BigDecimal(20,10) priceTick;
-    BigDecimal(20,10) quantityTick;
-    BigDecimal(30,10) minOrder;
-    BigDecimal(30,10) maxOrder;
+    decimal(20,10) priceTick;
+    decimal(20,10) quantityTick;
+    decimal(30,10) minOrder;
+    decimal(30,10) maxOrder;
     boolean available;
     boolean limitEnabled;
     boolean marketEnabled;
@@ -44,9 +44,9 @@ Entity Market short market {
 }
 Entity TraderContract short contract {
     String(24) trader;
-    BigDecimal(30,10) creditLine;
-    BigDecimal(8,6) makerRate;
-    BigDecimal(8,6) takerRate;
+    decimal(30,10) creditLine;
+    decimal(8,6) makerRate;
+    decimal(8,6) takerRate;
 }
 Entity BookOrder short rest, placed {
     String(16) market;
@@ -56,14 +56,14 @@ Entity BookOrder short rest, placed {
     OrderSide side;
     boolean live;
     OrderStatus status;
-    BigDecimal(30,10) price;
-    BigDecimal(30,10) remaining;
-    BigDecimal(30,10) filled;
-    BigDecimal(30,10) improvement;
-    BigDecimal(8,6) makerRate;
+    decimal(30,10) price;
+    decimal(30,10) remaining;
+    decimal(30,10) filled;
+    decimal(30,10) improvement;
+    decimal(8,6) makerRate;
     Position pay;
     Position receive;
-    quantum BigDecimal(30,10) held;
+    quantum decimal(30,10) held;
 }
 
 Role MakerOrder short maker, makers;
@@ -75,9 +75,9 @@ Contract OrderRequest short request {
     String(24) payAccount;
     String(24) receiveAccount;
     TimeInForce tif;
-    BigDecimal(30,10) quantity;
-    BigDecimal(30,10) price;
-    BigDecimal(30,10) budget;
+    decimal(30,10) quantity;
+    decimal(30,10) price;
+    decimal(30,10) budget;
     business("Exchange order identifier") String(64) orderId;
 }
 Role OrderPlan short plan {
@@ -85,14 +85,14 @@ Role OrderPlan short plan {
     OrderSide makerSide;
     boolean buy;
     boolean live;
-    BigDecimal(30,10) bound;
+    decimal(30,10) bound;
 }
 Role OrderFill short fill {
     business("Resting order identifier") String(64) makerOrderId;
-    BigDecimal(30,10) price;
-    BigDecimal(30,10) quantity;
-    BigDecimal(30,10) amount;
-    BigDecimal(30,10) fee;
+    decimal(30,10) price;
+    decimal(30,10) quantity;
+    decimal(30,10) amount;
+    decimal(30,10) fee;
     String(8) feeAsset;
 }
 Role OrderTicket short ticket {
@@ -100,7 +100,7 @@ Role OrderTicket short ticket {
     String(24) owner;
     business("Exchange order identifier") String(64) orderId;
     OrderStatus status;
-    BigDecimal(30,10) remaining;
+    decimal(30,10) remaining;
     boolean truncated;
     OrderFill[] fills;
 }
@@ -128,7 +128,7 @@ atomic check checkLimitOrder(OrderRequest, Market) {
     require(market.limitEnabled, OrderError.TYPE_NOT_ALLOWED);
     require(request.quantity != null && request.price != null, OrderError.SIZE_REQUIRED);
     require(request.budget == null, OrderError.SIZE_AMBIGUOUS);
-    BigDecimal value = request.quantity * request.price;
+    decimal value = request.quantity * request.price;
     require(value >= market.minOrder, OrderError.BELOW_MIN_ORDER);
     require(value <= market.maxOrder, OrderError.ABOVE_MAX_ORDER);
 }
@@ -160,7 +160,7 @@ atomic calculate derivePlan(OrderRequest, Market, PayPosition, OrderPlan) {
 
 // Check the full limit commitment before ticks/TIF, even if the crossing price is better.
 atomic check checkFunding(OrderRequest, OrderPlan, TraderContract, PayPosition) {
-    BigDecimal commitment = request.quantity;
+    decimal commitment = request.quantity;
     if (plan.buy) { commitment = commitment * request.price; }
     require(commitment <= pay.balance + contract.creditLine, OrderError.INSUFFICIENT_FUNDS);
 }
@@ -172,21 +172,21 @@ atomic check checkTif(OrderRequest) {
     require(request.tif == TimeInForce.GTC || request.tif == TimeInForce.IOC, OrderError.TIF_UNSUPPORTED);
 }
 prefab decimal(30,10) feeUp(decimal received, decimal rate, decimal places) {
-    return roundUp(received * rate, places);
+    return (received * rate).roundUp(places);
 }
 
 quantum update matchOrder(OrderPlan, OrderRequest, Market, TraderContract, PayPosition, ReceivePosition,
         FeeQuoteAccount, FeeBaseAccount, MakerOrder[], BookOrder[], OrderTicket) {
-    BigDecimal left = request.quantity;
+    decimal left = request.quantity;
     ticket.fills = new OrderFill[] {};
-    BigDecimal spent = 0;
+    decimal spent = 0;
     long fills = 0;
     MakerOrder[] touched = new MakerOrder[] {};
     for (MakerOrder maker : makers) {
         if (left == 0) { break; }
-        BigDecimal qty = left;
+        decimal qty = left;
         if (maker.remaining < qty) { qty = maker.remaining; }
-        BigDecimal amount = qty * maker.price;
+        decimal amount = qty * maker.price;
         OrderFill fill = new OrderFill();
         fill.makerOrderId = maker.orderId;
         fill.price = maker.price;
@@ -194,8 +194,8 @@ quantum update matchOrder(OrderPlan, OrderRequest, Market, TraderContract, PayPo
         fill.amount = amount;
 
         if (plan.buy) {
-            BigDecimal makerFee = feeUp(amount, maker.makerRate, market.quoteScale);
-            BigDecimal takerFee = feeUp(qty, contract.takerRate, market.baseScale);
+            decimal makerFee = feeUp(amount, maker.makerRate, market.quoteScale);
+            decimal takerFee = feeUp(qty, contract.takerRate, market.baseScale);
             pay.balance -> maker.receive.balance : amount - makerFee;
             pay.balance -> feeQuote.balance : makerFee;
             maker.held -> receive.balance : qty - takerFee;
@@ -203,8 +203,8 @@ quantum update matchOrder(OrderPlan, OrderRequest, Market, TraderContract, PayPo
             fill.fee = takerFee;
             fill.feeAsset = market.commodityAsset;
         } else {
-            BigDecimal makerFee = feeUp(qty, maker.makerRate, market.baseScale);
-            BigDecimal takerFee = feeUp(amount, contract.takerRate, market.quoteScale);
+            decimal makerFee = feeUp(qty, maker.makerRate, market.baseScale);
+            decimal takerFee = feeUp(amount, contract.takerRate, market.quoteScale);
             pay.balance -> maker.receive.balance : qty - makerFee;
             pay.balance -> feeBase.balance : makerFee;
             maker.held -> receive.balance : amount - takerFee;
@@ -216,7 +216,7 @@ quantum update matchOrder(OrderPlan, OrderRequest, Market, TraderContract, PayPo
             fill.fee = takerFee;
             fill.feeAsset = market.paymentAsset;
         }
-        ticket.fills = append(ticket.fills, fill);
+        ticket.fills += fill;
         maker.remaining = maker.remaining - qty;
         maker.filled = maker.filled + qty;
         if (maker.remaining == 0) {
@@ -225,7 +225,7 @@ quantum update matchOrder(OrderPlan, OrderRequest, Market, TraderContract, PayPo
         } else {
             maker.status = OrderStatus.PARTIALLY_FILLED;
         }
-        touched = append(touched, maker);
+        touched += maker;
         left = left - qty;
         spent = spent + amount;
         fills = fills + 1;
@@ -264,7 +264,7 @@ quantum update matchOrder(OrderPlan, OrderRequest, Market, TraderContract, PayPo
             }
         }
     }
-    placed = append(placed, order);
+    placed += order;
     ticket.symbol = market.symbol;
     ticket.owner = request.trader;
     ticket.status = order.status;
@@ -297,7 +297,7 @@ quantum update refundResting(OrderRequest, BookOrder, OrderTicket) {
     rest.status = OrderStatus.CANCELED;
 }
 
-Scenario serial placeLimitOrder(OrderRequest, Market, TraderContract, PayPosition, ReceivePosition,
+Scenario placeLimitOrder(OrderRequest, Market, TraderContract, PayPosition, ReceivePosition,
         FeeQuoteAccount, FeeBaseAccount, OrderPlan, MakerOrder[],
         BookOrder[], OrderTicket) {
     transaction {
@@ -331,7 +331,7 @@ Scenario serial placeLimitOrder(OrderRequest, Market, TraderContract, PayPositio
 
 // This LOCAL profile supports limit orders.
 atomic check checkMarketOrderSupport(Market) { require(false, OrderError.TYPE_NOT_ALLOWED); }
-Scenario serial placeMarketOrder(OrderRequest, Market, OrderTicket) {
+Scenario placeMarketOrder(OrderRequest, Market, OrderTicket) {
     transaction {
         findMarket(market, request);
         checkMarketKnown(market),breakTransaction;
@@ -339,7 +339,7 @@ Scenario serial placeMarketOrder(OrderRequest, Market, OrderTicket) {
     }
 }
 
-Scenario serial cancelOrder(OrderRequest, Market, BookOrder, OrderTicket) {
+Scenario cancelOrder(OrderRequest, Market, BookOrder, OrderTicket) {
     transaction {
         findMarket(market, request);
         checkMarketKnown(market),breakTransaction;
@@ -349,9 +349,9 @@ Scenario serial cancelOrder(OrderRequest, Market, BookOrder, OrderTicket) {
         updateResting(rest);
     }
 }
-Entity Asset short asset { String(8) code; BigDecimal(2,0) scale; }
-Entity Gateway short gateway { String(8) asset; quantum BigDecimal(30,10) balance; }
-Contract FundsRequest short funds { String(24) trader; String(24) account; String(8) asset; BigDecimal(30,10) amount; }
+Entity Asset short asset { String(8) code; decimal(2,0) scale; }
+Entity Gateway short gateway { String(8) asset; quantum decimal(30,10) balance; }
+Contract FundsRequest short funds { String(24) trader; String(24) account; String(8) asset; decimal(30,10) amount; }
 
 atomic query findAsset(Asset, FundsRequest);
 atomic query findPosition(Position, FundsRequest);
@@ -360,7 +360,7 @@ atomic query findGateway(Gateway, FundsRequest);
 atomic check checkFundsAmount(FundsRequest, Asset) {
     require(asset, FundsError.ASSET_UNKNOWN);
     require(funds.amount > 0, FundsError.AMOUNT_INVALID);
-    require(roundDown(funds.amount, asset.scale) == funds.amount, FundsError.AMOUNT_PRECISION);
+    require(funds.amount.roundDown(asset.scale) == funds.amount, FundsError.AMOUNT_PRECISION);
 }
 atomic check checkFundsAccount(FundsRequest, Position) {
     require(position, FundsError.ACCOUNT_NOT_FOUND);
@@ -374,7 +374,7 @@ quantum update creditDeposit(FundsRequest, Gateway, Position) {
 quantum update debitWithdrawal(FundsRequest, Position, Gateway) {
     Position.balance -> Gateway.balance : FundsRequest.amount;
 }
-Scenario serial deposit(FundsRequest, Asset, Gateway, Position) {
+Scenario deposit(FundsRequest, Asset, Gateway, Position) {
     transaction {
         findAsset(asset, funds);
         checkFundsAmount(funds, asset),breakTransaction;
@@ -384,7 +384,7 @@ Scenario serial deposit(FundsRequest, Asset, Gateway, Position) {
         creditDeposit(funds, gateway, position) bounds { gateway.balance: [null, null]; };
     }
 }
-Scenario serial withdraw(FundsRequest, Asset, Gateway, Position) {
+Scenario withdraw(FundsRequest, Asset, Gateway, Position) {
     transaction {
         findAsset(asset, funds);
         checkFundsAmount(funds, asset),breakTransaction;

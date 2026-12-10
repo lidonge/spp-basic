@@ -20,8 +20,8 @@ atomic update saveView(EntryView);
 atomic update reviseView(EntryView);
 atomic update deleteView(EntryView);
 atomic calculate makeRevision(Entry) { item.detail = "updated"; }
-Scenario serial addProjected(Entry) { transaction { saveView(item); } }
-Scenario serial updateProjected(Entry) { transaction { findEntry; makeRevision; reviseView(item); } }
-Scenario serial deleteProjected(Entry) { transaction { deleteView(item); } }
-readonly Scenario serial readRange(Cursor, EntryView[]) { scan; }
-readonly Scenario serial readCodes(Filter, EntryView[]) { choose; }
+Scenario addProjected(Entry) { transaction { saveView(item); } }
+Scenario updateProjected(Entry) { transaction { findEntry; makeRevision; reviseView(item); } }
+Scenario deleteProjected(Entry) { transaction { deleteView(item); } }
+readonly Scenario readRange(Cursor, EntryView[]) { scan; }
+readonly Scenario readCodes(Filter, EntryView[]) { choose; }

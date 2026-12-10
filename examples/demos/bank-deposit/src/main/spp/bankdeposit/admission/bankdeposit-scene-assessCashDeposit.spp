@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial assessCashDeposit(
+Scenario assessCashDeposit(
     DepositRequest,
     AccountEligibility,
     DepositProduct,

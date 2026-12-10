@@ -13,7 +13,7 @@ public class ScenarioFailureGenerationTest {
             domain rules;
             Contract Values short values { int amount; }
             atomic update write(Values);
-            Scenario serial run(Values) {
+            Scenario run(Values) {
                 transaction { write(values); }
             }
             """);

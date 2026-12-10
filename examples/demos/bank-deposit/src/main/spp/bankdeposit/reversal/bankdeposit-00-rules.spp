@@ -2,15 +2,15 @@ domain bankdeposit;
 
 Role DepositReversalCapacity {
     boolean overdraftPermitted;
-    BigDecimal(19, 2) overdraftLimit;
+    decimal(19, 2) overdraftLimit;
 }
 
 Role CashReversalMetadataPlan {
     int detailCount;
     int lastTransactionDate;
-    BigDecimal(19, 2) cashDepositedToday;
-    BigDecimal(25, 2) normalProduct;
-    BigDecimal(25, 2) actualProduct;
+    decimal(19, 2) cashDepositedToday;
+    decimal(25, 2) normalProduct;
+    decimal(25, 2) actualProduct;
     boolean reverseInstitutionLimit;
 }
 
@@ -34,7 +34,7 @@ atomic check checkOriginalCashMovement(CashDepositAgreement) {
 }
 
 atomic check checkCashReversalCapacity(DepositAccount, CashDepositAgreement, DepositReversalCapacity) {
-    BigDecimal available = max(
+    decimal available = max(
         0,
         depositAccount.interestBase - depositAccount.frozenAmount - depositAccount.authorizedAmount
     );
@@ -45,7 +45,7 @@ atomic check checkCashReversalCapacity(DepositAccount, CashDepositAgreement, Dep
             - available),
         RejectionCode.ES020
     );
-    BigDecimal interestBase = depositAccount.interestBase - cashDepositAgreement.interestBaseDelta;
+    decimal interestBase = depositAccount.interestBase - cashDepositAgreement.interestBaseDelta;
     require(interestBase >= 0, RejectionCode.EN249);
     require(
         !(interestBase > 0
@@ -173,19 +173,19 @@ atomic check checkOriginalSettlementAccounts(
     );
 }
 
-readonly Scenario serial assessCashReversalFunding(DepositAccount, CashDepositAgreement, DepositReversalCapacity) {
+readonly Scenario assessCashReversalFunding(DepositAccount, CashDepositAgreement, DepositReversalCapacity) {
     checkOriginalCashMovement;
     checkCashReversalCapacity;
 }
 
-readonly Scenario serial previewCashReversalMetadata(
+readonly Scenario previewCashReversalMetadata(
     CashDepositAgreement, CashReversalAgreement, AccountEligibility, DepositAccrualState, CashReversalMetadataPlan
 ) {
     checkCashReversalFacts;
     calculateBankDepositCashReversalMetadata;
 }
 
-readonly Scenario serial quoteCashReversal(CashDepositAgreement, CashReversalAgreement, CashReversalMetadataPlan) {
+readonly Scenario quoteCashReversal(CashDepositAgreement, CashReversalAgreement, CashReversalMetadataPlan) {
     checkOriginalCashMovement;
     prepareCashReversalAgreement;
 }

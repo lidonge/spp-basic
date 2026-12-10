@@ -47,7 +47,7 @@ public class ParticipantTypeLintTest {
                 Enum Mode { A, B }
                 Enum Failure { X:"E1" }
                 atomic query listOperators(key Operator selector, Operator[] rows);
-                atomic check checkValues(String first, String second, int a, int b, BigDecimal(9,2) c, BigDecimal(9,2) d) { }
+                atomic check checkValues(String first, String second, int a, int b, decimal(9,2) c, decimal(9,2) d) { }
                 atomic check checkEnums(Mode a, Mode b, Failure c, Failure d) { }
                 Scenario release(Registrar registrar, Releaser releaser) { }
                 Scenario distinctShapes(Operator[] one, Operator[][] two, Operator single) { }

@@ -36,8 +36,8 @@ atomic calculate initializeDepositCashReport(context DepositCashReportExample ex
         new DepositReportTradeEvidence(), new DepositReportTradeEvidence(), new DepositReportTradeEvidence() };
     example.report.candidates = new DepositReportCandidateEvidence[] {
         new DepositReportCandidateEvidence(), new DepositReportCandidateEvidence() };
-    int slot = 1; for (DepositReportTradeEvidence evidence : example.report.actualTrades) { evidence.slot = slot; slot++; }
-    slot = 1; for (DepositReportCandidateEvidence evidence : example.report.candidates) { evidence.slot = slot; slot++; }
+    int slot = 1; for (DepositReportTradeEvidence evidence : example.report.actualTrades) { evidence.slot = slot; slot+= 1; }
+    slot = 1; for (DepositReportCandidateEvidence evidence : example.report.candidates) { evidence.slot = slot; slot+= 1; }
     example.tradeKey = new CashDepositTrade(); example.postingKey = new CashPostingRecord(); example.historyKey = new CashAuditRecord();
     example.slot = 1;
 }
@@ -51,12 +51,12 @@ atomic calculate captureDepositCashReportTrade(context DepositCashReportExample 
     require(example.trade != null, "REPORT_MISSING_ACTUAL_TRADE");
     for (DepositReportTradeEvidence evidence : example.report.actualTrades) {
         if (evidence.slot == example.slot) {
-            evidence.trade = copy(example.trade); evidence.postings = copy(example.postings); evidence.history = copy(example.history);
+            evidence.trade = example.trade.copy; evidence.postings = example.postings.copy; evidence.history = example.history.copy;
         }
     }
-    example.slot++;
+    example.slot+= 1;
 }
-Scenario serial readDepositCashReportTrade(context DepositCashReportExample example) {
+Scenario readDepositCashReportTrade(context DepositCashReportExample example) {
     selectDepositCashReportQuery(example);
     example.trade = queryCashDepositTrade(example.tradeKey);
     example.postings = queryCashPostingRecords(example.postingKey);

@@ -76,7 +76,7 @@ atomic check verifyAmount(Facts) {
     require(Facts.amount == 14, "The amount must be 14");
 }
 
-readonly Scenario serial preview(Facts) {
+readonly Scenario preview(Facts) {
     prepare;
     twice;
     verifyAmount;
@@ -244,7 +244,7 @@ Read its files in this order:
 The revision scenario is:
 
 ```spp
-Scenario serial reviseRecord(Entry, Revision) {
+Scenario reviseRecord(Entry, Revision) {
     findEntry;
     applyRevision;
     transaction { updateEntry; }
@@ -295,10 +295,10 @@ take Selection as Book { String code = requestedCode; }
 take Publication as Book { mapsame; }
 const int CURRENT_EDITION = 3;
 
-Scenario serial readSelectedBook(Book, Selection, Publication) {
+Scenario readSelectedBook(Book, Selection, Publication) {
     findBook by Selection, Publication;
 }
-Scenario serial readCurrentBook(Book, Selection) {
+Scenario readCurrentBook(Book, Selection) {
     findBook by Selection, Publication.edition = CURRENT_EDITION;
 }
 ```
@@ -326,8 +326,8 @@ target fact from source facts, named constants, and pure operators.
 ```spp
 const String DEBIT_MARK = "D";
 const String POSTED = "POSTED";
-Entity Entry short entry { String id; String direction; BigDecimal amount; }
-Role Line { String id; BigDecimal debitAmount; String status; }
+Entity Entry short entry { String id; String direction; decimal amount; }
+Role Line { String id; decimal debitAmount; String status; }
 Contract Page short page { Line[] lines; }
 take Entry as Line {
     mapsame;
@@ -337,7 +337,7 @@ take Entry as Line {
 atomic calculate addLine(Entry, Page) {
     Line line = entry;
     line.status = POSTED;
-    page.lines = append(page.lines, line);
+    page.lines += line;
 }
 ```
 
@@ -382,7 +382,7 @@ take BusinessCalendar as AccountMaintenance { mapsame; }
 atomic calculate stampAccount(AccountMaintenance)
     by PostingRequest, BusinessCalendar, self(channel);
 
-Scenario serial preparePosting(PostingRequest, BusinessCalendar, Account) {
+Scenario preparePosting(PostingRequest, BusinessCalendar, Account) {
     stampAccount(account);
 }
 ```
@@ -433,7 +433,7 @@ Entity Operator {
 Role LossRegisteringOperator short registrar;
 Role LossReleasingOperator short releaser;
 
-Scenario serial readLossOperators(LossRegisteringOperator, LossReleasingOperator) {
+Scenario readLossOperators(LossRegisteringOperator, LossReleasingOperator) {
     findLossRegisteringOperator by registrar.operatorNumber = "R1";
     findLossReleasingOperator by releaser.operatorNumber = "R2";
 }
@@ -479,11 +479,11 @@ division in the calculation.
 
 ```spp
 Role AccrualBasis {
-    BigDecimal(15,2) amount;
-    BigDecimal(15,2) unit;
+    decimal(15,2) amount;
+    decimal(15,2) unit;
 }
 Role AccrualResult {
-    BigDecimal(15,0,DOWN) qualifiedUnits;
+    decimal(15,0,DOWN) qualifiedUnits;
 }
 atomic calculate accrue(AccrualBasis, AccrualResult) {
     AccrualResult.qualifiedUnits = AccrualBasis.amount / AccrualBasis.unit;
@@ -537,13 +537,13 @@ SPP has no string functions. Text is handled with a few operators:
 
 ```spp
 Enum RejectionCode { INVALID_PERCENTAGE }
-Role Pct { String text; BigDecimal(40,0,DOWN) base; BigDecimal(40,0,DOWN) amount; }
+Role Pct { String text; decimal(40,0,DOWN) base; decimal(40,0,DOWN) amount; }
 atomic check validPercentage(Pct) {
     require(Pct.text.isDigital, RejectionCode.INVALID_PERCENTAGE);
-    require(#Pct.text >= 0 && #Pct.text <= 100 && roundDown(#Pct.text, 2) == #Pct.text,
+    require(#Pct.text >= 0 && #Pct.text <= 100 && (#Pct.text).roundDown(2) == #Pct.text,
             RejectionCode.INVALID_PERCENTAGE);
 }
-atomic calculate applyPercentage(Pct) { Pct.amount = ceil(Pct.base * #Pct.text / 100); }
+atomic calculate applyPercentage(Pct) { Pct.amount = (Pct.base * #Pct.text / 100).ceil; }
 ```
 
 - `s.isDigital` is true for plain ASCII decimals such as `-12.50`. `#s` is the
@@ -586,7 +586,7 @@ quantum update the collections of positions and loop over the lines. Each
 iteration is one conserved transfer, the whole slip is all-or-none.
 
 ```spp
-Entity Slot { String owner; String kind; quantum BigDecimal(16,0) pieces; }
+Entity Slot { String owner; String kind; quantum decimal(16,0) pieces; }
 Role Giving short giving, givings;
 Role Receiving short receiving, receivings;
 take Slot as Giving;

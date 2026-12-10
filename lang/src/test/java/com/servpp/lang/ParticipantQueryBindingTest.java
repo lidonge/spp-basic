@@ -99,7 +99,7 @@ public class ParticipantQueryBindingTest {
         parse(project,"domain accounts; Role Account { String email; }", ".spp");
         parse(project,"domain membership; Reference Account from accounts.Account { String email; } "
                 + "Contract Membership { Account holder; } atomic query listMemberships(key Account, Membership[]); "
-                + "Scenario serial readMembership(Membership) { findMembership; }", ".spp");
+                + "Scenario readMembership(Membership) { findMembership; }", ".spp");
         parse(project,"domain accounts; tables roles { table ACCOUNTS(Account) { primarykey(Account.email); } } "
                 + "scope { local {} } phy { repository records { adapter jdbcObjectRepository; config default = true; "
                 + "config datasourceUrl = \"jdbc:h2:mem:foreign-key\"; config driverClassName = \"org.h2.Driver\"; } }", ".app");
@@ -119,7 +119,7 @@ public class ParticipantQueryBindingTest {
         var project=new SppProject();
         parse(project,"domain accounts; Enum Fault { INACTIVE } Role Account { boolean active; } atomic check checkActive(Account) { require(Account.active, Fault.INACTIVE); }", ".spp");
         parse(project,"domain teams; Reference Account from accounts.Account { boolean active; } atomic check checkActive(Account); "
-                + "Scenario serial verify(Account) { checkActive; }", ".spp");
+                + "Scenario verify(Account) { checkActive; }", ".spp");
         parse(project,"domain accounts; scope { local {} }", ".app");
         parse(project,"domain teams; bind checkActive to accounts.checkActive; scope { local {} }", ".app");
         var errors=DomainDeploymentValidator.validate(project);
@@ -130,7 +130,7 @@ public class ParticipantQueryBindingTest {
 
     @Test(timeout=3000) public void cyclicDelegationIsRejectedWithoutHangingRouteValidation() throws Exception {
         var project=new SppProject();
-        parse(project,"domain left; Role Value { String text; } atomic calculate loop(Value); Scenario serial run(Value) { loop; }", ".spp");
+        parse(project,"domain left; Role Value { String text; } atomic calculate loop(Value); Scenario run(Value) { loop; }", ".spp");
         parse(project,"domain right; Reference Value from left.Value { String text; } atomic calculate loop(Value);", ".spp");
         parse(project,"domain left; application sample { deploy left; deploy right; } bind loop to right.loop; scope { local {} }", ".app");
         parse(project,"domain right; bind loop to left.loop; scope { local {} }", ".app");
@@ -143,7 +143,7 @@ public class ParticipantQueryBindingTest {
         parse(project,"domain accounts; Contract Approval { String receipt; }", ".spp");
         parse(project,"domain consumer; Reference Approval from accounts.Approval { String receipt; } "
                 + "Role Value { String code; int amount; } atomic update updateValue(Value); "
-                + "Scenario serial apply(Value, Approval) { transaction { updateValue; } }", ".spp");
+                + "Scenario apply(Value, Approval) { transaction { updateValue; } }", ".spp");
         parse(project,"domain accounts; scope { local {} }", ".app");
         parse(project,"domain consumer; tables roles { table VALUES_TABLE(Value) { primarykey(Value.code); } } "
                 + "scope { local {} } phy { repository records { adapter jdbcObjectRepository; config default = true; "

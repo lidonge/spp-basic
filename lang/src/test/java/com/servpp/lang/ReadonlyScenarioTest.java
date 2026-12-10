@@ -32,11 +32,11 @@ public class ReadonlyScenarioTest {
 
     @Test public void acceptsReadsChecksAndCalculationsBeforeAndAfterOtherDeclarations() throws Exception {
         var domain = compile("""
-                readonly Scenario serial preview(Entry entry) {
+                readonly Scenario preview(Entry entry) {
                     read(entry);
                     enough(entry) { project(entry); };
                 }
-                Scenario serial ordinary(Entry entry) { read(entry); }
+                Scenario ordinary(Entry entry) { read(entry); }
                 readonly Scenario parallel another(Entry entry) { read(entry); }
                 """);
         var errors = domain.validateAppDeclarations();
@@ -61,7 +61,7 @@ public class ReadonlyScenarioTest {
                 quantum update move(Funds funds) {
                     funds.debit -> funds.credit : 1;
                 }
-                readonly Scenario serial preview(Funds funds) { move(funds); }
+                readonly Scenario preview(Funds funds) { move(funds); }
                 """);
         var errors = domain.validateAppDeclarations();
         assertTrue(errors.toString(), errors.contains("readonly Scenario preview cannot call quantum service move."));
@@ -76,16 +76,16 @@ public class ReadonlyScenarioTest {
     }
 
     private void rejects(String body, String diagnostic) throws IOException {
-        var domain = compile("readonly Scenario serial preview(Entry entry, Entry alternate) {" + body + "}");
+        var domain = compile("readonly Scenario preview(Entry entry, Entry alternate) {" + body + "}");
         var errors = domain.validateAppDeclarations();
         assertTrue(errors.toString(), errors.stream().anyMatch(error ->
                 error.startsWith("readonly Scenario preview ") && error.contains(diagnostic)));
     }
 
     @Test public void rejectsUnknownModifiersAndUnsupportedSyntax() {
-        String valid = "Scenario serial ordinary(Entry entry) { read(entry); }\n";
+        String valid = "Scenario ordinary(Entry entry) { read(entry); }\n";
         for (String invalid : new String[]{
-                "unknown Scenario serial preview(Entry entry) {}",
+                "unknown Scenario preview(Entry entry) {}",
                 "readonly unknown Scenario preview(Entry entry) {}",
                 "readonly Scenario unknown preview(Entry entry) {}",
                 "readonly Scenario preview(Entry entry Entry alternate) {}",
@@ -102,11 +102,11 @@ public class ReadonlyScenarioTest {
 
     @Test public void rejectsCallsAndArgumentsThatCannotBeGenerated() throws Exception {
         var domain = compile("""
-                Scenario serial unknownService(Entry entry) { missing(entry); }
-                Scenario serial nonService(Entry entry) { Entry(entry); }
-                Scenario serial redundantArgument(Entry entry) { read(entry, entry); }
-                Scenario serial duplicate(Entry entry) {}
-                readonly Scenario serial duplicate(Entry entry) {}
+                Scenario unknownService(Entry entry) { missing(entry); }
+                Scenario nonService(Entry entry) { Entry(entry); }
+                Scenario redundantArgument(Entry entry) { read(entry, entry); }
+                Scenario duplicate(Entry entry) {}
+                readonly Scenario duplicate(Entry entry) {}
                 """);
         var errors = domain.validateAppDeclarations();
         for (String diagnostic : new String[]{"undefined atomic service", "not an atomic service",

@@ -7,7 +7,7 @@ Role Buyer {
     String email;
     String address;
     MemberTier tier;
-    quantum BigDecimal(19, 2) wallet;
+    quantum decimal(19, 2) wallet;
 }
 
 Contract RegistrationAgreement {

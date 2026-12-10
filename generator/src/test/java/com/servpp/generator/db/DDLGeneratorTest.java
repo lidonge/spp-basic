@@ -44,7 +44,7 @@ public class DDLGeneratorTest {
     public void exactPhysicalNumbersKeepLogicalTypesAndGenerateMappedTextColumns() throws Exception {
         String spp = """
                 domain catalog;
-                Role Evidence { String id; double value; int count; }
+                Role Evidence { String id; decimal value; int count; }
                 """;
         String app = """
                 domain catalog;
@@ -76,7 +76,7 @@ public class DDLGeneratorTest {
     public void ddlGeneratorKeepsAppTableCategoryAndMapsEnumAsVarchar() throws Exception {
         SppDomain domain = compileDomain("""
                 domain catalog;
-                Enum GoodsStatus{ OnSale,OffSale }
+                Enum GoodsStatus{ ON_SALE,OFF_SALE }
                 Role Goods{
                     String skuId;
                     GoodsStatus status;
@@ -160,7 +160,7 @@ public class DDLGeneratorTest {
                     table GOODS(Goods){
                         primarykey String rowId;
                         notnull String(120) displayName;
-                        notnull double(12, 3) saleAmount;
+                        notnull decimal(12, 3) saleAmount;
                     }
                     table INVENTORY(Inventory){
                         primarykey String inventoryId;
@@ -185,13 +185,13 @@ public class DDLGeneratorTest {
                 domain catalog;
                 Entity CreditAccount{
                     String accountNo;
-                    quantum double availableCredit;
-                    double usedCredit;
+                    quantum decimal availableCredit;
+                    decimal usedCredit;
                 }
                 Role OrderAmount{
                     String amountId;
-                    quantum double occupiedAmount;
-                    double payableAmount;
+                    quantum decimal occupiedAmount;
+                    decimal payableAmount;
                 }
                 """, """
                 domain catalog;
@@ -280,12 +280,12 @@ public class DDLGeneratorTest {
         SppDomain domain = compileDomain("""
                 domain catalog;
                 Entity CreditAccount{
-                    quantum double availableCredit;
-                    double usedCredit;
+                    quantum decimal availableCredit;
+                    decimal usedCredit;
                 }
                 Role OrderAmount{
                     String amountId;
-                    quantum double occupiedAmount;
+                    quantum decimal occupiedAmount;
                 }
                 """, """
                 domain catalog;
@@ -469,7 +469,7 @@ public class DDLGeneratorTest {
                 Role Goods{
                     String skuId;
                     int quantity;
-                    double saleAmount;
+                    decimal saleAmount;
                 }
                 """, """
                 domain catalog;
@@ -481,7 +481,7 @@ public class DDLGeneratorTest {
                 map GOODS{
                     skuId = String(120) sku_id;
                     quantity = int(10) quantity;
-                    saleAmount = double(12, 3) sale_amount;
+                    saleAmount = decimal(12, 3) sale_amount;
                 }
                 """);
 
@@ -904,7 +904,7 @@ public class DDLGeneratorTest {
     public void ddlGeneratorSkipsTablesWithUnstableForeignKeyReferences() throws Exception {
         SppDomain domain = compileDomain("""
                 domain catalog;
-                Enum GoodsStatus{ OnSale,OffSale }
+                Enum GoodsStatus{ ON_SALE,OFF_SALE }
                 Entity Product{ String productId; }
                 Entity Store{ String storeId; }
                 Role Goods{ String skuId; Product product; }

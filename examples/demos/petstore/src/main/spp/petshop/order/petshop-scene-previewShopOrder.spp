@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial previewShopOrder(Buyer, Cart, ShopOrder, Goods, Goods[]) {
+Scenario previewShopOrder(Buyer, Cart, ShopOrder, Goods, Goods[]) {
     checkBuyerCredential;
     prepareProductSelection;
     findBuyer;

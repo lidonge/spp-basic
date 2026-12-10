@@ -83,12 +83,12 @@ public class BasicCompilerTest {
                         default: result.unknown = false;
                     }
                 }
-                readonly Scenario serial readProvider(ProviderResult) {
+                readonly Scenario readProvider(ProviderResult) {
                     classify(result);
                     checkProvider(result);
                 }
-                readonly Scenario serial readStrict(ProviderResult) { checkStrict(result); }
-                readonly Scenario serial readLegacy(ProviderResult) { checkLegacy(result); }
+                readonly Scenario readStrict(ProviderResult) { checkStrict(result); }
+                readonly Scenario readLegacy(ProviderResult) { checkLegacy(result); }
                 """);
         Path output = temporary.getRoot().toPath().resolve("provider-probe");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString()});
@@ -167,7 +167,7 @@ public class BasicCompilerTest {
                 Enum NullOnly { NULL_VALUE:null, ACTIVE }
                 Enum OtherOnly { FALLBACK:other, PUBLIC:"02","04","06","25","42","62" }
                 Enum Kind { KNOWN, OTHER:other }
-                Enum MemberNamedKind { Kind, OTHER:other }
+                Enum MemberNamedKind { KIND, OTHER:other }
                 Role Facts { Route route; StrictRoute strictRoute; Completion completion; NullOnly nullOnly; OtherOnly otherOnly; boolean unknown; int selected; }
                 atomic calculate choose(Facts) {
                     facts.unknown = facts.route == Route.OTHER;
@@ -183,7 +183,7 @@ public class BasicCompilerTest {
                         case PUBLIC: facts.selected = 5; break;
                     }
                 }
-                Scenario serial determine(Facts) { choose; }
+                Scenario determine(Facts) { choose; }
                 """);
         Path output = temporary.getRoot().toPath().resolve("enum-fallback");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString()});
@@ -341,7 +341,7 @@ public class BasicCompilerTest {
     private Path source()throws Exception {
         Path source=temporary.newFolder().toPath();
         var text=new StringBuilder("domain ledger; Role Facts { int amount; } atomic calculate twice(Facts) { facts.amount *= 2; }\n");
-        for(int i=0;i<40;i++)text.append("Scenario serial preview").append(i).append("(Facts) { twice; }\n");
+        for(int i=0;i<40;i++)text.append("Scenario preview").append(i).append("(Facts) { twice; }\n");
         Files.writeString(source.resolve("ledger.spp"),text);return source;
     }
     @Test public void noAccountQuotaOrOfficialClassesAndGeneratesPlainModels()throws Exception {
@@ -379,7 +379,7 @@ public class BasicCompilerTest {
                 domain catalog;
                 Entity Record short selection, matches { String category; String code; int regionNumber; }
                 atomic query lookup(Record, Record[]);
-                Scenario serial search(Record, Record[]) { lookup; }
+                Scenario search(Record, Record[]) { lookup; }
                 """);
         Path app = source.resolve("catalog.app");
         String binding = """
@@ -433,7 +433,7 @@ public class BasicCompilerTest {
                 }
                 Role TextValue short text { String(3) value; }
                 atomic calculate appendText(TextValue) { text.value = text.value + "long"; }
-                Scenario serial preview(TextValue) { appendText(text); }
+                Scenario preview(TextValue) { appendText(text); }
                 """);
         Files.writeString(source.resolve("widths.app"), """
                 domain widths;

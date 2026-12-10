@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial registerShopCustomer(Buyer, Cart, RegistrationAgreement) {
+Scenario registerShopCustomer(Buyer, Cart, RegistrationAgreement) {
     checkBuyerCredential;
     checkCustomerProfile;
     initializeRegistrationAgreement;

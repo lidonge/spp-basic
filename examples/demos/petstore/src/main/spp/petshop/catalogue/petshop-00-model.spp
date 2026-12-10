@@ -5,7 +5,7 @@ Role Goods {
     String category;
     String name;
     String description;
-    BigDecimal(19, 2) price;
+    decimal(19, 2) price;
     boolean active;
 }
 

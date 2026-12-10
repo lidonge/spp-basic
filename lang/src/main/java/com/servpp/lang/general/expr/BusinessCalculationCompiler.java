@@ -287,6 +287,10 @@ public final class BusinessCalculationCompiler {
 
     private static final java.util.Set<String> NUMERIC_PROPERTIES = java.util.Set.of("abs", "sign", "ln");
 
+    /** Receiver-style members written x.floor, x.ceil, x.copy and x.roundDown(n): the function of the same name. */
+    private static final java.util.Set<String> MEMBER_FUNCTIONS = java.util.Set.of("floor", "ceil", "copy");
+    private static final java.util.Set<String> MEMBER_ROUNDING = java.util.Set.of("roundDown", "roundUp", "roundHalfUp", "roundHalfEven");
+
     private static IExpression mathReference(String path, SppDomain domain,
                                              java.util.function.UnaryOperator<String> referenceName) {
         var value = enumOrReference(path, domain);
@@ -299,6 +303,8 @@ public final class BusinessCalculationCompiler {
             math = new CalculationFunction(".e", List.of());
         } else if (dot >= 0 && NUMERIC_PROPERTIES.contains(member)) {
             math = new CalculationFunction("." + member, List.of(mathReference(path.substring(0, dot), domain, referenceName)));
+        } else if (dot >= 0 && MEMBER_FUNCTIONS.contains(member)) {
+            math = new CalculationFunction(member, List.of(mathReference(path.substring(0, dot), domain, referenceName)));
         } else return reference(mapped);
         math.qualifiedReference = reference(mapped);
         return math;
@@ -323,6 +329,11 @@ public final class BusinessCalculationCompiler {
                 && primary.primaryExpr().primaryExprLiteral().literal().IntegerLiteral() != null)
             return new java.math.BigDecimal(NumericJavaRenderer.normalizeLiteral(expression.getText()));
         return null;
+    }
+
+    private static SppParser.ExpressionContext unparenthesized(SppParser.ExpressionContext e) {
+        while (e instanceof SppParser.ParenthesesExprContext p) e = p.expression();
+        return e;
     }
 
     private static Literal nullLiteral() { Literal result = new Literal(); result.setValue("null"); return result; }
@@ -562,6 +573,9 @@ public final class BusinessCalculationCompiler {
         }
         if (ctx instanceof SppParser.NumericPropertyCallExprContext property) {
             String name = property.Identifier().getText();
+            if (MEMBER_ROUNDING.contains(name))
+                return new CalculationFunction(name, property.expression().stream().map(BusinessCalculationCompiler::unparenthesized)
+                        .map(argument -> expression(argument, domain, referenceName, pure, filter)).toList());
             if (!java.util.Set.of("round", "clamp").contains(name))
                 throw new IllegalArgumentException("Unknown numeric property ." + name);
             return new CalculationFunction("." + name, property.expression().stream()
@@ -573,6 +587,8 @@ public final class BusinessCalculationCompiler {
                 return new CalculationFunction("." + name,
                         List.of(expression(member.expression(), domain, referenceName, pure, filter)));
             }
+            if (MEMBER_FUNCTIONS.contains(name))
+                return new CalculationFunction(name, List.of(expression(unparenthesized(member.expression()), domain, referenceName, pure, filter)));
             if (!pure) {
                 var source = expression(member.expression(), domain, referenceName, false, filter);
                 // rows[cond].first.n is the n of the first match, or no value: the same as rows[cond].n.first

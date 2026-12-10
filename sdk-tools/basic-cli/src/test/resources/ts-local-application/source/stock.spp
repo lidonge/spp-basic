@@ -5,7 +5,7 @@ Contract Entry {
     int quantity;
 }
 
-Scenario serial recordEntry(Entry) {
+Scenario recordEntry(Entry) {
     transaction {
         insertEntry;
     }

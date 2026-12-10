@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial requestShopReturn(Buyer, ShopOrder, ReturnRequestAgreement) {
+Scenario requestShopReturn(Buyer, ShopOrder, ReturnRequestAgreement) {
     checkReturnRequestAgreementInput;
     initializeReturnRequestAgreement;
     findBuyer;

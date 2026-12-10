@@ -16,7 +16,7 @@ public class SourceOrderIndependenceTest {
             domain order;
             atomic calculate finish(Work) { work.status = Status.DONE; }
             atomic check isOpen(Work) { require(work.status == Status.OPEN, Fault.CLOSED); }
-            Scenario serial run(Work) { isOpen; finish; }
+            Scenario run(Work) { isOpen; finish; }
             """;
     private void generate(String declarationsFile, String rulesFile) throws Exception {
         Path source = temporary.newFolder().toPath(), output = temporary.newFolder().toPath();

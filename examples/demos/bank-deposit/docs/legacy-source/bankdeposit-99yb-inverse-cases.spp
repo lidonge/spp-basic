@@ -14,7 +14,7 @@ atomic calculate configureFinancialInverseCase07(context FinancialInverseExample
     example.current.collectionInterest = 0;
     example.current.overdraftExposure = 0;
     example.current.loanState = "Normal";
-    example.snapshot = copy(example.current); example.capacity.overdraftPermitted = false; example.capacity.overdraftLimit = 0;
+    example.snapshot = example.current.copy; example.capacity.overdraftPermitted = false; example.capacity.overdraftLimit = 0;
     example.expectedCode = "ES020";
 }
 atomic calculate configureFinancialInverseCase08(context FinancialInverseExampleFacts example) {
@@ -31,7 +31,7 @@ atomic calculate configureFinancialInverseCase08(context FinancialInverseExample
     example.current.collectionInterest = 0;
     example.current.overdraftExposure = 0;
     example.current.loanState = "Normal";
-    example.snapshot = copy(example.current); example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 10;
+    example.snapshot = example.current.copy; example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 10;
     example.expectedCode = "EN249";
 }
 atomic calculate configureFinancialInverseCase09(context FinancialInverseExampleFacts example) {
@@ -48,7 +48,7 @@ atomic calculate configureFinancialInverseCase09(context FinancialInverseExample
     example.current.collectionInterest = 40;
     example.current.overdraftExposure = 50;
     example.current.loanState = "Normal";
-    example.snapshot = copy(example.current); example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 100;
+    example.snapshot = example.current.copy; example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 100;
     example.expectedCode = "EN177";
 }
 atomic calculate configureFinancialInverseCase10(context FinancialInverseExampleFacts example) {
@@ -65,6 +65,6 @@ atomic calculate configureFinancialInverseCase10(context FinancialInverseExample
     example.current.collectionInterest = 0;
     example.current.overdraftExposure = 0;
     example.current.loanState = "Normal";
-    example.snapshot = copy(example.current); example.capacity.overdraftPermitted = false; example.capacity.overdraftLimit = 0;
+    example.snapshot = example.current.copy; example.capacity.overdraftPermitted = false; example.capacity.overdraftLimit = 0;
     example.expectedCode = "ORIGINAL_DEPOSIT_MOVEMENT_NOT_BALANCED";
 }

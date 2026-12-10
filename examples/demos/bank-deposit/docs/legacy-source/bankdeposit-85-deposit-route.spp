@@ -1,7 +1,7 @@
 domain bankdeposit;
 
 // Optional business facts choose the preparation scene in SPP, not in Java.
-Scenario serial prepareSelectedCashDeposit(DepositRequest d, DepositAccount before, CashAccountControl control,
+Scenario prepareSelectedCashDeposit(DepositRequest d, DepositAccount before, CashAccountControl control,
     AccountEligibility eligibility, DepositProduct product, BusinessDay day, CashChannel channel,
     CashAuthorizationPolicy authorizationPolicy, AuthorizationEvidence evidence, context AdmissionDecision admission,
     DepositFeeParty feeParty, DepositFeeContext feeContext, DepositFeeRate rate, context DepositFeePlan fee,

@@ -16,8 +16,8 @@ public class RoleMappedStorageTest {
     }
     private SppProject project(String configuration) throws Exception {
         var project = new SppProject();
-        parse(project, "domain shop; Entity Product { String code; String name; double price; } "
-                + "Role Item { String code; String name; double price; boolean active; } "
+        parse(project, "domain shop; Entity Product { String code; String name; decimal price; } "
+                + "Role Item { String code; String name; decimal price; boolean active; } "
                 + "take Product as Item { mapsame; }", ".spp");
         project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
         parse(project, "domain shop; tables entities { table PRODUCTS(Product) { primarykey(Product.code); } } "

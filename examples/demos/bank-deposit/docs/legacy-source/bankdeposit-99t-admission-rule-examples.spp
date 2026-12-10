@@ -27,7 +27,7 @@ atomic calculate initializeAdmissionRuleExample(context AdmissionRuleExampleFact
 atomic check verifyAdmissionRuleFailureExample(AdmissionRuleExampleFacts example) {
     require(example.failure != null && example.failure.code == example.expectedCode, "EXAMPLE_ADMISSION_RULE_REJECTION");
 }
-Scenario serial bankAdmissionRulesExampleRun(context AdmissionRuleExampleFacts example) {
+Scenario bankAdmissionRulesExampleRun(context AdmissionRuleExampleFacts example) {
     initializeAdmissionRuleExample(example);
     configureAdmissionRuleCase01(example);
     try { checkCashInput(example.request, example.day); }

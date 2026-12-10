@@ -5,7 +5,7 @@ Role CashReversalPostingLine {
     int slot;
     String subject;
     String side;
-    BigDecimal(19, 2) amount;
+    decimal(19, 2) amount;
 }
 
 atomic query listDepositPostings(key CashDepositAgreement, DepositPostingLine[]);
@@ -13,7 +13,7 @@ atomic query listDepositPostings(key CashDepositAgreement, DepositPostingLine[])
 atomic check checkOriginalDepositPostings(CashDepositAgreement, DepositPostingLine[]) {
     int count = 0;
     for (DepositPostingLine line : depositPostingLines) {
-        count++;
+        count+= 1;
         require(
             line.deposit.depositNumber == cashDepositAgreement.depositNumber,
             RejectionCode.ORIGINAL_DEPOSIT_POSTING_OWNER_MISMATCH
@@ -29,7 +29,7 @@ atomic check checkOriginalDepositPostings(CashDepositAgreement, DepositPostingLi
         int matching = 0;
         for (DepositPostingLine candidate : depositPostingLines) {
             if (candidate.slot == line.slot) {
-                matching++;
+                matching+= 1;
             }
         }
         require(matching == 1, RejectionCode.INVALID_ORIGINAL_DEPOSIT_POSTINGS);
@@ -47,7 +47,7 @@ atomic check checkOriginalDepositPostings(CashDepositAgreement, DepositPostingLi
                         && evidence.amount == line.amount,
                     RejectionCode.ORIGINAL_DEPOSIT_LEDGER_EVIDENCE_MISMATCH
                 );
-                evidenceMatches++;
+                evidenceMatches+= 1;
             }
         }
         require(evidenceMatches == 1, RejectionCode.ORIGINAL_DEPOSIT_LEDGER_EVIDENCE_MISMATCH);
@@ -128,7 +128,7 @@ atomic calculate prepareCashReversalPostings(
         } else {
             depositPostingTotals.credit += line.amount;
         }
-        cashReversalPostingLines = append(cashReversalPostingLines, line);
+        cashReversalPostingLines += line;
     }
 }
 

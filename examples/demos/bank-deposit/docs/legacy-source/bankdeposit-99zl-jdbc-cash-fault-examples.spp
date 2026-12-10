@@ -32,7 +32,7 @@ atomic calculate configureJdbcCashFaultExample(context JdbcCashFaultExample exam
     example.cash.auditKey.attemptId = example.cash.command.attemptId; example.cash.auditKey.tradeId = example.cash.command.id;
     example.linkKey.id = example.cash.command.id;
 }
-Scenario serial observeJdbcCashFaultExample(context JdbcCashFaultExample example) {
+Scenario observeJdbcCashFaultExample(context JdbcCashFaultExample example) {
     example.cash.observed = queryCashAccount(example.cash.observed); example.cash.storedTrade = lookupCashDepositTrade(example.cash.tradeKey);
     example.cash.postings = queryCashPostingRecords(example.cash.postingKey); example.link = lookupCashExampleLink(example.linkKey);
     example.cash.history = queryCashExampleHistory(example.cash.auditKey);
@@ -40,15 +40,15 @@ Scenario serial observeJdbcCashFaultExample(context JdbcCashFaultExample example
 atomic check verifyInitialJdbcCashFaultExample(JdbcCashFaultExample example) {
     require(example.failure != null && example.failure.code == example.expectedCode, "EXAMPLE_JDBC_CASH_FAILURE_CODE");
     require(example.failure.transactionOutcome == example.expectedOutcome, "EXAMPLE_JDBC_CASH_OUTCOME");
-    int lines = 0; double debit = 0; double credit = 0;
+    int lines = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.cash.postings) {
-        lines++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        lines+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     int audits = 0; int committed = 0; int failed = 0;
     for (CashAuditRecord audit : example.cash.history) {
-        audits++; require(audit.attemptId == example.cash.command.attemptId, "EXAMPLE_JDBC_CASH_ATTEMPT_ID");
-        if (audit.event == "Committed") { committed++; }
-        if (audit.event == example.expectedEvent) { failed++; require(audit.code == example.expectedCode, "EXAMPLE_JDBC_CASH_AUDIT_CODE"); }
+        audits+= 1; require(audit.attemptId == example.cash.command.attemptId, "EXAMPLE_JDBC_CASH_ATTEMPT_ID");
+        if (audit.event == "Committed") { committed+= 1; }
+        if (audit.event == example.expectedEvent) { failed+= 1; require(audit.code == example.expectedCode, "EXAMPLE_JDBC_CASH_AUDIT_CODE"); }
     }
     require(failed == 1, "EXAMPLE_JDBC_CASH_FAILURE_AUDIT");
     if (example.mode <= 2) {
@@ -79,20 +79,20 @@ atomic check verifyResolvedJdbcCashFaultExample(JdbcCashFaultExample example) {
     require(example.cash.storedTrade != null && example.cash.storedTrade.settled.version == 1
         && example.cash.storedTrade.request.amount == 600 && example.link != null && example.link.version == 0,
         "EXAMPLE_JDBC_CASH_RETRY_ORIGINAL_RESULT");
-    int lines = 0; double debit = 0; double credit = 0;
+    int lines = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.cash.postings) {
-        lines++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        lines+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     require(lines == 8 && debit == 600 && credit == 600, "EXAMPLE_JDBC_CASH_RETRY_DUPLICATE_LEDGER");
     int count = 0; int failed = 0; int committed = 0; int replayed = 0;
     for (CashAuditRecord audit : example.cash.history) {
-        count++; if (audit.event == example.expectedEvent) { failed++; }
-        if (audit.event == "Committed") { committed++; } if (audit.event == "Replayed") { replayed++; }
+        count+= 1; if (audit.event == example.expectedEvent) { failed+= 1; }
+        if (audit.event == "Committed") { committed+= 1; } if (audit.event == "Replayed") { replayed+= 1; }
     }
     if (example.mode <= 2) { require(count == 3 && failed == 1 && committed == 1 && replayed == 1, "EXAMPLE_JDBC_CASH_RETRY_HISTORY"); }
     else { require(count == 4 && failed == 1 && committed == 1 && replayed == 2, "EXAMPLE_JDBC_CASH_QUERY_RESOLUTION_HISTORY"); }
 }
-Scenario serial exerciseJdbcCashFaultExample(context JdbcCashFaultExample example) {
+Scenario exerciseJdbcCashFaultExample(context JdbcCashFaultExample example) {
     initializeJdbcCashFaultExample(example); prepareOrdinaryCashExample(example.cash); configureJdbcCashFaultExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.cash.seed); } }
     try { executeCashDeposit(example.cash.command, example.cash.lifecycle); } catch (CashFailureFacts example.failure) {}
@@ -101,15 +101,15 @@ Scenario serial exerciseJdbcCashFaultExample(context JdbcCashFaultExample exampl
     selectJdbcCashFaultReplayExample(example); executeCashDeposit(example.cash.command, example.cash.lifecycle);
     observeJdbcCashFaultExample(example); verifyResolvedJdbcCashFaultExample(example);
 }
-Scenario serial beforeCommitCashFaultExampleRun(context JdbcCashFaultExample example) {
+Scenario beforeCommitCashFaultExampleRun(context JdbcCashFaultExample example) {
     selectBeforeCommitCashFaultExample(example); exerciseJdbcCashFaultExample(example);
 }
-Scenario serial commitBeforeCashFaultExampleRun(context JdbcCashFaultExample example) {
+Scenario commitBeforeCashFaultExampleRun(context JdbcCashFaultExample example) {
     selectCommitBeforeCashFaultExample(example); exerciseJdbcCashFaultExample(example);
 }
-Scenario serial commitAfterCashFaultExampleRun(context JdbcCashFaultExample example) {
+Scenario commitAfterCashFaultExampleRun(context JdbcCashFaultExample example) {
     selectCommitAfterCashFaultExample(example); exerciseJdbcCashFaultExample(example);
 }
-Scenario serial afterCommitCashFaultExampleRun(context JdbcCashFaultExample example) {
+Scenario afterCommitCashFaultExampleRun(context JdbcCashFaultExample example) {
     selectAfterCommitCashFaultExample(example); exerciseJdbcCashFaultExample(example);
 }

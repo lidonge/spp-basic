@@ -3,11 +3,11 @@ domain bankdeposit;
 atomic check verifyStoredPreparationFailureExample(StoredReversalPreparationExample example) {
     require(example.failure != null && example.failure.code == example.expectedCode, "EXAMPLE_STORED_PREPARATION_REJECTION");
 }
-Scenario serial rejectStoredFinancialPreparationExample(context StoredReversalPreparationExample example) {
+Scenario rejectStoredFinancialPreparationExample(context StoredReversalPreparationExample example) {
     try { prepareFinancialDepositReversal(example.core.request, example.core.facts); } catch (CashFailureFacts example.failure) {}
     verifyStoredPreparationFailureExample(example);
 }
-Scenario serial rejectStoredPostingPreparationExample(context StoredReversalPreparationExample example) {
+Scenario rejectStoredPostingPreparationExample(context StoredReversalPreparationExample example) {
     try { prepareFinancialDepositReversalPostings(example.core.request, example.core.facts); } catch (CashFailureFacts example.failure) {}
     verifyStoredPreparationFailureExample(example);
 }
@@ -46,7 +46,7 @@ atomic check verifyRejectedStoredPreparationExample(StoredReversalPreparationExa
     require(example.rejected.lifecycle.requestRecord != null && example.rejected.lifecycle.requestRecord.id == example.rejected.command.id
         && example.rejected.lifecycle.requestRecord.command.request.amount == 600, "EXAMPLE_PREPARATION_REJECTED_IDENTITY_LOST");
 }
-Scenario serial rejectUncommittedStoredPreparationExample(context StoredReversalPreparationExample example) {
+Scenario rejectUncommittedStoredPreparationExample(context StoredReversalPreparationExample example) {
     initializeRejectedStoredPreparationExample(example); prepareOrdinaryCashExample(example.rejected);
     configureRejectedStoredPreparationExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.rejected.seed); } }
@@ -56,7 +56,7 @@ Scenario serial rejectUncommittedStoredPreparationExample(context StoredReversal
     example.rejected.lifecycle.requestRecord = queryCashDepositRequest(example.rejected.lifecycle.requestRecord);
     verifyRejectedStoredPreparationExample(example); rejectStoredFinancialPreparationExample(example);
 }
-Scenario serial storedPreparationRejectionExampleRun(context StoredReversalPreparationExample example) {
+Scenario storedPreparationRejectionExampleRun(context StoredReversalPreparationExample example) {
     selectStoredPreparationRejectionExample(example); commitStoredPreparationFixtureExample(example);
     selectMissingOriginalPreparationExample(example); rejectStoredFinancialPreparationExample(example);
     rejectUncommittedStoredPreparationExample(example);
@@ -87,9 +87,9 @@ atomic calculate configureStoredDebtPreparationExample(context StoredReversalPre
     }
     example.core.fixture.cash.command.operator.branch = example.core.fixture.cash.seed.feeParty.branchId;
     example.core.fixture.cash.command.feeContext.branchId = example.core.fixture.cash.seed.feeParty.branchId;
-    example.core.request.operator = copy(example.core.fixture.cash.command.operator);
+    example.core.request.operator = example.core.fixture.cash.command.operator.copy;
     example.core.request.capacity.overdraftPermitted = true;
-    example.core.fixture.cash.originalCommand = copy(example.core.fixture.cash.command);
+    example.core.fixture.cash.originalCommand = example.core.fixture.cash.command.copy;
 }
 atomic check verifyStoredDebtPreparationExample(StoredReversalPreparationExample example) {
     require(example.core.facts.financial.current.version == 1 && example.core.facts.financial.totals.debit == example.core.facts.financial.totals.credit,
@@ -108,7 +108,7 @@ atomic check verifyStoredDebtPreparationExample(StoredReversalPreparationExample
     }
     int count = 0;
     for (DepositPostingLine reversed : example.core.facts.financial.reversedLines) {
-        count++;
+        count+= 1;
         for (DepositPostingLine original : example.core.facts.financial.actualLines) {
             if (original.slot == reversed.slot) { require(reversed.amount == original.amount, "EXAMPLE_STORED_DEBT_REVERSE_AMOUNT"); }
         }
@@ -129,11 +129,11 @@ atomic check verifyStoredDebtPreparationNoWriteExample(StoredReversalPreparation
     if (example.debtKind == 3) { require(example.core.fixture.cash.observed.eligibility.accountBalance == -0.009, "EXAMPLE_STORED_FRACTIONAL_PREPARATION_WROTE"); }
     else { require(example.core.fixture.cash.observed.eligibility.accountBalance == -120, "EXAMPLE_STORED_DEBT_PREPARATION_BALANCE"); }
     int audits = 0; int postings = 0;
-    for (CashAuditRecord audit : example.core.audits) { audits++; require(audit.event == "Committed", "EXAMPLE_STORED_DEBT_PREPARATION_AUDIT"); }
-    for (CashPostingRecord posting : example.core.originalPostings) { postings++; }
+    for (CashAuditRecord audit : example.core.audits) { audits+= 1; require(audit.event == "Committed", "EXAMPLE_STORED_DEBT_PREPARATION_AUDIT"); }
+    for (CashPostingRecord posting : example.core.originalPostings) { postings+= 1; }
     require(audits == 1 && postings == 8, "EXAMPLE_STORED_DEBT_PREPARATION_COUNTS");
 }
-Scenario serial runStoredDebtPreparationExample(context StoredReversalPreparationExample example) {
+Scenario runStoredDebtPreparationExample(context StoredReversalPreparationExample example) {
     initializeStoredPreparationFixtureExample(example); configureStoredDebtPreparationExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.core.fixture.cash.seed); } }
     executeCashDeposit(example.core.fixture.cash.command, example.core.fixture.cash.lifecycle);
@@ -141,12 +141,12 @@ Scenario serial runStoredDebtPreparationExample(context StoredReversalPreparatio
     selectInsufficientStoredDebtCapacityExample(example); rejectStoredFinancialPreparationExample(example);
     observeStoredPreparationExample(example); verifyStoredDebtPreparationNoWriteExample(example);
 }
-Scenario serial storedNormalDebtPreparationExampleRun(context StoredReversalPreparationExample example) {
+Scenario storedNormalDebtPreparationExampleRun(context StoredReversalPreparationExample example) {
     selectStoredNormalDebtPreparationExample(example); runStoredDebtPreparationExample(example);
 }
-Scenario serial storedBadDebtPreparationExampleRun(context StoredReversalPreparationExample example) {
+Scenario storedBadDebtPreparationExampleRun(context StoredReversalPreparationExample example) {
     selectStoredBadDebtPreparationExample(example); runStoredDebtPreparationExample(example);
 }
-Scenario serial storedFractionalPreparationExampleRun(context StoredReversalPreparationExample example) {
+Scenario storedFractionalPreparationExampleRun(context StoredReversalPreparationExample example) {
     selectStoredFractionalPreparationExample(example); runStoredDebtPreparationExample(example);
 }

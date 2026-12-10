@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial setCartQuantity(Buyer, Cart, Goods, CartQuantityAgreement, CartLine[]) {
+Scenario setCartQuantity(Buyer, Cart, Goods, CartQuantityAgreement, CartLine[]) {
     checkBuyerCredential;
     checkGoodsCredential;
     initializeCartQuantityAgreement;

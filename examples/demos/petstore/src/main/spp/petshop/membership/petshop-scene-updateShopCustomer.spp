@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial updateShopCustomer(Buyer, ProfileAgreement) {
+Scenario updateShopCustomer(Buyer, ProfileAgreement) {
     checkBuyerCredential;
     checkProfileAgreementInput;
     initializeProfileAgreement;

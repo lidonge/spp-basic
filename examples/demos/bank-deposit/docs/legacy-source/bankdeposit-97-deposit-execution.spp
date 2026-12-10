@@ -46,7 +46,7 @@ atomic calculate initializeCashDepositExecution(CashDepositCommand command, cont
         new CashPostingRecord(), new CashPostingRecord(), new CashPostingRecord(), new CashPostingRecord()
     };
     int slot = 1;
-    for (CashPostingRecord posting : execution.postings) { posting.slot = slot; slot++; }
+    for (CashPostingRecord posting : execution.postings) { posting.slot = slot; slot+= 1; }
     execution.reversalLink = new CashTradeReversalLink();
     execution.audit = new CashAuditRecord();
     execution.audit.attemptId = command.attemptId;
@@ -61,9 +61,9 @@ atomic calculate describeCashPendingAuthorization(CashDepositCommand command, co
     execution.audit.event = "PendingAuthorization";
     execution.audit.code = "PENDING_AUTHORIZATION";
     execution.trade.accountId = command.accountId;
-    execution.trade.request = copy(command.request);
-    execution.trade.admission = copy(execution.work.admission);
-    execution.audit.deposit = copy(execution.trade);
+    execution.trade.request = command.request.copy;
+    execution.trade.admission = execution.work.admission.copy;
+    execution.audit.deposit = execution.trade.copy;
 }
 atomic calculate describeCashDepositCommitted(context CashDepositExecution execution) {
     execution.status = "Committed";
@@ -72,7 +72,7 @@ atomic calculate markCashDepositCommitting(context CashDepositExecution executio
 
 // One attempt: business identity/replay and failure auditing will wrap this scene explicitly.
 // Waiting for authorization commits only its audit, never account or amount changes.
-Scenario serial prepareCashDepositAttempt(CashDepositCommand command, context CashDepositExecution execution) {
+Scenario prepareCashDepositAttempt(CashDepositCommand command, context CashDepositExecution execution) {
     initializeCashDepositExecution(command, execution);
     queryCashAccount(execution.original);
     initializeCashDepositWork(execution.original, command.subjects, execution.work);
@@ -109,7 +109,7 @@ Scenario serial prepareCashDepositAttempt(CashDepositCommand command, context Ca
 }
 
 // Preparation reads current facts and constructs a candidate; this scene owns the actual commit decision.
-Scenario serial executeCashDepositAttempt(CashDepositCommand command, context CashDepositExecution execution) {
+Scenario executeCashDepositAttempt(CashDepositCommand command, context CashDepositExecution execution) {
     prepareCashDepositAttempt(command, execution);
     if (execution.work.admission.executable) {
         markCashDepositCommitting(execution);

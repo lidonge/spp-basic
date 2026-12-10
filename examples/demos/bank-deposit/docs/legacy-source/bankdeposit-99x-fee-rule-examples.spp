@@ -27,7 +27,7 @@ atomic check verifyFeeRuleFailureExample(FeeRuleExampleFacts example) {
 atomic check verifyFeeTariffMismatchUnchangedExample(FeeRuleExampleFacts example) {
     require(example.plan.fee == 0, "EXAMPLE_FEE_TARIFF_MISMATCH_MUTATION");
 }
-Scenario serial depositFeeRulesExampleRun(context FeeRuleExampleFacts example) {
+Scenario depositFeeRulesExampleRun(context FeeRuleExampleFacts example) {
     initializeFeeRuleExample(example);
     configureFeeRuleCase01(example);
     prepareDepositFee(example.request, example.party, example.channel, example.rate, example.plan);

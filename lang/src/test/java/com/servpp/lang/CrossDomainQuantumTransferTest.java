@@ -218,7 +218,7 @@ public class CrossDomainQuantumTransferTest {
                 Role CurrencyInput { String(2) code; }
                 take FromInput as ConsumerRole { String accountCode = chosen; }
                 take CurrencyInput as ConsumerRole { String currency = code; }
-                Scenario serial readClaim(ConsumerRole played, FromInput fromInput) {
+                Scenario readClaim(ConsumerRole played, FromInput fromInput) {
                     findConsumerRole by %s;
                 }
                 """.formatted(operands));

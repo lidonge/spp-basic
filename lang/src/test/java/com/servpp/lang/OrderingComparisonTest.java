@@ -22,7 +22,7 @@ public class OrderingComparisonTest {
                 atomic calculate rank(Row r) {
                     r.result = ("01" < r.code && r.code >= BLANK) || (r.priority <= Priority.HIGH);
                 }
-                Scenario serial preview(Row r) {
+                Scenario preview(Row r) {
                     if (Priority.HIGH > r.priority) { rank(r); }
                 }
                 """);

@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial payShopOrder(Buyer, Merchant, ShopOrder, PaymentAgreement) {
+Scenario payShopOrder(Buyer, Merchant, ShopOrder, PaymentAgreement) {
     checkBuyerCredential;
     initializePaymentAgreement;
     configureMerchantLookup;

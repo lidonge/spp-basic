@@ -17,7 +17,7 @@ for (SlipLine line : slip.lines) {
     Giving source = new Giving();
     source.owner = slip.giver;
     source.kind = line.kind;
-    givings = append(givings, source);   // a repeated kind adds the same position again
+    givings += source;   // a repeated kind adds the same position again
 }
 ```
 

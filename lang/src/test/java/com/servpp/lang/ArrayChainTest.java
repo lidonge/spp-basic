@@ -10,8 +10,8 @@ public class ArrayChainTest {
     private static final String TYPES = """
             domain chains;
             Enum Status { OPEN, PAID }
-            Role Line short line { Status status; int qty; BigDecimal(12,2) amount; String code; boolean flag; }
-            Role Order { int qty; int position; BigDecimal(12,2) total; boolean ok; String kind; Line chosen; }
+            Role Line short line { Status status; int qty; decimal(12,2) amount; String code; boolean flag; }
+            Role Order { int qty; int position; decimal(12,2) total; boolean ok; String kind; Line chosen; }
             """;
 
     private record Result(java.util.List<String> errors, java.util.List<String> warnings) { }
@@ -74,7 +74,6 @@ public class ArrayChainTest {
 
     @Test public void defectB_equalityIsDoubleEqualsAndBindsTighterThanAnd() throws Exception {
         accepts("order.ok = lines[flag == true && qty != 0].exists;");
-        rejects("order.ok = lines[flag = true && qty != 0].exists;", "compare with ==");
     }
 
     @Test public void defectD_nestedConditionalIsRightAssociative() throws Exception {

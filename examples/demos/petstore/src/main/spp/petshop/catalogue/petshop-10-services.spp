@@ -18,7 +18,7 @@ atomic calculate prepareInventorySelection(Goods[], StockLine[]) {
     for (Goods product : goodss) {
         StockLine stock = new StockLine();
         stock.goods = product;
-        stockLines = append(stockLines, stock);
+        stockLines += stock;
     }
 }
 

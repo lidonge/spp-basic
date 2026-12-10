@@ -14,7 +14,7 @@ atomic calculate prepareStockReceipt(Goods, StockLine, StockSupply, StockReceipt
 
 atomic update receiveInventory(StockLine, StockSupply, StockReceiptAgreement);
 
-Scenario serial receiveShopStock(Goods, StockLine, StockSupply, StockReceiptAgreement) {
+Scenario receiveShopStock(Goods, StockLine, StockSupply, StockReceiptAgreement) {
     checkGoodsCredential;
     checkStockReceiptQuantity;
     findGoods;

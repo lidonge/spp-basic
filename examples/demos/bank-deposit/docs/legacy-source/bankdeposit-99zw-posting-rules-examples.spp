@@ -3,7 +3,7 @@ domain bankdeposit;
 Contract PostingRulesExample {
     int caseNo; DepositRequest request; DepositAccount account; DepositPlan plan;
     DepositAccounting amounts; DepositFeePlan fee; DepositPostingLine[] lines; DepositPostingLine[] expected;
-    DepositPostingLine[] snapshot; DepositPostingTotals totals; double expectedTotal;
+    DepositPostingLine[] snapshot; DepositPostingTotals totals; decimal expectedTotal;
     CashFailureFacts failure;
 }
 atomic calculate initializePostingRulesExample(context PostingRulesExample example) {
@@ -28,9 +28,9 @@ atomic calculate initializePostingRulesExample(context PostingRulesExample examp
         if (slot == 5) { line.subject = "DEMO.OVERDRAFT_INTEREST"; }
         if (slot == 6) { line.subject = "DEMO.COLLECTION_INTEREST"; }
         if (slot == 8) { line.subject = "DEMO.FEE_INCOME"; }
-        slot++;
+        slot+= 1;
     }
-    example.expected = copy(example.lines);
+    example.expected = example.lines.copy;
     for (DepositPostingLine line : example.expected) { line.amount = 0; }
 }
 atomic calculate selectPostingRulesCase(context PostingRulesExample example) {
@@ -83,15 +83,15 @@ atomic check verifyPostingRulesCase(PostingRulesExample example) {
         && example.amounts.fundingTotal == example.amounts.allocationTotal, "EXAMPLE_POSTING_TOTAL");
 }
 atomic calculate startPostingRulesCases(context PostingRulesExample example) { example.caseNo = 1; }
-atomic calculate advancePostingRulesCase(context PostingRulesExample example) { example.caseNo++; }
-Scenario serial executePostingRulesCase(context PostingRulesExample example) {
+atomic calculate advancePostingRulesCase(context PostingRulesExample example) { example.caseNo+= 1; }
+Scenario executePostingRulesCase(context PostingRulesExample example) {
     initializePostingRulesExample(example); selectPostingRulesCase(example);
     prepareDepositPostings(example.request, example.account, example.plan, example.amounts, example.fee, example.lines, example.totals);
     verifyPostingRulesCase(example); advancePostingRulesCase(example);
 }
 atomic calculate corruptPostingRulesSide(context PostingRulesExample example) {
     for (DepositPostingLine line : example.lines) { if (line.slot == 1) { line.side = "Credit"; } }
-    example.snapshot = copy(example.lines);
+    example.snapshot = example.lines.copy;
 }
 atomic check verifyPostingRulesSideRejected(PostingRulesExample example) {
     require(example.failure != null && example.failure.code == "INVALID_DEPOSIT_POSTING_SIDE"
@@ -99,7 +99,7 @@ atomic check verifyPostingRulesSideRejected(PostingRulesExample example) {
 }
 atomic calculate corruptPostingRulesSubject(context PostingRulesExample example) {
     for (DepositPostingLine line : example.lines) { if (line.slot == 1) { line.side = "Debit"; line.subject = null; } }
-    example.snapshot = copy(example.lines); example.failure = null;
+    example.snapshot = example.lines.copy; example.failure = null;
 }
 atomic check verifyPostingRulesSubjectRejected(PostingRulesExample example) {
     require(example.failure != null && example.failure.code == "INVALID_DEPOSIT_POSTING_RULES"
@@ -119,7 +119,7 @@ atomic calculate exposePostingRulesMissingAllocation(context PostingRulesExample
 atomic check verifyPostingRulesMissingAllocation(PostingRulesExample example) {
     require(example.failure != null && example.failure.code == "DEPOSIT_ACCOUNTING_NOT_BALANCED", "EXAMPLE_POSTING_MISSING_ALLOCATION");
 }
-Scenario serial postingRulesExampleRun(context PostingRulesExample example) {
+Scenario postingRulesExampleRun(context PostingRulesExample example) {
     startPostingRulesCases(example);
     executePostingRulesCase(example); executePostingRulesCase(example); executePostingRulesCase(example);
     executePostingRulesCase(example); executePostingRulesCase(example); executePostingRulesCase(example);

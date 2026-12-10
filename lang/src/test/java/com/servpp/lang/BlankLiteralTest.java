@@ -75,7 +75,7 @@ public class BlankLiteralTest {
     }
 
     @Test public void bindsCanonicalStringToFindKey() throws Exception {
-        var domain = compile("Scenario serial read(Note n) { findNote by Note.code = BLANK; }",
+        var domain = compile("Scenario read(Note n) { findNote by Note.code = BLANK; }",
                 "blank Note.code { read: null; write: null; }");
         var errors = domain.validateAppDeclarations();
         assertTrue(errors.toString(), errors.isEmpty());

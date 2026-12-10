@@ -21,7 +21,7 @@ public class ExternalIrreversibleTest {
 
     private SppDomain compile(String remote, String body) throws Exception {
         Path dir = Files.createTempDirectory("irreversible");
-        Files.writeString(dir.resolve("pay.spp"), DEFINITIONS + "Scenario serial settle(Account, Payment) { " + body + " }");
+        Files.writeString(dir.resolve("pay.spp"), DEFINITIONS + "Scenario settle(Account, Payment) { " + body + " }");
         Files.writeString(dir.resolve("pay.app"), "domain pay; scope { local { bookLocal; bookMore; } remote { " + remote + " } }");
         var project = new SppProject();
         new SppCompiler(dir.resolve("pay.spp").toFile(), project).compile();
@@ -43,7 +43,7 @@ public class ExternalIrreversibleTest {
 
     @Test public void theMarkerBelongsOnARemoteAtomicOnly() throws Exception {
         Path dir = Files.createTempDirectory("irreversible");
-        Files.writeString(dir.resolve("pay.spp"), DEFINITIONS + "Scenario serial settle(Account, Payment) { transaction { bookLocal; } }");
+        Files.writeString(dir.resolve("pay.spp"), DEFINITIONS + "Scenario settle(Account, Payment) { transaction { bookLocal; } }");
         Files.writeString(dir.resolve("pay.app"), "domain pay; scope { local { irreversible bookLocal; bookMore; } remote { submitVendor; cancelVendor; } }");
         var project = new SppProject();
         new SppCompiler(dir.resolve("pay.spp").toFile(), project).compile();

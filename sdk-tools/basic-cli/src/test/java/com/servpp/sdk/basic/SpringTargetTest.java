@@ -128,7 +128,7 @@ public class SpringTargetTest {
                 domain valuescase;
                 Contract Result { boolean confirmed; long quantity; }
                 atomic calculate determineQuantity(Result) { Result.quantity = 3 / 2; }
-                readonly Scenario serial describe(Result) { determineQuantity; }
+                readonly Scenario describe(Result) { determineQuantity; }
                 """);
         Files.writeString(source.resolve("facts.app"), """
                 domain valuescase;
@@ -160,29 +160,29 @@ public class SpringTargetTest {
                 Entity Account {
                     business("Account number") String accountId;
                     String label;
-                    quantum BigDecimal(18,2) balance;
+                    quantum decimal(18,2) balance;
                 }
                 Role SourceAccount short debit {
                     business("Debit account number") String accountId;
                     String label;
-                    quantum BigDecimal(18,2) balance;
+                    quantum decimal(18,2) balance;
                 }
                 Role DestinationAccount short credit {
                     business("Credit account number") String accountId;
                     String label;
-                    quantum BigDecimal(18,2) balance;
+                    quantum decimal(18,2) balance;
                 }
                 take Account as SourceAccount { mapsame; }
                 take Account as DestinationAccount { mapsame; }
-                Contract TransferOrder short order { BigDecimal(18,2) amount; }
+                Contract TransferOrder short order { decimal(18,2) amount; }
                 quantum update move(SourceAccount, DestinationAccount, TransferOrder) {
                     debit.balance -> credit.balance : order.amount;
                 }
                 /** Transfer between two accounts using source bounds. */
-                Scenario serial transfer(SourceAccount, DestinationAccount, TransferOrder) {
+                Scenario transfer(SourceAccount, DestinationAccount, TransferOrder) {
                     transaction { move bounds { debit.balance: [0, null]; credit.balance: [null, CEILING]; }; }
                 }
-                readonly Scenario serial readAccount(SourceAccount) {
+                readonly Scenario readAccount(SourceAccount) {
                     findSourceAccount;
                     identify(debit);
                 }
@@ -267,18 +267,18 @@ public class SpringTargetTest {
                 domain checkout;
                 Reference DebitAccount from transfercase.DebitAccount {
                     business("Source account number") String accountId;
-                    quantum BigDecimal(18,2) balance;
+                    quantum decimal(18,2) balance;
                 }
                 Reference CreditAccount from transfercase.CreditAccount {
                     business("Destination account number") String accountId;
-                    quantum BigDecimal(18,2) balance;
+                    quantum decimal(18,2) balance;
                 }
                 Reference Payment from transfercase.Payment {
-                    BigDecimal(18,2) gross;
-                    BigDecimal(18,2) amount;
+                    decimal(18,2) gross;
+                    decimal(18,2) amount;
                 }
                 atomic update settle(DebitAccount, CreditAccount, Payment);
-                Scenario serial pay(DebitAccount, CreditAccount, Payment) {
+                Scenario pay(DebitAccount, CreditAccount, Payment) {
                     transaction {
                         settle bounds { debitAccount.balance: [0, null]; creditAccount.balance: [null, 100]; };
                     }
@@ -401,10 +401,10 @@ public class SpringTargetTest {
                 Contract Disposition { Outcome outcome; }
                 atomic calculate markRejected(Disposition) { disposition.outcome = Outcome.REJECTED; }
                 atomic update reserveStock(Stock[], Order);
-                Scenario serial ship(Stock[], Order) {
+                Scenario ship(Stock[], Order) {
                     transaction { reserveStock bounds { stocks.available: [0, null]; stocks.reserved: [0, null]; }; }
                 }
-                Scenario serial tryShip(Stock[], Order, Disposition) {
+                Scenario tryShip(Stock[], Order, Disposition) {
                     transaction { reserveStock bounds { stocks.available: [0, null]; stocks.reserved: [0, null]; }; }
                     fail(Disposition) {
                         if (ResultInfo.failure.recoveryStatus == "ROLLED_BACK") { markRejected; }
@@ -524,10 +524,10 @@ public class SpringTargetTest {
                     business("Basket key") String basketId;
                     Line[] lines;
                 }
-                Scenario serial storeBasket(Basket) {
+                Scenario storeBasket(Basket) {
                     transaction { insertLine(basket.lines); insertBasket; }
                 }
-                Scenario serial clearBasket(Basket) {
+                Scenario clearBasket(Basket) {
                     findBasket;
                     identify(basket);
                     transaction { deleteLine(basket.lines); }
@@ -658,9 +658,9 @@ public class SpringTargetTest {
                     Evidence[] evidence;
                 }
                 atomic query listEntries(key Agreement, Entry[]);
-                readonly Scenario serial readEntries(Agreement, Entry[]) { listEntries; }
-                Scenario serial addAgreement(Agreement) { transaction { insertAgreement; } }
-                Scenario serial addEntry(Entry) { transaction { insertEntry; } }
+                readonly Scenario readEntries(Agreement, Entry[]) { listEntries; }
+                Scenario addAgreement(Agreement) { transaction { insertAgreement; } }
+                Scenario addEntry(Entry) { transaction { insertEntry; } }
                 """);
         Files.writeString(source.resolve("records.app"), """
                 domain records;
@@ -756,9 +756,9 @@ public class SpringTargetTest {
                 Role Filter { String[] codes; }
                 atomic query scan(Cursor start, EntryView[] rows);
                 atomic query choose(Filter criteria, EntryView[] rows);
-                Scenario serial addEntry(Entry) { transaction { insertEntry; } }
-                readonly Scenario serial readRange(Cursor, EntryView[]) { scan; }
-                readonly Scenario serial readCodes(Filter, EntryView[]) { choose; }
+                Scenario addEntry(Entry) { transaction { insertEntry; } }
+                readonly Scenario readRange(Cursor, EntryView[]) { scan; }
+                readonly Scenario readCodes(Filter, EntryView[]) { choose; }
                 """);
         Files.writeString(source.resolve("inventory.app"), """
                 domain inventory;
@@ -899,31 +899,31 @@ public class SpringTargetTest {
                 Role SearchCriteria short criteria { boolean active; }
                 Contract OfferRegistration short registration { boolean confirmed; }
                 Contract StateRevision short revision { boolean active; }
-                Reference RemotePrice from pricing.PricedQuote { BigDecimal(18,2) amount; BigDecimal(18,2) fee; }
+                Reference RemotePrice from pricing.PricedQuote { decimal(18,2) amount; decimal(18,2) fee; }
                 atomic query lookupOffers(Offer[], SearchCriteria);
                 atomic calculate calculatePrice(RemotePrice);
                 atomic check checkRegistration(OfferRegistration) {
                     require(registration.confirmed, Rejection.UNCONFIRMED_OFFER);
                 }
-                readonly Scenario serial browse(Offer[], SearchCriteria) {
+                readonly Scenario browse(Offer[], SearchCriteria) {
                     serial { serial { lookupOffers; } }
                 }
-                Scenario serial addOffer(Offer, OfferRegistration) { transaction { insertOffer; } }
-                Scenario serial ensureOffer(Offer, OfferRegistration) {
+                Scenario addOffer(Offer, OfferRegistration) { transaction { insertOffer; } }
+                Scenario ensureOffer(Offer, OfferRegistration) {
                     findOffer;
                     if (!Offer) {
                         checkRegistration;
                         transaction { insertOffer; }
                     }
                 }
-                Scenario serial reviseOffer(Offer, StateRevision) {
+                Scenario reviseOffer(Offer, StateRevision) {
                     findOffer;
                     identify(Offer);
                     setState;
                     transaction { updateOffer; }
                 }
                 atomic calculate setState(Offer, StateRevision) { Offer.active = revision.active; }
-                readonly Scenario serial fetchRemotePrice(RemotePrice) { calculatePrice; }
+                readonly Scenario fetchRemotePrice(RemotePrice) { calculatePrice; }
                 """);
         Files.writeString(source.resolve("catalogue.app"), """
                 domain catalogue;
@@ -976,15 +976,15 @@ public class SpringTargetTest {
                 """);
         Files.writeString(source.resolve("pricing.spp"), """
                 domain pricing;
-                Contract Quote short quote { String reference; BigDecimal(18,2) amount; BigDecimal(18,2) fee; String label; }
-                Role PricedQuote short price { BigDecimal(18,2) amount; BigDecimal(18,2) fee; }
+                Contract Quote short quote { String reference; decimal(18,2) amount; decimal(18,2) fee; String label; }
+                Role PricedQuote short price { decimal(18,2) amount; decimal(18,2) fee; }
                 take Quote as PricedQuote { mapsame; }
                 prefab decimal(18,2) feeFor(decimal amount) {
-                    return roundHalfUp(amount / 8, 2);
+                    return (amount / 8).roundHalfUp(2);
                 }
                 atomic calculate computeFee(PricedQuote) {
                     if (price.amount > 0) {
-                        BigDecimal fee = feeFor(price.amount);
+                        decimal fee = feeFor(price.amount);
                         fee += 0.01;
                         price.fee = fee;
                     }
@@ -992,7 +992,7 @@ public class SpringTargetTest {
                 atomic calculate priceQuote(PricedQuote) {
                     computeFee(price);
                 }
-                readonly Scenario serial preview(Quote) { priceQuote(quote); }
+                readonly Scenario preview(Quote) { priceQuote(quote); }
                 """);
         Files.writeString(source.resolve("pricing.app"), """
                 domain pricing;

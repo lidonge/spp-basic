@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial readDepositAccount(
+Scenario readDepositAccount(
     DepositAccount,
     AccountEligibility,
     DepositAccrualState,

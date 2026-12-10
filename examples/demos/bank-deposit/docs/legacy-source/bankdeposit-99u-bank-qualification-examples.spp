@@ -40,7 +40,7 @@ atomic calculate initializeBankQualificationExample(context BankQualificationExa
 atomic check verifyBankQualificationFailureExample(BankQualificationExampleFacts example) {
     require(example.failure != null && example.failure.code == example.expectedCode, "EXAMPLE_BANK_QUALIFICATION_REJECTION");
 }
-Scenario serial bankQualificationRulesExampleRun(context BankQualificationExampleFacts example) {
+Scenario bankQualificationRulesExampleRun(context BankQualificationExampleFacts example) {
     initializeBankQualificationExample(example);
     configureBankQualificationCase01(example);
     try { checkDepositBranchRange(example.profile, example.operator, example.channel); }

@@ -62,21 +62,21 @@ atomic calculate initializeCashReversalWork(CashReversalCommand command, context
     work.actualLines = new DepositPostingLine[] { new DepositPostingLine(), new DepositPostingLine(),
         new DepositPostingLine(), new DepositPostingLine(), new DepositPostingLine(), new DepositPostingLine(),
         new DepositPostingLine(), new DepositPostingLine() };
-    work.reversedLines = copy(work.actualLines);
+    work.reversedLines = work.actualLines.copy;
     work.postings = new CashPostingRecord[] { new CashPostingRecord(), new CashPostingRecord(),
         new CashPostingRecord(), new CashPostingRecord(), new CashPostingRecord(), new CashPostingRecord(),
         new CashPostingRecord(), new CashPostingRecord() };
     int slot = 1;
-    for (DepositPostingLine line : work.actualLines) { line.slot = slot; slot++; }
+    for (DepositPostingLine line : work.actualLines) { line.slot = slot; slot+= 1; }
     slot = 1;
-    for (DepositPostingLine line : work.reversedLines) { line.slot = slot; slot++; }
+    for (DepositPostingLine line : work.reversedLines) { line.slot = slot; slot+= 1; }
     slot = 1;
-    for (CashPostingRecord posting : work.postings) { posting.slot = slot; slot++; }
+    for (CashPostingRecord posting : work.postings) { posting.slot = slot; slot+= 1; }
     work.originalTotals = new DepositPostingTotals();
     work.totals = new DepositPostingTotals();
     work.accounting = new DepositAccounting();
     work.refund = new DepositReversalFeeDecision();
-    work.capacity = copy(command.capacity);
+    work.capacity = command.capacity.copy;
     work.movement = new OriginalDepositMovement();
     work.amounts = new DepositReversalAmountPlan();
     work.journal = new CashReversalJournal();
@@ -115,7 +115,7 @@ atomic calculate prepareCashReversalLedger(context CashReversalWork work) {
     for (CashPostingRecord posting : work.recordedPostings) {
         require(posting.tradeId == work.originalTrade.id && posting.slot >= 1 && posting.slot <= 8
             && posting.line != null && posting.line.slot == posting.slot, "INVALID_ORIGINAL_DEPOSIT_POSTINGS");
-        count++;
+        count+= 1;
     }
     require(count == 8, "INVALID_ORIGINAL_DEPOSIT_POSTINGS");
     for (DepositPostingLine line : work.actualLines) {
@@ -125,7 +125,7 @@ atomic calculate prepareCashReversalLedger(context CashReversalWork work) {
                 line.subject = posting.line.subject;
                 line.side = posting.line.side;
                 line.amount = posting.line.amount;
-                matches++;
+                matches+= 1;
             }
         }
         require(matches == 1, "INVALID_ORIGINAL_DEPOSIT_POSTINGS");
@@ -137,7 +137,7 @@ atomic calculate prepareCashReversalMetadataFacts(context CashReversalWork work)
     work.journal.settledDetailCount = work.originalTrade.settled.eligibility.detailCount;
     // Normal cash entry disallows backdated value dates; this is the original legacy selected path.
     work.journal.addedBackdatedProduct = 0;
-    work.proposed = copy(work.current);
+    work.proposed = work.current.copy;
 }
 atomic calculate describeCashReversalCommitted(context CashReversalWork work) { work.status = "Committed"; }
 atomic calculate markCashReversalCommitting(context CashReversalWork work) { work.status = "Committing"; }
@@ -149,7 +149,7 @@ atomic check checkPreparedCashReversal(CashReversalCommand command, context Cash
     require(sameFacts(work.originalEvidence.expected, work.reversal.originalDeposit)
         && sameFacts(work.originalEvidence.expected, work.originalTrade), "ORIGINAL_DEPOSIT_RECEIPT_CHANGED");
 }
-Scenario serial prepareCashReversalAttempt(CashReversalCommand command, context CashReversalWork work) {
+Scenario prepareCashReversalAttempt(CashReversalCommand command, context CashReversalWork work) {
     initializeCashReversalWork(command, work);
     work.originalTrade = lookupCashDepositTrade(work.originalTrade);
     prepareCashReversalQueries(work);
@@ -187,14 +187,14 @@ Scenario serial prepareCashReversalAttempt(CashReversalCommand command, context 
     prepareCashOriginalEvidence(work.originalTrade, work.originalEvidence);
     describeCashReversalPrepared(work);
 }
-Scenario serial submitPreparedCashReversal(CashReversalCommand command, context CashReversalWork work) {
+Scenario submitPreparedCashReversal(CashReversalCommand command, context CashReversalWork work) {
     checkPreparedCashReversal(command, work);
     markCashReversalCommitting(work);
     commitCashReversalRecords(work.current, work.proposed, work.reversal, work.postings, work.originalLink,
         work.proposedLink, work.audit, work.quantumAccount, work.clearing, work.quantumMovement, work.originalEvidence);
     describeCashReversalCommitted(work);
 }
-Scenario serial executeCashReversalAttempt(CashReversalCommand command, context CashReversalWork work) {
+Scenario executeCashReversalAttempt(CashReversalCommand command, context CashReversalWork work) {
     prepareCashReversalAttempt(command, work);
     submitPreparedCashReversal(command, work);
 }

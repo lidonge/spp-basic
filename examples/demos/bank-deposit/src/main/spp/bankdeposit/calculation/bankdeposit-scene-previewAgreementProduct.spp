@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial previewAgreementProduct(
+Scenario previewAgreementProduct(
     InterestPeriod,
     OverlapPeriod,
     AgreementPolicy,

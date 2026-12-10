@@ -13,17 +13,17 @@ atomic check validate(Counter) {
 }
 
 atomic calculate countRows(Counter, Row[]) {
-    for (int index = 0; index < counter.limit; index++) {
+    for (int index = 0; index < counter.limit; index+= 1) {
         if (index == 1) { continue; }
         counter.total += index;
     }
-    while (counter.total < 5) { counter.total++; }
+    while (counter.total < 5) { counter.total+= 1; }
     rows += { itemCode: counter.itemCode, amount: counter.total };
     Row selected = pick first rows by itemCode = counter.itemCode;
     counter.total = selected.amount;
 }
 
-readonly Scenario serial count(Counter, Row[]) {
+readonly Scenario count(Counter, Row[]) {
     validate;
     countRows;
 }

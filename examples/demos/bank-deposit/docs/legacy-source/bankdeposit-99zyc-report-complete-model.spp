@@ -40,7 +40,7 @@ atomic calculate initializeDepositCompleteReport(context DepositCompleteReportEx
     example.report.cases = new DepositReportCase[] {
         new DepositReportCase(), new DepositReportCase(), new DepositReportCase(), new DepositReportCase(), new DepositReportCase(),
         new DepositReportCase(), new DepositReportCase(), new DepositReportCase(), new DepositReportCase(), new DepositReportCase() };
-    int slot = 1; for (DepositReportCase item : example.report.cases) { item.slot = slot; slot++; }
+    int slot = 1; for (DepositReportCase item : example.report.cases) { item.slot = slot; slot+= 1; }
     example.cashWork = new DepositCashReportExample();
     example.historyKey = new CashAuditRecord(); example.journalKey = new QuantumJournalEvidence(); example.journalKey.status = "COMMITTED"; example.valueKey = new QuantumValueEvidence();
 }
@@ -64,21 +64,21 @@ atomic calculate configureDepositReportDebt(context DepositReportDebtEvidence de
     debt.fixture.cash.command.operator.branch = debt.fixture.cash.seed.bankProfile.openingBranch;
     debt.fixture.cash.command.feeContext.branchId = debt.fixture.cash.seed.bankProfile.openingBranch;
     debt.fixture.cash.postingKey.tradeId = debt.fixture.cash.command.id;
-    debt.fixture.command.operator = copy(debt.fixture.cash.command.operator);
+    debt.fixture.command.operator = debt.fixture.cash.command.operator.copy;
     debt.candidateRequest.capacity = new DepositReversalCapacity();
     debt.candidateRequest.capacity.overdraftPermitted = true; debt.candidateRequest.capacity.overdraftLimit = 1000;
     debt.candidateRequest.feeDecision = new DepositReversalFeeDecision(); debt.candidateRequest.feeDecision.refundAmount = 0;
-    debt.candidateRequest.operator = copy(debt.fixture.cash.command.operator);
-    debt.candidateRequest.channel = copy(debt.fixture.cash.command.channel);
+    debt.candidateRequest.operator = debt.fixture.cash.command.operator.copy;
+    debt.candidateRequest.channel = debt.fixture.cash.command.channel.copy;
     debt.candidateRequest.originalTradeId = debt.fixture.cash.command.id;
 }
 atomic calculate captureDepositReportDebt(context DepositReportDebtEvidence debt) {
-    debt.settled = copy(debt.fixture.cash.observed); debt.original = copy(debt.fixture.cash.storedTrade);
-    debt.originalPostings = copy(debt.fixture.cash.postings);
+    debt.settled = debt.fixture.cash.observed.copy; debt.original = debt.fixture.cash.storedTrade.copy;
+    debt.originalPostings = debt.fixture.cash.postings.copy;
 }
 atomic check verifyDepositReportDebt(DepositReportDebtEvidence debt) {
     require(debt.original != null && debt.original.settled.version == 1 && debt.settled.version == 1, "REPORT_DEBT_NOT_COMMITTED");
-    double amount = 50; double balance = -120; double originalBalance = -170;
+    decimal amount = 50; decimal balance = -120; decimal originalBalance = -170;
     if (debt.kind == 1) {
         require(debt.original.plan.interestPaid == 30 && debt.original.plan.collectionInterestPaid == 20
             && debt.original.plan.principalPaid == 0, "REPORT_NORMAL_DEBT_ORDER");
@@ -90,16 +90,16 @@ atomic check verifyDepositReportDebt(DepositReportDebtEvidence debt) {
             && debt.original.plan.principalPaid == 0.001, "REPORT_FRACTIONAL_DEBT_ORDER");
     }
     require(debt.settled.eligibility.accountBalance == balance && debt.original.fee.fee == 0, "REPORT_DEBT_BALANCE_FEE");
-    int count = 0; double debit = 0; double credit = 0;
+    int count = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : debt.originalPostings) {
-        count++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        count+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     require(count == 8 && debit == amount && credit == amount, "REPORT_DEBT_POSTINGS");
     require(!debt.candidateExecuted && debt.candidate.financial.amounts.accountBalance == originalBalance
         && debt.candidate.financial.totals.debit == amount && debt.candidate.financial.totals.credit == amount,
         "REPORT_DEBT_UNEXECUTED_CANDIDATE");
 }
-Scenario serial prepareDepositReportDebt(context DepositReportDebtEvidence debt) {
+Scenario prepareDepositReportDebt(context DepositReportDebtEvidence debt) {
     initializeDepositReportDebt(debt); initializeCashReversalExample(debt.fixture);
     prepareOrdinaryCashExample(debt.fixture.cash); configureCrossBranchFeeExample(debt.fixture.cash);
     configureCashReversalExample(debt.fixture); configureDebtCashReversalExample(debt.fixture);

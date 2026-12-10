@@ -7,7 +7,7 @@ public class WebDeclarationTest {
     private java.util.List<String> validate(String web) throws Exception {
         var root = Files.createTempDirectory("web-declaration");
         var spp = root.resolve("sample.spp"); var app = root.resolve("sample.app");
-        Files.writeString(spp, "domain sample; Contract Work { int value; } atomic calculate init(Work work) {} Scenario serial route(Work work) { init(work); }");
+        Files.writeString(spp, "domain sample; Contract Work { int value; } atomic calculate init(Work work) {} Scenario route(Work work) { init(work); }");
         Files.writeString(app, "domain sample; scope { local { init; route; } } web { " + web + " }");
         var project = new SppProject(); new SppCompiler(spp.toFile(), project).compile(); new AppCompiler(app.toFile(), project).compile();
         return project.getDomain("sample").validateAppDeclarations();

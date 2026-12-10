@@ -29,14 +29,14 @@ atomic calculate captureDepositReportRejection(context DepositCompleteReportExam
     require(example.rejection.failure != null && example.rejection.failure.code == code, "REPORT_REJECTION_CODE");
     require(example.rejection.observed.version == 0 && example.rejection.storedTrade == null
         && sameFacts(example.rejection.seed, example.rejection.observed), "REPORT_REJECTION_CHANGED_ACCOUNT");
-    int lines = 0; for (CashPostingRecord posting : example.rejection.postings) { lines++; }
+    int lines = 0; for (CashPostingRecord posting : example.rejection.postings) { lines+= 1; }
     int audits = 0;
-    for (CashAuditRecord audit : example.rejection.history) { audits++; require(audit.event == "Rejected" && audit.code == code, "REPORT_REJECTION_AUDIT"); }
+    for (CashAuditRecord audit : example.rejection.history) { audits+= 1; require(audit.event == "Rejected" && audit.code == code, "REPORT_REJECTION_AUDIT"); }
     require(lines == 0 && audits == 1, "REPORT_REJECTION_PARTIAL_WRITE");
-    if (example.rejectionSlot == 9) { example.report.controlRejected = copy(example.rejection); }
-    else { example.report.dateRejected = copy(example.rejection); }
+    if (example.rejectionSlot == 9) { example.report.controlRejected = example.rejection.copy; }
+    else { example.report.dateRejected = example.rejection.copy; }
 }
-Scenario serial executeDepositReportRejection(context DepositCompleteReportExample example) {
+Scenario executeDepositReportRejection(context DepositCompleteReportExample example) {
     selectDepositReportRejection(example); prepareOrdinaryCashExample(example.rejection); configureDepositReportRejection(example);
     serial { transaction quantum { seedCashExampleAccount(example.rejection.seed); } }
     try { executeCashDeposit(example.rejection.command, example.rejection.lifecycle); } catch (CashFailureFacts example.rejection.failure) {}
@@ -49,7 +49,7 @@ Scenario serial executeDepositReportRejection(context DepositCompleteReportExamp
 atomic calculate selectDepositReportControlCase(context DepositCompleteReportExample example) { example.rejectionSlot = 9; }
 atomic calculate selectDepositReportDateCase(context DepositCompleteReportExample example) { example.rejectionSlot = 10; }
 atomic calculate assembleDepositReportCases(context DepositCompleteReportExample example) {
-    example.report.cash = copy(example.cashWork.report);
+    example.report.cash = example.cashWork.report.copy;
     for (DepositReportCase item : example.report.cases) {
         item.status = "Committed"; item.code = ""; item.evidence = "SOURCE_EXECUTION_AND_PERSISTED_FACTS";
         if (item.slot == 1 || item.slot == 6 || item.slot == 8) {
@@ -58,52 +58,52 @@ atomic calculate assembleDepositReportCases(context DepositCompleteReportExample
             if (item.slot == 8) { tradeSlot = 3; item.title = "下一业务日存入100与积数"; }
             for (DepositReportTradeEvidence trade : example.report.cash.actualTrades) {
                 if (trade.slot == tradeSlot) {
-                    item.before = copy(trade.trade.original); item.after = copy(trade.trade.settled);
-                    item.receipt = copy(trade.trade); item.history = copy(trade.history);
+                    item.before = trade.trade.original.copy; item.after = trade.trade.settled.copy;
+                    item.receipt = trade.trade.copy; item.history = trade.history.copy;
                 }
             }
         } else if (item.slot == 2 || item.slot == 3 || item.slot == 4) {
             DepositReportDebtEvidence debt = example.report.normal;
             if (item.slot == 3) { debt = example.report.bad; }
             if (item.slot == 4) { debt = example.report.fractional; item.evidence = "BUSINESS_MATHEMATICS_WITH_DEMO_CONFIGURATION"; }
-            item.title = debt.title; item.before = copy(debt.original.original); item.after = copy(debt.settled); item.receipt = copy(debt.original);
+            item.title = debt.title; item.before = debt.original.original.copy; item.after = debt.settled.copy; item.receipt = debt.original.copy;
         } else if (item.slot == 5) {
             item.title = "授权等待不改变账户"; item.status = example.report.cash.pendingStatus;
-            item.before = copy(example.report.cash.pendingAccount); item.after = copy(example.report.cash.pendingAccount);
+            item.before = example.report.cash.pendingAccount.copy; item.after = example.report.cash.pendingAccount.copy;
         } else if (item.slot == 7) {
             item.title = "原身份重放保留后续成交"; item.status = "Replayed";
             for (DepositReportTradeEvidence trade : example.report.cash.actualTrades) {
-                if (trade.slot == 1) { item.receipt = copy(trade.trade); item.history = copy(trade.history); }
-                if (trade.slot == 2) { item.before = copy(trade.trade.settled); item.after = copy(trade.trade.settled); }
+                if (trade.slot == 1) { item.receipt = trade.trade.copy; item.history = trade.history.copy; }
+                if (trade.slot == 2) { item.before = trade.trade.settled.copy; item.after = trade.trade.settled.copy; }
             }
         } else {
             CashExample rejected = example.report.controlRejected; item.title = "账户控制拒绝";
             if (item.slot == 10) { rejected = example.report.dateRejected; item.title = "日期拒绝"; }
             item.status = "Rejected"; item.code = rejected.failure.code;
-            item.before = copy(rejected.seed); item.after = copy(rejected.observed); item.history = copy(rejected.history);
+            item.before = rejected.seed.copy; item.after = rejected.observed.copy; item.history = rejected.history.copy;
         }
         item.sourceProgram = "legacy deposit posting kernel";
         item.sourceParagraph = "旧存款过账内核（现金存入主路径）；详见docs/source-map.md";
         item.expectedOrigin = "SOURCE_DERIVED_WITH_DEMO_CONFIGURATION";
         item.businessDay = new BusinessDay(); item.authorizationLevel = "None";
-        if (item.receipt != null) { item.request = copy(item.receipt.request); item.businessDay.date = item.receipt.accrual.endDate; }
+        if (item.receipt != null) { item.request = item.receipt.request.copy; item.businessDay.date = item.receipt.accrual.endDate; }
         if (item.slot == 4) { item.expectedOrigin = "BUSINESS_MATHEMATICS_WITH_DEMO_CONFIGURATION"; }
         if (item.slot == 5) {
-            item.request = copy(example.report.cash.pendingCommand.request); item.businessDay = copy(example.report.cash.pendingCommand.day);
+            item.request = example.report.cash.pendingCommand.request.copy; item.businessDay = example.report.cash.pendingCommand.day.copy;
             item.authorizationLevel = example.report.cash.pendingCommand.evidence.grantedLevel;
         }
         if (item.slot == 6) { item.authorizationLevel = example.report.cash.authorizedCommand.evidence.grantedLevel; }
         if (item.slot == 5 || item.slot == 6) { item.sourceParagraph = "旧存款内核与错误路由规则；详见docs/source-map.md"; }
         if (item.slot == 7) {
-            item.request = copy(example.report.cash.replayCommand.request); item.businessDay = copy(example.report.cash.replayCommand.day);
+            item.request = example.report.cash.replayCommand.request.copy; item.businessDay = example.report.cash.replayCommand.day.copy;
             item.authorizationLevel = example.report.cash.replayCommand.evidence.grantedLevel;
-            item.before = copy(example.report.cash.replayCurrent); item.after = copy(example.report.cash.replayCurrent);
+            item.before = example.report.cash.replayCurrent.copy; item.after = example.report.cash.replayCurrent.copy;
             item.sourceParagraph = "原成交身份与重放为demo执行契约；详见docs/cash-execution-contract.md";
         }
         if (item.slot == 8) { item.sourceParagraph = "旧存款内核与产品计息模块；详见docs/source-map.md"; }
         if (item.slot == 9 || item.slot == 10) {
             CashExample rejected = example.report.controlRejected; if (item.slot == 10) { rejected = example.report.dateRejected; }
-            item.request = copy(rejected.command.request); item.businessDay = copy(rejected.command.day);
+            item.request = rejected.command.request.copy; item.businessDay = rejected.command.day.copy;
             item.authorizationLevel = rejected.command.evidence.grantedLevel;
             item.sourceParagraph = "前台日期/账户控制受理；详见docs/source-map.md和cash-execution-contract.md";
         }
@@ -116,35 +116,35 @@ atomic check verifyDepositCompleteReport(DepositCompleteReportExample example) {
     for (DepositReportCase item : example.report.cases) {
         require(item.request != null && item.businessDay != null && item.sourceProgram != null
             && item.sourceParagraph != null && item.expectedOrigin != null, "REPORT_CASE_PROVENANCE_MISSING");
-        count++; if (item.status == "Committed") { committed++; } if (item.status == "Rejected") { rejected++; }
-        if (item.status == "PendingAuthorization") { pending++; } if (item.status == "Replayed") { replayed++; }
+        count+= 1; if (item.status == "Committed") { committed+= 1; } if (item.status == "Rejected") { rejected+= 1; }
+        if (item.status == "PendingAuthorization") { pending+= 1; } if (item.status == "Replayed") { replayed+= 1; }
         if (item.slot == 7) { require(item.before.version == 2 && item.after.version == 2
             && item.receipt.settled.version == 1 && item.receipt.settled.eligibility.accountBalance == 700, "REPORT_REPLAY_CASE_FACTS"); }
     }
     require(count == 10 && committed == 6 && rejected == 2 && pending == 1 && replayed == 1, "REPORT_TEN_CASES");
     int trades = 0; int lines = 0; int candidates = 0;
     for (DepositReportTradeEvidence trade : example.report.cash.actualTrades) {
-        trades++; for (CashPostingRecord posting : trade.postings) { lines++; }
+        trades+= 1; for (CashPostingRecord posting : trade.postings) { lines+= 1; }
     }
-    for (DepositReportCandidateEvidence candidate : example.report.cash.candidates) { candidates++; require(!candidate.executed, "REPORT_CANDIDATE_EXECUTED"); }
-    for (CashPostingRecord posting : example.report.normal.originalPostings) { lines++; }
-    for (CashPostingRecord posting : example.report.bad.originalPostings) { lines++; }
-    for (CashPostingRecord posting : example.report.fractional.originalPostings) { lines++; }
+    for (DepositReportCandidateEvidence candidate : example.report.cash.candidates) { candidates+= 1; require(!candidate.executed, "REPORT_CANDIDATE_EXECUTED"); }
+    for (CashPostingRecord posting : example.report.normal.originalPostings) { lines+= 1; }
+    for (CashPostingRecord posting : example.report.bad.originalPostings) { lines+= 1; }
+    for (CashPostingRecord posting : example.report.fractional.originalPostings) { lines+= 1; }
     require(trades + 3 == 6 && lines == 48 && candidates + 3 == 5 && !example.report.actualReversalsExecuted, "REPORT_AGGREGATE_COUNTS");
-    int rows = 0; double deltas = 0;
-    for (QuantumJournalEvidence row : example.report.journal) { rows++; deltas += row.deltaValue; require(row.status == "COMMITTED", "REPORT_QUANTUM_STATUS"); }
+    int rows = 0; decimal deltas = 0;
+    for (QuantumJournalEvidence row : example.report.journal) { rows+= 1; deltas += row.deltaValue; require(row.status == "COMMITTED", "REPORT_QUANTUM_STATUS"); }
     require(rows == 12 && deltas == 0, "REPORT_DEPOSIT_QUANTUM_EVIDENCE");
 }
 atomic calculate selectDepositReportBalanceValues(context DepositCompleteReportExample example) { example.valueKey.attributeId = "AccountEligibility.accountBalance"; }
 atomic calculate selectDepositReportClearingValues(context DepositCompleteReportExample example) { example.valueKey.attributeId = "CashQuantumClearing.amount"; }
-Scenario serial observeDepositCompleteReportQuantum(context DepositCompleteReportExample example) {
+Scenario observeDepositCompleteReportQuantum(context DepositCompleteReportExample example) {
     selectDepositReportBalanceValues(example);
     example.report.journal = queryDepositReportJournal(example.journalKey);
     example.report.values = queryDepositReportValues(example.valueKey);
     selectDepositReportClearingValues(example);
     example.report.clearingValues = queryDepositReportValues(example.valueKey);
 }
-Scenario serial createDepositCompleteReport(context DepositCompleteReportExample example) {
+Scenario createDepositCompleteReport(context DepositCompleteReportExample example) {
     initializeDepositCompleteReport(example); createDepositCashReport(example.cashWork);
     selectDepositReportNormal(example); prepareDepositReportDebt(example.report.normal);
     selectDepositReportBad(example); prepareDepositReportDebt(example.report.bad);
@@ -153,7 +153,7 @@ Scenario serial createDepositCompleteReport(context DepositCompleteReportExample
     selectDepositReportDateCase(example); executeDepositReportRejection(example);
     assembleDepositReportCases(example); observeDepositCompleteReportQuantum(example); verifyDepositCompleteReport(example);
 }
-Scenario serial depositCompleteReportSetupExampleRun(context DepositCompleteReportExample example) {
+Scenario depositCompleteReportSetupExampleRun(context DepositCompleteReportExample example) {
     createDepositCompleteReport(example);
     transaction quantum { storeDepositCompleteSourceReport(example.report); }
 }

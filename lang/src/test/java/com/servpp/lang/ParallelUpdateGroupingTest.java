@@ -18,7 +18,7 @@ public class ParallelUpdateGroupingTest {
                     + "Role Third { int amount; } Role Fourth { int amount; } "
                     + "atomic check valid(First) { require(First.amount > 0, Fault.BAD); } "
                     + "atomic calculate derive(Second) { Second.amount += 1; } "
-                    + "Scenario serial save(First, Second, Third, Fourth) { " + body + " }");
+                    + "Scenario save(First, Second, Third, Fourth) { " + body + " }");
             new SppCompiler(source.toFile(), project).compile();
             project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
             Files.writeString(app, "domain demo; transactions { mode: LOCAL; resource: records; " + configuration + " }");

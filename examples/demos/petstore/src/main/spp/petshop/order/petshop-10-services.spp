@@ -22,14 +22,14 @@ atomic calculate prepareOrderInventory(ShopOrder, StockLine[]) {
         if (!exists) {
             StockLine stock = new StockLine();
             stock.goods = line.goods;
-            stockLines = append(stockLines, stock);
+            stockLines += stock;
         }
     }
 }
 
 atomic update reserveInventory(StockLine[], ShopOrder);
 
-readonly Scenario serial readShopOrderLine(OrderLine) {
+readonly Scenario readShopOrderLine(OrderLine) {
     findOrderLine;
     identify(orderLine);
 }

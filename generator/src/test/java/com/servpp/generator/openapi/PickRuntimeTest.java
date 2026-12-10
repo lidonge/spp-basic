@@ -45,11 +45,11 @@ public class PickRuntimeTest {
                         Giving source = new Giving();
                         source.owner = slip.giver;
                         source.kind = line.kind;
-                        givings = append(givings, source);
+                        givings += source;
                         Receiving target = new Receiving();
                         target.owner = slip.taker;
                         target.kind = line.kind;
-                        receivings = append(receivings, target);
+                        receivings += target;
                     }
                 }
             }
@@ -63,11 +63,11 @@ public class PickRuntimeTest {
                         Giving source = new Giving();
                         source.owner = slip.giver;
                         source.kind = line.kind;
-                        givings = append(givings, source);
+                        givings += source;
                         Receiving target = new Receiving();
                         target.owner = slip.taker;
                         target.kind = line.kind;
-                        receivings = append(receivings, target);
+                        receivings += target;
                         done = true;
                     }
                 }
@@ -83,11 +83,11 @@ public class PickRuntimeTest {
                         Slot source = new Slot();
                         source.owner = slip.giver;
                         source.kind = line.kind;
-                        slots = append(slots, source);
+                        slots += source;
                         Slot target = new Slot();
                         target.owner = slip.taker;
                         target.kind = line.kind;
-                        slots = append(slots, target);
+                        slots += target;
                     }
                 }
             }
@@ -99,11 +99,11 @@ public class PickRuntimeTest {
                         Slot source = new Slot();
                         source.owner = slip.giver;
                         source.kind = line.kind;
-                        slots = append(slots, source);
+                        slots += source;
                         Slot target = new Slot();
                         target.owner = slip.taker;
                         target.kind = line.kind;
-                        slots = append(slots, target);
+                        slots += target;
                         done = true;
                     }
                 }
@@ -176,7 +176,7 @@ public class PickRuntimeTest {
                     slip.total += held.rank * line.units;
                 }
             }
-            Scenario serial transfer(Slip, Giving[], Receiving[]) {
+            Scenario transfer(Slip, Giving[], Receiving[]) {
                 transaction {
                     keySlip(slip, givings, receivings);
                     findGivings(givings);
@@ -184,7 +184,7 @@ public class PickRuntimeTest {
                     moveSlip(slip, givings, receivings);
                 }
             }
-            Scenario serial transferStrict(Slip, Giving[], Receiving[]) {
+            Scenario transferStrict(Slip, Giving[], Receiving[]) {
                 transaction {
                     keySlip(slip, givings, receivings);
                     findGivings(givings);
@@ -192,7 +192,7 @@ public class PickRuntimeTest {
                     moveSlip(slip, givings, receivings) bounds { givings.pieces: [0, null]; };
                 }
             }
-            Scenario serial transferShort(Slip, Giving[], Receiving[]) {
+            Scenario transferShort(Slip, Giving[], Receiving[]) {
                 transaction {
                     keyFirstLine(slip, givings, receivings);
                     findGivings(givings);
@@ -200,28 +200,28 @@ public class PickRuntimeTest {
                     moveSlip(slip, givings, receivings);
                 }
             }
-            Scenario serial rankDefault(Slip, Slot[]) {
+            Scenario rankDefault(Slip, Slot[]) {
                 transaction { keySlots(slip, slots); findSlots(slots); moveByRank(slip, slots); }
             }
-            Scenario serial rankFirst(Slip, Slot[]) {
+            Scenario rankFirst(Slip, Slot[]) {
                 transaction { keySlots(slip, slots); findSlots(slots); moveByFirstRank(slip, slots); }
             }
-            Scenario serial rankLast(Slip, Slot[]) {
+            Scenario rankLast(Slip, Slot[]) {
                 transaction { keySlots(slip, slots); findSlots(slots); moveByLastRank(slip, slots); }
             }
-            Scenario serial total(Slip, Slot[]) {
+            Scenario total(Slip, Slot[]) {
                 transaction { keySlots(slip, slots); findSlots(slots); tally(slip, slots); moveTotal(slip, slots); }
             }
-            Scenario serial totalShort(Slip, Slot[]) {
+            Scenario totalShort(Slip, Slot[]) {
                 transaction { keyFirstSlot(slip, slots); findSlots(slots); tally(slip, slots); moveTotal(slip, slots); }
             }
-            Scenario serial totalAny(Slip, Slot[]) {
+            Scenario totalAny(Slip, Slot[]) {
                 transaction { keySlots(slip, slots); findSlots(slots); tallyAny(slip, slots); moveTotal(slip, slots); }
             }
-            Scenario serial totalFirst(Slip, Slot[]) {
+            Scenario totalFirst(Slip, Slot[]) {
                 transaction { keySlots(slip, slots); findSlots(slots); tallyFirst(slip, slots); moveTotal(slip, slots); }
             }
-            Scenario serial totalLast(Slip, Slot[]) {
+            Scenario totalLast(Slip, Slot[]) {
                 transaction { keySlots(slip, slots); findSlots(slots); tallyLast(slip, slots); moveTotal(slip, slots); }
             }
             """;

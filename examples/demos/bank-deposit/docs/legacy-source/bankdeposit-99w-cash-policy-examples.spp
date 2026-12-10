@@ -2,7 +2,7 @@ domain bankdeposit;
 Contract BankDepositCashPolicyExampleFacts {
     DepositRequest original; CashReversalJournal journal; CashReversalContext execution;
     AccountEligibility current; AccountEligibility snapshot; DepositAccrualState accrual; CashReversalMetadataPlan result;
-    CashReversalMetadataPlan expected; CashFailureFacts failure; DepositFeePlan fee; DepositReversalFeeDecision refund; double expectedRefund;
+    CashReversalMetadataPlan expected; CashFailureFacts failure; DepositFeePlan fee; DepositReversalFeeDecision refund; decimal expectedRefund;
 }
 atomic calculate initializeBankDepositCashPolicyExample(context BankDepositCashPolicyExampleFacts example) {
     example.original = new DepositRequest(); example.original.amount = 600;
@@ -35,7 +35,7 @@ atomic check verifyBankDepositCashPolicyRefundExample(BankDepositCashPolicyExamp
 }
 atomic calculate configureBankDepositCashPolicyCase01(context BankDepositCashPolicyExampleFacts example) {
     example.current.detailCount = 3; example.current.cashDepositedToday = 100;
-    example.snapshot = copy(example.current); example.execution.businessDate = 20261008; example.execution.overnightMode2 = false;
+    example.snapshot = example.current.copy; example.execution.businessDate = 20261008; example.execution.overnightMode2 = false;
     example.journal.addedBackdatedProduct = 0;
     example.expected.detailCount = 5;
     example.expected.lastTransactionDate = 20261008;
@@ -46,7 +46,7 @@ atomic calculate configureBankDepositCashPolicyCase01(context BankDepositCashPol
 }
 atomic calculate configureBankDepositCashPolicyCase02(context BankDepositCashPolicyExampleFacts example) {
     example.current.detailCount = 1; example.current.cashDepositedToday = 900;
-    example.snapshot = copy(example.current); example.execution.businessDate = 20261008; example.execution.overnightMode2 = false;
+    example.snapshot = example.current.copy; example.execution.businessDate = 20261008; example.execution.overnightMode2 = false;
     example.journal.addedBackdatedProduct = 50;
     example.expected.detailCount = 3;
     example.expected.lastTransactionDate = 20261006;
@@ -57,7 +57,7 @@ atomic calculate configureBankDepositCashPolicyCase02(context BankDepositCashPol
 }
 atomic calculate configureBankDepositCashPolicyCase03(context BankDepositCashPolicyExampleFacts example) {
     example.current.detailCount = 1; example.current.cashDepositedToday = 600;
-    example.snapshot = copy(example.current); example.execution.businessDate = 20261007; example.execution.overnightMode2 = true;
+    example.snapshot = example.current.copy; example.execution.businessDate = 20261007; example.execution.overnightMode2 = true;
     example.journal.addedBackdatedProduct = 0;
     example.expected.detailCount = 3;
     example.expected.lastTransactionDate = 20261007;
@@ -68,7 +68,7 @@ atomic calculate configureBankDepositCashPolicyCase03(context BankDepositCashPol
 }
 atomic calculate configureBankDepositCashPolicyCase04(context BankDepositCashPolicyExampleFacts example) {
     example.current.detailCount = 2; example.current.cashDepositedToday = 600;
-    example.snapshot = copy(example.current); example.execution.businessDate = 20261007; example.execution.overnightMode2 = false;
+    example.snapshot = example.current.copy; example.execution.businessDate = 20261007; example.execution.overnightMode2 = false;
     example.journal.addedBackdatedProduct = 0;
     example.expected.detailCount = 4;
     example.expected.lastTransactionDate = 20261007;
@@ -79,13 +79,13 @@ atomic calculate configureBankDepositCashPolicyCase04(context BankDepositCashPol
 }
 atomic calculate configureBankDepositCashPolicyCase05(context BankDepositCashPolicyExampleFacts example) {
     example.current.detailCount = 1; example.current.cashDepositedToday = 0;
-    example.snapshot = copy(example.current); example.execution.businessDate = 20261008; example.execution.overnightMode2 = false;
+    example.snapshot = example.current.copy; example.execution.businessDate = 20261008; example.execution.overnightMode2 = false;
     example.journal.addedBackdatedProduct = 2200.001;
 }
 atomic calculate configureBankDepositCashRefundCase01(context BankDepositCashPolicyExampleFacts example) { example.fee.fee = 0; example.expectedRefund = 0; }
 atomic calculate configureBankDepositCashRefundCase02(context BankDepositCashPolicyExampleFacts example) { example.fee.fee = 2; example.expectedRefund = 2; }
 atomic calculate configureBankDepositCashRefundCase03(context BankDepositCashPolicyExampleFacts example) { example.fee.fee = 1.005; example.expectedRefund = 1.005; }
-Scenario serial bankdepositCashPolicyExampleRun(context BankDepositCashPolicyExampleFacts example) {
+Scenario bankdepositCashPolicyExampleRun(context BankDepositCashPolicyExampleFacts example) {
     initializeBankDepositCashPolicyExample(example);
     configureBankDepositCashPolicyCase01(example);
     calculateBankDepositCashReversalMetadata(example.original, example.journal, example.execution, example.current, example.accrual, example.result);

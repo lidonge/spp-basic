@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial previewInterestProduct(
+Scenario previewInterestProduct(
     BankDate,
     PeriodEnd,
     InterestCalendar,

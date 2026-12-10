@@ -18,10 +18,10 @@ public class ScenarioCompensationSemanticsTest {
             Contract Other { String code; }
             atomic update store(Work work);
             atomic update restore(Work work);
-            Scenario serial commitWork(Work work) { transaction { store(work); } }
+            Scenario commitWork(Work work) { transaction { store(work); } }
             """ + recovery + """
             atomic update node(Work work);
-            Scenario serial workflow(Work work) { transaction { node(work); } }
+            Scenario workflow(Work work) { transaction { node(work); } }
             """);
         Files.writeString(app, """
             domain sample;
@@ -37,7 +37,7 @@ public class ScenarioCompensationSemanticsTest {
         return project.getDomain("sample");
     }
     @Test public void recoveryScenarioOwnsItsDeclaredSourceTransaction() throws Exception {
-        var domain = compile("Scenario serial recover(Work work) { transaction { restore(work); } }", "recover;");
+        var domain = compile("Scenario recover(Work work) { transaction { restore(work); } }", "recover;");
         var errors = domain.validateAppDeclarations();
         assertTrue(errors.toString(), errors.isEmpty());
         var node = (SppService) domain.getSppClass("Node");
@@ -45,17 +45,17 @@ public class ScenarioCompensationSemanticsTest {
         assertEquals(List.of("node"), ((SppService) domain.getSppClass("Workflow")).getSagaTransactionCallServiceNames());
     }
     @Test public void recoveryCannotDelegateToAnotherScenario() throws Exception {
-        var domain = compile("Scenario serial recoverInner(Work work) { transaction { restore(work); } } Scenario serial recover(Work work) { recoverInner(work); }", "recover; recoverInner;");
+        var domain = compile("Scenario recoverInner(Work work) { transaction { restore(work); } } Scenario recover(Work work) { recoverInner(work); }", "recover; recoverInner;");
         assertFalse(domain.validateAppDeclarations().isEmpty());
     }
     @Test public void recoveryWithoutSourceBoundaryAndMismatchedParametersAreRejected() throws Exception {
-        var unbounded = compile("Scenario serial recover(Work work) { restore(work); }", "recover;");
+        var unbounded = compile("Scenario recover(Work work) { restore(work); }", "recover;");
         assertTrue(unbounded.validateAppDeclarations().stream().anyMatch(message -> message.contains("must declare a local transaction boundary in SPP")));
-        var mismatched = compile("Scenario serial recover(Work work, Other secondary) { transaction { restore(work); } }", "recover;");
+        var mismatched = compile("Scenario recover(Work work, Other secondary) { transaction { restore(work); } }", "recover;");
         assertTrue(mismatched.validateAppDeclarations().stream().anyMatch(message -> message.contains("must accept the same parameter list")));
     }
     @Test public void selfDuplicateAndReachableNestedCompensationAreRejected() throws Exception {
-        String recovery = "Scenario serial recover(Work work) { transaction { restore(work); } }";
+        String recovery = "Scenario recover(Work work) { transaction { restore(work); } }";
         var self = compile(recovery, "recover;");
         self.validateAppDeclarations();
         ((SppService)self.getSppClass("Node")).getScopeItem().addCompensationServiceName("node");

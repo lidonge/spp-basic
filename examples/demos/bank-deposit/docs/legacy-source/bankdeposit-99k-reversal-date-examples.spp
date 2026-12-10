@@ -23,7 +23,7 @@ atomic calculate alignCashReversalExampleKeys(context CashReversalExample exampl
     example.cash.tariffRecord.customerId = example.cash.seed.id;
     example.cash.command.accountId = example.cash.seed.id;
     example.cash.observed.id = example.cash.seed.id;
-    example.cash.originalCommand = copy(example.cash.command);
+    example.cash.originalCommand = example.cash.command.copy;
     example.cash.tradeKey.id = example.cash.command.id;
     example.command.originalTradeId = example.cash.command.id;
     example.recordKey.id = example.command.id;
@@ -49,17 +49,17 @@ atomic check verifyDirectCashReversalExample(CashReversalExample example) {
     require(example.cash.storedTrade.settled.version == 1 && example.cash.storedTrade.request.amount == 600,
         "EXAMPLE_DIRECT_REVERSAL_CHANGED_ORIGINAL");
     int count = 0;
-    double debit = 0;
-    double credit = 0;
+    decimal debit = 0;
+    decimal credit = 0;
     for (CashPostingRecord posting : example.cash.postings) {
-        count++;
+        count+= 1;
         if (posting.line.side == "Debit") { debit += posting.line.amount; }
         else { credit += posting.line.amount; }
     }
     require(count == 8 && debit == 602 && credit == 602, "EXAMPLE_DIRECT_REVERSAL_LEDGER");
     require(example.cash.audit != null && example.cash.audit.event == "ReversalCommitted", "EXAMPLE_DIRECT_REVERSAL_AUDIT");
 }
-Scenario serial submitDirectCashReversalExample(context CashReversalExample example) {
+Scenario submitDirectCashReversalExample(context CashReversalExample example) {
     alignCashReversalExampleKeys(example);
     serial { transaction quantum {
         seedCashExampleAccount(example.cash.seed);
@@ -73,7 +73,7 @@ Scenario serial submitDirectCashReversalExample(context CashReversalExample exam
     observeCashReversalExample(example);
     verifyDirectCashReversalExample(example);
 }
-Scenario serial sameDayCashReversalExample(context CashReversalExample example) {
+Scenario sameDayCashReversalExample(context CashReversalExample example) {
     initializeCashReversalExample(example);
     prepareOrdinaryCashExample(example.cash);
     configureCrossBranchFeeExample(example.cash);
@@ -81,7 +81,7 @@ Scenario serial sameDayCashReversalExample(context CashReversalExample example) 
     selectSameDayCashReversalExample(example);
     submitDirectCashReversalExample(example);
 }
-Scenario serial mode2CashReversalExample(context CashReversalExample example) {
+Scenario mode2CashReversalExample(context CashReversalExample example) {
     initializeCashReversalExample(example);
     prepareOrdinaryCashExample(example.cash);
     configureCrossBranchFeeExample(example.cash);

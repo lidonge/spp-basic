@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial removeCartItem(Buyer, Cart, Goods, CartRemovalAgreement, CartLine[]) {
+Scenario removeCartItem(Buyer, Cart, Goods, CartRemovalAgreement, CartLine[]) {
     checkBuyerCredential;
     checkGoodsCredential;
     initializeCartRemovalAgreement;

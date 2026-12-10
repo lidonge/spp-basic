@@ -5,13 +5,13 @@ Role OrderLine {
     Goods;
     String name;
     int quantity;
-    BigDecimal(19, 2) unitPrice;
-    BigDecimal(19, 2) amount;
+    decimal(19, 2) unitPrice;
+    decimal(19, 2) amount;
 }
 
 take Goods as OrderLine {
     String name = name;
-    BigDecimal unitPrice = price;
+    decimal unitPrice = price;
 }
 
 Contract ShopOrder {
@@ -20,10 +20,10 @@ Contract ShopOrder {
     OrderStatus status;
     OrderLine[] lines;
     int reservedQuantity;
-    BigDecimal(19, 2) subtotal;
-    BigDecimal(19, 2) discount;
-    BigDecimal(19, 2) shipping;
-    BigDecimal(19, 2) total;
+    decimal(19, 2) subtotal;
+    decimal(19, 2) discount;
+    decimal(19, 2) shipping;
+    decimal(19, 2) total;
     String address;
     String tracking;
     String reason;
@@ -44,5 +44,5 @@ Contract PaidCancellationAgreement {
     String reason;
     Receipt receipt;
     int releasedQuantity;
-    BigDecimal(19, 2) refundAmount;
+    decimal(19, 2) refundAmount;
 }

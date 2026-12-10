@@ -5,8 +5,8 @@ domain bankdeposit;
 
 Role AgreementBand {
     int slot;
-    BigDecimal(19, 2) threshold;
-    BigDecimal(19, 2) product;
+    decimal(19, 2) threshold;
+    decimal(19, 2) product;
 }
 
 Role AgreementPolicy {
@@ -16,9 +16,9 @@ Role AgreementPolicy {
 }
 
 Role AgreementProduct {
-    BigDecimal(19, 2) normalProduct;
-    BigDecimal(19, 2) bandProduct;
-    BigDecimal(19, 2) remainingAmount;
+    decimal(19, 2) normalProduct;
+    decimal(19, 2) bandProduct;
+    decimal(19, 2) remainingAmount;
     int selectedSlot;
     String appliedMode;
 }
@@ -30,7 +30,7 @@ atomic calculate calculateAgreementProduct(
     AgreementBand[],
     AgreementProduct
 ) {
-    agreementProduct.normalProduct = roundDown(normal.amount / normal.unit, 0) * normal.unit * normal.days;
+    agreementProduct.normalProduct = (normal.amount / normal.unit).roundDown(0) * normal.unit * normal.days;
     agreementProduct.bandProduct = 0;
     agreementProduct.remainingAmount = normal.amount;
     agreementProduct.selectedSlot = 0;
@@ -49,22 +49,16 @@ atomic calculate calculateAgreementProduct(
         for (AgreementBand band : agreementBands) {
             if (agreementProduct.appliedMode == "2") {
                 if (agreementProduct.remainingAmount > band.threshold) {
-                    band.product = roundDown(
-                        (agreementProduct.remainingAmount - band.threshold) / normal.unit,
-                        0
-                    ) * normal.unit * overlap.days;
+                    band.product = ((agreementProduct.remainingAmount - band.threshold) / normal.unit).roundDown(0) * normal.unit * overlap.days;
                     agreementProduct.bandProduct += band.product;
                     agreementProduct.remainingAmount = band.threshold;
                     if (band.slot == 1) {
-                        agreementProduct.normalProduct -= roundDown(
-                            (normal.amount - band.threshold) / normal.unit,
-                            0
-                        ) * normal.unit * overlap.days;
+                        agreementProduct.normalProduct -= ((normal.amount - band.threshold) / normal.unit).roundDown(0) * normal.unit * overlap.days;
                     }
                 }
             } else {
                 if (normal.amount >= band.threshold) {
-                    band.product = roundDown(normal.amount / normal.unit, 0) * normal.unit * overlap.days;
+                    band.product = (normal.amount / normal.unit).roundDown(0) * normal.unit * overlap.days;
                     agreementProduct.bandProduct = band.product;
                     agreementProduct.normalProduct -= band.product;
                     agreementProduct.selectedSlot = band.slot;
@@ -87,12 +81,12 @@ atomic check checkAgreementProductInput(InterestPeriod, OverlapPeriod, Agreement
     int expectedSlot = 5;
     for (AgreementBand band : agreementBands) {
         require(band.slot == expectedSlot && band.threshold >= 0, RejectionCode.INVALID_AGREEMENT_BANDS);
-        expectedSlot--;
+        expectedSlot-= 1;
     }
     require(expectedSlot == 0, RejectionCode.INVALID_AGREEMENT_BANDS);
 }
 
-readonly Scenario serial previewAgreementWindow(
+readonly Scenario previewAgreementWindow(
     BankDate, PeriodEnd, AgreementTerm, OverlapStart, OverlapEnd,
     InterestPeriod, OverlapPeriod, AgreementPolicy
 ) {

@@ -3,14 +3,14 @@ domain bankdeposit;
 // Business interest-unit quantization, the legacy product module A; dates supplied by shared calendar service.
 
 Role InterestPeriod short normal {
-    BigDecimal(19, 2) amount;
-    BigDecimal(19, 2) unit;
+    decimal(19, 2) amount;
+    decimal(19, 2) unit;
     int days;
 }
 
 Role InterestProduct {
-    BigDecimal(19, 2) qualifiedAmount;
-    BigDecimal(19, 2) product;
+    decimal(19, 2) qualifiedAmount;
+    decimal(19, 2) product;
 }
 
 atomic check checkInterestPeriod(InterestPeriod) {
@@ -37,10 +37,7 @@ atomic check checkBankDays(BankDate, PeriodEnd, InterestCalendar) {
 }
 
 atomic calculate calculateInterestProduct(InterestPeriod, InterestProduct) {
-    interestProduct.qualifiedAmount = roundDown(
-        normal.amount / normal.unit,
-        0
-    ) * normal.unit;
+    interestProduct.qualifiedAmount = (normal.amount / normal.unit).roundDown(0) * normal.unit;
     interestProduct.product = interestProduct.qualifiedAmount * normal.days;
 }
 

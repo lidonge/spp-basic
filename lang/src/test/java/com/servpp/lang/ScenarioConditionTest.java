@@ -10,7 +10,7 @@ public class ScenarioConditionTest {
         SppDomain domain = compile("""
                 atomic calculate pending(Values v) { v.label = "Pending"; }
                 atomic update write(Values v);
-                Scenario serial save(Values v) {
+                Scenario save(Values v) {
                     if (v.allowed && v.amount > 0) {
                         transaction { write(v); }
                     } else { pending(v); }
@@ -28,7 +28,7 @@ public class ScenarioConditionTest {
     @Test public void nestedScopesAndTheirTransactionsRemainVisibleToChecks() throws Exception {
         SppDomain domain = compile("""
                 quantum update write(Values v);
-                Scenario serial save(Values v) {
+                Scenario save(Values v) {
                     if (v.allowed) { if (true) { transaction { write(v); } } }
                     else { if (v.missing) { write(v); } }
                 }
@@ -43,7 +43,7 @@ public class ScenarioConditionTest {
                 atomic calculate first(Values v) { }
                 atomic calculate second(Values v) { }
                 atomic calculate last(Values v) { }
-                Scenario serial save(Values v) {
+                Scenario save(Values v) {
                     if (v.allowed) { first(v); }
                     else if (v.amount > 0) { second(v); }
                     else { last(v); }
@@ -57,16 +57,16 @@ public class ScenarioConditionTest {
     }
 
     @Test public void nonBooleanAndSideEffectingConditionsAreRejected() throws Exception {
-        assertFalse(compile("Scenario serial save(Values v) { if (v.amount) { } }")
+        assertFalse(compile("Scenario save(Values v) { if (v.amount) { } }")
                 .validateScenarioConditions().isEmpty());
-        assertTrue(compile("Scenario serial save(Values v) { if (v.allowed = true) { } }")
+        assertTrue(compile("Scenario save(Values v) { if (v.allowed = true) { } }")
                 .validateAppDeclarations().stream().anyMatch(e -> e.contains("side effects")));
     }
 
     private SppDomain compile(String source) throws Exception {
         var file = Files.createTempFile("spp-scenario-condition", ".spp");
         try {
-            Files.writeString(file, "domain rules; Role Values { double amount; boolean allowed; String label; } " + source);
+            Files.writeString(file, "domain rules; Role Values { decimal amount; boolean allowed; String label; } " + source);
             SppProject project = new SppProject(); new SppCompiler(file.toFile(), project).compile();
             return project.getSppDomainMap().get("rules");
         } finally { Files.deleteIfExists(file); }

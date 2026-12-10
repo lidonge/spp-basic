@@ -35,11 +35,11 @@ public class DataAccessLintTest {
 
     @Test public void anchorsReadonlyInsertionAndAcceptsEditedSource() throws IOException {
         String entry = DOMAIN + """
-                  /* inquiry 📖 */ Scenario /* kept */ serial preview(Entry row) {
+                  /* inquiry 📖 */ Scenario preview(Entry row) {
                       lookup(row);
                       present(row) { project(row); };
                   }
-                """;
+                  """;
         var declarations = spp("services.spp", DOMAIN + DECLARATIONS);
         var source = spp("entry.spp", entry);
         var warnings = findings(source, declarations);
@@ -96,7 +96,7 @@ public class DataAccessLintTest {
 
     @Test public void reportsRepeatedLookupAtSecondCallIncludingInsideAReadOnlyScenario() {
         var source = spp("entry.spp", DOMAIN + DECLARATIONS + """
-                readonly Scenario serial preview(Entry row) {
+                readonly Scenario preview(Entry row) {
                     if (row.postingNumber > 0) {
                         findEntry(row) by row.postingNumber = 7;
                         findEntry(row) by row.postingNumber = 7;
@@ -117,7 +117,7 @@ public class DataAccessLintTest {
                 "if (row.postingNumber > 0) { lookup(row); } else { lookup(row); }",
                 "parallel { lookup(row); lookup(row); }",
                 "lookup(row); transaction { lookup(row); }")) {
-            var source = spp("entry.spp", DOMAIN + DECLARATIONS + "Scenario serial preview(Entry row, Entry alternate) {"
+            var source = spp("entry.spp", DOMAIN + DECLARATIONS + "Scenario preview(Entry row, Entry alternate) {"
                     + body + "}");
             assertTrue(body, forCode("SPP_REPEATED_QUERY", source).isEmpty());
         }
@@ -144,7 +144,7 @@ public class DataAccessLintTest {
                 "if (row.postingNumber > 0) { save(row); } else { save(alternate); }",
                 "transaction { save(row); } transaction REQUIRES_NEW { save(alternate); }",
                 "save(row); unknown(alternate);")) {
-            var source = spp("entry.spp", DOMAIN + DECLARATIONS + "Scenario serial post(Entry row, Entry alternate) {"
+            var source = spp("entry.spp", DOMAIN + DECLARATIONS + "Scenario post(Entry row, Entry alternate) {"
                     + body + "}");
             assertTrue(body, forCode("SPP_WRITES_OUTSIDE_TRANSACTION", source).isEmpty());
         }

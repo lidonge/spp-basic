@@ -15,9 +15,9 @@ public class NegativeAndAppendGenerationTest {
             const int NOT_FOUND = -1;
             const long BIG_NEGATIVE = -3000000000;
             const decimal NEG_RATE = -0.5;
-            Role Line { BigDecimal(12,2) amount; int n; String code; }
+            Role Line { decimal(12,2) amount; int n; String code; }
             Role Order short order {
-                Line[] lines; int count; int index; long big; BigDecimal(12,2) fee; BigDecimal(12,2) net; BigDecimal(12,2) scaled; boolean low;
+                Line[] lines; int count; int index; long big; decimal(12,2) fee; decimal(12,2) net; decimal(12,2) scaled; boolean low;
             }
             atomic calculate negatives(Order) {
                 order.index = NOT_FOUND;

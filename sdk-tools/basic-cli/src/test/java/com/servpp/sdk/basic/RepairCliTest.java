@@ -28,8 +28,8 @@ public class RepairCliTest {
                 domain shop;
                 Role Item short item { String note; }
                 atomic calculate clear(Item) { /*😀*/ item.note = ""; }
-                Scenario serial preview(Item) { clear(item); }
-                """;
+                Scenario preview(Item) { clear(item); }
+                  """;
         Files.writeString(file, initial);
         Files.writeString(root.resolve("entry.app"), """
                 domain shop;
@@ -85,7 +85,7 @@ public class RepairCliTest {
                 Enum Priority { LOW:"Z", HIGH:"A" }
                 Role Item short item { boolean ordered; }
                 atomic calculate rank(Item) { item.ordered = Priority.LOW < Priority.HIGH; }
-                readonly Scenario serial preview(Item) { rank(item); }
+                readonly Scenario preview(Item) { rank(item); }
                 """);
         var result = cli("check", "--source", root.toString(), "--format", "json");
         assertEquals(result.stdout, 0, result.status);
@@ -118,7 +118,7 @@ public class RepairCliTest {
                     target.d = source.d;
                     target.e = source.e;
                 }
-                readonly Scenario serial preview(Source, Target) { project(source, target); }
+                readonly Scenario preview(Source, Target) { project(source, target); }
                 """);
         String code = "SPP_REDUNDANT_FIELD_COPY";
         var warning = cli("check", "--source", root.toString(), "--format", "json");

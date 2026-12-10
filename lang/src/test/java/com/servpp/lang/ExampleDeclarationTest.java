@@ -10,7 +10,7 @@ public class ExampleDeclarationTest {
         Path spp = Files.createTempFile("spp-examples", ".spp");
         Path app = Files.createTempFile("spp-examples", ".app");
         try {
-            Files.writeString(spp, "domain sample; Contract Facts { int value; } atomic update save(Facts facts); atomic calculate init(Facts facts) {} Scenario serial sample(Facts facts) { init(facts); } Scenario serial resume(Facts facts) { init(facts); }");
+            Files.writeString(spp, "domain sample; Contract Facts { int value; } atomic update save(Facts facts); atomic calculate init(Facts facts) {} Scenario sample(Facts facts) { init(facts); } Scenario resume(Facts facts) { init(facts); }");
             Files.writeString(app, "domain sample; scope { local { save; init; sample; resume; } } " + examples);
             var project = new SppProject();
             new SppCompiler(spp.toFile(), project).compile();

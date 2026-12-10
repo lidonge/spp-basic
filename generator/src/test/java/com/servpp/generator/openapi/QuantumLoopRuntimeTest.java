@@ -46,11 +46,11 @@ public class QuantumLoopRuntimeTest {
                         Giving source = new Giving();
                         source.owner = slip.giver;
                         source.kind = line.kind;
-                        givings = append(givings, source);
+                        givings += source;
                         Receiving target = new Receiving();
                         target.owner = slip.taker;
                         target.kind = line.kind;
-                        receivings = append(receivings, target);
+                        receivings += target;
                     }
                 }
             }
@@ -62,11 +62,11 @@ public class QuantumLoopRuntimeTest {
                     Giving source = new Giving();
                     source.owner = slip.giver;
                     source.kind = line.kind;
-                    givings = append(givings, source);
+                    givings += source;
                     Receiving target = new Receiving();
                     target.owner = slip.taker;
                     target.kind = line.kind;
-                    receivings = append(receivings, target);
+                    receivings += target;
                 }
             }
             atomic calculate keySlots(Slip, Slot[]) {
@@ -80,11 +80,11 @@ public class QuantumLoopRuntimeTest {
                         Slot source = new Slot();
                         source.owner = slip.giver;
                         source.kind = line.kind;
-                        slots = append(slots, source);
+                        slots += source;
                         Slot target = new Slot();
                         target.owner = slip.taker;
                         target.kind = line.kind;
-                        slots = append(slots, target);
+                        slots += target;
                     }
                 }
             }
@@ -127,7 +127,7 @@ public class QuantumLoopRuntimeTest {
                     }
                 }
             }
-            Scenario serial transfer(Slip, Giving[], Receiving[]) {
+            Scenario transfer(Slip, Giving[], Receiving[]) {
                 transaction {
                     keySlip(slip, givings, receivings);
                     findGivings(givings);
@@ -135,7 +135,7 @@ public class QuantumLoopRuntimeTest {
                     moveSlip(slip, givings, receivings) bounds { givings.pieces: [null, null]; };
                 }
             }
-            Scenario serial transferStrict(Slip, Giving[], Receiving[]) {
+            Scenario transferStrict(Slip, Giving[], Receiving[]) {
                 transaction {
                     keySlip(slip, givings, receivings);
                     findGivings(givings);
@@ -143,7 +143,7 @@ public class QuantumLoopRuntimeTest {
                     moveSlip(slip, givings, receivings) bounds { givings.pieces: [0, null]; };
                 }
             }
-            Scenario serial transferDuplicate(Slip, Giving[], Receiving[]) {
+            Scenario transferDuplicate(Slip, Giving[], Receiving[]) {
                 transaction {
                     keySlipAll(slip, givings, receivings);
                     findGivings(givings);
@@ -151,21 +151,21 @@ public class QuantumLoopRuntimeTest {
                     moveSlip(slip, givings, receivings) bounds { givings.pieces: [null, null]; };
                 }
             }
-            Scenario serial overdrawAndRepay(Slip, Slot[]) {
+            Scenario overdrawAndRepay(Slip, Slot[]) {
                 transaction {
                     keySlots(slip, slots);
                     findSlots(slots);
                     moveBoth(slip, slots) bounds { slots.pieces: [null, null]; };
                 }
             }
-            Scenario serial overdrawAndRepayBounded(Slip, Slot[]) {
+            Scenario overdrawAndRepayBounded(Slip, Slot[]) {
                 transaction {
                     keySlots(slip, slots);
                     findSlots(slots);
                     moveBoth(slip, slots) bounds { slots.pieces: [0, null]; };
                 }
             }
-            Scenario serial shuffle(Slip, Slot[]) {
+            Scenario shuffle(Slip, Slot[]) {
                 transaction {
                     keySlots(slip, slots);
                     findSlots(slots);

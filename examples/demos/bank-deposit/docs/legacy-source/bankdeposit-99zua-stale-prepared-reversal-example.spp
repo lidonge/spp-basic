@@ -20,9 +20,9 @@ atomic check verifyInterveningPreparedDeposit(PreparedReversalExample example) {
         && example.extra.fee.fee == 2 && example.extra.accrual.normalDays == 0
         && example.extra.accrual.normalIncrement == 0 && example.extra.settled.accrual.state.normalProduct == 800,
         "EXAMPLE_PREPARED_INTERVENING_TRADE");
-    int rows = 0; double debit = 0; double credit = 0;
+    int rows = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.extraPostings) {
-        rows++; require(posting.tradeId == example.extraKey.id, "EXAMPLE_PREPARED_INTERVENING_POSTING_ID");
+        rows+= 1; require(posting.tradeId == example.extraKey.id, "EXAMPLE_PREPARED_INTERVENING_POSTING_ID");
         if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
         for (DepositPostingLine line : example.extra.lines) {
             if (posting.slot == line.slot) { require(sameFacts(posting.line, line), "EXAMPLE_PREPARED_INTERVENING_POSTING_CHANGED"); }
@@ -46,18 +46,18 @@ atomic check verifyStalePreparedReversalCommitted(PreparedReversalExample exampl
         && example.facts.business.reversal.link.version == 1
         && example.facts.business.reversal.link.reversalId == example.facts.business.reversal.command.id,
         "EXAMPLE_STALE_PREPARED_RECEIPT_LINK");
-    int rows = 0; double debit = 0; double credit = 0;
+    int rows = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.facts.business.reversal.cash.postings) {
-        rows++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        rows+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     require(rows == 8 && debit == 602 && credit == 602, "EXAMPLE_STALE_PREPARED_REVERSAL_POSTINGS");
 }
-Scenario serial observeInterveningPreparedDeposit(context PreparedReversalExample example) {
+Scenario observeInterveningPreparedDeposit(context PreparedReversalExample example) {
     example.extra = queryCashDepositTrade(example.extraKey);
     example.extraPostings = queryCashPostingRecords(example.extraPostingKey);
     verifyInterveningPreparedDeposit(example);
 }
-Scenario serial stalePreparedReversalExampleRun(context PreparedReversalExample example) {
+Scenario stalePreparedReversalExampleRun(context PreparedReversalExample example) {
     initializePreparedReversalExample(example); selectStalePreparedReversalExample(example); prepareReversalCandidateExample(example);
     configureInterveningPreparedDeposit(example);
     executeCashDeposit(example.facts.business.reversal.cash.command, example.facts.business.reversal.cash.lifecycle);

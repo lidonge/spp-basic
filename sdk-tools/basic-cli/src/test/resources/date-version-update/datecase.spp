@@ -22,7 +22,7 @@ atomic calculate applyStage(Account, StageChange) {
     account.stage = stageChange.target;
 }
 
-Scenario serial changeStage(Account, StageChange) {
+Scenario changeStage(Account, StageChange) {
     findAccount;
     identify(account);
     applyStage;
@@ -31,7 +31,7 @@ Scenario serial changeStage(Account, StageChange) {
     }
 }
 
-Scenario serial openAccount(Account, StageChange) {
+Scenario openAccount(Account, StageChange) {
     transaction {
         insertAccount;
     }

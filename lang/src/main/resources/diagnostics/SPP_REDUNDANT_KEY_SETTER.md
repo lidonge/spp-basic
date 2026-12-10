@@ -18,7 +18,7 @@ const String KEY = "A";
 Role Lookup { String id; String label; }
 atomic query findLookup(Lookup selection);
 atomic calculate selectLookup(Lookup selection) { selection.id = KEY; }
-Scenario serial fetch(Lookup selection) {
+Scenario fetch(Lookup selection) {
     selectLookup(selection);
     findLookup(selection);
 }
@@ -31,7 +31,7 @@ domain ledger;
 const String KEY = "A";
 Role Lookup { String id; String label; }
 atomic query findLookup(Lookup selection);
-Scenario serial fetch(Lookup selection) {
+Scenario fetch(Lookup selection) {
     findLookup(selection) by selection.id = KEY;
 }
 ```

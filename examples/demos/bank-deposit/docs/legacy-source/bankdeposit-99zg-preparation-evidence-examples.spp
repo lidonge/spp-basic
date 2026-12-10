@@ -6,16 +6,16 @@ atomic update replaceStoredPreparationPosting(CashPostingRecord posting);
 atomic update deleteStoredPreparationPosting(CashPostingRecord posting);
 atomic calculate selectStoredSettlementEvidenceExample(context StoredReversalPreparationExample example) { example.prefix = "SOURCE-PREP-SETTLEMENT"; }
 atomic calculate corruptStoredSettlementEvidenceExample(context StoredReversalPreparationExample example) {
-    example.replacement = copy(example.core.facts.financial.originalTrade); example.replacement.settled.account.interestBase = 999;
+    example.replacement = example.core.facts.financial.originalTrade.copy; example.replacement.settled.account.interestBase = 999;
     example.expectedCode = "ORIGINAL_DEPOSIT_SETTLEMENT_MISMATCH"; example.failure = null;
 }
 atomic calculate corruptStoredAccountEvidenceExample(context StoredReversalPreparationExample example) {
-    example.replacement = copy(example.core.facts.financial.originalTrade);
+    example.replacement = example.core.facts.financial.originalTrade.copy;
     example.replacement.settled.account.interestBase = 700;
     example.replacement.original.id = example.prefix + "-OTHER-A";
     example.expectedCode = "INVALID_ORIGINAL_DEPOSIT_ACCOUNT"; example.failure = null;
 }
-Scenario serial storedSettlementEvidenceExampleRun(context StoredReversalPreparationExample example) {
+Scenario storedSettlementEvidenceExampleRun(context StoredReversalPreparationExample example) {
     selectStoredSettlementEvidenceExample(example); commitStoredPreparationFixtureExample(example);
     prepareFinancialDepositReversal(example.core.request, example.core.facts);
     corruptStoredSettlementEvidenceExample(example);
@@ -31,7 +31,7 @@ atomic calculate selectStoredLedgerEvidenceExample(context StoredReversalPrepara
 atomic calculate corruptStoredLedgerEvidenceExample(context StoredReversalPreparationExample example) {
     example.posting = null;
     for (CashPostingRecord posting : example.core.originalPostings) {
-        if (posting.slot == 1) { example.posting = copy(posting); example.posting.line.subject = "DEMO.WRONG_CASH"; }
+        if (posting.slot == 1) { example.posting = posting.copy; example.posting.line.subject = "DEMO.WRONG_CASH"; }
     }
     require(example.posting != null, "EXAMPLE_STORED_EVIDENCE_SLOT_NOT_FOUND");
     example.expectedCode = "ORIGINAL_DEPOSIT_LEDGER_EVIDENCE_MISMATCH"; example.failure = null;
@@ -43,11 +43,11 @@ atomic calculate prepareMissingStoredLedgerEvidenceExample(context StoredReversa
 atomic check verifyMissingStoredLedgerEvidenceExample(StoredReversalPreparationExample example) {
     int count = 0;
     for (CashPostingRecord posting : example.core.originalPostings) {
-        count++; require(posting.slot != 8, "EXAMPLE_STORED_EVIDENCE_DELETE_NOT_APPLIED");
+        count+= 1; require(posting.slot != 8, "EXAMPLE_STORED_EVIDENCE_DELETE_NOT_APPLIED");
     }
     require(count == 7, "EXAMPLE_STORED_EVIDENCE_NOT_ACTUALLY_MISSING");
 }
-Scenario serial storedLedgerEvidenceExampleRun(context StoredReversalPreparationExample example) {
+Scenario storedLedgerEvidenceExampleRun(context StoredReversalPreparationExample example) {
     selectStoredLedgerEvidenceExample(example); commitStoredPreparationFixtureExample(example);
     observeStoredPreparationExample(example); corruptStoredLedgerEvidenceExample(example);
     serial { transaction quantum { replaceStoredPreparationPosting(example.posting); } }

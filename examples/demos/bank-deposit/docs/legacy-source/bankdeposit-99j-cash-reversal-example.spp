@@ -86,9 +86,9 @@ atomic calculate configureCashReversalExample(context CashReversalExample exampl
         band.slot = slot;
         band.threshold = 0;
         band.product = 0;
-        slot--;
+        slot-= 1;
     }
-    example.cash.originalCommand = copy(example.cash.command);
+    example.cash.originalCommand = example.cash.command.copy;
     example.cash.tradeKey = new CashDepositTrade();
     example.cash.tradeKey.id = example.cash.command.id;
     example.command = new CashReversalCommand();
@@ -101,8 +101,8 @@ atomic calculate configureCashReversalExample(context CashReversalExample exampl
     example.command.capacity = new DepositReversalCapacity();
     example.command.capacity.overdraftPermitted = true;
     example.command.capacity.overdraftLimit = 1000;
-    example.command.operator = copy(example.cash.command.operator);
-    example.command.channel = copy(example.cash.command.channel);
+    example.command.operator = example.cash.command.operator.copy;
+    example.command.channel = example.cash.command.channel.copy;
     example.lifecycle = new CashReversalLifecycle();
     example.recordKey = new CashReversalTrade();
     example.recordKey.id = example.command.id;
@@ -147,10 +147,10 @@ atomic check verifyCommittedCashReversalExample(CashReversalExample example) {
         && example.cash.storedTrade.settled.eligibility.accountBalance == 700
         && example.cash.storedTrade.request.amount == 600, "EXAMPLE_REVERSAL_CHANGED_ORIGINAL_TRADE");
     int count = 0;
-    double debit = 0;
-    double credit = 0;
+    decimal debit = 0;
+    decimal credit = 0;
     for (CashPostingRecord posting : example.cash.postings) {
-        count++;
+        count+= 1;
         if (posting.line.side == "Debit") { debit += posting.line.amount; }
         else { credit += posting.line.amount; }
         if (posting.slot == 1) {
@@ -163,7 +163,7 @@ atomic check verifyCommittedCashReversalExample(CashReversalExample example) {
     require(count == 8 && debit == 602 && credit == 602, "EXAMPLE_REVERSAL_LEDGER");
     require(example.cash.audit != null && example.cash.audit.event == "ReversalCommitted", "EXAMPLE_REVERSAL_AUDIT");
 }
-Scenario serial observeCashReversalExample(context CashReversalExample example) {
+Scenario observeCashReversalExample(context CashReversalExample example) {
     example.cash.observed = queryCashAccount(example.cash.observed);
     example.cash.storedTrade = queryCashDepositTrade(example.cash.tradeKey);
     example.record = queryCashReversalTrade(example.recordKey);
@@ -183,7 +183,7 @@ atomic check verifyCashReversalReplayExample(CashReversalExample example) {
         "EXAMPLE_REVERSAL_REPLAY_UPDATED_ACCOUNT");
     require(example.cash.audit != null && example.cash.audit.event == "ReversalReplayed", "EXAMPLE_REVERSAL_REPLAY_AUDIT");
     int count = 0;
-    for (CashPostingRecord posting : example.cash.postings) { count++; }
+    for (CashPostingRecord posting : example.cash.postings) { count+= 1; }
     require(count == 8, "EXAMPLE_REVERSAL_REPLAY_DUPLICATE_POSTINGS");
 }
 atomic calculate prepareDuplicateCashReversalExample(context CashReversalExample example) {
@@ -200,7 +200,7 @@ atomic check verifyDuplicateCashReversalExample(CashReversalExample example) {
     require(example.cash.audit != null && example.cash.audit.event == "ReversalRejected"
         && example.cash.audit.code == "ORIGINAL_DEPOSIT_ALREADY_REVERSED", "EXAMPLE_DUPLICATE_REVERSAL_AUDIT");
 }
-Scenario serial crossDayCashReversalExample(context CashReversalExample example) {
+Scenario crossDayCashReversalExample(context CashReversalExample example) {
     initializeCashReversalExample(example);
     prepareOrdinaryCashExample(example.cash);
     configureCrossBranchFeeExample(example.cash);

@@ -17,7 +17,7 @@ atomic calculate configureRejectedAuditUnavailableExample(context CashExample ex
     example.postingKey.tradeId = example.command.id; example.auditKey = new CashAuditRecord();
     example.auditKey.attemptId = example.command.attemptId; example.auditKey.tradeId = example.command.id;
 }
-Scenario serial observeCashAuditUnavailableExample(context CashExample example) {
+Scenario observeCashAuditUnavailableExample(context CashExample example) {
     example.observed = queryCashAccount(example.observed); example.storedTrade = lookupCashDepositTrade(example.tradeKey);
     example.postings = queryCashPostingRecords(example.postingKey); example.history = queryCashExampleHistory(example.auditKey);
 }
@@ -26,10 +26,10 @@ atomic check verifyCashAuditUnavailableState(CashExample example) {
         && example.observed.account.interestBase == 100 && example.observed.eligibility.detailCount == 10
         && example.storedTrade == null, "EXAMPLE_AUDIT_CASH_PARTIAL_COMMIT");
     int lines = 0; int history = 0; int secondary = 0;
-    for (CashPostingRecord posting : example.postings) { lines++; }
-    for (CashAuditRecord audit : example.history) { history++; }
+    for (CashPostingRecord posting : example.postings) { lines+= 1; }
+    for (CashAuditRecord audit : example.history) { history+= 1; }
     for (String code : example.failure.suppressedCodes) {
-        secondary++; require(code == "EXAMPLE_SERVICE_FAULT", "EXAMPLE_AUDIT_SECONDARY_CODE");
+        secondary+= 1; require(code == "EXAMPLE_SERVICE_FAULT", "EXAMPLE_AUDIT_SECONDARY_CODE");
     }
     require(lines == 0 && history == 0 && secondary == 1, "EXAMPLE_AUDIT_CASH_RESIDUE_OR_PRIMARY_MASKED");
 }
@@ -48,16 +48,16 @@ atomic check verifyCashAuditRetry(CashExample example) {
     require(example.lifecycle.execution.status == "Committed" && example.observed.version == 1
         && example.observed.eligibility.accountBalance == 700 && example.storedTrade != null,
         "EXAMPLE_AUDIT_CASH_RETRY");
-    int lines = 0; double debit = 0; double credit = 0; int audits = 0;
+    int lines = 0; decimal debit = 0; decimal credit = 0; int audits = 0;
     for (CashPostingRecord posting : example.postings) {
-        lines++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        lines+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     for (CashAuditRecord audit : example.history) {
-        audits++; require(audit.event == "Committed" && audit.attemptId == example.command.attemptId, "EXAMPLE_AUDIT_CASH_RETRY_EVENT");
+        audits+= 1; require(audit.event == "Committed" && audit.attemptId == example.command.attemptId, "EXAMPLE_AUDIT_CASH_RETRY_EVENT");
     }
     require(lines == 8 && debit == 600 && credit == 600 && audits == 1, "EXAMPLE_AUDIT_CASH_RETRY_EVIDENCE");
 }
-Scenario serial depositAuditUnavailableExampleRun(context CashExample example) {
+Scenario depositAuditUnavailableExampleRun(context CashExample example) {
     prepareOrdinaryCashExample(example); configureCashAuditUnavailableExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.seed); } }
     try { executeCashDeposit(example.command, example.lifecycle); } catch (CashFailureFacts example.failure) {}
@@ -65,7 +65,7 @@ Scenario serial depositAuditUnavailableExampleRun(context CashExample example) {
     selectCashAuditRetry(example); executeCashDeposit(example.command, example.lifecycle);
     observeCashAuditUnavailableExample(example); verifyCashAuditRetry(example);
 }
-Scenario serial rejectedDepositAuditUnavailableExampleRun(context CashExample example) {
+Scenario rejectedDepositAuditUnavailableExampleRun(context CashExample example) {
     prepareOrdinaryCashExample(example); configureCrossBranchFeeExample(example); configureRejectedAuditUnavailableExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.seed); } }
     try { executeCashDeposit(example.command, example.lifecycle); } catch (CashFailureFacts example.failure) {}

@@ -4,13 +4,13 @@ atomic calculate configureFeeRuleCase09(context FeeRuleExampleFacts example) {
     example.party.customerId = "SOURCE-FEE-RULE-09"; example.record.customerId = example.party.customerId;
     example.request.amount = 1;example.record.rate.rate = 0.005; example.record.rate.discount = 1; example.record.rate.fixedAmount = 0.03; example.record.rate.minimum = 0; example.record.rate.maximum = 99;
     example.expectedCode = "";
-    example.expected.fee = .04; example.expected.variableAmount = .01; example.expected.range = 1; example.expected.tariff = "TRF00001"; example.expected.applicable = true;
+    example.expected.fee = 0.04; example.expected.variableAmount = 0.01; example.expected.range = 1; example.expected.tariff = "TRF00001"; example.expected.applicable = true;
 }
 atomic calculate configureFeeRuleCase10(context FeeRuleExampleFacts example) {
     example.party.customerId = "SOURCE-FEE-RULE-10"; example.record.customerId = example.party.customerId;
-    example.request.amount = .999;example.record.rate.rate = 0.005; example.record.rate.discount = 1; example.record.rate.fixedAmount = 0.03; example.record.rate.minimum = 0; example.record.rate.maximum = 99;
+    example.request.amount = 0.999;example.record.rate.rate = 0.005; example.record.rate.discount = 1; example.record.rate.fixedAmount = 0.03; example.record.rate.minimum = 0; example.record.rate.maximum = 99;
     example.expectedCode = "";
-    example.expected.fee = .03; example.expected.variableAmount = 0; example.expected.range = 1; example.expected.tariff = "TRF00001"; example.expected.applicable = true;
+    example.expected.fee = 0.03; example.expected.variableAmount = 0; example.expected.range = 1; example.expected.tariff = "TRF00001"; example.expected.applicable = true;
 }
 atomic calculate configureFeeRuleCase11(context FeeRuleExampleFacts example) {
     example.party.customerId = "SOURCE-FEE-RULE-11"; example.record.customerId = example.party.customerId;

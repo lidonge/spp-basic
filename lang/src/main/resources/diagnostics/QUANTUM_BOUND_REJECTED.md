@@ -18,7 +18,7 @@ quantum update move(Slip slip, Giving[] givings, Receiving[] receivings) {
         }
     }
 }
-Scenario serial transfer(Slip slip, Giving[] givings, Receiving[] receivings) {
+Scenario transfer(Slip slip, Giving[] givings, Receiving[] receivings) {
     transaction {
         move(slip, givings, receivings) bounds { givings.pieces: [0, null]; };
     }

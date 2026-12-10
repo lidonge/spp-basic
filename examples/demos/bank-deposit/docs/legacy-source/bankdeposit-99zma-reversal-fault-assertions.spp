@@ -9,9 +9,9 @@ atomic check verifyReversalFaultIndependentBusiness(ReversalFaultExample example
     require(example.later.id == example.laterKey.id && example.later.settled.version == 2
         && example.later.request.amount == 100 && example.later.settled.eligibility.accountBalance == 800
         && example.later.settled.accrual.state.normalProduct == 800, "EXAMPLE_REV_FAULT_LATER_CHANGED");
-    int originals = 0; int laterLines = 0; double debit = 0; double credit = 0;
+    int originals = 0; int laterLines = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.originalPostings) {
-        originals++;
+        originals+= 1;
         for (DepositPostingLine line : example.reversal.cash.storedTrade.lines) {
             if (posting.slot == line.slot) { require(posting.line.side == line.side && posting.line.subject == line.subject
                 && posting.line.amount == line.amount, "EXAMPLE_REV_FAULT_ORIGINAL_LEDGER_CHANGED"); }
@@ -21,7 +21,7 @@ atomic check verifyReversalFaultIndependentBusiness(ReversalFaultExample example
     require(originals == 8 && debit == 602 && credit == 602, "EXAMPLE_REV_FAULT_ORIGINAL_LEDGER");
     debit = 0; credit = 0;
     for (CashPostingRecord posting : example.laterPostings) {
-        laterLines++;
+        laterLines+= 1;
         for (DepositPostingLine line : example.later.lines) {
             if (posting.slot == line.slot) { require(posting.line.side == line.side && posting.line.subject == line.subject
                 && posting.line.amount == line.amount, "EXAMPLE_REV_FAULT_LATER_LEDGER_CHANGED"); }
@@ -39,7 +39,7 @@ atomic check verifyReversalFaultUncommitted(ReversalFaultExample example) {
         "EXAMPLE_REV_FAULT_PARTIAL_ACCOUNT");
     require(example.reversal.record == null && example.reversal.link.version == 0 && example.reversal.link.reversalId == "",
         "EXAMPLE_REV_FAULT_PARTIAL_RECEIPT_LINK");
-    int count = 0; for (CashPostingRecord posting : example.reversal.cash.postings) { count++; }
+    int count = 0; for (CashPostingRecord posting : example.reversal.cash.postings) { count+= 1; }
     require(count == 0, "EXAMPLE_REV_FAULT_PARTIAL_LEDGER");
 }
 atomic check verifyReversalFaultCommitted(ReversalFaultExample example) {
@@ -55,9 +55,9 @@ atomic check verifyReversalFaultCommitted(ReversalFaultExample example) {
         && example.reversal.record.fee.refundAmount == 2
         && example.reversal.link.version == 1 && example.reversal.link.reversalId == example.reversal.command.id,
         "EXAMPLE_REV_FAULT_COMMITTED_RECEIPT_LINK");
-    int count = 0; double debit = 0; double credit = 0;
+    int count = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.reversal.cash.postings) {
-        count++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        count+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
         for (DepositPostingLine line : example.reversal.record.lines) {
             if (posting.slot == line.slot) { require(posting.line.side == line.side && posting.line.subject == line.subject
                 && posting.line.amount == line.amount, "EXAMPLE_REV_FAULT_COMMITTED_LINE"); }
@@ -70,9 +70,9 @@ atomic check verifyReversalFaultInitialHistory(ReversalFaultExample example) {
     require(example.reversal.failure.transactionOutcome == example.expectedOutcome, "EXAMPLE_REV_FAULT_OUTCOME");
     int count = 0; int failed = 0; int committed = 0;
     for (CashAuditRecord audit : example.history) {
-        count++; require(audit.attemptId == example.reversal.command.attemptId, "EXAMPLE_REV_FAULT_ATTEMPT");
-        if (audit.event == example.expectedEvent) { failed++; require(audit.code == example.expectedCode, "EXAMPLE_REV_FAULT_AUDIT_CODE"); }
-        if (audit.event == "ReversalCommitted") { committed++; }
+        count+= 1; require(audit.attemptId == example.reversal.command.attemptId, "EXAMPLE_REV_FAULT_ATTEMPT");
+        if (audit.event == example.expectedEvent) { failed+= 1; require(audit.code == example.expectedCode, "EXAMPLE_REV_FAULT_AUDIT_CODE"); }
+        if (audit.event == "ReversalCommitted") { committed+= 1; }
     }
     if (example.mode <= 2 || example.mode >= 5) { require(count == 1 && failed == 1 && committed == 0, "EXAMPLE_REV_FAULT_ROLLBACK_HISTORY"); }
     else { require(count == 2 && failed == 1 && committed == 1, "EXAMPLE_REV_FAULT_COMMITTED_HISTORY"); }
@@ -89,8 +89,8 @@ atomic check verifyReversalFaultResolvedHistory(ReversalFaultExample example) {
         && example.reversal.lifecycle.work.execution.businessDate == 20261008, "EXAMPLE_REV_FAULT_REPLAY_RESULT");
     int count = 0; int failed = 0; int committed = 0; int replayed = 0;
     for (CashAuditRecord audit : example.history) {
-        count++; if (audit.event == example.expectedEvent) { failed++; }
-        if (audit.event == "ReversalCommitted") { committed++; } if (audit.event == "ReversalReplayed") { replayed++; }
+        count+= 1; if (audit.event == example.expectedEvent) { failed+= 1; }
+        if (audit.event == "ReversalCommitted") { committed+= 1; } if (audit.event == "ReversalReplayed") { replayed+= 1; }
     }
     if (example.mode <= 2 || example.mode >= 5) { require(count == 3 && failed == 1 && committed == 1 && replayed == 1, "EXAMPLE_REV_FAULT_RETRY_HISTORY"); }
     else { require(count == 4 && failed == 1 && committed == 1 && replayed == 2, "EXAMPLE_REV_FAULT_QUERY_HISTORY"); }

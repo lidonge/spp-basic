@@ -1,21 +1,21 @@
 domain calc;
 Entity Cell short cell, cells {
     String(8) cellCode;
-    BigDecimal(24,8) level;
-    quantum BigDecimal(24,8) balance;
+    decimal(24,8) level;
+    quantum decimal(24,8) balance;
 }
 Contract Operands short operands {
-    BigDecimal(100,75) left;
-    BigDecimal(100,75) right;
-    BigDecimal defaultOperand;
+    decimal(100,75) left;
+    decimal(100,75) right;
+    decimal defaultOperand;
     long operation;
     long places;
 }
 Role Answer short answer {
-    BigDecimal(100,50) value;
+    decimal(100,50) value;
     long integerValue;
-    BigDecimal(5,2) fixedValue;
-    BigDecimal defaultValue;
+    decimal(5,2) fixedValue;
+    decimal defaultValue;
 }
 Enum CalcError {
     LIMIT_REJECTED: "LIMIT_REJECTED"
@@ -29,13 +29,13 @@ atomic calculate measure(Operands, Cell[], Answer) {
     if (operands.operation == 2) { answer.value = operands.left * operands.right; }
     if (operands.operation == 3) { answer.value = operands.left / operands.right; }
     if (operands.operation == 4) { answer.value = operands.left % operands.right; }
-    if (operands.operation == 5) { answer.value = roundDown(operands.left / operands.right, operands.places); }
-    if (operands.operation == 6) { answer.value = roundUp(operands.left / operands.right, operands.places); }
-    if (operands.operation == 7) { answer.value = roundHalfUp(operands.left, operands.places); }
-    if (operands.operation == 8) { answer.value = roundHalfEven(operands.left, operands.places); }
-    if (operands.operation == 9) { answer.value = roundHalfEven(operands.left / operands.right, operands.places); }
-    if (operands.operation == 10) { answer.value = roundUp(operands.left, operands.places); }
-    if (operands.operation == 11) { answer.value = roundDown(operands.left, operands.places); }
+    if (operands.operation == 5) { answer.value = (operands.left / operands.right).roundDown(operands.places); }
+    if (operands.operation == 6) { answer.value = (operands.left / operands.right).roundUp(operands.places); }
+    if (operands.operation == 7) { answer.value = operands.left.roundHalfUp(operands.places); }
+    if (operands.operation == 8) { answer.value = operands.left.roundHalfEven(operands.places); }
+    if (operands.operation == 9) { answer.value = (operands.left / operands.right).roundHalfEven(operands.places); }
+    if (operands.operation == 10) { answer.value = operands.left.roundUp(operands.places); }
+    if (operands.operation == 11) { answer.value = operands.left.roundDown(operands.places); }
     if (operands.operation == 12) {
         answer.value = operands.left;
         require(operands.left <= operands.right, CalcError.LIMIT_REJECTED);
@@ -45,7 +45,7 @@ atomic calculate measure(Operands, Cell[], Answer) {
     if (operands.operation == 15) { answer.defaultValue = operands.left; }
     for (Cell cell : cells) { break; }
 }
-Scenario serial run(Operands, Cell[], Answer) {
+Scenario run(Operands, Cell[], Answer) {
     transaction {
         readPool(cells, operands);
         measure(operands, cells, answer);

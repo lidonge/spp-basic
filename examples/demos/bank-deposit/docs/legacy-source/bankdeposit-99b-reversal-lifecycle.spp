@@ -42,24 +42,24 @@ atomic check checkCashReversalReplayIdentity(CashReversalCommand command, CashRe
 atomic calculate describeCashReversalReplay(CashReversalCommand command, CashReversalTrade recorded,
     context CashReversalWork work) {
     work.status = "Committed";
-    work.reversal = copy(recorded);
-    work.current = copy(recorded.original);
-    work.proposed = copy(recorded.settled);
-    work.movement = copy(recorded.movement);
-    work.amounts = copy(recorded.amounts);
-    work.refund = copy(recorded.fee);
-    work.reversedLines = copy(recorded.lines);
-    work.journal = copy(recorded.journal);
-    work.execution = copy(recorded.execution);
-    work.metadata = copy(recorded.metadata);
-    work.notices = copy(recorded.notices);
+    work.reversal = recorded.copy;
+    work.current = recorded.original.copy;
+    work.proposed = recorded.settled.copy;
+    work.movement = recorded.movement.copy;
+    work.amounts = recorded.amounts.copy;
+    work.refund = recorded.fee.copy;
+    work.reversedLines = recorded.lines.copy;
+    work.journal = recorded.journal.copy;
+    work.execution = recorded.execution.copy;
+    work.metadata = recorded.metadata.copy;
+    work.notices = recorded.notices.copy;
     work.audit = new CashAuditRecord();
     work.audit.attemptId = command.attemptId;
     work.audit.tradeId = command.id;
     work.audit.accountId = recorded.accountId;
     work.audit.event = "ReversalReplayed";
     work.audit.code = "";
-    work.audit.reversal = copy(recorded);
+    work.audit.reversal = recorded.copy;
 }
 atomic calculate prepareConcurrentCashReversalQueries(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
     lifecycle.recorded = new CashReversalTrade(); lifecycle.recorded.id = command.id;
@@ -74,7 +74,7 @@ atomic calculate classifyConcurrentCashReversalLink(context CashReversalLifecycl
         require(false, "ORIGINAL_DEPOSIT_ALREADY_REVERSED");
     }
 }
-Scenario serial decideCashReversalSubmission(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
+Scenario decideCashReversalSubmission(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
     if (lifecycle.recorded != null) {
         checkCashReversalReplayIdentity(command, lifecycle.recorded);
         if (lifecycle.preparedSubmission) { checkPreparedCashReversalReplay(command, lifecycle.recorded, lifecycle.work); }
@@ -108,17 +108,17 @@ Scenario serial decideCashReversalSubmission(CashReversalCommand command, contex
     }
 }
 
-Scenario serial executeCashReversalUnchecked(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
+Scenario executeCashReversalUnchecked(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
     initializeCashReversalLifecycle(command, lifecycle);
     lifecycle.recorded = lookupCashReversalTrade(lifecycle.recorded);
     decideCashReversalSubmission(command, lifecycle);
 }
-Scenario serial executePreparedCashReversalUnchecked(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
+Scenario executePreparedCashReversalUnchecked(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
     initializePreparedCashReversalLifecycle(command, lifecycle);
     lifecycle.recorded = lookupCashReversalTrade(lifecycle.recorded);
     decideCashReversalSubmission(command, lifecycle);
 }
-Scenario serial executePreparedCashReversal(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
+Scenario executePreparedCashReversal(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
     try { executePreparedCashReversalUnchecked(command, lifecycle); }
     catch (CashFailureFacts lifecycle.failure) {
         if (command.attemptId != null && command.attemptId != "") {
@@ -128,7 +128,7 @@ Scenario serial executePreparedCashReversal(CashReversalCommand command, context
         throw lifecycle.failure;
     }
 }
-Scenario serial executeCashReversal(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
+Scenario executeCashReversal(CashReversalCommand command, context CashReversalLifecycle lifecycle) {
     try { executeCashReversalUnchecked(command, lifecycle); }
     catch (CashFailureFacts lifecycle.failure) {
         if (command.attemptId != null && command.attemptId != "") {

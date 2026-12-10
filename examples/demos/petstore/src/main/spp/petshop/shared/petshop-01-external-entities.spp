@@ -12,7 +12,7 @@ Reference Product from product.Product {
     String name;
     String category;
     String description;
-    BigDecimal(9, 2) cost;
+    decimal(9, 2) cost;
 }
 
 Reference CatalogProduct from product.CatalogProduct {

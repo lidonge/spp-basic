@@ -3,14 +3,14 @@ domain bankdeposit;
 // the legacy deposit program: business amount categories before runtime accounting rule selection.
 
 Role DepositAccounting {
-    BigDecimal(19, 2) transactionAmount;
-    BigDecimal(19, 2) depositIncrease;
-    BigDecimal(19, 2) depositDecrease;
-    BigDecimal(19, 2) principalPaid;
-    BigDecimal(19, 2) interestPaid;
-    BigDecimal(19, 2) collectionPaid;
-    BigDecimal(19, 2) fundingTotal;
-    BigDecimal(19, 2) allocationTotal;
+    decimal(19, 2) transactionAmount;
+    decimal(19, 2) depositIncrease;
+    decimal(19, 2) depositDecrease;
+    decimal(19, 2) principalPaid;
+    decimal(19, 2) interestPaid;
+    decimal(19, 2) collectionPaid;
+    decimal(19, 2) fundingTotal;
+    decimal(19, 2) allocationTotal;
 }
 
 atomic calculate classifyDepositAccounting(DepositRequest, DepositPlan, DepositAccounting) {
@@ -59,13 +59,13 @@ Role DepositPostingLine {
     int slot;
     String subject;
     String side;
-    BigDecimal(19, 2) amount;
+    decimal(19, 2) amount;
 }
 
 Role DepositPostingTotals {
-    BigDecimal(19, 2) debit;
-    BigDecimal(19, 2) credit;
-    BigDecimal(19, 2) fee;
+    decimal(19, 2) debit;
+    decimal(19, 2) credit;
+    decimal(19, 2) fee;
 }
 
 atomic calculate calculateDepositPostings(
@@ -128,7 +128,7 @@ atomic check checkPostingRules(DepositPostingLine[], DepositFeePlan) {
         } else {
             require(line.side == "Credit", RejectionCode.INVALID_DEPOSIT_POSTING_SIDE);
         }
-        expected++;
+        expected+= 1;
     }
     require(expected == 9 && depositFeePlan.fee >= 0, RejectionCode.INVALID_DEPOSIT_POSTING_RULES);
 }
@@ -148,16 +148,16 @@ atomic calculate preserveDepositPostingEvidence(CashDepositAgreement, DepositPos
         evidence.subject = line.subject;
         evidence.side = line.side;
         evidence.amount = line.amount;
-        cashDepositAgreement.postingEvidence = append(cashDepositAgreement.postingEvidence, evidence);
+        cashDepositAgreement.postingEvidence += evidence;
     }
 }
 
-readonly Scenario serial previewDepositAllocation(DepositRequest, DepositPlan, DepositAccounting) {
+readonly Scenario previewDepositAllocation(DepositRequest, DepositPlan, DepositAccounting) {
     classifyDepositAccounting;
     checkDepositAccounting;
 }
 
-readonly Scenario serial previewDepositPostings(DepositAccounting, DepositFeePlan, DepositPostingLine[], DepositPostingTotals) {
+readonly Scenario previewDepositPostings(DepositAccounting, DepositFeePlan, DepositPostingLine[], DepositPostingTotals) {
     checkDepositAccounting;
     checkPostingRules;
     calculateDepositPostings;

@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial readShopInventory(Goods, Goods[], StockLine[]) {
+Scenario readShopInventory(Goods, Goods[], StockLine[]) {
     prepareProductSelection;
     listProducts;
     prepareInventorySelection;
@@ -8,7 +8,7 @@ Scenario serial readShopInventory(Goods, Goods[], StockLine[]) {
     identify(stockLines);
 }
 
-Scenario serial readShopMerchant(Merchant) {
+Scenario readShopMerchant(Merchant) {
     configureMerchantLookup;
     findMerchant;
     identify(merchant);
@@ -23,13 +23,13 @@ atomic calculate filterProducts(Goods, Goods[]) {
     };
     for (Goods product : goodss) {
         if (goods.category == BLANK || product.category == goods.category) {
-            filtered = append(filtered, product);
+            filtered += product;
         }
     }
     goodss = filtered;
 }
 
-Scenario serial browseShopProducts(Goods, Goods[]) {
+Scenario browseShopProducts(Goods, Goods[]) {
     prepareProductSelection;
     listProducts;
     localizeCatalog;

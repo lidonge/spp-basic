@@ -14,7 +14,7 @@ atomic calculate configureFinancialInverseCase01(context FinancialInverseExample
     example.current.collectionInterest = 0;
     example.current.overdraftExposure = 0;
     example.current.loanState = "Normal";
-    example.snapshot = copy(example.current); example.capacity.overdraftPermitted = false; example.capacity.overdraftLimit = 0;
+    example.snapshot = example.current.copy; example.capacity.overdraftPermitted = false; example.capacity.overdraftLimit = 0;
     example.expectedCode = "";
     example.expected.interestBase = 100;
     example.expected.overdraftInterest = 0;
@@ -39,7 +39,7 @@ atomic calculate configureFinancialInverseCase02(context FinancialInverseExample
     example.current.overdraftExposure = 0;
     example.current.loanState = "Normal";
     example.current.frozenAmount = 50; example.current.authorizedAmount = 20;
-    example.snapshot = copy(example.current); example.capacity.overdraftPermitted = false; example.capacity.overdraftLimit = 0;
+    example.snapshot = example.current.copy; example.capacity.overdraftPermitted = false; example.capacity.overdraftLimit = 0;
     example.expectedCode = "";
     example.expected.interestBase = 220;
     example.expected.overdraftInterest = 0;
@@ -63,7 +63,7 @@ atomic calculate configureFinancialInverseCase03(context FinancialInverseExample
     example.current.collectionInterest = 10;
     example.current.overdraftExposure = 80;
     example.current.loanState = "BadDebt";
-    example.snapshot = copy(example.current); example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 100;
+    example.snapshot = example.current.copy; example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 100;
     example.expectedCode = "";
     example.expected.interestBase = 0;
     example.expected.overdraftInterest = 30;
@@ -87,7 +87,7 @@ atomic calculate configureFinancialInverseCase04(context FinancialInverseExample
     example.current.collectionInterest = 20;
     example.current.overdraftExposure = 40;
     example.current.loanState = "Normal";
-    example.snapshot = copy(example.current); example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 100;
+    example.snapshot = example.current.copy; example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 100;
     example.expectedCode = "";
     example.expected.interestBase = 0;
     example.expected.overdraftInterest = 10;
@@ -111,7 +111,7 @@ atomic calculate configureFinancialInverseCase05(context FinancialInverseExample
     example.current.collectionInterest = 0;
     example.current.overdraftExposure = 0;
     example.current.loanState = "Normal";
-    example.snapshot = copy(example.current); example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 20;
+    example.snapshot = example.current.copy; example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 20;
     example.expectedCode = "";
     example.expected.interestBase = 0;
     example.expected.overdraftInterest = 0;
@@ -122,26 +122,26 @@ atomic calculate configureFinancialInverseCase05(context FinancialInverseExample
     example.expected.accountBalance = -20;
 }
 atomic calculate configureFinancialInverseCase06(context FinancialInverseExampleFacts example) {
-    example.request.amount = .01;
+    example.request.amount = 0.01;
     example.before.interestBase = 0;
-    example.before.overdraftPrincipal = .01;
-    example.before.overdraftInterest = .005;
-    example.before.collectionInterest = .004;
-    example.before.overdraftExposure = .01;
+    example.before.overdraftPrincipal = 0.01;
+    example.before.overdraftInterest = 0.005;
+    example.before.collectionInterest = 0.004;
+    example.before.overdraftExposure = 0.01;
     example.before.loanState = "Normal";
     example.current.interestBase = 0;
-    example.current.overdraftPrincipal = .009;
+    example.current.overdraftPrincipal = 0.009;
     example.current.overdraftInterest = 0;
     example.current.collectionInterest = 0;
-    example.current.overdraftExposure = .009;
+    example.current.overdraftExposure = 0.009;
     example.current.loanState = "Normal";
-    example.snapshot = copy(example.current); example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 1;
+    example.snapshot = example.current.copy; example.capacity.overdraftPermitted = true; example.capacity.overdraftLimit = 1;
     example.expectedCode = "";
     example.expected.interestBase = 0;
-    example.expected.overdraftInterest = .005;
-    example.expected.collectionInterest = .004;
-    example.expected.overdraftPrincipal = .01;
-    example.expected.overdraftExposure = .01;
+    example.expected.overdraftInterest = 0.005;
+    example.expected.collectionInterest = 0.004;
+    example.expected.overdraftPrincipal = 0.01;
+    example.expected.overdraftExposure = 0.01;
     example.expected.availableBalance = 0;
-    example.expected.accountBalance = -.019;
+    example.expected.accountBalance = -0.019;
 }

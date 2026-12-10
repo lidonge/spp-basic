@@ -21,7 +21,7 @@ public class ReadKeyBindingGenerationTest {
         Files.writeString(source.resolve("consumer.spp"), """
                 domain consumer;
                 Role Played short played { String accountCode; String currency; }
-                Scenario serial readPlayed(Played) {
+                Scenario readPlayed(Played) {
                     findPlayed by Played.accountCode = "sample", Played.currency = "01";
                 }
                 """);
@@ -82,7 +82,7 @@ public class ReadKeyBindingGenerationTest {
                 Role Item short item { String code; String region; }
                 Role Selection short selection { String wanted; }
                 take Selection as Item { String code = wanted; }
-                Scenario serial read(Item, Selection) {
+                Scenario read(Item, Selection) {
                     findItem by Selection, Item.region = "destination";
                 }
                 """);

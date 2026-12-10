@@ -15,7 +15,7 @@ atomic calculate selectPendingRestartIdentityExample(context PendingRestartExamp
     example.cash.auditKey.attemptId = example.cash.command.attemptId;
     example.key.id = example.cash.command.id; example.historyKey.tradeId = example.cash.command.id;
 }
-Scenario serial preparePendingRestartFixtureExample(context PendingRestartExample example) {
+Scenario preparePendingRestartFixtureExample(context PendingRestartExample example) {
     initializePendingRestartExample(example); prepareOrdinaryCashExample(example.cash); configureAuthorizationExample(example.cash);
     selectPendingRestartIdentityExample(example);
 }
@@ -25,7 +25,7 @@ atomic check verifyPersistedPendingIdentityExample(PendingRestartExample example
         && example.identity.command.request.amount == 1500 && example.identity.command.request.valueDate == 20261007,
         "EXAMPLE_RESTART_PENDING_IDENTITY");
 }
-Scenario serial pendingRestartSetupExampleRun(context PendingRestartExample example) {
+Scenario pendingRestartSetupExampleRun(context PendingRestartExample example) {
     preparePendingRestartFixtureExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.cash.seed); } }
     executeCashDeposit(example.cash.command, example.cash.lifecycle); observePendingAuthorizationExample(example.cash);
@@ -40,7 +40,7 @@ atomic check verifyChangedPendingRestartExample(PendingRestartExample example) {
     require(example.cash.failure != null && example.cash.failure.code == "DEPOSIT_REQUEST_ID_REUSED", "EXAMPLE_RESTART_CHANGED_IDENTITY_ACCEPTED");
     require(example.cash.observed.version == 0 && example.cash.observed.eligibility.accountBalance == 100
         && example.cash.observed.eligibility.cashDepositedToday == 0 && example.cash.storedTrade == null, "EXAMPLE_RESTART_REJECTION_CHANGED_ACCOUNT");
-    int count = 0; for (CashPostingRecord posting : example.cash.postings) { count++; }
+    int count = 0; for (CashPostingRecord posting : example.cash.postings) { count+= 1; }
     require(count == 0, "EXAMPLE_RESTART_REJECTION_HAS_LEDGER");
     require(example.cash.audit != null && example.cash.audit.event == "Rejected"
         && example.cash.audit.code == "DEPOSIT_REQUEST_ID_REUSED", "EXAMPLE_RESTART_REJECTION_AUDIT");
@@ -60,22 +60,22 @@ atomic check verifyPendingRestartReplayExample(PendingRestartExample example) {
         && example.cash.observed.eligibility.cashDepositedToday == 1500 && example.cash.observed.eligibility.detailCount == 11,
         "EXAMPLE_RESTART_REPLAY_CHANGED_ACCOUNT");
     require(example.cash.audit != null && example.cash.audit.event == "Replayed", "EXAMPLE_RESTART_REPLAY_AUDIT");
-    int lines = 0; for (CashPostingRecord posting : example.cash.postings) { lines++; }
+    int lines = 0; for (CashPostingRecord posting : example.cash.postings) { lines+= 1; }
     require(lines == 8, "EXAMPLE_RESTART_REPLAY_DUPLICATE_LEDGER");
     int count = 0; int pending = 0; int rejected = 0; int committed = 0; int replayed = 0;
     for (CashAuditRecord audit : example.history) {
-        count++; if (audit.event == "PendingAuthorization") { pending++; } if (audit.event == "Rejected") { rejected++; }
-        if (audit.event == "Committed") { committed++; } if (audit.event == "Replayed") { replayed++; }
+        count+= 1; if (audit.event == "PendingAuthorization") { pending+= 1; } if (audit.event == "Rejected") { rejected+= 1; }
+        if (audit.event == "Committed") { committed+= 1; } if (audit.event == "Replayed") { replayed+= 1; }
     }
     require(count == 4 && pending == 1 && rejected == 1 && committed == 1 && replayed == 1, "EXAMPLE_RESTART_ATTEMPT_HISTORY");
 }
 atomic check verifyStoredPendingRestartStateExample(PendingRestartExample example) {
     require(example.cash.observed.version == 0 && example.cash.observed.eligibility.accountBalance == 100
         && example.cash.observed.eligibility.cashDepositedToday == 0 && example.cash.storedTrade == null, "EXAMPLE_RESTART_LOST_PENDING_STATE");
-    int count = 0; for (CashPostingRecord posting : example.cash.postings) { count++; }
+    int count = 0; for (CashPostingRecord posting : example.cash.postings) { count+= 1; }
     require(count == 0 && example.cash.audit != null && example.cash.audit.event == "PendingAuthorization", "EXAMPLE_RESTART_LOST_PENDING_AUDIT");
 }
-Scenario serial pendingRestartResumeExampleRun(context PendingRestartExample example) {
+Scenario pendingRestartResumeExampleRun(context PendingRestartExample example) {
     preparePendingRestartFixtureExample(example);
     example.identity = queryCashDepositRequest(example.key); verifyPersistedPendingIdentityExample(example);
     example.cash.observed = queryCashAccount(example.cash.observed); example.cash.storedTrade = lookupCashDepositTrade(example.cash.tradeKey);

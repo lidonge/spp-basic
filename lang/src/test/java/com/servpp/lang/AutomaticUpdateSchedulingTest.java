@@ -13,7 +13,7 @@ public class AutomaticUpdateSchedulingTest {
         try {
             Files.writeString(source, "domain demo; Role First { String code; } Role Second { String code; } "
                     + "Contract Agreement { First first; Second second; } "
-                    + "Scenario serial save(First, Second, Agreement) { transaction { updateFirst; updateSecond; } }");
+                    + "Scenario save(First, Second, Agreement) { transaction { updateFirst; updateSecond; } }");
             new SppCompiler(source.toFile(),project).compile();
             project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
             Files.writeString(app,"domain demo; transactions { mode: LOCAL; resource: records; " + configuration + " }");

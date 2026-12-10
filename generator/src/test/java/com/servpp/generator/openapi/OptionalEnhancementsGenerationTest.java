@@ -28,7 +28,7 @@ public class OptionalEnhancementsGenerationTest {
                 domain demo;
                 Contract Facts { int value; }
                 atomic calculate compute(Facts) { facts.value += 1; }
-                Scenario serial preview(Facts) { compute; }
+                Scenario preview(Facts) { compute; }
                 """);
         Files.writeString(source.resolve("demo.app"), "domain demo; " + switches + """
                 technical services { trace; custom; }

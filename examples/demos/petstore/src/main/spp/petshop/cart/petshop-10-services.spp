@@ -4,7 +4,7 @@ atomic calculate captureCartLines(Cart, CartLine[]) {
     cartLines = new CartLine[] {
     };
     for (CartLine line : cart.lines) {
-        cartLines = append(cartLines, copy(line));
+        cartLines += line.copy;
     }
 }
 
@@ -18,7 +18,7 @@ atomic calculate addCartProduct(Goods, Cart, CartAdditionAgreement) {
     int previousQuantity = 0;
     for (CartLine line : cart.lines) {
         if (line.goods.sku != goods.sku) {
-            result = append(result, copy(line));
+            result += line.copy;
         } else {
             previousQuantity = line.quantity;
         }
@@ -27,7 +27,8 @@ atomic calculate addCartProduct(Goods, Cart, CartAdditionAgreement) {
     added.buyer = cart.buyer;
     added.goods = goods;
     added.quantity = previousQuantity + cartAdditionAgreement.quantity;
-    cart.lines = append(result, added);
+    result += added;
+    cart.lines = result;
 }
 
 atomic calculate setCartProductQuantity(Goods, Cart, CartQuantityAgreement) {
@@ -35,14 +36,15 @@ atomic calculate setCartProductQuantity(Goods, Cart, CartQuantityAgreement) {
     };
     for (CartLine line : cart.lines) {
         if (line.goods.sku != goods.sku) {
-            result = append(result, copy(line));
+            result += line.copy;
         }
     }
     CartLine added = new CartLine();
     added.buyer = cart.buyer;
     added.goods = goods;
     added.quantity = cartQuantityAgreement.quantity;
-    cart.lines = append(result, added);
+    result += added;
+    cart.lines = result;
 }
 
 atomic calculate removeCartProduct(Goods, Cart) {
@@ -50,7 +52,7 @@ atomic calculate removeCartProduct(Goods, Cart) {
     };
     for (CartLine line : cart.lines) {
         if (line.goods.sku != goods.sku) {
-            result = append(result, copy(line));
+            result += line.copy;
         }
     }
     cart.lines = result;

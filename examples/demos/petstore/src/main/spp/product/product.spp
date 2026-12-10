@@ -10,7 +10,7 @@ Entity Product {
     String name;
     String category;
     String description;
-    BigDecimal(9, 2) cost;
+    decimal(9, 2) cost;
 }
 
 Role CatalogProduct {
@@ -33,7 +33,7 @@ Contract ProductRevisionAgreement {
     String name;
     String category;
     String description;
-    BigDecimal(9, 2) cost;
+    decimal(9, 2) cost;
 }
 
 atomic query listCatalogue(CatalogProduct, CatalogProduct[]);
@@ -120,7 +120,7 @@ atomic calculate initializeProductCatalogue(CatalogProduct[], Product[], Product
                 product.description = DOG_DESCRIPTION;
                 product.cost = 1200;
         }
-        index++;
+        index+= 1;
     }
     products = new Product[] {
         new Product(),
@@ -152,12 +152,12 @@ atomic calculate initializeProductCatalogue(CatalogProduct[], Product[], Product
                 root.cost = product.cost;
             }
         }
-        index++;
+        index+= 1;
     }
     productCatalogueOpeningAgreement.products = catalogProducts;
 }
 
-Scenario serial initializeProductDomain(
+Scenario initializeProductDomain(
     CatalogProduct,
     CatalogProduct[],
     Product[],
@@ -187,7 +187,7 @@ atomic check checkProductFacts(Product) {
     require(product.name != BLANK, RejectionCode.PRODUCT_NAME_REQUIRED);
 }
 
-Scenario serial reviseProduct(Product, ProductRevisionAgreement) {
+Scenario reviseProduct(Product, ProductRevisionAgreement) {
     findProduct;
     identify(product);
     applyProductRevision;

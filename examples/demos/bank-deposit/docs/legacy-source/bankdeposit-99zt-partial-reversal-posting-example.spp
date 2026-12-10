@@ -22,25 +22,25 @@ atomic check verifyPartialReversalPostingRollback(ReversalFaultExample example) 
         "EXAMPLE_PARTIAL_REV_ACCOUNT_RECEIPT_LINK");
     int rows = 0; int audits = 0;
     for (CashPostingRecord posting : example.reversal.cash.postings) {
-        rows++; require(posting.tradeId == example.reversal.command.id && posting.slot == 4 && posting.line.amount == 777
+        rows+= 1; require(posting.tradeId == example.reversal.command.id && posting.slot == 4 && posting.line.amount == 777
             && posting.line.subject == "DEMO.EXISTING" && posting.line.side == "Credit", "EXAMPLE_PARTIAL_REV_FIXTURE_CHANGED");
     }
     for (CashAuditRecord audit : example.history) {
-        audits++; require(audit.event == "ReversalRolledBack" && audit.code == "PERSISTENCE_ALREADY_EXISTS"
+        audits+= 1; require(audit.event == "ReversalRolledBack" && audit.code == "PERSISTENCE_ALREADY_EXISTS"
             && audit.attemptId == example.reversal.command.attemptId, "EXAMPLE_PARTIAL_REV_AUDIT");
     }
     require(rows == 1 && audits == 1, "EXAMPLE_PARTIAL_REV_LEFT_BATCH_ROWS");
 }
 atomic check verifyPartialReversalQuantumRollback(ReversalAuditEvidenceExample example) {
-    int rows = 0; int values = 0; int balances = 0; int clearings = 0; double deltas = 0;
+    int rows = 0; int values = 0; int balances = 0; int clearings = 0; decimal deltas = 0;
     for (QuantumJournalEvidence row : example.evidence.journal) {
-        rows++; deltas += row.deltaValue; require(row.status == "COMMITTED" && row.objectId == example.business.reversal.cash.seed.id,
+        rows+= 1; deltas += row.deltaValue; require(row.status == "COMMITTED" && row.objectId == example.business.reversal.cash.seed.id,
             "EXAMPLE_PARTIAL_REV_QUANTUM_RECORD");
     }
     for (QuantumValueEvidence value : example.evidence.values) {
-        values++; require(value.objectId == example.business.reversal.cash.seed.id, "EXAMPLE_PARTIAL_REV_QUANTUM_OBJECT");
-        if (value.attributeId == "AccountEligibility.accountBalance") { balances++; require(value.currentValue == 800, "EXAMPLE_PARTIAL_REV_QUANTUM_BALANCE"); }
-        else if (value.attributeId == "CashQuantumClearing.amount") { clearings++; require(value.currentValue == -700, "EXAMPLE_PARTIAL_REV_QUANTUM_CLEARING"); }
+        values+= 1; require(value.objectId == example.business.reversal.cash.seed.id, "EXAMPLE_PARTIAL_REV_QUANTUM_OBJECT");
+        if (value.attributeId == "AccountEligibility.accountBalance") { balances+= 1; require(value.currentValue == 800, "EXAMPLE_PARTIAL_REV_QUANTUM_BALANCE"); }
+        else if (value.attributeId == "CashQuantumClearing.amount") { clearings+= 1; require(value.currentValue == -700, "EXAMPLE_PARTIAL_REV_QUANTUM_CLEARING"); }
         else { require(false, "EXAMPLE_PARTIAL_REV_QUANTUM_ATTRIBUTE"); }
     }
     require(rows == 4 && deltas == 0 && values == 2 && balances == 1 && clearings == 1, "EXAMPLE_PARTIAL_REV_QUANTUM_RESIDUE");
@@ -48,13 +48,13 @@ atomic check verifyPartialReversalQuantumRollback(ReversalAuditEvidenceExample e
 atomic check verifyPartialReversalRetryHistory(ReversalFaultExample example) {
     int rows = 0; int failed = 0; int committed = 0;
     for (CashAuditRecord audit : example.history) {
-        rows++; if (audit.event == "ReversalRolledBack") { failed++; }
-        else if (audit.event == "ReversalCommitted") { committed++; }
+        rows+= 1; if (audit.event == "ReversalRolledBack") { failed+= 1; }
+        else if (audit.event == "ReversalCommitted") { committed+= 1; }
         else { require(false, "EXAMPLE_PARTIAL_REV_RETRY_UNEXPECTED_EVENT"); }
     }
     require(rows == 2 && failed == 1 && committed == 1, "EXAMPLE_PARTIAL_REV_RETRY_HISTORY");
 }
-Scenario serial partialReversalPostingExampleRun(context ReversalAuditEvidenceExample example) {
+Scenario partialReversalPostingExampleRun(context ReversalAuditEvidenceExample example) {
     initializeReplayedAuditUnavailableExample(example); selectPartialReversalPostingExample(example.business); seedReversalFaultBusiness(example.business);
     initializeQuantumEvidenceExample(example.evidence); configureReversalAuditQuantumEvidence(example);
     configurePartialReversalPostingCollision(example.business);

@@ -1,5 +1,5 @@
 domain petshop;
 
-Scenario serial readShopOrders(Buyer, ShopOrder[]) {
+Scenario readShopOrders(Buyer, ShopOrder[]) {
     listOrders;
 }

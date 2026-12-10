@@ -7,7 +7,7 @@ A find filters a mapped table by non-key fields and no declared index starts wit
 ## Example
 
 ```spp
-readonly Scenario serial locate(Posting posting) {
+readonly Scenario locate(Posting posting) {
     unique findPosting by Posting.batchNumber = REQUESTED_BATCH;
 }
 ```

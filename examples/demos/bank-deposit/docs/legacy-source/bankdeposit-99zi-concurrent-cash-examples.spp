@@ -27,26 +27,26 @@ atomic check verifyConcurrentCashExample(ConcurrentCashExample example) {
     require(example.first.storedTrade != null && example.first.storedTrade.settled.version == 1, "EXAMPLE_CONCURRENT_ORIGINAL_TRADE");
     int conflicts = 0;
     if (example.first.lifecycle.submissionFailure != null) {
-        conflicts++; require(example.first.lifecycle.submissionFailure.code == "PERSISTENCE_ALREADY_EXISTS"
+        conflicts+= 1; require(example.first.lifecycle.submissionFailure.code == "PERSISTENCE_ALREADY_EXISTS"
             && example.first.lifecycle.submissionFailure.transactionOutcome == "ROLLED_BACK", "EXAMPLE_CONCURRENT_FIRST_FAILURE");
     }
     if (example.second.lifecycle.submissionFailure != null) {
-        conflicts++; require(example.second.lifecycle.submissionFailure.code == "PERSISTENCE_ALREADY_EXISTS"
+        conflicts+= 1; require(example.second.lifecycle.submissionFailure.code == "PERSISTENCE_ALREADY_EXISTS"
             && example.second.lifecycle.submissionFailure.transactionOutcome == "ROLLED_BACK", "EXAMPLE_CONCURRENT_SECOND_FAILURE");
     }
     require(conflicts == 1, "EXAMPLE_CONCURRENT_COLLISION_NOT_EXERCISED");
-    int count = 0; double debit = 0; double credit = 0;
+    int count = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.first.postings) {
-        count++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        count+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     require(count == 8 && debit == 600 && credit == 600, "EXAMPLE_CONCURRENT_DUPLICATE_LEDGER");
     int audits = 0; int committed = 0; int replayed = 0;
     for (CashAuditRecord audit : example.audits) {
-        audits++; if (audit.event == "Committed") { committed++; } if (audit.event == "Replayed") { replayed++; }
+        audits+= 1; if (audit.event == "Committed") { committed+= 1; } if (audit.event == "Replayed") { replayed+= 1; }
     }
     require(audits == 2 && committed == 1 && replayed == 1, "EXAMPLE_CONCURRENT_ATTEMPT_HISTORY");
 }
-Scenario serial concurrentCashLifecycleExampleRun(context ConcurrentCashExample example) {
+Scenario concurrentCashLifecycleExampleRun(context ConcurrentCashExample example) {
     initializeConcurrentCashExample(example); prepareOrdinaryCashExample(example.first); prepareOrdinaryCashExample(example.second);
     selectConcurrentCashExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.first.seed); } }

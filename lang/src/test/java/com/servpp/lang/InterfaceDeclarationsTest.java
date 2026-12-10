@@ -17,8 +17,8 @@ public class InterfaceDeclarationsTest {
             Files.writeString(spp, "domain bank; Enum Fault { NOT_FOUND, FROZEN, LOCKED:\"L100\" } Enum Other { HELD:\"L100\" } "
                     + "Entity Account short account { String number; String holder; } "
                     + "atomic query readAccount(Account); "
-                    + "Scenario serial retrieve(Account) { readAccount(account); } "
-                    + "Scenario serial close(Account) { readAccount(account); }");
+                    + "Scenario retrieve(Account) { readAccount(account); } "
+                    + "Scenario close(Account) { readAccount(account); }");
             Files.writeString(appFile, "domain bank; " + app);
             var project = new SppProject();
             new SppCompiler(spp.toFile(), project).compile();

@@ -78,14 +78,14 @@ public class RemoteScopeGeneratorTest {
 
                 Entity PriceQuote short quote{
                     String quoteNumber;
-                    double amount;
+                    decimal amount;
                 }
 
                 atomic query queryPricing(Product, PriceQuote);
                 atomic query searchPricing(Product, PriceQuote[]);
                 atomic update updatePricing(Product);
                 atomic update releasePricing(Product);
-                Scenario serial quotePricing(Product, PriceQuote){
+                Scenario quotePricing(Product, PriceQuote){
                     queryPricing(product, quote);
                 }
                 """);

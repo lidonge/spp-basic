@@ -37,10 +37,10 @@ atomic check verifyCrossBranchFeeExample(CashExample example) {
         && example.storedTrade.fee.fee == 2 && example.storedTrade.original.eligibility.cashDepositedToday == 0,
         "EXAMPLE_FEE_STORED_ORIGINAL_FACTS");
     int count = 0;
-    double debit = 0;
-    double credit = 0;
+    decimal debit = 0;
+    decimal credit = 0;
     for (CashPostingRecord posting : example.postings) {
-        count++;
+        count+= 1;
         if (posting.line.side == "Debit") { debit += posting.line.amount; }
         else { credit += posting.line.amount; }
         if (posting.slot == 7 || posting.slot == 8) {
@@ -49,7 +49,7 @@ atomic check verifyCrossBranchFeeExample(CashExample example) {
     }
     require(count == 8 && debit == 602 && credit == 602, "EXAMPLE_FEE_LEDGER");
 }
-Scenario serial crossBranchFeeCashExample(context CashExample example) {
+Scenario crossBranchFeeCashExample(context CashExample example) {
     prepareOrdinaryCashExample(example);
     configureCrossBranchFeeExample(example);
     serial { transaction quantum {
@@ -82,14 +82,14 @@ atomic check verifyMissingFeeExample(CashExample example) {
         "EXAMPLE_MISSING_FEE_CHANGED_ACCOUNT");
     require(example.storedTrade == null, "EXAMPLE_MISSING_FEE_HAS_TRADE");
     int count = 0;
-    for (CashPostingRecord posting : example.postings) { count++; }
+    for (CashPostingRecord posting : example.postings) { count+= 1; }
     require(count == 0, "EXAMPLE_MISSING_FEE_HAS_POSTINGS");
     require(example.audit != null && example.audit.event == "Rejected" && example.audit.code == "DEPOSIT_FEE_RATE_NOT_FOUND",
         "EXAMPLE_MISSING_FEE_AUDIT");
     require(example.lifecycle.requestRecord != null && example.lifecycle.requestRecord.id == example.command.id
         && example.lifecycle.requestRecord.command.request.amount == example.command.request.amount, "EXAMPLE_MISSING_FEE_LOST_IDENTITY");
 }
-Scenario serial missingFeeCashExample(context CashExample example) {
+Scenario missingFeeCashExample(context CashExample example) {
     prepareOrdinaryCashExample(example);
     configureCrossBranchFeeExample(example);
     configureMissingFeeExample(example);

@@ -16,7 +16,7 @@ atomic calculate prepareDepositKernelCase09(context DepositKernelExampleFacts ex
     example.account.overdraftPrincipal = 100;
     example.account.overdraftExposure = 120;
     example.account.loanState = "Normal";
-    example.snapshot = copy(example.account);
+    example.snapshot = example.account.copy;
     example.expected.interestPaid = 30;
     example.expected.collectionInterestPaid = 40;
     example.expected.principalPaid = 80;
@@ -43,7 +43,7 @@ atomic calculate prepareDepositKernelCase10(context DepositKernelExampleFacts ex
     example.account.overdraftPrincipal = 100;
     example.account.overdraftExposure = 120;
     example.account.loanState = "BadDebt";
-    example.snapshot = copy(example.account);
+    example.snapshot = example.account.copy;
     example.expected.interestPaid = 30;
     example.expected.collectionInterestPaid = 20;
     example.expected.principalPaid = 100;
@@ -70,7 +70,7 @@ atomic calculate prepareDepositKernelCase11(context DepositKernelExampleFacts ex
     example.account.overdraftPrincipal = 100;
     example.account.overdraftExposure = 120;
     example.account.loanState = "Normal";
-    example.snapshot = copy(example.account);
+    example.snapshot = example.account.copy;
     example.expected.interestPaid = 0;
     example.expected.collectionInterestPaid = 0;
     example.expected.principalPaid = 100;
@@ -97,15 +97,15 @@ atomic calculate prepareDepositKernelCase12(context DepositKernelExampleFacts ex
     example.account.overdraftPrincipal = 100;
     example.account.overdraftExposure = 120;
     example.account.loanState = "Normal";
-    example.snapshot = copy(example.account);
+    example.snapshot = example.account.copy;
     example.expected.interestPaid = 0;
     example.expected.collectionInterestPaid = 0;
     example.expected.principalPaid = 100;
-    example.expected.newInterestBase = .01;
-    example.expected.newAvailableBalance = .01;
+    example.expected.newInterestBase = 0.01;
+    example.expected.newAvailableBalance = 0.01;
     example.expected.newOverdraftExposure = 0;
-    example.expected.newAccountBalance = .01;
-    example.expected.interestBaseIncrease = .01;
+    example.expected.newAccountBalance = 0.01;
+    example.expected.interestBaseIncrease = 0.01;
     example.expected.interestBaseDecrease = 0;
 }
 atomic calculate prepareDepositKernelCase13(context DepositKernelExampleFacts example) {
@@ -124,7 +124,7 @@ atomic calculate prepareDepositKernelCase13(context DepositKernelExampleFacts ex
     example.account.overdraftPrincipal = 5;
     example.account.overdraftExposure = 8;
     example.account.loanState = "Normal";
-    example.snapshot = copy(example.account);
+    example.snapshot = example.account.copy;
     example.expected.interestPaid = 0;
     example.expected.collectionInterestPaid = 0;
     example.expected.principalPaid = 0;
@@ -151,7 +151,7 @@ atomic calculate prepareDepositKernelCase14(context DepositKernelExampleFacts ex
     example.account.overdraftPrincipal = 20;
     example.account.overdraftExposure = 20;
     example.account.loanState = "Normal";
-    example.snapshot = copy(example.account);
+    example.snapshot = example.account.copy;
     example.expected.interestPaid = 5;
     example.expected.collectionInterestPaid = 5;
     example.expected.principalPaid = 0;
@@ -178,7 +178,7 @@ atomic calculate prepareDepositKernelCase15(context DepositKernelExampleFacts ex
     example.account.overdraftPrincipal = 30;
     example.account.overdraftExposure = 50;
     example.account.loanState = "Normal";
-    example.snapshot = copy(example.account);
+    example.snapshot = example.account.copy;
     example.expected.interestPaid = 10;
     example.expected.collectionInterestPaid = 20;
     example.expected.principalPaid = 30;
@@ -205,5 +205,5 @@ atomic calculate prepareDepositKernelCase16(context DepositKernelExampleFacts ex
     example.account.overdraftPrincipal = 0;
     example.account.overdraftExposure = 0;
     example.account.loanState = "Normal";
-    example.snapshot = copy(example.account);
+    example.snapshot = example.account.copy;
 }

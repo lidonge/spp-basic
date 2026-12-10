@@ -16,19 +16,19 @@ Role DepositFeeContext {
 Role DepositFeeRate {
     String customerNumber;
     String tariff;
-    BigDecimal(19, 6) rate;
-    BigDecimal(19, 6) discount;
-    BigDecimal(19, 2) fixedAmount;
-    BigDecimal(19, 2) minimum;
-    BigDecimal(19, 2) maximum;
+    decimal(19, 6) rate;
+    decimal(19, 6) discount;
+    decimal(19, 2) fixedAmount;
+    decimal(19, 2) minimum;
+    decimal(19, 2) maximum;
 }
 
 Role DepositFeePlan {
     int range;
     String tariff;
     boolean applicable;
-    BigDecimal(19, 2) variableAmount;
-    BigDecimal(19, 2) fee;
+    decimal(19, 2) variableAmount;
+    decimal(19, 2) fee;
 }
 
 atomic check checkFeeAccount(DepositFeeParty, DepositFeeContext) {
@@ -79,12 +79,12 @@ atomic check checkFeeRate(DepositFeePlan, DepositFeeRate) {
 }
 
 prefab decimal(18,2) variableDepositFee(decimal amount, decimal rate, decimal discount) {
-    return roundHalfUp(amount * rate * discount, 2);
+    return (amount * rate * discount).roundHalfUp(2);
 }
 
 atomic calculate calculateDepositFee(DepositRequest, DepositFeeRate, DepositFeePlan) {
     if (depositFeePlan.applicable) {
-        BigDecimal variableAmount = variableDepositFee(depositRequest.amount, depositFeeRate.rate, depositFeeRate.discount);
+        decimal variableAmount = variableDepositFee(depositRequest.amount, depositFeeRate.rate, depositFeeRate.discount);
         depositFeePlan.variableAmount = variableAmount;
         depositFeePlan.fee = depositFeePlan.variableAmount + depositFeeRate.fixedAmount;
         if (depositFeePlan.fee > depositFeeRate.maximum) {

@@ -39,8 +39,8 @@ public class MechanicalEditsTest {
     }
 
     @Test public void deletesOnlyTheCrudDeclarationWithUtf16AndCrlf() {
-        String first = "domain shop; /*🧾*/ Role Item { int id; }\r\n";
-        String last = "// keep\r\nScenario serial lookup(Item i) { findItem(i); }\r\n";
+        String first = "domain shop; /*🧾*/ Role Item { int id; }\r\n\n\n";
+        String last = "// keep\r\nScenario lookup(Item i) { findItem(i); }\r\n";
         var source = Map.of("app.spp", first + "  atomic query findItem(Item);\r\n" + last);
         assertEquals(first + last, apply(source, "IMPLICIT_CRUD").get("app.spp"));
         assertTrue(plan(Map.of("app.spp", source.get("app.spp"), "scope.app",
@@ -51,7 +51,7 @@ public class MechanicalEditsTest {
         String header = "domain shop; Role Item { int id; } ";
         assertTrue(plan(Map.of("s.spp", header + "atomic query findItem(Item);"), "IMPLICIT_CRUD").isEmpty());
         assertTrue(plan(Map.of("s.spp", header + "atomic query findItem(Item row); "
-                + "Scenario serial lookup(Item i) { findItem(i); }"), "IMPLICIT_CRUD").isEmpty());
+                + "Scenario lookup(Item i) { findItem(i); }"), "IMPLICIT_CRUD").isEmpty());
     }
 
     @Test public void inlinesBuiltinWithoutDeletingGuardedBranchOrBreak() {
@@ -59,10 +59,10 @@ public class MechanicalEditsTest {
             domain d; Role Item { int id; }
             Enum Error { MISSING:"PARTICIPANT_NOT_IDENTIFIED" }
             atomic check present(Item i) { require((i), Error.MISSING); }
-            """, "flow.spp", "domain d; Scenario serial run(Item i) { present,breakTransaction { use(i); }; }",
+            """, "flow.spp", "domain d; Scenario run(Item i) { present,breakTransaction { use(i); }; }",
             "wiring.app", "domain d; scope { local { present; } }");
         var result = apply(files, "PRESENCE_CHECK");
-        assertEquals("domain d; Scenario serial run(Item i) { identify(i),breakTransaction { use(i); }; }", result.get("flow.spp"));
+        assertEquals("domain d; Scenario run(Item i) { identify(i),breakTransaction { use(i); }; }", result.get("flow.spp"));
         assertFalse(result.get("wiring.app").contains("present;"));
     }
 
@@ -70,7 +70,7 @@ public class MechanicalEditsTest {
         var files = Map.of("first.spp", "domain d; Role I { int id; } Enum E { MISSING, INVALID } "
                         + "atomic check found(I input) { require(input, E.MISSING); }",
                 "second.spp", "domain d; atomic check validate(I left,I right){require(right.id>0,E.INVALID);}",
-                "flow.spp", "domain d; Scenario serial process(I a,I b){ if (true) { found(b); validate(a,b); } }");
+                "flow.spp", "domain d; Scenario process(I a,I b){ if (true) { found(b); validate(a,b); } }");
         var result = apply(files, "PRESENCE_CHECK");
         assertTrue(result.get("second.spp"), result.get("second.spp").contains("require(right, E.MISSING); require(right.id"));
         assertFalse(result.get("flow.spp").contains("found(b)"));
@@ -85,7 +85,7 @@ public class MechanicalEditsTest {
         String copy = "atomic calculate project(Sender s, Result r) { r.a=s.a; r.b=s.b; r.c=s.c; r.d=s.d; r.e=s.e; }";
         var result = apply(Map.of("x.spp", defs + copy), "FIELD_COPY");
         assertEquals(defs + "take Sender as Result { mapsame; }", result.get("x.spp"));
-        assertTrue(plan(Map.of("x.spp", defs + copy + " Scenario serial f(Sender s,Result r){project(s,r);}"),
+        assertTrue(plan(Map.of("x.spp", defs + copy + " Scenario f(Sender s,Result r){project(s,r);}"),
                 "FIELD_COPY").isEmpty());
     }
 
@@ -93,7 +93,7 @@ public class MechanicalEditsTest {
         String facts = "int a; int b; int c; int d; int e;";
         String defs = "domain d; Entity Sender { " + facts + " } Role Result { " + facts + " } take Sender as Result { mapsame; } ";
         String copy = "atomic calculate project(Sender s, Result r) { r.a=s.a; r.b=s.b; r.c=s.c; r.d=s.d; r.e=s.e; } ";
-        String call = "Scenario serial f(Sender s,Result r){project(s,r); findResult(r);}";
+        String call = "Scenario f(Sender s,Result r){project(s,r); findResult(r);}";
         var files = Map.of("x.spp", defs + copy + call, "x.app",
                 "domain d; tables t { table R(Result) { primarykey(Result.a, Result.b, Result.c, Result.d, Result.e); } }");
         assertTrue(apply(files, "FIELD_COPY").get("x.spp").contains("{ findResult(r) by s;}"));

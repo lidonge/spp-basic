@@ -92,7 +92,7 @@ public final class EditorBenchmark {
         for (int field = 0; field < 50; field++) source.append("    int value").append(field).append(";\n");
         source.append("}\natomic calculate compute").append(file).append("(Facts").append(file).append(" facts) {\n");
         for (int statement = 0; statement < 40; statement++) source.append("    facts.value").append(statement).append(" += 1;\n");
-        source.append("}\nScenario serial preview").append(file).append("(Facts").append(file).append(" facts) {\n    compute")
+        source.append("}\nScenario preview").append(file).append("(Facts").append(file).append(" facts) {\n    compute")
                 .append(file).append(";\n}\n// benchmark fixture\n// end\n");
         return source.toString();
     }

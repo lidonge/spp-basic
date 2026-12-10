@@ -32,10 +32,10 @@ Contract ShopOrder {
     OrderStatus status;
     OrderLine[] lines;
     int reservedQuantity;
-    BigDecimal(19, 2) subtotal;
-    BigDecimal(19, 2) discount;
-    BigDecimal(19, 2) shipping;
-    BigDecimal(19, 2) total;
+    decimal(19, 2) subtotal;
+    decimal(19, 2) discount;
+    decimal(19, 2) shipping;
+    decimal(19, 2) total;
     String address;
     String tracking;
     String reason;

@@ -4,16 +4,16 @@ Contract Command { boolean allowed; int steps; }
 Entity Item { business("Item identifier") String id; String label; }
 atomic check permitted(Command) { require(command.allowed, ErrorCode.DENIED); }
 atomic calculate step(Command) { command.steps += 1; }
-readonly Scenario serial guard(Command) {
+readonly Scenario guard(Command) {
     permitted(command) { step(command); };
     step(command);
 }
-readonly Scenario serial readItem(Item) {
+readonly Scenario readItem(Item) {
     findItem by Item.id = "expected";
     identify(item) { stepRead(item); };
 }
 atomic calculate stepRead(Item) { item.label = "found"; }
-Scenario serial writeAndContinue(Command, Item) {
+Scenario writeAndContinue(Command, Item) {
     transaction {
         findItem;
         stepRead(item);
@@ -22,7 +22,7 @@ Scenario serial writeAndContinue(Command, Item) {
         step(command);
     }
 }
-Scenario serial writeAndRollback(Command, Item) {
+Scenario writeAndRollback(Command, Item) {
     transaction {
         findItem;
         stepRead(item);

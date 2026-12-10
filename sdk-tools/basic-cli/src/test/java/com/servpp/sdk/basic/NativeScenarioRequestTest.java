@@ -27,9 +27,9 @@ public class NativeScenarioRequestTest {
                 Role Input {
                     int base;
                     int exponent;
-                    BigDecimal(38,0) power;
-                    BigDecimal(38,34) logarithm;
-                    BigDecimal(38,34) literalLogarithm;
+                    decimal(38,0) power;
+                    decimal(38,34) logarithm;
+                    decimal(38,34) literalLogarithm;
                     int distance;
                     int rounded;
                 }
@@ -37,10 +37,10 @@ public class NativeScenarioRequestTest {
                     Input.power = Input.base ^ Input.exponent;
                     Input.logarithm = (Input.base + 1).ln;
                     Input.literalLogarithm = 3.ln;
-                    Input.distance = | |Input.base - 5| - |Input.exponent| |;
-                    Input.rounded = 2.5.round(0);
+                    Input.distance = ((Input.base - 5).abs - Input.exponent.abs).abs;
+                    Input.rounded = 2.5.roundHalfEven(0);
                 }
-                Scenario serial computeMath(Input) { evaluate; }
+                Scenario computeMath(Input) { evaluate; }
                 """);
         Files.writeString(source.resolve("mathcase.app"), """
                 domain mathcase;
@@ -60,10 +60,10 @@ public class NativeScenarioRequestTest {
                 domain quota;
                 Role Quota { int capacity; int remaining; }
                 atomic calculate assess(Quota) { Quota.remaining = Quota.capacity; }
-                readonly Scenario serial preview(Quota) { assess; }
-                Scenario serial assessQuota(Quota) { assess; }
-                readonly Scenario serial previewWithHeader(Quota) { assess; }
-                Scenario serial assessWithHeader(Quota) { assess; }
+                readonly Scenario preview(Quota) { assess; }
+                Scenario assessQuota(Quota) { assess; }
+                readonly Scenario previewWithHeader(Quota) { assess; }
+                Scenario assessWithHeader(Quota) { assess; }
                 """);
         Files.writeString(source.resolve("quota.app"), """
                 domain quota;

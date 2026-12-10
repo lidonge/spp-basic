@@ -11,7 +11,7 @@ public class RequestPolicyDeclarationTest {
         var app = Files.createTempFile("spp-request-policy", ".app");
         try {
             Files.writeString(spp, "domain rules; Role Buyer { String membershipNumber; int quantity; } "
-                    + "atomic calculate compute(Buyer buyer) {} Scenario serial submit(Buyer buyer) { compute(buyer); }");
+                    + "atomic calculate compute(Buyer buyer) {} Scenario submit(Buyer buyer) { compute(buyer); }");
             Files.writeString(app, "domain rules; " + policy + " scope { local { " + scope + " } }");
             var project = new SppProject(); new SppCompiler(spp.toFile(), project).compile(); new AppCompiler(app.toFile(), project).compile();
             return project.getSppDomainMap().get("rules");
