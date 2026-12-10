@@ -485,7 +485,12 @@ quantumStore
     ;
 
 quantumStoreItem
-    : 'attribute' qualifiedName ';'
+    : 'attribute' qualifiedName quantumAccountKey? ';'
+    ;
+
+/** {@code account Owner.field}: the business account field of the attribute's positions (technical account numbers). */
+quantumAccountKey
+    : {getCurrentToken().getText().equals("account")}? Identifier qualifiedName
     ;
 
 phy

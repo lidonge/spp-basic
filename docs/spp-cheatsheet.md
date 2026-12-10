@@ -72,6 +72,7 @@ phy { environment develop {
         config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore"; config journalTable = "journal"; config valueTable = "vals"; }
 } }
 ```
+Quantum positions addressed by technical account number (QService): `quantumStore q { attribute Account.cash account Account.code; }` names the business account field; see `docs/quantum-account-numbers.md`.
 Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), never a calculate over found rows:
 `scope { local { query tots using mybatis "mappers/x.xml#totals" totalsFor; } }` (service `atomic query totalsFor(Account, Totals[]);`, `Role Totals short tot, tots {..}`).
 
