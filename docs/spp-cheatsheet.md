@@ -150,6 +150,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
   calls then run for real (a `fake other.query returns { .. }` still wins for the call it names), and `expect Entity "key".field == v` reads entities of any domain.
   A domain not deployed in the test's application is refused (`is outside the test domain`).
 - A played role (`play R by Entity { .. }`) takes codes only for the enum fields it maps; unmapped uncoded enums of the player stay with the player.
+- A same-domain played role may use the built-in `update<Role>` (insert and delete stay refused): the mapped facts are written back to the player's own row in the same transaction, other player facts are kept. Errors: the play must map the player's primary key; a scenario may not also update or delete that player (two writes to one row). Mapped enums need codes. Cross-domain plays stay read-only; Spring/TS have no APP plays.
 
 ## 6. Service call rules (compiler-enforced)
 
