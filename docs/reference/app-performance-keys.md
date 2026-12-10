@@ -127,6 +127,18 @@ the word is the same.
 These behaviours predate the owner rule. Each still needs an APP key with an
 off mode, or a statement that it is part of the language semantics.
 
+## JDBC resource keys (PHY)
+
+These keys belong to a JDBC resource in PHY (`config <key> = "<value>";` on the
+backend or repository adapter). They change how connections are held, never
+what a transaction reads or writes.
+
+| Key | Values and default | Effect | Semantic guarantee | Status |
+| --- | --- | --- | --- | --- |
+| `connectionPool` | `true` (default) or `false`; JVM `-Dspp.jdbc.pool=false` | HikariCP pool per connection identity for URL-named resources. | The pool resets auto-commit, isolation, read-only and schema when a connection returns. Private or closing H2 in-memory databases and embedded H2 files stay unpooled. | PHY (main) |
+| `connectionPoolMaxSize` | integer, default 32; JVM `-Dspp.jdbc.pool.maxSize` | Upper bound of pooled connections per database. | Sizing only. | PHY (main) |
+| `statementCacheSize` | integer, default 64; `0` turns it off; JVM `-Dspp.jdbc.statementCacheSize` | Each pooled physical connection keeps up to this many prepared statements (`prepareStatement(String)` only), least recently used first out. H2 re-parses every `FOR UPDATE` select without it. | A statement returned to the cache has its parameters, batch and row limit cleared and its open results closed. A statement whose fetch size, timeout or other settings were changed is closed for real. A statement already checked out is prepared afresh, never shared. | PHY (branch `perf/carddemo-cpu1`) |
+
 ## Experimental
 
 These keys are **not** part of the supported set. Do not use them in
