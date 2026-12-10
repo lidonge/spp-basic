@@ -3230,6 +3230,7 @@ public final class HostedPushJava {
             else layout(out, type, !localRetirement || retiring.contains(type));
         }
         if (slotType != null) out.append(staticBookMethod());
+        if (bulkRingGrowth) out.append("public boolean bulkRingGrowth() { return true; }\n");
         if (entryOrderIndexCapacity != 0) {
             out.append("public int entryOrderIndexCapacity() { return ").append(entryOrderIndexCapacity).append("; }\n")
                     .append("public String entryOrderIndexField() { return ").append(quote(leanKeyField.getName())).append("; }\n");
@@ -3876,7 +3877,7 @@ public final class HostedPushJava {
     private static final String SLOTS = "com.servpp.hosted.spi.HostedPushSlots";
     private static final java.util.Set<String> BOOK_KEYS = java.util.Set.of("hosted.book.layout", "hosted.book.items",
             "hosted.book.band", "hosted.book.tick", "hosted.book.ringCapacity", "hosted.book.cold", "hosted.book.coldArrays",
-            "hosted.book.orderIndex", "hosted.book.orderIndexCapacity");
+            "hosted.book.orderIndex", "hosted.book.orderIndexCapacity", "hosted.book.ringGrowth");
     private static final int KEY_WORD = 3, FLAG_WORD = 7;
 
     /** kind: W word, I nullable integer word, H int half, E enum code, B boolean code, C cold (stable row). */
@@ -3885,6 +3886,7 @@ public final class HostedPushJava {
     private SppClass slotType;
     private SppField slotItems;
     private long[] slotGeometry;
+    private boolean bulkRingGrowth;
     private final Map<SppField, SlotField> slotFields = new java.util.IdentityHashMap<>();
     private final Set<SppLocalVar> slotLoopLocals = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
 
@@ -3901,6 +3903,16 @@ public final class HostedPushJava {
         for (var key : settings.keySet())
             if (key.startsWith("hosted.reconcile.") && !key.equals("hosted.reconcile.fresh")) throw unsupported("APP setting " + key);
         String layout = settings.getOrDefault("hosted.book.layout", "dynamic");
+        String ringGrowth = settings.getOrDefault("hosted.book.ringGrowth", "slot");
+        switch (ringGrowth) {
+            case "slot" -> { }
+            case "bulk" -> {
+                if (!layout.equals("static"))
+                    throw unsupported("hosted.book.ringGrowth = bulk needs hosted.book.layout = static");
+                bulkRingGrowth = true;
+            }
+            default -> throw unsupported("hosted.book.ringGrowth = " + ringGrowth + " (slot or bulk)");
+        }
         if (layout.equals("dynamic")) return;
         if (!layout.equals("static")) throw unsupported("hosted.book.layout = " + layout + " (static or dynamic)");
         String items = settings.get("hosted.book.items");
