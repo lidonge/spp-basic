@@ -32,7 +32,7 @@ public class NumericPhysicalGenerationTest {
                 """);
         assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
         SppClass amount = (SppClass) domain.getMapsOfClass().get("Amount");
-        assertEquals("double", amount.getField("b").getType().getName());
+        assertEquals("decimal", amount.getField("b").getType().getName());
         assertEquals("java.math.BigDecimal", amount.getField("b").getJavaType());
         String statement = service(domain).getJavaStatements().get(0).getJavaStatement();
         assertTrue(statement, statement.contains(".multiply("));
@@ -59,7 +59,7 @@ public class NumericPhysicalGenerationTest {
 
     @Test
     public void defaultIntegerRepresentationRejectsOverflowAndWarnsOnFractionalResults() throws Exception {
-        String business = BUSINESS.replace("double a", "int a").replace("double b", "int b");
+        String business = BUSINESS.replace("decimal a", "int a").replace("decimal b", "int b");
         SppDomain overflow = compile(business, "amount.a = amount.b * amount.c + 5;", "");
         assertTrue(overflow.validateAppDeclarations().isEmpty());
         Throwable failure = assertThrows(java.lang.reflect.InvocationTargetException.class,
@@ -75,12 +75,12 @@ public class NumericPhysicalGenerationTest {
 
     @Test
     public void unconstrainedDecimalKeepsExactOrHighPrecisionQuotient() throws Exception {
-        SppDomain domain = compile(BUSINESS, "amount.a = amount.b / amount.c;", "numeric double as BigDecimal;");
+        SppDomain domain = compile(BUSINESS, "amount.a = amount.b / amount.c;", "numeric decimal as decimal;");
         assertTrue(domain.validateAppDeclarations().isEmpty());
         String statement = service(domain).getJavaStatements().get(0).getJavaStatement();
-        assertEquals(new BigDecimal("0.5"), execute(statement, "java.math.BigDecimal", "java.math.BigDecimal", BigDecimal.ONE, 2));
-        assertEquals(BigDecimal.ONE.divide(new BigDecimal("3"), MathContext.DECIMAL128),
-                execute(statement, "java.math.BigDecimal", "java.math.BigDecimal", BigDecimal.ONE, 3));
+        // A plain decimal is decimal(17,2): the quotient is rounded once, on assignment, at the target scale.
+        assertEquals(new BigDecimal("0.50"), execute(statement, "java.math.BigDecimal", "java.math.BigDecimal", BigDecimal.ONE, 2));
+        assertEquals(new BigDecimal("0.33"), execute(statement, "java.math.BigDecimal", "java.math.BigDecimal", BigDecimal.ONE, 3));
     }
 
     @Test
@@ -93,11 +93,12 @@ public class NumericPhysicalGenerationTest {
     }
 
     @Test
-    public void defaultFloatingCalculationUsesExactDecimalIntermediateValues() throws Exception {
+    public void defaultDecimalCalculationIsExactWithoutAnyPhysicalBinding() throws Exception {
+        // The binary double type is gone: a plain decimal is exact (BigDecimal) with no phy binding at all.
         SppDomain domain = compile(BUSINESS, "amount.a = amount.b + 0.2;", "");
         assertTrue(domain.validateAppDeclarations().isEmpty());
-        assertEquals(0.3d, execute(service(domain).getJavaStatements().get(0).getJavaStatement(),
-                "double", "double", 0.1d, 1));
+        assertEquals(new BigDecimal("0.30"), execute(service(domain).getJavaStatements().get(0).getJavaStatement(),
+                "java.math.BigDecimal", "java.math.BigDecimal", new BigDecimal("0.1"), 1));
     }
 
     @Test
@@ -109,14 +110,14 @@ public class NumericPhysicalGenerationTest {
                 take Product as Goods { takeall; mapsame; }
                 atomic calculate calculateAmount(Goods);
                 """;
-        SppDomain domain = compile(business, "amount.price = amount.price + 5;", "numeric Goods.price as BigDecimal;");
+        SppDomain domain = compile(business, "amount.price = amount.price + 5;", "numeric Goods.price as long;");
         // Production generation resolves inherited fields before APP parsing.
         domain.dealEntityToRoleMaps();
         assertTrue(domain.validatePhysicalRuntimeDeclarations().toString(), domain.validatePhysicalRuntimeDeclarations().isEmpty());
         SppClass product = (SppClass) domain.getMapsOfClass().get("Product");
         SppClass goods = (SppClass) domain.getMapsOfClass().get("Goods");
-        assertEquals("double", product.getField("price").getJavaType());
-        assertEquals("java.math.BigDecimal", goods.getField("price").getJavaType());
+        assertEquals("java.math.BigDecimal", product.getField("price").getJavaType());
+        assertEquals("long", goods.getField("price").getJavaType());
         var mapper = (com.servpp.lang.models.SppRoleMapper) domain.getMapsOfClass().values().stream()
                 .filter(unit -> unit instanceof com.servpp.lang.models.SppRoleMapper).findFirst().orElseThrow();
         Path output = Files.createTempDirectory("spp-numeric-role-mapper");
@@ -133,11 +134,11 @@ public class NumericPhysicalGenerationTest {
     @Test
     public void bindingsRejectMissingNonNumericDuplicateAndUnsupportedTargets() throws Exception {
         for (String binding : List.of("numeric Amount.missing as BigDecimal;", "numeric Amount as BigDecimal;",
-                "numeric Amount.b as Unknown;", "numeric Amount.b as BigDecimal; numeric Amount.b as double;")) {
+                "numeric Amount.b as Unknown;", "numeric Amount.b as BigDecimal; numeric Amount.b as long;")) {
             SppDomain domain = compile(BUSINESS, "amount.a = amount.b;", binding);
             assertFalse(binding, domain.validatePhysicalRuntimeDeclarations().isEmpty());
         }
-        SppDomain nonNumeric = compile(BUSINESS.replace("double b", "String b"), "amount.a = 5;", "numeric Amount.b as BigDecimal;");
+        SppDomain nonNumeric = compile(BUSINESS.replace("decimal b", "String b"), "amount.a = 5;", "numeric Amount.b as BigDecimal;");
         assertFalse(nonNumeric.validatePhysicalRuntimeDeclarations().isEmpty());
     }
 
@@ -158,9 +159,9 @@ public class NumericPhysicalGenerationTest {
         assertEquals("BigDecimal", model.vars.stream().filter(property -> property.name.equals("a")).findFirst().orElseThrow().dataType);
         assertEquals("BigDecimal", model.vars.stream().filter(property -> property.name.equals("b")).findFirst().orElseThrow().dataType);
         String catalog = Files.readString(root.resolve("resources/META-INF/spp/physical.properties"));
-        assertTrue(catalog, catalog.contains("numeric.double=java.math.BigDecimal"));
+        assertTrue(catalog, catalog.contains("numeric.decimal=java.math.BigDecimal"));
         assertEquals("java.math.BigDecimal", com.servpp.service.runtime.PhysicalRuntimeCatalog.fromProperties(
-                new java.io.ByteArrayInputStream(catalog.getBytes(java.nio.charset.StandardCharsets.UTF_8))).numericBindings().get("double"));
+                new java.io.ByteArrayInputStream(catalog.getBytes(java.nio.charset.StandardCharsets.UTF_8))).numericBindings().get("decimal"));
         Path implementation;
         try (var paths = Files.walk(root)) {
             implementation = paths.filter(path -> path.getFileName().toString().equals("SimpleCalculateAmount.java"))

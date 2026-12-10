@@ -32,7 +32,7 @@ public class DocumentAnalysisTest {
 
     @Test public void extractsEnumsConstantsAndConfigurationOwners() {
         var business = analyze("enum", "domain ledger; Enum State { PENDING, COMPLETE } const int MAX = 10;");
-        assertEquals("State", find(business, "Pending", SymbolKind.EnumMember).owner().name());
+        assertEquals("State", find(business, "PENDING", SymbolKind.EnumMember).owner().name());
         assertEquals("int", find(business, "MAX", SymbolKind.Constant).type());
         var configuration = analyze("rdb", "domain ledger; header Request { String trace; }\n"
                 + "tables Facts { table records(Facts) { notnull String id; } }\n");

@@ -90,7 +90,7 @@ public class AppSemanticsTest {
                 .filter(error -> error.contains("declares type String but APP table column")).count());
         SppDomain overridden = compileDomain(spp, app, """
                 domain creditcommerce;
-                phy { numeric decimal as decimal; numeric Evidence.value as decimal; numeric int as BigInteger; }
+                phy { numeric long as decimal; numeric Evidence.value as long; numeric int as BigInteger; }
                 """);
         assertTrue(overridden.validateAppDeclarations().toString(), overridden.validateAppDeclarations().stream()
                 .anyMatch(error -> error.contains("column value declares type String")));
@@ -2498,19 +2498,19 @@ public class AppSemanticsTest {
                 map GOODS{
                     skuId = String(80, 2) sku_id;
                     quantity = int(10) quantity;
-                    createdAt = DateTime(6) created_at;
+                    createdAt = Date(6) created_at;
                 }
                 scope{ local{ queryGoods; } }
                 """);
 
         List<String> errors = invalid.validateAppMapperDeclarations();
-        assertEquals(errors.toString(), 4, errors.size());
+        assertEquals(errors.toString(), 3, errors.size());
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
                 "Mapper GOODS column skuId with type String cannot declare scale")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
                 "Mapper GOODS column quantity with type int cannot declare precision")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
-                "Mapper GOODS column createdAt with type DateTime cannot declare precision")));
+                "Mapper GOODS column createdAt with type Date cannot declare precision")));
     }
 
     @Test

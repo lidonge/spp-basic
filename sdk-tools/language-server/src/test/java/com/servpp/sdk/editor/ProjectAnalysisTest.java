@@ -89,7 +89,7 @@ public class ProjectAnalysisTest {
                 + "Role Facts { State state; int amounts[]; }\n"
                 + "atomic calculate run(Facts) { Facts.state = State.COMPLETE; int[] values; }");
         var project = new ProjectAnalysis(List.of(document));
-        assertEquals(SymbolKind.EnumMember, resolve(project, document, "Complete;", 0).get(0).kind());
+        assertEquals(SymbolKind.EnumMember, resolve(project, document, "COMPLETE;", 0).get(0).kind());
         assertEquals("int[]", project.symbols().stream().filter(symbol -> symbol.name().equals("amounts")).findFirst().orElseThrow().type());
         assertEquals("int[]", project.symbols().stream().filter(symbol -> symbol.name().equals("values")).findFirst().orElseThrow().type());
     }
