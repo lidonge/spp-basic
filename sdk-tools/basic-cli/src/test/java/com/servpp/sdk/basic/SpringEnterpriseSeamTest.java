@@ -19,7 +19,7 @@ public class SpringEnterpriseSeamTest {
     public static final class ProbeExtension implements TargetEmitExtension {
         @Override public String name() { return "test-enterprise"; }
         @Override public boolean claims(String target, String environment, List<String> settings) {
-            return target.equals("spring-mybatis") && environment.equals("enterpriseprobe");
+            return (target.equals("spring-mybatis") || target.equals("ts-nest")) && environment.equals("enterpriseprobe");
         }
         @Override public void emit(Context context) throws Exception {
             var tables = context.manifest().tables();
@@ -70,5 +70,45 @@ public class SpringEnterpriseSeamTest {
         assertTrue(lines.get(2), lines.get(2).contains("=Buyer.wallet"));
         assertEquals("true", lines.get(3));
         assertTrue(Files.exists(output.resolve("pom.xml")));
+    }
+
+    @Test public void tsNestCommunityRefusesDistributedEnvironmentWithEnterpriseCode() throws Exception {
+        Path source = petstore("testing");
+        Path output = temporary.getRoot().toPath().resolve("ts-community");
+        var failure = assertThrows(CompilationException.class, () -> Main.run(new String[]{"build", "--target",
+                "ts-nest", "--environment", "testing", "--source", source.toString(), "--out", output.toString()}));
+        assertEquals("TS_TARGET_ENTERPRISE_REQUIRED", failure.code());
+        assertTrue(failure.getMessage(), failure.getMessage().contains("JDBC datasources"));
+        assertFalse(Files.exists(output));
+    }
+
+    /** The small TS local-application fixture, moved to AT with the second domain in its own database. */
+    private Path tsTwoDatabases() throws Exception {
+        Path fixture = Path.of("src/test/resources/ts-local-application/source").toAbsolutePath();
+        Path source = temporary.newFolder("ts-two").toPath();
+        try (var files = Files.walk(fixture)) {
+            for (Path file : files.filter(Files::isRegularFile).toList()) {
+                String text = Files.readString(file);
+                String name = file.getFileName().toString();
+                if (name.endsWith(".app")) text = text.replace("environment develop", "environment enterpriseprobe")
+                        .replace("mode: LOCAL", "mode: AT");
+                if (name.equals("stock.phy")) text = text.replace("local_test", "stock_test");
+                Files.writeString(source.resolve(name), text);
+            }
+        }
+        return source;
+    }
+
+    @Test public void tsNestClaimingExtensionRunsAfterCommunityLowering() throws Exception {
+        Path source = tsTwoDatabases();
+        Path output = temporary.getRoot().toPath().resolve("ts-enterprise");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--environment", "enterpriseprobe",
+                "--source", source.toString(), "--out", output.toString()});
+        var lines = Files.readAllLines(output.resolve("ENTERPRISE.txt"));
+        assertTrue(lines.get(0), lines.get(0).contains("2 JDBC datasources"));
+        assertTrue(lines.get(0), lines.get(0).contains("transaction mode AT"));
+        assertEquals("true", lines.get(3));
+        assertTrue(Files.exists(output.resolve("package.json")));
+        assertTrue(Files.exists(output.resolve("schema.sql")));
     }
 }
