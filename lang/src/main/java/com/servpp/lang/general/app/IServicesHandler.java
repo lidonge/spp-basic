@@ -184,6 +184,36 @@ public interface IServicesHandler extends IApplicationHandler, IJavaExprHandler 
     default void exitInExpr(AppParser.InExprContext ctx) { }
 
     @Override
+    default void enterInSetExpr(AppParser.InSetExprContext ctx) {
+        throw new IllegalArgumentException("APP expressions do not support in; test containment in an SPP calculation.");
+    }
+
+    @Override
+    default void exitInSetExpr(AppParser.InSetExprContext ctx) { }
+
+    @Override
+    default void enterNotInSetExpr(AppParser.NotInSetExprContext ctx) {
+        throw new IllegalArgumentException("APP expressions do not support in; test containment in an SPP calculation.");
+    }
+
+    @Override
+    default void exitNotInSetExpr(AppParser.NotInSetExprContext ctx) { }
+
+    @Override
+    default void enterNotInExpr(AppParser.NotInExprContext ctx) {
+        throw new IllegalArgumentException("APP expressions do not support in; test containment in an SPP calculation.");
+    }
+
+    @Override
+    default void exitNotInExpr(AppParser.NotInExprContext ctx) { }
+
+    @Override
+    default void enterSetLiteral(AppParser.SetLiteralContext ctx) { }
+
+    @Override
+    default void exitSetLiteral(AppParser.SetLiteralContext ctx) { }
+
+    @Override
     default void enterTextReceiver(AppParser.TextReceiverContext ctx) { }
 
     @Override

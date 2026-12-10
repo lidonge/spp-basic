@@ -860,6 +860,7 @@ public final class BusinessCalculationValidator {
             ((Expression)value).setReturnType(operation.getRight().getReturnType()); return kind;
         }
         if (operator.equals("!")) { bool(operation.getRight()); return Kind.BOOLEAN; }
+        if (operation instanceof OperationExpression set && set.setSubject != null && !checkSet(set)) return Kind.BOOLEAN;
         if (Set.of("==", "!=").contains(operator)) {
             var left = BlankLiteral.unwrap(operation.getLeft());
             var right = BlankLiteral.unwrap(operation.getRight());
@@ -1122,6 +1123,37 @@ public final class BusinessCalculationValidator {
 
     private SppRoleMapper takeMapping(IExpression source, SppCompilationUnit target) {
         return SppRoleMapper.valueMapping(service.getDeclaringDomain(), source.getReturnType(), target);
+    }
+
+    /** x in {A, B, C}: scalar subject, constant elements, one type. Reports once and skips the desugared equality chain on failure. */
+    private boolean checkSet(OperationExpression set) {
+        String where = set.setLocation == null ? "" : set.setLocation + " ";
+        Kind subject = type(set.setSubject);
+        if (dimensions(set.setSubject) != 0 || !Set.of(Kind.NUMBER, Kind.STRING, Kind.CHAR, Kind.ENUM, Kind.BOOLEAN).contains(subject)) {
+            error(where + "in {...} tests a scalar number, String, char, boolean or enum value on the left.");
+            return false;
+        }
+        boolean ok = true;
+        for (IExpression element : set.setElements) {
+            Kind kind = type(element);
+            boolean constant = element instanceof Literal literal && !literal.getValue().equals("null")
+                    || element instanceof EnumValue
+                    || element instanceof CalculationReference reference && reference.field instanceof com.servpp.lang.models.SppConstant;
+            if (!constant) {
+                error(where + "A set element must be a constant (a literal, an enum value or a named constant), found " + element.getExpr() + ".");
+                ok = false;
+                continue;
+            }
+            boolean sameType = kind == subject || subject == Kind.ENUM && kind == Kind.STRING || subject == Kind.CHAR && kind == Kind.STRING
+                    || subject == Kind.ENUM && kind == Kind.ENUM;
+            if (!sameType) {
+                error(where + "Set elements must all have the type of the left side (" + subject + "), found " + kind + " " + element.getExpr() + ".");
+                ok = false;
+            } else if (subject == Kind.ENUM) {
+                validateEnumLiteral(set.setSubject, element);
+            }
+        }
+        return ok;
     }
 
     private void validateEnumLiteral(IExpression reference, IExpression value) {

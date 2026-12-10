@@ -20,6 +20,10 @@ public class OperationExpression extends Expression implements IOperationExpress
     enum DateOp { PLUS, MINUS, DIFFERENCE, DIVIDE, EQUALITY }
     DateOp dateOp;
     int collectionDimension;
+    /** Set membership x in {A, B}, desugared to x == A || x == B; the marker lets the validator check the elements. */
+    public IExpression setSubject;
+    public java.util.List<IExpression> setElements;
+    public String setLocation;
     com.servpp.lang.models.SppField collectionPolicy;
     private com.servpp.lang.lint.RepairDiagnostic.Location operatorLocation;
 

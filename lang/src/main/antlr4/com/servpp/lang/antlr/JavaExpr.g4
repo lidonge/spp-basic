@@ -32,7 +32,10 @@ expression
     |   expression ('+'|'-') expression # plusMinusExpr
     |   expression ('<' '<' | '>' '>' '>' | '>' '>') expression # shiftExpr
     |   expression ('<=' | '>=' | '>' | '<') expression # logicGreatLessExpr
+    |   expression {"in".equals(getCurrentToken().getText())}? Identifier setLiteral # inSetExpr
+    |   expression {"not".equals(getCurrentToken().getText())}? Identifier {"in".equals(getCurrentToken().getText())}? Identifier setLiteral # notInSetExpr
     |   expression {"in".equals(getCurrentToken().getText())}? Identifier expression # inExpr
+    |   expression {"not".equals(getCurrentToken().getText())}? Identifier {"in".equals(getCurrentToken().getText())}? Identifier expression # notInExpr
     |   expression ('==' | '!=' | '~=') expression # logicEqualsExpr
     |   expression '&' expression # bitAndExpr
     |   expression {!businessMath()}? '^' expression # bitXorExpr
@@ -55,6 +58,11 @@ expression
         |   '%='
         )
         expression # assignExpr
+    ;
+
+// A constant set after in / not in: x in {A, B, C}. Elements are checked to be constants of x's type.
+setLiteral
+    :   '{' expression (',' expression)* '}'
     ;
 
 // A substring follows a primary: s<i>, s<i:j>, s<i:>, s<:j>. It is listed before primExpr so that, where both

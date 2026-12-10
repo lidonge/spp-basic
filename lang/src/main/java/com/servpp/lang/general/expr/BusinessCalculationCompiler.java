@@ -445,6 +445,82 @@ public final class BusinessCalculationCompiler {
         if (ctx instanceof SppParser.RangeExprContext range) {
             throw new IllegalArgumentException(sourceLocation(range.getStart()) + " A range [a, b] is only valid after in: d in [a, b].");
         }
+        if (ctx instanceof SppParser.InSetExprContext || ctx instanceof SppParser.NotInSetExprContext) {
+            boolean negate = ctx instanceof SppParser.NotInSetExprContext;
+            var set = negate ? ((SppParser.NotInSetExprContext) ctx).setLiteral() : ((SppParser.InSetExprContext) ctx).setLiteral();
+            var subjectContext = ctx.getRuleContext(SppParser.ExpressionContext.class, 0);
+            var wordToken = ((org.antlr.v4.runtime.tree.TerminalNode) ctx.getChild(negate ? 2 : 1)).getSymbol();
+            OperationExpression chain = null;
+            IExpression firstSubject = null;
+            var elements = new java.util.ArrayList<IExpression>();
+            for (var element : set.expression()) {
+                var equal = new OperationExpression();
+                LogicOperation equality = new LogicOperation();
+                equality.setOperator("==");
+                equality.setType(IOperation.Opers_Type.Double);
+                equal.setOperation(equality);
+                var subject = expression(subjectContext, domain, referenceName, pure, filter);
+                if (firstSubject == null) firstSubject = subject;
+                var value = expression(element, domain, referenceName, pure, filter);
+                elements.add(value);
+                equal.setLeft(subject);
+                equal.setRight(value);
+                if (chain == null) { chain = equal; continue; }
+                var or = new OperationExpression();
+                LogicOperation disjunction = new LogicOperation();
+                disjunction.setOperator("||");
+                disjunction.setType(IOperation.Opers_Type.Double);
+                or.setOperation(disjunction);
+                or.setLeft(chain);
+                or.setRight(equal);
+                chain = or;
+            }
+            chain.setSubject = firstSubject;
+            chain.setElements = elements;
+            chain.setLocation = sourceLocation(wordToken);
+            IExpression result = chain;
+            if (elements.size() > 1 || negate) {
+                var group = new OperationExpression();
+                BracketOperation brackets = new BracketOperation();
+                brackets.setRightBracket(")");
+                brackets.setOperator("(");
+                brackets.setType(IOperation.Opers_Type.Left);
+                group.setOperation(brackets);
+                group.setRight(chain);
+                result = group;
+            }
+            if (negate) {
+                var not = new OperationExpression();
+                LogicOperation negation = new LogicOperation();
+                negation.setOperator("!");
+                negation.setType(IOperation.Opers_Type.Left);
+                not.setOperation(negation);
+                not.setRight(result);
+                result = not;
+            }
+            return result;
+        }
+        if (ctx instanceof SppParser.NotInExprContext notIn) {
+            IExpression call;
+            if (notIn.expression(1) instanceof SppParser.RangeExprContext range) {
+                if (pure) throw new IllegalArgumentException("Take expressions cannot use date operators.");
+                call = new CalculationFunction(DATE_IN, List.of(expression(notIn.expression(0), domain, referenceName, false, filter),
+                        expression(range.expression(0), domain, referenceName, false, filter),
+                        expression(range.expression(1), domain, referenceName, false, filter)));
+            } else {
+                if (pure) throw new IllegalArgumentException("Take expressions cannot use string operators.");
+                call = new CalculationFunction(TEXT_IN, List.of(expression(notIn.expression(0), domain, referenceName, false, filter),
+                        expression(notIn.expression(1), domain, referenceName, false, filter)));
+            }
+            ((CalculationFunction) call).sourceLocation = sourceLocation(notIn.Identifier(1).getSymbol());
+            var not = new OperationExpression();
+            LogicOperation negation = new LogicOperation();
+            negation.setOperator("!");
+            negation.setType(IOperation.Opers_Type.Left);
+            not.setOperation(negation);
+            not.setRight(call);
+            return not;
+        }
         if (ctx instanceof SppParser.InExprContext in && in.expression(1) instanceof SppParser.RangeExprContext range) {
             if (pure) throw new IllegalArgumentException("Take expressions cannot use date operators.");
             var call = new CalculationFunction(DATE_IN, List.of(expression(in.expression(0), domain, referenceName, false, filter),

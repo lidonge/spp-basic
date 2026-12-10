@@ -87,6 +87,14 @@ public interface ICalculationListener extends SppListener {
     @Override default void exitObjectField(SppParser.ObjectFieldContext ctx) { }
     @Override default void enterInExpr(SppParser.InExprContext ctx) { }
     @Override default void exitInExpr(SppParser.InExprContext ctx) { }
+    @Override default void enterInSetExpr(SppParser.InSetExprContext ctx) { }
+    @Override default void exitInSetExpr(SppParser.InSetExprContext ctx) { }
+    @Override default void enterNotInSetExpr(SppParser.NotInSetExprContext ctx) { }
+    @Override default void exitNotInSetExpr(SppParser.NotInSetExprContext ctx) { }
+    @Override default void enterNotInExpr(SppParser.NotInExprContext ctx) { }
+    @Override default void exitNotInExpr(SppParser.NotInExprContext ctx) { }
+    @Override default void enterSetLiteral(SppParser.SetLiteralContext ctx) { }
+    @Override default void exitSetLiteral(SppParser.SetLiteralContext ctx) { }
     @Override default void enterTextIndex(SppParser.TextIndexContext ctx) { }
     @Override default void exitTextIndex(SppParser.TextIndexContext ctx) { }
     @Override default void enterTextReceiver(SppParser.TextReceiverContext ctx) { }
