@@ -65,6 +65,7 @@ public final class HostedPushJava {
         atomicSettings();
         rowColumns();
         coldArrays();
+        orderIndexSettings();
     }
 
     public static Source generate(SppDomain domain, String group, Map<String, Object> projection) {
@@ -1351,7 +1352,10 @@ public final class HostedPushJava {
         helpers.append(") {\nvar indexed = ").append(equal.array.owner).append(".").append(member(equal.array.field))
                 .append(";\nif (indexed == null || indexed.isEmpty()) return null;\nif (indexed.hasEqLookup()) { Object key = ")
                 .append(expression(equal.bound, scope)).append("; if (key != null) return indexed.eqLookup(")
-                .append(slot(equal.field)).append(", key, ").append(last).append("); }\nreturn ").append(fallback)
+                .append(slot(equal.field)).append(", key, ").append(last);
+        if (entryOrderIndexCapacity != 0 && equal.field == leanKeyField && !last)
+            helpers.append(", call.entryOrderHandle(key)");
+        helpers.append("); }\nreturn ").append(fallback)
                 .append("; }\n");
         return method + "(call, " + helperArguments(scope) + ")";
     }
@@ -3226,6 +3230,10 @@ public final class HostedPushJava {
             else layout(out, type, !localRetirement || retiring.contains(type));
         }
         if (slotType != null) out.append(staticBookMethod());
+        if (entryOrderIndexCapacity != 0) {
+            out.append("public int entryOrderIndexCapacity() { return ").append(entryOrderIndexCapacity).append("; }\n")
+                    .append("public String entryOrderIndexField() { return ").append(quote(leanKeyField.getName())).append("; }\n");
+        }
         String idle = domain.getRuleBlock().getHostedSettings().getOrDefault("hosted.matcher.idle", "spinThenPark");
         switch (idle) {
             case "spin" -> out.append("public boolean spinMatcherWhenIdle() { return true; }\n");
@@ -3728,6 +3736,29 @@ public final class HostedPushJava {
                 && scale(price) == scale(slotLevelKey)) leanPriceField = price;
     }
 
+    private int entryOrderIndexCapacity;
+
+    private void orderIndexSettings() {
+        var settings = domain.getRuleBlock().getHostedSettings();
+        String mode = settings.getOrDefault("hosted.book.orderIndex", "matcher");
+        if (mode.equals("matcher")) {
+            if (settings.containsKey("hosted.book.orderIndexCapacity"))
+                throw unsupported("hosted.book.orderIndexCapacity needs hosted.book.orderIndex = entry");
+            return;
+        }
+        if (!mode.equals("entry")) throw unsupported("hosted.book.orderIndex = " + mode + " (matcher or entry)");
+        if (leanKeyField == null || !"String".equals(javaType(leanKeyField.getType())))
+            throw unsupported("hosted.book.orderIndex = entry needs a static book with coldArrays and a String key");
+        String capacity = settings.getOrDefault("hosted.book.orderIndexCapacity", "1048576");
+        try {
+            entryOrderIndexCapacity = Integer.parseInt(capacity);
+        } catch (NumberFormatException invalid) {
+            throw unsupported("hosted.book.orderIndexCapacity = " + capacity);
+        }
+        if (entryOrderIndexCapacity < 1 || entryOrderIndexCapacity > (1 << 24))
+            throw unsupported("hosted.book.orderIndexCapacity = " + capacity);
+    }
+
     /** 0 or 1: the k of a cold reference of the book item type to a columnar row type; -1 otherwise. */
     private int itemRefIndex(SppField field) {
         if (!coldArrays || slotType == null || field.getParent() != slotType || !(field.getType() instanceof SppClass type)
@@ -3844,7 +3875,8 @@ public final class HostedPushJava {
 
     private static final String SLOTS = "com.servpp.hosted.spi.HostedPushSlots";
     private static final java.util.Set<String> BOOK_KEYS = java.util.Set.of("hosted.book.layout", "hosted.book.items",
-            "hosted.book.band", "hosted.book.tick", "hosted.book.ringCapacity", "hosted.book.cold", "hosted.book.coldArrays");
+            "hosted.book.band", "hosted.book.tick", "hosted.book.ringCapacity", "hosted.book.cold", "hosted.book.coldArrays",
+            "hosted.book.orderIndex", "hosted.book.orderIndexCapacity");
     private static final int KEY_WORD = 3, FLAG_WORD = 7;
 
     /** kind: W word, I nullable integer word, H int half, E enum code, B boolean code, C cold (stable row). */
