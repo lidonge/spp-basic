@@ -100,7 +100,7 @@ public final class QueryLint {
                 reporter.warn(source, tx.getStart(), "SPP_READ_ONLY_TRANSACTION",
                         "This transaction contains only reads. Review whether they require a shared transaction.");
         }
-        boolean serial = scene.autosort() != null && scene.autosort().getText().equals("serial");
+        boolean serial = scene.autosort() == null || scene.autosort().getText().equals("serial");
         var pending = new LinkedHashMap<ParameterDeclarationContext, Result>();
         sequence(source, body, serial, calls, pending);
         for (var result : pending.values()) result.finish(source, reporter, false);

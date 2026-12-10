@@ -10,8 +10,8 @@ public class CrossDomainStorageGenerationTest {
     @Test public void foreignPrivateKeysRemainAssociationBackedAndDoNotRequireBusinessFields() throws Exception {
         Path root=Files.createTempDirectory("cross-domain-private-keys-"),source=Files.createDirectory(root.resolve("source"));
         Files.writeString(source.resolve("accounts.spp"),"domain accounts; Entity Person { String email; } Role Account { String email; } take Person as Account { mapsame; }");
-        Files.writeString(source.resolve("teams.spp"),"domain teams; Reference Account from accounts.Account { String email; } Role Member { Account account; String team; boolean active; } Scenario serial readMember(Member) { findMember; }");
-        Files.writeString(source.resolve("support.spp"),"domain support; Reference Account from accounts.Account { String email; } Reference Member from teams.Member { Account account; String team; boolean active; } Contract Case { String receipt; Member member; } Scenario serial readCase(Case) { findCase; }");
+        Files.writeString(source.resolve("teams.spp"),"domain teams; Reference Account from accounts.Account { String email; } Role Member { Account account; String team; boolean active; } Scenario readMember(Member) { findMember; }");
+        Files.writeString(source.resolve("support.spp"),"domain support; Reference Account from accounts.Account { String email; } Reference Member from teams.Member { Account account; String team; boolean active; } Contract Case { String receipt; Member member; } Scenario readCase(Case) { findCase; }");
         String physical=" phy { repository records { adapter jdbcObjectRepository; config default = true; config datasourceUrl = \"jdbc:h2:mem:foreign-private-keys\"; config driverClassName = \"org.h2.Driver\"; } }";
         Files.writeString(source.resolve("accounts.app"),"domain accounts; tables entities { table PERSONS(Person) { primarykey(Person.email); } } tables roles { table ACCOUNTS(Account) { primarykey String accountRowId; identity independent; } } scope { local {} }"+physical);
         Files.writeString(source.resolve("teams.app"),"domain teams; tables roles { table MEMBERS(Member) { primarykey(Member.account, Member.team); foreignkey(Member.account) references Account; } } scope { local {} }"+physical);
@@ -38,7 +38,7 @@ public class CrossDomainStorageGenerationTest {
                 Reference Account from accounts.Account { String email; }
                 Contract Membership { Account holder; }
                 atomic check checkActive(Account);
-                Scenario serial readMembership(Membership) { findMembership; }
+                Scenario readMembership(Membership) { findMembership; }
                 """);
         String physical="phy { repository records { adapter jdbcObjectRepository; config default = true; "
                 + "config datasourceUrl = \"jdbc:h2:mem:split-domains\"; config driverClassName = \"org.h2.Driver\"; } }";

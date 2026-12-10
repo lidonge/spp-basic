@@ -57,12 +57,12 @@ atomic check verifyFailureAuditRuleExample(FailureAuditRuleExampleFacts example)
         require(example.reversal.failureAudit.accountId == "SOURCE-AUDIT-ACCOUNT", "EXAMPLE_FAILURE_REVERSAL_AUDIT_ACCOUNT");
     }
 }
-Scenario serial classifyFailureAuditRuleExample(context FailureAuditRuleExampleFacts example) {
+Scenario classifyFailureAuditRuleExample(context FailureAuditRuleExampleFacts example) {
     prepareCashDepositFailureAudit(example.depositCommand, example.deposit);
     prepareCashReversalFailureAudit(example.reversalCommand, example.reversal);
     verifyFailureAuditRuleExample(example);
 }
-Scenario serial cashFailureAuditRulesExampleRun(context FailureAuditRuleExampleFacts example) {
+Scenario cashFailureAuditRulesExampleRun(context FailureAuditRuleExampleFacts example) {
     initializeFailureAuditRuleExample(example); classifyFailureAuditRuleExample(example);
     configureRolledBackAuditRuleExample(example); classifyFailureAuditRuleExample(example);
     configureUnknownAuditRuleExample(example); classifyFailureAuditRuleExample(example);

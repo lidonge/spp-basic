@@ -4,12 +4,12 @@ Role DepositAccrualPlan {
     int endDate;
     int normalDays;
     int overdraftDays;
-    BigDecimal(25, 2) normalIncrement;
-    BigDecimal(25, 2) agreementIncrement;
+    decimal(25, 2) normalIncrement;
+    decimal(25, 2) agreementIncrement;
     int principalDays;
     int interestDays;
-    BigDecimal(25, 2) overdraftIncrement;
-    BigDecimal(25, 2) overdraftInterestIncrement;
+    decimal(25, 2) overdraftIncrement;
+    decimal(25, 2) overdraftInterestIncrement;
 }
 
 atomic check checkAccrualPolicy(DepositAccount, DepositInterestPolicy) {
@@ -48,16 +48,10 @@ atomic calculate calculateAccrual(
     depositAccrualPlan.normalDays = normal.days;
     depositAccrualPlan.overdraftDays = end.epochDay - start.epochDay;
     depositAccrualPlan.normalIncrement = interestProduct.product;
-    depositAccrualPlan.overdraftIncrement = roundDown(
-        -depositAccount.overdraftPrincipal / depositInterestPolicy.overdraftUnit,
-        0
-    ) * depositInterestPolicy.overdraftUnit * depositAccrualPlan.overdraftDays;
-    depositAccrualPlan.overdraftInterestIncrement = roundDown(
-        (-depositAccount.overdraftInterest
+    depositAccrualPlan.overdraftIncrement = (-depositAccount.overdraftPrincipal / depositInterestPolicy.overdraftUnit).roundDown(0) * depositInterestPolicy.overdraftUnit * depositAccrualPlan.overdraftDays;
+    depositAccrualPlan.overdraftInterestIncrement = ((-depositAccount.overdraftInterest
             - depositAccount.collectionInterest)
-            / depositInterestPolicy.overdraftUnit,
-        0
-    ) * depositInterestPolicy.overdraftUnit * depositAccrualPlan.overdraftDays;
+            / depositInterestPolicy.overdraftUnit).roundDown(0) * depositInterestPolicy.overdraftUnit * depositAccrualPlan.overdraftDays;
 }
 
 atomic calculate accumulateAccrual(DepositAccrualState, DepositAccrualPlan) {
@@ -95,7 +89,7 @@ atomic check checkAccrualDates(
     int expected = 5;
     for (AgreementBand band : agreementBands) {
         require(band.slot == expected && band.threshold >= 0, RejectionCode.INVALID_AGREEMENT_BANDS);
-        expected--;
+        expected-= 1;
     }
     require(expected == 0, RejectionCode.INVALID_AGREEMENT_BANDS);
 }
@@ -163,7 +157,7 @@ atomic calculate calculateDepositAccrual(
     }
 }
 
-readonly Scenario serial previewDepositAccrual(
+readonly Scenario previewDepositAccrual(
     DepositAccount, BusinessDay, DepositAccrualState, DepositInterestPolicy, InterestCalendar,
     AgreementTerm, AgreementPolicy, AgreementBand[], DepositAccrualPlan
 ) {

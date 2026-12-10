@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial shipShopOrder(Buyer, StockLine[], ShopOrder, ShipmentAgreement) {
+Scenario shipShopOrder(Buyer, StockLine[], ShopOrder, ShipmentAgreement) {
     checkBuyerCredential;
     initializeShipmentAgreement;
     checkShipmentAgreementInput;

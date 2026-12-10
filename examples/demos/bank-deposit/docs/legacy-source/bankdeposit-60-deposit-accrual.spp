@@ -1,13 +1,13 @@
 domain bankdeposit;
 
 // the legacy deposit program; normal and overdraft periods both use the pre-trade account.
-Role DepositInterestPolicy { boolean normalEnabled; double normalUnit; double overdraftUnit; }
+Role DepositInterestPolicy { boolean normalEnabled; decimal normalUnit; decimal overdraftUnit; }
 Role DepositAccrualState {
     int lastProductDate;
-    double normalProduct;
-    double overdraftProduct;
-    double overdraftInterestProduct;
-    double actualProduct;
+    decimal normalProduct;
+    decimal overdraftProduct;
+    decimal overdraftInterestProduct;
+    decimal actualProduct;
     int overdraftDays;
     int overdraftInterestDays;
 }
@@ -35,10 +35,10 @@ Contract DepositAccrualPlan {
     int endDate;
     int normalDays;
     int overdraftPeriodDays;
-    double normalIncrement;
-    double agreementIncrement;
-    double overdraftIncrement;
-    double overdraftInterestIncrement;
+    decimal normalIncrement;
+    decimal agreementIncrement;
+    decimal overdraftIncrement;
+    decimal overdraftInterestIncrement;
     int newOverdraftDays;
     int newOverdraftInterestDays;
 }
@@ -62,10 +62,10 @@ atomic calculate calculateOverdraftAccrual(DepositAccount account, DepositAccrua
     InterestPeriod period, context DepositAccrualPlan plan) {
     require(account.overdraftPrincipal >= 0, "E1155");
     plan.overdraftPeriodDays = period.days;
-    plan.overdraftIncrement = roundDown(account.overdraftPrincipal / before.policy.overdraftUnit, 0)
+    plan.overdraftIncrement = (account.overdraftPrincipal / before.policy.overdraftUnit).roundDown(0)
         * before.policy.overdraftUnit * period.days;
-    plan.overdraftInterestIncrement = roundDown((account.overdraftInterest + account.collectionInterest)
-        / before.policy.overdraftUnit, 0) * before.policy.overdraftUnit * period.days;
+    plan.overdraftInterestIncrement = ((account.overdraftInterest + account.collectionInterest)
+        / before.policy.overdraftUnit).roundDown(0) * before.policy.overdraftUnit * period.days;
     plan.newOverdraftDays = before.state.overdraftDays;
     plan.newOverdraftInterestDays = before.state.overdraftInterestDays;
     if (account.overdraftPrincipal > 0) { plan.newOverdraftDays += period.days; }
@@ -76,13 +76,13 @@ atomic calculate accumulateDepositAccrual(DepositAccrualInput before, AgreementB
     DepositAccrualWork work, AgreementBand[] increments, DepositAccrualInput after,
     AgreementBand[] afterBands, context DepositAccrualPlan plan) {
     int expected = 5;
-    for (AgreementBand band : beforeBands) { require(band.slot == expected, "INVALID_ACCRUAL_BANDS"); expected--; }
+    for (AgreementBand band : beforeBands) { require(band.slot == expected, "INVALID_ACCRUAL_BANDS"); expected-= 1; }
     require(expected == 0, "INVALID_ACCRUAL_BANDS");
     expected = 5;
-    for (AgreementBand band : increments) { require(band.slot == expected, "INVALID_ACCRUAL_BANDS"); expected--; }
+    for (AgreementBand band : increments) { require(band.slot == expected, "INVALID_ACCRUAL_BANDS"); expected-= 1; }
     require(expected == 0, "INVALID_ACCRUAL_BANDS");
     expected = 5;
-    for (AgreementBand band : afterBands) { require(band.slot == expected, "INVALID_ACCRUAL_BANDS"); expected--; }
+    for (AgreementBand band : afterBands) { require(band.slot == expected, "INVALID_ACCRUAL_BANDS"); expected-= 1; }
     require(expected == 0, "INVALID_ACCRUAL_BANDS");
     for (AgreementBand oldBand : beforeBands) {
         for (AgreementBand increment : increments) {
@@ -114,7 +114,7 @@ atomic calculate accumulateDepositAccrual(DepositAccrualInput before, AgreementB
         }
     }
 }
-Scenario serial prepareDepositAccrual(DepositAccount account, BusinessDay day, DepositAccrualInput before,
+Scenario prepareDepositAccrual(DepositAccount account, BusinessDay day, DepositAccrualInput before,
     AgreementBand[] beforeBands, DepositAccrualWork work, AgreementBand[] increments, DepositAccrualInput after,
     AgreementBand[] afterBands, context DepositAccrualPlan plan) {
     prepareDepositAccrualInputs(account, day, before, work, plan);
@@ -124,7 +124,7 @@ Scenario serial prepareDepositAccrual(DepositAccount account, BusinessDay day, D
     calculateOverdraftAccrual(account, before, work.overdraft, plan);
     accumulateDepositAccrual(before, beforeBands, work, increments, after, afterBands, plan);
 }
-Scenario serial prepareCashDepositWithAccrual(DepositRequest d, DepositAccount before, CashAccountControl control,
+Scenario prepareCashDepositWithAccrual(DepositRequest d, DepositAccount before, CashAccountControl control,
     AccountEligibility eligibility, DepositProduct product, BusinessDay day, CashChannel channel,
     CashAuthorizationPolicy authorizationPolicy, AuthorizationEvidence evidence, context AdmissionDecision admission,
     DepositFeeParty feeParty, DepositFeeContext feeContext, DepositFeeRate rate, context DepositFeePlan fee,

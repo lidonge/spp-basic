@@ -29,13 +29,13 @@ public class SerialServiceGenerationTest {
     private static final String SPP = """
             domain ledger;
             Contract Voucher short voucher {
-                String voucherCode; String branch; DateTime businessDate; String reference; int seqNo;
-                String logNumber; String stamp; boolean rejected; BigDecimal(8,2) decimalSeq;
+                String voucherCode; String branch; Date businessDate; String reference; int seqNo;
+                String logNumber; String stamp; boolean rejected; decimal(8,2) decimalSeq;
             }
             atomic update storeVoucher(Voucher);
             Enum Fault { REJECTED }
             atomic check guard(Voucher) { require(voucher.rejected == false, Fault.REJECTED); }
-            Scenario serial record(Voucher) { transaction { storeVoucher; guard; } }
+            Scenario record(Voucher) { transaction { storeVoucher; guard; } }
             """;
 
     private static String app(String declarations, String autos, String phyServices, String url) {

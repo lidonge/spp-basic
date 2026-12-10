@@ -13,5 +13,5 @@ Contract ReturnRefundAgreement {
     ShopOrder order;
     Receipt receipt;
     int returnedQuantity;
-    BigDecimal(19, 2) refundAmount;
+    decimal(19, 2) refundAmount;
 }

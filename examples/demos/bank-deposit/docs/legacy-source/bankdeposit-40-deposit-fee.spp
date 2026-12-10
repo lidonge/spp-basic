@@ -6,14 +6,14 @@ Role DepositFeeParty { String accountKind; String customerId; String branchId; S
 Role DepositFeeContext { String channel; String branchId; String regionCode; }
 Role DepositFeeRate {
     String tariff;
-    double rate;
-    double discount;
-    double fixedAmount;
-    double minimum;
-    double maximum;
+    decimal rate;
+    decimal discount;
+    decimal fixedAmount;
+    decimal minimum;
+    decimal maximum;
 }
 Role DepositTariffRateRecord { String customerId; String tariff; DepositFeeRate rate; }
-Contract DepositFeePlan { DepositTariffRateRecord rateRecord; int range; String tariff; boolean applicable; double variableAmount; double fee; }
+Contract DepositFeePlan { DepositTariffRateRecord rateRecord; int range; String tariff; boolean applicable; decimal variableAmount; decimal fee; }
 atomic calculate classifyDepositFee(DepositFeeParty party, DepositFeeContext channel, context DepositFeePlan plan) {
     plan.range = 0;
     plan.tariff = "";
@@ -51,7 +51,7 @@ atomic calculate applyStoredDepositFeeRate(DepositTariffRateRecord record, Depos
     rate.minimum = record.rate.minimum;
     rate.maximum = record.rate.maximum;
 }
-Scenario serial queryDepositFeeRate(DepositFeeParty party, DepositFeeRate rate, context DepositFeePlan plan) {
+Scenario queryDepositFeeRate(DepositFeeParty party, DepositFeeRate rate, context DepositFeePlan plan) {
     if (plan.applicable) {
         prepareDepositFeeRateLookup(party, plan);
         plan.rateRecord = queryStoredDepositFeeRate(plan.rateRecord);
@@ -62,13 +62,13 @@ atomic calculate calculateDepositFee(DepositRequest d, DepositFeeRate rate, cont
     require(d.amount >= 0, "EP192");
     if (plan.applicable) {
         require(rate.tariff == plan.tariff, "DEPOSIT_FEE_TARIFF_MISMATCH");
-        plan.variableAmount = roundHalfUp(d.amount * rate.rate * rate.discount, 2);
+        plan.variableAmount = (d.amount * rate.rate * rate.discount).roundHalfUp(2);
         plan.fee = plan.variableAmount + rate.fixedAmount;
         if (plan.fee > rate.maximum) { plan.fee = rate.maximum; }
         else { if (plan.fee < rate.minimum) { plan.fee = rate.minimum; } }
     }
 }
-Scenario serial prepareDepositFee(DepositRequest d, DepositFeeParty party, DepositFeeContext channel,
+Scenario prepareDepositFee(DepositRequest d, DepositFeeParty party, DepositFeeContext channel,
     DepositFeeRate rate, context DepositFeePlan plan) {
     checkDepositFeeInput(d);
     classifyDepositFee(party, channel, plan);

@@ -31,8 +31,8 @@ public class LanguageRelaxationsTest {
             const long BIG = -3000000000;
             const decimal RATE = -0.25;
             const decimal PLUS = +2.5;
-            Role Line { BigDecimal(12,2) amount; int n; String code; boolean flag; quantum decimal pieces; Line[] kids; }
-            Role T { int n; long m; BigDecimal(12,2) amount; boolean flag; String s; int[] xs; String[] names; Line[] lines; Line one; }
+            Role Line { decimal(12,2) amount; int n; String code; boolean flag; quantum decimal pieces; Line[] kids; }
+            Role T { int n; long m; decimal(12,2) amount; boolean flag; String s; int[] xs; String[] names; Line[] lines; Line one; }
             """;
 
     private static java.util.List<String> body(String statements) throws Exception {
@@ -45,7 +45,7 @@ public class LanguageRelaxationsTest {
                 "T.n = -1;", "T.amount = -T.amount;", "T.flag = T.n > -100;", "T.n = - -T.n;", "T.n = -(T.n + 1);",
                 "T.flag = T.amount >= -0.5 && T.n != -1;", "T.n = T.flag ? -1 : 1;", "T.n = T.n * -1;", "T.n = T.n - -1;",
                 "T.n = -NOT_FOUND;", "switch (T.n) { case -1: T.m = 1; break; default: T.m = 2; }",
-                "for (int i = -3; i < 0; i++) { T.n = i; }", "int low = -5; T.n = low;")) {
+                "for (int i = -3; i < 0; i+= 1) { T.n = i; }", "int low = -5; T.n = low;")) {
             assertEquals(statements, java.util.List.of(), body(statements));
         }
     }
@@ -83,8 +83,8 @@ public class LanguageRelaxationsTest {
         for (String statements : java.util.List.of(
                 "T.lines += {amount: T.amount};", "T.lines += {amount: T.amount, n: 1, code: \"FEE\", flag: true};", "T.lines += {};",
                 "T.lines += {n: -2};", "T.lines += {amount: -T.amount, n: T.n + 1};", "T.lines += {code: T.s};",
-                "BigDecimal(12,2) fee = 1.5; T.lines += {amount: fee};",
-                "for (int i = 0; i < 3; i++) { T.lines += {n: i}; }",
+                "decimal(12,2) fee = 1.5; T.lines += {amount: fee};",
+                "for (int i = 0; i < 3; i+= 1) { T.lines += {n: i}; }",
                 "T.lines += {amount: 1}; T.lines += {amount: 2};", "T.lines += {kids: T.lines};",
                 "T.xs += 5; T.names += \"x\"; T.lines -= T.one;")) {
             assertEquals(statements, java.util.List.of(), body(statements));
@@ -110,7 +110,7 @@ public class LanguageRelaxationsTest {
 
     private static final String SLOTS = """
             domain rules;
-            Entity Slot short slot { String owner; String kind; int reserve; BigDecimal(12,2) ceiling; String label; Slot[] kids; quantum decimal pieces; }
+            Entity Slot short slot { String owner; String kind; int reserve; decimal(12,2) ceiling; String label; Slot[] kids; quantum decimal pieces; }
             Role Row short row, rows { String kind; decimal units; }
             Contract Slip short slip { String giver; String taker; Row[] rows; }
             atomic query findSlots(Slot[]);
@@ -128,7 +128,7 @@ public class LanguageRelaxationsTest {
             """;
 
     private static java.util.List<String> bounds(String interval) throws Exception {
-        var all = errors(SLOTS + "Scenario serial s(Slip, Slot[]) { transaction { findSlots(slots); moveWithin(slip, slots) bounds { slots.pieces: "
+        var all = errors(SLOTS + "Scenario s(Slip, Slot[]) { transaction { findSlots(slots); moveWithin(slip, slots) bounds { slots.pieces: "
                 + interval + "; }; } }");
         return all;
     }

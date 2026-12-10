@@ -6,7 +6,7 @@ Entity BankAccount {
 
 Role CashSettlementAccount {
     String accountNumber;
-    quantum BigDecimal(19, 2) balance;
+    quantum decimal(19, 2) balance;
 }
 
 Role CashAccountControl {
@@ -19,19 +19,19 @@ Role CashAccountControl {
 Role DepositAccrualState {
     String accountNumber;
     int lastProductDate;
-    BigDecimal(25, 2) normalProduct;
-    BigDecimal(25, 2) overdraftProduct;
-    BigDecimal(25, 2) overdraftInterestProduct;
-    BigDecimal(25, 2) actualProduct;
-    BigDecimal(25, 2) agreementProduct;
+    decimal(25, 2) normalProduct;
+    decimal(25, 2) overdraftProduct;
+    decimal(25, 2) overdraftInterestProduct;
+    decimal(25, 2) actualProduct;
+    decimal(25, 2) agreementProduct;
     int overdraftDays;
     int overdraftInterestDays;
 }
 
 Role DepositInterestPolicy {
     boolean normalEnabled;
-    BigDecimal(19, 2) normalUnit;
-    BigDecimal(19, 2) overdraftUnit;
+    decimal(19, 2) normalUnit;
+    decimal(19, 2) overdraftUnit;
 }
 
 Role DepositDetailPolicy {

@@ -7,23 +7,23 @@ atomic calculate selectPendingDepositCashReport(context DepositCashReportExample
     example.stored.core.fixture.cash.command.evidence.grantedLevel = "";
 }
 atomic calculate capturePendingDepositCashReport(context DepositCashReportExample example) {
-    example.report.pendingCommand = copy(example.stored.core.fixture.cash.command);
+    example.report.pendingCommand = example.stored.core.fixture.cash.command.copy;
     example.report.pendingStatus = example.stored.core.fixture.cash.lifecycle.execution.status;
-    example.report.pendingAccount = copy(example.stored.core.fixture.cash.observed);
+    example.report.pendingAccount = example.stored.core.fixture.cash.observed.copy;
     require(example.report.pendingStatus == "PendingAuthorization"
         && example.report.pendingAccount.version == 1
         && example.report.pendingAccount.eligibility.accountBalance == 700, "REPORT_PENDING_CHANGED_ACCOUNT");
 }
 atomic calculate captureAuthorizedDepositCashReport(context DepositCashReportExample example) {
-    example.report.authorizedCommand = copy(example.stored.core.fixture.cash.command);
+    example.report.authorizedCommand = example.stored.core.fixture.cash.command.copy;
 }
 atomic calculate captureReplayedDepositCashReport(context DepositCashReportExample example) {
-    example.report.replayCommand = copy(example.stored.core.fixture.cash.command);
-    example.report.replayCurrent = copy(example.stored.core.fixture.cash.observed);
-    example.report.replayResult = copy(example.stored.core.fixture.cash.lifecycle.execution.proposed);
+    example.report.replayCommand = example.stored.core.fixture.cash.command.copy;
+    example.report.replayCurrent = example.stored.core.fixture.cash.observed.copy;
+    example.report.replayResult = example.stored.core.fixture.cash.lifecycle.execution.proposed.copy;
 }
 atomic calculate captureCurrentDepositCashReport(context DepositCashReportExample example) {
-    example.report.current = copy(example.stored.core.fixture.cash.observed); example.slot = 1;
+    example.report.current = example.stored.core.fixture.cash.observed.copy; example.slot = 1;
 }
 atomic calculate selectDepositCashReportCandidate(context DepositCashReportExample example) {
     if (example.slot == 1) { example.stored.core.request.feeDecision.refundAmount = 0; }
@@ -35,12 +35,12 @@ atomic calculate captureDepositCashReportCandidate(context DepositCashReportExam
             evidence.executed = false;
             if (example.slot == 1) { evidence.description = "不退手续费的反向候选，未执行"; }
             else { evidence.description = "退原手续费2的反向候选，未执行"; }
-            evidence.facts = copy(example.stored.core.facts);
+            evidence.facts = example.stored.core.facts.copy;
         }
     }
-    example.slot++;
+    example.slot+= 1;
 }
-Scenario serial prepareDepositCashReportCandidate(context DepositCashReportExample example) {
+Scenario prepareDepositCashReportCandidate(context DepositCashReportExample example) {
     selectDepositCashReportCandidate(example);
     prepareFinancialDepositReversalPostings(example.stored.core.request, example.stored.core.facts);
     captureDepositCashReportCandidate(example);
@@ -63,18 +63,18 @@ atomic check verifyDepositCashReport(DepositCashReportExample example) {
         "REPORT_REPLAY_EXECUTION_FACTS");
     int count = 0; int lines = 0; int replayed = 0;
     for (DepositReportTradeEvidence evidence : example.report.actualTrades) {
-        count++; require(evidence.trade.settled.version == evidence.slot, "REPORT_TRADE_VERSION");
-        double amount = 100; if (evidence.slot == 1) { amount = 600; } else if (evidence.slot == 2) { amount = 1500; }
+        count+= 1; require(evidence.trade.settled.version == evidence.slot, "REPORT_TRADE_VERSION");
+        decimal amount = 100; if (evidence.slot == 1) { amount = 600; } else if (evidence.slot == 2) { amount = 1500; }
         require(evidence.trade.request.amount == amount, "REPORT_TRADE_AMOUNT");
-        int slots = 0; double debit = 0; double credit = 0;
+        int slots = 0; decimal debit = 0; decimal credit = 0;
         for (CashPostingRecord posting : evidence.postings) {
-            slots++; lines++;
+            slots+= 1; lines+= 1;
             if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
         }
-        double fee = 2; if (evidence.slot == 2) { fee = 2.5; }
+        decimal fee = 2; if (evidence.slot == 2) { fee = 2.5; }
         require(slots == 8 && debit == credit && debit == amount + fee
             && evidence.trade.fee.fee == fee, "REPORT_TRADE_LEDGER");
-        for (CashAuditRecord audit : evidence.history) { if (audit.event == "Replayed") { replayed++; } }
+        for (CashAuditRecord audit : evidence.history) { if (audit.event == "Replayed") { replayed+= 1; } }
         if (evidence.slot == 1) {
             require(evidence.trade.settled.eligibility.accountBalance == 700 && evidence.trade.fee.fee == 2,
                 "REPORT_ORIGINAL_CASH_AND_FEE");
@@ -89,8 +89,8 @@ atomic check verifyDepositCashReport(DepositCashReportExample example) {
     require(count == 3 && lines == 24 && replayed == 1, "REPORT_ACTUAL_CASH_COUNTS");
     count = 0;
     for (DepositReportCandidateEvidence evidence : example.report.candidates) {
-        count++;
-        double refund = 0; if (evidence.slot == 2) { refund = 2; }
+        count+= 1;
+        decimal refund = 0; if (evidence.slot == 2) { refund = 2; }
         require(!evidence.executed && evidence.facts.financial.amounts.accountBalance == 1700
             && evidence.facts.financial.totals.fee == refund
             && evidence.facts.financial.totals.debit == 600 + refund
@@ -100,7 +100,7 @@ atomic check verifyDepositCashReport(DepositCashReportExample example) {
     require(example.stored.core.link.version == 0 && example.stored.core.link.reversalId == ""
         && sameFacts(example.report.current, example.stored.core.fixture.cash.observed), "REPORT_CANDIDATE_EXECUTED");
 }
-Scenario serial createDepositCashReport(context DepositCashReportExample example) {
+Scenario createDepositCashReport(context DepositCashReportExample example) {
     initializeDepositCashReport(example); initializeStoredPreparationFixtureExample(example.stored);
     serial { transaction quantum {
         seedCashExampleAccount(example.stored.core.fixture.cash.seed);
@@ -125,18 +125,18 @@ Scenario serial createDepositCashReport(context DepositCashReportExample example
     prepareDepositCashReportCandidate(example); prepareDepositCashReportCandidate(example);
     observeStoredPreparationExample(example.stored); verifyDepositCashReport(example);
 }
-Scenario serial depositCashReportSetupExampleRun(context DepositCashReportExample example) {
+Scenario depositCashReportSetupExampleRun(context DepositCashReportExample example) {
     createDepositCashReport(example);
     transaction quantum { storeDepositSourceCashReport(example.report); }
 }
 atomic calculate restoreDepositCashReport(context DepositCashReportExample example) {
-    require(example.loaded != null, "REPORT_NOT_PERSISTED"); example.report = copy(example.loaded);
+    require(example.loaded != null, "REPORT_NOT_PERSISTED"); example.report = example.loaded.copy;
     example.slot = 1;
 }
 atomic check verifyDepositCashReportRestart(DepositCashReportExample example) {
     require(sameFacts(example.loaded, example.report), "REPORT_RESTART_FACTS_CHANGED");
 }
-Scenario serial depositCashReportResumeExampleRun(context DepositCashReportExample example) {
+Scenario depositCashReportResumeExampleRun(context DepositCashReportExample example) {
     initializeDepositCashReport(example); initializeStoredPreparationFixtureExample(example.stored);
     example.loaded = queryDepositSourceCashReport(example.report); restoreDepositCashReport(example);
     observeStoredPreparationExample(example.stored);

@@ -6,7 +6,7 @@ atomic query listEntries(Entry, Entry[]);
 atomic calculate countExternalEntries(Entry[], ExternalCount) { before.observed = rows.length; }
 atomic calculate countTransactionalEntries(Entry[], TransactionalCount) { inside.observed = rows.length; }
 // Each read refills the same participant, so a stale first result cannot satisfy the second count.
-Scenario serial compareReads(Entry, Entry[], ExternalCount, TransactionalCount) {
+Scenario compareReads(Entry, Entry[], ExternalCount, TransactionalCount) {
     listEntries(selection, rows);
     countExternalEntries(rows, before);
     transaction {

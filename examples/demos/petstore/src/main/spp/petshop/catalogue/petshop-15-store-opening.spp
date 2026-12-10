@@ -33,7 +33,7 @@ atomic calculate initializeCatalog(
 
 }
 
-Scenario serial initializeStore(
+Scenario initializeStore(
     Goods,
     Goods[],
     StockLine[],

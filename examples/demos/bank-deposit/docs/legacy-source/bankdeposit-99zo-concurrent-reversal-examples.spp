@@ -17,19 +17,19 @@ atomic calculate selectDifferentIdentityReversalExample(context ConcurrentRevers
     example.sameIdentity = false; example.facts.prefix = "SOURCE-CONCURRENT-REV-DIFFERENT";
 }
 atomic calculate configureConcurrentReversalExample(context ConcurrentReversalExample example) {
-    example.second = copy(example.facts.reversal.command); example.second.attemptId = example.facts.prefix + "-SECOND";
+    example.second = example.facts.reversal.command.copy; example.second.attemptId = example.facts.prefix + "-SECOND";
     if (!example.sameIdentity) { example.second.id = example.facts.prefix + "-R2"; }
     example.secondKey.id = example.second.id; example.secondAuditKey.tradeId = example.second.id; example.secondPostingKey.tradeId = example.second.id;
 }
-Scenario serial submitFirstConcurrentReversal(context ConcurrentReversalExample example) {
+Scenario submitFirstConcurrentReversal(context ConcurrentReversalExample example) {
     try { executeCashReversal(example.facts.reversal.command, example.facts.reversal.lifecycle); }
     catch (CashFailureFacts example.firstFailure) {}
 }
-Scenario serial submitSecondConcurrentReversal(context ConcurrentReversalExample example) {
+Scenario submitSecondConcurrentReversal(context ConcurrentReversalExample example) {
     try { executeCashReversal(example.second, example.secondLifecycle); }
     catch (CashFailureFacts example.secondFailure) {}
 }
-Scenario serial observeConcurrentReversal(context ConcurrentReversalExample example) {
+Scenario observeConcurrentReversal(context ConcurrentReversalExample example) {
     observeReversalFaultBusiness(example.facts);
     example.secondRecord = lookupCashReversalTrade(example.secondKey);
     example.secondHistory = queryCashExampleHistory(example.secondAuditKey);

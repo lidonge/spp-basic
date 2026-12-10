@@ -3,7 +3,7 @@ domain petshop;
 Role Merchant {
     String tradingName;
     String shopName;
-    quantum BigDecimal(19, 2) cash;
+    quantum decimal(19, 2) cash;
     business("Customer-domain subject registration number") String customerNumber;
     String name;
     String email;

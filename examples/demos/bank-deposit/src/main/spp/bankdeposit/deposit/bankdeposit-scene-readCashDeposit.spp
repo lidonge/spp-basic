@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial readCashDeposit(CashDepositAgreement, DepositPostingLine[]) {
+Scenario readCashDeposit(CashDepositAgreement, DepositPostingLine[]) {
     findCashDepositAgreement;
     identify(cashDepositAgreement);
     listDepositPostings;

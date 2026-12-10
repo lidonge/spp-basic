@@ -24,10 +24,10 @@ atomic calculate initializeAccrualRuleExample(context AccrualRuleExampleFacts ex
     example.before.agreement.mode = "2"; example.before.agreement.currency = "CNY";
     example.beforeBands = new AgreementBand[] { new AgreementBand(), new AgreementBand(), new AgreementBand(), new AgreementBand(), new AgreementBand() };
     int slot = 5;
-    for (AgreementBand band : example.beforeBands) { band.slot = slot; band.threshold = slot * 100; band.product = slot * 10; slot--; }
+    for (AgreementBand band : example.beforeBands) { band.slot = slot; band.threshold = slot * 100; band.product = slot * 10; slot-= 1; }
 }
 atomic calculate prepareAccrualRuleWorkExample(context AccrualRuleExampleFacts example) {
-    example.after = copy(example.before); example.afterBands = copy(example.beforeBands); example.increments = copy(example.beforeBands);
+    example.after = example.before.copy; example.afterBands = example.beforeBands.copy; example.increments = example.beforeBands.copy;
     example.plan = new DepositAccrualPlan(); example.work = new DepositAccrualWork();
     example.work.start = new BankDate(); example.work.end = new BankDate();
     example.work.clippedStart = new BankDate(); example.work.clippedEnd = new BankDate();
@@ -43,7 +43,7 @@ atomic check verifyAgreementAccrualRuleExample(AccrualRuleExampleFacts example) 
         && example.after.state.lastProductDate == 20261011, "EXAMPLE_ACCRUAL_DATES_COUNTERS");
     int count = 0;
     for (AgreementBand band : example.afterBands) {
-        count++;
+        count+= 1;
         if (band.slot == 5) { require(band.product == 650, "EXAMPLE_ACCRUAL_BAND5"); }
         if (band.slot == 4) { require(band.product == 440, "EXAMPLE_ACCRUAL_BAND4"); }
         if (band.slot == 3) { require(band.product == 430, "EXAMPLE_ACCRUAL_BAND3"); }
@@ -80,12 +80,12 @@ atomic check verifyCollectionAccrualRuleExample(AccrualRuleExampleFacts example)
     require(example.plan.normalIncrement == 0 && example.plan.overdraftInterestIncrement == 0.04
         && example.after.state.overdraftInterestDays == 3 && example.after.state.normalProduct == 12, "EXAMPLE_ACCRUAL_COLLECTION_COUNTER");
 }
-Scenario serial calculateAccrualRuleExample(context AccrualRuleExampleFacts example) {
+Scenario calculateAccrualRuleExample(context AccrualRuleExampleFacts example) {
     prepareAccrualRuleWorkExample(example);
     prepareDepositAccrual(example.account, example.day, example.before, example.beforeBands,
         example.work, example.increments, example.after, example.afterBands, example.plan);
 }
-Scenario serial depositAccrualRulesExampleRun(context AccrualRuleExampleFacts example) {
+Scenario depositAccrualRulesExampleRun(context AccrualRuleExampleFacts example) {
     initializeAccrualRuleExample(example); calculateAccrualRuleExample(example); verifyAgreementAccrualRuleExample(example);
     initializeAccrualRuleExample(example); configureCalendarAccrualRuleExample(example);
     calculateAccrualRuleExample(example); verifyCalendarAccrualRuleExample(example);

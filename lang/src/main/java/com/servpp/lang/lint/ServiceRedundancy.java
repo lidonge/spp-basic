@@ -322,7 +322,7 @@ final class ServiceRedundancy {
             if (context instanceof ParallelgroupContext) return false;
             if (context instanceof SerialgroupContext || context instanceof TransactionStatementsContext) return true;
             if (context instanceof ScenarioContext scenario)
-                return scenario.autosort() != null && scenario.autosort().getText().equals("serial");
+                return scenario.autosort() == null || scenario.autosort().getText().equals("serial");
         }
         return false;
     }

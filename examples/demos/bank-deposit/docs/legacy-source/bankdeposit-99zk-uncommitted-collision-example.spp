@@ -24,12 +24,12 @@ atomic check verifyUncommittedCollisionExample(CashExample example) {
     require(example.lifecycle.requestRecord != null && example.lifecycle.requestRecord.id == example.command.id,
         "EXAMPLE_NO_RECEIPT_COLLISION_IDENTITY");
     int count = 0; for (CashPostingRecord posting : example.postings) {
-        count++; require(posting.slot == 1 && posting.line.amount == 600 && posting.line.subject == "DEMO.CASH",
+        count+= 1; require(posting.slot == 1 && posting.line.amount == 600 && posting.line.subject == "DEMO.CASH",
             "EXAMPLE_NO_RECEIPT_COLLISION_ALTERED_FIXTURE");
     }
     require(count == 1, "EXAMPLE_NO_RECEIPT_COLLISION_LEFT_PARTIAL_LEDGER");
 }
-Scenario serial uncommittedCollisionExampleRun(context CashExample example) {
+Scenario uncommittedCollisionExampleRun(context CashExample example) {
     prepareOrdinaryCashExample(example); configureUncommittedCollisionExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.seed); storeCashPostingRecords(example.postings); } }
     try { executeCashDeposit(example.command, example.lifecycle); } catch (CashFailureFacts example.failure) {}

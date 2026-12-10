@@ -71,7 +71,7 @@ public class PushdownCompilerTest {
                 spp("LOOP_UNBOUNDED", LOOP, "while (operands.operation > 0) { break; }"),
                 spp("LOOP_UNBOUNDED", LOOP, "for (Cell cell : cells) { for (Cell another : cells) { break; } }"),
                 spp("IMPURE", LOOP, "externalCalc(operands, answer);"),
-                spp("PREFAB_UNDECLARED", LOOP, "BigDecimal fee = missingPrefab(operands.left);"),
+                spp("PREFAB_UNDECLARED", LOOP, "decimal fee = missingPrefab(operands.left);"),
                 spp("STATEMENT", LOOP, "for (Cell cell : cells) { continue; }"),
                 spp("TRANSFER_ENDPOINT", LOOP, "for (Cell cell : cells) { cell.level -> cell.balance : operands.left; }"),
                 spp("AMOUNT", LOOP, "for (Cell cell : cells) { cell.balance -> cell.balance : operands.left > 0; }"),
@@ -79,7 +79,7 @@ public class PushdownCompilerTest {
                 spp("WRITE_TARGET", LOOP, "operands.left = operands.right;"),
                 spp("PERSIST_MISMATCH", LOOP, "for (Cell cell : cells) { cell.level = operands.left; }"),
                 spp("BUDGET", LOOP, "for (Cell cell : cells) {\n" + "answer.value = operands.left;\n".repeat(260) + "}"),
-                spp("POOL_SCHEMA", "String(8) cellCode;\n    BigDecimal(24,8) level", "String(8) cellCode; DateTime updatedAt;\n    BigDecimal(24,8) level"),
+                spp("POOL_SCHEMA", "String(8) cellCode;\n    decimal(24,8) level", "String(8) cellCode; DateTime updatedAt;\n    decimal(24,8) level"),
                 app("BACKEND_UNSUPPORTED", "adapter jdbcObjectRepository;", "adapter qservicePool; config capabilities = \"SERVER_SIDE_AMOUNT\";"),
                 app("REQUIRED", "pushdown measure to pool;", "").withHostedAdapter());
         for (var fixture : cases) {
@@ -131,7 +131,7 @@ public class PushdownCompilerTest {
         String spp = SPP.replace("Contract Operands short operands {", "Contract Operands short operands { String(8) cellCode;")
                 .replace("atomic query readPool(Cell[], Operands)", "atomic query readPool(Cell, Operands)")
                 .replace("atomic calculate measure(Operands, Cell[], Answer)", "atomic calculate measure(Operands, Cell, Answer)")
-                .replace("Scenario serial run(Operands, Cell[], Answer)", "Scenario serial run(Operands, Cell, Answer)")
+                .replace("Scenario run(Operands, Cell[], Answer)", "Scenario run(Operands, Cell, Answer)")
                 .replace("readPool(cells, operands)", "readPool(cell, operands)")
                 .replace("measure(operands, cells, answer)", "measure(operands, cell, answer)")
                 .replace(LOOP, "answer.value = cell.level;");

@@ -23,7 +23,7 @@ public class RolePerformerCallGenerationTest {
                 Contract Registration { business("Receipt") String receipt; Holder holder; }
                 atomic query lookupRegistration(Registration);
                 atomic calculate prepare(Holder, Registration) { Holder.active = true; Registration.holder = Holder; }
-                Scenario serial register(Holder, Registration) {
+                Scenario register(Holder, Registration) {
                     prepare;
                     transaction { serial { %s insertHolder; insertRegistration; } }
                 }
@@ -57,8 +57,8 @@ public class RolePerformerCallGenerationTest {
         }
         if (call.equals("insertPerson(Holder[]);")) {
             Path spp=source.resolve("enroll.spp");
-            Files.writeString(spp,Files.readString(spp).replace("Scenario serial register(Holder, Registration)",
-                    "Scenario serial register(Holder, Holder[], Registration)"));
+            Files.writeString(spp,Files.readString(spp).replace("Scenario register(Holder, Registration)",
+                    "Scenario register(Holder, Holder[], Registration)"));
         }
         GeneratorUtil.execute(source.toFile(),output.resolve("yaml").toFile(),output.resolve("java").toFile(),"example");
         return output;

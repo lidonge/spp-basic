@@ -22,7 +22,7 @@ public class ProviderQuantumBoundTest {
                 + "Contract Slip { decimal amount; } quantum update pay(Slip slip, Till till, Pot pot) { till.funds -> pot.funds : slip.amount; }", ".spp");
         parse(project, "domain client; Role Source short source { String code; decimal funds; } Role Sink short sink { String code; decimal funds; } "
                 + "Contract Order { decimal amount; } atomic update pay(Order, Source, Sink); "
-                + "Scenario serial settle(Order, Source, Sink) { transaction { pay" + bounds + "; } }", ".spp");
+                + "Scenario settle(Order, Source, Sink) { transaction { pay" + bounds + "; } }", ".spp");
         parse(project, "domain provider; tables entities { table TILLS(Till) { primarykey(Till.code); } table POTS(Pot) { primarykey(Pot.code); } } "
                 + "scope { local { quantum resource(funds, Till.funds, Pot.funds) pay; } } quantumStore ledger { attribute Till.funds; attribute Pot.funds; }", ".app");
         parse(project, "domain client; bind pay to provider.pay { participant 0 facts(amount); participant 1 facts(code) identity(code); participant 2 facts(code) identity(code); } scope { local {} }", ".app");

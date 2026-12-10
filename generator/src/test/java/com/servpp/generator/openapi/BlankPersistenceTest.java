@@ -23,13 +23,13 @@ public class BlankPersistenceTest {
                 domain blanks;
                 Contract Receipt short receipt { String receiptNumber; String(8) note; boolean accepted; }
                 Role Label short label { String(4) labelCode; String category; String description; }
-                Scenario serial readLabel(Label) { findLabel by Label.labelCode = BLANK, Label.category = "X"; }
+                Scenario readLabel(Label) { findLabel by Label.labelCode = BLANK, Label.category = "X"; }
                 atomic calculate classify(Receipt) {
                     receipt.accepted = receipt.note == BLANK;
                     receipt.note = BLANK;
                 }
                 atomic update storeReceipt(Receipt);
-                Scenario serial record(Receipt) {
+                Scenario record(Receipt) {
                     classify;
                     transaction { storeReceipt; }
                 }

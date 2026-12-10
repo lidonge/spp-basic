@@ -16,7 +16,7 @@ public class ArraySemanticsTest {
             domain arrays;
             Role Item {
                 int key;
-                quantum BigDecimal(24,0) amount;
+                quantum decimal(24,0) amount;
                 retire when amount == 0;
             }
             Role Group { Item[] items ordered by key unique; Item[] ignored; int ordinary; }
@@ -80,7 +80,7 @@ public class ArraySemanticsTest {
                 quantum update record(Group group, Item item) { group.items += item; }
                 quantum update round(Group group, Item item) {
                     for (Item member : group.items) {
-                        BigDecimal remaining = member.amount;
+                        decimal remaining = member.amount;
                         if (remaining == 0) { continue; }
                     }
                 }
@@ -121,7 +121,7 @@ public class ArraySemanticsTest {
     @Test public void explicitScheduleResolvesResidentGroupValues() throws Exception {
         var domain = compile(MODEL + """
                 Role MarketConfig short config { int increment; }
-                Role Reserve { String id; quantum BigDecimal(24,0) amount; }
+                Role Reserve { String id; quantum decimal(24,0) amount; }
                 quantum update record(Group group) { group.ordinary = 1; }
                 quantum update round(Group group, MarketConfig config, Reserve reserve) {
                     group.ordinary += config.increment;

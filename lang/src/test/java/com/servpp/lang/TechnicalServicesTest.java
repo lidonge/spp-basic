@@ -15,7 +15,7 @@ public class TechnicalServicesTest {
                     domain demo;
                     Role Buyer { String name; }
                     atomic calculate compute(Buyer) { Buyer.name = "computed"; }
-                    Scenario serial preview(Buyer) { findBuyer; compute; }
+                    Scenario preview(Buyer) { findBuyer; compute; }
                     """);
             var project = new SppProject(); new SppCompiler(source.toFile(), project).compile();
             for (var file : Map.of("demo.app", app, "demo.phy", phy).entrySet()) {

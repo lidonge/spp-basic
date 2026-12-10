@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial readShopCart(Cart) {
+Scenario readShopCart(Cart) {
     findCart;
     identify(cart);
 }

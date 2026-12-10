@@ -15,7 +15,7 @@ atomic calculate selectPosting(Posting[] rows, Receipt receipt) {
         break;
     }
 }
-Scenario serial preview(Filter filter, Posting[] matches, Receipt receipt) {
+Scenario preview(Filter filter, Posting[] matches, Receipt receipt) {
     listPostings(filter, matches);
     selectPosting(matches, receipt);
 }

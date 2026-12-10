@@ -43,7 +43,7 @@ atomic calculate configureReversalFaultExample(context ReversalFaultExample exam
     example.reversal.cash.tariffRecord.customerId = example.reversal.cash.seed.feeParty.customerId;
     example.reversal.cash.command.accountId = example.reversal.cash.seed.id;
     example.reversal.cash.command.id = example.prefix + "-T"; example.reversal.cash.command.attemptId = example.prefix + "-DEPOSIT";
-    example.reversal.cash.originalCommand = copy(example.reversal.cash.command);
+    example.reversal.cash.originalCommand = example.reversal.cash.command.copy;
     example.reversal.cash.observed.id = example.reversal.cash.seed.id;
     example.reversal.cash.tradeKey.id = example.reversal.cash.command.id;
     example.reversal.command.originalTradeId = example.reversal.cash.command.id;
@@ -54,7 +54,7 @@ atomic calculate configureReversalFaultExample(context ReversalFaultExample exam
     example.originalPostingKey.tradeId = example.reversal.command.originalTradeId;
     example.laterKey.id = example.prefix + "-L"; example.laterPostingKey.tradeId = example.laterKey.id;
 }
-Scenario serial prepareReversalFaultFacts(context ReversalFaultExample example) {
+Scenario prepareReversalFaultFacts(context ReversalFaultExample example) {
     initializeReversalFaultExample(example); initializeCashReversalExample(example.reversal);
     prepareOrdinaryCashExample(example.reversal.cash); configureCrossBranchFeeExample(example.reversal.cash);
     configureCashReversalExample(example.reversal); configureReversalFaultExample(example);
@@ -63,7 +63,7 @@ atomic calculate selectReversalFaultLaterDeposit(context ReversalFaultExample ex
     example.reversal.cash.command.id = example.laterKey.id;
     example.reversal.cash.command.attemptId = example.prefix + "-LATER";
 }
-Scenario serial seedReversalFaultBusiness(context ReversalFaultExample example) {
+Scenario seedReversalFaultBusiness(context ReversalFaultExample example) {
     prepareReversalFaultFacts(example);
     serial { transaction quantum {
         seedCashExampleAccount(example.reversal.cash.seed); seedCashExampleTariff(example.reversal.cash.tariffRecord);
@@ -74,7 +74,7 @@ Scenario serial seedReversalFaultBusiness(context ReversalFaultExample example) 
     executeCashDeposit(example.reversal.cash.command, example.reversal.cash.lifecycle);
     example.reversal.cash.observed = queryCashAccount(example.reversal.cash.observed); verifyBeforeCashReversalExample(example.reversal);
 }
-Scenario serial observeReversalFaultBusiness(context ReversalFaultExample example) {
+Scenario observeReversalFaultBusiness(context ReversalFaultExample example) {
     example.reversal.cash.observed = queryCashAccount(example.reversal.cash.observed);
     example.reversal.cash.storedTrade = queryCashDepositTrade(example.reversal.cash.tradeKey);
     example.reversal.record = lookupCashReversalTrade(example.reversal.recordKey);

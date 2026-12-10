@@ -36,11 +36,11 @@ public class BusinessCalculationGenerationTest {
         Path source = Files.createTempFile("spp-copy", ".spp");
         Files.writeString(source, """
                 domain rules;
-                Role Item { double amount; }
+                Role Item { decimal amount; }
                 Role Batch { Item entry; Item[] items; }
                 atomic calculate freeze(Batch original, Batch target, Item[] items) {
-                    target.entry = copy(original.entry);
-                    target.items = copy(items);
+                    target.entry = original.entry.copy;
+                    target.items = items.copy;
                 }
                 """);
         SppProject project=new SppProject();new SppCompiler(source.toFile(),project).compile();
@@ -76,7 +76,7 @@ public class BusinessCalculationGenerationTest {
     private static final String ROLE = """
             domain rules;
             Role Values short v {
-                double a; double b; double c; double total;
+                decimal a; decimal b; decimal c; decimal total;
                 boolean allowed; boolean exempt; String label;
             }
             """;
@@ -160,10 +160,10 @@ public class BusinessCalculationGenerationTest {
 
     @Test public void foreachNumericElementsUsePhysicalConversions() throws Exception {
         Path source = Files.createTempFile("spp-numeric-foreach", ".spp");
-        Files.writeString(source, ROLE + "Role Numbers { double[] items; } atomic calculate decide(Values v, Numbers numbers) { v.a=0; for (short item : numbers.items) v.a+=item; }");
+        Files.writeString(source, ROLE + "Role Numbers { decimal[] items; } atomic calculate decide(Values v, Numbers numbers) { v.a=0; for (int item : numbers.items) v.a+=item; }");
         SppProject project = new SppProject(); new SppCompiler(source.toFile(), project).compile();
         Path phy = Files.createTempFile("spp-numeric-foreach", ".phy");
-        Files.writeString(phy, "domain rules; phy { numeric double as BigDecimal; }"); new AppCompiler(phy.toFile(), project).compile();
+        Files.writeString(phy, "domain rules; phy { numeric decimal as decimal; }"); new AppCompiler(phy.toFile(), project).compile();
         SppDomain domain = project.getSppDomainMap().get("rules");
         assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
         Path root = Files.createTempDirectory("spp-numeric-foreach-java"); Path java = root.resolve("Fixture.java");
@@ -235,34 +235,34 @@ public class BusinessCalculationGenerationTest {
         String[] modes = {"DOWN", "UP", "HALF_UP", "HALF_DOWN", "HALF_EVEN", "CEILING", "FLOOR"};
         String[] expected = {"-2", "-3", "-3", "-2", "-2", "-2", "-3"};
         for (int i = 0; i < modes.length; i++) {
-            SppDomain domain = compile("v.a = v.b; v.a /= v.c;", "", "BigDecimal(15,0," + modes[i] + ")");
+            SppDomain domain = compile("v.a = v.b; v.a /= v.c;", "", "decimal(15,0," + modes[i] + ")");
             assertEquals(modes[i], new BigDecimal(expected[i]),
                     execute(domain, "java.math.BigDecimal", "double", -5d, 2d, 0d)[0]);
         }
-        SppDomain down = compile("v.a = v.b / v.c;", "", "BigDecimal(15,0,DOWN)");
+        SppDomain down = compile("v.a = v.b / v.c;", "", "decimal(15,0,DOWN)");
         assertEquals(new BigDecimal("9"), execute(down, "java.math.BigDecimal", "double", 0.29d, 0.03d, 0d)[0]);
-        SppDomain compound = compile("v.a = -2; v.a += (v.b / v.c) * 3;", "", "BigDecimal(15,0,HALF_UP)");
+        SppDomain compound = compile("v.a = -2; v.a += (v.b / v.c) * 3;", "", "decimal(15,0,HALF_UP)");
         assertEquals(new BigDecimal("6"), execute(compound, "java.math.BigDecimal", "double", 5d, 2d, 0d)[0]);
-        SppDomain implicit = compile("v.a = v.b / v.c;", "", "BigDecimal(15,0)");
+        SppDomain implicit = compile("v.a = v.b / v.c;", "", "decimal(15,0)");
         assertEquals(new BigDecimal("9"), execute(implicit, "java.math.BigDecimal", "double", 0.29d, 0.03d, 0d)[0]);
         assertTrue(implicit.numericRoundingWarnings().get(0).contains("v.a may need rounding"));
     }
 
     @Test public void declaredModeAndScaleSurvivePhyReplacement() throws Exception {
         SppDomain builtin = compile("""
-                BigDecimal(15,0,HALF_EVEN) local = v.b / v.c;
+                decimal(15,0,HALF_EVEN) local = v.b / v.c;
                 v.a = local - 0.3;
-                """, "numeric { replace BigDecimal(15,0) with BigDecimal(20,2); }", "BigDecimal(15,0,FLOOR)");
+                """, "numeric { replace decimal(15,0) with decimal(20,2); }", "decimal(15,0,FLOOR)");
         assertEquals(new BigDecimal("-3.00"), execute(builtin, "java.math.BigDecimal", "double", -5d, 2d, 0d)[0]);
         SppDomain custom = compile("v.a = v.b / v.c;",
-                "numeric Values.a as " + FRACTION + " using " + ADAPTER + ";", "BigDecimal(15,0,CEILING)");
+                "numeric Values.a as " + FRACTION + " using " + ADAPTER + ";", "decimal(15,0,CEILING)");
         assertEquals(new Fraction(BigInteger.valueOf(-2), BigInteger.ONE),
                 execute(custom, FRACTION, "double", -5d, 2d, 0d)[0]);
     }
 
     @Test public void undeclaredModePreservesExactValuesWithinWidenedPhysicalScale() throws Exception {
         SppDomain domain = compile("v.a = v.b;",
-                "numeric { replace BigDecimal(19,2) with BigDecimal(25,6); }", "BigDecimal(19,2)");
+                "numeric { replace decimal(19,2) with decimal(25,6); }", "decimal(19,2)");
         assertEquals(new BigDecimal("1.005000"),
                 execute(domain, "java.math.BigDecimal", "double", 1.005d, 0d, 0d)[0]);
     }
@@ -305,7 +305,7 @@ public class BusinessCalculationGenerationTest {
                 v.a = v.b / v.c; v.allowed = v.a * v.c == v.b;
                 if (v.allowed) { v.total = v.a; } else { v.total = 0; }
                 v.label = v.allowed ? "yes" : "no";
-                """).replace("double total;", "BigDecimal(15,2,HALF_UP) total;") + " Scenario serial exercise(Values) { decide(v); }");
+                """).replace("double total;", "decimal(15,2,HALF_UP) total;") + " Scenario exercise(Values) { decide(v); }");
         Files.writeString(source.resolve("rules.app"), "domain rules; scope { local { decide; exercise; } }");
         Files.writeString(source.resolve("rules.phy"), "domain rules; phy { " + customBinding()
                 + " numeric Values.total as " + FRACTION + " using " + ADAPTER + "; }");

@@ -12,7 +12,7 @@ public class ScenarioResultBindingTest {
         try {
             Files.writeString(file, "domain rules; Role Item { String code; } Role Other { String code; } "
                     + "atomic query read(Item key, " + result + "); "
-                    + "Scenario serial run(Item key, Item item, Item[] items, Other secondary) { " + call + " }");
+                    + "Scenario run(Item key, Item item, Item[] items, Other secondary) { " + call + " }");
             SppProject project = new SppProject();
             new SppCompiler(file.toFile(), project).compile();
             return project.getDomain("rules");

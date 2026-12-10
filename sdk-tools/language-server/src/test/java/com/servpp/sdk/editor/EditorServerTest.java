@@ -21,7 +21,7 @@ public class EditorServerTest {
         var calls = root.resolve("src/main/spp/calls.spp");
         Files.createDirectories(model.getParent());
         Files.writeString(model, "domain shop; Entity Account { int balance; }");
-        String text = "domain shop; Scenario serial run(Account) { findAccount; updateAccount; }";
+        String text = "domain shop; Scenario run(Account) { findAccount; updateAccount; }";
         Files.writeString(calls, text);
         var document = new TextDocumentIdentifier(calls.toUri().toString());
         try (var server = new EditorServer()) {
@@ -47,7 +47,7 @@ public class EditorServerTest {
         var source = root.resolve("src/main/spp/model.spp");
         Files.createDirectories(source.getParent());
         String text = "domain ledger;\n// Business facts\nRole Facts { int amount; }\n"
-                + "atomic calculate twice(Facts) { Facts.amount *= 2; }\nScenario serial preview(Facts) { twice; }\n";
+                + "atomic calculate twice(Facts) { Facts.amount *= 2; }\nScenario preview(Facts) { twice; }\n";
         Files.writeString(source, text);
         try (var server = new EditorServer()) {
             var initialize = new InitializeParams();

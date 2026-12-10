@@ -7,24 +7,24 @@ atomic calculate prepareCashDepositRecord(CashDepositTrade trade, CashAccountRec
     context DepositNotices notices) {
     require(trade.id != null && trade.id != "", "MISSING_DEPOSIT_TRANSACTION_ID");
     trade.accountId = original.id;
-    trade.original = copy(original);
-    trade.settled = copy(proposed);
-    trade.request = copy(request);
-    trade.plan = copy(plan);
-    trade.admission = copy(admission);
-    trade.fee = copy(fee);
-    trade.lines = copy(lines);
-    trade.accrual = copy(accrual);
-    trade.increments = copy(increments);
-    trade.operator = copy(operator);
-    trade.notices = copy(notices);
+    trade.original = original.copy;
+    trade.settled = proposed.copy;
+    trade.request = request.copy;
+    trade.plan = plan.copy;
+    trade.admission = admission.copy;
+    trade.fee = fee.copy;
+    trade.lines = lines.copy;
+    trade.accrual = accrual.copy;
+    trade.increments = increments.copy;
+    trade.operator = operator.copy;
+    trade.notices = notices.copy;
 }
 atomic calculate prepareCashPostingRecords(CashDepositTrade trade, CashPostingRecord[] postings) {
     int count = 0;
     for (CashPostingRecord posting : postings) {
         posting.tradeId = trade.id;
         for (DepositPostingLine line : trade.lines) {
-            if (posting.slot == line.slot) { posting.line = copy(line); count++; }
+            if (posting.slot == line.slot) { posting.line = line.copy; count+= 1; }
         }
         require(posting.line != null, "MISSING_DEPOSIT_POSTING_SLOT");
     }
@@ -40,10 +40,10 @@ atomic calculate prepareCashCommittedAudit(CashDepositTrade trade, CashAuditReco
     audit.accountId = trade.accountId;
     audit.event = "Committed";
     audit.code = "";
-    audit.deposit = copy(trade);
+    audit.deposit = trade.copy;
 }
 // All business records and quantum amount effects belong to this single visible boundary.
-Scenario serial commitCashDepositRecords(CashAccountRecord original, CashAccountRecord proposed,
+Scenario commitCashDepositRecords(CashAccountRecord original, CashAccountRecord proposed,
     CashDepositTrade trade, CashPostingRecord[] postings, CashTradeReversalLink link,
     CashAuditRecord audit, AccountEligibility quantumAccount, CashQuantumClearing clearing,
     context CashQuantumMovement movement) {

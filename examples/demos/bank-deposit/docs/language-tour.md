@@ -23,7 +23,7 @@ From [deposit kernel](../src/main/spp/bankdeposit/calculation/bankdeposit-00-dep
 
 ```spp
 Role DepositRequest {
-    BigDecimal(19, 2) amount;
+    decimal(19, 2) amount;
     String currency;
     int valueDate;
 }

@@ -3,7 +3,7 @@ domain bankdeposit;
 Contract QuantumLifecycleExample {
     QuantumEvidenceExample subject; QuantumEvidenceExample other; CashFailureFacts failure;
     CashAccountRecord proposed;
-    String expectedObject; double expectedBalance; double expectedClearing; int expectedRows;
+    String expectedObject; decimal expectedBalance; decimal expectedClearing; int expectedRows;
 }
 atomic calculate initializeQuantumLifecycleExample(context QuantumLifecycleExample example) {
     example.subject = new QuantumEvidenceExample(); example.other = new QuantumEvidenceExample(); example.failure = null;
@@ -33,42 +33,42 @@ atomic calculate selectStaleQuantumExample(context QuantumLifecycleExample examp
 atomic check verifyQuantumLifecycleEvidence(QuantumLifecycleExample example) {
     int values = 0; int balances = 0; int clearings = 0;
     for (QuantumValueEvidence value : example.subject.values) {
-        values++; require(value.objectId == example.expectedObject, "EXAMPLE_Q_LIFECYCLE_OBJECT");
+        values+= 1; require(value.objectId == example.expectedObject, "EXAMPLE_Q_LIFECYCLE_OBJECT");
         if (value.attributeId == "AccountEligibility.accountBalance") {
-            balances++; require(value.currentValue == example.expectedBalance, "EXAMPLE_Q_LIFECYCLE_BALANCE");
+            balances+= 1; require(value.currentValue == example.expectedBalance, "EXAMPLE_Q_LIFECYCLE_BALANCE");
         } else if (value.attributeId == "CashQuantumClearing.amount") {
-            clearings++; require(value.currentValue == example.expectedClearing, "EXAMPLE_Q_LIFECYCLE_CLEARING");
+            clearings+= 1; require(value.currentValue == example.expectedClearing, "EXAMPLE_Q_LIFECYCLE_CLEARING");
         } else { require(false, "EXAMPLE_Q_LIFECYCLE_UNKNOWN_VALUE"); }
     }
     require(values == 2 && balances == 1 && clearings == 1, "EXAMPLE_Q_LIFECYCLE_VALUES");
-    int rows = 0; int balanceRows = 0; int clearingRows = 0; double deltas = 0;
+    int rows = 0; int balanceRows = 0; int clearingRows = 0; decimal deltas = 0;
     for (QuantumJournalEvidence row : example.subject.journal) {
-        rows++; deltas += row.deltaValue;
+        rows+= 1; deltas += row.deltaValue;
         require(row.objectId == example.expectedObject && row.status == "COMMITTED"
             && row.beforeValue + row.deltaValue == row.afterValue, "EXAMPLE_Q_LIFECYCLE_JOURNAL");
-        if (row.attributeId == "AccountEligibility.accountBalance") { balanceRows++; }
-        else if (row.attributeId == "CashQuantumClearing.amount") { clearingRows++; }
+        if (row.attributeId == "AccountEligibility.accountBalance") { balanceRows+= 1; }
+        else if (row.attributeId == "CashQuantumClearing.amount") { clearingRows+= 1; }
         else { require(false, "EXAMPLE_Q_LIFECYCLE_UNKNOWN_RECORD"); }
     }
     require(rows == example.expectedRows && balanceRows == clearingRows && deltas == 0, "EXAMPLE_Q_LIFECYCLE_RECORDS");
 }
 atomic check verifyOtherQuantumObject(QuantumLifecycleExample example) {
-    int values = 0; int balances = 0; int clearings = 0; int rows = 0; double deltas = 0;
+    int values = 0; int balances = 0; int clearings = 0; int rows = 0; decimal deltas = 0;
     for (QuantumValueEvidence value : example.other.values) {
-        values++; require(value.objectId == "SOURCE-Q-ISOLATED-B", "EXAMPLE_Q_OTHER_OBJECT");
-        if (value.attributeId == "AccountEligibility.accountBalance") { balances++; require(value.currentValue == 25, "EXAMPLE_Q_OTHER_BALANCE"); }
-        else if (value.attributeId == "CashQuantumClearing.amount") { clearings++; require(value.currentValue == -25, "EXAMPLE_Q_OTHER_CLEARING"); }
+        values+= 1; require(value.objectId == "SOURCE-Q-ISOLATED-B", "EXAMPLE_Q_OTHER_OBJECT");
+        if (value.attributeId == "AccountEligibility.accountBalance") { balances+= 1; require(value.currentValue == 25, "EXAMPLE_Q_OTHER_BALANCE"); }
+        else if (value.attributeId == "CashQuantumClearing.amount") { clearings+= 1; require(value.currentValue == -25, "EXAMPLE_Q_OTHER_CLEARING"); }
         else { require(false, "EXAMPLE_Q_OTHER_UNKNOWN_VALUE"); }
     }
     for (QuantumJournalEvidence row : example.other.journal) {
-        rows++; deltas += row.deltaValue;
+        rows+= 1; deltas += row.deltaValue;
         require(row.objectId == "SOURCE-Q-ISOLATED-B" && row.status == "COMMITTED" && row.beforeValue == 0
             && row.beforeValue + row.deltaValue == row.afterValue, "EXAMPLE_Q_OTHER_JOURNAL");
     }
     require(values == 2 && balances == 1 && clearings == 1 && rows == 2 && deltas == 0, "EXAMPLE_Q_OTHER_COUNTS");
 }
 atomic check rejectQuantumEvidenceBoundary(QuantumEvidenceExample example) { require(false, "EXAMPLE_Q_BOUNDARY_FAILURE"); }
-Scenario serial failQuantumEvidenceBoundary(context QuantumEvidenceExample example) {
+Scenario failQuantumEvidenceBoundary(context QuantumEvidenceExample example) {
     transaction quantum {
         moveCashQuantumValue(example.account, example.clearing, example.movement);
         rejectQuantumEvidenceBoundary(example);
@@ -78,8 +78,8 @@ atomic check verifyEmptyQuantumRollback(QuantumLifecycleExample example) {
     require(example.failure != null && example.failure.code == "EXAMPLE_Q_BOUNDARY_FAILURE"
         && example.failure.transactionOutcome == "ROLLED_BACK", "EXAMPLE_Q_ROLLBACK_OUTCOME");
     int values = 0; int rows = 0;
-    for (QuantumValueEvidence value : example.subject.values) { values++; }
-    for (QuantumJournalEvidence row : example.subject.journal) { rows++; }
+    for (QuantumValueEvidence value : example.subject.values) { values+= 1; }
+    for (QuantumJournalEvidence row : example.subject.journal) { rows+= 1; }
     require(values == 0 && rows == 0, "EXAMPLE_Q_ROLLBACK_RESIDUE");
 }
 atomic calculate resetQuantumRollbackRetry(context QuantumLifecycleExample example) {
@@ -91,7 +91,7 @@ atomic calculate selectWrongBeforeQuantumUpdate(context QuantumLifecycleExample 
     example.proposed.id = example.expectedObject; example.proposed.eligibility.accountBalance = 120;
 }
 // Quantum increments use the locked current value; the business plan must still agree with the resulting balance.
-Scenario serial commitCheckedQuantumEvidence(context QuantumLifecycleExample example) {
+Scenario commitCheckedQuantumEvidence(context QuantumLifecycleExample example) {
     transaction quantum {
         moveCashQuantumValue(example.subject.account, example.subject.clearing, example.subject.movement);
         checkCashSettledQuantumBalance(example.proposed, example.subject.account);
@@ -106,7 +106,7 @@ atomic calculate selectValidQuantumRetry(context QuantumLifecycleExample example
     example.subject.account.accountBalance = 110; example.subject.clearing.amount = -10; example.subject.movement.amount = 5;
     example.expectedBalance = 115; example.expectedClearing = -15; example.expectedRows = 4;
 }
-Scenario serial quantumIsolationExampleRun(context QuantumLifecycleExample example) {
+Scenario quantumIsolationExampleRun(context QuantumLifecycleExample example) {
     initializeQuantumLifecycleExample(example); initializeQuantumEvidenceExample(example.subject); initializeQuantumEvidenceExample(example.other);
     selectIsolatedQuantumExample(example);
     commitCashQuantumValue(example.subject.account, example.subject.clearing, example.subject.movement);
@@ -114,7 +114,7 @@ Scenario serial quantumIsolationExampleRun(context QuantumLifecycleExample examp
     observeQuantumEvidenceExample(example.subject); observeQuantumEvidenceExample(example.other);
     verifyQuantumLifecycleEvidence(example); verifyOtherQuantumObject(example);
 }
-Scenario serial quantumRollbackExampleRun(context QuantumLifecycleExample example) {
+Scenario quantumRollbackExampleRun(context QuantumLifecycleExample example) {
     initializeQuantumLifecycleExample(example); initializeQuantumEvidenceExample(example.subject); selectRollbackQuantumExample(example);
     try { failQuantumEvidenceBoundary(example.subject); } catch (CashFailureFacts example.failure) {}
     observeQuantumEvidenceExample(example.subject); verifyEmptyQuantumRollback(example);
@@ -122,7 +122,7 @@ Scenario serial quantumRollbackExampleRun(context QuantumLifecycleExample exampl
     commitCashQuantumValue(example.subject.account, example.subject.clearing, example.subject.movement);
     observeQuantumEvidenceExample(example.subject); verifyQuantumLifecycleEvidence(example);
 }
-Scenario serial quantumStaleValueExampleRun(context QuantumLifecycleExample example) {
+Scenario quantumStaleValueExampleRun(context QuantumLifecycleExample example) {
     initializeQuantumLifecycleExample(example); initializeQuantumEvidenceExample(example.subject); selectStaleQuantumExample(example);
     commitCashQuantumValue(example.subject.account, example.subject.clearing, example.subject.movement);
     observeQuantumEvidenceExample(example.subject); verifyQuantumLifecycleEvidence(example);

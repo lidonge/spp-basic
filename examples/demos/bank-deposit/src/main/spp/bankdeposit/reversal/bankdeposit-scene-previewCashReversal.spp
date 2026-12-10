@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial previewCashReversal(
+Scenario previewCashReversal(
     DepositAccount,
     CashSettlementAccount,
     InterestIncomeAccount,

@@ -9,7 +9,7 @@ public class ForwardAtomicServiceTest {
     @Test public void laterServiceRetainsParticipantSignatureAndImplementationInEarlierCalls() throws Exception {
         var first=Files.createTempFile("first", ".spp");var second=Files.createTempFile("second", ".spp");
         try {
-            Files.writeString(first,"domain rules; Role Value { long n; } Scenario serial run(Value v) { updateValue(v); }");
+            Files.writeString(first,"domain rules; Role Value { long n; } Scenario run(Value v) { updateValue(v); }");
             Files.writeString(second,"domain rules; atomic calculate updateValue(Value v) { v.n = v.n + 1; }");
             SppProject p=new SppProject();new SppCompiler(first.toFile(),p).compile();new SppCompiler(second.toFile(),p).compile();
             var d=p.getSppDomainMap().get("rules");var service=(SppService)d.getSppClass("UpdateValue");

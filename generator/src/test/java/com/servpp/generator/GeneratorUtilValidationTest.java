@@ -26,7 +26,7 @@ public class GeneratorUtilValidationTest {
                 domain ledger;
                 Role Facts { int amount; }
                 atomic calculate twice(Facts) { facts.amount *= 2; }
-                readonly Scenario serial preview(Facts) { twice; }
+                readonly Scenario preview(Facts) { twice; }
                 """);
         Files.writeString(source.resolve("ledger.app"), """
                 domain ledger;
@@ -46,7 +46,7 @@ public class GeneratorUtilValidationTest {
     }
 
     @Test public void projectInspectionRunsBeforeWritingArtifacts()throws Exception {
-        Path source=Files.createTempDirectory("inspection-source"),output=Files.createTempDirectory("inspection-output");Files.writeString(source.resolve("ledger.spp"),"domain ledger; Role Facts short facts { int amount; } atomic calculate same(Facts) { facts.amount = facts.amount; } Scenario serial preview(Facts) { same(facts); }");
+        Path source=Files.createTempDirectory("inspection-source"),output=Files.createTempDirectory("inspection-output");Files.writeString(source.resolve("ledger.spp"),"domain ledger; Role Facts short facts { int amount; } atomic calculate same(Facts) { facts.amount = facts.amount; } Scenario preview(Facts) { same(facts); }");
         try{GeneratorUtil.execute(source.toFile(),output.resolve("yaml").toFile(),output.resolve("java").toFile(),"com.servpp.test",null,project->{assertEquals(1,project.getSppDomainMap().size());throw new IllegalStateException("SYNTHETIC_INSPECTION_REJECTION");});fail("Inspection must reject");}
         catch(IllegalStateException expected){assertEquals("SYNTHETIC_INSPECTION_REJECTION",expected.getMessage());}
         assertFalse(Files.exists(output.resolve("yaml")));assertFalse(Files.exists(output.resolve("java")));
@@ -161,14 +161,14 @@ public class GeneratorUtilValidationTest {
 
                 Entity CreditAccount short account{
                     String accountNo;
-                    quantum double availableCredit;
-                    double usedCredit;
+                    quantum decimal availableCredit;
+                    decimal usedCredit;
                 }
 
                 Role OrderAmount{
                     String amountNumber;
-                    quantum double occupiedAmount;
-                    double payableAmount;
+                    quantum decimal occupiedAmount;
+                    decimal payableAmount;
                 }
 
                 atomic query queryCredit(CreditAccount);
@@ -237,13 +237,13 @@ public class GeneratorUtilValidationTest {
 
                 Entity CreditAccount short account{
                     Customer customer;
-                    quantum double availableCredit;
-                    double usedCredit;
+                    quantum decimal availableCredit;
+                    decimal usedCredit;
                 }
 
                 Role OrderAmount short amount{
-                    quantum double occupiedAmount;
-                    double payableAmount;
+                    quantum decimal occupiedAmount;
+                    decimal payableAmount;
                 }
 
                 Contract SalesOrder short order{
@@ -649,7 +649,7 @@ public class GeneratorUtilValidationTest {
                 domain commerce;
 
                 Entity OrderAmount short amount{
-                    double payableAmount;
+                    decimal payableAmount;
                 }
 
                 atomic update calculateAmount(OrderAmount);
@@ -735,7 +735,7 @@ public class GeneratorUtilValidationTest {
 
                 Role Goods{
                     String sku;
-                    double salePrice;
+                    decimal salePrice;
                 }
                 take Product as Goods;
 
@@ -748,8 +748,8 @@ public class GeneratorUtilValidationTest {
                 Role SalesItem{
                     int requestedQty;
                     quantum int orderQty;
-                    double unitPrice;
-                    double lineAmount;
+                    decimal unitPrice;
+                    decimal lineAmount;
                 }
                 take Goods as SalesItem;
                 """);
@@ -854,7 +854,7 @@ public class GeneratorUtilValidationTest {
 
                 Role Goods{
                     String sku;
-                    double salePrice;
+                    decimal salePrice;
                 }
                 take Product as Goods;
                 take Bundle as Goods;
@@ -908,7 +908,7 @@ public class GeneratorUtilValidationTest {
                 Role Goods{
                     business("Goods number") String skuId;
                     Product product;
-                    double salePrice;
+                    decimal salePrice;
                 }
                 take Product as Goods;
                 """);
@@ -946,13 +946,13 @@ public class GeneratorUtilValidationTest {
                 Reference Customer{ business("Customer registration") String customerId; }
 
                 Role CreditAccount{
-                    double creditLimit;
+                    decimal creditLimit;
                 }
                 take Customer as CreditAccount;
 
                 Role OrderAmount{
                     Customer payer;
-                    double payableAmount;
+                    decimal payableAmount;
                 }
                 """);
         Files.writeString(sourceDir.resolve("commerce.app"), """
@@ -988,13 +988,13 @@ public class GeneratorUtilValidationTest {
                 Reference Customer{ String membershipNumber; }
 
                 Role CreditAccount{
-                    double creditLimit;
+                    decimal creditLimit;
                 }
                 take Customer as CreditAccount;
 
                 Role OrderAmount{
                     Customer payer;
-                    double payableAmount;
+                    decimal payableAmount;
                 }
                 """);
         Files.writeString(sourceDir.resolve("commerce.app"), """
@@ -1049,7 +1049,7 @@ public class GeneratorUtilValidationTest {
                 Role Goods{
                     String skuId;
                     int title;
-                    double salePrice;
+                    decimal salePrice;
                 }
                 take Product as Goods;
                 """);
@@ -1234,7 +1234,7 @@ public class GeneratorUtilValidationTest {
                 domain commerce;
 
                 Entity CreditAccount short account{
-                    quantum double availableCredit;
+                    quantum decimal availableCredit;
                 }
 
                 atomic query queryCredit(CreditAccount);
@@ -1276,7 +1276,7 @@ public class GeneratorUtilValidationTest {
                 domain commerce;
 
                 Entity CreditAccount short account{
-                    quantum double availableCredit;
+                    quantum decimal availableCredit;
                 }
 
                 atomic query queryCredit(CreditAccount);
@@ -1338,7 +1338,7 @@ public class GeneratorUtilValidationTest {
                 domain commerce;
 
                 Entity CreditAccount short account{
-                    quantum double availableCredit;
+                    quantum decimal availableCredit;
                 }
 
                 atomic query queryCredit(CreditAccount);
@@ -1403,11 +1403,11 @@ public class GeneratorUtilValidationTest {
                 domain commerce;
 
                 Entity CreditAccount short account{
-                    quantum double availableCredit;
+                    quantum decimal availableCredit;
                 }
 
                 Entity Inventory{
-                    quantum double availableQty;
+                    quantum decimal availableQty;
                 }
 
                 atomic query queryCredit(CreditAccount);
@@ -1467,7 +1467,7 @@ public class GeneratorUtilValidationTest {
                 domain commerce;
 
                 Entity CreditAccount short account{
-                    quantum double availableCredit;
+                    quantum decimal availableCredit;
                 }
 
                 atomic query checkCredit(CreditAccount);

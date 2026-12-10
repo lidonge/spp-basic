@@ -5,4 +5,4 @@ atomic calculate parseState(Probe) {
     Probe.decoded = Status(Probe.input);
     Probe.fallback = Probe.decoded == Status.OTHER;
 }
-readonly Scenario serial classify(Probe) { parseState; }
+readonly Scenario classify(Probe) { parseState; }

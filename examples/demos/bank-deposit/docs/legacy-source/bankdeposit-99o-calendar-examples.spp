@@ -10,8 +10,8 @@ Contract BankCalendarExampleFacts {
     CashFailureFacts failure;
     int expectedDays;
     String expectedCode;
-    double expectedQualified;
-    double expectedProduct;
+    decimal expectedQualified;
+    decimal expectedProduct;
 }
 atomic calculate initializeBankCalendarExample(context BankCalendarExampleFacts example) {
     example.start = new BankDate();
@@ -318,7 +318,7 @@ atomic calculate prepareBankInterestUnitsThirdExample(context BankCalendarExampl
     example.expectedProduct = 18;
 }
 
-Scenario serial bankCalendarExampleRun(context BankCalendarExampleFacts example) {
+Scenario bankCalendarExampleRun(context BankCalendarExampleFacts example) {
     initializeBankCalendarExample(example);
     prepareBankCalendarCase01(example);
     calculateBankPeriod(example.start, example.end, example.calendar, example.period);

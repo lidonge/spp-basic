@@ -10,7 +10,7 @@ import static org.junit.Assert.*;
 public class ProjectAnalysisTest {
     private final SourceDocument model = source("model.spp", "domain ledger; Role Facts { int amount; } Role Other { int amount; }");
     private final SourceDocument service = source("logic.spp", "domain ledger;\natomic calculate twice(Facts, Other secondary) { Facts.amount *= 2; secondary.amount += 1; }\n"
-            + "Scenario serial preview(Facts) { twice; }");
+            + "Scenario preview(Facts) { twice; }");
 
     @Test public void bindsTypesServicesAndMembersAcrossFiles() {
         var project = new ProjectAnalysis(List.of(model, service));
@@ -37,7 +37,7 @@ public class ProjectAnalysisTest {
 
     @Test public void retainsAmbiguousTargetsAndAvoidsUnrelatedNameFallback() {
         var duplicate = source("duplicate.spp", "domain ledger; Role Facts { int amount; }");
-        var unknown = source("unknown.spp", "domain ledger; Scenario serial run(Facts) { missing; }");
+        var unknown = source("unknown.spp", "domain ledger; Scenario run(Facts) { missing; }");
         var project = new ProjectAnalysis(List.of(model, duplicate, service, unknown));
         assertEquals(2, resolve(project, service, "Facts,", 0).size());
         assertTrue(resolve(project, unknown, "missing", 0).isEmpty());
@@ -85,9 +85,9 @@ public class ProjectAnalysisTest {
     }
 
     @Test public void resolvesEnumMembersAndRetainsArrayDeclaratorTypes() {
-        var document = source("enums.spp", "domain ledger; Enum State { Pending, Complete }\n"
+        var document = source("enums.spp", "domain ledger; Enum State { PENDING, COMPLETE }\n"
                 + "Role Facts { State state; int amounts[]; }\n"
-                + "atomic calculate run(Facts) { Facts.state = State.Complete; int[] values; }");
+                + "atomic calculate run(Facts) { Facts.state = State.COMPLETE; int[] values; }");
         var project = new ProjectAnalysis(List.of(document));
         assertEquals(SymbolKind.EnumMember, resolve(project, document, "Complete;", 0).get(0).kind());
         assertEquals("int[]", project.symbols().stream().filter(symbol -> symbol.name().equals("amounts")).findFirst().orElseThrow().type());
@@ -119,7 +119,7 @@ public class ProjectAnalysisTest {
 
     @Test public void explainsImplicitCrudAndNavigatesToItsParticipant() {
         var document = source("implicit.spp", "domain ledger; Entity Account { int amount; }\n"
-                + "Scenario serial run(Account) { findAccount; unknownAccount; }\n");
+                + "Scenario run(Account) { findAccount; unknownAccount; }\n");
         var project = new ProjectAnalysis(List.of(document));
         var position = document.position(document.text().indexOf("findAccount"));
         assertEquals("Account", project.resolve(document.uri(), position).get(0).name());
@@ -130,7 +130,7 @@ public class ProjectAnalysisTest {
     @Test public void implicitCrudRespectsDomainsAmbiguityAndExplicitOverrides() {
         var model = source("crud-model.spp", "domain shop; Entity Account { int amount; } Role Buyer; Reference Person from customer.Person;");
         var other = source("customer.spp", "domain customer; Entity Person; Entity Missing;");
-        var calls = source("crud.spp", "domain shop; Scenario serial run(Account[] accounts, Buyer, Person) { "
+        var calls = source("crud.spp", "domain shop; Scenario run(Account[] accounts, Buyer, Person) { "
                 + "findAccount(accounts); insertAccount(accounts); updateAccount(accounts); deleteAccount(accounts); "
                 + "findBuyer; updatePerson; findMissing; findResultInfo; unknownAccount; }");
         var app = source("crud.app", "domain shop; scope { local { findAccount; updatePerson; } }");
@@ -161,7 +161,7 @@ public class ProjectAnalysisTest {
 
     @Test public void serviceLookupSharesCompilerCanonicalNamingWithoutRenamingSourceSymbols() {
         var document = source("case.spp", "domain ledger; Role Facts; atomic calculate CalculateTotal(Facts);\n"
-                + "Scenario serial preview(Facts) { calculateTotal; }");
+                + "Scenario preview(Facts) { calculateTotal; }");
         var app = source("case.app", "domain ledger; scope { local { calculateTotal; } }");
         var project = new ProjectAnalysis(List.of(document, app));
         assertEquals("CalculateTotal", resolve(project, document, "calculateTotal;", 0).get(0).name());
@@ -188,7 +188,7 @@ public class ProjectAnalysisTest {
         var model = source("opaque.spp", "domain ledger; Entity Handler { int value; } Entity Example { Handler Handler; }\n"
                 + "Entity com { Example example; } Role Facts; atomic calculate twice(Facts);");
         var binding = source("opaque.app", "domain ledger; bind twice to com.example.Handler;");
-        var physical = source("opaque.phy", "domain ledger; phy { numeric decimal as double using com.example.Handler; }");
+        var physical = source("opaque.phy", "domain ledger; phy { numeric decimal as decimal using com.example.Handler; }");
         var project = new ProjectAnalysis(List.of(model, binding, physical));
         for (var document : List.of(binding, physical)) {
             int start = document.text().indexOf("com.example.Handler");

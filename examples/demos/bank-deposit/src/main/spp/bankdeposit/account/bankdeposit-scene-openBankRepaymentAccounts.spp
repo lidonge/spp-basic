@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial openBankRepaymentAccounts(
+Scenario openBankRepaymentAccounts(
     InterestSubject,
     CollectionSubject,
     PrincipalSubject,

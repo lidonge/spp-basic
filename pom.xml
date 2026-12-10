@@ -18,6 +18,7 @@
         <module>sdk-tools/java-project</module>
         <module>sdk-tools/compiler</module>
         <module>sdk-tools/basic-cli</module>
+        <module>sdk-tools/spp-migrate</module>
         <module>sdk-tools/language-server</module>
     </modules>
     <profiles>

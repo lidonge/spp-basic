@@ -15,14 +15,14 @@ public class ParticipantCopySemanticsTest {
         } finally { Files.deleteIfExists(source); }
     }
     @Test public void copiesKeepObjectTypesAndCollectionDimensions() throws Exception {
-        assertTrue(validate("b.item = copy(a.item); b.items = copy(items); b.secondary = copy(null);").isEmpty());
-        assertFalse(validate("b.item = copy(a.secondary);").isEmpty());
-        assertFalse(validate("b.item = copy(items);").isEmpty());
-        assertFalse(validate("b.items = copy(a.item);").isEmpty());
+        assertTrue(validate("b.item = a.item.copy; b.items = items.copy; b.secondary = (null).copy;").isEmpty());
+        assertFalse(validate("b.item = a.secondary.copy;").isEmpty());
+        assertFalse(validate("b.item = items.copy;").isEmpty());
+        assertFalse(validate("b.items = a.item.copy;").isEmpty());
     }
     @Test public void numbersAreNotParticipantSnapshots() throws Exception {
-        assertFalse(validate("b.item.amount = copy(a.item.amount);").isEmpty());
+        assertFalse(validate("b.item.amount = a.item.amount.copy;").isEmpty());
         assertFalse(validate("b.item = copy(a.item, b.item);").isEmpty());
-        assertThrows(java.io.IOException.class, () -> validate("b.item = copy();"));
+        assertThrows(java.io.IOException.class, () -> validate("b.item = ().copy;"));
     }
 }

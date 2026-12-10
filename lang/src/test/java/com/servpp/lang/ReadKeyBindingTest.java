@@ -66,7 +66,7 @@ public class ReadKeyBindingTest {
 
     @Test public void resolvesTwoParticipantsAndBothConstantFormsRegardlessOfAppOrder() throws Exception {
         var domain = compile("""
-                Scenario serial read(Item item, Selection fromInput, Release release, Copy[] matches) {
+                Scenario read(Item item, Selection fromInput, Release release, Copy[] matches) {
                     findItem by Selection, release;
                     listCopies(item, matches) by EditionOverride.number = EDITION, Item.code = "RS";
                 }
@@ -88,7 +88,7 @@ public class ReadKeyBindingTest {
 
     @Test public void resolvesRenamesThroughTheTakeChain() throws Exception {
         var domain = compile("""
-                Scenario serial read(Item item, Outer outer) {
+                Scenario read(Item item, Outer outer) {
                     findItem by Outer, Item.edition = 3;
                 }
                 """);
@@ -103,7 +103,7 @@ public class ReadKeyBindingTest {
     @Test public void uniqueAcceptsPartialKeysAndMappedNonKeyFields() throws Exception {
         var domain = compile("""
                 Enum Problems { DUPLICATE:"D02" }
-                Scenario serial read(Item item, Selection lookup) {
+                Scenario read(Item item, Selection lookup) {
                     unique findItem by lookup else Problems.DUPLICATE;
                     unique findItem by Item.title = "sample";
                 }
@@ -120,7 +120,7 @@ public class ReadKeyBindingTest {
 
     @Test public void uniqueWarnsWhenAllPrimaryKeyFieldsAreBound() throws Exception {
         var domain = compile("""
-                Scenario serial read(Item item, Selection source, Release release) {
+                Scenario read(Item item, Selection source, Release release) {
                     unique findItem by source, release;
                 }
                 """);
@@ -129,7 +129,7 @@ public class ReadKeyBindingTest {
     }
 
     @Test public void uniqueRejectsCollection() throws Exception {
-        assertDiagnostic(compile("Scenario serial read(Item[] items) { unique findItem by Item.edition = 3; }"),
+        assertDiagnostic(compile("Scenario read(Item[] items) { unique findItem by Item.edition = 3; }"),
                 "scalar");
     }
 
@@ -190,7 +190,7 @@ public class ReadKeyBindingTest {
 
     @Test public void rejectsPositionalBinding() {
         assertThrows(IOException.class, () -> compile("""
-                Scenario serial read(Item item, Selection source) { findItem by source.wanted, EDITION; }
+                Scenario read(Item item, Selection source) { findItem by source.wanted, EDITION; }
                 """));
     }
 
@@ -202,12 +202,12 @@ public class ReadKeyBindingTest {
     @Test public void rejectsBindingToNonQuery() throws Exception {
         assertDiagnostic(compile("""
                 atomic calculate derive(Item item) {}
-                Scenario serial read(Item item) { derive by Item.edition = EDITION; }
+                Scenario read(Item item) { derive by Item.edition = EDITION; }
                 """), "requires a keyed query");
     }
 
     private void reject(String parameters, String call, String message) throws Exception {
-        assertDiagnostic(compile("Scenario serial read(Item item, " + parameters + ") { " + call + " }"), message);
+        assertDiagnostic(compile("Scenario read(Item item, " + parameters + ") { " + call + " }"), message);
     }
 
     private void assertDiagnostic(SppDomain domain, String fragment) {

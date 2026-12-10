@@ -1,7 +1,7 @@
 domain petshop;
 
 atomic calculate priceLine(OrderLine) {
-    orderLine.amount = roundHalfUp(orderLine.unitPrice * orderLine.quantity, 2);
+    orderLine.amount = (orderLine.unitPrice * orderLine.quantity).roundHalfUp(2);
 }
 
 atomic calculate quoteOrder(Buyer, Cart, Goods[], ShopOrder) {
@@ -21,20 +21,20 @@ atomic calculate quoteOrder(Buyer, Cart, Goods[], ShopOrder) {
                 line.quantity = cartLine.quantity;
                 line.unitPrice = product.price;
                 priceLine(line);
-                shopOrder.lines = append(shopOrder.lines, line);
+                shopOrder.lines += line;
                 shopOrder.subtotal += line.amount;
             }
         }
     }
     shopOrder.discount = 0;
     if (buyer.tier == MemberTier.VIP) {
-        shopOrder.discount = roundHalfUp(shopOrder.subtotal * 0.1, 2);
+        shopOrder.discount = (shopOrder.subtotal * 0.1).roundHalfUp(2);
     }
     shopOrder.shipping = 8;
     if (shopOrder.subtotal - shopOrder.discount >= 100) {
         shopOrder.shipping = 0;
     }
-    shopOrder.total = roundHalfUp(shopOrder.subtotal - shopOrder.discount + shopOrder.shipping, 2);
+    shopOrder.total = (shopOrder.subtotal - shopOrder.discount + shopOrder.shipping).roundHalfUp(2);
 }
 
 atomic calculate reserveOrder(Cart, ShopOrder) {

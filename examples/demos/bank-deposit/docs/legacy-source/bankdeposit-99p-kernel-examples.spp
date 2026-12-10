@@ -37,7 +37,7 @@ atomic check verifyDepositKernelRejectionExample(DepositKernelExampleFacts examp
     require(example.plan.newAccountBalance == null, "EXAMPLE_KERNEL_REJECTED_PLAN");
 }
 
-Scenario serial depositKernelExampleRun(context DepositKernelExampleFacts example) {
+Scenario depositKernelExampleRun(context DepositKernelExampleFacts example) {
     prepareDepositKernelCase01(example);
     depositKernel(example.request, example.account, example.plan);
     verifyDepositKernelPlanExample(example);

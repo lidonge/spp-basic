@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial previewUnitInterest(InterestPeriod, InterestProduct) {
+Scenario previewUnitInterest(InterestPeriod, InterestProduct) {
     checkInterestPeriod;
     calculateInterestProduct;
 }

@@ -20,7 +20,7 @@ import static org.junit.Assert.*;
 public class NumericPhysicalGenerationTest {
     private static final String BUSINESS = """
             domain commerce;
-            Role Amount short amount { double a; double b; int c; }
+            Role Amount short amount { decimal a; decimal b; int c; }
             atomic calculate calculateAmount(Amount);
             """;
 
@@ -104,7 +104,7 @@ public class NumericPhysicalGenerationTest {
     public void inheritedRoleFieldsCanHaveIndependentPhysicalBindings() throws Exception {
         String business = """
                 domain commerce;
-                Entity Product { double price; }
+                Entity Product { decimal price; }
                 Role Goods short amount { }
                 take Product as Goods { takeall; mapsame; }
                 atomic calculate calculateAmount(Goods);
@@ -144,9 +144,9 @@ public class NumericPhysicalGenerationTest {
     @Test
     public void openApiAndPhysicalCatalogAgreeWithGeneratedServiceRepresentation() throws Exception {
         Path source = Files.createTempDirectory("spp-numeric-generator");
-        Files.writeString(source.resolve("commerce.spp"), BUSINESS + " Scenario serial exercise(Amount) { calculateAmount(amount); }");
+        Files.writeString(source.resolve("commerce.spp"), BUSINESS + " Scenario exercise(Amount) { calculateAmount(amount); }");
         Files.writeString(source.resolve("commerce.app"), app("amount.a = amount.b * amount.c + 5;").replace("local {", "local { exercise;"));
-        Files.writeString(source.resolve("commerce.phy"), "domain commerce; phy { numeric double as BigDecimal; }");
+        Files.writeString(source.resolve("commerce.phy"), "domain commerce; phy { numeric decimal as decimal; }");
         Path root = Files.createTempDirectory("spp-numeric-artifacts");
         GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), root.resolve("java").toFile(), "example");
         String yaml = Files.readString(root.resolve("yaml/commerce.spp.yaml"));

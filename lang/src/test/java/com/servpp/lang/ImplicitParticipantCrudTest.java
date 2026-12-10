@@ -8,7 +8,7 @@ import static org.junit.Assert.*;
 /** Regression coverage for implicit participant CRUD generation and binding. */
 public class ImplicitParticipantCrudTest {
     @Test public void builtinCrudKeysCanReferenceAnIndependentRole() throws Exception {
-        var domain=compile("Contract Extension { Registration trial; int extensionNumber; } Scenario serial persist(Buyer, Registration, Extension) { findRegistration; findExtension; transaction { insertRegistration; updateRegistration; deleteRegistration; insertExtension; updateExtension; deleteExtension; } }");
+        var domain=compile("Contract Extension { Registration trial; int extensionNumber; } Scenario persist(Buyer, Registration, Extension) { findRegistration; findExtension; transaction { insertRegistration; updateRegistration; deleteRegistration; insertExtension; updateExtension; deleteExtension; } }");
         var project=new SppProject();project.getSppDomainMap().put("shop",domain);
         var app=Files.createTempFile("implicit-crud-private-association", ".app");
         try {
@@ -58,7 +58,7 @@ public class ImplicitParticipantCrudTest {
     }
 
     @Test public void opaqueAppPrimaryKeyQueriesUseFrameworkStorageIdentity() throws Exception {
-        var domain=compile("Scenario serial read(Buyer) { findBuyer; }");
+        var domain=compile("Scenario read(Buyer) { findBuyer; }");
         var project=new SppProject();project.getSppDomainMap().put("shop",domain);
         var app=Files.createTempFile("implicit-crud-storage-identity", ".app");
         try {
@@ -98,7 +98,7 @@ public class ImplicitParticipantCrudTest {
     }
 
     @Test public void defaultCallsInferParticipantAndPersistenceOperation() throws Exception {
-        var domain = compile("Scenario serial register(Buyer, Registration) { findBuyer; "
+        var domain = compile("Scenario register(Buyer, Registration) { findBuyer; "
                 + "transaction { insertBuyer; updateBuyer; deleteBuyer; } }");
         for (String operation : new String[]{"Find", "Insert", "Update", "Delete"}) {
             var service = (SppService) domain.getSppClass(operation + "Buyer");
@@ -120,7 +120,7 @@ public class ImplicitParticipantCrudTest {
     }
 
     @Test public void scalarAndCollectionCallsShareSourceSpelling() throws Exception {
-        var domain = compile("Scenario serial load(Buyer buyer, Buyer[] buyers) { "
+        var domain = compile("Scenario load(Buyer buyer, Buyer[] buyers) { "
                 + "findBuyer(buyers); findBuyer(buyer); }");
         var scene = (SppService) domain.getSppClass("Load");
         var calls = calls(scene.getServiceBody().getSppServiceCallList());
@@ -137,17 +137,17 @@ public class ImplicitParticipantCrudTest {
     }
 
     @Test public void ambiguousImplicitParticipantIsRejected() throws Exception {
-        var domain = compile("Scenario serial load(Buyer one, Buyer two) { findBuyer; }");
+        var domain = compile("Scenario load(Buyer one, Buyer two) { findBuyer; }");
         assertTrue(domain.validateAppDeclarations().stream().anyMatch(message -> message.contains("unambiguous")));
     }
 
     @Test public void explicitBusinessServiceIsPreserved() throws Exception {
-        var domain = compile("atomic query findBuyer(Buyer buyer); Scenario serial load(Buyer buyer) { findBuyer; }");
+        var domain = compile("atomic query findBuyer(Buyer buyer); Scenario load(Buyer buyer) { findBuyer; }");
         assertFalse(((SppService)domain.getSppClass("FindBuyer")).isImplicitParticipantCrud());
     }
 
     @Test public void entityUpdateUsesRuntimeCrudInsteadOfLegacyMapper() throws Exception {
-        var domain = compile("Entity Person { String customerNumber; } Scenario serial revise(Person, Registration) { transaction { updatePerson; } }");
+        var domain = compile("Entity Person { String customerNumber; } Scenario revise(Person, Registration) { transaction { updatePerson; } }");
         var update = (SppService) domain.getSppClass("UpdatePerson");
         assertTrue(update.isImplicitParticipantCrud());
         assertNull(update.getDefaultClass());
@@ -158,7 +158,7 @@ public class ImplicitParticipantCrudTest {
 
     @Test public void explicitTakeUsesNamedTargetWithoutProxyDeclaration() throws Exception {
         var domain = compile("Entity Person { String customerNumber; } take Buyer as Person { String customerNumber = membershipNumber; } "
-                + "Scenario serial revise(Buyer buyer, Registration agreement) { transaction { updatePerson(buyer); updateBuyer(buyer); } }");
+                + "Scenario revise(Buyer buyer, Registration agreement) { transaction { updatePerson(buyer); updateBuyer(buyer); } }");
         var person = (SppService) domain.getSppClass("UpdatePerson");
         var buyer = (SppService) domain.getSppClass("UpdateBuyer");
         assertEquals("Person", person.getImplicitCrudTarget().getName());
@@ -168,14 +168,14 @@ public class ImplicitParticipantCrudTest {
     }
 
     @Test public void similarFactsWithoutTakeCannotBindDifferentParticipant() throws Exception {
-        var domain = compile("Entity Person { String membershipNumber; } Scenario serial revise(Buyer buyer, Registration agreement) { transaction { updatePerson(buyer); } }");
+        var domain = compile("Entity Person { String membershipNumber; } Scenario revise(Buyer buyer, Registration agreement) { transaction { updatePerson(buyer); } }");
         assertTrue(domain.getAppParseErrors().stream().anyMatch(message -> message.contains("unambiguous")));
     }
 
     @Test public void implicitTakeRequiresOneCandidate() throws Exception {
         var domain = compile("Entity Person { String membershipNumber; } Role Merchant { String membershipNumber; } "
                 + "take Buyer as Person { mapsame; } take Merchant as Person { mapsame; } "
-                + "Scenario serial revise(Buyer buyer, Merchant merchant, Registration agreement) { transaction { updatePerson; } }");
+                + "Scenario revise(Buyer buyer, Merchant merchant, Registration agreement) { transaction { updatePerson; } }");
         assertTrue(domain.getAppParseErrors().stream().anyMatch(message -> message.contains("unambiguous")));
     }
 }

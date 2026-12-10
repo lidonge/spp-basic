@@ -235,6 +235,6 @@ atomic check checkDepositOperatorBinding(DepositOperatorFacts, DepositFeeContext
     );
 }
 
-readonly Scenario serial assessReversalEligibility(CashAccountControl, AccountEligibility, DepositOperatorFacts) {
+readonly Scenario assessReversalEligibility(CashAccountControl, AccountEligibility, DepositOperatorFacts) {
     checkCoreDepositReversalEligibility;
 }

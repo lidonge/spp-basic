@@ -34,9 +34,9 @@ public class GeneratedAppRepositoryQueryTest {
                 Role Selection short selection { String[] groups; }
                 atomic query membership(String[] groups, Entry[]);
                 atomic query bestBids(Cursor, Entry[]);
-                readonly Scenario serial readBids(Cursor, Entry[]) { bestBids; }
-                readonly Scenario serial readPage(Cursor, Entry[]) { page; }
-                readonly Scenario serial readMembership(Selection, Entry[]) { membership(selection.groups, rows); }
+                readonly Scenario readBids(Cursor, Entry[]) { bestBids; }
+                readonly Scenario readPage(Cursor, Entry[]) { page; }
+                readonly Scenario readMembership(Selection, Entry[]) { membership(selection.groups, rows); }
                 """);
         Files.writeString(input.resolve("records.app"), """
                 domain records;

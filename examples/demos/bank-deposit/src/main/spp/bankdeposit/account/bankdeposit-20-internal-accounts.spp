@@ -8,17 +8,17 @@ Role PrincipalRecoveryAccount;
 
 take InterestSubject as InterestIncomeAccount {
     takeall;
-    quantum BigDecimal(19, 2) balance;
+    quantum decimal(19, 2) balance;
 }
 
 take CollectionSubject as CollectionInterestIncomeAccount {
     takeall;
-    quantum BigDecimal(19, 2) balance;
+    quantum decimal(19, 2) balance;
 }
 
 take PrincipalSubject as PrincipalRecoveryAccount {
     takeall;
-    quantum BigDecimal(19, 2) balance;
+    quantum decimal(19, 2) balance;
 }
 
 // The three internal accounts are opened together, so each subject is its own role with its own table.

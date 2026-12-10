@@ -2,13 +2,13 @@ domain petshop;
 
 Role SettlementAccount {
     business("Third-party payment settlement account number") String accountNumber;
-    quantum BigDecimal(25, 2) balance;
+    quantum decimal(25, 2) balance;
 }
 
 Contract WalletFundingAgreement {
     Buyer buyer;
     SettlementAccount source;
-    BigDecimal(19, 2) amount;
+    decimal(19, 2) amount;
 }
 
 Contract PaymentAgreement {
@@ -16,5 +16,5 @@ Contract PaymentAgreement {
     Merchant seller;
     ShopOrder order;
     Receipt receipt;
-    BigDecimal(19, 2) paymentAmount;
+    decimal(19, 2) paymentAmount;
 }

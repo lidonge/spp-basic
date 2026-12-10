@@ -54,8 +54,8 @@ public class GeneratedAppQueryBindingTest {
                 Role Stat short stat, stats { String market; int volume; int deals; }
                 atomic query marketStats(Filter, Stat[]);
                 atomic query marketTotal(Filter, Stat);
-                readonly Scenario serial readStats(Filter, Stat[]) { marketStats; }
-                readonly Scenario serial readTotal(Filter, Stat) { marketTotal; }
+                readonly Scenario readStats(Filter, Stat[]) { marketStats; }
+                readonly Scenario readTotal(Filter, Stat) { marketTotal; }
                 """);
         Files.writeString(input.resolve("stats.app"), """
                 domain stats;
@@ -161,7 +161,7 @@ public class GeneratedAppQueryBindingTest {
                 Role Filter short filter { String market; }
                 Role Stat short stat, stats { String market; int volume; int deals; }
                 atomic query marketStats(Filter, Stat[]);
-                readonly Scenario serial readStats(Filter, Stat[]) { marketStats; }
+                readonly Scenario readStats(Filter, Stat[]) { marketStats; }
                 """);
         Files.writeString(input.resolve("stats.app"), """
                 domain stats;

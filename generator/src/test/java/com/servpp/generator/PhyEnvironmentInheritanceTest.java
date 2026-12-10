@@ -36,7 +36,7 @@ public class PhyEnvironmentInheritanceTest {
             String d = domains[i];
             String entity = Character.toUpperCase(d.charAt(0)) + d.substring(1) + "Item";
             write(d + ".spp", "domain " + d + "; Role " + entity + " { String code; String title; } "
-                    + "Scenario serial read" + entity + "(" + entity + ") { find" + entity + " by " + entity + ".code = \"sample\"; }");
+                    + "Scenario read" + entity + "(" + entity + ") { find" + entity + " by " + entity + ".code = \"sample\"; }");
             write(d + ".app", "domain " + d + "; tables roles { table T_" + d.toUpperCase() + "(" + entity + ") { primarykey(" + entity + ".code); } } "
                     + "scope { local { repository(" + entity + ") using data find" + entity + "; } } "
                     + (i == 0 ? "application composed { environment develop { " + deploy

@@ -9,7 +9,7 @@ public class DocumentAnalysisTest {
     @Test public void extractsNamesOwnersAndImplicitParticipants() {
         var analysis = analyze("spp", "domain ledger; Role Facts { int amount; }\n"
                 + "atomic calculate twice(Facts, Facts[] entries) { int total = 0; Facts.amount *= 2; }\n"
-                + "Scenario serial preview(Facts) { twice; }");
+                + "Scenario preview(Facts) { twice; }");
         assertTrue(analysis.document().problems().isEmpty());
         var facts = find(analysis, "Facts", SymbolKind.Interface);
         var amount = find(analysis, "amount", SymbolKind.Field);
@@ -31,7 +31,7 @@ public class DocumentAnalysisTest {
     }
 
     @Test public void extractsEnumsConstantsAndConfigurationOwners() {
-        var business = analyze("enum", "domain ledger; Enum State { Pending, Complete } const int MAX = 10;");
+        var business = analyze("enum", "domain ledger; Enum State { PENDING, COMPLETE } const int MAX = 10;");
         assertEquals("State", find(business, "Pending", SymbolKind.EnumMember).owner().name());
         assertEquals("int", find(business, "MAX", SymbolKind.Constant).type());
         var configuration = analyze("rdb", "domain ledger; header Request { String trace; }\n"

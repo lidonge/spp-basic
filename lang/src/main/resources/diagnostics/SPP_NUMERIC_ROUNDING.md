@@ -19,5 +19,5 @@ bill.amount = bill.total / bill.count;
 Right
 
 ```spp
-bill.amount = roundDown(bill.total / bill.count, 2);
+bill.amount = (bill.total / bill.count).roundDown(2);
 ```

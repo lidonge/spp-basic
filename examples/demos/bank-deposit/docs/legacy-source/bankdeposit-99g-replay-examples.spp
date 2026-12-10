@@ -7,7 +7,7 @@ atomic calculate configureReplayExample(context CashExample example) {
     example.command.attemptId = "SOURCE-REPLAY-FIRST-COMMIT";
     example.command.accountId = example.seed.id;
     example.observed.id = example.seed.id;
-    example.originalCommand = copy(example.command);
+    example.originalCommand = example.command.copy;
     example.auditKey = new CashAuditRecord();
 }
 atomic calculate prepareLaterCashExample(context CashExample example) {
@@ -16,7 +16,7 @@ atomic calculate prepareLaterCashExample(context CashExample example) {
     example.command.request.amount = 100;
 }
 atomic calculate prepareOriginalReplayExample(context CashExample example) {
-    example.command = copy(example.originalCommand);
+    example.command = example.originalCommand.copy;
     example.command.attemptId = "SOURCE-REPLAY-RETRY";
     example.command.day.date = 20261008;
     example.command.authorizationPolicy.tellerLimit = 1;
@@ -30,7 +30,7 @@ atomic check verifyOriginalReplayExample(CashExample example) {
         && example.observed.eligibility.cashDepositedToday == 700, "EXAMPLE_REPLAY_OVERWROTE_LATER_TRADE");
     require(example.audit != null && example.audit.event == "Replayed", "EXAMPLE_REPLAY_AUDIT");
     int count = 0;
-    for (CashPostingRecord posting : example.postings) { count++; }
+    for (CashPostingRecord posting : example.postings) { count+= 1; }
     require(count == 8, "EXAMPLE_REPLAY_DUPLICATE_POSTINGS");
 }
 atomic calculate prepareReusedIdentityExample(context CashExample example) {
@@ -45,7 +45,7 @@ atomic check verifyReusedIdentityExample(CashExample example) {
     require(example.audit != null && example.audit.event == "Rejected" && example.audit.code == "DEPOSIT_REQUEST_ID_REUSED",
         "EXAMPLE_REJECTED_ID_AUDIT");
 }
-Scenario serial replayCashExample(context CashExample example) {
+Scenario replayCashExample(context CashExample example) {
     prepareOrdinaryCashExample(example);
     configureReplayExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.seed); } }

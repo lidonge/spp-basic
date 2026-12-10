@@ -32,7 +32,7 @@ atomic check verifyCashWriteFailureExample(CashWriteFailureExample example) {
         "EXAMPLE_WRITE_FAILURE_CHANGED_ACCOUNT");
     require(example.cash.storedTrade == null && example.link == null, "EXAMPLE_WRITE_FAILURE_PARTIAL_RECORDS");
     int count = 0;
-    for (CashPostingRecord posting : example.cash.postings) { count++; }
+    for (CashPostingRecord posting : example.cash.postings) { count+= 1; }
     require(count == 0, "EXAMPLE_WRITE_FAILURE_PARTIAL_POSTINGS");
     require(example.cash.audit != null && example.cash.audit.event == "RolledBack"
         && example.cash.audit.code == "EXAMPLE_SERVICE_FAULT", "EXAMPLE_WRITE_FAILURE_AUDIT");
@@ -48,24 +48,24 @@ atomic check verifyCashWriteFailureRetryExample(CashWriteFailureExample example)
     require(example.link != null && example.link.version == 0 && example.link.reversalId == "",
         "EXAMPLE_WRITE_FAILURE_RETRY_LINK");
     int count = 0;
-    double debit = 0;
-    double credit = 0;
+    decimal debit = 0;
+    decimal credit = 0;
     for (CashPostingRecord posting : example.cash.postings) {
-        count++;
+        count+= 1;
         if (posting.line.side == "Debit") { debit += posting.line.amount; }
         else { credit += posting.line.amount; }
     }
     require(count == 8 && debit == 600 && credit == 600, "EXAMPLE_WRITE_FAILURE_RETRY_LEDGER");
     require(example.cash.audit != null && example.cash.audit.event == "Committed", "EXAMPLE_WRITE_FAILURE_RETRY_AUDIT");
 }
-Scenario serial observeCashWriteFailureExample(context CashWriteFailureExample example) {
+Scenario observeCashWriteFailureExample(context CashWriteFailureExample example) {
     example.cash.observed = queryCashAccount(example.cash.observed);
     example.cash.storedTrade = lookupCashDepositTrade(example.cash.tradeKey);
     example.cash.postings = queryCashPostingRecords(example.cash.postingKey);
     example.link = lookupCashExampleLink(example.linkKey);
     example.cash.audit = lookupCashExampleAudit(example.cash.auditKey);
 }
-Scenario serial cashWriteFailureExampleRun(context CashWriteFailureExample example) {
+Scenario cashWriteFailureExampleRun(context CashWriteFailureExample example) {
     initializeCashWriteFailureExample(example);
     prepareOrdinaryCashExample(example.cash);
     configureCashWriteFailureExample(example);

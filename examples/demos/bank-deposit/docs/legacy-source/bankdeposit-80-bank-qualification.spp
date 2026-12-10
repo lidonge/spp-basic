@@ -123,12 +123,12 @@ atomic check checkCoreDepositReversalEligibility(CashAccountControl control, Acc
     require(control.cancelledOn == 0, "EN113");
     require(account.status != "Frozen" || operator.transactionPrefix == "SA01116", "EN111");
 }
-Scenario serial assessCoreDepositReversalEligibility(CashAccountControl control, AccountEligibility account,
+Scenario assessCoreDepositReversalEligibility(CashAccountControl control, AccountEligibility account,
     DepositBankProfile profile, DepositOperatorFacts operator, CashChannel channel, context DepositNotices notices) {
     checkCoreDepositReversalEligibility(control, account, operator);
     assessDepositDocumentNotices(profile, operator, channel, notices);
 }
-Scenario serial assessDepositBankQualification(DepositBankProfile account, DepositOperatorFacts operator,
+Scenario assessDepositBankQualification(DepositBankProfile account, DepositOperatorFacts operator,
     CashChannel channel, context DepositNotices notices) {
     assessDepositDocumentNotices(account, operator, channel, notices);
     checkDepositBranchRange(account, operator, channel);
@@ -138,7 +138,7 @@ atomic check checkDepositOperatorBinding(DepositOperatorFacts operator, DepositF
         "DEPOSIT_OPERATOR_CONTEXT_MISMATCH");
     require(operator.operationCode == "1102" && operator.transactionPrefix == "SA01102", "UNSUPPORTED_DEPOSIT_OPERATOR_PATH");
 }
-Scenario serial prepareQualifiedCashDeposit(DepositRequest d, DepositAccount before, CashAccountControl control,
+Scenario prepareQualifiedCashDeposit(DepositRequest d, DepositAccount before, CashAccountControl control,
     AccountEligibility eligibility, DepositProduct product, BusinessDay day, CashChannel channel,
     CashAuthorizationPolicy authorizationPolicy, AuthorizationEvidence evidence, context AdmissionDecision admission,
     DepositFeeParty feeParty, DepositFeeContext feeContext, DepositFeeRate rate, context DepositFeePlan fee,
@@ -151,7 +151,7 @@ Scenario serial prepareQualifiedCashDeposit(DepositRequest d, DepositAccount bef
         admission, feeParty, feeContext, rate, fee, plan, amounts, lines, totals, details, after, afterEligibility);
     mergeDepositNotices(admission, notices);
 }
-Scenario serial prepareQualifiedCashDepositWithAccrual(DepositRequest d, DepositAccount before, CashAccountControl control,
+Scenario prepareQualifiedCashDepositWithAccrual(DepositRequest d, DepositAccount before, CashAccountControl control,
     AccountEligibility eligibility, DepositProduct product, BusinessDay day, CashChannel channel,
     CashAuthorizationPolicy authorizationPolicy, AuthorizationEvidence evidence, context AdmissionDecision admission,
     DepositFeeParty feeParty, DepositFeeContext feeContext, DepositFeeRate rate, context DepositFeePlan fee,

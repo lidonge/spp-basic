@@ -158,7 +158,7 @@ runtime evaluates the compiled artifact. QService needs the artifact deployed in
 
 ```spp
 prefab decimal(18,2) feeByTier(decimal amount, decimal rate, decimal minimum) {
-    return max(roundHalfUp(amount * rate, 2), minimum);
+    return max((amount * rate).roundHalfUp(2), minimum);
 }
 ```
 

@@ -12,7 +12,7 @@ atomic check checkQuotationInput(Cart, Goods[]) {
             }
         }
         require(found, RejectionCode.PRODUCT_UNAVAILABLE);
-        count++;
+        count+= 1;
     }
     require(count > 0, RejectionCode.EMPTY_CART);
 }

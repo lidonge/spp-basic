@@ -16,7 +16,7 @@ public class DateOperatorsGenerationTest {
                 Date start; Date finish; Date third; Date shifted; Date back; Date later; Date monthLast; Date firstOfYear; Date lastOfYear; Date firstOfMonth;
                 int count; int whole; int months; int years; int year; int month; int day; int weekDay; int yearDay; int monthDays; int tomorrowDays;
                 boolean same; boolean differs; boolean before; boolean inside; boolean leap; boolean nullInside; boolean sameAsNull;
-                String text; BigDecimal(12,0) amount;
+                String text; decimal(12,0) amount;
             }
             atomic calculate shift(Cal) {
                 Cal.shifted = Cal.start + 5 days;
@@ -175,10 +175,10 @@ public class DateOperatorsGenerationTest {
         Path source = Files.createTempFile("spp-date-locals", ".spp");
         Files.writeString(source, """
                 domain billing;
-                Role T short t { Date a; Date b; BigDecimal(12,2) amount; BigDecimal(12,2) total; int count; String note; }
+                Role T short t { Date a; Date b; decimal(12,2) amount; decimal(12,2) total; int count; String note; }
                 atomic calculate f(T) {
                     Date d = T.a + 1 day;
-                    BigDecimal(12,2) x = T.amount;
+                    decimal(12,2) x = T.amount;
                     int n = T.count;
                     String s = T.note;
                     T.b = d;

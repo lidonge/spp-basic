@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial exerciseReversalFaultExample(context ReversalFaultExample example) {
+Scenario exerciseReversalFaultExample(context ReversalFaultExample example) {
     seedReversalFaultBusiness(example);
     try { executeCashReversal(example.reversal.command, example.reversal.lifecycle); } catch (CashFailureFacts example.reversal.failure) {}
     observeReversalFaultBusiness(example); verifyReversalFaultIndependentBusiness(example); verifyReversalFaultInitialHistory(example);
@@ -11,21 +11,21 @@ Scenario serial exerciseReversalFaultExample(context ReversalFaultExample exampl
     observeReversalFaultBusiness(example); verifyReversalFaultIndependentBusiness(example);
     verifyReversalFaultCommitted(example); verifyReversalFaultResolvedHistory(example);
 }
-Scenario serial beforeCommitReversalFaultExampleRun(context ReversalFaultExample example) {
+Scenario beforeCommitReversalFaultExampleRun(context ReversalFaultExample example) {
     selectBeforeCommitReversalFaultExample(example); exerciseReversalFaultExample(example);
 }
-Scenario serial commitBeforeReversalFaultExampleRun(context ReversalFaultExample example) {
+Scenario commitBeforeReversalFaultExampleRun(context ReversalFaultExample example) {
     selectCommitBeforeReversalFaultExample(example); exerciseReversalFaultExample(example);
 }
-Scenario serial commitAfterReversalFaultExampleRun(context ReversalFaultExample example) {
+Scenario commitAfterReversalFaultExampleRun(context ReversalFaultExample example) {
     selectCommitAfterReversalFaultExample(example); exerciseReversalFaultExample(example);
 }
-Scenario serial afterCommitReversalFaultExampleRun(context ReversalFaultExample example) {
+Scenario afterCommitReversalFaultExampleRun(context ReversalFaultExample example) {
     selectAfterCommitReversalFaultExample(example); exerciseReversalFaultExample(example);
 }
-Scenario serial recordReversalFaultExampleRun(context ReversalFaultExample example) {
+Scenario recordReversalFaultExampleRun(context ReversalFaultExample example) {
     selectRecordReversalFaultExample(example); exerciseReversalFaultExample(example);
 }
-Scenario serial linkReversalFaultExampleRun(context ReversalFaultExample example) {
+Scenario linkReversalFaultExampleRun(context ReversalFaultExample example) {
     selectLinkReversalFaultExample(example); exerciseReversalFaultExample(example);
 }

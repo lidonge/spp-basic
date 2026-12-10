@@ -1,32 +1,32 @@
 domain netting;
 Entity LedgerAccount {
     business("Ledger account code") String accountCode;
-    quantum BigDecimal(15,2) balance;
+    quantum decimal(15,2) balance;
 }
 Role Source {
     business("Debited account code") String accountCode;
-    quantum BigDecimal(15,2) balance;
+    quantum decimal(15,2) balance;
 }
 Role Transit {
     business("Transit account code") String accountCode;
-    quantum BigDecimal(15,2) balance;
+    quantum decimal(15,2) balance;
 }
 Role Destination {
     business("Credited account code") String accountCode;
-    quantum BigDecimal(15,2) balance;
+    quantum decimal(15,2) balance;
 }
 take LedgerAccount as Source { mapsame; }
 take LedgerAccount as Transit { mapsame; }
 take LedgerAccount as Destination { mapsame; }
 Contract Payment {
     business("Customer payment reference") String reference;
-    BigDecimal(15,2) amount;
+    decimal(15,2) amount;
 }
 quantum update settleSplit(Source, Transit, Destination, Payment) {
     transit.balance -> destination.balance : payment.amount;
     source.balance -> transit.balance : payment.amount;
 }
-Scenario serial payThroughTransit(Source, Transit, Destination, Payment) {
+Scenario payThroughTransit(Source, Transit, Destination, Payment) {
     transaction {
         settleSplit bounds { source.balance: [0, null]; transit.balance: [0, 0]; destination.balance: [0, null]; };
     }

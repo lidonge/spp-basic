@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial placeShopOrder(Buyer, Cart, StockLine[], ShopOrder, Goods, Goods[], Receipt, CartLine[]) {
+Scenario placeShopOrder(Buyer, Cart, StockLine[], ShopOrder, Goods, Goods[], Receipt, CartLine[]) {
     checkBuyerCredential;
     prepareProductSelection;
     parallel {

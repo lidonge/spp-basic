@@ -41,11 +41,11 @@ public class OrderingComparisonGenerationTest {
                         && "🌱" > "�" && "🌱" > "9" && "�" > "9";
                 }
                 atomic calculate mark(Row) { row.scenarioOrder = true; }
-                readonly Scenario serial run(Row) {
+                readonly Scenario run(Row) {
                     classify(row);
                     if ("1" < "A") { mark(row); }
                 }
-                """);
+                    """);
         Files.writeString(source.resolve("ordering.app"), """
                 domain ordering;
                 application rankings { deploy ordering; }

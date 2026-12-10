@@ -13,12 +13,12 @@ public class BusinessIdempotencyDeclarationTest {
         } finally { Files.deleteIfExists(spp);Files.deleteIfExists(app); }
     }
     @Test public void localSceneOwnsBusinessLifecycle() throws Exception {
-        var domain=compile("Scenario serial run(Item item) { step(item); }","local { step; idempotency business run; }");
+        var domain=compile("Scenario run(Item item) { step(item); }","local { step; idempotency business run; }");
         assertTrue(domain.validateAppDeclarations().toString(),domain.validateAppDeclarations().isEmpty());
         assertTrue(((SppService)domain.getSppClass("Run")).isBusinessManagedIdempotency());
     }
     @Test public void atomicAndDuplicateDeclarationsAreRejected() throws Exception {
         assertTrue(compile("","local { idempotency business step; }").validateAppDeclarations().stream().anyMatch(message->message.contains("Business-managed idempotency")));
-        assertTrue(compile("Scenario serial run(Item item) { step(item); }","local { step; idempotency business idempotency business run; }").validateAppDeclarations().stream().anyMatch(message->message.contains("Business-managed idempotency")));
+        assertTrue(compile("Scenario run(Item item) { step(item); }","local { step; idempotency business idempotency business run; }").validateAppDeclarations().stream().anyMatch(message->message.contains("Business-managed idempotency")));
     }
 }

@@ -17,7 +17,7 @@ public class SameDomainRoleGenerationTest {
                 Entity Operator { String operatorNumber; String operatorName; }
                 Role Registrar short registrar;
                 Role Releaser short releaser;
-                Scenario serial readOperators(Registrar, Releaser) {
+                Scenario readOperators(Registrar, Releaser) {
                     findRegistrar by registrar.operatorNumber = "R1";
                     findReleaser by releaser.operatorNumber = "R2";
                 }

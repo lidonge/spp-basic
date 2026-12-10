@@ -1,9 +1,9 @@
 domain bankdeposit;
 
 Contract OverdraftCharge {
-    BigDecimal(19, 2) interest;
-    BigDecimal(19, 2) collection;
-    BigDecimal(19, 2) principal;
+    decimal(19, 2) interest;
+    decimal(19, 2) collection;
+    decimal(19, 2) principal;
 }
 
 atomic check checkOverdraftCharge(OverdraftCharge) {
@@ -19,7 +19,7 @@ quantum update originateClaims(
     depositAccount.overdraftPrincipal -> cashSettlementAccount.balance : overdraftCharge.principal;
 }
 
-Scenario serial bookOverdraftClaims(
+Scenario bookOverdraftClaims(
     OverdraftCharge, DepositAccount, InterestIncomeAccount, CollectionInterestIncomeAccount, CashSettlementAccount
 ) {
     parallel {

@@ -9,12 +9,12 @@ Contract Term short term {
     int weekday;
     int shiftedMonth;
     boolean inside;
-    BigDecimal count;
-    BigDecimal power;
-    BigDecimal remainder;
-    BigDecimal(38,33) naturalLog;
-    BigDecimal rounded;
-    BigDecimal signed;
+    decimal count;
+    decimal power;
+    decimal remainder;
+    decimal(38,33) naturalLog;
+    decimal rounded;
+    decimal signed;
 }
 atomic calculate applyDates(Term) {
     term.shifted = term.starts + 1 month;
@@ -29,17 +29,17 @@ atomic calculate applyMath(Term) {
     term.power = 3 ^ 5;
     term.remainder = -10 % 3;
     term.naturalLog = (3).ln;
-    term.rounded = roundHalfEven(5 / 2, 0);
+    term.rounded = (5 / 2).roundHalfEven(0);
     term.signed = term.remainder.sign;
 }
-Scenario serial calculateTerm(Term) {
+Scenario calculateTerm(Term) {
     transaction {
         applyDates;
         applyMath;
         insertTerm;
     }
 }
-readonly Scenario serial readTerm(Term) {
+readonly Scenario readTerm(Term) {
     findTerm;
     identify(term);
 }

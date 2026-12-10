@@ -2,12 +2,12 @@ domain bankdeposit;
 
 // the legacy product module A: retain the five source slots, traversed 5 down to 1.
 // Normal and agreement periods have already been clipped/decoded by calendar services.
-Role AgreementBand { int slot; double threshold; double product; }
+Role AgreementBand { int slot; decimal threshold; decimal product; }
 Role AgreementPolicy { String mode; String currency; boolean enabled; }
 Contract AgreementProduct {
-    double normalProduct;
-    double bandProduct;
-    double remainingAmount;
+    decimal normalProduct;
+    decimal bandProduct;
+    decimal remainingAmount;
     int selectedSlot;
     String appliedMode;
 }
@@ -19,10 +19,10 @@ atomic calculate calculateAgreementProduct(InterestPeriod normal, InterestPeriod
     int expectedSlot = 5;
     for (AgreementBand band : bands) {
         require(band.slot == expectedSlot && band.threshold >= 0, "INVALID_AGREEMENT_BANDS");
-        expectedSlot--;
+        expectedSlot-= 1;
     }
     require(expectedSlot == 0, "INVALID_AGREEMENT_BANDS");
-    result.normalProduct = roundDown(normal.amount / normal.unit, 0) * normal.unit * normal.days;
+    result.normalProduct = (normal.amount / normal.unit).roundDown(0) * normal.unit * normal.days;
     result.bandProduct = 0;
     result.remainingAmount = normal.amount;
     result.selectedSlot = 0;
@@ -36,18 +36,18 @@ atomic calculate calculateAgreementProduct(InterestPeriod normal, InterestPeriod
         for (AgreementBand band : bands) {
             if (result.appliedMode == "2") {
                 if (result.remainingAmount > band.threshold) {
-                    band.product = roundDown((result.remainingAmount - band.threshold) / normal.unit, 0)
+                    band.product = ((result.remainingAmount - band.threshold) / normal.unit).roundDown(0)
                         * normal.unit * overlap.days;
                     result.bandProduct += band.product;
                     result.remainingAmount = band.threshold;
                     if (band.slot == 1) {
-                        result.normalProduct -= roundDown((normal.amount - band.threshold) / normal.unit, 0)
+                        result.normalProduct -= ((normal.amount - band.threshold) / normal.unit).roundDown(0)
                             * normal.unit * overlap.days;
                     }
                 }
             } else {
                 if (normal.amount >= band.threshold) {
-                    band.product = roundDown(normal.amount / normal.unit, 0) * normal.unit * overlap.days;
+                    band.product = (normal.amount / normal.unit).roundDown(0) * normal.unit * overlap.days;
                     result.bandProduct = band.product;
                     result.normalProduct -= band.product;
                     result.selectedSlot = band.slot;

@@ -5,9 +5,9 @@ Contract Entry short item {
     int sequence;
     String detail;
 }
-Scenario serial addEntry(Entry) { transaction { insertEntry; } }
-readonly Scenario serial lookupDetail(Entry) { unique findEntry by item.detail = "lookup"; }
-readonly Scenario serial lookupBlank(Entry) { unique findEntry by item.detail = BLANK; }
-readonly Scenario serial lookupNumber(Entry) {
-    findEntry by item.groupCode = "A", item.itemCode = "B", item.sequence = 0x02;
+Scenario addEntry(Entry) { transaction { insertEntry; } }
+readonly Scenario lookupDetail(Entry) { unique findEntry by item.detail = "lookup"; }
+readonly Scenario lookupBlank(Entry) { unique findEntry by item.detail = BLANK; }
+readonly Scenario lookupNumber(Entry) {
+    findEntry by item.groupCode = "A", item.itemCode = "B", item.sequence = 2;
 }

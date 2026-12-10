@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial assessBankQualification(
+Scenario assessBankQualification(
     DepositBankProfile,
     DepositOperatorFacts,
     CashChannel,

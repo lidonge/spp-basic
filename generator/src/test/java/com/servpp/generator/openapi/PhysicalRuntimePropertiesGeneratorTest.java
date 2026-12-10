@@ -26,12 +26,12 @@ public class PhysicalRuntimePropertiesGeneratorTest {
 
                 Contract SalesOrder short order{
                     String orderNo;
-                    quantum double amount;
+                    quantum decimal amount;
                 }
 
                 atomic query queryCustomer(SalesOrder);
                 atomic update openSalesOrder(SalesOrder);
-                Scenario serial submitOrder(SalesOrder){
+                Scenario submitOrder(SalesOrder){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -183,8 +183,8 @@ public class PhysicalRuntimePropertiesGeneratorTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
 
-                Entity CreditAccount short account{ quantum double availableCredit; }
-                Role OrderAmount short amount{ quantum double occupiedAmount; }
+                Entity CreditAccount short account{ quantum decimal availableCredit; }
+                Role OrderAmount short amount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount, OrderAmount);
                 """, """
                 domain commerce;
@@ -231,7 +231,7 @@ public class PhysicalRuntimePropertiesGeneratorTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
 
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 """, """
                 domain commerce;
 
@@ -285,7 +285,7 @@ public class PhysicalRuntimePropertiesGeneratorTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
 
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 """, """
                 domain commerce;
 
@@ -332,7 +332,7 @@ public class PhysicalRuntimePropertiesGeneratorTest {
 
                 Contract SalesOrder short order{ String orderNo; String status; }
                 atomic update openSalesOrder(SalesOrder);
-                Scenario serial submitOrder(SalesOrder){
+                Scenario submitOrder(SalesOrder){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -377,8 +377,8 @@ public class PhysicalRuntimePropertiesGeneratorTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
 
-                Entity CreditAccount short account{ quantum double availableCredit; }
-                Role OrderAmount short amount{ quantum double occupiedAmount; }
+                Entity CreditAccount short account{ quantum decimal availableCredit; }
+                Role OrderAmount short amount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount, OrderAmount);
                 """, """
                 domain commerce;

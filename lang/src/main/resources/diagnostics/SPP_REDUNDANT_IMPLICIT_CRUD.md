@@ -23,7 +23,7 @@ Right: omit the declaration and call the built-in operation where needed:
 ```spp
 domain shop;
 Role Buyer { String id; }
-Scenario serial fetch(Buyer buyer) {
+Scenario fetch(Buyer buyer) {
     findBuyer(buyer);
 }
 ```

@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial quoteDepositFee(
+Scenario quoteDepositFee(
     DepositRequest,
     DepositFeeParty,
     DepositFeeContext,

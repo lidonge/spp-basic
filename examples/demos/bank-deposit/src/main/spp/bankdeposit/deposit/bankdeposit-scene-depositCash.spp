@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial depositCash(
+Scenario depositCash(
     DepositRequest,
     DepositAccount,
     CashSettlementAccount,

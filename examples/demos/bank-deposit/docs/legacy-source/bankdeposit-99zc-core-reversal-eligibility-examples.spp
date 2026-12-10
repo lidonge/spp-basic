@@ -16,7 +16,7 @@ atomic calculate configureCoreReversalEligibilityExample(context CoreReversalEli
     example.fixture.cash.seed.feeParty.customerId = example.fixture.cash.tariffRecord.customerId;
     example.request.originalTradeId = example.fixture.cash.command.id;
     example.request.capacity = new DepositReversalCapacity(); example.request.capacity.overdraftPermitted = false; example.request.capacity.overdraftLimit = 1000;
-    example.request.operator = copy(example.fixture.cash.command.operator); example.request.channel = copy(example.fixture.cash.command.channel);
+    example.request.operator = example.fixture.cash.command.operator.copy; example.request.channel = example.fixture.cash.command.channel.copy;
 }
 atomic calculate configureClosedCoreReversalExample(context CoreReversalEligibilityExample example) {
     example.fixture.cash.seed.eligibility.status = "Closed"; example.expectedCode = "EO082"; example.failure = null;
@@ -38,7 +38,7 @@ atomic calculate configureCancelledFrozenCoreReversalExample(context CoreReversa
 atomic check verifyCoreReversalRuleFailureExample(CoreReversalEligibilityExample example) {
     require(example.failure != null && example.failure.code == example.expectedCode, "EXAMPLE_CORE_REVERSAL_RULE_ERROR");
 }
-Scenario serial checkCoreReversalRuleFailureExample(context CoreReversalEligibilityExample example) {
+Scenario checkCoreReversalRuleFailureExample(context CoreReversalEligibilityExample example) {
     try { checkCoreDepositReversalEligibility(example.fixture.cash.seed.control, example.fixture.cash.seed.eligibility, example.request.operator); }
     catch (CashFailureFacts example.failure) {}
     verifyCoreReversalRuleFailureExample(example);
@@ -56,7 +56,7 @@ atomic calculate configureCoreReversalFrontControlExample(context CoreReversalEl
     example.fixture.cash.seed.control.controllingInstitution = "001"; example.fixture.cash.seed.control.controlStatus = "Locked";
     example.expectedCode = "EN432"; example.failure = null;
 }
-Scenario serial coreReversalEligibilityRulesExampleRun(context CoreReversalEligibilityExample example) {
+Scenario coreReversalEligibilityRulesExampleRun(context CoreReversalEligibilityExample example) {
     initializeCoreReversalEligibilityExample(example); initializeCashReversalExample(example.fixture);
     prepareOrdinaryCashExample(example.fixture.cash); configureCrossBranchFeeExample(example.fixture.cash);
     configureCashReversalExample(example.fixture); configureCoreReversalEligibilityExample(example);

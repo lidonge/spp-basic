@@ -11,14 +11,14 @@ Role AccountEligibility {
     int detailCount;
     int lastTransactionDate;
     int openedOn;
-    quantum double cashDepositedToday;
-    quantum double transferredToday;
-    quantum double accountBalance;
+    quantum decimal cashDepositedToday;
+    quantum decimal transferredToday;
+    quantum decimal accountBalance;
 }
 Role DepositProduct {
-    double minimumOpeningAmount;
-    double maximumOpeningAmount;
-    double maximumBalance;
+    decimal minimumOpeningAmount;
+    decimal maximumOpeningAmount;
+    decimal maximumBalance;
 }
 atomic check checkCashInput(DepositRequest d, BusinessDay day) {
     require(d.amount > 0, "E1155");
@@ -39,11 +39,11 @@ atomic check checkDepositEligibility(DepositRequest d, AccountEligibility a, Dep
 }
 // Cash-only subset of the legacy deposit program warning/authorization. Parameter values are queried facts.
 Role CashAuthorizationPolicy {
-    double warningThreshold;
-    double tellerLimit;
-    double levelAMultiplier;
-    double specialUsdLevelB;
-    double specialUsdLevelA;
+    decimal warningThreshold;
+    decimal tellerLimit;
+    decimal levelAMultiplier;
+    decimal specialUsdLevelB;
+    decimal specialUsdLevelA;
 }
 Role CashChannel {
     boolean teller;
@@ -59,7 +59,7 @@ Contract AdmissionDecision {
     String requiredLevel;
     String status;
     boolean executable;
-    double dayCashTotal;
+    decimal dayCashTotal;
 }
 atomic calculate assessCashAdmission(DepositRequest d, AccountEligibility a, BusinessDay day,
     CashChannel channel, CashAuthorizationPolicy policy, AuthorizationEvidence evidence, context AdmissionDecision decision) {
@@ -114,7 +114,7 @@ atomic calculate assessCashAdmission(DepositRequest d, AccountEligibility a, Bus
 atomic check checkCashAuthorization(context AdmissionDecision decision) {
     require(decision.executable, "PENDING_AUTHORIZATION");
 }
-Scenario serial assessCashDeposit(DepositRequest d, AccountEligibility a, DepositProduct product, BusinessDay day,
+Scenario assessCashDeposit(DepositRequest d, AccountEligibility a, DepositProduct product, BusinessDay day,
     CashChannel channel, CashAuthorizationPolicy policy, AuthorizationEvidence evidence, context AdmissionDecision decision) {
     checkCashInput(d, day);
     checkDepositEligibility(d, a, product, day);

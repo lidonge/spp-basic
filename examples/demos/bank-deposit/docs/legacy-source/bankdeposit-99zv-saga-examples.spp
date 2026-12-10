@@ -11,7 +11,7 @@ Contract CashSagaExample {
     CashSagaRecoveryRecord recovery; CashSagaRecoveryRecord recoveryKey; CashSagaRecoveryRecord observedRecovery;
     CashAccountRecord prior; CashAccountRecord changed;
     CashFailureFacts failure; CashFailureFacts recoveryFailure;
-    String prefix; int mode; int expectedVersion; double expectedBalance;
+    String prefix; int mode; int expectedVersion; decimal expectedBalance;
 }
 atomic update storeCashSagaRecoveryRequested(CashSagaRecoveryRecord record);
 atomic update storeCashSagaRecoveryDone(CashSagaRecoveryRecord record);
@@ -25,7 +25,7 @@ atomic calculate initializeCashSagaRecovery(context CashSagaExample example) {
         example.recovery.reversalTradeId = example.facts.reversal.command.id;
         example.recovery.attempts = 0;
     }
-    example.recovery.attempts++;
+    example.recovery.attempts+= 1;
     example.recovery.status = "Requested"; example.recovery.code = "";
     example.recoveryFailure = null;
     example.original = new CashDepositTrade(); example.original.id = example.originalCommand.id;
@@ -47,7 +47,7 @@ atomic calculate markCashSagaRecoveryFailure(context CashSagaExample example) {
         example.recovery.status = "QueryRequired";
     } else { example.recovery.status = "Failed"; }
 }
-Scenario serial recoverCashSagaDeposit(context CashSagaExample example) {
+Scenario recoverCashSagaDeposit(context CashSagaExample example) {
     initializeCashSagaRecovery(example);
     serial { transaction quantum { storeCashSagaRecoveryRequested(example.recovery); } }
     try {
@@ -70,20 +70,20 @@ Scenario serial recoverCashSagaDeposit(context CashSagaExample example) {
         throw example.recoveryFailure;
     }
 }
-Scenario serial cashSagaDepositNode(context CashSagaExample example) {
+Scenario cashSagaDepositNode(context CashSagaExample example) {
     executeCashDeposit(example.originalCommand, example.facts.reversal.cash.lifecycle);
 }
 atomic calculate prepareCashSagaFrozenAccount(context CashSagaExample example) {
-    example.prior = copy(example.facts.reversal.cash.observed); example.changed = copy(example.prior);
+    example.prior = example.facts.reversal.cash.observed.copy; example.changed = example.prior.copy;
     example.changed.version = example.prior.version + 1;
     example.changed.account.frozenAmount = example.prior.account.interestBase;
 }
 atomic calculate prepareCashSagaThawedAccount(context CashSagaExample example) {
-    example.prior = copy(example.facts.reversal.cash.observed); example.changed = copy(example.prior);
+    example.prior = example.facts.reversal.cash.observed.copy; example.changed = example.prior.copy;
     example.changed.version = example.prior.version + 1; example.changed.account.frozenAmount = 0;
 }
 atomic check failCashSagaLaterNode(CashSagaExample example) { require(false, "EXAMPLE_SAGA_LATER_FAILURE"); }
-Scenario serial cashSagaLaterNode(context CashSagaExample example) {
+Scenario cashSagaLaterNode(context CashSagaExample example) {
     if (example.mode == 2) {
         prepareCashReversalLaterTradeExample(example.facts.reversal);
         selectReversalFaultLaterDeposit(example.facts);
@@ -96,7 +96,7 @@ Scenario serial cashSagaLaterNode(context CashSagaExample example) {
     }
     failCashSagaLaterNode(example);
 }
-Scenario serial cashSagaWorkflow(context CashSagaExample example) {
+Scenario cashSagaWorkflow(context CashSagaExample example) {
     if (example.mode == 1 || example.mode == 3) {
         serial { transaction saga { cashSagaDepositNode(example); } }
     } else {
@@ -109,18 +109,18 @@ atomic calculate initializeCashSagaExample(context CashSagaExample example) {
     example.recoveryKey = new CashSagaRecoveryRecord(); example.recoveryKey.id = example.prefix;
 }
 atomic calculate configureCashSagaExample(context CashSagaExample example) {
-    example.originalCommand = copy(example.facts.reversal.cash.command);
+    example.originalCommand = example.facts.reversal.cash.command.copy;
     example.facts.reversal.command.capacity.overdraftPermitted = false;
     example.facts.reversal.command.capacity.overdraftLimit = 0;
     if (example.mode == 3) { example.originalCommand.request.amount = -1; }
 }
-Scenario serial prepareCashSagaExample(context CashSagaExample example) {
+Scenario prepareCashSagaExample(context CashSagaExample example) {
     initializeCashSagaExample(example); prepareReversalFaultFacts(example.facts); configureCashSagaExample(example);
     serial { transaction quantum {
         seedCashExampleAccount(example.facts.reversal.cash.seed); seedCashExampleTariff(example.facts.reversal.cash.tariffRecord);
     } }
 }
-Scenario serial observeCashSagaExample(context CashSagaExample example) {
+Scenario observeCashSagaExample(context CashSagaExample example) {
     example.facts.reversal.cash.observed = queryCashAccount(example.facts.reversal.cash.observed);
     example.facts.reversal.cash.storedTrade = lookupCashDepositTrade(example.facts.reversal.cash.tradeKey);
     example.facts.reversal.record = lookupCashReversalTrade(example.facts.reversal.recordKey);
@@ -132,7 +132,7 @@ Scenario serial observeCashSagaExample(context CashSagaExample example) {
     example.facts.history = queryCashExampleHistory(example.facts.historyKey);
     example.observedRecovery = lookupCashSagaRecovery(example.recoveryKey);
 }
-Scenario serial executeCashSagaExample(context CashSagaExample example) {
+Scenario executeCashSagaExample(context CashSagaExample example) {
     prepareCashSagaExample(example);
     try { cashSagaWorkflow(example); } catch (CashFailureFacts example.failure) {}
     observeCashSagaExample(example);
@@ -149,9 +149,9 @@ atomic check verifyCashSagaOriginal(CashSagaExample example) {
         && example.facts.reversal.cash.storedTrade.settled.version == 1
         && example.facts.reversal.cash.storedTrade.settled.account.interestBase == 700,
         "EXAMPLE_SAGA_ORIGINAL_LOST");
-    int count = 0; double debit = 0; double credit = 0;
+    int count = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.facts.originalPostings) {
-        count++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        count+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     require(count == 8 && debit == 602 && credit == 602, "EXAMPLE_SAGA_ORIGINAL_LEDGER");
 }
@@ -161,9 +161,9 @@ atomic check verifyCashSagaInverse(CashSagaExample example) {
         && example.facts.reversal.record.fee.refundAmount == 2
         && example.facts.reversal.link.version == 1 && example.facts.reversal.link.reversalId == example.facts.reversal.command.id,
         "EXAMPLE_SAGA_INVERSE_RECEIPT");
-    int count = 0; double debit = 0; double credit = 0;
+    int count = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.facts.reversal.cash.postings) {
-        count++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        count+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     require(count == 8 && debit == 602 && credit == 602, "EXAMPLE_SAGA_INVERSE_LEDGER");
 }
@@ -172,7 +172,7 @@ atomic check verifyCashSagaPrimaryFailure(CashSagaExample example) {
 }
 atomic check verifyCashSagaRejectedRecovery(CashSagaExample example) {
     int failures = 0;
-    for (String code : example.failure.suppressedCodes) { if (code == "ES020") { failures++; } }
+    for (String code : example.failure.suppressedCodes) { if (code == "ES020") { failures+= 1; } }
     require(failures == 1 && example.observedRecovery != null
         && example.observedRecovery.status == "Failed" && example.observedRecovery.code == "ES020"
         && example.observedRecovery.originalTradeId == example.originalCommand.id
@@ -180,7 +180,7 @@ atomic check verifyCashSagaRejectedRecovery(CashSagaExample example) {
         "EXAMPLE_SAGA_RECOVERY_REJECTION");
     require(example.facts.reversal.record == null && (example.facts.reversal.link == null || example.facts.reversal.link.reversalId == ""),
         "EXAMPLE_SAGA_REJECTED_INVERSE");
-    int lines = 0; for (CashPostingRecord posting : example.facts.reversal.cash.postings) { lines++; }
+    int lines = 0; for (CashPostingRecord posting : example.facts.reversal.cash.postings) { lines+= 1; }
     require(lines == 0, "EXAMPLE_SAGA_REJECTION_LEDGER");
 }
 atomic calculate selectCashSagaSuccess(context CashSagaExample example) {
@@ -190,7 +190,7 @@ atomic check verifyCashSagaSuccess(CashSagaExample example) {
     require(example.failure == null && example.observedRecovery == null && example.facts.reversal.record == null,
         "EXAMPLE_SAGA_UNEXPECTED_RECOVERY");
 }
-Scenario serial cashSagaSuccessExampleRun(context CashSagaExample example) {
+Scenario cashSagaSuccessExampleRun(context CashSagaExample example) {
     selectCashSagaSuccess(example); executeCashSagaExample(example);
     verifyCashSagaAccount(example); verifyCashSagaOriginal(example); verifyCashSagaSuccess(example);
 }
@@ -201,13 +201,13 @@ atomic check verifyCashSagaLaterRecovery(CashSagaExample example) {
     require(example.observedRecovery.status == "Done" && example.observedRecovery.attempts == 1
         && example.facts.later != null && example.facts.later.request.amount == 100
         && example.facts.later.settled.account.interestBase == 800, "EXAMPLE_SAGA_LATER_LOST");
-    int lines = 0; double debit = 0; double credit = 0;
+    int lines = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.facts.laterPostings) {
-        lines++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        lines+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     require(lines == 8 && debit == 102 && credit == 102, "EXAMPLE_SAGA_LATER_LEDGER");
 }
-Scenario serial cashSagaLaterFailureExampleRun(context CashSagaExample example) {
+Scenario cashSagaLaterFailureExampleRun(context CashSagaExample example) {
     selectCashSagaLaterFailure(example); executeCashSagaExample(example); verifyCashSagaPrimaryFailure(example);
     verifyCashSagaAccount(example); verifyCashSagaOriginal(example); verifyCashSagaInverse(example); verifyCashSagaLaterRecovery(example);
 }
@@ -218,17 +218,17 @@ atomic check verifyCashSagaAbsentCommit(CashSagaExample example) {
     require(example.failure != null && example.failure.code == "E1155" && example.observedRecovery.status == "NotCommitted"
         && example.facts.reversal.cash.storedTrade == null && example.facts.reversal.record == null,
         "EXAMPLE_SAGA_INVENTED_INVERSE");
-    int lines = 0; for (CashPostingRecord posting : example.facts.reversal.cash.postings) { lines++; }
-    for (CashPostingRecord posting : example.facts.originalPostings) { lines++; }
+    int lines = 0; for (CashPostingRecord posting : example.facts.reversal.cash.postings) { lines+= 1; }
+    for (CashPostingRecord posting : example.facts.originalPostings) { lines+= 1; }
     require(lines == 0, "EXAMPLE_SAGA_ABSENT_LEDGER");
 }
-Scenario serial cashSagaAbsentCommitExampleRun(context CashSagaExample example) {
+Scenario cashSagaAbsentCommitExampleRun(context CashSagaExample example) {
     selectCashSagaAbsentCommit(example); executeCashSagaExample(example); verifyCashSagaAccount(example); verifyCashSagaAbsentCommit(example);
 }
 atomic calculate selectCashSagaRejectedRecovery(context CashSagaExample example) {
     example.prefix = "SOURCE-SAGA-REJECTED"; example.mode = 4; example.expectedVersion = 2; example.expectedBalance = 700;
 }
-Scenario serial cashSagaRejectedRecoveryExampleRun(context CashSagaExample example) {
+Scenario cashSagaRejectedRecoveryExampleRun(context CashSagaExample example) {
     selectCashSagaRejectedRecovery(example); executeCashSagaExample(example); verifyCashSagaPrimaryFailure(example);
     verifyCashSagaAccount(example); verifyCashSagaOriginal(example); verifyCashSagaRejectedRecovery(example);
 }
@@ -240,7 +240,7 @@ atomic check verifyCashSagaConfirmed(CashSagaExample example) {
     require(example.observedRecovery.status == "Confirmed" && example.observedRecovery.attempts == 3,
         "EXAMPLE_SAGA_RETRY_IDENTITY");
 }
-Scenario serial cashSagaRetryExampleRun(context CashSagaExample example) {
+Scenario cashSagaRetryExampleRun(context CashSagaExample example) {
     selectCashSagaRetry(example); executeCashSagaExample(example); verifyCashSagaPrimaryFailure(example);
     verifyCashSagaRejectedRecovery(example); verifyCashSagaOriginal(example);
     prepareCashSagaThawedAccount(example);
@@ -255,7 +255,7 @@ atomic calculate selectCashSagaCompletionFault(context CashSagaExample example) 
 }
 atomic check verifyCashSagaQueryRequired(CashSagaExample example) {
     int failures = 0;
-    for (String code : example.failure.suppressedCodes) { if (code == "EXAMPLE_SERVICE_FAULT") { failures++; } }
+    for (String code : example.failure.suppressedCodes) { if (code == "EXAMPLE_SERVICE_FAULT") { failures+= 1; } }
     require(failures == 1 && example.observedRecovery.status == "QueryRequired"
         && example.observedRecovery.code == "EXAMPLE_SERVICE_FAULT", "EXAMPLE_SAGA_COMPLETION_UNCERTAINTY");
 }
@@ -263,10 +263,10 @@ atomic check verifyCashSagaCompletionConfirmed(CashSagaExample example) {
     require(example.observedRecovery.status == "Confirmed" && example.observedRecovery.attempts == 2,
         "EXAMPLE_SAGA_COMPLETION_CONFIRMATION");
     int commits = 0;
-    for (CashAuditRecord audit : example.facts.history) { if (audit.event == "ReversalCommitted") { commits++; } }
+    for (CashAuditRecord audit : example.facts.history) { if (audit.event == "ReversalCommitted") { commits+= 1; } }
     require(commits == 1, "EXAMPLE_SAGA_SECOND_INVERSE");
 }
-Scenario serial cashSagaCompletionFaultExampleRun(context CashSagaExample example) {
+Scenario cashSagaCompletionFaultExampleRun(context CashSagaExample example) {
     selectCashSagaCompletionFault(example); executeCashSagaExample(example); verifyCashSagaPrimaryFailure(example);
     verifyCashSagaAccount(example); verifyCashSagaOriginal(example); verifyCashSagaInverse(example); verifyCashSagaQueryRequired(example);
     recoverCashSagaDeposit(example); observeCashSagaExample(example);

@@ -64,7 +64,7 @@ atomic check verifyDebtCashReversalExample(CashReversalExample example) {
         "EXAMPLE_DEBT_REVERSAL_NOT_COMMITTED");
     require(example.cash.observed.account.interestBase == 0 && example.cash.observed.accrual.state.normalProduct == 0,
         "EXAMPLE_DEBT_REVERSAL_BASE");
-    double expectedLedger = 52;
+    decimal expectedLedger = 52;
     if (example.cash.command.request.amount == 0.01) {
         require(example.cash.observed.eligibility.accountBalance == -0.019
             && example.cash.observed.account.overdraftInterest == 0.005
@@ -94,17 +94,17 @@ atomic check verifyDebtCashReversalExample(CashReversalExample example) {
     require(example.cash.storedTrade.settled.version == 1
         && example.cash.storedTrade.request.amount == example.cash.command.request.amount, "EXAMPLE_DEBT_CHANGED_ORIGINAL");
     int count = 0;
-    double debit = 0;
-    double credit = 0;
+    decimal debit = 0;
+    decimal credit = 0;
     for (CashPostingRecord posting : example.cash.postings) {
-        count++;
+        count+= 1;
         if (posting.line.side == "Debit") { debit += posting.line.amount; }
         else { credit += posting.line.amount; }
     }
     require(count == 8 && debit == expectedLedger && credit == expectedLedger, "EXAMPLE_DEBT_REVERSAL_LEDGER");
     require(example.cash.audit != null && example.cash.audit.event == "ReversalCommitted", "EXAMPLE_DEBT_REVERSAL_AUDIT");
 }
-Scenario serial submitDebtCashReversalExample(context CashReversalExample example) {
+Scenario submitDebtCashReversalExample(context CashReversalExample example) {
     alignCashReversalExampleKeys(example);
     serial { transaction quantum {
         seedCashExampleAccount(example.cash.seed);
@@ -118,7 +118,7 @@ Scenario serial submitDebtCashReversalExample(context CashReversalExample exampl
     observeCashReversalExample(example);
     verifyDebtCashReversalExample(example);
 }
-Scenario serial normalDebtCashReversalExample(context CashReversalExample example) {
+Scenario normalDebtCashReversalExample(context CashReversalExample example) {
     initializeCashReversalExample(example);
     prepareOrdinaryCashExample(example.cash);
     configureCrossBranchFeeExample(example.cash);
@@ -126,7 +126,7 @@ Scenario serial normalDebtCashReversalExample(context CashReversalExample exampl
     configureDebtCashReversalExample(example);
     submitDebtCashReversalExample(example);
 }
-Scenario serial badDebtCashReversalExample(context CashReversalExample example) {
+Scenario badDebtCashReversalExample(context CashReversalExample example) {
     initializeCashReversalExample(example);
     prepareOrdinaryCashExample(example.cash);
     configureCrossBranchFeeExample(example.cash);
@@ -135,7 +135,7 @@ Scenario serial badDebtCashReversalExample(context CashReversalExample example) 
     selectBadDebtCashReversalExample(example);
     submitDebtCashReversalExample(example);
 }
-Scenario serial fractionalCashReversalExample(context CashReversalExample example) {
+Scenario fractionalCashReversalExample(context CashReversalExample example) {
     initializeCashReversalExample(example);
     prepareOrdinaryCashExample(example.cash);
     configureCrossBranchFeeExample(example.cash);

@@ -2,12 +2,12 @@ domain bankdeposit;
 
 // Business inverse of the recorded financial movement. Dates, fees and journals use separate policies.
 Contract OriginalDepositMovement {
-    double amount;
-    double interestBaseDelta;
-    double interestPaid;
-    double collectionPaid;
-    double principalPaid;
-    double exposureDelta;
+    decimal amount;
+    decimal interestBaseDelta;
+    decimal interestPaid;
+    decimal collectionPaid;
+    decimal principalPaid;
+    decimal exposureDelta;
     int valueDate;
     String currency;
 }
@@ -23,13 +23,13 @@ atomic calculate describeOriginalDepositMovement(DepositRequest request, Deposit
     movement.currency = request.currency;
 }
 Contract DepositReversalAmountPlan {
-    double interestBase;
-    double overdraftInterest;
-    double collectionInterest;
-    double overdraftPrincipal;
-    double overdraftExposure;
-    double availableBalance;
-    double accountBalance;
+    decimal interestBase;
+    decimal overdraftInterest;
+    decimal collectionInterest;
+    decimal overdraftPrincipal;
+    decimal overdraftExposure;
+    decimal availableBalance;
+    decimal accountBalance;
 }
 atomic calculate prepareDepositReversalAccountUpdate(DepositAccount current, context DepositReversalAmountPlan plan,
     DepositAccount after) {
@@ -64,10 +64,10 @@ atomic check checkDepositReversalInvariant(DepositAccount current, context Origi
         - current.collectionInterest - current.overdraftPrincipal - original.amount, "REVERSAL_NET_BALANCE_INVARIANT");
 }
 // the legacy deposit program : inverse existence does not replace business eligibility.
-Role DepositReversalCapacity { boolean overdraftPermitted; double overdraftLimit; }
+Role DepositReversalCapacity { boolean overdraftPermitted; decimal overdraftLimit; }
 atomic check checkDepositReversalCapacity(DepositAccount current, context OriginalDepositMovement original,
     DepositReversalCapacity capacity) {
-    double available = max(0, current.interestBase - current.frozenAmount - current.authorizedAmount);
+    decimal available = max(0, current.interestBase - current.frozenAmount - current.authorizedAmount);
     require(original.amount <= available || (capacity.overdraftPermitted
         && capacity.overdraftLimit >= original.amount - available), "ES020");
 }
@@ -75,7 +75,7 @@ atomic check checkDepositReversalAccount(DepositAccount current, context Deposit
     require(plan.interestBase >= 0, "EN249");
     require(!(plan.interestBase > 0 && plan.overdraftPrincipal > 0 && plan.interestBase > current.frozenAmount), "EN177");
 }
-Scenario serial prepareDepositReversalAmounts(DepositAccount current, context OriginalDepositMovement original,
+Scenario prepareDepositReversalAmounts(DepositAccount current, context OriginalDepositMovement original,
     DepositReversalCapacity capacity, context DepositReversalAmountPlan plan) {
     checkOriginalDepositMovement(original);
     checkDepositReversalCapacity(current, original, capacity);
@@ -98,7 +98,7 @@ atomic check checkOriginalDepositSettlement(DepositAccount before, DepositAccoun
         && original.newAvailableBalance == max(0, after.interestBase - after.frozenAmount - after.authorizedAmount),
         "ORIGINAL_DEPOSIT_SETTLEMENT_MISMATCH");
 }
-Scenario serial prepareRecordedDepositReversal(DepositRequest request, DepositAccount before, DepositAccount after,
+Scenario prepareRecordedDepositReversal(DepositRequest request, DepositAccount before, DepositAccount after,
     context DepositPlan original, DepositAccount current, DepositReversalCapacity capacity,
     context OriginalDepositMovement movement, context DepositReversalAmountPlan plan) {
     checkOriginalDepositSettlement(before, after, original);
@@ -107,18 +107,18 @@ Scenario serial prepareRecordedDepositReversal(DepositRequest request, DepositAc
 }
 
 // Refund amount is an explicit business decision; there is no implicit refund policy.
-Role DepositReversalFeeDecision { double refundAmount; }
+Role DepositReversalFeeDecision { decimal refundAmount; }
 atomic check checkRecordedDepositLedger(DepositPostingLine[] recorded, DepositPostingLine[] actual) {
     int expected = 1;
     for (DepositPostingLine line : recorded) {
         require(line.slot == expected, "INVALID_RECORDED_DEPOSIT_POSTINGS");
-        expected++;
+        expected+= 1;
     }
     require(expected == 9, "INVALID_RECORDED_DEPOSIT_POSTINGS");
     expected = 1;
     for (DepositPostingLine line : actual) {
         require(line.slot == expected, "INVALID_ORIGINAL_DEPOSIT_POSTINGS");
-        expected++;
+        expected+= 1;
         for (DepositPostingLine evidence : recorded) {
             if (line.slot == evidence.slot) {
                 require(line.subject == evidence.subject && line.side == evidence.side && line.amount == evidence.amount,
@@ -154,7 +154,7 @@ atomic calculate assessOriginalDepositPostingLines(context DepositAccounting amo
             case 7: require(line.amount == fee.fee, "ORIGINAL_DEPOSIT_POSTING_AMOUNT_MISMATCH"); break;
             case 8: require(line.amount == fee.fee, "ORIGINAL_DEPOSIT_POSTING_AMOUNT_MISMATCH"); break;
         }
-        expected++;
+        expected+= 1;
     }
     require(expected == 9 && fee.fee >= 0, "INVALID_ORIGINAL_DEPOSIT_POSTINGS");
 }
@@ -166,7 +166,7 @@ atomic calculate calculateDepositReversalPostings(DepositPostingLine[] original,
     int expected = 1;
     for (DepositPostingLine line : reversed) {
         require(line.slot == expected, "INVALID_REVERSAL_POSTING_SLOTS");
-        expected++;
+        expected+= 1;
     }
     require(expected == 9, "INVALID_REVERSAL_POSTING_SLOTS");
     totals.debit = 0;
@@ -186,7 +186,7 @@ atomic calculate calculateDepositReversalPostings(DepositPostingLine[] original,
         else { totals.credit += line.amount; }
     }
 }
-Scenario serial prepareRecordedDepositReversalPostings(DepositRequest request, context DepositPlan original,
+Scenario prepareRecordedDepositReversalPostings(DepositRequest request, context DepositPlan original,
     context DepositFeePlan fee, DepositPostingLine[] recordedLines, DepositPostingLine[] originalLines, DepositReversalFeeDecision decision,
     context DepositAccounting amounts, context DepositPostingTotals originalTotals,
     DepositPostingLine[] reversed, context DepositPostingTotals totals) {

@@ -19,9 +19,9 @@ public class InterfaceGenerationTest {
                 Enum Fault { NOT_FOUND, FROZEN }
                 Entity Account short account { String number; String holder; }
                 atomic query readAccount(Account);
-                Scenario serial retrieve(Account) { readAccount(account); }
-                Scenario serial open(Account) { readAccount(account); }
-                Scenario serial close(Account) { readAccount(account); }
+                Scenario retrieve(Account) { readAccount(account); }
+                Scenario open(Account) { readAccount(account); }
+                Scenario close(Account) { readAccount(account); }
                 """);
         Files.writeString(sourceDir.resolve("bank.app"), """
                 domain bank;

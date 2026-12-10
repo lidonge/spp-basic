@@ -41,7 +41,7 @@ atomic check verifyBankWarningCashExample(BankQualificationCashExampleFacts exam
         "EXAMPLE_BANK_WARNING_ACCOUNT");
 }
 atomic calculate prepareBankWarningReplayExample(context BankQualificationCashExampleFacts example) {
-    example.originalReceipt = copy(example.fixture.cash.storedTrade);
+    example.originalReceipt = example.fixture.cash.storedTrade.copy;
     example.fixture.cash.command.operator.agencySigned = true;
     example.fixture.cash.command.attemptId = "SOURCE-BANK-WARN-REPLAY";
     example.fixture.cash.auditKey.attemptId = example.fixture.cash.command.attemptId;
@@ -54,13 +54,13 @@ atomic check verifyBankWarningReplayExample(BankQualificationCashExampleFacts ex
     require(example.fixture.cash.observed.version == 1 && example.fixture.cash.observed.eligibility.accountBalance == 700
         && example.fixture.cash.audit.event == "Replayed", "EXAMPLE_BANK_WARNING_REPLAY_UNCHANGED");
 }
-Scenario serial observeBankQualificationCashExample(context BankQualificationCashExampleFacts example) {
+Scenario observeBankQualificationCashExample(context BankQualificationCashExampleFacts example) {
     example.fixture.cash.observed = queryCashAccount(example.fixture.cash.observed);
     example.fixture.cash.storedTrade = lookupCashDepositTrade(example.fixture.cash.tradeKey);
     example.fixture.cash.postings = queryCashPostingRecords(example.fixture.cash.postingKey);
     example.fixture.cash.audit = lookupCashExampleAudit(example.fixture.cash.auditKey);
 }
-Scenario serial bankWarningCashExampleRun(context BankQualificationCashExampleFacts example) {
+Scenario bankWarningCashExampleRun(context BankQualificationCashExampleFacts example) {
     initializeBankQualificationCashExample(example);
     initializeCashReversalExample(example.fixture);
     prepareOrdinaryCashExample(example.fixture.cash);
@@ -104,7 +104,7 @@ atomic check verifyBankRejectedCashUnchangedExample(BankQualificationCashExample
     require(example.fixture.cash.observed.version == 0 && example.fixture.cash.observed.eligibility.accountBalance == 100
         && example.fixture.cash.storedTrade == null, "EXAMPLE_BANK_REJECTION_CHANGED_ACCOUNT_OR_TRADE");
     int count = 0;
-    for (CashPostingRecord posting : example.fixture.cash.postings) { count++; }
+    for (CashPostingRecord posting : example.fixture.cash.postings) { count+= 1; }
     require(count == 0, "EXAMPLE_BANK_REJECTION_POSTINGS");
 }
 atomic calculate prepareBankOperatorMismatchExample(context BankQualificationCashExampleFacts example) {
@@ -122,7 +122,7 @@ atomic check verifyBankOperatorMismatchExample(BankQualificationCashExampleFacts
     require(example.fixture.cash.audit != null && example.fixture.cash.audit.event == "Rejected"
         && example.fixture.cash.audit.code == "DEPOSIT_OPERATOR_CONTEXT_MISMATCH", "EXAMPLE_BANK_OPERATOR_MISMATCH_AUDIT");
 }
-Scenario serial bankRejectedCashExampleRun(context BankQualificationCashExampleFacts example) {
+Scenario bankRejectedCashExampleRun(context BankQualificationCashExampleFacts example) {
     initializeBankQualificationCashExample(example);
     initializeCashReversalExample(example.fixture);
     prepareOrdinaryCashExample(example.fixture.cash);

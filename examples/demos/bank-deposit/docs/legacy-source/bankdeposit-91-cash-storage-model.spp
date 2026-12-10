@@ -77,15 +77,15 @@ atomic calculate prepareCashAccountRecord(CashAccountRecord original, CashAccoun
     DepositAccrualInput afterAccrual, AgreementBand[] afterBands) {
     proposed.id = original.id;
     proposed.version = original.version + 1;
-    proposed.account = copy(afterAccount);
-    proposed.eligibility = copy(afterEligibility);
+    proposed.account = afterAccount.copy;
+    proposed.eligibility = afterEligibility.copy;
     proposed.eligibility.accountId = original.id;
-    proposed.control = copy(original.control);
-    proposed.product = copy(original.product);
-    proposed.feeParty = copy(original.feeParty);
-    proposed.accrual = copy(afterAccrual);
-    proposed.bands = copy(afterBands);
-    proposed.bankProfile = copy(original.bankProfile);
+    proposed.control = original.control.copy;
+    proposed.product = original.product.copy;
+    proposed.feeParty = original.feeParty.copy;
+    proposed.accrual = afterAccrual.copy;
+    proposed.bands = afterBands.copy;
+    proposed.bankProfile = original.bankProfile.copy;
 }
 atomic calculate prepareCashQuantumParticipants(CashAccountRecord original, AccountEligibility quantumAccount,
     CashQuantumClearing clearing) {
@@ -100,7 +100,7 @@ atomic check checkCashSettledQuantumBalance(CashAccountRecord proposed, AccountE
 }
 
 // Candidate account facts are verified inside the complete source transaction.
-Contract CashQuantumMovement { double amount; CashAccountRecord current; }
+Contract CashQuantumMovement { decimal amount; CashAccountRecord current; }
 atomic query <CashAccountRecord account> lookupCashAccountForCommit(CashAccountRecord key);
 atomic check checkCashAccountForCommit(CashAccountRecord expected, CashAccountRecord current) {
     require(current != null && current.id == expected.id && current.version == expected.version,

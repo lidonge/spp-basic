@@ -1,7 +1,7 @@
 domain bankdeposit;
 
 Contract DailyCashExample {
-    CashExample cash; int step; String expectedStatus; double expectedBalance; double expectedDaily;
+    CashExample cash; int step; String expectedStatus; decimal expectedBalance; decimal expectedDaily;
 }
 atomic calculate initializeDailyCashExample(context DailyCashExample example) {
     example.cash = new CashExample(); example.step = 1;
@@ -37,13 +37,13 @@ atomic check verifyDailyCashCommitExample(DailyCashExample example) {
             && example.cash.observed.eligibility.transferredToday == 0
             && example.cash.storedTrade.original.eligibility.cashDepositedToday == 600, "EXAMPLE_DAILY_ROLLOVER");
     }
-    int count = 0; double debit = 0; double credit = 0;
+    int count = 0; decimal debit = 0; decimal credit = 0;
     for (CashPostingRecord posting : example.cash.postings) {
-        count++; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
+        count+= 1; if (posting.line.side == "Debit") { debit += posting.line.amount; } else { credit += posting.line.amount; }
     }
     require(count == 8 && debit == example.cash.command.request.amount && credit == debit, "EXAMPLE_DAILY_LEDGER");
 }
-Scenario serial observeDailyCashExample(context DailyCashExample example) {
+Scenario observeDailyCashExample(context DailyCashExample example) {
     prepareDailyCashObservationExample(example);
     example.cash.observed = queryCashAccount(example.cash.observed);
     example.cash.audit = lookupCashExampleAudit(example.cash.auditKey);
@@ -60,7 +60,7 @@ atomic calculate selectNextDayDailyCashExample(context DailyCashExample example)
     example.cash.command.request.amount = 100; example.cash.command.day.date = 20261008; example.cash.command.request.valueDate = 20261008;
     example.expectedStatus = "Ready"; example.expectedBalance = 800; example.expectedDaily = 100;
 }
-Scenario serial dailyCashLifecycleExampleRun(context DailyCashExample example) {
+Scenario dailyCashLifecycleExampleRun(context DailyCashExample example) {
     initializeDailyCashExample(example); prepareOrdinaryCashExample(example.cash); selectDailyCashExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.cash.seed); } }
     executeCashDeposit(example.cash.command, example.cash.lifecycle); observeDailyCashExample(example);

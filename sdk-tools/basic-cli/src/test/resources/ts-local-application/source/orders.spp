@@ -15,7 +15,7 @@ atomic calculate recordRollback(Entry) {
     Entry.quantity = -1;
 }
 
-Scenario serial placeEntry(Entry) {
+Scenario placeEntry(Entry) {
     transaction {
         insertEntry;
         requireQuantity;
@@ -24,7 +24,7 @@ Scenario serial placeEntry(Entry) {
     }
 }
 
-readonly Scenario serial readEntry(Entry) {
+readonly Scenario readEntry(Entry) {
     findEntry;
 }
 
@@ -47,6 +47,6 @@ atomic calculate classifyStatus(EntryClassification) {
     }
 }
 
-readonly Scenario serial classifyEntry(EntryClassification) {
+readonly Scenario classifyEntry(EntryClassification) {
     classifyStatus;
 }

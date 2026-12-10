@@ -3,7 +3,7 @@ Contract DatedAgreementExampleFacts {
     BankDate start; BankDate end; AgreementTerm term; BankDate clippedStart; BankDate clippedEnd;
     InterestCalendar calendar; InterestPeriod normal; InterestPeriod overlap; AgreementPolicy policy;
     AgreementBand[] bands; AgreementProduct result; CashFailureFacts failure;
-    int expectedDays; int expectedStart; int expectedEnd; double expectedNormal; double expectedBand;
+    int expectedDays; int expectedStart; int expectedEnd; decimal expectedNormal; decimal expectedBand;
 }
 atomic calculate initializeDatedAgreementExample(context DatedAgreementExampleFacts example) {
     example.start = new BankDate(); example.start.encoded = 20261001;
@@ -15,7 +15,7 @@ atomic calculate initializeDatedAgreementExample(context DatedAgreementExampleFa
     example.policy = new AgreementPolicy(); example.policy.mode = "2"; example.policy.currency = "CNY"; example.policy.enabled = true;
     AgreementBand[] bands = new AgreementBand[] {new AgreementBand(), new AgreementBand(), new AgreementBand(), new AgreementBand(), new AgreementBand()};
     int slot = 5;
-    for (AgreementBand band : bands) { band.slot = slot; band.threshold = slot * 100; slot--; }
+    for (AgreementBand band : bands) { band.slot = slot; band.threshold = slot * 100; slot-= 1; }
     example.bands = bands;
 }
 atomic check verifyDatedAgreementExample(DatedAgreementExampleFacts example) {
@@ -69,7 +69,7 @@ atomic calculate configureInvalidDatedAgreementExample(context DatedAgreementExa
     example.term.effectiveDate = 20260230; example.term.cancelDate = 0; example.normal.amount = 10;
     for (AgreementBand band : example.bands) { band.threshold = 0; }
 }
-Scenario serial datedAgreementExampleRun(context DatedAgreementExampleFacts example) {
+Scenario datedAgreementExampleRun(context DatedAgreementExampleFacts example) {
     initializeDatedAgreementExample(example);
     configureDatedAgreementCase01(example);
     calculateDatedAgreement(example.start, example.end, example.term, example.clippedStart, example.clippedEnd, example.calendar, example.normal, example.overlap, example.policy, example.bands, example.result);

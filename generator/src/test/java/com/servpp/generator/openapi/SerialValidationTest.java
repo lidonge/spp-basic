@@ -32,7 +32,7 @@ public class SerialValidationTest {
             domain ledger;
             Contract Voucher short voucher { String voucherCode; String branch; String reference; int seqNo; boolean rejected; long total; }
             atomic update storeVoucher(Voucher);
-            Scenario serial record(Voucher) { transaction { storeVoucher; } }
+            Scenario record(Voucher) { transaction { storeVoucher; } }
             """;
 
     /** Declarations go before the tables block; the table body holds the auto declarations. */

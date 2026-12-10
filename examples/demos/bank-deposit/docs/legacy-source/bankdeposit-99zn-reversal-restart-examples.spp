@@ -7,11 +7,11 @@ Contract ReversalRestartExample {
 atomic check verifyReversalRestartStoredHistory(ReversalFaultExample example) {
     int count = 0;
     for (CashAuditRecord audit : example.history) {
-        count++; require(audit.event == "ReversalCommitted" && audit.attemptId == example.prefix + "-FIRST", "EXAMPLE_REV_RESTART_INITIAL_EVENT");
+        count+= 1; require(audit.event == "ReversalCommitted" && audit.attemptId == example.prefix + "-FIRST", "EXAMPLE_REV_RESTART_INITIAL_EVENT");
     }
     require(count == 1, "EXAMPLE_REV_RESTART_INITIAL_HISTORY");
 }
-Scenario serial reversalRestartSetupExampleRun(context ReversalFaultExample example) {
+Scenario reversalRestartSetupExampleRun(context ReversalFaultExample example) {
     selectRestartReversalExample(example); seedReversalFaultBusiness(example);
     executeCashReversal(example.reversal.command, example.reversal.lifecycle);
     observeReversalFaultBusiness(example); verifyReversalFaultIndependentBusiness(example);
@@ -38,7 +38,7 @@ atomic check verifyReversalRestartLaterAccount(ReversalRestartExample example) {
     require(example.facts.reversal.record.settled.version == 3 && example.facts.reversal.record.settled.eligibility.accountBalance == 200
         && example.facts.reversal.link.version == 1 && example.facts.reversal.link.reversalId == example.facts.prefix + "-R",
         "EXAMPLE_REV_RESTART_RECEIPT_CHANGED");
-    int lines = 0; for (CashPostingRecord posting : example.facts.reversal.cash.postings) { lines++; }
+    int lines = 0; for (CashPostingRecord posting : example.facts.reversal.cash.postings) { lines+= 1; }
     require(lines == 8, "EXAMPLE_REV_RESTART_REPEATED_LEDGER");
 }
 atomic check verifyReversalRestartReplayResult(ReversalRestartExample example) {
@@ -62,9 +62,9 @@ atomic check verifyReversalRestartIdentityRejected(ReversalRestartExample exampl
 atomic check verifyReversalRestartResolvedHistory(ReversalRestartExample example) {
     int count = 0; int committed = 0; int replayed = 0; int rejected = 0;
     for (CashAuditRecord audit : example.facts.history) {
-        count++; if (audit.event == "ReversalCommitted") { committed++; }
-        if (audit.event == "ReversalReplayed") { replayed++; }
-        if (audit.event == "ReversalRejected") { rejected++; require(audit.code == "DEPOSIT_REQUEST_ID_REUSED", "EXAMPLE_REV_RESTART_REJECTION_CODE"); }
+        count+= 1; if (audit.event == "ReversalCommitted") { committed+= 1; }
+        if (audit.event == "ReversalReplayed") { replayed+= 1; }
+        if (audit.event == "ReversalRejected") { rejected+= 1; require(audit.code == "DEPOSIT_REQUEST_ID_REUSED", "EXAMPLE_REV_RESTART_REJECTION_CODE"); }
     }
     require(count == 4 && committed == 1 && replayed == 1 && rejected == 2, "EXAMPLE_REV_RESTART_RESOLVED_HISTORY");
 }
@@ -79,7 +79,7 @@ atomic check verifyReversalRestartDuplicateRejected(ReversalRestartExample examp
         && example.duplicate == null && example.duplicateAudit != null && example.duplicateAudit.event == "ReversalRejected"
         && example.duplicateAudit.code == "ORIGINAL_DEPOSIT_ALREADY_REVERSED", "EXAMPLE_REV_RESTART_DUPLICATE_ALLOWED");
 }
-Scenario serial reversalRestartResumeExampleRun(context ReversalRestartExample example) {
+Scenario reversalRestartResumeExampleRun(context ReversalRestartExample example) {
     initializeReversalRestartExample(example); selectRestartReversalExample(example.facts); prepareReversalFaultFacts(example.facts);
     observeReversalFaultBusiness(example.facts); verifyReversalFaultIndependentBusiness(example.facts);
     verifyReversalFaultCommitted(example.facts); verifyReversalRestartStoredHistory(example.facts);

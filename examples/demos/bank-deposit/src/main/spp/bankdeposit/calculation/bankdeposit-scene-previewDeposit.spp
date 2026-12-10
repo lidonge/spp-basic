@@ -1,6 +1,6 @@
 domain bankdeposit;
 
-Scenario serial previewDeposit(DepositRequest, DepositAccount, DepositPlan) {
+Scenario previewDeposit(DepositRequest, DepositAccount, DepositPlan) {
     checkKernelInput;
     calculateDepositPlan;
     checkPlan;

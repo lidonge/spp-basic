@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial approveShopReturn(Buyer, Merchant, StockLine[], ShopOrder, ReturnRefundAgreement) {
+Scenario approveShopReturn(Buyer, Merchant, StockLine[], ShopOrder, ReturnRefundAgreement) {
     checkBuyerCredential;
     initializeReturnRefundAgreement;
 

@@ -6,18 +6,18 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class BusinessCalculationSemanticsTest {
-    private static final String ROLE = "domain rules; Enum Fault { bad, rejected, INVALID } Role Values { double a; double b; boolean allowed; String label; } ";
+    private static final String ROLE = "domain rules; Enum Fault { BAD, REJECTED, INVALID } Role Values { decimal a; decimal b; boolean allowed; String label; } ";
     @Test public void mathRequiresScalarNumbersAndPreservesDeclaredNames() throws Exception {
         String source = """
                 domain rules;
-                Role Values { Date start; Date finish; BigDecimal value; BigDecimal[] values; String abs; }
+                Role Values { Date start; Date finish; decimal value; decimal[] values; String abs; }
                 """;
         for (var test : java.util.Map.of(
                 "v.start ^ 2", "DATE", "2 ^ (3 days)", "QUANTITY",
                 "(v.finish - v.start).ln", "SPAN", "v.start ^ (1/3)", "DATE",
-                "v.start.round(2)", "DATE", "v.value.clamp(v.start, 3)", "DATE",
-                "v.values.sign", "scalar NUMBER", "|v.values|", "scalar NUMBER",
-                "|v.abs|", "STRING", "|true || false|", "BOOLEAN").entrySet()) {
+                "v.value.clamp(v.start, 3)", "DATE",
+                "v.values.sign", "scalar NUMBER", "(v.values).abs", "scalar NUMBER",
+                "v.abs.abs", "STRING", "(true || false).abs", "BOOLEAN").entrySet()) {
             var errors = compile(source + "atomic calculate math(Values v) { v.value = " + test.getKey() + "; }")
                     .validateAppDeclarations();
             assertTrue(test + " " + errors, errors.stream()
@@ -27,7 +27,7 @@ public class BusinessCalculationSemanticsTest {
                 atomic calculate math(Values v) {
                     int e = 2;
                     if (v.abs == "OK") { v.value = e ^ 3; }
-                    v.value = v.value.abs.clamp(1, 3).round(0);
+                    v.value = v.value.abs.clamp(1, 3).roundHalfEven(0);
                 }
                 """);
         assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
@@ -83,7 +83,7 @@ public class BusinessCalculationSemanticsTest {
         assertTrue(compile(source + calculation.formatted("Rejection(result.code, result.code)"))
                 .validateAppDeclarations().stream()
                 .anyMatch(error -> error.contains("Enum Rejection requires one String argument.")));
-        for (String argument : java.util.List.of("1", "true", "'X'", "null", "result", "result.codes", "result.reason")) {
+        for (String argument : java.util.List.of("1", "true", "null", "result", "result.codes", "result.reason")) {
             var domain = compile(source + calculation.formatted("Rejection(" + argument + ")"));
             assertTrue(argument, domain.validateAppDeclarations().stream()
                     .anyMatch(error -> error.contains("Enum Rejection requires one scalar String argument.")));
@@ -110,7 +110,7 @@ public class BusinessCalculationSemanticsTest {
     @Test public void asciiIntegerTextHasDistinctBooleanAndExactNumericResults() throws Exception {
         var domain = compile("""
                 domain rules;
-                Enum Fault { INVALID_TEXT } Role Text { String digits; BigDecimal(30,0) value; boolean valid; }
+                Enum Fault { INVALID_TEXT } Role Text { String digits; decimal(30,0) value; boolean valid; }
                 atomic calculate decode(Text text) {
                     text.valid = isAsciiDigits(text.digits);
                     if (text.valid) { text.value = parseUnsignedInteger(text.digits); }
@@ -133,7 +133,7 @@ public class BusinessCalculationSemanticsTest {
                     + "atomic calculate decode(Values v) { v.a = " + name + "(); }"));
             for (String args : java.util.List.of("v.label, v.label", "v.a", "v.allowed", "v", "v.labels")) {
                 String assignment = name.equals("isAsciiDigits") ? "v.allowed" : "v.a";
-                var domain = compile("domain rules; Role Values { double a; boolean allowed; String label; String[] labels; } "
+                var domain = compile("domain rules; Role Values { decimal a; boolean allowed; String label; String[] labels; } "
                         + "atomic calculate decode(Values v) { " + assignment + " = " + name + "(" + args + "); }");
                 assertFalse(name + "(" + args + ")", domain.validateAppDeclarations().isEmpty());
             }
@@ -152,8 +152,8 @@ public class BusinessCalculationSemanticsTest {
     @Test public void sameFactsRequiresMatchingDeclaredParticipantsOrCollectionDimensions() throws Exception {
         String source = """
                 domain rules;
-                Enum Fault { CHANGED } Role Evidence { double value; }
-                Role Other { double value; }
+                Enum Fault { CHANGED } Role Evidence { decimal value; }
+                Role Other { decimal value; }
                 Contract Work { Evidence expected; Evidence actual; Evidence[] oldRows; Evidence[] newRows; Other secondary; }
                 """;
         String check = "atomic check compare(Work work) { require(%s, Fault.CHANGED); }";
@@ -210,13 +210,13 @@ public class BusinessCalculationSemanticsTest {
     @Test public void mathematicalAndLogicalBodiesUseExistingServiceKinds() throws Exception {
         SppDomain domain = compile(ROLE + """
                 atomic calculate decide(Values v) {
-                    v.a = roundHalfUp(v.b * 2 + 5, 2);
+                    v.a = (v.b * 2 + 5).roundHalfUp(2);
                     v.allowed = v.a > 0 && !(v.b == 0);
                     if (v.allowed) { v.a += 1; }
-                    else { if (v.b < 0) { v.a = abs(v.b); } }
+                    else { if (v.b < 0) { v.a = v.b.abs; } }
                     v.label = v.allowed ? "yes" : "no";
                 }
-                atomic check checkValues(Values v) { require(v.allowed, Fault.rejected); }
+                atomic check checkValues(Values v) { require(v.allowed, Fault.REJECTED); }
                 """);
         assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
         assertTrue(((SppService) domain.getSppClass("Decide")).hasBusinessImplementation());
@@ -233,8 +233,8 @@ public class BusinessCalculationSemanticsTest {
                 "atomic calculate decide(Values v) { v.allowed = v.a && v.b; }",
                 "atomic calculate decide(Values v) { v.a = min(v.b); }",
                 "atomic calculate decide(Values v) { v.a = javaMethod(v.b); }",
-                "atomic calculate decide(double v) { v = 1; }",
-                "atomic calculate decide(Values v) { v.a = v.b++; }",
+                "atomic calculate decide(decimal v) { v = 1; }",
+                "atomic calculate decide(Values v) { v.a = v.b+= 1; }",
                 "atomic calculate decide(Values v) { v.a = (v.b = 1); }"
         }) {
             SppDomain domain = compile(ROLE + source);
@@ -256,7 +256,7 @@ public class BusinessCalculationSemanticsTest {
     @Test public void inheritedRoleFieldsResolveBeforeValidation() throws Exception {
         SppDomain domain = compile("""
                 domain rules;
-                Entity Source { double a; }
+                Entity Source { decimal a; }
                 Role Values { }
                 take Source as Values { takeall; mapsame; }
                 atomic calculate decide(Values v) { v.a = v.a + 1; }
@@ -267,8 +267,8 @@ public class BusinessCalculationSemanticsTest {
     @Test public void functionNamesRemainValidBusinessFieldNamesAndEnumsUseDeclaredValues() throws Exception {
         SppDomain domain = compile("""
                 domain rules;
-                Enum Status { Pending:"pending", Cancelled:"cancelled" }
-                Role Values { double min; double max; Status status; boolean allowed; }
+                Enum Status { PENDING:"pending", CANCELLED:"cancelled" }
+                Role Values { decimal min; decimal max; Status status; boolean allowed; }
                 atomic calculate decide(Values v) {
                     v.min = min(v.min, v.max);
                     v.allowed = v.status == "pending";
@@ -278,7 +278,7 @@ public class BusinessCalculationSemanticsTest {
         assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
         SppDomain invalid = compile("""
                 domain rules;
-                Enum Status { Pending }
+                Enum Status { PENDING }
                 Role Values { Status status; }
                 atomic calculate decide(Values v) { v.status = "missing"; }
                 """);
@@ -286,7 +286,7 @@ public class BusinessCalculationSemanticsTest {
                 .anyMatch(error -> error.contains("Unknown value")));
         SppDomain wrongWireValue = compile("""
                 domain rules;
-                Enum Status { Enabled:"E" }
+                Enum Status { ENABLED:"E" }
                 Role Values { Status status; }
                 atomic calculate decide(Values v) { v.status = "Enabled"; }
                 """);
@@ -296,7 +296,7 @@ public class BusinessCalculationSemanticsTest {
     @Test public void controlScopeAndJumpErrorsAreDiagnosed() throws Exception {
         for (String body : new String[] {
                 "break;", "continue;", "while (v.a) { break; }",
-                "for (int i=0; i<2; i++) {} v.a=i;",
+                "for (int i=0; i<2; i+= 1) {} v.a=i;",
                 "if (true) { int n=1; } v.a=n;",
                 "int n=1; int n=2;", "int v=1;",
                 "int n=true;", "switch (v.allowed) { default: break; }",
@@ -307,7 +307,7 @@ public class BusinessCalculationSemanticsTest {
     }
 
     @Test public void checkServicesMayComputeLocalsButCannotMutateParticipantAliases() throws Exception {
-        SppDomain valid = compile(ROLE + "atomic check decide(Values v) { int total=0; for (int i=0; i<3; i++) total+=i; require(total==3, Fault.bad); }");
+        SppDomain valid = compile(ROLE + "atomic check decide(Values v) { int total=0; for (int i=0; i<3; i+= 1) total+=i; require(total==3, Fault.BAD); }");
         assertTrue(valid.validateAppDeclarations().toString(), valid.validateAppDeclarations().isEmpty());
         SppDomain invalid = compile(ROLE + "atomic check decide(Values v) { Values alias=v; alias.a=1; }");
         assertFalse(invalid.validateAppDeclarations().isEmpty());
@@ -318,17 +318,17 @@ public class BusinessCalculationSemanticsTest {
     }
 
     @Test public void switchEnumLabelsResolveDeclaredNames() throws Exception {
-        String declarations = "domain rules; Enum Status { Pending:\"pending\", Accepted:\"accepted\",\"A\" } Role Values { Status status; double a; } ";
+        String declarations = "domain rules; Enum Status { PENDING:\"pending\", ACCEPTED:\"accepted\",\"A\" } Role Values { Status status; decimal a; } ";
         SppDomain domain = compile(declarations
-                + "atomic calculate decide(Values v) { switch (v.status) { case Pending: v.a=1; break; case Status.Accepted: v.a=2; break; default: v.a=0; } }");
+                + "atomic calculate decide(Values v) { switch (v.status) { case PENDING: v.a=1; break; case Status.ACCEPTED: v.a=2; break; default: v.a=0; } }");
         assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
         SppDomain repeated = compile(declarations
-                + "atomic calculate decide(Values v) { switch (v.status) { case Accepted: break; case \"A\": break; } }");
+                + "atomic calculate decide(Values v) { switch (v.status) { case ACCEPTED: break; case \"A\": break; } }");
         assertTrue(repeated.validateAppDeclarations().stream().anyMatch(error -> error.contains("Duplicate switch case")));
     }
 
     @Test public void stringConcatenationKeepsStringTypeAndConvertsNumbersLikeJava() throws Exception {
-        String declarations="domain rules; Role Names { String prefix; String suffix; String key; double amount; } ";
+        String declarations="domain rules; Role Names { String prefix; String suffix; String key; decimal amount; } ";
         var valid=compile(declarations+"atomic calculate concatenate(Names n) { n.key = n.prefix + n.suffix + \"-ID\"; }");
         assertTrue(valid.validateAppDeclarations().toString(),valid.validateAppDeclarations().isEmpty());
         var numeric=compile(declarations+"atomic calculate concatenate(Names n) { n.key = n.prefix + n.amount; }");
@@ -341,7 +341,7 @@ public class BusinessCalculationSemanticsTest {
 
     @Test public void appQuantumImplementationIsNotMistakenForAnSppBody() throws Exception {
         for (boolean sppBody : new boolean[]{false, true}) {
-            SppDomain domain = compile("domain rules; Role Wallet { quantum double balance; } "
+            SppDomain domain = compile("domain rules; Role Wallet { quantum decimal balance; } "
                     + "quantum update transfer(Wallet debit, Wallet credit) "
                     + (sppBody ? "{ debit.balance -= 1; credit.balance += 1; }" : ";"));
             Path app = Files.createTempFile("quantum-app-body", ".app");
@@ -359,11 +359,11 @@ public class BusinessCalculationSemanticsTest {
         for (String mode : java.util.List.of("DOWN", "UP", "HALF_UP", "HALF_DOWN", "HALF_EVEN", "CEILING", "FLOOR")) {
             SppDomain domain = compile("""
                     domain rules;
-                    Entity Ledger { BigDecimal(15,2,%1$s) amount; }
-                    Contract Agreement { BigDecimal(15,2,%1$s) amount; }
-                    Role Values { quantum BigDecimal(15,2,%1$s) balance; BigDecimal(15,2,%1$s) amount; }
+                    Entity Ledger { decimal(15,2,%1$s) amount; }
+                    Contract Agreement { decimal(15,2,%1$s) amount; }
+                    Role Values { quantum decimal(15,2,%1$s) balance; decimal(15,2,%1$s) amount; }
                     atomic calculate decide(Values v) {
-                        BigDecimal(18,6,%1$s) rate = 1 / 3, previous = rate;
+                        decimal(18,6,%1$s) rate = 1 / 3, previous = rate;
                         v.amount = previous;
                     }
                     """.formatted(mode));
@@ -377,8 +377,8 @@ public class BusinessCalculationSemanticsTest {
         }
         var invalid = compile("""
                 domain rules;
-                Role Values { BigDecimal(15,2,UNNECESSARY) amount; }
-                atomic calculate decide(Values v) { BigDecimal(15,2,BOGUS) rate; }
+                Role Values { decimal(15,2,UNNECESSARY) amount; }
+                atomic calculate decide(Values v) { decimal(15,2,BOGUS) rate; }
                 """).validateAppDeclarations();
         for (String mode : java.util.List.of("UNNECESSARY", "BOGUS"))
             assertTrue(invalid.toString(), invalid.stream().anyMatch(error -> error.contains("Unsupported numeric rounding mode " + mode)));
@@ -387,14 +387,14 @@ public class BusinessCalculationSemanticsTest {
     @Test public void numericWarningsTrackExpressionAndCompoundScales() throws Exception {
         SppDomain domain = compile("""
                 domain rules;
-                Role Values { BigDecimal(15,2) amount; BigDecimal(15,3) rate; }
+                Role Values { decimal(15,2) amount; decimal(15,3) rate; }
                 atomic calculate decide(Values v) {
-                    BigDecimal(15,2) local = v.amount / 3;
+                    decimal(15,2) local = v.amount / 3;
                     v.amount = local * v.rate;
                     v.amount += v.rate;
                     v.amount /= 3;
                     v.amount = local + 1.25;
-                    v.amount = roundDown(v.amount / 3, 2);
+                    v.amount = (v.amount / 3).roundDown(2);
                 }
                 """);
         assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
@@ -407,7 +407,7 @@ public class BusinessCalculationSemanticsTest {
     @Test public void quantumWritesRequireTransfersAtTheAssignmentSite() throws Exception {
         String model = "domain rules; Role Wallet { quantum int balance; int copy; }\n";
         for (String update : java.util.List.of("a.balance = 0", "a.balance += 1", "a.balance -= 1",
-                "++a.balance", "a.balance--", "a.balance *= 2", "a.balance /= 2", "a.balance %= 2")) {
+                "a.balance *= 2", "a.balance /= 2", "a.balance %= 2")) {
             for (String kind : java.util.List.of("atomic calculate", "atomic check", "quantum update")) {
                 var errors = compile(model + kind + " change(Wallet a) {\n" + update + "; }").validateBusinessCalculations();
                 assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains(".spp:3:1 [P0-a]") && e.contains("a -> b : x")));
@@ -421,14 +421,14 @@ public class BusinessCalculationSemanticsTest {
 
     @Test public void queryCallsAreRejectedAtTheCallSite() throws Exception {
         String model = "domain rules; Role Row { int value; } atomic query read(Row r);\n";
-        for (String prefix : java.util.List.of("", "while (true) ", "for (int i=0; i<2; i++) ")) {
+        for (String prefix : java.util.List.of("", "while (true) ", "for (int i=0; i<2; i+= 1) ")) {
             var errors = compile(model + "atomic calculate load(Row r) { " + prefix + "\nread(r); }").validateBusinessCalculations();
             assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains(".spp:3:1 [data-access]") && e.contains("array query")));
         }
         var implicit = compile(model + "atomic calculate load(Row r) { while (true) {\nfindRow(r); } }").validateBusinessCalculations();
         assertTrue(implicit.toString(), implicit.stream().anyMatch(e -> e.contains(".spp:3:1 [data-access]") && e.contains("array query")));
-        assertTrue(compile(model + "Scenario serial preview(Row r) { read(r); }").validateScenarioCalls().isEmpty());
-        assertThrows(java.io.IOException.class, () -> compile(model + "Scenario serial preview(Row r) { while (true) { read(r); } }"));
+        assertTrue(compile(model + "Scenario preview(Row r) { read(r); }").validateScenarioCalls().isEmpty());
+        assertThrows(java.io.IOException.class, () -> compile(model + "Scenario preview(Row r) { while (true) { read(r); } }"));
     }
 
     @Test public void onlyEnumExpressionsSupplyRejectionCodes() throws Exception {
@@ -444,12 +444,12 @@ public class BusinessCalculationSemanticsTest {
     @Test public void rejectNestedServiceCallsButAllowCalculateComposition() throws Exception {
         String model = "domain rules; Role Row { int value; }\n"
                 + "atomic calculate twice(Row r) { r.value *= 2; }\n"
-                + "atomic check ready(Row r);\nScenario serial preview(Row r) { ready(r); }\n";
+                + "atomic check ready(Row r);\nScenario preview(Row r) { ready(r); }\n";
         for (String call : java.util.List.of("ready", "preview")) {
             var errors = compile(model + "atomic calculate compose(Row r) {\n" + call + "(r); }").validateBusinessCalculations();
             assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains(".spp:6:1 [service-call]")));
         }
-        var nested = compile(model + "Scenario serial outer(Row r) {\npreview(r); }").validateAppDeclarations();
+        var nested = compile(model + "Scenario outer(Row r) {\npreview(r); }").validateAppDeclarations();
         assertTrue(nested.toString(), nested.stream().anyMatch(e -> e.contains(".spp:6:1 [service-call]")));
         assertTrue(compile(model + "atomic calculate compose(Row r) { twice(r); }").validateBusinessCalculations().isEmpty());
     }

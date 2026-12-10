@@ -6,14 +6,14 @@ Enum OrderFailure { FOK_SHORT }
 
 Entity MarketAccount short market {
     String(16) symbol;
-    quantum BigDecimal(30,10) cash;
+    quantum decimal(30,10) cash;
     BookQueue[] bids ordered by price unique;
     BookQueue[] asks ordered by price unique;
     QueueItem[] fresh;
 }
 
 Role BookQueue {
-    BigDecimal(30,10) price;
+    decimal(30,10) price;
     QueueItem[] items ordered by acceptNo;
     retire when items.length == 0;
 }
@@ -24,12 +24,12 @@ Role QueueItem {
     long acceptTs;
     OrderSide side;
     TimeInForce tif;
-    BigDecimal(8,6) makerRate;
-    BigDecimal(8,6) takerRate;
+    decimal(8,6) makerRate;
+    decimal(8,6) takerRate;
     PayPosition pay;
     ReceivePosition receive;
-    quantum BigDecimal(30,10) qty;
-    quantum BigDecimal(30,10) claim;
+    quantum decimal(30,10) qty;
+    quantum decimal(30,10) claim;
     retire when qty == 0 && claim == 0;
 }
 
@@ -37,52 +37,52 @@ Contract OrderRequest short request {
     business("Public order identifier") String(64) orderId;
     long acceptNo;
     long acceptTs;
-    BigDecimal(30,10) price;
-    BigDecimal(30,10) quantity;
+    decimal(30,10) price;
+    decimal(30,10) quantity;
     TimeInForce tif;
 }
 
 Contract CancelRequest short cancellation {
     business("Public order identifier") String(64) orderId;
-    BigDecimal(30,10) price;
+    decimal(30,10) price;
     OrderSide side;
 }
 
 Contract TraderContract short rates {
-    BigDecimal(8,6) makerRate;
-    BigDecimal(8,6) takerRate;
+    decimal(8,6) makerRate;
+    decimal(8,6) takerRate;
 }
 
 Role PayPosition short pay {
     String(64) account;
-    quantum BigDecimal(30,10) balance;
+    quantum decimal(30,10) balance;
 }
 Role ReceivePosition short receive {
     String(64) account;
-    quantum BigDecimal(30,10) balance;
+    quantum decimal(30,10) balance;
 }
 Role FeeBaseAccount short feeBase {
     String(64) account;
-    quantum BigDecimal(30,10) balance;
+    quantum decimal(30,10) balance;
 }
 Role FeeQuoteAccount short feeQuote {
     String(64) account;
-    quantum BigDecimal(30,10) balance;
+    quantum decimal(30,10) balance;
 }
 Role Market short config { int baseScale; int quoteScale; }
 
 Role Fill {
     business("Buyer order identifier") String(64) bidId;
     business("Seller order identifier") String(64) askId;
-    BigDecimal(30,10) price;
-    BigDecimal(30,10) quantity;
-    BigDecimal(30,10) buyerFee;
-    BigDecimal(30,10) sellerFee;
+    decimal(30,10) price;
+    decimal(30,10) quantity;
+    decimal(30,10) buyerFee;
+    decimal(30,10) sellerFee;
 }
 
 Role MatchReport short report {
     Fill[] fills;
-    BigDecimal(30,10) remaining;
+    decimal(30,10) remaining;
 }
 
 Role CancelTicket short ticket { String(64) cancelled; }
@@ -145,10 +145,10 @@ quantum update reconcile(Market, MarketAccount, FeeBaseAccount, FeeQuoteAccount,
                     if (bid.qty == 0) { continue; }
                     boolean bidFirst = bid.acceptTs < ask.acceptTs
                         || (bid.acceptTs == ask.acceptTs && bid.acceptNo < ask.acceptNo);
-                    BigDecimal p = bidFirst ? bl.price : al.price;
-                    BigDecimal q = min(-bid.qty, ask.qty);
-                    BigDecimal buyerFee = roundUp(q * (bidFirst ? bid.makerRate : bid.takerRate), config.baseScale);
-                    BigDecimal sellerFee = roundUp(q * p * (bidFirst ? ask.takerRate : ask.makerRate), config.quoteScale);
+                    decimal p = bidFirst ? bl.price : al.price;
+                    decimal q = min(-bid.qty, ask.qty);
+                    decimal buyerFee = (q * (bidFirst ? bid.makerRate : bid.takerRate)).roundUp(config.baseScale);
+                    decimal sellerFee = (q * p * (bidFirst ? ask.takerRate : ask.makerRate)).roundUp(config.quoteScale);
                     ask.qty -> bid.qty : q;
                     bid.claim -> bid.receive.balance : q - buyerFee;
                     bid.claim -> feeBase.balance : buyerFee;
@@ -171,7 +171,7 @@ quantum update reconcile(Market, MarketAccount, FeeBaseAccount, FeeQuoteAccount,
         }
     }
     QueueItem latest = market.fresh.last;
-    if (latest != null) { report.remaining = abs(latest.qty); }
+    if (latest != null) { report.remaining = latest.qty.abs; }
     market.fresh = new QueueItem[] {};
 }
 
@@ -179,7 +179,7 @@ quantum update cancelOrder(CancelRequest, MarketAccount, CancelTicket) {
     BookQueue level = (cancellation.side == OrderSide.BUY ? market.bids : market.asks)[price == cancellation.price].first;
     QueueItem item = level.items[orderId == cancellation.orderId].first;
     if (item.side == OrderSide.BUY) {
-        BigDecimal remaining = -item.qty;
+        decimal remaining = -item.qty;
         item.claim -> item.qty : remaining;
         market.cash -> item.pay.balance : remaining * level.price;
         level.items = level.items - item;
@@ -195,7 +195,7 @@ atomic check verifyFull(MatchReport) {
     require(report.remaining == 0, OrderFailure.FOK_SHORT);
 }
 
-Scenario serial fillOrKill(OrderRequest, TraderContract, PayPosition, ReceivePosition,
+Scenario fillOrKill(OrderRequest, TraderContract, PayPosition, ReceivePosition,
         MarketAccount, Market, FeeBaseAccount, FeeQuoteAccount, MatchReport) {
     transaction {
         recordBuy(request, rates, pay, receive, market) bounds { pay.balance: [null, null]; };

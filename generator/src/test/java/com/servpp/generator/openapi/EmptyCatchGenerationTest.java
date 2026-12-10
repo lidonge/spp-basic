@@ -15,7 +15,7 @@ public class EmptyCatchGenerationTest {
                 domain rules;
                 Contract Facts { int value; }
                 atomic update write(Facts facts);
-                Scenario serial run(Facts facts) {
+                Scenario run(Facts facts) {
                     try { transaction { write(facts); } } catch (Facts facts) { }
                 }
                 """);

@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial reserveShopPet(Buyer, Goods, StockLine[], PetReservationAgreement) {
+Scenario reserveShopPet(Buyer, Goods, StockLine[], PetReservationAgreement) {
     checkBuyerCredential;
     checkGoodsCredential;
     checkReservationQuantity;
@@ -38,7 +38,7 @@ Scenario serial reserveShopPet(Buyer, Goods, StockLine[], PetReservationAgreemen
     }
 }
 
-Scenario serial readShopReservation(PetReservationAgreement) {
+Scenario readShopReservation(PetReservationAgreement) {
     findPetReservationAgreement;
     identify(petReservationAgreement);
 }

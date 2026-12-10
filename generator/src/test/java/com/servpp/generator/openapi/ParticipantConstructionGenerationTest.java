@@ -18,7 +18,7 @@ public class ParticipantConstructionGenerationTest {
                 atomic calculate construct(Holder) {
                     h.value = new DateValue();
                     h.dates = new DateValue[] { new DateValue(), null };
-                    DateValue[] copiedDates = copy(h.dates);
+                    DateValue[] copiedDates = h.dates.copy;
                     h.dates = copiedDates;
                     DateValue local = new DateValue();
                     local.encoded = 20240229;

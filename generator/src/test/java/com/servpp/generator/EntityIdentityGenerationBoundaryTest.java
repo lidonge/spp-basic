@@ -26,12 +26,12 @@ public class EntityIdentityGenerationBoundaryTest {
                 atomic calculate prepareRegistration(Person, RegistrationAgreement) {
                     registrationAgreement.applicant = person;
                 }
-                Scenario serial refresh(Person) { findPerson; }
-                Scenario serial revise(Person, RegistrationAgreement) {
+                Scenario refresh(Person) { findPerson; }
+                Scenario revise(Person, RegistrationAgreement) {
                     prepareRegistration;
                     transaction { updatePerson; insertRegistrationAgreement; }
                 }
-                Scenario serial register(Person, AccountHolder, RegistrationAgreement) {
+                Scenario register(Person, AccountHolder, RegistrationAgreement) {
                     prepareRegistration;
                     transaction { insertPerson; insertAccountHolder; insertRegistrationAgreement; }
                 }

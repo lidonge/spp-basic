@@ -28,7 +28,7 @@ atomic calculate initializeCashDepositLifecycle(CashDepositCommand command, cont
     require(command.request.amount != null, "MISSING_AMOUNT");
     lifecycle.requestRecord = new CashDepositRequestRecord();
     lifecycle.requestRecord.id = command.id;
-    lifecycle.requestRecord.command = copy(command);
+    lifecycle.requestRecord.command = command.copy;
     lifecycle.recordedTrade = new CashDepositTrade();
     lifecycle.recordedTrade.id = command.id;
     lifecycle.execution = new CashDepositExecution();
@@ -53,29 +53,29 @@ atomic calculate describeCashDepositReplay(CashDepositCommand command, CashDepos
     context CashDepositExecution execution) {
     require(recorded.original != null && recorded.settled != null, "MISSING_DEPOSIT_COMMITTED_FACTS");
     execution.status = "Committed";
-    execution.original = copy(recorded.original);
-    execution.proposed = copy(recorded.settled);
-    execution.trade = copy(recorded);
+    execution.original = recorded.original.copy;
+    execution.proposed = recorded.settled.copy;
+    execution.trade = recorded.copy;
     execution.work = new CashDepositWork();
-    execution.work.admission = copy(recorded.admission);
-    execution.work.fee = copy(recorded.fee);
-    execution.work.plan = copy(recorded.plan);
-    execution.work.lines = copy(recorded.lines);
-    execution.work.accrual = copy(recorded.accrual);
-    execution.work.increments = copy(recorded.increments);
-    execution.work.notices = copy(recorded.notices);
+    execution.work.admission = recorded.admission.copy;
+    execution.work.fee = recorded.fee.copy;
+    execution.work.plan = recorded.plan.copy;
+    execution.work.lines = recorded.lines.copy;
+    execution.work.accrual = recorded.accrual.copy;
+    execution.work.increments = recorded.increments.copy;
+    execution.work.notices = recorded.notices.copy;
     execution.audit = new CashAuditRecord();
     execution.audit.attemptId = command.attemptId;
     execution.audit.tradeId = command.id;
     execution.audit.accountId = command.accountId;
     execution.audit.event = "Replayed";
     execution.audit.code = "";
-    execution.audit.deposit = copy(recorded);
+    execution.audit.deposit = recorded.copy;
 }
 atomic calculate prepareConcurrentCashReceiptQuery(CashDepositCommand command, context CashDepositLifecycle lifecycle) {
     lifecycle.recordedTrade = new CashDepositTrade(); lifecycle.recordedTrade.id = command.id;
 }
-Scenario serial executeCashDepositUnchecked(CashDepositCommand command, context CashDepositLifecycle lifecycle) {
+Scenario executeCashDepositUnchecked(CashDepositCommand command, context CashDepositLifecycle lifecycle) {
     initializeCashDepositLifecycle(command, lifecycle);
     serial { transaction quantum {
         storeCashDepositRequestIfAbsent(lifecycle.requestRecord);
@@ -101,7 +101,7 @@ Scenario serial executeCashDepositUnchecked(CashDepositCommand command, context 
     }
 }
 
-Scenario serial executeCashDeposit(CashDepositCommand command, context CashDepositLifecycle lifecycle) {
+Scenario executeCashDeposit(CashDepositCommand command, context CashDepositLifecycle lifecycle) {
     try { executeCashDepositUnchecked(command, lifecycle); }
     catch (CashFailureFacts lifecycle.failure) {
         if (command.attemptId != null && command.attemptId != "") {

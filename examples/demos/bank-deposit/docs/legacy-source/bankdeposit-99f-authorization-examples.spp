@@ -20,7 +20,7 @@ atomic check verifyPendingAuthorizationExample(CashExample example) {
         && example.observed.eligibility.cashDepositedToday == 0, "EXAMPLE_PENDING_CHANGED_ACCOUNT");
     require(example.storedTrade == null, "EXAMPLE_PENDING_HAS_TRADE");
     int count = 0;
-    for (CashPostingRecord posting : example.postings) { count++; }
+    for (CashPostingRecord posting : example.postings) { count+= 1; }
     require(count == 0, "EXAMPLE_PENDING_HAS_POSTINGS");
     require(example.audit != null && example.audit.event == "PendingAuthorization", "EXAMPLE_PENDING_AUDIT");
     if (example.command.authorizationPolicy.tellerLimit == 1000) {
@@ -29,7 +29,7 @@ atomic check verifyPendingAuthorizationExample(CashExample example) {
         require(example.lifecycle.execution.work.admission.requiredLevel == "A", "EXAMPLE_UPDATED_AUTH_LEVEL");
     }
 }
-Scenario serial observePendingAuthorizationExample(context CashExample example) {
+Scenario observePendingAuthorizationExample(context CashExample example) {
     example.observed = queryCashAccount(example.observed);
     example.storedTrade = lookupCashDepositTrade(example.tradeKey);
     example.postings = queryCashPostingRecords(example.postingKey);
@@ -53,10 +53,10 @@ atomic check verifyAuthorizedCommitExample(CashExample example) {
         && example.observed.eligibility.cashDepositedToday == 1500, "EXAMPLE_AUTH_COMMIT_BALANCE");
     require(example.audit != null && example.audit.event == "Committed", "EXAMPLE_AUTH_COMMIT_AUDIT");
     int count = 0;
-    double debit = 0;
-    double credit = 0;
+    decimal debit = 0;
+    decimal credit = 0;
     for (CashPostingRecord posting : example.postings) {
-        count++;
+        count+= 1;
         if (posting.line.side == "Debit") { debit += posting.line.amount; }
         else { credit += posting.line.amount; }
     }
@@ -66,11 +66,11 @@ atomic calculate prepareAuthorizationHistoryExample(context CashExample example)
 atomic check verifyAuthorizationHistoryExample(CashExample example) {
     int count = 0; int pending = 0; int committed = 0;
     for (CashAuditRecord audit : example.history) {
-        count++; if (audit.event == "PendingAuthorization") { pending++; } if (audit.event == "Committed") { committed++; }
+        count+= 1; if (audit.event == "PendingAuthorization") { pending+= 1; } if (audit.event == "Committed") { committed+= 1; }
     }
     require(count == 3 && pending == 2 && committed == 1, "EXAMPLE_AUTH_ATTEMPT_HISTORY");
 }
-Scenario serial authorizationCashExample(context CashExample example) {
+Scenario authorizationCashExample(context CashExample example) {
     prepareOrdinaryCashExample(example);
     configureAuthorizationExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.seed); } }

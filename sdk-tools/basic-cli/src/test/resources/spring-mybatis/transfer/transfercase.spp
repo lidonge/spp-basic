@@ -2,38 +2,38 @@ domain transfercase;
 
 Entity DebitAccount short debit {
     business("Source account number") String accountId;
-    quantum BigDecimal(18,2) balance;
+    quantum decimal(18,2) balance;
 }
 
 Entity CreditAccount short credit {
     business("Destination account number") String accountId;
-    quantum BigDecimal(18,2) balance;
+    quantum decimal(18,2) balance;
 }
 
 Contract Payment short payment {
-    BigDecimal(18,2) gross;
-    BigDecimal(18,2) amount;
+    decimal(18,2) gross;
+    decimal(18,2) amount;
 }
 
 atomic calculate calculateAmount(Payment) {
-    payment.amount = |payment.gross| * 0.9;
+    payment.amount = payment.gross.abs * 0.9;
 }
 
 quantum update moveBalance(DebitAccount, CreditAccount, Payment) {
     debit.balance -> credit.balance : payment.amount;
 }
 
-readonly Scenario serial previewPayment(Payment) {
+readonly Scenario previewPayment(Payment) {
     calculateAmount;
 }
 
-Scenario serial submitPayment(DebitAccount, CreditAccount, Payment) {
+Scenario submitPayment(DebitAccount, CreditAccount, Payment) {
     transaction {
         moveBalance bounds { debit.balance: [0, null]; credit.balance: [null, 100]; };
     }
 }
 
-Scenario serial openAccounts(DebitAccount, CreditAccount, Payment) {
+Scenario openAccounts(DebitAccount, CreditAccount, Payment) {
     transaction {
         insertDebitAccount;
         insertCreditAccount;

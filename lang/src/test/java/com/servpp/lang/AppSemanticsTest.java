@@ -73,7 +73,7 @@ public class AppSemanticsTest {
     public void textStorageRequiresAnExactPhysicalNumericBinding() throws Exception {
         String spp = """
                 domain creditcommerce;
-                Role Evidence { business("id business credential") String id; double value; int count; boolean active; }
+                Role Evidence { business("id business credential") String id; long value; int count; boolean active; }
                 """;
         String app = """
                 domain creditcommerce;
@@ -82,7 +82,7 @@ public class AppSemanticsTest {
                 """;
         SppDomain exact = compileDomain(spp, app, """
                 domain creditcommerce;
-                phy { numeric Evidence.value as BigDecimal; numeric int as BigInteger; }
+                phy { numeric Evidence.value as decimal; numeric int as BigInteger; }
                 """);
         assertTrue(exact.validateAppDeclarations().toString(), exact.validateAppDeclarations().isEmpty());
         SppDomain primitive = compileDomain(spp, app);
@@ -90,20 +90,20 @@ public class AppSemanticsTest {
                 .filter(error -> error.contains("declares type String but APP table column")).count());
         SppDomain overridden = compileDomain(spp, app, """
                 domain creditcommerce;
-                phy { numeric double as BigDecimal; numeric Evidence.value as double; numeric int as BigInteger; }
+                phy { numeric decimal as decimal; numeric Evidence.value as decimal; numeric int as BigInteger; }
                 """);
         assertTrue(overridden.validateAppDeclarations().toString(), overridden.validateAppDeclarations().stream()
                 .anyMatch(error -> error.contains("column value declares type String")));
         SppDomain booleanColumn = compileDomain(spp, app.replace("count = String(100) count_text;",
                 "active = String(100) active_text;"), """
                 domain creditcommerce;
-                phy { numeric double as BigDecimal; }
+                phy { numeric decimal as decimal; }
                 """);
         assertTrue(booleanColumn.validateAppDeclarations().toString(), booleanColumn.validateAppDeclarations().stream()
                 .anyMatch(error -> error.contains("column active declares type String")));
         SppDomain unsupported = compileDomain(spp, app, """
                 domain creditcommerce;
-                phy { numeric double as Unsupported; numeric int as BigInteger; }
+                phy { numeric decimal as Unsupported; numeric int as BigInteger; }
                 """);
         assertTrue(unsupported.validateAppDeclarations().toString(), unsupported.validateAppDeclarations().stream()
                 .anyMatch(error -> error.contains("Unsupported PHY numeric representation Unsupported")));
@@ -253,8 +253,8 @@ public class AppSemanticsTest {
     public void appQuantumStoreDeclaresGlobalQuantumAttributes() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; double usedCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal usedCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain creditcommerce;
@@ -277,7 +277,7 @@ public class AppSemanticsTest {
     public void appQuantumStoreMustDeclareAtLeastOneAttribute() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -299,7 +299,7 @@ public class AppSemanticsTest {
     public void appQuantumStoreMustReferenceQuantumFields() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; double usedCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal usedCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -332,8 +332,8 @@ public class AppSemanticsTest {
     public void appQuantumStoreMustOwnEachQuantumFieldExactlyOnce() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain creditcommerce;
@@ -359,8 +359,8 @@ public class AppSemanticsTest {
     public void quantumResourcesMustUseAttributesFromAppQuantumStore() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain creditcommerce;
@@ -392,7 +392,7 @@ public class AppSemanticsTest {
     public void phyQuantumStoreConfigMustReferenceAppQuantumStore() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -421,7 +421,7 @@ public class AppSemanticsTest {
 
         SppDomain defaultReference = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -447,7 +447,7 @@ public class AppSemanticsTest {
 
         SppDomain blankDefaultReference = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -474,7 +474,7 @@ public class AppSemanticsTest {
     public void phyQuantumStoreAdapterDefinesPhysicalQuantumStore() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -515,7 +515,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
                 Entity CreditAccount{ quantum long availableCredit; }
-                Entity Inventory{ quantum double availableQty; }
+                Entity Inventory{ quantum decimal availableQty; }
                 atomic update reserveInventory(CreditAccount account, Inventory inventory);
                 """, """
                 domain creditcommerce;
@@ -565,7 +565,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
                 Entity CreditAccount{ quantum long availableCredit; }
-                Entity Inventory{ quantum double availableQty; }
+                Entity Inventory{ quantum decimal availableQty; }
                 atomic update reserveInventory(CreditAccount account, Inventory inventory);
                 """, """
                 domain creditcommerce;
@@ -625,8 +625,8 @@ public class AppSemanticsTest {
     public void phyLocalBackendAndQuantumStoreCanUseSeparatePhysicalStores() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain creditcommerce;
@@ -684,7 +684,7 @@ public class AppSemanticsTest {
     public void phyDeploymentMustDefinePhysicalAdapterForEveryAppQuantumStore() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -714,7 +714,7 @@ public class AppSemanticsTest {
     public void phyJdbcQuantumStoreAdapterMustDefineRuntimeConfig() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -750,7 +750,7 @@ public class AppSemanticsTest {
     public void phyJdbcQuantumStoreAdapterRejectsUnsupportedJournalStoreImplementation() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -785,7 +785,7 @@ public class AppSemanticsTest {
     public void phyQuantumStoreAdapterMustReferenceAppStoreAndSupportedAdapter() throws Exception {
         SppDomain domain = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -826,8 +826,8 @@ public class AppSemanticsTest {
     public void phyLogicalQuantumServiceAdapterRequiresServiceSideReversalContract() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -874,8 +874,8 @@ public class AppSemanticsTest {
     private List<String> quantumServiceSecurityErrors(String protocol, String endpoint, String extraConfig) throws Exception {
         return compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -926,8 +926,8 @@ public class AppSemanticsTest {
     public void phyQuantumServiceProtocolSelectsItsReversalContract() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -972,7 +972,7 @@ public class AppSemanticsTest {
 
         SppDomain unsupported = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -996,7 +996,7 @@ public class AppSemanticsTest {
 
         SppDomain mixedProtocol = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -1032,8 +1032,8 @@ public class AppSemanticsTest {
     public void phyQuantumStoreContractConfigAcceptsDeploymentPlaceholders() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -1066,8 +1066,8 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -1112,8 +1112,8 @@ public class AppSemanticsTest {
 
         SppDomain blankDefaults = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -1159,8 +1159,8 @@ public class AppSemanticsTest {
     public void phyQuantumServiceAdapterValidatesTimeoutMillis() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 Role Inventory{ quantum int availableQty; quantum int lockedQty; }
                 Role BlankTimeoutProbe{ quantum int probeQty; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
@@ -1222,8 +1222,8 @@ public class AppSemanticsTest {
     public void phyQuantumServiceAdapterValidatesEndpointPlaceholders() throws Exception {
         SppDomain domain = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -1274,8 +1274,8 @@ public class AppSemanticsTest {
     public void phyTccObjectStoreMustBindBackendSupportingTccAndQuantum() throws Exception {
         SppDomain unbound = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -1305,8 +1305,8 @@ public class AppSemanticsTest {
 
         SppDomain unsupportedBackend = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -1343,8 +1343,8 @@ public class AppSemanticsTest {
 
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -1376,8 +1376,8 @@ public class AppSemanticsTest {
 
         SppDomain shorthandBackend = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -1473,7 +1473,7 @@ public class AppSemanticsTest {
                 domain creditcommerce;
                 Entity Product{ business("productId business credential") String productId; }
                 Entity Store{ business("storeId business credential") String storeId; }
-                Enum GoodsStatus{ OnSale,OffSale }
+                Enum GoodsStatus{ ON_SALE,OFF_SALE }
                 atomic query queryProduct(Product product);
                 """, """
                 domain creditcommerce;
@@ -1518,7 +1518,7 @@ public class AppSemanticsTest {
     public void appTableDeclarationsRejectNonBusinessTargetTypes() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain creditcommerce;
-                Enum GoodsStatus{ OnSale,OffSale }
+                Enum GoodsStatus{ ON_SALE,OFF_SALE }
                 atomic query queryStatus();
                 """, """
                 domain creditcommerce;
@@ -1612,8 +1612,8 @@ public class AppSemanticsTest {
     public void appTableDeclarationsRejectQuantumFieldsAsPrimaryOrForeignKeys() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain creditcommerce;
-                Entity CreditAccount{ quantum double availableCredit; double usedCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal usedCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 atomic query queryCredit(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -1705,7 +1705,7 @@ public class AppSemanticsTest {
         SppDomain valid = compileDomain("""
                 domain creditcommerce;
                 Entity Customer{ business("customerId business credential") String customerId; }
-                Entity CreditAccount{ Customer customer; double creditLimit; }
+                Entity CreditAccount{ Customer customer; decimal creditLimit; }
                 atomic query queryCreditAccount(CreditAccount account);
                 """, """
                 domain creditcommerce;
@@ -1982,7 +1982,7 @@ public class AppSemanticsTest {
         SppDomain invalid = compileDomain("""
                 domain creditcommerce;
                 Entity Product{ business("productId business credential") String productId; }
-                Enum GoodsStatus{ OnSale,OffSale }
+                Enum GoodsStatus{ ON_SALE,OFF_SALE }
                 Role Goods{ business("skuId business credential") String skuId; Product product; }
                 atomic query queryGoods(Goods goods);
                 """, """
@@ -2124,7 +2124,7 @@ public class AppSemanticsTest {
                     table GOODS(Goods){
                         primarykey String rowId;
                         notnull String(120) displayName;
-                        notnull double(12, 3) saleAmount;
+                        notnull decimal(12, 3) saleAmount;
                         notnull decimal(19, 4) discountAmount;
                     }
                 }
@@ -2172,7 +2172,7 @@ public class AppSemanticsTest {
                     table GOODS(Goods){
                         primarykey String rowId;
                         null String displayName;
-                        notnull double saleAmount;
+                        notnull decimal saleAmount;
                     }
                 }
                 scope{ local{ queryGoods; } }
@@ -2190,7 +2190,7 @@ public class AppSemanticsTest {
                     table GOODS(Goods){
                         primarykey primarykey String rowId;
                         null null String displayName;
-                        notnull notnull double saleAmount;
+                        notnull notnull decimal saleAmount;
                         null notnull String externalCode;
                     }
                 }
@@ -2469,7 +2469,7 @@ public class AppSemanticsTest {
     public void appMapperDeclarationsValidateSqlTypePrecisionAndScale() throws Exception {
         SppDomain valid = compileDomain("""
                 domain creditcommerce;
-                Role Goods{ business("skuId business credential") String skuId; double saleAmount; decimal discountAmount; }
+                Role Goods{ business("skuId business credential") String skuId; decimal saleAmount; decimal discountAmount; }
                 atomic query queryGoods(Goods goods);
                 """, """
                 domain creditcommerce;
@@ -2478,7 +2478,7 @@ public class AppSemanticsTest {
                 }
                 map GOODS{
                     skuId = String(120) sku_id;
-                    saleAmount = double(12, 3) sale_amount;
+                    saleAmount = decimal(12, 3) sale_amount;
                     discountAmount = decimal(19, 4) discount_amount;
                 }
                 scope{ local{ queryGoods; } }
@@ -2488,7 +2488,7 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain creditcommerce;
-                Role Goods{ business("skuId business credential") String skuId; int quantity; DateTime createdAt; }
+                Role Goods{ business("skuId business credential") String skuId; int quantity; Date createdAt; }
                 atomic query queryGoods(Goods goods);
                 """, """
                 domain creditcommerce;
@@ -2504,7 +2504,7 @@ public class AppSemanticsTest {
                 """);
 
         List<String> errors = invalid.validateAppMapperDeclarations();
-        assertEquals(errors.toString(), 3, errors.size());
+        assertEquals(errors.toString(), 4, errors.size());
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
                 "Mapper GOODS column skuId with type String cannot declare scale")));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains(
@@ -2783,8 +2783,8 @@ public class AppSemanticsTest {
                 Role Goods{ business("skuId business credential") String skuId; }
                 take Product as Goods;
                 Role Inventory{ quantum int availableQty; int lockedQty; }
-                Entity CreditAccount{ Customer customer; quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ Customer customer; quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 Contract SalesOrder{ String orderNo; Customer buyer; CreditAccount account; OrderAmount amount; }
                 atomic query queryCustomer(Customer customer);
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
@@ -3122,7 +3122,7 @@ public class AppSemanticsTest {
                 Contract SalesOrder{ String orderNo; Customer buyer; }
                 atomic query queryCustomer(Customer customer);
                 atomic update openSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     queryCustomer(order.buyer);
                     transaction{
                         openSalesOrder(order);
@@ -3175,7 +3175,7 @@ public class AppSemanticsTest {
     public void appServicesMustImplementLocalScopeServices() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity OrderAmount{ double payableAmount; }
+                Entity OrderAmount{ decimal payableAmount; }
                 atomic update calculateAmount(OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3194,7 +3194,7 @@ public class AppSemanticsTest {
 
         SppDomain unscopedImplementation = compileDomain("""
                 domain commerce;
-                Entity OrderAmount{ double payableAmount; }
+                Entity OrderAmount{ decimal payableAmount; }
                 atomic update calculateAmount(OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3208,7 +3208,7 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity OrderAmount{ double payableAmount; }
+                Entity OrderAmount{ decimal payableAmount; }
                 atomic update calculateAmount(OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3422,7 +3422,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 Role Inventory{ int availableQty; int lockedQty; }
                 atomic query queryInventory(Inventory inventory);
-                Scenario serial submitOrder(Inventory inventory){ transaction{} }
+                Scenario submitOrder(Inventory inventory){ transaction{} }
                 """, """
                 domain commerce;
                 scope{
@@ -3566,8 +3566,8 @@ public class AppSemanticsTest {
     public void transactionResourceIdsMustUseStableModesAndQuantumAttributeSets() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 quantum update releaseCredit(CreditAccount account, OrderAmount amount);
                 """, """
@@ -3589,10 +3589,10 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 Role OrderAmount{
-                    quantum double occupiedAmount;
-                    quantum double capturedAmount;
+                    quantum decimal occupiedAmount;
+                    quantum decimal capturedAmount;
                 }
                 Role Inventory{ int availableQty; int lockedQty; }
                 atomic update reserveInventory(Inventory inventory);
@@ -3635,8 +3635,8 @@ public class AppSemanticsTest {
     public void declaredQuantumServicesMustUseQuantumAppMode() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 quantum update releaseCredit(CreditAccount account, OrderAmount amount);
                 """, """
@@ -3658,8 +3658,8 @@ public class AppSemanticsTest {
 
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3681,8 +3681,8 @@ public class AppSemanticsTest {
     public void quantumResourceMustBindAtomicUpdateAndWriteDeclaredAttributes() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3707,8 +3707,8 @@ public class AppSemanticsTest {
 
         SppDomain missingWrite = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3735,8 +3735,8 @@ public class AppSemanticsTest {
 
         SppDomain noQuantumWrite = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3758,7 +3758,7 @@ public class AppSemanticsTest {
 
         SppDomain duplicateAttribute = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -3786,7 +3786,7 @@ public class AppSemanticsTest {
 
         SppDomain singleAttribute = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -3812,8 +3812,8 @@ public class AppSemanticsTest {
 
         SppDomain queryResource = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic query queryCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -3835,8 +3835,8 @@ public class AppSemanticsTest {
 
         SppDomain inaccessibleAttribute = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; double payableAmount; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal payableAmount; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 quantum update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -3868,8 +3868,8 @@ public class AppSemanticsTest {
     public void quantumResourcesMustStayWithinOneAppQuantumStore() throws Exception {
         SppDomain domain = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; double payableAmount; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal payableAmount; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3909,8 +3909,8 @@ public class AppSemanticsTest {
     public void quantumResourceAssignmentsMustExposeConservationDirectionsWhenKnown() throws Exception {
         SppDomain sameDirection = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; double adjustment; }
-                Role OrderAmount{ quantum double occupiedAmount; double adjustment; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal adjustment; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal adjustment; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3938,8 +3938,8 @@ public class AppSemanticsTest {
 
         SppDomain sameDirectionAssignment = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; double adjustment; }
-                Role OrderAmount{ quantum double occupiedAmount; double adjustment; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal adjustment; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal adjustment; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3967,8 +3967,8 @@ public class AppSemanticsTest {
 
         SppDomain complexAssignment = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; double adjustment; }
-                Role OrderAmount{ quantum double occupiedAmount; double adjustment; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal adjustment; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal adjustment; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -3993,8 +3993,8 @@ public class AppSemanticsTest {
 
         SppDomain resetToZero = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; double adjustment; }
-                Role OrderAmount{ quantum double occupiedAmount; double adjustment; }
+                Entity CreditAccount{ quantum decimal availableCredit; decimal adjustment; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal adjustment; }
                 quantum update releaseCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -4305,14 +4305,14 @@ public class AppSemanticsTest {
         SppDomain crossTypeReservation = compileDomain("""
                 domain commerce;
                 Role Inventory{ int availableQty; }
-                Entity CreditAccount{ double availableCredit; }
+                Entity CreditAccount{ decimal availableCredit; }
                 atomic update reserveInventory(Inventory inventory);
                 """, """
                 domain commerce;
                 tables entities{
                     table CREDIT_ACCOUNT(CreditAccount){
                         primarykey(CreditAccount.availableCredit);
-                        null double usedCredit;
+                        null decimal usedCredit;
                     }
                 }
                 scope{
@@ -4490,10 +4490,10 @@ public class AppSemanticsTest {
     public void snapshotRulesCanDeclarePersistenceTiming() throws Exception {
         SppDomain domain = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -4521,7 +4521,7 @@ public class AppSemanticsTest {
     public void snapshotRulesCanDeclareTransactionEvidence() throws Exception {
         SppDomain domain = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -4559,7 +4559,7 @@ public class AppSemanticsTest {
     public void transactionSnapshotRequiresTraceHeader() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -4581,7 +4581,7 @@ public class AppSemanticsTest {
 
         SppDomain inheritedTrace = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -4605,7 +4605,7 @@ public class AppSemanticsTest {
         SppDomain remoteOnly = compileDomain("""
                 domain pricing;
                 Entity Product{ business("productId business credential") String productId; }
-                Entity PriceQuote{ business("quoteId business credential") String quoteId; double amount; }
+                Entity PriceQuote{ business("quoteId business credential") String quoteId; decimal amount; }
                 atomic query queryPricing(Product product, PriceQuote priceQuote);
                 """, """
                 domain pricing;
@@ -4627,9 +4627,9 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain pricing;
-                Entity Product{ business("productId business credential") String productId; quantum double availableQty; }
-                Entity PriceQuote{ business("quoteId business credential") String quoteId; quantum double amount; }
-                Entity PriceBudget{ business("budgetId business credential") String budgetId; quantum double availableAmount; }
+                Entity Product{ business("productId business credential") String productId; quantum decimal availableQty; }
+                Entity PriceQuote{ business("quoteId business credential") String quoteId; quantum decimal amount; }
+                Entity PriceBudget{ business("budgetId business credential") String budgetId; quantum decimal availableAmount; }
                 atomic query queryPricing(Product product, PriceQuote priceQuote);
                 atomic update auditPricing(PriceQuote quote);
                 atomic update updatePricing(PriceQuote quote);
@@ -4706,7 +4706,7 @@ public class AppSemanticsTest {
     public void remoteCompensationMustUseExplicitRemoteScopeServices() throws Exception {
         SppDomain valid = compileDomain("""
                 domain pricing;
-                Entity PriceQuote{ business("quoteId business credential") String quoteId; double amount; }
+                Entity PriceQuote{ business("quoteId business credential") String quoteId; decimal amount; }
                 atomic update reservePricing(PriceQuote quote);
                 atomic update releasePricing(PriceQuote quote);
                 """, """
@@ -4739,7 +4739,7 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain pricing;
-                Entity PriceQuote{ business("quoteId business credential") String quoteId; double amount; }
+                Entity PriceQuote{ business("quoteId business credential") String quoteId; decimal amount; }
                 atomic query queryPricing(PriceQuote quote);
                 atomic update reservePricing(PriceQuote quote);
                 atomic update reserveMissingPricing(PriceQuote quote);
@@ -4814,7 +4814,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 Entity Customer{ business("customerId business credential") String customerId; String name; }
                 atomic update updateCustomer(Customer customer);
-                Scenario serial submitCustomer(Customer customer){ transaction{} }
+                Scenario submitCustomer(Customer customer){ transaction{} }
                 """, """
                 domain commerce;
                 scope{
@@ -5278,7 +5278,7 @@ public class AppSemanticsTest {
                 take Product as Goods;
                 Role Inventory{ quantum int availableQty; int safeQty; }
                 take Store, Goods as Inventory;
-                Role CreditAccount{ quantum double availableCredit; }
+                Role CreditAccount{ quantum decimal availableCredit; }
                 take Customer as CreditAccount;
                 atomic query queryGoods(Goods goods);
                 atomic query queryInventory(Inventory inventory);
@@ -5340,7 +5340,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomainWithRepository("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; }
-                Role CreditAccount{ quantum double availableCredit; }
+                Role CreditAccount{ quantum decimal availableCredit; }
                 take Customer as CreditAccount;
                 atomic update reserveCredit(CreditAccount account);
                 """, """
@@ -5568,7 +5568,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; }
-                Entity CreditAccount{ Customer customer; double availableCredit; }
+                Entity CreditAccount{ Customer customer; decimal availableCredit; }
                 atomic query queryCreditAccount(CreditAccount account);
                 """, """
                 domain commerce;
@@ -5599,7 +5599,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; String phoneNo; }
-                Entity CreditAccount{ Customer customer; double availableCredit; }
+                Entity CreditAccount{ Customer customer; decimal availableCredit; }
                 """, """
                 domain commerce;
                 tables entities{
@@ -5705,7 +5705,7 @@ public class AppSemanticsTest {
                 Contract SalesOrder{ String orderNo; Buyer buyer; }
                 atomic query queryCustomer(Customer customer);
                 atomic update openSalesOrder(SalesOrder order, Buyer buyer);
-                Scenario serial submitOrder(SalesOrder order, Buyer buyer){
+                Scenario submitOrder(SalesOrder order, Buyer buyer){
                     transaction{ openSalesOrder(order, buyer); }
                 }
                 """, """
@@ -5927,7 +5927,7 @@ public class AppSemanticsTest {
         SppDomain strict = compileDomain("""
                 domain commerce;
                 Role Goods{ business("skuId business credential") String skuId; }
-                Role SalesItem{ int requestedQty; double unitPrice; double lineAmount; }
+                Role SalesItem{ int requestedQty; decimal unitPrice; decimal lineAmount; }
                 take Goods as SalesItem;
                 Contract SalesOrder{ SalesItem[] lines; }
                 """, """
@@ -5972,7 +5972,7 @@ public class AppSemanticsTest {
         SppDomain strict = compileDomain("""
                 domain commerce;
                 Role Goods{ business("skuId business credential") String skuId; }
-                Role SalesItem{ int requestedQty; double unitPrice; double lineAmount; }
+                Role SalesItem{ int requestedQty; decimal unitPrice; decimal lineAmount; }
                 take Goods as SalesItem;
                 Contract SalesOrder{ String orderNo; SalesItem[] lines; }
                 """, """
@@ -6031,11 +6031,11 @@ public class AppSemanticsTest {
                     CreditAccount account;
                     SalesItem[] lines;
                     int totalQuantity;
-                    double goodsAmount;
-                    double discountAmount;
-                    quantum double occupiedAmount;
-                    quantum double capturedAmount;
-                    double payableAmount;
+                    decimal goodsAmount;
+                    decimal discountAmount;
+                    quantum decimal occupiedAmount;
+                    quantum decimal capturedAmount;
+                    decimal payableAmount;
                 }
                 """, """
                 domain commerce;
@@ -6206,7 +6206,7 @@ public class AppSemanticsTest {
                 Contract SalesOrder{ String orderNo; SalesItem[] lines; }
                 atomic query queryCustomer(Customer customer);
                 atomic update openSalesOrder(SalesOrder order, SalesItem item);
-                Scenario serial submitOrder(SalesOrder order, SalesItem item){
+                Scenario submitOrder(SalesOrder order, SalesItem item){
                     transaction{ openSalesOrder(order, item); }
                 }
                 """, """
@@ -6264,7 +6264,7 @@ public class AppSemanticsTest {
                 take Goods as SalesItem;
                 atomic query queryGoods(Goods goods);
                 atomic update reserveSalesItem(SalesItem item, Goods goods);
-                Scenario serial submitItem(SalesItem item, Goods goods){
+                Scenario submitItem(SalesItem item, Goods goods){
                     transaction{ reserveSalesItem(item, goods); }
                 }
                 """, """
@@ -6402,7 +6402,7 @@ public class AppSemanticsTest {
     public void roleOnlyServiceBoundaryValidationAcceptsAppDdlRepositoryObjectAdapters() throws Exception {
         SppDomain appDdlRepository = compileDomainWithRepository("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; }
                 atomic query queryCreditAccount(CreditAccount account);
                 atomic query queryOrder(SalesOrder order);
@@ -6443,7 +6443,7 @@ public class AppSemanticsTest {
 
         SppDomain explicitRepository = compileDomainWithRepository("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic query queryCreditAccount(CreditAccount account);
                 """, """
                 domain commerce;
@@ -6490,8 +6490,8 @@ public class AppSemanticsTest {
     public void roleOnlyServiceBoundaryValidationAcceptsQuantumResourceBoundaries() throws Exception {
         SppDomain quantum = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; quantum double availableCredit; }
-                Contract SalesOrder{ String orderNo; quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ String accountNo; quantum decimal availableCredit; }
+                Contract SalesOrder{ String orderNo; quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, SalesOrder order) { account.availableCredit -> order.occupiedAmount : order.payableAmount; }
                 """, """
                 domain commerce;
@@ -6534,8 +6534,8 @@ public class AppSemanticsTest {
 
         SppDomain ordinaryObjectUpdate = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double usedCredit; }
-                Contract SalesOrder{ String orderNo; double occupiedAmount; }
+                Entity CreditAccount{ String accountNo; decimal usedCredit; }
+                Contract SalesOrder{ String orderNo; decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, SalesOrder order);
                 """, """
                 domain commerce;
@@ -6778,7 +6778,7 @@ public class AppSemanticsTest {
     public void phyStrictAppDdlReplacementAllowsTransactionSnapshotEvidence() throws Exception {
         SppDomain strict = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -6891,8 +6891,8 @@ public class AppSemanticsTest {
         SppDomain strict = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; }
-                Role CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ Customer payer; double payableAmount; }
+                Role CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ Customer payer; decimal payableAmount; }
                 take Customer as CreditAccount;
                 """, """
                 domain commerce;
@@ -7329,10 +7329,10 @@ public class AppSemanticsTest {
     public void phyStrictAppMigrationConfigIncludesCurrentSnapshotAppDdlKeyGate() throws Exception {
         SppDomain migrationWindow = compileDomainWithRepository("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -7359,10 +7359,10 @@ public class AppSemanticsTest {
 
         SppDomain strict = compileDomainWithRepository("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -7397,10 +7397,10 @@ public class AppSemanticsTest {
 
         SppDomain override = compileDomainWithRepository("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -7590,8 +7590,8 @@ public class AppSemanticsTest {
     public void phyStrictQuantumServiceConfigEnablesValidationInAppDeclarations() throws Exception {
         SppDomain migrationWindow = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount) { account.availableCredit -> amount.occupiedAmount : amount.payableAmount; }
                 quantum update releaseCredit(CreditAccount account, OrderAmount amount) { amount.occupiedAmount -> account.availableCredit : amount.payableAmount; }
                 """, """
@@ -7627,8 +7627,8 @@ public class AppSemanticsTest {
 
         SppDomain strict = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount) { account.availableCredit -> amount.occupiedAmount : amount.payableAmount; }
                 quantum update releaseCredit(CreditAccount account, OrderAmount amount) { amount.occupiedAmount -> account.availableCredit : amount.payableAmount; }
                 """, """
@@ -7675,8 +7675,8 @@ public class AppSemanticsTest {
     public void phyStrictAppMigrationConfigIncludesQuantumServiceInternalProtocolGate() throws Exception {
         SppDomain strict = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 quantum update releaseCredit(CreditAccount account, OrderAmount amount);
                 """, """
@@ -7737,8 +7737,8 @@ public class AppSemanticsTest {
 
         SppDomain override = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 quantum update releaseCredit(CreditAccount account, OrderAmount amount);
                 """, """
@@ -7794,8 +7794,8 @@ public class AppSemanticsTest {
     public void phyStrictAppMigrationConfigIncludesQuantumServiceExternalImplementationGate() throws Exception {
         SppDomain strict = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -7842,8 +7842,8 @@ public class AppSemanticsTest {
 
         SppDomain override = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -7915,8 +7915,8 @@ public class AppSemanticsTest {
     public void quantumServiceExternalImplementationValidationRejectsContractOnlyEndpoint() throws Exception {
         SppDomain contractOnly = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount) { account.availableCredit -> amount.occupiedAmount : amount.payableAmount; }
                 """, """
                 domain commerce;
@@ -7956,8 +7956,8 @@ public class AppSemanticsTest {
 
         SppDomain developmentEndpoint = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount) { account.availableCredit -> amount.occupiedAmount : amount.payableAmount; }
                 """, """
                 domain commerce;
@@ -7995,8 +7995,8 @@ public class AppSemanticsTest {
 
         SppDomain missingEndpoint = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount) { account.availableCredit -> amount.occupiedAmount : amount.payableAmount; }
                 """, """
                 domain commerce;
@@ -8031,8 +8031,8 @@ public class AppSemanticsTest {
 
         SppDomain invalidEndpoint = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount) { account.availableCredit -> amount.occupiedAmount : amount.payableAmount; }
                 """, """
                 domain commerce;
@@ -8071,8 +8071,8 @@ public class AppSemanticsTest {
             System.setProperty("quantum.endpoint", "https://quantum.internal.example.org/commit");
             SppDomain systemPropertyEndpoint = compileDomain("""
                     domain commerce;
-                    Entity CreditAccount{ quantum double availableCredit; }
-                    Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                    Entity CreditAccount{ quantum decimal availableCredit; }
+                    Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                     quantum update reserveCredit(CreditAccount account, OrderAmount amount) { account.availableCredit -> amount.occupiedAmount : amount.payableAmount; }
                     """, """
                     domain commerce;
@@ -8111,8 +8111,8 @@ public class AppSemanticsTest {
 
         SppDomain ready = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; double payableAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; decimal payableAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount) { account.availableCredit -> amount.occupiedAmount : amount.payableAmount; }
                 """, """
                 domain commerce;
@@ -8144,8 +8144,8 @@ public class AppSemanticsTest {
     public void quantumServiceInternalProtocolValidationRejectsObjectRecoveryProtocol() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 quantum update releaseCredit(CreditAccount account, OrderAmount amount);
                 """, """
@@ -8191,8 +8191,8 @@ public class AppSemanticsTest {
 
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 """, """
                 domain commerce;
@@ -8546,7 +8546,7 @@ public class AppSemanticsTest {
                 atomic query queryOrder(SalesOrder order);
                 atomic query queryCustomer(Customer customer);
                 atomic update openSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -8615,7 +8615,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; String phoneNo; }
-                Entity CreditAccount{ Customer customer; double availableCredit; }
+                Entity CreditAccount{ Customer customer; decimal availableCredit; }
                 atomic query queryCreditAccount(CreditAccount account);
                 """, """
                 domain commerce;
@@ -8872,7 +8872,7 @@ public class AppSemanticsTest {
     public void repositoryHydrationCannotInferTechnicalPrimaryKeysAsObjectKeys() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ double availableCredit; }
+                Entity CreditAccount{ decimal availableCredit; }
                 atomic query queryCreditAccount(CreditAccount account);
                 """, """
                 domain commerce;
@@ -8902,7 +8902,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; String phoneNo; }
-                Entity CreditAccount{ Customer customer; double availableCredit; }
+                Entity CreditAccount{ Customer customer; decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -8982,7 +8982,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomainWithRepository("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; }
-                Entity CreditAccount{ Customer customer; double availableCredit; }
+                Entity CreditAccount{ Customer customer; decimal availableCredit; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(SalesOrder order);
                 """, """
@@ -9028,7 +9028,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomainWithRepository("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; }
-                Entity CreditAccount{ Customer customer; double availableCredit; }
+                Entity CreditAccount{ Customer customer; decimal availableCredit; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account, SalesOrder order);
                 """, """
@@ -9071,7 +9071,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; }
-                Entity CreditAccount{ Customer customer; double availableCredit; }
+                Entity CreditAccount{ Customer customer; decimal availableCredit; }
                 Contract SalesOrder{ CreditAccount debitAccount; CreditAccount creditAccount; }
                 atomic update reserveCredit(SalesOrder order);
                 """, """
@@ -9106,7 +9106,7 @@ public class AppSemanticsTest {
         SppDomain ambiguous = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; String phoneNo; }
-                Entity CreditAccount{ Customer customer; double availableCredit; }
+                Entity CreditAccount{ Customer customer; decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -9135,7 +9135,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; String phoneNo; }
-                Entity CreditAccount{ Customer customer; double availableCredit; }
+                Entity CreditAccount{ Customer customer; decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -9168,7 +9168,7 @@ public class AppSemanticsTest {
     public void snapshotRulesCannotInferTechnicalPrimaryKeysAsObjectKeys() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ double availableCredit; }
+                Entity CreditAccount{ decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -9324,7 +9324,7 @@ public class AppSemanticsTest {
         SppDomain domain = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; }
-                Entity CreditAccount{ Customer customer; double availableCredit; }
+                Entity CreditAccount{ Customer customer; decimal availableCredit; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -9567,11 +9567,11 @@ public class AppSemanticsTest {
     public void compensationRulesMustReferenceCompatibleLocalAtomicUpdateServices() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
-                Role OrderAmount{ double payableAmount; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
+                Role OrderAmount{ decimal payableAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 atomic update releaseCredit(CreditAccount account, OrderAmount amount);
-                Scenario serial submitOrder(CreditAccount account, OrderAmount amount){ transaction{} }
+                Scenario submitOrder(CreditAccount account, OrderAmount amount){ transaction{} }
                 """, """
                 domain commerce;
                 scope{
@@ -9586,8 +9586,8 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
-                Role OrderAmount{ double payableAmount; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
+                Role OrderAmount{ decimal payableAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 atomic query queryCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
@@ -9612,7 +9612,7 @@ public class AppSemanticsTest {
 
         SppDomain remoteCompensation = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -9633,7 +9633,7 @@ public class AppSemanticsTest {
 
         SppDomain unboundCompensation = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -9654,11 +9654,11 @@ public class AppSemanticsTest {
 
         SppDomain invalidSource = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; }
                 atomic query queryCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account){ transaction{} }
+                Scenario submitOrder(CreditAccount account){ transaction{} }
                 """, """
                 domain commerce;
                 scope{
@@ -9678,7 +9678,7 @@ public class AppSemanticsTest {
 
         SppDomain duplicateCompensation = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -9697,7 +9697,7 @@ public class AppSemanticsTest {
 
         SppDomain selfCompensation = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -9717,7 +9717,7 @@ public class AppSemanticsTest {
     public void compensationTargetsMustNotDeclareNestedCompensationServices() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 atomic update auditReleaseFailure(CreditAccount account);
@@ -9742,7 +9742,7 @@ public class AppSemanticsTest {
     public void snapshotRulesMustBindLocalAtomicUpdateServices() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -9756,9 +9756,9 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic query queryCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account){ transaction{} }
+                Scenario submitOrder(CreditAccount account){ transaction{} }
                 """, """
                 domain commerce;
                 scope{
@@ -9780,7 +9780,7 @@ public class AppSemanticsTest {
     public void snapshotRulesMustResolveArgumentObjectPath() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Entity Customer{ business("customerId business credential") String customerId; }
                 Entity SalesOrder{ String orderNo; Customer[] customers; }
                 atomic update reserveCredit(CreditAccount account);
@@ -9819,10 +9819,10 @@ public class AppSemanticsTest {
     public void snapshotRulesRejectDuplicatePersistencePhases() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Entity SalesOrder{ String orderNo; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -9852,7 +9852,7 @@ public class AppSemanticsTest {
     public void snapshotCurrentRulesMustResolveObjectPath() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; CreditAccount[] accounts; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
@@ -9908,7 +9908,7 @@ public class AppSemanticsTest {
     public void compensatedAtomicServicesMustDeclareRecoverySnapshots() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -9925,7 +9925,7 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -9944,7 +9944,7 @@ public class AppSemanticsTest {
 
         SppDomain currentOnly = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
@@ -9965,7 +9965,7 @@ public class AppSemanticsTest {
 
         SppDomain sourceBeforeOnly = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -9985,7 +9985,7 @@ public class AppSemanticsTest {
 
         SppDomain sourceCommitOnly = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -10005,7 +10005,7 @@ public class AppSemanticsTest {
 
         SppDomain missingTargetSnapshot = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -10025,7 +10025,7 @@ public class AppSemanticsTest {
 
         SppDomain targetBeforeOnly = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -10046,7 +10046,7 @@ public class AppSemanticsTest {
 
         SppDomain targetCommitOnly = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -10067,7 +10067,7 @@ public class AppSemanticsTest {
 
         SppDomain mismatchedTargetSnapshot = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; String ledgerNo; double balance; }
+                Entity CreditAccount{ String accountNo; String ledgerNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
                 """, """
@@ -10087,10 +10087,10 @@ public class AppSemanticsTest {
 
         SppDomain sagaTargetMissingSnapshot = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update releaseCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account){
+                Scenario submitOrder(CreditAccount account){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -10110,11 +10110,11 @@ public class AppSemanticsTest {
 
         SppDomain sagaTargetPartialSnapshot = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
-                Role OrderAmount{ business("orderAmountId business credential") String orderAmountId; double payableAmount; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
+                Role OrderAmount{ business("orderAmountId business credential") String orderAmountId; decimal payableAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 atomic update releaseCredit(CreditAccount account, OrderAmount amount);
-                Scenario serial submitOrder(CreditAccount account, OrderAmount amount){
+                Scenario submitOrder(CreditAccount account, OrderAmount amount){
                     transaction{ reserveCredit(account, amount); }
                 }
                 """, """
@@ -10627,7 +10627,7 @@ public class AppSemanticsTest {
         SppDomain valid = compileDomain("""
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
-                Scenario serial submitOrder(SalesOrder order){ transaction{} }
+                Scenario submitOrder(SalesOrder order){ transaction{} }
                 """, """
                 domain commerce;
                 header baseIn{ unique String messageId; }
@@ -10643,7 +10643,7 @@ public class AppSemanticsTest {
         SppDomain invalid = compileDomain("""
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
-                Scenario serial submitOrder(SalesOrder order){ transaction{} }
+                Scenario submitOrder(SalesOrder order){ transaction{} }
                 """, """
                 domain commerce;
                 header baseIn{ notnull String caller; }
@@ -10662,7 +10662,7 @@ public class AppSemanticsTest {
         SppDomain inheritedWrongType = compileDomain("""
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
-                Scenario serial submitOrder(SalesOrder order){ transaction{} }
+                Scenario submitOrder(SalesOrder order){ transaction{} }
                 """, """
                 domain commerce;
                 header traceIn{ unique int messageId; }
@@ -10688,7 +10688,7 @@ public class AppSemanticsTest {
     public void localTransactionalServicesDoNotRequireIdempotencyHeaders() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 atomic update reserveCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -10705,11 +10705,11 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; quantum double balance; quantum double occupied; }
+                Entity CreditAccount{ String accountNo; quantum decimal balance; quantum decimal occupied; }
                 Contract SalesOrder{ String orderNo; }
                 atomic update reserveCredit(CreditAccount account);
                 atomic update occupyCredit(CreditAccount account);
-                Scenario serial submitOrder(SalesOrder order){ transaction{} }
+                Scenario submitOrder(SalesOrder order){ transaction{} }
                 atomic query queryCredit(CreditAccount account);
                 """, """
                 domain commerce;
@@ -10732,7 +10732,7 @@ public class AppSemanticsTest {
         SppDomain remoteSaga = compileDomain("""
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
-                Scenario serial submitOrder(SalesOrder order){ transaction{} }
+                Scenario submitOrder(SalesOrder order){ transaction{} }
                 """, """
                 domain commerce;
                 header baseIn{ unique String globalSerialNumber; }
@@ -10770,7 +10770,7 @@ public class AppSemanticsTest {
         SppDomain resourceSaga = compileDomain("""
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
-                Scenario serial submitOrder(SalesOrder order){ transaction{} }
+                Scenario submitOrder(SalesOrder order){ transaction{} }
                 """, """
                 domain commerce;
                 header baseIn{ unique String globalSerialNumber; }
@@ -10793,7 +10793,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
                 atomic update openSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -10815,7 +10815,7 @@ public class AppSemanticsTest {
                 Entity Customer{ business("customerId business credential") String customerId; }
                 atomic query queryCustomer(Customer customer);
                 atomic update openSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order, Customer customer){
+                Scenario submitOrder(SalesOrder order, Customer customer){
                     transaction{
                         queryCustomer(customer);
                         openSalesOrder(order);
@@ -10844,7 +10844,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
                 atomic update reserveRemoteOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ reserveRemoteOrder(order); }
                 }
                 """, """
@@ -10868,7 +10868,7 @@ public class AppSemanticsTest {
         SppDomain emptyTransaction = compileDomain("""
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{}
                 }
                 """, """
@@ -10890,7 +10890,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
                 atomic update openSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -10914,7 +10914,7 @@ public class AppSemanticsTest {
                 Entity CreditAccount{ String accountNo; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ reserveCredit(order.account); }
                 }
                 """, """
@@ -10935,10 +10935,10 @@ public class AppSemanticsTest {
 
         SppDomain quantumBoundaryEvidence = compileDomain("""
                 domain commerce;
-                Role CreditAccount{ quantum double availableCredit; }
-                Contract SalesOrder{ String orderNo; quantum double occupiedAmount; }
+                Role CreditAccount{ quantum decimal availableCredit; }
+                Contract SalesOrder{ String orderNo; quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, SalesOrder order);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account, order); }
                 }
                 """, """
@@ -10962,7 +10962,7 @@ public class AppSemanticsTest {
                 Entity SalesOrder{ String orderNo; }
                 atomic update reserveOrder(SalesOrder order);
                 atomic update openSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     reserveOrder(order);
                     transaction{ openSalesOrder(order); }
                 }
@@ -10988,10 +10988,10 @@ public class AppSemanticsTest {
                 Entity SalesOrder{ String orderNo; }
                 atomic update reserveOrder(SalesOrder order);
                 atomic update openSalesOrder(SalesOrder order);
-                Scenario serial reserveOrderStep(SalesOrder order){
+                Scenario reserveOrderStep(SalesOrder order){
                     reserveOrder(order);
                 }
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     reserveOrderStep(order);
                     transaction{ openSalesOrder(order); }
                 }
@@ -11018,10 +11018,10 @@ public class AppSemanticsTest {
     public void currentSnapshotMustResolveFromLocalScenarioParameter() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11040,10 +11040,10 @@ public class AppSemanticsTest {
         SppDomain nestedCurrentPath = compileDomain("""
                 domain commerce;
                 Entity Customer{ business("customerId business credential") String customerId; }
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; Customer customer; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11063,13 +11063,13 @@ public class AppSemanticsTest {
 
         SppDomain mixedSagaCallers = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
-                Scenario serial submitQuick(CreditAccount account){
+                Scenario submitQuick(CreditAccount account){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11091,10 +11091,10 @@ public class AppSemanticsTest {
 
         SppDomain ambiguousCurrentContext = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder draftOrder, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder draftOrder, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11116,13 +11116,13 @@ public class AppSemanticsTest {
 
         SppDomain indirectCall = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial reserveStep(CreditAccount account){
+                Scenario reserveStep(CreditAccount account){
                     transaction{ reserveCredit(account); }
                 }
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveStep(account); }
                 }
                 """, """
@@ -11141,10 +11141,10 @@ public class AppSemanticsTest {
 
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account){
+                Scenario submitOrder(CreditAccount account){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11165,10 +11165,10 @@ public class AppSemanticsTest {
 
         SppDomain nonSagaScenario = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11189,10 +11189,10 @@ public class AppSemanticsTest {
 
         SppDomain missingCurrentPath = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11215,10 +11215,10 @@ public class AppSemanticsTest {
 
         SppDomain arrayCurrentContext = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder[] orders){
+                Scenario submitOrder(CreditAccount account, SalesOrder[] orders){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11242,10 +11242,10 @@ public class AppSemanticsTest {
     public void currentSnapshotStrictValidationRequiresAppDdlKeyCoverage() throws Exception {
         SppDomain missingAppDdlKey = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11276,10 +11276,10 @@ public class AppSemanticsTest {
 
         SppDomain indexedCurrentKey = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11304,10 +11304,10 @@ public class AppSemanticsTest {
 
         SppDomain primaryKeyCurrentKey = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11329,10 +11329,10 @@ public class AppSemanticsTest {
 
         SppDomain platformPrimaryKeyCurrentKey = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ String accountNo; double balance; }
+                Entity CreditAccount{ String accountNo; decimal balance; }
                 Contract SalesOrder{ String orderNo; CreditAccount account; }
                 atomic update reserveCredit(CreditAccount account);
-                Scenario serial submitOrder(CreditAccount account, SalesOrder order){
+                Scenario submitOrder(CreditAccount account, SalesOrder order){
                     transaction{ reserveCredit(account); }
                 }
                 """, """
@@ -11448,7 +11448,7 @@ public class AppSemanticsTest {
                 Entity SalesOrder{ String orderNo; }
                 atomic update openSalesOrder(SalesOrder order);
                 atomic query queryRemoteOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -11515,7 +11515,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
                 atomic update openSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -11557,7 +11557,7 @@ public class AppSemanticsTest {
                 Contract SalesOrder{ String orderNo; }
                 atomic update openSalesOrder(SalesOrder order);
                 atomic query queryRemoteOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -12422,7 +12422,7 @@ public class AppSemanticsTest {
         SppDomain rolePerformerPath = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; String name; }
-                Role CreditAccount{ double availableCredit; }
+                Role CreditAccount{ decimal availableCredit; }
                 take Customer as CreditAccount;
                 atomic query queryCustomer(CreditAccount account, Customer customer);
                 """, """
@@ -12452,7 +12452,7 @@ public class AppSemanticsTest {
         SppDomain missingRolePerformerField = compileDomain("""
                 domain commerce;
                 Reference Customer{ business("customerId business credential") String customerId; String name; }
-                Role CreditAccount{ double availableCredit; }
+                Role CreditAccount{ decimal availableCredit; }
                 take Customer as CreditAccount;
                 atomic query queryCustomer(CreditAccount account, Customer customer);
                 """, """
@@ -13463,8 +13463,8 @@ public class AppSemanticsTest {
     public void localJdbcQuantumBackendMustSelectStoreWhenMultipleQuantumStoresExist() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 Role Inventory{ quantum int availableQty; }
                 Role SalesItem{ quantum int orderQty; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
@@ -13521,8 +13521,8 @@ public class AppSemanticsTest {
 
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 Role Inventory{ quantum int availableQty; }
                 Role SalesItem{ quantum int orderQty; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
@@ -13634,7 +13634,7 @@ public class AppSemanticsTest {
                 Entity SalesOrder{ String orderNo; }
                 atomic update openSalesOrder(SalesOrder order);
                 atomic query queryLocalOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -13734,7 +13734,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
                 atomic update openSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -13775,7 +13775,7 @@ public class AppSemanticsTest {
                 domain commerce;
                 Entity SalesOrder{ String orderNo; }
                 atomic update openSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -13817,7 +13817,7 @@ public class AppSemanticsTest {
                 Entity SalesOrder{ String orderNo; }
                 atomic update openSalesOrder(SalesOrder order);
                 atomic update cancelSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -13854,7 +13854,7 @@ public class AppSemanticsTest {
                 Entity SalesOrder{ String orderNo; }
                 atomic update openSalesOrder(SalesOrder order);
                 atomic update cancelSalesOrder(SalesOrder order);
-                Scenario serial submitOrder(SalesOrder order){
+                Scenario submitOrder(SalesOrder order){
                     transaction{ openSalesOrder(order); }
                 }
                 """, """
@@ -13882,8 +13882,8 @@ public class AppSemanticsTest {
     public void seataBackendMustExplicitlyEnableQuantumBindings() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 atomic update releaseCredit(CreditAccount account, OrderAmount amount);
                 """, """
@@ -13943,8 +13943,8 @@ public class AppSemanticsTest {
 
         SppDomain validPlaceholders = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 atomic update releaseCredit(CreditAccount account, OrderAmount amount);
                 """, """
@@ -13993,8 +13993,8 @@ public class AppSemanticsTest {
     public void seataQuantumSupportedPlaceholderContributesToBackendCapabilities() throws Exception {
         SppDomain valid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
-                Role OrderAmount{ quantum double occupiedAmount; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
+                Role OrderAmount{ quantum decimal occupiedAmount; }
                 atomic update reserveCredit(CreditAccount account, OrderAmount amount);
                 atomic update confirmReserveCredit(CreditAccount account, OrderAmount amount);
                 atomic update cancelReserveCredit(CreditAccount account, OrderAmount amount);
@@ -14008,7 +14008,7 @@ public class AppSemanticsTest {
                 tables roles{
                     table OrderAmount(OrderAmount){
                         primarykey String amountId;
-                        null double lockedAmount;
+                        null decimal lockedAmount;
                     }
                 }
                 scope{
@@ -14051,10 +14051,10 @@ public class AppSemanticsTest {
     public void physicalRuntimeCatalogGenerationRejectsMixedQuantumImplementationStrategies() throws Exception {
         SppDomain invalid = compileDomain("""
                 domain commerce;
-                Entity CreditAccount{ quantum double availableCredit; }
+                Entity CreditAccount{ quantum decimal availableCredit; }
                 Role OrderAmount{
-                    quantum double occupiedAmount;
-                    quantum double capturedAmount;
+                    quantum decimal occupiedAmount;
+                    quantum decimal capturedAmount;
                 }
                 quantum update reserveCredit(CreditAccount account, OrderAmount amount);
                 quantum update captureCredit(CreditAccount account, OrderAmount amount);
@@ -14252,9 +14252,9 @@ public class AppSemanticsTest {
     public void explicitConservationKeepsOtherQuantumWritesInGeneratedParticipant() throws Exception {
         var domain = compileDomain("""
                 domain creditcommerce;
-                Role Account { quantum double balance; quantum double debt; quantum double unused; }
-                Role Cash { quantum double balance; }
-                Role Income { quantum double balance; }
+                Role Account { quantum decimal balance; quantum decimal debt; quantum decimal unused; }
+                Role Cash { quantum decimal balance; }
+                Role Income { quantum decimal balance; }
                 quantum update settle(Account, Cash, Income) {
                     Account.balance += 90; Account.debt -= 10;
                     Cash.balance -= 100; Income.balance += 10;
@@ -14278,8 +14278,8 @@ public class AppSemanticsTest {
     public void quantumTransferCapturesAmountAndRegistersBothMovements() throws Exception {
         var domain = compileDomain("""
                 domain cashflow;
-                Role CashSource { quantum BigDecimal(15,2) balance; }
-                Role CashTarget { quantum BigDecimal(15,2) balance; }
+                Role CashSource { quantum decimal(15,2) balance; }
+                Role CashTarget { quantum decimal(15,2) balance; }
                 quantum update moveCash(CashSource, CashTarget) {
                     CashSource.balance -> CashTarget.balance : CashSource.balance / 2;
                 }
@@ -14308,10 +14308,10 @@ public class AppSemanticsTest {
     public void balanceDependentMathPreservesTheLiteralRootOnTheWire() throws Exception {
         var domain = compileDomain("""
                 domain cashflow;
-                Role Payer { quantum BigDecimal(38,34) balance; }
-                Role Payee { quantum BigDecimal(38,34) balance; }
+                Role Payer { quantum decimal(38,34) balance; }
+                Role Payee { quantum decimal(38,34) balance; }
                 quantum update pay(Payer, Payee) {
-                    Payer.balance -> Payee.balance : |(Payer.balance ^ (1/12)).ln|;
+                    Payer.balance -> Payee.balance : (Payer.balance ^ (1/12)).ln.abs;
                 }
                 """, """
                 domain cashflow;
@@ -14329,10 +14329,10 @@ public class AppSemanticsTest {
     public void aBalanceDependentAmountIsLoweredWithParametersConditionalsAndFunctions() throws Exception {
         var domain = compileDomain("""
                 domain cashflow;
-                Role Payer { quantum BigDecimal(15,2) balance; BigDecimal(15,2) cap; }
-                Role Payee { quantum BigDecimal(15,2) balance; }
+                Role Payer { quantum decimal(15,2) balance; decimal(15,2) cap; }
+                Role Payee { quantum decimal(15,2) balance; }
                 quantum update pay(Payer, Payee) {
-                    Payer.balance -> Payee.balance : min(roundHalfUp(Payer.balance * 3 / 10, 2), Payer.cap + 1);
+                    Payer.balance -> Payee.balance : min((Payer.balance * 3 / 10).roundHalfUp(2), Payer.cap + 1);
                 }
                 """, """
                 domain cashflow;
@@ -14354,9 +14354,9 @@ public class AppSemanticsTest {
     public void aTransferWhoseAmountReadsNoBalanceKeepsTheClientSideLowering() throws Exception {
         var domain = compileDomain("""
                 domain cashflow;
-                Role Payer { quantum BigDecimal(15,2) balance; }
-                Role Payee { quantum BigDecimal(15,2) balance; }
-                Role Ask { BigDecimal(15,2) amount; }
+                Role Payer { quantum decimal(15,2) balance; }
+                Role Payee { quantum decimal(15,2) balance; }
+                Role Ask { decimal(15,2) amount; }
                 quantum update pay(Payer, Payee, Ask) {
                     Payer.balance -> Payee.balance : Ask.amount;
                 }
@@ -14377,8 +14377,8 @@ public class AppSemanticsTest {
     public void aBalanceDependentAmountOutsideTheExpressionGrammarIsACompileError() throws Exception {
         var domain = compileDomain("""
                 domain cashflow;
-                Role Payer { quantum BigDecimal(15,2) balance; String tag; }
-                Role Payee { quantum BigDecimal(15,2) balance; }
+                Role Payer { quantum decimal(15,2) balance; String tag; }
+                Role Payee { quantum decimal(15,2) balance; }
                 quantum update pay(Payer, Payee) {
                     Payer.balance -> Payee.balance : Payer.tag == "A" ? Payer.balance : 0;
                 }
@@ -14429,7 +14429,7 @@ public class AppSemanticsTest {
     public void aRoleCollectionOfAStoredPlayerIsKeyedByThePlayer() throws Exception {
         String spp = """
                 domain pieces;
-                Entity Slot { String owner; quantum BigDecimal(15,0) pieces; }
+                Entity Slot { String owner; quantum decimal(15,0) pieces; }
                 Role Giving;
                 take Slot as Giving;
                 atomic query findGivings(Giving[] givings);
@@ -14449,8 +14449,8 @@ public class AppSemanticsTest {
     public void loopTransferEndpointsAreElementsOfParticipantCollectionParameters() throws Exception {
         var domain = compileDomain("""
                 domain loops;
-                Entity Slot { String owner; quantum BigDecimal(15,0) pieces; }
-                Contract Slip { BigDecimal(15,0) units; Slot[] held; }
+                Entity Slot { String owner; quantum decimal(15,0) pieces; }
+                Contract Slip { decimal(15,0) units; Slot[] held; }
                 quantum update between(Slip slip, Slot[] slots) {
                     for (Slot source : slots) { for (Slot target : slots) { source.pieces -> target.pieces : slip.units; } }
                 }
@@ -14477,14 +14477,14 @@ public class AppSemanticsTest {
     public void everyDebitedPositionNeedsAnExplicitBoundAtTheCallSite() throws Exception {
         String spp = """
                 domain bounded;
-                Entity Slot { String owner; quantum BigDecimal(15,0) pieces; }
-                Contract Slip { BigDecimal(15,0) units; }
+                Entity Slot { String owner; quantum decimal(15,0) pieces; }
+                Contract Slip { decimal(15,0) units; }
                 quantum update between(Slip slip, Slot[] slots) {
                     for (Slot source : slots) { for (Slot target : slots) { source.pieces -> target.pieces : slip.units; } }
                 }
                 quantum update pay(Slip slip, Slot payer, Slot payee) { payer.pieces -> payee.pieces : slip.units; }
-                Scenario serial shuffle(Slip slip, Slot[] slots) { transaction { between(slip, slots)%s; } }
-                Scenario serial settle(Slip slip, Slot payer, Slot payee) { transaction { pay(slip, payer, payee)%s; } }
+                Scenario shuffle(Slip slip, Slot[] slots) { transaction { between(slip, slots)%s; } }
+                Scenario settle(Slip slip, Slot payer, Slot payee) { transaction { pay(slip, payer, payee)%s; } }
                 """;
         String app = """
                 domain bounded;
@@ -14505,8 +14505,8 @@ public class AppSemanticsTest {
     public void quantumTransferRejectsOrdinaryEndpointsUnconservedScopeAndIdenticalAttributes() throws Exception {
         var domain = compileDomain("""
                 domain cashflow;
-                Role CashSource { quantum BigDecimal(15,2) balance; }
-                Role CashTarget { quantum BigDecimal(15,2) balance; BigDecimal(15,2) ordinary; }
+                Role CashSource { quantum decimal(15,2) balance; }
+                Role CashTarget { quantum decimal(15,2) balance; decimal(15,2) ordinary; }
                 atomic calculate calculateMove(CashSource, CashTarget) { CashSource.balance -> CashTarget.balance : 1; }
                 atomic check invalidMove(CashSource, CashTarget) { CashSource.balance -> CashTarget.balance : 1; }
                 quantum update badEndpoint(CashSource, CashTarget) { CashSource.balance -> CashTarget.ordinary : 1; }

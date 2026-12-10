@@ -12,7 +12,7 @@ public class TransactionStorageV1Test {
         var source = Files.createTempFile("spp-transaction-storage", ".spp");
         var config = Files.createTempFile("spp-transaction-storage", ".app");
         try {
-            Files.writeString(source,"domain rules; Role Values { quantum double amount; } " + body);
+            Files.writeString(source,"domain rules; Role Values { quantum decimal amount; } " + body);
             new SppCompiler(source.toFile(),project).compile();
             Files.writeString(config,"domain rules; transactions { default at resource records; } scope { local { " + app + " } }");
             new AppCompiler(config.toFile(),project).compile();
@@ -20,7 +20,7 @@ public class TransactionStorageV1Test {
         } finally { Files.deleteIfExists(source); Files.deleteIfExists(config); }
     }
     @Test public void mixedSourceBoundaryGeneratesSourcePlanInsteadOfModeConflict() throws Exception {
-        var domain = compile("atomic update save(Values v); quantum update change(Values v) { v.amount += 1; } Scenario serial commit(Values v) { transaction { save(v); change(v); } }",
+        var domain = compile("atomic update save(Values v); quantum update change(Values v) { v.amount += 1; } Scenario commit(Values v) { transaction { save(v); change(v); } }",
                 "at resource(records) save; quantum resource(ledger, Values.amount) change; commit;");
         assertTrue(domain.validateDeclaredTransactionGroups().toString(),domain.validateDeclaredTransactionGroups().isEmpty());
         assertTrue(((SppService)domain.getSppClass("Commit")).getScenarioBodyJava().contains("usesSourceTransactionPlan"));
@@ -33,30 +33,30 @@ public class TransactionStorageV1Test {
         assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
     }
     @Test public void aQueryAfterTheMixedBoundaryIsAllowed() throws Exception {
-        acceptsMixed("Scenario serial commit(Values v) { transaction { save(v); change(v); } find(v); }");
+        acceptsMixed("Scenario commit(Values v) { transaction { save(v); change(v); } find(v); }");
     }
     @Test public void aConditionalAfterTheMixedBoundaryIsAllowed() throws Exception {
-        acceptsMixed("Scenario serial commit(Values v) { transaction { save(v); change(v); } find(v); if (v.amount > 0) { find(v); } }");
+        acceptsMixed("Scenario commit(Values v) { transaction { save(v); change(v); } find(v); if (v.amount > 0) { find(v); } }");
     }
     @Test public void aConditionalWriteInsideTheMixedBoundaryIsAllowed() throws Exception {
-        acceptsMixed("Scenario serial commit(Values v) { transaction { save(v); change(v); if (v.amount > 0) { save(v); } } }");
+        acceptsMixed("Scenario commit(Values v) { transaction { save(v); change(v); if (v.amount > 0) { save(v); } } }");
     }
     @Test public void aQuantumUpdateOrAReadInsideAConditionalOfTheMixedBoundaryIsStillRefused() throws Exception {
         for (String branch : new String[]{"change(v);", "find(v);"}) {
             var domain = compile("atomic update save(Values v); atomic query find(Values v); quantum update change(Values v) { v.amount += 1; } "
-                    + "Scenario serial commit(Values v) { transaction { save(v); change(v); if (v.amount > 0) { " + branch + " } } }", MIXED_APP);
+                    + "Scenario commit(Values v) { transaction { save(v); change(v); if (v.amount > 0) { " + branch + " } } }", MIXED_APP);
             assertTrue(branch, domain.validateDeclaredTransactionGroups().stream().anyMatch(message -> message.contains("mixed transaction v1")));
         }
     }
     @Test public void unsupportedNestedAndQuantumIndependentParentAreRejected() throws Exception {
         for (String propagation : new String[]{"NESTED","REQUIRES_NEW"}) {
-            var domain = compile("quantum update change(Values v) { v.amount += 1; } Scenario serial commit(Values v) { transaction { change(v); transaction " + propagation + " { change(v); } } }",
+            var domain = compile("quantum update change(Values v) { v.amount += 1; } Scenario commit(Values v) { transaction { change(v); transaction " + propagation + " { change(v); } } }",
                     "quantum resource(ledger,Values.amount) change; commit;");
             assertFalse(domain.validateDeclaredTransactionGroups().isEmpty());
         }
     }
     @Test public void inputCalculationCannotBeMovedAfterItsQuantumConsumer() throws Exception {
-        var domain = compile("atomic update save(Values v); atomic calculate prepare(Values v) { } quantum update change(Values v) { v.amount += 1; } Scenario serial commit(Values v) { transaction { prepare(v); save(v); change(v); } }",
+        var domain = compile("atomic update save(Values v); atomic calculate prepare(Values v) { } quantum update change(Values v) { v.amount += 1; } Scenario commit(Values v) { transaction { prepare(v); save(v); change(v); } }",
                 "at resource(records) save; quantum resource(ledger,Values.amount) change; prepare; commit;");
         assertTrue(domain.validateDeclaredTransactionGroups().stream().anyMatch(message -> message.contains("preparation must be outside")));
     }
@@ -65,7 +65,7 @@ public class TransactionStorageV1Test {
         var source = Files.createTempFile("role-storage-owner", ".spp");
         var app = Files.createTempFile("role-storage-owner", ".app");
         try {
-            Files.writeString(source,"domain owners; Entity Product { String code; String name; double price; } Role Goods { double price; } take Product as Goods { takeall; } atomic query findProduct(Product); atomic query findGoods(Goods);");
+            Files.writeString(source,"domain owners; Entity Product { String code; String name; decimal price; } Role Goods { decimal price; } take Product as Goods { takeall; } atomic query findProduct(Product); atomic query findGoods(Goods);");
             new SppCompiler(source.toFile(),project).compile();
             project.getDomain("owners").dealEntityToRoleMaps();
             Files.writeString(app,"domain owners; transactions { default at resource records; } tables entities { table PRODUCTS(Product) { primarykey(Product.code); } } tables roles { table GOODS(Goods) { primarykey(Goods.code); } } scope { local {} }");

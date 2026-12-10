@@ -15,15 +15,15 @@ Role AccountEligibility {
     int detailCount;
     int lastTransactionDate;
     int openedOn;
-    BigDecimal(19, 2) cashDepositedToday;
-    BigDecimal(19, 2) transferredToday;
-    BigDecimal(19, 2) accountBalance;
+    decimal(19, 2) cashDepositedToday;
+    decimal(19, 2) transferredToday;
+    decimal(19, 2) accountBalance;
 }
 
 Role DepositProduct {
-    BigDecimal(19, 2) minimumOpeningAmount;
-    BigDecimal(19, 2) maximumOpeningAmount;
-    BigDecimal(19, 2) maximumBalance;
+    decimal(19, 2) minimumOpeningAmount;
+    decimal(19, 2) maximumOpeningAmount;
+    decimal(19, 2) maximumBalance;
 }
 
 atomic check checkCashInput(DepositRequest, BusinessDay) {
@@ -70,11 +70,11 @@ atomic check checkDepositEligibility(DepositRequest, AccountEligibility, Deposit
 // Cash-only subset of the legacy deposit program warning/authorization. Parameter values are queried facts.
 
 Role CashAuthorizationPolicy {
-    BigDecimal(19, 2) warningThreshold;
-    BigDecimal(19, 2) tellerLimit;
-    BigDecimal(19, 2) levelAMultiplier;
-    BigDecimal(19, 2) specialUsdLevelB;
-    BigDecimal(19, 2) specialUsdLevelA;
+    decimal(19, 2) warningThreshold;
+    decimal(19, 2) tellerLimit;
+    decimal(19, 2) levelAMultiplier;
+    decimal(19, 2) specialUsdLevelB;
+    decimal(19, 2) specialUsdLevelA;
 }
 
 Role CashChannel {
@@ -95,7 +95,7 @@ Role AdmissionDecision {
     AuthorizationLevel requiredLevel;
     AdmissionStatus status;
     boolean executable;
-    BigDecimal(19, 2) dayCashTotal;
+    decimal(19, 2) dayCashTotal;
 }
 
 atomic calculate assessCashAdmission(

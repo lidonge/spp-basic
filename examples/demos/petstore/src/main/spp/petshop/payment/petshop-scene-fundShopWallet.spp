@@ -14,7 +14,7 @@ quantum update transferWalletFunds(Buyer, SettlementAccount, WalletFundingAgreem
     settlementAccount.balance -> buyer.wallet : walletFundingAgreement.amount;
 }
 
-Scenario serial fundShopWallet(Buyer, SettlementAccount, WalletFundingAgreement) {
+Scenario fundShopWallet(Buyer, SettlementAccount, WalletFundingAgreement) {
     checkBuyerCredential;
     checkFundingAmount;
     prepareWalletFunding;

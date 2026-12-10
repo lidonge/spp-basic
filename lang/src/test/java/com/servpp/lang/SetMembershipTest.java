@@ -27,7 +27,7 @@ public class SetMembershipTest {
             const int LOW = 1;
             const String KIND = "k";
             Enum Phase { OPEN, SAVED, FAILED:"F1" }
-            Role T { int n; String s; char c; boolean ok; Phase phase; BigDecimal(12,2) amount; String[] names; }
+            Role T { int n; String s; String c; boolean ok; Phase phase; decimal(12,2) amount; String[] names; }
             """;
 
     private static java.util.List<String> body(String statements) throws Exception {
@@ -38,7 +38,7 @@ public class SetMembershipTest {
         for (String s : java.util.List.of(
                 "T.ok = T.phase in {Phase.OPEN, Phase.SAVED};", "T.ok = T.phase not in {Phase.OPEN};", "T.ok = T.n in {1, 2, 3};",
                 "T.ok = T.n in {LOW, 5};", "T.ok = T.s in {\"a\", \"b\", KIND};", "T.ok = T.s not in {\"a\"};",
-                "T.ok = T.amount in {0.5, 1};", "T.ok = T.c in {'a', 'b'};",
+                "T.ok = T.amount in {0.5, 1};",
                 "if (T.phase in {Phase.OPEN, Phase.FAILED} && T.n > 0) { T.n = 1; }", "T.ok = !(T.n in {1, 2});",
                 "T.ok = T.s in T.names;", "T.ok = T.s not in T.names;", "T.ok = T.s not in \"abc\";")) {
             assertEquals(s, java.util.List.of(), body(s));

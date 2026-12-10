@@ -22,7 +22,7 @@ public class ReplyFormatGenerationTest {
                 Enum LoanStatus { ISSUED: "Issued", DECLINED: "Declined" }
                 Contract Receipt short receipt { String text; String number; LoanStatus status; }
                 atomic calculate populate(Receipt) { receipt.status = LoanStatus.ISSUED; }
-                Scenario serial issue(Receipt) { populate; }
+                Scenario issue(Receipt) { populate; }
                 """);
         Files.writeString(source.resolve("bank.app"), """
                 domain bank;

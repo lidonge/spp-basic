@@ -36,11 +36,11 @@ public class QuantumMemberBoundRuntimeTest {
                     Slot source = new Slot();
                     source.owner = slip.giver;
                     source.kind = line.kind;
-                    slots = append(slots, source);
+                    slots += source;
                     Slot target = new Slot();
                     target.owner = slip.taker;
                     target.kind = line.kind;
-                    slots = append(slots, target);
+                    slots += target;
                 }
             }
             quantum update moveWithin(Slip, Slot[]) {
@@ -55,14 +55,14 @@ public class QuantumMemberBoundRuntimeTest {
                     }
                 }
             }
-            Scenario serial shuffleReserve(Slip, Slot[]) {
+            Scenario shuffleReserve(Slip, Slot[]) {
                 transaction {
                     keySlots(slip, slots);
                     findSlots(slots);
                     moveWithin(slip, slots) bounds { slots.pieces: [slots.reserve, null]; };
                 }
             }
-            Scenario serial shuffleBand(Slip, Slot[]) {
+            Scenario shuffleBand(Slip, Slot[]) {
                 transaction {
                     keySlots(slip, slots);
                     findSlots(slots);

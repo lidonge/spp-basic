@@ -12,19 +12,19 @@ Contract CashDepositAgreement {
     PrincipalRecoveryAccount principalRecovery;
     business("Cash deposit receipt number used for transaction enquiry") String depositNumber;
     DepositAccount account;
-    BigDecimal(19, 2) amount;
+    decimal(19, 2) amount;
     String currency;
     int valueDate;
-    BigDecimal(19, 2) interestBaseDelta;
-    BigDecimal(19, 2) interestPaid;
-    BigDecimal(19, 2) collectionPaid;
-    BigDecimal(19, 2) principalPaid;
-    BigDecimal(19, 2) exposureDelta;
-    BigDecimal(19, 2) fee;
+    decimal(19, 2) interestBaseDelta;
+    decimal(19, 2) interestPaid;
+    decimal(19, 2) collectionPaid;
+    decimal(19, 2) principalPaid;
+    decimal(19, 2) exposureDelta;
+    decimal(19, 2) fee;
     int transactionDate;
     int previousTransactionDate;
     int settledDetailCount;
-    BigDecimal(25, 2) addedBackdatedProduct;
+    decimal(25, 2) addedBackdatedProduct;
     boolean reversed;
 }
 
@@ -34,7 +34,7 @@ Contract CashReversalAgreement {
     int businessDate;
     int newDetailItems;
     boolean overnightMode2;
-    BigDecimal(19, 2) refundAmount;
+    decimal(19, 2) refundAmount;
     boolean reverseInstitutionLimit;
 }
 
@@ -139,7 +139,7 @@ atomic calculate confirmNoCashMovement(CashFailureRecord) {
     cashFailureRecord.handlingState = CashHandlingState.NOT_COMPLETED;
 }
 
-readonly Scenario serial readCashFailure(CashFailureRecord) {
+readonly Scenario readCashFailure(CashFailureRecord) {
     findCashFailureRecord;
     identify(cashFailureRecord);
 }

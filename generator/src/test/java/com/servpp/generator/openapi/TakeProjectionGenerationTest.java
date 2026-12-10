@@ -24,11 +24,11 @@ public class TakeProjectionGenerationTest {
         Files.writeString(source.resolve("takes.spp"), """
                 domain takes;
                 const String DEBIT_MARK = "D";
-                Entity Account short account { String accountNumber; int businessVersion; BigDecimal balance; String direction; String office; }
-                Entity Image short image { String accountNumber; int businessVersion; BigDecimal balance; }
+                Entity Account short account { String accountNumber; int businessVersion; decimal balance; String direction; String office; }
+                Entity Image short image { String accountNumber; int businessVersion; decimal balance; }
                 take Account as Image { mapsame; }
                 take Image as Account { mapsame; }
-                Role Stamp short stamp { int businessVersion; String direction; BigDecimal balance; }
+                Role Stamp short stamp { int businessVersion; String direction; decimal balance; }
                 take Account as Stamp { mapsame; }
                 Contract Change short change { int nextVersion; }
                 Contract Posting short posting { String direction; }
@@ -40,7 +40,7 @@ public class TakeProjectionGenerationTest {
                 take AccountView as BannerPatch { mapsame; }
                 take Posting as BannerPatch { banner = direction; }
                 atomic calculate applyBanner(BannerPatch) by Posting;
-                Role Line { String accountNumber; BigDecimal debitAmount; String label; int sequence; }
+                Role Line { String accountNumber; decimal debitAmount; String label; int sequence; }
                 take Account as Line { mapsame; debitAmount = direction == DEBIT_MARK ? balance : 0.00; }
                 Contract Page short page { Line[] lines; }
                 atomic calculate capture(Account, Image) { image = account; }
@@ -59,7 +59,7 @@ public class TakeProjectionGenerationTest {
                 atomic insert insertImage(Image);
                 atomic update updateAccount(Account);
                 atomic delete deleteImage(Image);
-                Scenario serial save(Account, Image, Page, Change, Posting) {
+                Scenario save(Account, Image, Page, Change, Posting) {
                     findAccount(account);
                     capture(account, image);
                     applyStamp(account, change, posting);
@@ -67,16 +67,16 @@ public class TakeProjectionGenerationTest {
                     prepareLine(account, page);
                     transaction { insertImage(image); updateAccount(account); }
                 }
-                Scenario serial restore(Account, Image, Page) {
+                Scenario restore(Account, Image, Page) {
                     findAccount(account);
                     findImage(image);
                     transaction { restoreFacts(account, image); updateAccount(account); deleteImage(image); }
                 }
-                Scenario serial restamp(Account, Change, Posting) {
+                Scenario restamp(Account, Change, Posting) {
                     findAccount(account);
                     transaction { updateStamp(account); updateStamp(account); }
                 }
-                readonly Scenario serial stampView(AccountView, Posting) {
+                readonly Scenario stampView(AccountView, Posting) {
                     applyBanner(accountView);
                 }
                 """);
@@ -112,7 +112,7 @@ public class TakeProjectionGenerationTest {
                 domain takes;
                 Entity Account { String id; }
                 Role Line { int number; String code; }
-                take Account as Line { number = id; code = copy(id); }
+                take Account as Line { number = id; code = id.copy; }
                 """);
         var project = new SppProject();
         new SppCompiler(source.toFile(), project).compile();

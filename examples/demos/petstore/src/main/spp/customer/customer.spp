@@ -32,7 +32,7 @@ take Person as RegisteredSubject {
     takeall;
 }
 
-Scenario serial readRegisteredSubject(RegisteredSubject) {
+Scenario readRegisteredSubject(RegisteredSubject) {
     findRegisteredSubject;
 }
 
@@ -57,7 +57,7 @@ atomic calculate applySubjectProfile(Person, SubjectProfileAgreement) {
     subjectProfileAgreement.subject = person;
 }
 
-Scenario serial registerSubject(Person, SubjectRegistrationAgreement) {
+Scenario registerSubject(Person, SubjectRegistrationAgreement) {
     checkSubjectFacts;
     prepareSubjectRegistration;
     findPerson;
@@ -67,7 +67,7 @@ Scenario serial registerSubject(Person, SubjectRegistrationAgreement) {
     }
 }
 
-Scenario serial updateSubjectProfile(Person, SubjectProfileAgreement) {
+Scenario updateSubjectProfile(Person, SubjectProfileAgreement) {
     findPerson;
     identify(person);
     applySubjectProfile;
@@ -84,7 +84,7 @@ atomic calculate configureMerchantSubject(Person) {
     person.address = "Pet Lane shop, Demo City";
 }
 
-Scenario serial initializeCustomerDomain(Person, SubjectRegistrationAgreement) {
+Scenario initializeCustomerDomain(Person, SubjectRegistrationAgreement) {
     configureMerchantSubject;
     prepareSubjectRegistration;
     findPerson;

@@ -15,7 +15,7 @@ The second call can fetch the same row again before the scenario uses the first 
 ```spp
 domain ledger;
 Entity Entry { int postingNumber; }
-readonly Scenario serial preview(Entry row) {
+readonly Scenario preview(Entry row) {
     findEntry(row);
     findEntry(row);
 }
@@ -26,5 +26,5 @@ readonly Scenario serial preview(Entry row) {
 ```spp
 domain ledger;
 Entity Entry { int postingNumber; }
-readonly Scenario serial preview(Entry row) { findEntry(row); }
+readonly Scenario preview(Entry row) { findEntry(row); }
 ```

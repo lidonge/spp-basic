@@ -73,7 +73,7 @@ public class DateOperatorsTest {
 
     private static final String TYPES = """
             domain rules;
-            Role T { Date start; Date finish; Date third; int n; long m; BigDecimal(12,2) amount; boolean flag; String s; String text; Date[] dates; }
+            Role T { Date start; Date finish; Date third; int n; long m; decimal(12,2) amount; boolean flag; String s; String text; Date[] dates; }
             """;
 
     private static java.util.List<String> errors(String body) throws Exception {
@@ -141,7 +141,7 @@ public class DateOperatorsTest {
     @Test public void quantumServicesRejectDateOperators() throws Exception {
         String base = """
                 domain rules;
-                Entity Slot { String owner; Date opened; quantum BigDecimal(16,0) pieces; }
+                Entity Slot { String owner; Date opened; quantum decimal(16,0) pieces; }
                 Role Giving short giving; Role Receiving short receiving; Role Line short line { Date due; Date asOf; int units; }
                 take Slot as Giving; take Slot as Receiving;
                 """;

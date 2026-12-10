@@ -11,7 +11,7 @@ public class TransactionFailureHandlingTest {
         var source = Files.createTempFile("transaction-fail", ".spp");
         try {
             Files.writeString(source, "domain demo; Role Buyer { String name; } Contract Agreement { Buyer buyer; } "
-                    + definitions + " Scenario serial run(" + entrance + ") { " + body + " }");
+                    + definitions + " Scenario run(" + entrance + ") { " + body + " }");
             var project = new SppProject(); new SppCompiler(source.toFile(), project).compile();
             return project.getDomain("demo");
         } finally { Files.deleteIfExists(source); }

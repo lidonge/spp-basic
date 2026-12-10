@@ -102,7 +102,7 @@ public class ServiceRedundancyTest {
         String spp = "domain ledger; const String KEY = \"A\"; Role Lookup { String id; String label; } "
                 + "atomic query findLookup(Lookup selection); "
                 + "atomic calculate selectLookup(Lookup selection) { selection.id = KEY; } "
-                + "Scenario serial fetch(Lookup selection) { selectLookup(selection); findLookup(selection); }";
+                + "Scenario fetch(Lookup selection) { selectLookup(selection); findLookup(selection); }";
         var findings = analyze(spp(spp), app("domain ledger; tables records { table LOOKUPS(Lookup) { primarykey(Lookup.id); } }"));
         var finding = findings.stream().filter(item -> item.code().equals("SPP_REDUNDANT_KEY_SETTER")).findFirst().orElseThrow(() -> new AssertionError(findings.toString()));
         assertTrue(finding.message(), finding.message().contains("findLookup(selection) by selection.id = KEY"));
@@ -113,7 +113,7 @@ public class ServiceRedundancyTest {
                 + "atomic query findLookup(Lookup selection); "
                 + "atomic calculate selectLookup(Lookup selection) { selection.label = KEY; } "
                 + "atomic check validate(Lookup selection) { check(selection.id != null); } "
-                + "Scenario serial fetch(Lookup selection) { selectLookup(selection); validate(selection); findLookup(selection); }";
+                + "Scenario fetch(Lookup selection) { selectLookup(selection); validate(selection); findLookup(selection); }";
         var findings = analyze(spp(spp), app("domain ledger; tables records { table LOOKUPS(Lookup) { primarykey(Lookup.id); } }"));
         assertFalse(codes(findings).contains("SPP_REDUNDANT_KEY_SETTER"));
     }
@@ -126,7 +126,7 @@ public class ServiceRedundancyTest {
 
     @Test public void keepsCustomQueryWithAdditionalInputAndRealBody() {
         var customSignature = spp("domain shop; Role Buyer { String id; } atomic query findBuyer(Buyer buyer, int page); ");
-        var customBody = spp("domain shop; Role Buyer { String id; } atomic query findBuyer(Buyer buyer) { check(buyer.id != null); }");
+        var customBody = spp("domain shop; Role Buyer { String id; } atomic query findBuyer(Buyer buyer) { buyer.id = \"x\"; }");
         assertFalse(codes(analyze(customSignature)).contains("SPP_REDUNDANT_IMPLICIT_CRUD"));
         assertFalse(codes(analyze(customBody)).contains("SPP_REDUNDANT_IMPLICIT_CRUD"));
     }
@@ -138,7 +138,7 @@ public class ServiceRedundancyTest {
                 Role Record { String id; int branch; }
                 take Input as Record { mapsame; }
                 atomic calculate prepare(Input i, Record r) { r.id = i.id; r.branch = 7; }
-                Scenario serial fetch(Input input, Record record) { prepare(input, record); findRecord(record); }
+                Scenario fetch(Input input, Record record) { prepare(input, record); findRecord(record); }
                 """);
         var schema = app("domain ledger; tables roles { table RECORDS(Record) { primarykey(Record.id, Record.branch); } }");
         assertTrue(analyze(source, schema).stream().anyMatch(f -> f.code().equals("SPP_REDUNDANT_KEY_SETTER")
@@ -151,7 +151,7 @@ public class ServiceRedundancyTest {
                 Role Input { String code; }
                 Role Record { String id; }
                 atomic calculate prepare(Input i, Record r) { r.id = i.code; }
-                Scenario serial fetch(Input input, Record record) { prepare(input, record); findRecord(record); }
+                Scenario fetch(Input input, Record record) { prepare(input, record); findRecord(record); }
                 """);
         var schema = app("domain ledger; tables roles { table RECORDS(Record) { primarykey(Record.id); } }");
         assertTrue(analyze(source, schema).stream().anyMatch(f -> f.code().equals("SPP_REDUNDANT_KEY_SETTER")
@@ -165,7 +165,7 @@ public class ServiceRedundancyTest {
                 take Key as Row { mapsame; }
                 atomic calculate setup(Key k, Row r) { r.id = k.id; }
                 atomic query readRows(Row[] results, Row filter);
-                Scenario serial search(Key k, Row r, Row[] rows) {
+                Scenario search(Key k, Row r, Row[] rows) {
                     if (true) { setup(k,r); readRows(rows,r); }
                 }
                 """;
@@ -183,7 +183,7 @@ public class ServiceRedundancyTest {
                 domain d; Role Item { int id; String kind; }
                 atomic calculate prepare(Item filter) { filter.kind = "C"; }
                 atomic query listItems(Item filter, Item[] results);
-                Scenario serial run(Item f, Item[] rows) { prepare(f); listItems(f, rows); }
+                Scenario run(Item f, Item[] rows) { prepare(f); listItems(f, rows); }
                 """);
         String config = "domain d; tables t { table I(Item) { primarykey(Item.id); } } "
                 + "scope { local { repository(argument(0, Item.kind), results) listItems; } }";
@@ -197,7 +197,7 @@ public class ServiceRedundancyTest {
                 domain d; Role Order { int sku; } Role Input { int requested; } Role Selector { int code; int branch; }
                 take Selector as Order { int sku = code; }
                 atomic calculate prepare(Input i, Selector s) { s.code = i.requested; }
-                Scenario serial lookup(Input i, Selector s, Order o) { prepare(i,s); findOrder(o) by s; }
+                Scenario lookup(Input i, Selector s, Order o) { prepare(i,s); findOrder(o) by s; }
                 """;
         var table = app("domain d; tables roles { table ORDERS(Order){ primarykey(Order.sku); } }");
         assertTrue(analyze(spp(text), table).stream().anyMatch(f -> f.code().endsWith("KEY_SETTER")
@@ -210,7 +210,7 @@ public class ServiceRedundancyTest {
                 domain d; Role Request { int unit; } Role Row { int sku; int unit; int fee; }
                 atomic calculate choose(Request i, Row r) { r.unit = i.unit; }
                 atomic query listRows(Row sel, Row[] rows);
-                Scenario serial lookup(Request i, Row r, Row[] result) { choose(i,r); listRows(r,result); }
+                Scenario lookup(Request i, Row r, Row[] result) { choose(i,r); listRows(r,result); }
                 """;
         var app = app("domain d; tables roles { table R(Row){ primarykey(Row.sku); } } "
                 + "scope { local { repository(argument(0, Row.unit), rows) listRows; } }");

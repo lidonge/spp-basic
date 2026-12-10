@@ -24,8 +24,8 @@ public class PhysicalProfilesTest {
                     domain sample;
                     phy {
                         numeric {
-                            override Amount.housingFee with java.math.BigDecimal;
-                            override Amount.causingAmount with java.math.BigDecimal using sample.DecimalAdapter;
+                            override Amount.housingFee with java.math.decimal;
+                            override Amount.causingAmount with java.math.decimal using sample.DecimalAdapter;
                         }
                     }
                     """);

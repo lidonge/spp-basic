@@ -21,7 +21,7 @@ public class SourceDocumentTest {
     }
 
     @Test public void mapsCodePointsToUtf16AndHandlesCrLf() {
-        String text = "domain ledger;\r\n/*😀*/ Role 账户 { int amount; }\r\n";
+        String text = "domain ledger;\r\n/*😀*/ Role 账户 { int amount; }\r\n\n\n";
         var document = new SourceDocument("file:///test.spp", 7, text);
         assertTrue(document.problems().isEmpty());
         int start = text.indexOf("账户");

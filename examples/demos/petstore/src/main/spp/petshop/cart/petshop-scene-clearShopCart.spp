@@ -1,6 +1,6 @@
 domain petshop;
 
-Scenario serial clearShopCart(Buyer, Cart, CartClearingAgreement, CartLine[]) {
+Scenario clearShopCart(Buyer, Cart, CartClearingAgreement, CartLine[]) {
     checkBuyerCredential;
     initializeCartClearingAgreement;
     findBuyer;

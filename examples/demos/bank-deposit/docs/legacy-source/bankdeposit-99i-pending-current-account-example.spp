@@ -8,7 +8,7 @@ atomic calculate configurePendingAccountChangeExample(context CashExample exampl
     example.command.attemptId = "SOURCE-PENDING-CHANGED-PENDING";
     example.command.accountId = example.seed.id;
     example.command.request.amount = 1500;
-    example.originalCommand = copy(example.command);
+    example.originalCommand = example.command.copy;
     example.observed.id = example.seed.id;
     example.postingKey.tradeId = example.command.id;
     example.tradeKey = new CashDepositTrade();
@@ -24,7 +24,7 @@ atomic calculate prepareInterveningCashExample(context CashExample example) {
     example.command.request.amount = 1000;
 }
 atomic calculate prepareAccountChangedResumeExample(context CashExample example) {
-    example.command = copy(example.originalCommand);
+    example.command = example.originalCommand.copy;
     example.command.attemptId = "SOURCE-PENDING-CHANGED-RESUME";
     example.command.evidence.grantedLevel = "B";
     example.auditKey.attemptId = example.command.attemptId;
@@ -36,12 +36,12 @@ atomic check verifyAccountChangedResumeExample(CashExample example) {
         && example.observed.eligibility.cashDepositedToday == 1000, "EXAMPLE_RESUME_CHANGED_INTERVENING_RESULT");
     require(example.storedTrade == null, "EXAMPLE_REJECTED_RESUME_HAS_TRADE");
     int count = 0;
-    for (CashPostingRecord posting : example.postings) { count++; }
+    for (CashPostingRecord posting : example.postings) { count+= 1; }
     require(count == 0, "EXAMPLE_REJECTED_RESUME_HAS_POSTINGS");
     require(example.audit != null && example.audit.event == "Rejected" && example.audit.code == "EN175",
         "EXAMPLE_REJECTED_RESUME_AUDIT");
 }
-Scenario serial pendingCurrentAccountCashExample(context CashExample example) {
+Scenario pendingCurrentAccountCashExample(context CashExample example) {
     prepareOrdinaryCashExample(example);
     configurePendingAccountChangeExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.seed); } }

@@ -20,12 +20,12 @@ public class NumericUnassignedLintTest {
         return found;
     }
 
-    private static final String TYPES = "Role Line { BigDecimal(12,2) amount; int n; quantum decimal pieces; String code; }\nRole T { int n; BigDecimal(12,2) total; Line[] lines; }\n";
+    private static final String TYPES = "Role Line { decimal(12,2) amount; int n; quantum decimal pieces; String code; }\nRole T { int n; decimal(12,2) total; Line[] lines; }\n";
 
     @Test public void aNumericLocalReadBeforeAssignmentWarns() {
         assertEquals(List.of("6:sum"), findings(TYPES + """
                 atomic calculate c(T) {
-                    BigDecimal(12,2) sum;
+                    decimal(12,2) sum;
                     T.total = sum + 1;
                 }
                 """));
@@ -48,7 +48,7 @@ public class NumericUnassignedLintTest {
     @Test public void anAssignmentFirstDoesNotWarn() {
         assertEquals(List.of(), findings(TYPES + """
                 atomic calculate c(T) {
-                    BigDecimal(12,2) sum;
+                    decimal(12,2) sum;
                     sum = 0;
                     for (Line line : T.lines) { sum += line.amount; }
                     T.total = sum;

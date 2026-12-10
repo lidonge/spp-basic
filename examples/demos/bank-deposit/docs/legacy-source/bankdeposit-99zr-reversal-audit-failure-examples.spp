@@ -13,19 +13,19 @@ atomic check verifyReversalAuditFailure(ReversalFaultExample example) {
         && example.reversal.failure.transactionOutcome == "ROLLED_BACK", "EXAMPLE_AUDIT_REV_OUTCOME");
     int secondary = 0;
     for (String code : example.reversal.failure.suppressedCodes) {
-        secondary++; require(code == "EXAMPLE_SERVICE_FAULT", "EXAMPLE_AUDIT_REV_SECONDARY_CODE");
+        secondary+= 1; require(code == "EXAMPLE_SERVICE_FAULT", "EXAMPLE_AUDIT_REV_SECONDARY_CODE");
     }
     require(secondary == 1, "EXAMPLE_AUDIT_REV_PRIMARY_MASKED");
 }
 atomic check verifyUnavailableReversalAuditHistory(ReversalFaultExample example) {
-    int history = 0; for (CashAuditRecord audit : example.history) { history++; }
+    int history = 0; for (CashAuditRecord audit : example.history) { history+= 1; }
     require(history == 0, "EXAMPLE_AUDIT_REV_UNEXPECTED_HISTORY");
 }
 atomic check verifyResolvedReversalAuditHistory(ReversalFaultExample example) {
     int history = 0; int committed = 0; int replayed = 0;
     for (CashAuditRecord audit : example.history) {
-        history++; if (audit.event == "ReversalCommitted") { committed++; }
-        else if (audit.event == "ReversalReplayed") { replayed++; }
+        history+= 1; if (audit.event == "ReversalCommitted") { committed+= 1; }
+        else if (audit.event == "ReversalReplayed") { replayed+= 1; }
         else { require(false, "EXAMPLE_AUDIT_REV_UNEXPECTED_EVENT"); }
     }
     require(history == 2 && committed == 1 && replayed == 1, "EXAMPLE_AUDIT_REV_RESOLVED_HISTORY");
@@ -47,29 +47,29 @@ atomic check verifyKnownCommittedReversalAfterAuditFailure(ReversalAuditEvidence
         "EXAMPLE_AUDIT_REPLAY_LOST_KNOWN_COMMIT");
     int history = 0;
     for (CashAuditRecord audit : example.business.history) {
-        history++; require(audit.event == "ReversalCommitted", "EXAMPLE_AUDIT_REPLAY_FAILED_EVENT_PERSISTED");
+        history+= 1; require(audit.event == "ReversalCommitted", "EXAMPLE_AUDIT_REPLAY_FAILED_EVENT_PERSISTED");
     }
     require(history == 1, "EXAMPLE_AUDIT_REPLAY_ORIGINAL_AUDIT_CHANGED");
 }
 atomic check verifyReversalAuditQuantumEvidence(ReversalAuditEvidenceExample example) {
-    int rows = 0; int balances = 0; int clearings = 0; int values = 0; double deltas = 0;
+    int rows = 0; int balances = 0; int clearings = 0; int values = 0; decimal deltas = 0;
     for (QuantumJournalEvidence row : example.evidence.journal) {
-        rows++; deltas += row.deltaValue;
+        rows+= 1; deltas += row.deltaValue;
         require(row.objectId == example.business.reversal.cash.seed.id && row.status == "COMMITTED"
             && row.beforeValue + row.deltaValue == row.afterValue, "EXAMPLE_AUDIT_REPLAY_QUANTUM_RECORD");
     }
     for (QuantumValueEvidence value : example.evidence.values) {
-        values++; require(value.objectId == example.business.reversal.cash.seed.id, "EXAMPLE_AUDIT_REPLAY_QUANTUM_OBJECT");
+        values+= 1; require(value.objectId == example.business.reversal.cash.seed.id, "EXAMPLE_AUDIT_REPLAY_QUANTUM_OBJECT");
         if (value.attributeId == "AccountEligibility.accountBalance") {
-            balances++; require(value.currentValue == 200, "EXAMPLE_AUDIT_REPLAY_QUANTUM_BALANCE");
+            balances+= 1; require(value.currentValue == 200, "EXAMPLE_AUDIT_REPLAY_QUANTUM_BALANCE");
         } else if (value.attributeId == "CashQuantumClearing.amount") {
-            clearings++; require(value.currentValue == -100, "EXAMPLE_AUDIT_REPLAY_QUANTUM_CLEARING");
+            clearings+= 1; require(value.currentValue == -100, "EXAMPLE_AUDIT_REPLAY_QUANTUM_CLEARING");
         } else { require(false, "EXAMPLE_AUDIT_REPLAY_QUANTUM_ATTRIBUTE"); }
     }
     require(rows == 6 && deltas == 0 && values == 2 && balances == 1 && clearings == 1,
         "EXAMPLE_AUDIT_REPLAY_REPEATED_QUANTUM");
 }
-Scenario serial reversalAuditUnavailableExampleRun(context ReversalFaultExample example) {
+Scenario reversalAuditUnavailableExampleRun(context ReversalFaultExample example) {
     selectUnavailableReversalAuditExample(example); seedReversalFaultBusiness(example);
     try { executeCashReversal(example.reversal.command, example.reversal.lifecycle); } catch (CashFailureFacts example.reversal.failure) {}
     verifyReversalAuditFailure(example); observeReversalFaultBusiness(example);
@@ -79,7 +79,7 @@ Scenario serial reversalAuditUnavailableExampleRun(context ReversalFaultExample 
     observeReversalFaultBusiness(example); verifyReversalFaultIndependentBusiness(example);
     verifyReversalFaultCommitted(example); verifyResolvedReversalAuditHistory(example);
 }
-Scenario serial replayedReversalAuditUnavailableExampleRun(context ReversalAuditEvidenceExample example) {
+Scenario replayedReversalAuditUnavailableExampleRun(context ReversalAuditEvidenceExample example) {
     initializeReplayedAuditUnavailableExample(example); seedReversalFaultBusiness(example.business);
     initializeQuantumEvidenceExample(example.evidence); configureReversalAuditQuantumEvidence(example);
     executeCashReversal(example.business.reversal.command, example.business.reversal.lifecycle);

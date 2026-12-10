@@ -106,7 +106,7 @@ atomic calculate prepareOrdinaryCashExample(context CashExample example) {
         if (slot == 5) { line.subject = "DEMO.OVERDRAFT_INTEREST"; }
         if (slot == 6) { line.subject = "DEMO.COLLECTION_INTEREST"; }
         if (slot == 8) { line.subject = "DEMO.FEE_INCOME"; }
-        slot++;
+        slot+= 1;
     }
     example.lifecycle = new CashDepositLifecycle();
     example.observed = new CashAccountRecord();
@@ -124,16 +124,16 @@ atomic check verifyOrdinaryCashExample(CashExample example) {
     require(example.observed.eligibility.detailCount == 11, "EXAMPLE_DETAIL_COUNT");
     require(example.lifecycle.execution.work.fee.fee == 0, "EXAMPLE_SAME_BRANCH_FEE");
     int count = 0;
-    double debit = 0;
-    double credit = 0;
+    decimal debit = 0;
+    decimal credit = 0;
     for (CashPostingRecord posting : example.postings) {
-        count++;
+        count+= 1;
         if (posting.line.side == "Debit") { debit += posting.line.amount; }
         else { credit += posting.line.amount; }
     }
     require(count == 8 && debit == 600 && credit == 600, "EXAMPLE_LEDGER_BALANCE");
 }
-Scenario serial ordinaryCashExample(context CashExample example) {
+Scenario ordinaryCashExample(context CashExample example) {
     prepareOrdinaryCashExample(example);
     serial { transaction quantum { seedCashExampleAccount(example.seed); } }
     executeCashDeposit(example.command, example.lifecycle);

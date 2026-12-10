@@ -8,7 +8,7 @@ An earlier assignment counts, even inside a branch, so the warning does not fire
 
 ```spp
 atomic calculate total(Order) {
-    BigDecimal(12,2) sum;
+    decimal(12,2) sum;
     sum = 0;                    // without this line, sum += ... warns
     for (Line line : order.lines) { sum += line.amount; }
     order.total = sum;

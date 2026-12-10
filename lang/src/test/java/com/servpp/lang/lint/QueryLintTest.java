@@ -21,7 +21,7 @@ public class QueryLintTest {
             atomic calculate count(Entry[] rows, Summary summary) { summary.observed = rows.length; }
             atomic calculate clear(Entry[] rows) { rows = new Entry[]{}; }
             """;
-    private static final String SCENE = "Scenario serial inspect(Entry selector, Entry[] rows, Summary summary) ";
+    private static final String SCENE = "Scenario inspect(Entry selector, Entry[] rows, Summary summary) ";
     private static final String QUANTUM = """
             Role Drawer { quantum long cash; }
             Role Till { quantum long cash; }
@@ -29,7 +29,7 @@ public class QueryLintTest {
             quantum update move(Drawer source, Till target, Payment input) {
                 source.cash -> target.cash : input.amount;
             }
-            Scenario serial pay(Drawer wallet, Till till, Payment receipt) {
+            Scenario pay(Drawer wallet, Till till, Payment receipt) {
                 transaction { move(wallet, till, receipt) %s; }
             }
             """;
@@ -68,7 +68,7 @@ public class QueryLintTest {
 
     @Test public void reboundScalarIdentityDiscardsPreviousLookupButAnImplicitKeyMayConsumeIt() {
         var second = "findEntry by Entry.entryNumber = 2;";
-        String start = "Scenario serial read(Entry) { findEntry by Entry.entryNumber = 1; ";
+        String start = "Scenario read(Entry) { findEntry by Entry.entryNumber = 1; ";
         assertEquals(1, warnings("SPP_UNUSED_QUERY_RESULT", spp("read.spp", MODEL + start + second + " }"), table("")).size());
         assertNone("SPP_UNUSED_QUERY_RESULT", spp("read.spp", MODEL + start + "findEntry; }"), table(""));
     }
@@ -97,7 +97,7 @@ public class QueryLintTest {
         var source = spp("read.spp", MODEL + """
                 Role Filter { int selected; }
                 take Filter as Entry { int tag = selected; }
-                Scenario serial read(Entry, Filter input) { unique findEntry by input; }
+                Scenario read(Entry, Filter input) { unique findEntry by input; }
                 """);
         assertEquals(1, warnings("SPP_FIND_MISSING_INDEX", source, table("")).size());
         assertNone("SPP_FIND_MISSING_INDEX", source, table("index byTag(Entry.tag);"));
@@ -157,7 +157,7 @@ public class QueryLintTest {
     }
 
     private static RedundancyLint.Source lookup(String predicates) {
-        return spp("lookup.spp", MODEL + "Scenario serial lookup(Entry record) { unique findEntry by " + predicates + "; }");
+        return spp("lookup.spp", MODEL + "Scenario lookup(Entry record) { unique findEntry by " + predicates + "; }");
     }
 
     private static RedundancyLint.Source table(String index) {

@@ -48,7 +48,7 @@ quantum update move(Origin, Dest, Transfer) {
     origin.cash -> dest.cash : transfer.amount;
     dest.hold -> origin.hold : transfer.amount;      // one debit, many credits = several transfers
 }
-Scenario serial transferCash(Origin, Dest, Transfer) {
+Scenario transferCash(Origin, Dest, Transfer) {
     transaction { move bounds { origin.cash: [0, null]; dest.hold: [0, null]; }; }
 }
 ```

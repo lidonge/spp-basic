@@ -2,7 +2,7 @@ domain petshop;
 
 Contract GoodsPriceRevisionAgreement {
     Goods goods;
-    BigDecimal(19, 2) unitPrice;
+    decimal(19, 2) unitPrice;
 }
 
 atomic check checkGoodsPriceRevision(GoodsPriceRevisionAgreement) {
@@ -14,7 +14,7 @@ atomic calculate applyGoodsPriceRevision(Goods, GoodsPriceRevisionAgreement) {
     goodsPriceRevisionAgreement.goods = goods;
 }
 
-Scenario serial reviseShopGoodsPrice(Goods, GoodsPriceRevisionAgreement) {
+Scenario reviseShopGoodsPrice(Goods, GoodsPriceRevisionAgreement) {
     findGoods;
     identify(goods);
     checkGoodsPriceRevision;

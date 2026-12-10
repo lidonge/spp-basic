@@ -5,7 +5,7 @@ atomic calculate prepareAgreementProductCase14(context AgreementProductExampleFa
     example.normal.amount = 650;
     example.normal.unit = 1;
     example.normal.days = 10;
-    example.overlap = copy(example.normal);
+    example.overlap = example.normal.copy;
     example.overlap.days = 4;
     example.policy = new AgreementPolicy();
     example.policy.mode = "2";
@@ -26,7 +26,7 @@ atomic calculate prepareAgreementProductCase14(context AgreementProductExampleFa
             case 2: band.slot = 3; band.threshold = 300; break;
             case 3: band.slot = 2; band.threshold = 200; break;
         }
-        index++;
+        index+= 1;
     }
     example.bands = bands;
 }
@@ -35,7 +35,7 @@ atomic calculate prepareAgreementProductCase15(context AgreementProductExampleFa
     example.normal.amount = 650;
     example.normal.unit = 1;
     example.normal.days = 10;
-    example.overlap = copy(example.normal);
+    example.overlap = example.normal.copy;
     example.overlap.days = 4;
     example.policy = new AgreementPolicy();
     example.policy.mode = "2";
@@ -57,7 +57,7 @@ atomic calculate prepareAgreementProductCase15(context AgreementProductExampleFa
             case 3: band.slot = 2; band.threshold = 200; break;
             case 4: band.slot = 1; band.threshold = 100; break;
         }
-        index++;
+        index+= 1;
     }
     example.bands = bands;
 }
@@ -66,7 +66,7 @@ atomic calculate prepareAgreementProductCase16(context AgreementProductExampleFa
     example.normal.amount = 650;
     example.normal.unit = 1;
     example.normal.days = 10;
-    example.overlap = copy(example.normal);
+    example.overlap = example.normal.copy;
     example.overlap.days = 4;
     example.policy = new AgreementPolicy();
     example.policy.mode = "2";
@@ -88,7 +88,7 @@ atomic calculate prepareAgreementProductCase16(context AgreementProductExampleFa
             case 3: band.slot = 2; band.threshold = 200; break;
             case 4: band.slot = 1; band.threshold = -1; break;
         }
-        index++;
+        index+= 1;
     }
     example.bands = bands;
 }
@@ -97,7 +97,7 @@ atomic calculate prepareAgreementProductCase17(context AgreementProductExampleFa
     example.normal.amount = 650;
     example.normal.unit = 1;
     example.normal.days = 10;
-    example.overlap = copy(example.normal);
+    example.overlap = example.normal.copy;
     example.overlap.days = 11;
     example.policy = new AgreementPolicy();
     example.policy.mode = "2";
@@ -119,7 +119,7 @@ atomic calculate prepareAgreementProductCase17(context AgreementProductExampleFa
             case 3: band.slot = 2; band.threshold = 200; break;
             case 4: band.slot = 1; band.threshold = 100; break;
         }
-        index++;
+        index+= 1;
     }
     example.bands = bands;
 }

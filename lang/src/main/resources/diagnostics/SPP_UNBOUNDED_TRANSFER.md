@@ -10,7 +10,7 @@ A quantum transfer can debit a position below zero and the call supplies no effe
 quantum update pay(Wallet source, Drawer target, Payment order) {
     source.balance -> target.cash : order.amount;
 }
-Scenario serial checkout(Wallet payer, Drawer till, Payment order) {
+Scenario checkout(Wallet payer, Drawer till, Payment order) {
     transaction {
         pay(payer, till, order) bounds { payer.balance: [0, null]; };
     }

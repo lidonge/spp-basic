@@ -55,7 +55,21 @@ public class SppCompiler extends AntlrCompiler {
     }
     public SppParser.ProgramContext parse() throws IOException {
         var parser = (SppParser) getParser();
-        return (SppParser.ProgramContext) parseTree(parser, parser::program);
+        var tree = (SppParser.ProgramContext) parseTree(parser, parser::program);
+        rejectLegacySpelling();
+        return tree;
+    }
+
+    private void rejectLegacySpelling() throws IOException {
+        var found = com.servpp.lang.lint.LegacySpelling.check(java.nio.file.Files.readString(antlrFile.toPath()));
+        if (found.isEmpty()) return;
+        var message = new StringBuilder("SPP legacy syntax:");
+        for (var f : found) {
+            com.servpp.lang.lint.CompilerDiagnostics.error("SPP_LEGACY_SYNTAX", antlrFile, f.line(), f.column(), f.message(), f.hint());
+            message.append(System.lineSeparator()).append(antlrFile).append(":").append(f.line()).append(":")
+                    .append(f.column()).append(" ").append(f.message());
+        }
+        throw new IOException(message.toString());
     }
 
     private boolean enumsDeclared;

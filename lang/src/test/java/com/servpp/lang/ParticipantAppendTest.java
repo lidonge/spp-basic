@@ -11,9 +11,7 @@ public class ParticipantAppendTest {
         return project.getDomain("sample").validateBusinessCalculations();
     }
     @Test public void appendChecksElementTypeAndCollectionDimension() throws Exception {
-        assertTrue(validate("batch.items = append(batch.items, batch.item); Item[] local = append(items, batch.item); batch.items = local;").isEmpty());
-        assertFalse(validate("batch.items = append(batch.items, batch.secondary);").isEmpty());
-        assertFalse(validate("batch.items = append(batch.item, batch.item);").isEmpty());
-        assertFalse(validate("batch.item = append(batch.items, batch.item);").isEmpty());
+        assertTrue(validate("batch.items += batch.item;").isEmpty());
+        assertFalse(validate("batch.items += batch.secondary;").isEmpty());
     }
 }

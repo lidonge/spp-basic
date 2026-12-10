@@ -3,7 +3,7 @@ domain bankdeposit;
 Contract CashOriginalEvidence { CashDepositTrade expected; CashDepositTrade key; CashDepositTrade actual; }
 atomic query <CashDepositTrade trade> lookupCashOriginalForCommit(CashDepositTrade key);
 atomic calculate prepareCashOriginalEvidence(CashDepositTrade original, context CashOriginalEvidence evidence) {
-    evidence.expected = copy(original);
+    evidence.expected = original.copy;
     evidence.key = new CashDepositTrade(); evidence.key.id = original.id;
     evidence.actual = null;
 }
@@ -27,25 +27,25 @@ atomic calculate prepareCashReversalRecord(CashReversalTrade reversal, CashDepos
     CashReversalMetadataPlan metadata, context DepositNotices notices) {
     require(reversal.id != null && reversal.id != "" && reversal.id != trade.id, "INVALID_REVERSAL_TRANSACTION_ID");
     reversal.originalTradeId = trade.id;
-    reversal.originalDeposit = copy(trade);
+    reversal.originalDeposit = trade.copy;
     reversal.accountId = current.id;
-    reversal.original = copy(current);
-    reversal.settled = copy(proposed);
-    reversal.movement = copy(movement);
-    reversal.amounts = copy(amounts);
-    reversal.fee = copy(fee);
-    reversal.lines = copy(lines);
-    reversal.journal = copy(journal);
-    reversal.execution = copy(execution);
-    reversal.metadata = copy(metadata);
-    reversal.notices = copy(notices);
+    reversal.original = current.copy;
+    reversal.settled = proposed.copy;
+    reversal.movement = movement.copy;
+    reversal.amounts = amounts.copy;
+    reversal.fee = fee.copy;
+    reversal.lines = lines.copy;
+    reversal.journal = journal.copy;
+    reversal.execution = execution.copy;
+    reversal.metadata = metadata.copy;
+    reversal.notices = notices.copy;
 }
 atomic calculate prepareCashReversalPostingRecords(CashReversalTrade trade, CashPostingRecord[] postings) {
     int count = 0;
     for (CashPostingRecord posting : postings) {
         posting.tradeId = trade.id;
         for (DepositPostingLine line : trade.lines) {
-            if (posting.slot == line.slot) { posting.line = copy(line); count++; }
+            if (posting.slot == line.slot) { posting.line = line.copy; count+= 1; }
         }
         require(posting.line != null, "MISSING_REVERSAL_POSTING_SLOT");
     }
@@ -63,9 +63,9 @@ atomic calculate prepareCashReversalAudit(CashReversalTrade trade, CashAuditReco
     audit.accountId = trade.accountId;
     audit.event = "ReversalCommitted";
     audit.code = "";
-    audit.reversal = copy(trade);
+    audit.reversal = trade.copy;
 }
-Scenario serial commitCashReversalRecords(CashAccountRecord original, CashAccountRecord proposed,
+Scenario commitCashReversalRecords(CashAccountRecord original, CashAccountRecord proposed,
     CashReversalTrade reversal, CashPostingRecord[] postings, CashTradeReversalLink originalLink,
     CashTradeReversalLink proposedLink, CashAuditRecord audit, AccountEligibility quantumAccount,
     CashQuantumClearing clearing, context CashQuantumMovement movement, context CashOriginalEvidence evidence) {

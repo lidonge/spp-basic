@@ -18,7 +18,7 @@ atomic calculate configureCashVersionConflictExample(context CashVersionConflict
     example.cash.command.attemptId = "SOURCE-VERSION-CONFLICT-FIRST-COMMIT";
     example.cash.command.accountId = example.cash.seed.id;
     example.cash.observed.id = example.cash.seed.id;
-    example.candidate = copy(example.cash.command);
+    example.candidate = example.cash.command.copy;
     example.candidate.id = "SOURCE-VERSION-CONFLICT-CANDIDATE";
     example.candidate.attemptId = "SOURCE-VERSION-CONFLICT-REJECT";
     example.candidate.request.amount = 100;
@@ -48,7 +48,7 @@ atomic check verifyCashVersionConflictExample(CashVersionConflictExample example
         && example.cash.observed.eligibility.cashDepositedToday == 800, "EXAMPLE_CONFLICT_OVERWROTE_INTERVENING_TRADE");
     require(example.cash.storedTrade == null && example.candidateLink == null, "EXAMPLE_CONFLICT_PARTIAL_RECORDS");
     int count = 0;
-    for (CashPostingRecord posting : example.cash.postings) { count++; }
+    for (CashPostingRecord posting : example.cash.postings) { count+= 1; }
     require(count == 0, "EXAMPLE_CONFLICT_PARTIAL_POSTINGS");
     require(example.cash.audit != null && example.cash.audit.event == "RolledBack"
         && example.cash.audit.code == "PERSISTENCE_VERSION_CONFLICT", "EXAMPLE_CONFLICT_FAILURE_AUDIT");
@@ -63,7 +63,7 @@ atomic check verifyPostConflictCashExample(CashVersionConflictExample example) {
         && example.cash.observed.version == 3 && example.cash.observed.eligibility.accountBalance == 950
         && example.cash.observed.eligibility.cashDepositedToday == 850, "EXAMPLE_CONFLICT_LEFT_UNUSABLE_LEDGER");
 }
-Scenario serial cashVersionConflictExampleRun(context CashVersionConflictExample example) {
+Scenario cashVersionConflictExampleRun(context CashVersionConflictExample example) {
     initializeCashVersionConflictExample(example);
     prepareOrdinaryCashExample(example.cash);
     configureCashVersionConflictExample(example);

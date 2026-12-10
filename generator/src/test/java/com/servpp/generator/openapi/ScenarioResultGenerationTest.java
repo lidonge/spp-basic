@@ -14,7 +14,7 @@ public class ScenarioResultGenerationTest {
             Role Item { String code; }
             atomic query readItems(Item key, Item[] items);
             atomic query readItem(Item key, Item item);
-            Scenario serial load(Item key, Item[] items, Item item) {
+            Scenario load(Item key, Item[] items, Item item) {
                 serial { readItem(key, item); }
                 if (item) { serial { readItems(key, items); } }
                 else { transaction { readItems(key, items); } }

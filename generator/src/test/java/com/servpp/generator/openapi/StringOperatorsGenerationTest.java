@@ -14,7 +14,7 @@ public class StringOperatorsGenerationTest {
             domain rules;
             Role Text short text {
                 String a; String b; String[] codes; int[] numbers;
-                int i; int j; int length; int whole; long big; BigDecimal(12,2) amount; BigDecimal(30,10) exact;
+                int i; int j; int length; int whole; long big; decimal(12,2) amount; decimal(30,10) exact;
                 boolean digital; boolean same; boolean inside; boolean member; boolean numberMember; boolean less;
                 String at; String slice; String head; String tail; String joined; String described;
             }

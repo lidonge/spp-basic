@@ -219,7 +219,7 @@ public class ReviewLintTest {
                 Scenario choose(Entry item) { if (true) { } else if (true) { } else { } }
                 atomic calculate chooseAmount(Entry item) {
                     if (true) { item.amount = 2; } else if (true) { item.amount = 3; }
-                    for (int index = 0; index < 4; index++) { }
+                    for (int index = 0; index < 4; index+= 1) { }
                 }
                 """);
         withProperties(Map.of("maxNesting", "1"), () -> assertTrue(tokens(run(input), "SPP_DEEP_NESTING").isEmpty()));

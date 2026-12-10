@@ -1,14 +1,14 @@
 domain ops;
 Enum Status { OPEN, PAID, VOID }
 const int LIMIT = 2;
-Role Line short line { Status status; int qty; BigDecimal(12,2) amount; String code; }
+Role Line short line { Status status; int qty; decimal(12,2) amount; String code; }
 Role Order {
     Status state;
     String kind;
     int qty;
-    BigDecimal(12,2) openTotal;
-    BigDecimal(12,2) allTotal;
-    BigDecimal(12,2) biggest;
+    decimal(12,2) openTotal;
+    decimal(12,2) allTotal;
+    decimal(12,2) biggest;
     int openCount;
     boolean anyOpen;
     boolean noneVoid;
@@ -40,5 +40,5 @@ atomic calculate classify(Order) {
     order.qtyInSet = order.qty in {1, LIMIT, 7};
 }
 
-readonly Scenario serial summarizeOrder(Order, Line[]) { summarize; }
-readonly Scenario serial classifyOrder(Order) { classify; }
+readonly Scenario summarizeOrder(Order, Line[]) { summarize; }
+readonly Scenario classifyOrder(Order) { classify; }

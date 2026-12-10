@@ -6,5 +6,5 @@ Guard `#text` with `text.isDigital` so that bad input gets your own rejection co
 
 ```spp
 atomic check validPercentage(Pct) { require(Pct.text.isDigital, RejectionCode.INVALID_PERCENTAGE); }
-atomic calculate applyPercentage(Pct) { Pct.amount = ceil(Pct.base * #Pct.text / 100); }
+atomic calculate applyPercentage(Pct) { Pct.amount = (Pct.base * #Pct.text / 100).ceil; }
 ```

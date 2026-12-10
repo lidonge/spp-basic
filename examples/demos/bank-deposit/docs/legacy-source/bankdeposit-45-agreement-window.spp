@@ -21,7 +21,7 @@ atomic calculate prepareAgreementWindow(BankDate normalStart, BankDate normalEnd
         }
     }
 }
-Scenario serial calculateDatedAgreement(BankDate normalStart, BankDate normalEnd, AgreementTerm term,
+Scenario calculateDatedAgreement(BankDate normalStart, BankDate normalEnd, AgreementTerm term,
     BankDate clippedStart, BankDate clippedEnd, InterestCalendar calendar, InterestPeriod normal,
     InterestPeriod overlap, AgreementPolicy policy, AgreementBand[] bands, context AgreementProduct result) {
     decodeBankDate(normalStart);

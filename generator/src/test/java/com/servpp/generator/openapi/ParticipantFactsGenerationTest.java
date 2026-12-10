@@ -19,10 +19,10 @@ public class ParticipantFactsGenerationTest {
         var spp = root.resolve("sample.spp"); var phy = root.resolve("sample.phy");
         Files.writeString(spp, """
                 domain sample;
-                Role Evidence { String code; double value; Evidence[] children; }
+                Role Evidence { String code; decimal value; Evidence[] children; }
                 Enum Fault { CHANGED } atomic check compare(Evidence expected, Evidence actual) { require(sameFacts(expected, actual), Fault.CHANGED); }
                 """);
-        Files.writeString(phy, "domain sample; phy { numeric double as " + (custom
+        Files.writeString(phy, "domain sample; phy { numeric decimal as " + (custom
                 ? "fixtures.FactHarness.Wrapped using fixtures.FactHarness.Adapter" : "BigDecimal") + "; }");
         var project = new SppProject(); new SppCompiler(spp.toFile(), project).compile(); new AppCompiler(phy.toFile(), project).compile();
         var domain = project.getDomain("sample");

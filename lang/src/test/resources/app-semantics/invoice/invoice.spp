@@ -1,7 +1,7 @@
 domain invoice;
 
 Enum Sex{
-    Male, Female
+    MALE, FEMALE
 }
 
 Reference Customer{
@@ -18,9 +18,9 @@ Reference Product{
 
 Entity BaseAccount{
     String id;
-    double balance;
-    double max;
-    double min;
+    decimal balance;
+    decimal max;
+    decimal min;
 }
 Reference Stock{
     String id;
@@ -31,11 +31,11 @@ Reference Stock{
 
 Role Goods{
     String goodsId;
-    double price;
+    decimal price;
 }
 Role GoodsStock{}
 Role Account{
-    double balance;
+    decimal balance;
 }
 take BaseAccount as Account{takeall;}
 take Stock as GoodsStock{takeall;}
@@ -46,7 +46,7 @@ take Product as Goods{
 }
 Role Amount{
     int quantity;
-    double amount;
+    decimal amount;
 }
 
 Contract Invoice{

@@ -15,7 +15,7 @@ public class DefaultLocalBindingTest {
             Files.writeString(spp, "domain rules; Role Item { int quantity; } "
                     + "atomic calculate step(Item item) { item.quantity += 1; } "
                     + "atomic calculate secondary(Item item) { item.quantity += 2; } "
-                    + "Scenario serial run(Item item) { step(item); }");
+                    + "Scenario run(Item item) { step(item); }");
             Files.writeString(app, "domain rules; header request { String language; } "
                     + "header response { String status; } scope { " + scopes + " }");
             var project = new SppProject();

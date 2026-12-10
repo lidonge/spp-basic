@@ -6,15 +6,15 @@ Role CashReversalJournal {
     int transactionDate;
     int previousTransactionDate;
     int settledDetailCount;
-    double addedBackdatedProduct;
+    decimal addedBackdatedProduct;
 }
 Role CashReversalContext { int businessDate; int newDetailItems; boolean overnightMode2; }
 Role CashReversalMetadataPlan {
     int detailCount;
     int lastTransactionDate;
-    double cashDepositedToday;
-    double normalProduct;
-    double actualProduct;
+    decimal cashDepositedToday;
+    decimal normalProduct;
+    decimal actualProduct;
     boolean reverseInstitutionLimit;
 }
 atomic calculate selectBankDepositCashReversalFee(context DepositFeePlan original, DepositReversalFeeDecision decision) {
