@@ -149,6 +149,41 @@ public class SettlementQuantumAccessAdapterTest {
     }
 
     @Test
+    public void forwardCommandCarriesTheTimeTheKeyWasMinted() throws Exception {
+        long before = TransactionContext.epochMicros();
+        TransactionContext context = context();
+        long after = TransactionContext.epochMicros();
+        FakeService service = new FakeService(Outcome.SUCCESS);
+        adapter(service, 0).commit(context, boundary(record("Account.balance", "A", "-10"), record("Order.balance", "B", "10")));
+
+        long time = service.commands.get(0).requestTimeMicros().orElseThrow();
+        assertTrue(time >= before && time <= after);
+    }
+
+    @Test
+    public void aRetryOfTheSameKeyResendsTheOriginalRequestTime() throws Exception {
+        TransactionContext context = context();
+        long minted = context.requestTimeMicros().orElseThrow();
+        FakeService service = new FakeService(Outcome.NOT_RECEIVED, Outcome.NOT_RECEIVED, Outcome.SUCCESS);
+        Thread.sleep(15);
+        adapter(service, 2).commit(context, boundary(record("Account.balance", "A", "-10"), record("Order.balance", "B", "10")));
+
+        assertEquals(3, service.commands.size());
+        for (SettlementCommand command : service.commands) {
+            assertEquals(new SettlementKey("commerce", "TRACE-1"), command.key());
+            assertEquals(minted, command.requestTimeMicros().orElseThrow());
+        }
+    }
+
+    @Test
+    public void reversalSendsNoRequestTime() {
+        FakeService service = new FakeService(Outcome.SUCCESS);
+        adapter(service, 0).reverse(context(), boundary(
+                record("Account.balance", "A", "-10"), record("Order.balance", "B", "10")));
+        assertTrue(service.commands.get(0).requestTimeMicros().isEmpty());
+    }
+
+    @Test
     public void derivesTheManyShapes() {
         FakeService split = new FakeService(Outcome.SUCCESS);
         adapter(split, 0).commit(context(), boundary(record("Account.balance", "A", "-10"),

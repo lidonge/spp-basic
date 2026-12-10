@@ -422,7 +422,10 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                 new SettlementKey(namespace, operation == Operation.SETTLE ? original : original + ":reversal"),
                 operation == Operation.SETTLE ? Optional.empty() : Optional.of(original),
                 boundary.getServiceId(), transfers.isEmpty() ? SettlementCommand.deriveShape(mutations)
-                        : SettlementCommand.AtomicGroupShape.NETTED, mutations, transfers));
+                        : SettlementCommand.AtomicGroupShape.NETTED, mutations, transfers,
+                // Forward: the time the key was minted, identical on every retry. A reversal's own first-issue time
+                // is not stored, and the original's would expire a late compensation: send none.
+                operation == Operation.SETTLE ? context.requestTimeMicros() : java.util.OptionalLong.empty()));
     }
 
     /** The position's technical account number, asked from the store once and then carried; -1 when it has none. */

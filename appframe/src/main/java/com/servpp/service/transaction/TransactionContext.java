@@ -18,6 +18,8 @@ public class TransactionContext {
     int settledQuantumRecords() { return settledQuantumRecords; }
     void settledQuantumRecords(int count) { settledQuantumRecords = count; }
     private final String globalSerialNumber;
+    // When this context (so its request key) was first issued, epoch microseconds; 0 = unknown (a reversal rebuilt from a journal).
+    private long requestTimeMicros;
     private final Map<String, Object> attributes = new LinkedHashMap<>();
 
     public TransactionContext(Map<String, TransactionMode> resourceModes) {
@@ -54,6 +56,18 @@ public class TransactionContext {
         this.quantumEntanglementBoundary = createQuantumEntanglementBoundary(resourceModes);
         this.quantumJournalStore = quantumJournalStore;
         this.globalSerialNumber = globalSerialNumber;
+        this.requestTimeMicros = epochMicros();
+    }
+
+    /** Now in epoch microseconds: the unit of the request time a client mints (A-383, F4). */
+    static long epochMicros() {
+        java.time.Instant now = java.time.Instant.now();
+        return now.getEpochSecond() * 1_000_000L + now.getNano() / 1000;
+    }
+
+    /** The time the request key of this context was minted, epoch microseconds; a retry within the context resends the same time. */
+    public java.util.OptionalLong requestTimeMicros() {
+        return requestTimeMicros > 0 ? java.util.OptionalLong.of(requestTimeMicros) : java.util.OptionalLong.empty();
     }
 
     static TransactionContext reversal(String id,
@@ -73,13 +87,15 @@ public class TransactionContext {
         if (resourceModes.isEmpty()) {
             throw new IllegalArgumentException("Quantum reversal requires at least one resource id");
         }
-        return new TransactionContext(
+        TransactionContext rebuilt = new TransactionContext(
                 id.trim(),
                 globalSerialNumber == null || globalSerialNumber.isBlank()
                         ? null
                         : globalSerialNumber.trim(),
                 resourceModes,
                 quantumJournalStore == null ? new InMemoryQuantumJournalStore() : quantumJournalStore);
+        rebuilt.requestTimeMicros = 0; // the first-issue time of a rebuilt reversal is not stored: send none
+        return rebuilt;
     }
 
     public String getId() {
