@@ -284,10 +284,13 @@ public class GeneratedServiceRuntime {
                         quantumObjectIdentityResolver(snapshotRules);
                 return quantumParticipant
                         .resolveRoleIdentities(roleIdentityResolver)
-                        .resolveMappedPerformers((type, id) -> DefaultTransactionManager.getInstance().getQuantumAccessAdapter()
-                                .locksRepositoryRows()
-                                ? getSnapshotStore().findForUpdate(type, id).isPresent()
-                                : getSnapshotStore().find(type, id).isPresent())
+                        .resolveMappedPerformers((type, id) -> {
+                            boolean lock = DefaultTransactionManager.getInstance().getQuantumAccessAdapter().locksRepositoryRows();
+                            // A version-column table has no snapshot image: its own row is the evidence.
+                            if (getRepository() instanceof JdbcObjectRepository jdbc && jdbc.versionedRowExists(type, id, lock)) return true;
+                            return lock ? getSnapshotStore().findForUpdate(type, id).isPresent()
+                                    : getSnapshotStore().find(type, id).isPresent();
+                        })
                         .resolveObjectIdentities((objectType, arguments) ->
                                 quantumObjectIdentityResolver.resolve(objectType, arguments)
                                         .or(() -> snapshotCompatibilityResolver.resolve(objectType, arguments)));
