@@ -158,7 +158,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             String attribute = key.substring(0, split), object = key.substring(split + 1);
             Optional<BigDecimal> value = QuantumConservationParticipant.pendingValue(context, attribute, object);
             if (value.isEmpty()) {
-                value = findCurrentValueForUpdate(attribute, object);
+                value = findOrOpenForUpdate(attribute, object, fallback.apply(key));
                 if (value.isEmpty()) absentPositions(context).add(attribute + '\u0000' + normalizeObjectId(object));
             }
             return value.orElseGet(() -> fallback.apply(key));
@@ -308,6 +308,53 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot query quantum attribute value for update", e);
         }
+    }
+
+    /**
+     * Locks a position for the running transaction. A position that does not exist yet is opened at {@code initial},
+     * the value the caller holds for it, and reported as absent (empty), exactly as before: the caller keeps that
+     * value as its before-value. A {@code SELECT ... FOR UPDATE} on a missing row locks nothing, so two transactions
+     * that both found the position absent would both open it: a duplicate key, or a before-value taken from an absent
+     * row that the other transaction has since filled. The insert serialises them on the primary key: the later one
+     * waits for the first to commit, then reads and locks the committed row and returns its value. An opened row
+     * rolls back with its transaction.
+     */
+    public Optional<BigDecimal> findOrOpenForUpdate(String attributeId, String objectId, BigDecimal initial) {
+        try {
+            Optional<Connection> current = JdbcTransactionScope.currentConnection(dataSource);
+            if (current.isPresent()) return openAndLock(current.get(), attributeId, objectId, initial);
+            return JdbcTransactionScope.execute(dataSource,
+                    connection -> openAndLock(connection, attributeId, objectId, initial));
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot lock or open quantum attribute value", e);
+        }
+    }
+
+    private Optional<BigDecimal> openAndLock(Connection connection, String attributeId, String objectId,
+                                             BigDecimal initial) throws SQLException {
+        Optional<BigDecimal> value = findCurrentValue(connection, attributeId, objectId, true);
+        if (value.isPresent()) return value;
+        BigDecimal opening = initial == null ? BigDecimal.ZERO : initial;
+        if (!textDecimals) {
+            // Not representable: leave it to the settlement, which reports the capacity error.
+            if (opening.stripTrailingZeros().scale() > 12 || opening.setScale(12, java.math.RoundingMode.DOWN).precision() > 38)
+                return Optional.empty();
+            opening = opening.setScale(12, java.math.RoundingMode.UNNECESSARY);
+        }
+        java.sql.Savepoint savepoint = connection.setSavepoint();
+        try (PreparedStatement statement = connection.prepareStatement(insertValue)) {
+            statement.setString(1, attributeId); statement.setString(2, normalizeObjectId(objectId));
+            statement.setString(3, "opening"); statement.setString(4, ""); statement.setString(5, "");
+            if (textDecimals) statement.setString(6, opening.toPlainString()); else statement.setBigDecimal(6, opening);
+            statement.executeUpdate();
+            connection.releaseSavepoint(savepoint);
+            return Optional.empty();
+        } catch (SQLException failure) {
+            // Another transaction opened the same position first and has committed: read and lock theirs.
+            if (failure.getSQLState() == null || !failure.getSQLState().startsWith("23")) throw failure;
+            connection.rollback(savepoint);
+        }
+        return findCurrentValue(connection, attributeId, objectId, true);
     }
 
     public void executeInTransaction(Runnable action) {
