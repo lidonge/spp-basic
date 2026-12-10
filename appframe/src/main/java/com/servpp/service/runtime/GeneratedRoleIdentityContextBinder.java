@@ -42,6 +42,9 @@ public final class GeneratedRoleIdentityContextBinder {
             return;
         }
         List<RoleBindingPlan> safePlans = plans == null ? List.of() : plans;
+        if (safePlans.isEmpty()) {
+            return; // every effect of the walk is a binding by a plan: no plans, nothing to attach
+        }
         attach(request, request, "", safePlans, Collections.newSetFromMap(new IdentityHashMap<>()));
     }
 
