@@ -276,12 +276,20 @@ public final class LocalDomainServices {
         com.servpp.service.repository.RepositoryParticipantSnapshots.transfer(performer, participant);
         PROJECTIONS.get().computeIfAbsent(participant, ignored -> new java.util.concurrent.ConcurrentHashMap<>())
                 .put("playProvider", play.provider());
+        // The player stays reachable so a built-in role update can write back to its own row and baseline.
+        PROJECTIONS.get().get(participant).put("playPerformer", performer);
+    }
+
+    /** The player a role was hydrated from by an APP play, or null. */
+    public static Object playedPerformer(Object participant) {
+        var views = PROJECTIONS.get().get(participant);
+        return views == null ? null : views.get("playPerformer");
     }
 
     static void clearAbsentPlay(Object participant, String[] fields) {
         var values = new LinkedHashMap<String, Object>();
         var views = PROJECTIONS.get().get(participant);
-        if (views != null) views.remove("playProvider");
+        if (views != null) { views.remove("playProvider"); views.remove("playPerformer"); }
         for (String field : fields) values.put(field, java.math.BigDecimal.ZERO);
         copyPlayValues(participant, values);
     }
