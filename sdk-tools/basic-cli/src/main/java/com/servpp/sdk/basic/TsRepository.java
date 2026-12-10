@@ -68,7 +68,42 @@ final class TsRepository {
 
     String schema(boolean includeJournal) {
         var ddl = new StringBuilder();
+        for (Table table : tables.values()) ddl.append(tableDdl(table));
+        if (includeJournal) {
+            ddl.append(JOURNAL);
+        }
+        return ddl.toString();
+    }
+
+    /** The tables for a {@link TargetEmitExtension}; Community output does not depend on it. */
+    List<TargetEmitExtension.Table> manifest() {
+        var result = new ArrayList<TargetEmitExtension.Table>();
         for (Table table : tables.values()) {
+            var quantum = new ArrayList<TargetEmitExtension.QuantumColumn>();
+            for (var column : table.columns())
+                if (column.field().isQuantum())
+                    quantum.add(new TargetEmitExtension.QuantumColumn(table.model().getName() + "." + column.property(),
+                            column.name(), storedType(table, column)));
+            result.add(new TargetEmitExtension.Table(domain.getName(), table.name(), table.model().getName(), "",
+                    table.keys().stream().map(Column::name).toList(), List.copyOf(quantum), tableDdl(table)));
+        }
+        return result;
+    }
+
+    private static final String JOURNAL = """
+            CREATE TABLE "SPP_TRANSFER_JOURNAL" (
+              "ID" BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+              "SOURCE_ATTRIBUTE" VARCHAR NOT NULL,
+              "SOURCE_KEY" VARCHAR NOT NULL,
+              "DESTINATION_ATTRIBUTE" VARCHAR NOT NULL,
+              "DESTINATION_KEY" VARCHAR NOT NULL,
+              "AMOUNT" DECIMAL NOT NULL
+            );
+            """;
+
+    private String tableDdl(Table table) {
+        var ddl = new StringBuilder();
+        {
             var columns = new ArrayList<>(table.columns().stream().map(column -> "  " + column.name() + " "
                     + storedType(table, column) + (column.field().isQuantum() ? " DEFAULT 0" : "") + (column.required() || table.keys().contains(column) ? " NOT NULL" : "")).toList());
             for (var column : table.columns()) {
@@ -90,18 +125,6 @@ final class TsRepository {
                         .append(" ON ").append(table.name()).append(" (").append(String.join(", ", index.columns()))
                         .append(");\n");
             }
-        }
-        if (includeJournal) {
-            ddl.append("""
-                    CREATE TABLE "SPP_TRANSFER_JOURNAL" (
-                      "ID" BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                      "SOURCE_ATTRIBUTE" VARCHAR NOT NULL,
-                      "SOURCE_KEY" VARCHAR NOT NULL,
-                      "DESTINATION_ATTRIBUTE" VARCHAR NOT NULL,
-                      "DESTINATION_KEY" VARCHAR NOT NULL,
-                      "AMOUNT" DECIMAL NOT NULL
-                    );
-                    """);
         }
         return ddl.toString();
     }
