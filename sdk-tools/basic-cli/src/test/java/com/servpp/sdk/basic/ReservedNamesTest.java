@@ -81,14 +81,14 @@ public class ReservedNamesTest {
                 atomic calculate relabel(Thing, Renaming) {
                 %s}
 
-                Scenario serial relabelThing(Thing, Renaming) {
+                Scenario relabelThing(Thing, Renaming) {
                     findThing;
                     identify(thing);
                     relabel;
                     transaction { updateThing; }
                 }
 
-                Scenario serial openThing(Thing, Renaming) {
+                Scenario openThing(Thing, Renaming) {
                     transaction { insertThing; }
                 }
                 """.formatted(fields, copy);

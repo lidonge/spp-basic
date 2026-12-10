@@ -20,7 +20,7 @@ atomic check verifyAmount(Facts) {
     require(facts.amount == 14, RejectionCode.THE_AMOUNT_MUST_BE_14);
 }
 
-Scenario serial preview(Facts) {
+Scenario preview(Facts) {
     prepare;
     twice;
     verifyAmount;

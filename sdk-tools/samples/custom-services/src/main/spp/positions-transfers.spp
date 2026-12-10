@@ -26,13 +26,13 @@ Contract HoldPayout {
     decimal minimumAvailable;
 }
 
-Scenario serial fundExistingHolds(Position, HoldPayout, Hold[]) {
+Scenario fundExistingHolds(Position, HoldPayout, Hold[]) {
     transaction {
         fundHolds(position, holds) bounds { position.outstanding: [holdPayout.minimumAvailable, null]; };
     }
 }
 
-Scenario serial distributeHolds(Position, HoldPayout, Hold[]) {
+Scenario distributeHolds(Position, HoldPayout, Hold[]) {
     transaction {
         distribute(position, holds) bounds {
             position.outstanding: [holdPayout == null || holdPayout.minimumAvailable == null ? 2 : holdPayout.minimumAvailable, null];
@@ -50,12 +50,12 @@ quantum update prepareFundedHold(Position, HoldFunding, Hold[]) {
     row.receive = position;
     row.amount = holdFunding.amount;
     position.outstanding -> row.reserved : holdFunding.amount;
-    holds = append(holds, row);
+    holds += row;
 }
 
 atomic update insertFundedHolds(Hold[]);
 
-Scenario serial fundNewHold(Position, HoldFunding, Hold[]) {
+Scenario fundNewHold(Position, HoldFunding, Hold[]) {
     transaction {
         prepareFundedHold(position, holdFunding, holds) bounds { position.outstanding: [0, null]; };
         insertFundedHolds(holds);

@@ -4,26 +4,26 @@ domain ledger;
 Entity Tariff short tariff {
     String(2) tier;
     String(2) region;
-    BigDecimal(8,5) factor;
+    decimal(8,5) factor;
 }
 Contract RegionOnly short regionOnly { String(2) region; }
-Contract TariffAnswer short answer { BigDecimal(8,5) factor; }
+Contract TariffAnswer short answer { decimal(8,5) factor; }
 
 atomic calculate publishTariff(Tariff, TariffAnswer) { answer.factor = tariff.factor; }
 
 // entity participant
 take RegionOnly as Tariff { mapsame; }
-Scenario serial tariffByEntity(RegionOnly, Tariff, TariffAnswer) {
+Scenario tariffByEntity(RegionOnly, Tariff, TariffAnswer) {
     findTariff(tariff) by regionOnly, tariff.tier = BLANK;
     publishTariff(tariff, answer);
 }
 
 // role participant with one take, over an entity keyed by the blank part alone
-Entity Surcharge short surcharge { String(2) tier; BigDecimal(8,5) factor; }
+Entity Surcharge short surcharge { String(2) tier; decimal(8,5) factor; }
 Role Single short single;
 take Surcharge as Single;
 atomic calculate publishSingle(Single, TariffAnswer) { answer.factor = single.factor; }
-Scenario serial tariffByRole(Single, TariffAnswer) {
+Scenario tariffByRole(Single, TariffAnswer) {
     findSurcharge(single) by single.tier = BLANK;
     publishSingle(single, answer);
 }
@@ -33,7 +33,7 @@ Role Chosen short chosen;
 take Tariff as Chosen;
 take RegionOnly as Chosen { mapsame; }
 atomic calculate publishChosen(Chosen, TariffAnswer) { answer.factor = chosen.factor; }
-Scenario serial tariffByMultiTakeRole(RegionOnly, Chosen, TariffAnswer) {
+Scenario tariffByMultiTakeRole(RegionOnly, Chosen, TariffAnswer) {
     findTariff(chosen) by regionOnly, chosen.tier = BLANK;
     publishChosen(chosen, answer);
 }

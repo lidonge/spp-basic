@@ -4,7 +4,7 @@ domain ledger;
 Entity Quote short quote {
     String(2) quoteType;
     String(2) currency;
-    BigDecimal(8,5) rate;
+    decimal(8,5) rate;
 }
 Contract QuoteQuestion short quoteQuestion {
     String(2) quoteType;
@@ -13,9 +13,9 @@ Contract QuoteQuestion short quoteQuestion {
 Contract QuoteInput short quoteInput {
     String(2) quoteType;
     String(2) currency;
-    BigDecimal(8,5) rate;
+    decimal(8,5) rate;
 }
-Contract QuoteAnswer short quoteAnswer { BigDecimal(8,5) rate; }
+Contract QuoteAnswer short quoteAnswer { decimal(8,5) rate; }
 Contract CurrencyKey short currencyKey { String(2) currency; }
 
 atomic calculate publishQuote(Quote, QuoteAnswer) { quoteAnswer.rate = quote.rate; }
@@ -30,17 +30,17 @@ atomic calculate applyQuote(QuoteInput, Quote) {
 }
 
 // entity participant
-Scenario serial quoteByEntity(QuoteQuestion, Quote, QuoteAnswer) {
+Scenario quoteByEntity(QuoteQuestion, Quote, QuoteAnswer) {
     keyQuote(quoteQuestion, quote);
     findQuote(quote);
     publishQuote(quote, quoteAnswer);
 }
-Scenario serial storeQuoteByEntity(QuoteInput, Quote) {
+Scenario storeQuoteByEntity(QuoteInput, Quote) {
     applyQuote(quoteInput, quote);
     transaction { insertQuote(quote); }
 }
 
-Scenario serial reviseQuoteByEntity(QuoteInput, Quote) {
+Scenario reviseQuoteByEntity(QuoteInput, Quote) {
     keyInputQuote(quoteInput, quote);
     findQuote(quote);
     applyQuote(quoteInput, quote);
@@ -64,12 +64,12 @@ atomic calculate applySlot(QuoteInput, QuoteSlot) {
     slot.rate = quoteInput.rate;
 }
 atomic calculate publishSlot(QuoteSlot, QuoteAnswer) { quoteAnswer.rate = slot.rate; }
-Scenario serial quoteByRole(QuoteQuestion, QuoteSlot, QuoteAnswer) {
+Scenario quoteByRole(QuoteQuestion, QuoteSlot, QuoteAnswer) {
     keySlot(quoteQuestion, slot);
     findQuote(slot);
     publishSlot(slot, quoteAnswer);
 }
-Scenario serial storeQuoteByRole(QuoteInput, QuoteSlot) {
+Scenario storeQuoteByRole(QuoteInput, QuoteSlot) {
     applySlot(quoteInput, slot);
     transaction { insertQuote(slot); }
 }
@@ -83,14 +83,14 @@ atomic calculate keyChoice(QuoteQuestion, QuoteChoice) {
     choice.currency = quoteQuestion.currency;
 }
 atomic calculate publishChoice(QuoteChoice, QuoteAnswer) { quoteAnswer.rate = choice.rate; }
-Scenario serial quoteByMultiTakeRole(QuoteQuestion, QuoteChoice, QuoteAnswer) {
+Scenario quoteByMultiTakeRole(QuoteQuestion, QuoteChoice, QuoteAnswer) {
     keyChoice(quoteQuestion, choice);
     findQuote(choice);
     publishChoice(choice, quoteAnswer);
 }
 
 // explicit BLANK override on a declared part
-Scenario serial quoteByExplicitBlank(CurrencyKey, Quote, QuoteAnswer) {
+Scenario quoteByExplicitBlank(CurrencyKey, Quote, QuoteAnswer) {
     findQuote(quote) by currencyKey, quote.quoteType = BLANK;
     publishQuote(quote, quoteAnswer);
 }
@@ -98,25 +98,25 @@ take CurrencyKey as Quote { mapsame; }
 
 // a blank part bound by name from another participant
 take QuoteQuestion as Quote { mapsame; }
-Scenario serial quoteByBinding(QuoteQuestion, Quote, QuoteAnswer) {
+Scenario quoteByBinding(QuoteQuestion, Quote, QuoteAnswer) {
     findQuote(quote) by quoteQuestion;
     publishQuote(quote, quoteAnswer);
 }
 
 // a single-part key declared blankable
-Entity Fee short fee { String(2) tier; BigDecimal(8,5) amount; }
+Entity Fee short fee { String(2) tier; decimal(8,5) amount; }
 Contract FeeQuestion short feeQuestion { String(2) tier; }
-Contract FeeAnswer short feeAnswer { BigDecimal(8,5) amount; }
+Contract FeeAnswer short feeAnswer { decimal(8,5) amount; }
 atomic calculate keyFee(FeeQuestion, Fee) { fee.tier = feeQuestion.tier; }
 atomic calculate publishFee(Fee, FeeAnswer) { feeAnswer.amount = fee.amount; }
-Scenario serial feeByEntity(FeeQuestion, Fee, FeeAnswer) {
+Scenario feeByEntity(FeeQuestion, Fee, FeeAnswer) {
     keyFee(feeQuestion, fee);
     findFee(fee);
     publishFee(fee, feeAnswer);
 }
-Contract FeeInput short feeInput { String(2) tier; BigDecimal(8,5) amount; }
+Contract FeeInput short feeInput { String(2) tier; decimal(8,5) amount; }
 atomic calculate applyFee(FeeInput, Fee) { fee.tier = feeInput.tier; fee.amount = feeInput.amount; }
-Scenario serial storeFee(FeeInput, Fee) {
+Scenario storeFee(FeeInput, Fee) {
     applyFee(feeInput, fee);
     transaction { insertFee(fee); }
 }
@@ -125,33 +125,33 @@ Scenario serial storeFee(FeeInput, Fee) {
 Entity Levy short levy {
     String(2) tier;
     String(2) region;
-    BigDecimal(8,5) factor;
+    decimal(8,5) factor;
 }
 Contract LevyQuestion short levyQuestion { String(2) tier; String(2) region; }
-Contract LevyInput short levyInput { String(2) tier; String(2) region; BigDecimal(8,5) factor; }
-Contract LevyAnswer short levyAnswer { BigDecimal(8,5) factor; }
+Contract LevyInput short levyInput { String(2) tier; String(2) region; decimal(8,5) factor; }
+Contract LevyAnswer short levyAnswer { decimal(8,5) factor; }
 atomic calculate keyLevy(LevyQuestion, Levy) { levy.tier = levyQuestion.tier; levy.region = levyQuestion.region; }
 atomic calculate applyLevy(LevyInput, Levy) {
     levy.tier = levyInput.tier; levy.region = levyInput.region; levy.factor = levyInput.factor;
 }
 atomic calculate publishLevy(Levy, LevyAnswer) { levyAnswer.factor = levy.factor; }
-Scenario serial levyByEntity(LevyQuestion, Levy, LevyAnswer) {
+Scenario levyByEntity(LevyQuestion, Levy, LevyAnswer) {
     keyLevy(levyQuestion, levy);
     findLevy(levy);
     publishLevy(levy, levyAnswer);
 }
-Scenario serial storeLevy(LevyInput, Levy) {
+Scenario storeLevy(LevyInput, Levy) {
     applyLevy(levyInput, levy);
     transaction { insertLevy(levy); }
 }
 
 // a blankable index field, read through a non-primary lookup
-Entity Ticket short ticket { String(2) code; String(3) channel; BigDecimal(8,5) amount; }
+Entity Ticket short ticket { String(2) code; String(3) channel; decimal(8,5) amount; }
 Contract TicketQuestion short ticketQuestion { String(3) channel; }
-Contract TicketAnswer short ticketAnswer { BigDecimal(8,5) amount; }
+Contract TicketAnswer short ticketAnswer { decimal(8,5) amount; }
 take TicketQuestion as Ticket { mapsame; }
 atomic calculate publishTicket(Ticket, TicketAnswer) { ticketAnswer.amount = ticket.amount; }
-Scenario serial ticketByChannel(TicketQuestion, Ticket, TicketAnswer) {
+Scenario ticketByChannel(TicketQuestion, Ticket, TicketAnswer) {
     unique findTicket by ticketQuestion;
     publishTicket(ticket, ticketAnswer);
 }

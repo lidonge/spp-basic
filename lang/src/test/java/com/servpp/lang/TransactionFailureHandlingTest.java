@@ -32,7 +32,7 @@ public class TransactionFailureHandlingTest {
         String definitions = "Contract Other { Buyer buyer; }";
         assertTrue(parse(definitions,"Buyer, Agreement, Other", "transaction { updateBuyer; } fail {}")
                 .validateAppDeclarations().stream().anyMatch(error -> error.contains("one scalar contract")));
-        assertEquals(List.of(), parse(definitions,"Buyer, Agreement, Other", "transaction { updateBuyer; } fail(Other) { transaction { updateOther; } }")
+        assertEquals(List.of(), parse(definitions,"Buyer, Agreement, Other", "transaction { updateBuyer; } fail(other) { transaction { updateOther; } }")
                 .validateAppDeclarations());
     }
     @Test public void receiverMustBeAScalarContractAndNestedFailIsRejected() throws Exception {
@@ -58,7 +58,7 @@ public class TransactionFailureHandlingTest {
                 .validateAppDeclarations().isEmpty());
     }
     @Test public void atomsCannotReadResultThroughTheContractAndSystemNamesCannotBeShadowed() throws Exception {
-        assertTrue(parse("atomic calculate misuse(Agreement) { if (Agreement.resultInfo.status != null) { Agreement.buyer.name = \"bad\"; } }",
+        assertTrue(parse("atomic calculate misuse(Agreement) { if (agreement.resultInfo.status != null) { agreement.buyer.name = \"bad\"; } }",
                 "Buyer, Agreement", "transaction { updateBuyer; } fail {}")
                 .validateAppDeclarations().stream().anyMatch(error -> error.contains("only accessible inside scenarios")));
         assertFalse(parse("", "Buyer ResultInfo, Agreement", "transaction { updateBuyer; } fail {}")

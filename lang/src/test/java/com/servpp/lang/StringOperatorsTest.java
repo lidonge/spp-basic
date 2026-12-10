@@ -10,9 +10,9 @@ import static org.junit.Assert.*;
 
 /** String operators v1: grammar disambiguation and type rules. */
 public class StringOperatorsTest {
-    /** Shape of the expression assigned in {@code T.v = <expression>;}: Sub(...) substring, Lt/Gt comparisons, etc. */
+    /** Shape of the expression assigned in {@code t.v = <expression>;}: Sub(...) substring, Lt/Gt comparisons, etc. */
     private static String shape(String expression) {
-        String source = "domain rules; atomic calculate c(T) { T.v = " + expression + "; }";
+        String source = "domain rules; atomic calculate c(T) { t.v = " + expression + "; }";
         var parser = new SppParser(new CommonTokenStream(new SppLexer(CharStreams.fromString(source))));
         parser.removeErrorListeners();
         var tree = parser.program();
@@ -123,21 +123,21 @@ public class StringOperatorsTest {
 
     @Test public void validOperatorsCompile() throws Exception {
         for (String body : java.util.List.of(
-                "T.n = T.s.length;", "T.flag = T.s.isDigital;", "T.flag = T.s ~= T.t;", "T.flag = T.s ~= \"usd\";",
-                "T.out = T.s<T.n>;", "T.out = T.s<1:T.n>;", "T.out = T.s<:2>;", "T.out = T.s<2:>;", "T.n = T.s<1:3>.length;",
-                "T.flag = T.t in T.s;", "T.flag = T.t in T.codes;", "T.flag = T.n in T.numbers;", "T.flag = \"RED\" in T.colors;",
-                "T.flag = T.color in T.colors;", "T.amount = #T.s + 10;", "T.n = #T.s;", "if (T.s.isDigital) { T.amount = #T.s * #T.t; }",
-                "T.out = T.s + T.n;", "T.out = \"n=\" + T.amount;", "T.out = T.s + null;", "T.flag = T.s<0:2> < T.t;",
-                "T.flag = T.s.length >= 3 && T.s<:3> == \"ABC\";")) {
+                "t.n = t.s.length;", "t.flag = t.s.isDigital;", "t.flag = t.s ~= t.t;", "t.flag = t.s ~= \"usd\";",
+                "t.out = t.s<t.n>;", "t.out = t.s<1:t.n>;", "t.out = t.s<:2>;", "t.out = t.s<2:>;", "t.n = t.s<1:3>.length;",
+                "t.flag = t.t in t.s;", "t.flag = t.t in t.codes;", "t.flag = t.n in t.numbers;", "t.flag = \"RED\" in t.colors;",
+                "t.flag = t.color in t.colors;", "t.amount = #t.s + 10;", "t.n = #t.s;", "if (t.s.isDigital) { t.amount = #t.s * #t.t; }",
+                "t.out = t.s + t.n;", "t.out = \"n=\" + t.amount;", "t.out = t.s + null;", "t.flag = t.s<0:2> < t.t;",
+                "t.flag = t.s.length >= 3 && t.s<:3> == \"ABC\";")) {
             assertEquals(body, java.util.List.of(), errors(body));
         }
     }
 
     @Test public void misuseIsRejected() throws Exception {
         for (String body : java.util.List.of(
-                "T.flag = T.n ~= T.s;", "T.flag = T.s ~= BLANK;", "T.n = #T.n;", "T.out = T.n<1>;", "T.out = T.s<T.flag>;",
-                "T.flag = T.n in T.s;", "T.flag = T.s in T.numbers;", "T.flag = T.peer in T.peers;", "T.flag = T.n < T.s > T.n;",
-                "T.out = T.s + T.flag;", "T.out = T.s + T.codes;", "T.out = T.n;", "T.flag = T.codes.isDigital;")) {
+                "t.flag = t.n ~= t.s;", "t.flag = t.s ~= BLANK;", "t.n = #t.n;", "t.out = t.n<1>;", "t.out = t.s<t.flag>;",
+                "t.flag = t.n in t.s;", "t.flag = t.s in t.numbers;", "t.flag = t.peer in t.peers;", "t.flag = t.n < t.s > t.n;",
+                "t.out = t.s + t.flag;", "t.out = t.s + t.codes;", "t.out = t.n;", "t.flag = t.codes.isDigital;")) {
             java.util.List<String> found;
             try { found = errors(body); } catch (java.io.IOException syntax) { found = java.util.List.of(syntax.getMessage()); }
             assertNotEquals(body, java.util.List.of(), found);
