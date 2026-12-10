@@ -47,7 +47,19 @@ public class JdbcAppDdlObjectTableWriter {
         if (table.isEmpty()) {
             return;
         }
-        save(table.orElseThrow(), objectId, value, true);
+        save(table.orElseThrow(), objectId, value, true, null);
+    }
+
+    /**
+     * Rewrites a row the caller has just read under its row lock in the same transaction: the columns of that read
+     * stand in for the existing-values select (same statement result, one round trip fewer). Tables with CLOB columns
+     * still select, because the locked read holds CLOBs as text.
+     */
+    void saveLocked(String objectType, String objectId, Object value, java.util.Map<String, Object> lockedColumns) {
+        if (objectType == null || value == null || catalog.tables().isEmpty()) return;
+        Optional<AppDdlCatalog.Table> table = catalog.tableForBusinessType(objectType);
+        if (table.isEmpty()) return;
+        save(table.orElseThrow(), objectId, value, true, lockedColumns);
     }
 
     public void validateUpdateIdentity(String objectType,Object before,Object after) {
@@ -153,6 +165,11 @@ public class JdbcAppDdlObjectTableWriter {
     }
 
     private void save(AppDdlCatalog.Table table, String objectId, Object value, boolean replace) {
+        save(table, objectId, value, replace, null);
+    }
+
+    private void save(AppDdlCatalog.Table table, String objectId, Object value, boolean replace,
+                      java.util.Map<String, Object> lockedColumns) {
         try {
             JdbcTransactionScope.execute(dataSource, connection -> {
                 List<Object> primaryKeyValues = new ArrayList<>();
@@ -165,11 +182,11 @@ public class JdbcAppDdlObjectTableWriter {
                     }
                     primaryKeyValues.add(normalizeJdbcValue(primaryKeyValue));
                 }
-                List<String> columnNames = table.columns().stream()
-                        .map(AppDdlCatalog.Column::name)
-                        .toList();
-                List<Object> existingValues = replace ? existingValues(connection, table, primaryKeyValues, columnNames)
-                        : java.util.Collections.nCopies(columnNames.size(), null);
+                List<String> columnNames = columnNames(table);
+                List<Object> existingValues = !replace ? java.util.Collections.nCopies(columnNames.size(), null)
+                        : lockedColumns != null && !primaryKeyValues.isEmpty() && !hasClob(table)
+                        ? lockedValues(lockedColumns, columnNames)
+                        : existingValues(connection, table, primaryKeyValues, columnNames);
                 List<Object> columnValues = new ArrayList<>();
                 for (int i = 0; i < table.columns().size(); i++) {
                     AppDdlCatalog.Column column = table.columns().get(i);
@@ -189,7 +206,7 @@ public class JdbcAppDdlObjectTableWriter {
                 if (replace) {
                     // Rewrite the row in place; insert only when it does not exist. Same final row as delete + insert,
                     // one statement instead of two, and no delete cascade or index churn on the key.
-                    String update = updateSql(table, columnNames);
+                    String update = cachedSql("update", table, () -> updateSql(table, columnNames));
                     if (update != null) {
                         try (PreparedStatement statement = connection.prepareStatement(update)) {
                             List<Object> values = new ArrayList<>();
@@ -206,7 +223,7 @@ public class JdbcAppDdlObjectTableWriter {
                         }
                     }
                 }
-                try (PreparedStatement insert = connection.prepareStatement(insertSql(table, columnNames))) {
+                try (PreparedStatement insert = connection.prepareStatement(cachedSql("insert", table, () -> insertSql(table, columnNames)))) {
                     bind(insert, columnValues);
                     insert.executeUpdate();
                 }
@@ -406,6 +423,35 @@ public class JdbcAppDdlObjectTableWriter {
         return value != null || (objectId != null && !objectId.isBlank());
     }
 
+    private final java.util.concurrent.ConcurrentHashMap<String, Object> tableFacts = new java.util.concurrent.ConcurrentHashMap<>();
+
+    @SuppressWarnings("unchecked")
+    private List<String> columnNames(AppDdlCatalog.Table table) {
+        return (List<String>) tableFacts.computeIfAbsent("columns:" + table.name(),
+                ignored -> table.columns().stream().map(AppDdlCatalog.Column::name).toList());
+    }
+
+    private boolean hasClob(AppDdlCatalog.Table table) {
+        return (Boolean) tableFacts.computeIfAbsent("clob:" + table.name(),
+                ignored -> table.columns().stream().anyMatch(column -> "CLOB".equalsIgnoreCase(column.type())));
+    }
+
+    private String cachedSql(String kind, AppDdlCatalog.Table table, java.util.function.Supplier<String> sql) {
+        Object cached = tableFacts.get(kind + ":" + table.name());
+        if (cached != null) return cached == NO_SQL ? null : (String) cached;
+        String built = sql.get();
+        tableFacts.putIfAbsent(kind + ":" + table.name(), built == null ? NO_SQL : built);
+        return built;
+    }
+
+    private static final Object NO_SQL = new Object();
+
+    private static List<Object> lockedValues(java.util.Map<String, Object> lockedColumns, List<String> columnNames) {
+        List<Object> values = new ArrayList<>(columnNames.size());
+        for (String columnName : columnNames) values.add(lockedColumns.get(columnName));
+        return values;
+    }
+
     private List<Object> existingValues(Connection connection, AppDdlCatalog.Table table,
                                         List<Object> primaryKeyValues, List<String> columnNames)
             throws SQLException {
@@ -416,7 +462,10 @@ public class JdbcAppDdlObjectTableWriter {
         if (primaryKeyValues.isEmpty()) {
             return defaults;
         }
-        String sql = "select " + selectColumns(columnNames) + " from "
+        String sql = columnNames.equals(columnNames(table))
+                ? cachedSql("existing", table, () -> "select " + selectColumns(columnNames) + " from "
+                        + safeIdentifier(table.name(), "APP DDL table") + " where " + wherePrimaryKeys(table))
+                : "select " + selectColumns(columnNames) + " from "
                 + safeIdentifier(table.name(), "APP DDL table") + " where " + wherePrimaryKeys(table);
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             bind(statement, primaryKeyValues);
@@ -519,32 +568,47 @@ public class JdbcAppDdlObjectTableWriter {
             }
             return null;
         }
-        for (Method method : value.getClass().getMethods()) {
-            if (method.getParameterCount() == 0 && methodNameMatches(method.getName(), propertyName)) {
-                try {
-                    return method.invoke(value);
-                } catch (ReflectiveOperationException e) {
-                    throw new IllegalStateException("Cannot read property " + propertyName
-                            + " from " + value.getClass().getName(), e);
-                }
+        var accessor = ACCESSORS.get(value.getClass()).computeIfAbsent(propertyName, name -> accessor(value.getClass(), name));
+        if (accessor instanceof Method method) {
+            try {
+                return method.invoke(value);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot read property " + propertyName
+                        + " from " + value.getClass().getName(), e);
             }
         }
-        Class<?> current = value.getClass();
+        if (accessor instanceof Field field) {
+            try {
+                field.setAccessible(true);
+                return field.get(value);
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("Cannot read field " + propertyName
+                        + " from " + value.getClass().getName(), e);
+            }
+        }
+        return null;
+    }
+
+    /** The accessor a property name resolves to on a class (first matching public method, else field); looked up once. */
+    private static final ClassValue<java.util.concurrent.ConcurrentHashMap<String, Object>> ACCESSORS = new ClassValue<>() {
+        @Override protected java.util.concurrent.ConcurrentHashMap<String, Object> computeValue(Class<?> type) {
+            return new java.util.concurrent.ConcurrentHashMap<>();
+        }
+    };
+    private static final Object NO_ACCESSOR = new Object();
+
+    private Object accessor(Class<?> type, String propertyName) {
+        for (Method method : type.getMethods()) {
+            if (method.getParameterCount() == 0 && methodNameMatches(method.getName(), propertyName)) return method;
+        }
+        Class<?> current = type;
         while (current != null && current != Object.class) {
             for (Field field : current.getDeclaredFields()) {
-                if (propertyMatches(field.getName(), propertyName)) {
-                    try {
-                        field.setAccessible(true);
-                        return field.get(value);
-                    } catch (ReflectiveOperationException e) {
-                        throw new IllegalStateException("Cannot read field " + propertyName
-                                + " from " + value.getClass().getName(), e);
-                    }
-                }
+                if (propertyMatches(field.getName(), propertyName)) return field;
             }
             current = current.getSuperclass();
         }
-        return null;
+        return NO_ACCESSOR;
     }
 
     private boolean methodNameMatches(String methodName, String propertyName) {
@@ -591,7 +655,7 @@ public class JdbcAppDdlObjectTableWriter {
     }
 
     private String safeIdentifier(String identifier, String label) {
-        if (identifier == null || !identifier.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+        if (!SqlIdentifiers.simple(identifier)) {
             throw new IllegalArgumentException(label + " is not a safe SQL identifier: " + identifier);
         }
         return identifier;

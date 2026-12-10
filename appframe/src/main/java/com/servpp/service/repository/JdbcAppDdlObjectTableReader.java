@@ -402,10 +402,89 @@ public class JdbcAppDdlObjectTableReader {
         return "p." + safeIdentifier(columnForPath(table, path).orElseThrow(), "APP DDL column");
     }
 
+    /** The statement text of one select shape; identifiers are validated once when the shape is first built. */
+    private record SelectShape(String table, String snapshotTable, List<String> conditions,
+                               List<RepositoryPredicate.Order> order, int limit, boolean locked) { }
+
+    /**
+     * Result positions of one statement, resolved through the driver's own label lookup on its first result: the
+     * statement text fixes the projection, so later executions read by position instead of re-resolving labels and
+     * fetching result metadata (on H2 that metadata call runs an extra {@code CALL DATABASE()} per read).
+     */
+    private record ColumnPlan(int[] keys, int[] columns, int[] performers, int revision) { }
+
+    private final java.util.concurrent.ConcurrentHashMap<SelectShape, String> selectSql = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, ColumnPlan> columnPlans = new java.util.concurrent.ConcurrentHashMap<>();
+
     private List<PhysicalRow> selectRows(Connection connection, AppDdlCatalog.Table table, String snapshotTable,
                                           List<String> conditions, List<Object> predicateValues, List<RepositoryPredicate.Order> order,
                                           int limit, boolean locked, String uniqueRejection) throws SQLException {
         var parameters = new ArrayList<Object>();
+        var role = catalog.roleStorage().get(table.businessType());
+        boolean linked = role != null && !role.performerTable().isBlank();
+        if (linked) {
+            for (var performer : role.performers()) {
+                parameters.add(role.type());
+                parameters.add(performer.slot());
+            }
+        }
+        parameters.add(table.businessType());
+        parameters.addAll(predicateValues);
+        String sql = selectSql.computeIfAbsent(new SelectShape(table.name(), snapshotTable, List.copyOf(conditions),
+                List.copyOf(order), limit, locked), shape -> selectSql(table, snapshotTable, conditions, order, limit, locked));
+        try (var statement = connection.prepareStatement(sql)) {
+            if (uniqueRejection != null) statement.setMaxRows(2);
+            else if (limit > 0) statement.setMaxRows(limit);
+            bind(statement, parameters);
+            var result = new ArrayList<PhysicalRow>();
+            try (var rows = statement.executeQuery()) {
+                ColumnPlan plan = null;
+                var tableColumns = table.columns();
+                var keyNames = table.primaryKeys();
+                while (rows.next()) {
+                    if (uniqueRejection != null && !result.isEmpty()) throw new NonUniqueReadRejection(uniqueRejection);
+                    if (plan == null) plan = columnPlan(sql, rows, table, role);
+                    var identity = new ArrayList<Object>(plan.keys().length);
+                    for (int index : plan.keys()) identity.add(rows.getObject(index));
+                    var columns = new LinkedHashMap<String, Object>();
+                    for (int i = 0; i < plan.columns().length; i++) {
+                        var column = tableColumns.get(i);
+                        columns.put(column.name(), "CLOB".equalsIgnoreCase(column.type())
+                                ? rows.getString(plan.columns()[i]) : rows.getObject(plan.columns()[i]));
+                    }
+                    if (role != null) for (int i = 0; i < plan.performers().length; i++) {
+                        columns.put(JdbcRoleRelationshipStore.column(role.performers().get(i).slot()),
+                                rows.getString(plan.performers()[i]));
+                    }
+                    String revision = rows.getString(plan.revision());
+                    result.add(new PhysicalRow(keyNames.isEmpty() ? null : objectId(identity),
+                            revision == null ? "0" : revision, columns));
+                }
+            }
+            return result;
+        }
+    }
+
+    private ColumnPlan columnPlan(String sql, ResultSet rows, AppDdlCatalog.Table table,
+                                  AppDdlCatalog.RoleStorage role) throws SQLException {
+        var cached = columnPlans.get(sql);
+        if (cached != null) return cached;
+        var keys = new int[table.primaryKeys().size()];
+        for (int i = 0; i < keys.length; i++) keys[i] = rows.findColumn(table.primaryKeys().get(i));
+        var columns = new int[table.columns().size()];
+        for (int i = 0; i < columns.length; i++) columns[i] = rows.findColumn(table.columns().get(i).name());
+        var performers = new int[role == null ? 0 : role.performers().size()];
+        for (int i = 0; i < performers.length; i++) {
+            String column = JdbcRoleRelationshipStore.column(role.performers().get(i).slot());
+            performers[i] = rows.findColumn(role.performerTable().isBlank() ? column : "link_" + role.performers().get(i).slot());
+        }
+        var plan = new ColumnPlan(keys, columns, performers, rows.getMetaData().getColumnCount());
+        columnPlans.putIfAbsent(sql, plan);
+        return plan;
+    }
+
+    private String selectSql(AppDdlCatalog.Table table, String snapshotTable, List<String> conditions,
+                             List<RepositoryPredicate.Order> order, int limit, boolean locked) {
         var role = catalog.roleStorage().get(table.businessType());
         var projections = new ArrayList<String>();
         if (role != null && !role.performerTable().isBlank()) {
@@ -414,12 +493,8 @@ public class JdbcAppDdlObjectTableReader {
                         + " link where link.role_type=? and link.performer_type=? and link.role_id=p."
                         + safeIdentifier(role.primaryKey(), "role key") + ") as "
                         + safeIdentifier("link_" + performer.slot(), "performer column"));
-                parameters.add(role.type());
-                parameters.add(performer.slot());
             }
         }
-        parameters.add(table.businessType());
-        parameters.addAll(predicateValues);
         var keys = table.primaryKeys().stream().map(key -> "cast(p." + safeIdentifier(key, "primary key")
                 + " as varchar)").toList();
         String match = keys.isEmpty() ? "1 = 0" : keys.size() == 1 ? "s.object_id = " + keys.get(0)
@@ -429,38 +504,13 @@ public class JdbcAppDdlObjectTableReader {
                 .map(column -> "p." + safeIdentifier(column.path(), "order column") + (column.descending() ? " desc" : ""))
                 .collect(java.util.stream.Collectors.joining(", "));
         // The scalar projection cannot add, remove or lock a physical candidate.
-        String sql = "select p.*, " + (projections.isEmpty() ? "" : String.join(", ", projections) + ", ")
+        return "select p.*, " + (projections.isEmpty() ? "" : String.join(", ", projections) + ", ")
                 + "(select s.revision_token from " + snapshotTable
                 + " s where s.object_type = ? and " + match + ") from "
                 + safeIdentifier(table.name(), "APP DDL table") + " p"
                 + (conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions))
                 + orderSql + (limit > 0 ? " fetch first " + limit + " rows only" : "")
                 + (locked ? " for update" : "");
-        try (var statement = connection.prepareStatement(sql)) {
-            if (uniqueRejection != null) statement.setMaxRows(2);
-            else if (limit > 0) statement.setMaxRows(limit);
-            bind(statement, parameters);
-            var result = new ArrayList<PhysicalRow>();
-            try (var rows = statement.executeQuery()) {
-                while (rows.next()) {
-                    if (uniqueRejection != null && !result.isEmpty()) throw new NonUniqueReadRejection(uniqueRejection);
-                    var identity = new ArrayList<Object>();
-                    for (String key : table.primaryKeys()) identity.add(rows.getObject(key));
-                    var columns = new LinkedHashMap<String, Object>();
-                    for (var column : table.columns())
-                        columns.put(column.name(), "CLOB".equalsIgnoreCase(column.type())
-                                ? rows.getString(column.name()) : rows.getObject(column.name()));
-                    if (role != null) for (var performer : role.performers()) {
-                        String column = JdbcRoleRelationshipStore.column(performer.slot());
-                        columns.put(column, rows.getString(role.performerTable().isBlank() ? column : "link_" + performer.slot()));
-                    }
-                    String revision = rows.getString(rows.getMetaData().getColumnCount());
-                    result.add(new PhysicalRow(identity.isEmpty() ? null : objectId(identity),
-                            revision == null ? "0" : revision, columns));
-                }
-            }
-            return result;
-        }
     }
 
     void populate(AppDdlCatalog.Table table, PhysicalRow row, Object target) {
@@ -923,7 +973,7 @@ public class JdbcAppDdlObjectTableReader {
     }
 
     private String safeIdentifier(String identifier, String label) {
-        if (identifier == null || !identifier.matches("[A-Za-z_][A-Za-z0-9_]*")) {
+        if (!SqlIdentifiers.simple(identifier)) {
             throw new IllegalArgumentException(label + " is not a safe SQL identifier: " + identifier);
         }
         return identifier;

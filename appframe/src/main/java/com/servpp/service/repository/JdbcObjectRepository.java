@@ -135,7 +135,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             if (row.isPresent()) {
                 store.find(objectType, id).ifPresent(stored ->
                         appDdlObjectTableWriter.verifyImage(table, storedFacts(stored), row.get().columns()));
-                appDdlObjectTableWriter.save(objectType, id, facts);
+                appDdlObjectTableWriter.saveLocked(objectType, id, facts, row.get().columns());
             } else appDdlObjectTableWriter.insert(table, id, facts, false);
             store.save(objectType, id, facts);
             saveRoleRelationships(objectType, id, value);
