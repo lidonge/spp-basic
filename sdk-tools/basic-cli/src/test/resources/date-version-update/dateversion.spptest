@@ -1,0 +1,13 @@
+domain datecase;
+application dateApp;
+
+test "An entity with a Date field updates twice without a version conflict" scenario changeStage {
+    given Account "A1" { accountId = "A1"; stage = OPEN; openedOn = "2026-01-01"; creditLimit = 5 };
+    request { account = { accountId = "A1" }; stageChange = { target = ACTIVE } }
+    expect accepted;
+    expect Account "A1".stage == ACTIVE;
+    expect Account "A1".openedOn == "2026-01-01";
+    request { account = { accountId = "A1" }; stageChange = { target = OPEN } }
+    expect accepted;
+    expect Account "A1".stage == OPEN;
+}

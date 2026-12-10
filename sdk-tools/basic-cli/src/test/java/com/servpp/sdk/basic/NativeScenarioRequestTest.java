@@ -106,6 +106,29 @@ public class NativeScenarioRequestTest {
         assertEquals(4, runNativeSuite(source, suite));
     }
 
+    /** A Date column on an APP table must not fail the stored-image check of a later update (PERSISTENCE_VERSION_CONFLICT). */
+    @Test public void entityWithDateUpdatesWithoutVersionConflict() throws Throwable {
+        runDateVersionCase("/date-version-update/");
+    }
+
+    @Test public void entityWithDateUpdatesWithoutVersionConflictWithoutQuantumStore() throws Throwable {
+        runDateVersionCase("/date-version-update/plain/");
+    }
+
+    private void runDateVersionCase(String fixture) throws Throwable {
+        var source = temporary.newFolder().toPath();
+        for (String name : List.of("datecase.spp", "datecase.app", "datecase.phy")) copyResource(fixture + name, source.resolve(name));
+        var suite = temporary.newFile("dateversion.spptest").toPath();
+        copyResource("/date-version-update/dateversion.spptest", suite);
+        assertEquals(1, runNativeSuite(source, suite));
+    }
+
+    private void copyResource(String resource, java.nio.file.Path target) throws Exception {
+        try (var input = getClass().getResourceAsStream(resource)) {
+            Files.write(target, java.util.Objects.requireNonNull(input, resource).readAllBytes());
+        }
+    }
+
     private int runNativeSuite(java.nio.file.Path source, java.nio.file.Path suite) throws Throwable {
         var output = temporary.getRoot().toPath().resolve("generated");
         Main.run(new String[]{"generate", "--source", source.toString(), "--output", output.toString(),

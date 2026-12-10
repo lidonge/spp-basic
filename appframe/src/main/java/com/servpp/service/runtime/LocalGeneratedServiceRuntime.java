@@ -91,6 +91,9 @@ public class LocalGeneratedServiceRuntime {
     private final LocalPhysicalRuntime physicalRuntime;
     private final GeneratedServiceRuntime generatedServiceRuntime;
     private final ObjectMapper objectMapper;
+    // Snapshot facts state a Date as ISO text, the model's wire form, also when they are held as maps (quantum
+    // projection) rather than as annotated models; [y,m,d] arrays never match the APP table image.
+    private final ObjectMapper snapshotMapper;
     private final List<Service> registeredGeneratedServices = new ArrayList<>();
     private final List<PhysicalBackendAdapter> physicalBackendAdapters = new ArrayList<>();
     private final List<RemoteServiceAdapter> remoteServiceAdapters = new ArrayList<>();
@@ -126,6 +129,8 @@ public class LocalGeneratedServiceRuntime {
         this.physicalRuntime = physicalRuntime;
         this.generatedServiceRuntime = generatedServiceRuntime;
         this.objectMapper = objectMapper;
+        this.snapshotMapper = objectMapper.copy()
+                .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         this.generatedServiceRuntime.useTccReservationStore(physicalRuntime::getTccReservationStore);
         this.generatedServiceRuntime.useTccReservationTtlMillis(physicalRuntime::getTccReservationTtlMillis);
         this.generatedServiceRuntime.resolveRepositoryRoleIdentities(this::resolveRepositoryRoleIdentity);
@@ -8633,7 +8638,7 @@ public class LocalGeneratedServiceRuntime {
                     catalog.backendFor("repository", adapter.repositoryName()));
             generatedServiceRuntime.installJsonSnapshotRepository(
                     new JdbcObjectSnapshotStore(dataSource, value -> toJson(value), config.get("table")),
-                    objectMapper);
+                    snapshotMapper);
         });
         findRuntimeJdbcObjectRepository(catalog).ifPresent(adapter -> {
             Map<String, String> config = adapter.configuration();
@@ -8648,7 +8653,7 @@ public class LocalGeneratedServiceRuntime {
                     catalog.backendFor("repository", adapter.repositoryName()));
             generatedServiceRuntime.installObjectRepository(
                     new JdbcObjectSnapshotStore(dataSource, value -> toJson(value), config.get("table")),
-                    objectMapper);
+                    snapshotMapper);
         });
     }
 
@@ -9517,7 +9522,7 @@ public class LocalGeneratedServiceRuntime {
 
     private String toJson(Object value) {
         try {
-            return objectMapper.writeValueAsString(value);
+            return snapshotMapper.writeValueAsString(value);
         } catch (Exception e) {
             throw new IllegalStateException("Cannot serialize object snapshot", e);
         }

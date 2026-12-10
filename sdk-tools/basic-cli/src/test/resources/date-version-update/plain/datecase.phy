@@ -1,0 +1,21 @@
+domain datecase;
+
+phy {
+    environment testing {
+        repository records {
+            adapter jdbcObjectRepository;
+            config default = true;
+            config appDdlTables = true;
+            config datasourceUrl = "${datecase.url:jdbc:h2:mem:datecase;DB_CLOSE_DELAY=-1}";
+            config driverClassName = "${datecase.driver:org.h2.Driver}";
+            config table = "datecase_records";
+        }
+        backend recordsDb {
+            adapter localJdbc;
+            at dateDb;
+            repository records;
+            config datasourceUrl = "${datecase.url:jdbc:h2:mem:datecase;DB_CLOSE_DELAY=-1}";
+            config driverClassName = "${datecase.driver:org.h2.Driver}";
+        }
+    }
+}

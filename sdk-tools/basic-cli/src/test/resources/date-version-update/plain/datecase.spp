@@ -1,0 +1,33 @@
+domain datecase;
+
+Enum Stage { OPEN, ACTIVE }
+
+Entity Account {
+    business("Account number") String accountId;
+    Stage stage;
+    Date openedOn;
+    long creditLimit;
+}
+
+Contract StageChange {
+    Stage target;
+}
+
+atomic calculate applyStage(Account, StageChange) {
+    account.stage = stageChange.target;
+}
+
+Scenario serial changeStage(Account, StageChange) {
+    findAccount;
+    identify(account);
+    applyStage;
+    transaction {
+        updateAccount;
+    }
+}
+
+Scenario serial openAccount(Account, StageChange) {
+    transaction {
+        insertAccount;
+    }
+}
