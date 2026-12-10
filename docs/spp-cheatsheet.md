@@ -1,6 +1,6 @@
 # S++ 语法速查表 (authoritative syntax cheat sheet)
 
-Updated 2026-12-10 against spp-basic `main` @ 0652f77. Every example here was compiled with `spp-basic check` from that commit
+Updated 2026-12-10 against spp-basic `main` @ c3a9e44. Every example here was compiled with `spp-basic check` from that commit
 (inside a minimal domain; `Account` etc. stand for your own types). **Anything not on this sheet is unverified: do not guess; grep `docs/`
 or ask.** If a construct here stops compiling, fix this file (`docs/spp-cheatsheet.md`).
 Check: `java -jar sdk-tools/basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar check --source <dir>` (add `--environment <env>` for multi-domain
