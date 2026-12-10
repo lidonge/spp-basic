@@ -767,6 +767,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 out.println("table." + table.getName() + ".snapshotFacts=" + table.getAppTable().getEntity().getSppFieldList().stream()
                         .filter(com.servpp.lang.models.SppField::isSnapshotStorageFact)
                         .map(com.servpp.lang.models.SppField::getName).collect(java.util.stream.Collectors.joining(",")));
+                out.println("table." + table.getName() + ".concurrency=" + (table.getAppTable().isVersioned() ? "version" : "snapshot"));
                 out.println("table." + table.getName() + ".columns=" + joinDbColumnNames(table.getColumns().getArrayList()));
                 out.println("table." + table.getName() + ".primaryKeys="
                         + joinDbColumnNames(table.getPrimaryKeys() == null

@@ -428,7 +428,7 @@ public class JdbcAppDdlObjectTableReader {
                 parameters.add(performer.slot());
             }
         }
-        parameters.add(table.businessType());
+        if (!table.versioned()) parameters.add(table.businessType());
         parameters.addAll(predicateValues);
         String sql = selectSql.computeIfAbsent(new SelectShape(table.name(), snapshotTable, List.copyOf(conditions),
                 List.copyOf(order), limit, locked), shape -> selectSql(table, snapshotTable, conditions, order, limit, locked));
@@ -478,7 +478,8 @@ public class JdbcAppDdlObjectTableReader {
             String column = JdbcRoleRelationshipStore.column(role.performers().get(i).slot());
             performers[i] = rows.findColumn(role.performerTable().isBlank() ? column : "link_" + role.performers().get(i).slot());
         }
-        var plan = new ColumnPlan(keys, columns, performers, rows.getMetaData().getColumnCount());
+        var plan = new ColumnPlan(keys, columns, performers, table.versioned()
+                ? rows.findColumn(AppDdlCatalog.Table.VERSION_COLUMN) : rows.getMetaData().getColumnCount());
         columnPlans.putIfAbsent(sql, plan);
         return plan;
     }
@@ -504,9 +505,11 @@ public class JdbcAppDdlObjectTableReader {
                 .map(column -> "p." + safeIdentifier(column.path(), "order column") + (column.descending() ? " desc" : ""))
                 .collect(java.util.stream.Collectors.joining(", "));
         // The scalar projection cannot add, remove or lock a physical candidate.
-        return "select p.*, " + (projections.isEmpty() ? "" : String.join(", ", projections) + ", ")
-                + "(select s.revision_token from " + snapshotTable
-                + " s where s.object_type = ? and " + match + ") from "
+        String revision = table.versioned() ? ""
+                : ", (select s.revision_token from " + snapshotTable
+                + " s where s.object_type = ? and " + match + ")";
+        return "select p.*" + (projections.isEmpty() ? "" : ", " + String.join(", ", projections))
+                + revision + " from "
                 + safeIdentifier(table.name(), "APP DDL table") + " p"
                 + (conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions))
                 + orderSql + (limit > 0 ? " fetch first " + limit + " rows only" : "")
