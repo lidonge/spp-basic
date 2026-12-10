@@ -52,7 +52,7 @@ public final class BasicCompilerWorker {
                     if (ts) new TsNestEmitter(staging).emit(parsed.getSppDomainMap(), tests, project);
                     else {
                         new SpringProjectEmitter(staging, basePackage, request.path("groupId").asText())
-                                .withSource(snapshot).emit(parsed, tests, project);
+                                .withSource(snapshot).withEnvironment(environment).emit(parsed, tests, project);
                         if (parsed.getSppDomainMap().values().stream()
                                 .anyMatch(domain -> !domain.getRuleBlock().getWebServiceNames().isEmpty())) {
                             Path web = source.resolveSibling("resources").resolve("web");
