@@ -3,6 +3,8 @@
 Section B of the December 2, 2026 APP syntax decision defines these bindings.
 They follow the business and deployment ownership rules in [CORE-1 and EXT-1](../EXTENSION-CONTRACTS.md).
 
+For hosted push configuration, see [Performance keys (hosted push)](reference/app-performance-keys.md).
+
 ## Read a participant
 
 ```app
