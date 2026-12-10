@@ -22,6 +22,7 @@ import javax.sql.DataSource;
  * Databases whose lifetime is tied to their connections stay unpooled: private or closing H2 in-memory databases
  * and embedded H2 files (tests delete and recreate them). PHY {@code config connectionPool = "false"} turns it
  * off for one resource, {@code -Dspp.jdbc.pool=false} for the JVM; {@code connectionPoolMaxSize} sizes it.
+ * Each pooled physical connection keeps its prepared statements ({@code statementCacheSize}, default 64, 0 = off).
  */
 public final class PooledJdbcConnections {
     private static final Map<String, DataSource> POOLS = new ConcurrentHashMap<>();
@@ -30,10 +31,16 @@ public final class PooledJdbcConnections {
     private PooledJdbcConnections() {}
 
     static DataSource pool(String url, String username, String password, String schema, int maxSize) {
+        return pool(url, username, password, schema, maxSize, -1);
+    }
+
+    /** {@code statementCacheSize} below zero takes the JVM default (see {@link StatementCachingConnections}). */
+    static DataSource pool(String url, String username, String password, String schema, int maxSize, int statementCacheSize) {
         if (!poolable(url)) return null;
         String key = url + "|" + username + "|" + password + "|" + schema;
         DataSource pool = POOLS.get(key);
-        if (pool == null) pool = POOLS.computeIfAbsent(key, ignored -> create(url, username, password, schema, maxSize));
+        if (pool == null) pool = POOLS.computeIfAbsent(key, ignored -> create(url, username, password, schema, maxSize,
+                statementCacheSize));
         return pool == UNPOOLED ? null : pool;
     }
 
@@ -48,7 +55,8 @@ public final class PooledJdbcConnections {
         return !lower.startsWith("jdbc:sqlite:") && !lower.startsWith("jdbc:derby:");
     }
 
-    private static DataSource create(String url, String username, String password, String schema, int maxSize) {
+    private static DataSource create(String url, String username, String password, String schema, int maxSize,
+                                     int statementCacheSize) {
         try {
             Class.forName("com.zaxxer.hikari.HikariDataSource");
         } catch (ClassNotFoundException absent) {
@@ -56,7 +64,7 @@ public final class PooledJdbcConnections {
         }
         var physical = new DriverManagerJdbcDataSource(null, url, username, password, schema);
         HikariConfig config = new HikariConfig();
-        config.setDataSource(new PhysicalConnections(physical));
+        config.setDataSource(new PhysicalConnections(physical, StatementCachingConnections.configuredSize(statementCacheSize)));
         config.setPoolName("spp-jdbc-" + POOLS.size());
         config.setMaximumPoolSize(maxSize > 0 ? maxSize : Integer.getInteger("spp.jdbc.pool.maxSize", 32));
         config.setMinimumIdle(Integer.getInteger("spp.jdbc.pool.minIdle", 2));
@@ -69,8 +77,10 @@ public final class PooledJdbcConnections {
     }
 
     /** Hands Hikari physical connections opened exactly as an unpooled data source opens them. */
-    private record PhysicalConnections(DriverManagerJdbcDataSource physical) implements DataSource {
-        @Override public Connection getConnection() throws SQLException { return physical.openConnection(); }
+    private record PhysicalConnections(DriverManagerJdbcDataSource physical, int statementCacheSize) implements DataSource {
+        @Override public Connection getConnection() throws SQLException {
+            return StatementCachingConnections.wrap(physical.openConnection(), statementCacheSize);
+        }
         @Override public Connection getConnection(String user, String pass) throws SQLException { return physical.getConnection(user, pass); }
         @Override public PrintWriter getLogWriter() { return null; }
         @Override public void setLogWriter(PrintWriter out) { }

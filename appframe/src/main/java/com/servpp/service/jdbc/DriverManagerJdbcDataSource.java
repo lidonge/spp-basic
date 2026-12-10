@@ -18,6 +18,7 @@ public class DriverManagerJdbcDataSource implements DataSource {
     private int loginTimeout;
     private boolean pooled;
     private int poolMaxSize;
+    private int statementCacheSize = -1;
 
     public DriverManagerJdbcDataSource(String driverClassName, String url, String username, String password) {
         this(driverClassName,url,username,password,null);
@@ -42,7 +43,7 @@ public class DriverManagerJdbcDataSource implements DataSource {
 
     @Override
     public Connection getConnection() throws SQLException {
-        javax.sql.DataSource pool = pooled ? PooledJdbcConnections.pool(url, username, password, schema, poolMaxSize) : null;
+        javax.sql.DataSource pool = pooled ? PooledJdbcConnections.pool(url, username, password, schema, poolMaxSize, statementCacheSize) : null;
         if (pool != null) return pool.getConnection();
         return openConnection();
     }
@@ -118,6 +119,12 @@ public class DriverManagerJdbcDataSource implements DataSource {
      * A data source constructed directly (without this call) is not pooled, so callers that manage the database
      * lifecycle themselves (for example H2 {@code SHUTDOWN}) keep plain DriverManager semantics.
      */
+    /** As {@link #pooling(String, String)}, plus PHY {@code statementCacheSize} (prepared statements kept per pooled connection). */
+    public DriverManagerJdbcDataSource pooling(String enabled, String maxSize, String statementCache) {
+        if (statementCache != null && !statementCache.isBlank()) statementCacheSize = Integer.parseInt(statementCache.trim());
+        return pooling(enabled, maxSize);
+    }
+
     public DriverManagerJdbcDataSource pooling(String enabled, String maxSize) {
         pooled = enabled == null || enabled.isBlank() || Boolean.parseBoolean(enabled.trim());
         if (maxSize != null && !maxSize.isBlank()) poolMaxSize = Integer.parseInt(maxSize.trim());
