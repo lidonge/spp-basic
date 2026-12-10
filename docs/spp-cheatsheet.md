@@ -154,9 +154,10 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 
 ## 7. Reserved words and rejected names
 
-Hard keywords, cannot name a field, participant or service: `domain const Enum Entity Reference Role Contract from business String short take as takeall mapsame Scenario serial parallel atomic quantum query check calculate update insert delete require if else while for switch case default break continue new transaction REQUIRED REQUIRES_NEW NESTED identify bounds null other true false boolean char DateTime int long float double decimal BigDecimal BigInteger key`.
-Contextual, usable as names: `in by first last pick unique fail self readonly ordered retire prefab when and play day days month months year years Date length abs ln sign`.
-`id`, `version` and any name ending `Id`/`ID` (also `rowKey rowId requestId recordId`) are rejected unless given a business meaning:
+Keywords are contextual: every keyword (`domain const Enum Entity Reference Role Contract from business String short take as takeall mapsame Scenario serial parallel atomic quantum query check calculate update insert delete require if else while for switch case default break continue new transaction REQUIRED REQUIRES_NEW NESTED identify bounds other boolean char DateTime int long float double decimal BigDecimal BigInteger`) is a legal field, local, member (`x.update`), enum value and argument name. A keyword still starts a declaration or statement, and keeps its meaning in a type position (`int x;`), so a type or service cannot be named after one.
+Still reserved: `null true false` (literals), and a field named `class`/`Class` (its Java accessor `getClass()` would override `Object.getClass()`). Also contextual: `in by first last pick unique fail self readonly ordered retire prefab when and play day days month months year years Date length abs ln sign key`.
+Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limit order group user value select table` and similar SQL words are fine as field names.
+`id`, `version` and any name ending `Id`/`ID` (also `rowKey rowId requestId recordId`) without a business meaning give the warning `SPP_TECHNICAL_FIELD_NAME`; the build continues. Give one to silence it:
 `business("Transaction number from the channel") String transactionId;`. Technical identity and versions belong in APP/PHY.
 
 ## 8. Common mistakes: do instead
@@ -176,8 +177,7 @@ Contextual, usable as names: `in by first last pick unique fail self readonly or
 | `require(c, "text")` | `require(c, Rej.CODE)` |
 | `xs[i]`, `xs[0].f` | `pick`, a loop |
 | `n in [1, 5]` for numbers | `n >= 1 && n <= 5` |
-| `String transactionId;`, `int version;` | `business("..") String transactionId;` or move to APP/PHY |
-| a field named `transaction`, `key`, `new`, `check`, `short` | rename it |
+| `String transactionId;`, `int version;` (warning) | `business("..") String transactionId;` or move to APP/PHY |
 | scenario `view` next to `Role View` | names differing only in first-letter case clash: rename |
 | aggregate as calculate over found rows | `atomic query` + APP `query .. using mybatis` |
 

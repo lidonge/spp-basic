@@ -98,7 +98,7 @@ public class ReservedNamesTest {
             domain kwnames;
             application kwApp { environment testing { deploy kwnames; } }
             tables entities {
-                table THING(Thing) { primarykey(Thing.code); }
+                table THING(Thing) { primarykey(Thing.code); unique index byOrder(Thing.order, Thing.default); index (Thing.update); }
             }
             scope { local { relabel; openThing; relabelThing; } }
             """;
@@ -151,6 +151,21 @@ public class ReservedNamesTest {
         assertTrue(mapper.contains("\"LIMIT\""));
         assertTrue(mapper.contains("\"ORDER\""));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) verify(output);
+    }
+
+    /** Emits the NestJS project; with -Dspp.ts.out=DIR the project is kept there for scripts/ts-parity/verify.sh style runs. */
+    @Test public void tsTargetEmitsEveryKeywordAndReservedWordAsAName() throws Exception {
+        var source = sources("/date-version-update/datecase.phy");
+        Files.writeString(source.resolve("kwnames.spptest"), spptest(names()));
+        String kept = System.getProperty("spp.ts.out");
+        Path output = kept == null ? temporary.getRoot().toPath().resolve("emitted-ts") : Path.of(kept);
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", source.toString(), "--out", output.toString(),
+                "--environment", "testing"});
+        String schema = Files.readString(output.resolve("schema.sql"));
+        for (String word : List.of("LIMIT", "ORDER", "GROUP", "USER", "VALUE", "CONSTRUCTOR", "DEFAULT", "TRANSACTION"))
+            assertTrue(word, schema.contains("\"" + word + "\" VARCHAR"));
+        String rules = Files.readString(output.resolve("src/rules.ts"));
+        assertTrue(rules.contains("$local_limit") && rules.contains("$local_default") && rules.contains("$local_delete"));
     }
 
     private void verify(Path project) throws Exception {

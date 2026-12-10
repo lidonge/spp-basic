@@ -72,7 +72,7 @@ public class JdbcAppDdlSchemaManager {
             indexes.add("create index if not exists "
                     + safeIdentifier(table.name() + "_idx_" + column, "APP DDL index")
                     + " on " + safeIdentifier(table.name(), "APP DDL table")
-                    + " (" + String.join(", ", columns) + ")");
+                    + " (" + rendered(columns) + ")");
         }
         for (String indexName : table.indexNames()) {
             List<String> paths = table.indexPathsByName().get(indexName);
@@ -82,14 +82,14 @@ public class JdbcAppDdlSchemaManager {
             List<String> columns = new ArrayList<>();
             for (String path : paths) {
                 for (String column : columnNamesForPath(table, path)) {
-                    String safeColumn = safeIdentifier(column, "APP DDL index column");
-                    if (!columns.contains(safeColumn)) columns.add(safeColumn);
+                    checkIdentifier(column, "APP DDL index column");
+                    if (!columns.contains(column)) columns.add(column);
                 }
             }
             indexes.add("create " + (table.uniqueIndexNames().contains(indexName) ? "unique " : "") + "index if not exists "
                     + safeIdentifier(table.name() + "_" + indexName, "APP DDL index")
                     + " on " + safeIdentifier(table.name(), "APP DDL table")
-                    + " (" + String.join(", ", columns) + ")");
+                    + " (" + rendered(columns) + ")");
         }
         return List.copyOf(indexes);
     }
@@ -100,7 +100,7 @@ public class JdbcAppDdlSchemaManager {
         for (AppDdlCatalog.Column column : table.columns()) {
             String normalizedColumn = normalized(column.name());
             if (normalizedColumn.equals(normalizedPath) || normalizedColumn.equals(normalizedColumnPath)) {
-                return List.of(safeIdentifier(column.name(), "APP DDL index column"));
+                return List.of(checkIdentifier(column.name(), "APP DDL index column"));
             }
         }
         // A participant association projects each identity component into a physical column.
@@ -108,7 +108,7 @@ public class JdbcAppDdlSchemaManager {
         List<String> projected = new ArrayList<>();
         for (AppDdlCatalog.Column column : table.columns()) {
             if (column.objectBacked() && column.name().toLowerCase(Locale.ROOT).startsWith(prefix)) {
-                projected.add(safeIdentifier(column.name(), "APP DDL index column"));
+                projected.add(checkIdentifier(column.name(), "APP DDL index column"));
             }
         }
         if (!projected.isEmpty()) return List.copyOf(projected);
@@ -145,11 +145,21 @@ public class JdbcAppDdlSchemaManager {
         return value > 0 ? value : defaultValue;
     }
 
+    /** The identifier as it is written in SQL: validated, and quoted when it is a reserved word. */
     private String safeIdentifier(String identifier, String label) {
+        return SqlIdentifiers.render(checkIdentifier(identifier, label));
+    }
+
+    /** The validated name itself, for composing other names (index names) and for comparing columns. */
+    private String checkIdentifier(String identifier, String label) {
         if (identifier == null || !identifier.matches("[A-Za-z_][A-Za-z0-9_]*")) {
             throw new IllegalArgumentException(label + " is not a safe SQL identifier: " + identifier);
         }
-        return SqlIdentifiers.render(identifier);
+        return identifier;
+    }
+
+    private String rendered(List<String> columns) {
+        return columns.stream().map(SqlIdentifiers::render).collect(java.util.stream.Collectors.joining(", "));
     }
 
     private String normalized(String value) {

@@ -3,11 +3,13 @@ import { Rejection } from "./problem";
 
 export type Input = Readonly<Record<string, unknown>>;
 
+// A null-prototype copy: a business field named constructor, toString or valueOf reads as absent, not as the
+// inherited Object.prototype member.
 export function inputObject(value: unknown): Input {
-  if (value == null) return {};
+  if (value == null) return Object.create(null) as Input;
   if (typeof value !== "object" || Array.isArray(value))
     throw new Rejection("INVALID_REQUEST");
-  return value as Input;
+  return Object.assign(Object.create(null), value) as Input;
 }
 
 // Node 22 supplies the original number token to the JSON reviver.

@@ -462,6 +462,32 @@ diagnostic code; the same works for the other `SPP_TEXT_*` codes.
 variable or field that is read before it is assigned. It never changes the
 generated code.
 
+## Names and keywords
+
+Keywords are contextual. Any word that starts a declaration or a statement (`transaction`, `check`, `query`, `update`,
+`insert`, `delete`, `from`, `take`, `default`, `case`, `switch`, `domain`, `bounds`, `identify`, `business`, `quantum`,
+`serial`, `parallel`, `other` and the type names) is also a legal name for a field, a local variable, a member
+(`order.update`), an enum value or an argument:
+
+```
+Contract Ticket { String check; String default; Mode mode; }
+Enum Mode { transaction, update, other }
+atomic calculate relabel(Ticket) { String delete = ticket.check; ticket.default = delete; }
+```
+
+Only the literals `null`, `true` and `false` stay reserved. A type, an entity or a service cannot be named after a
+keyword, because the keyword keeps its meaning where a type or a declaration is expected. A field named `class` (or
+`Class`) is rejected, because its Java accessor `getClass()` would override `Object.getClass()`.
+
+The generated code escapes the name for the target language and quotes it for SQL: the Java and TypeScript emitters
+keep a keyword-named field reachable (`getConst()`), generated locals carry a `$local_` prefix, and a column named
+`limit`, `order`, `group`, `user` or `value` is created and queried as a quoted upper-case identifier on H2 and
+PostgreSQL. Names that are not SQL reserved words are written unquoted, as before.
+
+A field named `id`, `version`, `rowKey`, `rowId`, `requestId`, `recordId` or ending in `Id`/`ID` without
+`business("...")` produces the warning `SPP_TECHNICAL_FIELD_NAME`; it never fails the build. Add the business meaning
+to silence it. A blank `business("")` is still an error.
+
 ## Where each rule belongs
 
 The compiler enforces where business statements may appear. Keeping to these
