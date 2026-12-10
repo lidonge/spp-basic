@@ -79,6 +79,27 @@ public final class SppCollections {
     }
     public static <T> List<T> filter(T[] values, java.util.function.Predicate<T> condition) { return filter(view(values), condition); }
 
+    /** a[i]: the element at position i (from 0); a position outside the array is rejected with SPP_ARRAY_RANGE. */
+    public static <T> T at(List<T> values, java.math.BigDecimal index) {
+        int size = values == null ? 0 : values.size();
+        int position;
+        try {
+            position = index == null ? -1 : index.intValueExact();
+        } catch (ArithmeticException notInteger) {
+            throw BusinessException.textFailure("SPP_ARRAY_RANGE", "Index " + index.toPlainString() + " is not an integer");
+        }
+        if (position < 0 || position >= size)
+            throw BusinessException.textFailure("SPP_ARRAY_RANGE", "Index " + (index == null ? "null" : index.toPlainString()) + " outside array of length " + size);
+        return values.get(position);
+    }
+    public static <T> T at(T[] values, java.math.BigDecimal index) { return at(view(values), index); }
+
+    public static <T, R> R atOf(List<T> values, java.math.BigDecimal index, java.util.function.Function<T, R> field) {
+        T item = at(values, index);
+        return item == null ? null : field.apply(item);
+    }
+    public static <T, R> R atOf(T[] values, java.math.BigDecimal index, java.util.function.Function<T, R> field) { return atOf(view(values), index, field); }
+
     public static <T> T first(List<T> values, java.util.function.Predicate<T> condition) {
         if (values == null) return null;
         for (int i = 0, n = values.size(); i < n; i++) { T item = values.get(i); if (condition == null || condition.test(item)) return item; }

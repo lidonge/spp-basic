@@ -222,7 +222,7 @@ public final class DeploymentEnvironmentPlanner {
             if (!required.isEmpty()) required.removeAll(fixedHydrationKeys(domain, service, pick.collectionName));
             if (!required.isEmpty())
                 errors.add(domain.getName() + "." + service.getFuncName() + ": " + pick.sourceLocation
-                        + " [PICK_KEY_INCOMPLETE] pick " + pick.collectionName + " by " + String.join(", ", given)
+                        + " [PICK_KEY_INCOMPLETE] " + pick.collectionName + "[" + String.join(" && ", given.stream().map(g -> g + " == ...").toList()) + "].one"
                         + " chooses a quantum position but does not key " + String.join(", ", required)
                         + ", so it may match several positions. Key them, or omit them only if the scenario finds "
                         + pick.collectionName + " by a query keyed by them in its APP repository declaration."

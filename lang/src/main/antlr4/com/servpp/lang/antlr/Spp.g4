@@ -205,6 +205,12 @@ mapsame
 
 scenario
     : readonlyModifier? 'Scenario' autosort? serviceDefinition '{' scenarioDeclaration '}'
+    | readonlyModifier? 'Scenario' autosort? scenarioAlias
+    ;
+
+// Scenario s = calc; is the scenario that only calls the calculate calc of its domain with the calculate's parameters.
+scenarioAlias
+    : Identifier '=' Identifier ';'
     ;
 
 readonlyModifier
@@ -237,7 +243,6 @@ calculationStatement
     : calculationBody
     | quantumTransfer ';'
     | calculationAssignment ';'
-    | pickLocal ';'
     | calculationLocal ';'
     | 'require' '(' expression ',' rejectionCode ')' ';'
     | 'check' '(' expression ')' ';'
@@ -259,18 +264,8 @@ rejectionCode
     : expression
     ;
 
-// Type x = pick coll by field = expr [and field = expr]...; the words are contextual, so pick, first,
-// last, by and and stay usable as names.
-pickLocal
-    : Identifier (Identifier | nameKeyword) '=' pickWord pickMode? pickSource pickBy pickKey (pickAnd pickKey)*
-    ;
-
-pickWord : {getCurrentToken().getText().equals("pick")}? Identifier;
-pickMode : {getCurrentToken().getText().equals("first") || getCurrentToken().getText().equals("last")}? Identifier;
-pickSource : (Identifier | nameKeyword) ('.' (Identifier | nameKeyword))*;
+// the word by in: ordered by key
 pickBy : {getCurrentToken().getText().equals("by")}? Identifier;
-pickAnd : {getCurrentToken().getText().equals("and")}? Identifier;
-pickKey : (Identifier | nameKeyword) '=' expression;
 
 calculationCase
     : ('case' expression | 'default') ':' calculationStatement*

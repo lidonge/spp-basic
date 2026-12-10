@@ -12,6 +12,10 @@ public final class ArrayExpression extends Expression {
     SppLocalVar field;
     /** a.field: an array of the element field's values (set by the validator). */
     public boolean projection;
+    /** a[i]: the condition is an integer position, not a predicate (set by the validator from the type of the bracket expression). */
+    public boolean index;
+    /** a[i].field: a field of the element at a position (set by the validator). */
+    public boolean indexedField;
     /** {@code length} or {@code isDigital} of a String-valued source such as {@code s<i:j>}. */
     String textMember;
     /** A date property (year, monthEnd, ...) of a Date-valued source such as {@code (d + 1 month).year}. */

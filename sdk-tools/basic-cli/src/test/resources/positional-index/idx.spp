@@ -1,0 +1,13 @@
+domain idx;
+Role Row short row { int n; String name; }
+Role Page { int at; int out; String label; }
+
+atomic calculate choose(Page, Row[]) {
+    page.out = rows[0].n + rows[page.at].n;
+    page.label = rows[page.at + 1].name;
+    Row chosen = rows[page.at];
+    page.out += chosen.n;
+    if (rows[page.at].n > 1) { page.out += rows[n > 1].length; }
+}
+
+Scenario run = choose;

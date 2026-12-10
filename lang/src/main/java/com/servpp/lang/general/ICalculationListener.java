@@ -37,24 +37,12 @@ public interface ICalculationListener extends SppListener {
     @Override default void exitCalculationBody(SppParser.CalculationBodyContext ctx) { }
     @Override default void enterCalculationStatement(SppParser.CalculationStatementContext ctx) { }
     @Override default void exitCalculationStatement(SppParser.CalculationStatementContext ctx) { }
+    @Override default void enterPickBy(SppParser.PickByContext ctx) { }
+    @Override default void exitPickBy(SppParser.PickByContext ctx) { }
     @Override default void enterCalculationAssignment(SppParser.CalculationAssignmentContext ctx) { }
     @Override default void exitCalculationAssignment(SppParser.CalculationAssignmentContext ctx) { }
     @Override default void enterQuantumTransfer(SppParser.QuantumTransferContext ctx) { }
     @Override default void exitQuantumTransfer(SppParser.QuantumTransferContext ctx) { }
-    @Override default void enterPickLocal(SppParser.PickLocalContext ctx) { }
-    @Override default void exitPickLocal(SppParser.PickLocalContext ctx) { }
-    @Override default void enterPickWord(SppParser.PickWordContext ctx) { }
-    @Override default void exitPickWord(SppParser.PickWordContext ctx) { }
-    @Override default void enterPickMode(SppParser.PickModeContext ctx) { }
-    @Override default void exitPickMode(SppParser.PickModeContext ctx) { }
-    @Override default void enterPickSource(SppParser.PickSourceContext ctx) { }
-    @Override default void exitPickSource(SppParser.PickSourceContext ctx) { }
-    @Override default void enterPickBy(SppParser.PickByContext ctx) { }
-    @Override default void exitPickBy(SppParser.PickByContext ctx) { }
-    @Override default void enterPickAnd(SppParser.PickAndContext ctx) { }
-    @Override default void exitPickAnd(SppParser.PickAndContext ctx) { }
-    @Override default void enterPickKey(SppParser.PickKeyContext ctx) { }
-    @Override default void exitPickKey(SppParser.PickKeyContext ctx) { }
     @Override default void enterParticipantConstruction(SppParser.ParticipantConstructionContext ctx) { }
     @Override default void exitParticipantConstruction(SppParser.ParticipantConstructionContext ctx) { }
     @Override default void enterCalculationFunction(SppParser.CalculationFunctionContext ctx) { }

@@ -27,6 +27,16 @@ export const collect = {
     for (let i = items.length - 1; i >= 0; i--) if (test === null || test(items[i])) return items[i];
     return null;
   },
+  /** a[i]: the element at position i (from 0); a position outside the array is rejected with SPP_ARRAY_RANGE. */
+  at<T>(items: Items<T>, index: Decimal | null): T {
+    if (index === null || !index.isInteger() || index.lt(0) || !items || index.gte(items.length))
+      throw new Rejection("SPP_ARRAY_RANGE");
+    return items[index.toNumber()];
+  },
+  atOf<T, R>(items: Items<T>, index: Decimal | null, field: (item: T) => R): R | null {
+    const item = collect.at(items, index);
+    return item === null || item === undefined ? null : field(item);
+  },
   firstOf<T, R>(items: Items<T>, test: Test<T>, field: (item: T) => R): R | null {
     const item = collect.first(items, test);
     return item === null ? null : field(item);

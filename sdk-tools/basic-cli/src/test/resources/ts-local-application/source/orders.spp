@@ -8,18 +8,18 @@ Contract Entry {
 Enum OrderError { INVALID_QUANTITY }
 
 atomic check requireQuantity(Entry) {
-    require(Entry.quantity > 0, OrderError.INVALID_QUANTITY);
+    require(entry.quantity > 0, OrderError.INVALID_QUANTITY);
 }
 
 atomic calculate recordRollback(Entry) {
-    Entry.quantity = -1;
+    entry.quantity = -1;
 }
 
 Scenario placeEntry(Entry) {
     transaction {
         insertEntry;
         requireQuantity;
-    } fail(Entry) {
+    } fail(entry) {
         recordRollback;
     }
 }
@@ -37,16 +37,14 @@ Contract EntryClassification {
 }
 
 atomic calculate classifyStatus(EntryClassification) {
-    EntryClassification.status = EntryStatus(EntryClassification.rawStatus);
-    switch (EntryClassification.status) {
+    entryClassification.status = EntryStatus(entryClassification.rawStatus);
+    switch (entryClassification.status) {
         case OPEN:
-            EntryClassification.known = true;
+            entryClassification.known = true;
             break;
         default:
-            EntryClassification.known = false;
+            entryClassification.known = false;
     }
 }
 
-readonly Scenario classifyEntry(EntryClassification) {
-    classifyStatus;
-}
+readonly Scenario classifyEntry = classifyStatus;

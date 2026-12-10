@@ -185,7 +185,7 @@ public final class BusinessCalculationValidator {
                 if (assignment.getLeft() instanceof Reference picked && !picked.getValue().contains(".")
                         && pickLocals.contains(picked.getValue()) && lookupLocal(picked.getValue()) != null) {
                     rule("PICK_REASSIGNED", ((AssignExpression) assignment).sourceLocation, "Local " + picked.getValue()
-                            + " is the element a pick chose, so it cannot be assigned another value. Run spp-basic explain PICK_REASSIGNED.");
+                            + " is the element a .one chose, so it cannot be assigned another value. Run spp-basic explain PICK_REASSIGNED.");
                 }
                 boolean local = assignment.getLeft() instanceof CalculationReference ref && lookupLocal(ref.getValue()) != null && !ref.getValue().contains(".");
                 if (service.getServiceType() == IConstance.ServiceType.check && !local) { error("Check services cannot assign business attributes."); }
@@ -432,12 +432,12 @@ public final class BusinessCalculationValidator {
         SppLocalVar collection = pick.condition instanceof CalculationReference ref ? ref.field : null;
         if (collection == null || collection.getArrayDimension() != 1 || !(collection.getType() instanceof SppClass element)
                 || collection.getType() instanceof SppService || collection.getType().getType() == null) {
-            rule("PICK_COLLECTION", where, "pick takes a one-dimensional participant collection, not " + pick.collectionName
+            rule("PICK_COLLECTION", where, ".one takes a one-dimensional participant collection, not " + pick.collectionName
                     + ". Run spp-basic explain PICK_COLLECTION.");
             declare(pick.local); pickLocals.add(pick.local.getName()); return;
         }
         if (!collection.getType().getName().equals(pick.local.getType().getName())) {
-            rule("PICK_COLLECTION", where, "pick " + pick.collectionName + " yields " + collection.getType().getName()
+            rule("PICK_COLLECTION", where, pick.collectionName + "[...].one yields " + collection.getType().getName()
                     + " elements, so the local must be declared as " + collection.getType().getName() + ", not "
                     + pick.local.getType().getName() + ". Run spp-basic explain PICK_COLLECTION.");
         }
@@ -448,19 +448,19 @@ public final class BusinessCalculationValidator {
         for (var key : pick.pickKeys) {
             var field = element.getField(key.field());
             if (!seen.add(key.field())) {
-                rule("PICK_KEY", where, "pick keys on " + key.field() + " twice. Run spp-basic explain PICK_KEY.");
+                rule("PICK_KEY", where, ".one keys on " + key.field() + " twice. Run spp-basic explain PICK_KEY.");
             } else if (field == null || field.getArrayDimension() != 0 || field.isQuantum()
                     || field.getType() == null || !(NumericBinding.isNumeric(field.getType().getName())
                         || Set.of("String", "boolean", "char").contains(field.getType().getName())
                         || field.getType() instanceof SppEnum)) {
-                rule("PICK_KEY", where, "pick key " + key.field() + " is not a scalar fact of " + element.getName()
+                rule("PICK_KEY", where, ".one key " + key.field() + " is not a scalar fact of " + element.getName()
                         + " (number, String, boolean, char or enum). Run spp-basic explain PICK_KEY.");
             } else {
                 int before = errors.size();
                 Kind left = type(key.match().getLeft()), right = type(key.value());
                 boolean nullKey = right == Kind.NULL;
                 if (nullKey || !compatible(left, right) && !compatible(right, left)) {
-                    rule("PICK_KEY", where, "pick key " + key.field() + " compares " + left.name().toLowerCase(Locale.ROOT)
+                    rule("PICK_KEY", where, ".one key " + key.field() + " compares " + left.name().toLowerCase(Locale.ROOT)
                             + " with " + right.name().toLowerCase(Locale.ROOT) + ". Run spp-basic explain PICK_KEY.");
                 } else {
                     validateEnumLiteral(key.match().getLeft(), key.value());
@@ -997,13 +997,25 @@ public final class BusinessCalculationValidator {
     }
 
     /** A filter a[cond]: cond must be a boolean expression over the element's fields. */
-    private void filterPredicate(IExpression condition) {
-        Kind kind = type(condition);
+    private void filterPredicate(Kind kind, IExpression condition) {
         if (kind == Kind.BOOLEAN) return;
         if (kind == Kind.NUMBER)
-            error("A filter a[...] needs a boolean predicate such as a[status == OPEN]. A number inside the brackets (an index a[i]) is not supported.");
+            error("A filter a[...] needs a boolean predicate such as a[status == OPEN].");
         else if (kind != Kind.UNKNOWN)
             error("A filter a[...] needs a boolean predicate, found " + kind + " " + condition.getExpr() + ".");
+    }
+
+    private static boolean usesFilterElement(IExpression value) {
+        if (value instanceof CalculationReference reference) return reference.filterReceiver != null;
+        if (value instanceof IOperationExpression operation)
+            return operation.getLeft() != null && usesFilterElement(operation.getLeft())
+                    || operation.getRight() != null && usesFilterElement(operation.getRight());
+        if (value instanceof CalculationFunction function)
+            return function.getArguments().stream().anyMatch(BusinessCalculationValidator::usesFilterElement)
+                    || function.qualifiedReference != null && usesFilterElement(function.qualifiedReference);
+        if (value instanceof ConditionalExpression choice)
+            return usesFilterElement(choice.getCondition()) || usesFilterElement(choice.getWhenTrue()) || usesFilterElement(choice.getWhenFalse());
+        return false;
     }
 
     private Kind arrayType(ArrayExpression array) {
@@ -1029,6 +1041,19 @@ public final class BusinessCalculationValidator {
         }
         if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
         type(array.source);
+        if (array.source instanceof ArrayExpression indexed && indexed.index && array.member != null) {
+            // a[i].field: a field of the element at position i
+            if (indexed.getReturnType() instanceof SppClass element && element.getField(array.member) != null) {
+                var field = element.getField(array.member);
+                array.indexedField = true;
+                array.setReturnType(field.getType());
+                array.field = new SppLocalVar(field.getType(), array.member);
+                array.field.setArrayDimension(field.getArrayDimension());
+                return fieldKind(array.field);
+            }
+            error("Unknown field " + array.member + " of the element a[i].");
+            return Kind.UNKNOWN;
+        }
         if (dimensions(array.source) != 1) {
             error("Array selection requires a one-dimensional array.");
             return Kind.UNKNOWN;
@@ -1036,7 +1061,18 @@ public final class BusinessCalculationValidator {
         if (array.member == null) {
             array.setReturnType(array.source.getReturnType());
             filters.push(array);
-            try { filterPredicate(array.condition); } finally { filters.pop(); }
+            try {
+                Kind kind = type(array.condition);
+                if (kind == Kind.NUMBER && dimensions(array.condition) == 0) {
+                    // an integer expression in the brackets is a position a[i]; a boolean one is a filter
+                    array.index = true;
+                    if (usesFilterElement(array.condition))
+                        error("An index a[i] cannot depend on the element it selects: " + array.condition.getExpr() + ".");
+                    array.field = new SppLocalVar(array.source.getReturnType(), "$sppAt");
+                    return fieldKind(array.field);
+                }
+                filterPredicate(kind, array.condition);
+            } finally { filters.pop(); }
             return Kind.OBJECT;
         }
         if (!COLLECTION_MEMBERS.contains(array.member)) {
@@ -1098,7 +1134,7 @@ public final class BusinessCalculationValidator {
     }
 
     private int dimensions(IExpression value) {
-        if (value instanceof ArrayExpression array) return array.member == null || array.projection ? 1 : 0;
+        if (value instanceof ArrayExpression array) return (array.member == null && !array.index) || array.projection ? 1 : 0;
         if (value instanceof OperationExpression operation) {
             if ("(".equals(operation.getOperation().getOperator())) return dimensions(operation.getRight());
             return operation.collectionDimension;

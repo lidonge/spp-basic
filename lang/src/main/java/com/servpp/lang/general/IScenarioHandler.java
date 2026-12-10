@@ -24,6 +24,9 @@ public interface IScenarioHandler extends IServiceDefinitionHandler {
     default void exitScenario(SppParser.ScenarioContext ctx) {
         getSppDomain().setCurrentClass(null);
     }
+    // the alias is replaced by the scenario it abbreviates before the tree is walked (SppCompiler.expandScenarioAliases)
+    @Override default void enterScenarioAlias(SppParser.ScenarioAliasContext ctx) { }
+    @Override default void exitScenarioAlias(SppParser.ScenarioAliasContext ctx) { }
     @Override default void enterReadonlyModifier(SppParser.ReadonlyModifierContext ctx) { }
     @Override default void exitReadonlyModifier(SppParser.ReadonlyModifierContext ctx) { }
 

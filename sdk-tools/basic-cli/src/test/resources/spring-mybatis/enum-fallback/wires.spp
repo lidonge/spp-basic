@@ -2,7 +2,7 @@ domain wires;
 Enum Status { READY:"R", OTHER:other, MISSING:null }
 Contract Probe { String input; Status decoded; boolean fallback; }
 atomic calculate parseState(Probe) {
-    Probe.decoded = Status(Probe.input);
-    Probe.fallback = Probe.decoded == Status.OTHER;
+    probe.decoded = Status(probe.input);
+    probe.fallback = probe.decoded == Status.OTHER;
 }
-readonly Scenario classify(Probe) { parseState; }
+readonly Scenario classify = parseState;

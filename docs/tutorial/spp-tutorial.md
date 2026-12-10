@@ -619,26 +619,26 @@ scalar source to a collection of members is unchanged.
 
 #### Pick the positions by key
 
-The nested loops above only select two positions. `pick` states the selection
+The nested loops above only select two positions. `.one` states the selection
 directly and checks that it found exactly one element:
 
 ```spp
 quantum update moveSlip(Slip, Giving[], Receiving[]) {
     for (SlipLine line : slip.lines) {
-        Giving source = pick givings by owner = slip.giver and kind = line.kind;
-        Receiving target = pick receivings by owner = slip.taker and kind = line.kind;
+        Giving source = givings[owner == slip.giver && kind == line.kind].one;
+        Receiving target = receivings[owner == slip.taker && kind == line.kind].one;
         source.pieces -> target.pieces : line.units;
     }
 }
 ```
 
-`pick <collection parameter> by field = expression [and field = expression]...`
+`<collection parameter>[field == expression && field == expression ...].one`
 yields the element whose fields equal the expressions. The local is the element
 itself, and it can be a transfer endpoint. A line with no matching position is
 `QUANTUM_MATCH_MISSING` and a key that matches two is `QUANTUM_MATCH_AMBIGUOUS`;
 both roll back the slip, where the nested loops would silently do nothing or
 transfer twice. The key must cover the whole position identity here (owner and
-kind), otherwise the compiler reports `PICK_KEY_INCOMPLETE`. A field that the query hydrating the collection already fixes (for example `owner`, when the scenario finds the giver's positions by a scalar key participant) may be left out of the key: `pick givings by kind = line.kind`. Everything else in
+kind), otherwise the compiler reports `PICK_KEY_INCOMPLETE`. A field that the query hydrating the collection already fixes (for example `owner`, when the scenario finds the giver's positions by a scalar key participant) may be left out of the key: `givings[kind == line.kind].one`. Everything else in
 this section is unchanged: the whole collection is locked in key order, elements
 no line picks included, and bounds are checked once on the net result.
 
@@ -648,15 +648,15 @@ that searches a collection:
 ```spp
 atomic calculate tally(Slip, Slot[]) {
     for (SlipLine line : slip.lines) {
-        Slot held = pick slots by owner = slip.giver and kind = line.kind;
+        Slot held = slots[owner == slip.giver && kind == line.kind].one;
         slip.total += held.rank * line.units;
     }
 }
 ```
 
 There the codes are `PICK_MATCH_MISSING` and `PICK_MATCH_AMBIGUOUS`. When the
-original logic takes one of several matches, say so with `pick first` or
-`pick last`; in a calculate or check a `first`/`last` pick that finds nothing
+original logic takes one of several matches, say so with `.first` or
+`.last`; in a calculate or check a `.first`/`.last` that finds nothing
 leaves the local null. Run `spp-basic explain PICK_KEY` (or any code named
 here) for the rule and an example.
 

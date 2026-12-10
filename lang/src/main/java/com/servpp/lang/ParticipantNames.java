@@ -31,6 +31,14 @@ public final class ParticipantNames {
 
     private final Map<String, Map<String, ShortNames>> domains = new HashMap<>();
 
+    /** A participant written by its type name (Account.balance) where its short name (account.balance) is the one spelling. */
+    public record TypeSpelling(Token token, String spelling, String shortName) { }
+
+    private List<TypeSpelling> typeSpellings = List.of();
+
+    /** The type-name spellings found by the last {@link #bind}. */
+    public List<TypeSpelling> typeSpellings() { return typeSpellings; }
+
     public static String domain(ProgramContext tree) {
         return tree.servicedomain().domainname().getText();
     }
@@ -122,11 +130,14 @@ public final class ParticipantNames {
      */
     public void bind(ProgramContext tree) {
         String domain = domain(tree);
+        var spellings = new ArrayList<TypeSpelling>();
+        typeSpellings = spellings;
         for (var unit : tree.compilationUnits().compilationUnit()) {
             var definition = definition(unit);
             if (definition == null) continue;
             var parameters = parameters(definition);
             Map<String, String> bindings = new HashMap<>();
+            Map<String, String> typeAliases = new HashMap<>();
             Set<String> symbols = new HashSet<>();
             for (var parameter : parameters) {
                 var shape = shape(parameter);
@@ -149,7 +160,8 @@ public final class ParticipantNames {
                 var shape = shape(parameter);
                 if (parameter.Identifier() != null || shape.value()) continue;
                 String alias = shape.type() + "[]".repeat(shape.dimensions());
-                bindings.putIfAbsent(alias, parameter.bindingName);
+                if (bindings.putIfAbsent(alias, parameter.bindingName) == null)
+                    typeAliases.put(alias, name(domain, shape));
             }
             // A short name takes precedence over a conflicting legacy spelling.
             ParseTree body = unit.scenario() != null ? unit.scenario().scenarioDeclaration()
@@ -158,6 +170,7 @@ public final class ParticipantNames {
                 String spelling = root.getText() + "[]".repeat(brackets.size() / 2);
                 String symbol = bindings.get(spelling);
                 if (symbol != null && !shadowed(path, root.getText())) {
+                    if (typeAliases.containsKey(spelling)) spellings.add(new TypeSpelling(root, spelling, typeAliases.get(spelling)));
                     ((CommonToken) root).setText(symbol);
                     brackets.forEach(token -> ((CommonToken) token).setText(""));
                 }
@@ -196,8 +209,7 @@ public final class ParticipantNames {
             if (parent instanceof CalculationBodyContext || parent instanceof CalculationCaseContext) {
                 for (int index = 0; index < parent.getChildCount() && parent.getChild(index) != child; index++) {
                     if (parent.getChild(index) instanceof CalculationStatementContext statement
-                            && (declares(statement.calculationLocal(), name)
-                                || statement.pickLocal() != null && statement.pickLocal().Identifier(1).getText().equals(name))) return true;
+                            && declares(statement.calculationLocal(), name)) return true;
                 }
             } else if (parent instanceof CalculationStatementContext statement
                     && statement.getStart().getText().equals("for") && child != statement.calculationLocal()

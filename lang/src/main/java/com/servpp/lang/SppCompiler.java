@@ -87,6 +87,15 @@ public class SppCompiler extends AntlrCompiler {
             if (unit.enumeration() != null) createWalker().walk(enumHandler, unit.enumeration());
         enumsDeclared = true;
         for (var unit : tree.compilationUnits().compilationUnit()) {
+            var atomic = unit.atomicservice();
+            if (atomic != null && atomic.quantumService() == null && atomic.servicetype().getText().equals("calculate")) {
+                var parameters = atomic.serviceDefinition().parameterDeclarations();
+                domain.declareCalculateParameters(atomic.serviceDefinition().Identifier().getText(), parameters == null ? ""
+                        : parameters.start.getInputStream().getText(org.antlr.v4.runtime.misc.Interval.of(
+                                parameters.start.getStartIndex(), parameters.stop.getStopIndex())));
+            }
+        }
+        for (var unit : tree.compilationUnits().compilationUnit()) {
             if (unit.entity() != null) {
                 var entity = unit.entity();
                 var kind = "Reference".equals(entity.getStart().getText())
@@ -110,9 +119,59 @@ public class SppCompiler extends AntlrCompiler {
         listener.setSppFile(antlrFile);
         listener.setEnumsDeclared(enumsDeclared);
         sppProject.addDomain(ParticipantNames.domain(tree)).setParticipantNames(names);
+        expandScenarioAliases(tree);
         names.bind(tree);
+        var domain = sppProject.addDomain(ParticipantNames.domain(tree));
+        for (var use : names.typeSpellings()) {
+            String message = "Participant " + use.spelling() + ": write its short name " + use.shortName() + " (type names are no longer a spelling of a participant).";
+            com.servpp.lang.lint.CompilerDiagnostics.error("SPP_LEGACY_SYNTAX", antlrFile, use.token().getLine(),
+                    use.token().getCharPositionInLine() + 1, message, "Use the short name " + use.shortName() + ".");
+            domain.addAppParseError(antlrFile + ":" + use.token().getLine() + ":" + (use.token().getCharPositionInLine() + 1)
+                    + " [SPP_LEGACY_SYNTAX] " + message);
+        }
         walkTree(listener, tree);
         return listener;
+    }
+
+    /**
+     * Scenario s = calc; is replaced, before anything reads the tree, by the scenario it abbreviates: the parameters of the
+     * calculate calc of this domain and a body that calls calc. Everything after this point sees the explicit wrapper.
+     */
+    private void expandScenarioAliases(SppParser.ProgramContext tree) {
+        var domain = sppProject.addDomain(ParticipantNames.domain(tree));
+        for (var unit : tree.compilationUnits().compilationUnit()) {
+            var scenario = unit.scenario();
+            if (scenario == null || scenario.scenarioAlias() == null) continue;
+            var alias = scenario.scenarioAlias();
+            String name = alias.Identifier(0).getText(), target = alias.Identifier(1).getText();
+            String parameters = domain.calculateParameters(target);
+            if (parameters == null) {
+                domain.addAppParseError("Scenario " + name + " = " + target + ": " + target + " is not a calculate of domain "
+                        + domain.getName() + ". An alias names a calculate declared in the same domain. At line "
+                        + alias.getStart().getLine() + ". [SCENARIO_ALIAS_TARGET]");
+                parameters = "";
+            }
+            var text = new StringBuilder();
+            if (scenario.readonlyModifier() != null) text.append(scenario.readonlyModifier().getText()).append(' ');
+            text.append("Scenario ");
+            if (scenario.autosort() != null) text.append(scenario.autosort().getText()).append(' ');
+            text.append(name).append('(').append(parameters).append(") { ").append(target).append("; }");
+            var lexer = new SppLexer(org.antlr.v4.runtime.CharStreams.fromString(text.toString(), antlrFile.toString()));
+            lexer.removeErrorListeners();
+            var tokens = new CommonTokenStream(lexer);
+            tokens.fill();
+            for (var token : tokens.getTokens()) {
+                if (token instanceof org.antlr.v4.runtime.CommonToken common) {
+                    common.setLine(alias.getStart().getLine());
+                    common.setCharPositionInLine(alias.getStart().getCharPositionInLine());
+                }
+            }
+            var parser = new SppParser(tokens);
+            var expanded = parser.scenario();
+            int at = unit.children.indexOf(scenario);
+            unit.children.set(at, expanded);
+            expanded.setParent(unit);
+        }
     }
 
     @Override
