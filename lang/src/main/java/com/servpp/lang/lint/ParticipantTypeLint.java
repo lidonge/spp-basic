@@ -36,7 +36,7 @@ final class ParticipantTypeLint {
 
     private static void check(RedundancyLint.Source source, String kind, ServiceDefinitionContext definition,
                               Set<String> enums, RedundancyLint.Reporter reporter) {
-        if (definition.parameterDeclarations() == null) return;
+        if (definition == null || definition.parameterDeclarations() == null) return;
         Map<String, String> first = new HashMap<>();
         for (var parameter : definition.parameterDeclarations().parameterDeclaration()) {
             var type = parameter.roletype();

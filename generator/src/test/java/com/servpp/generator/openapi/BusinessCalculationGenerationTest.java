@@ -73,6 +73,56 @@ public class BusinessCalculationGenerationTest {
         try(URLClassLoader loader=loader(root)) { assertEquals(0, new java.math.BigDecimal("20").compareTo((java.math.BigDecimal) loader.loadClass("Fixture").getMethod("run").invoke(null))); }
     }
 
+    @Test public void positionalIndexReadsTheElementAtThePositionAndRejectsOutsideThePosition() throws Exception {
+        Path source = Files.createTempFile("spp-index", ".spp");
+        Files.writeString(source, """
+                domain rules;
+                Role Item { decimal amount; String code; }
+                Role Batch { decimal total; int position; String label; Item[] items; }
+                atomic calculate pickAt(Batch target, Item[] items) {
+                    target.total = items[1].amount + items[target.position].amount;
+                    Item second = items[target.position + 1];
+                    target.label = second.code;
+                }
+                """);
+        SppProject project = new SppProject(); new SppCompiler(source.toFile(), project).compile();
+        SppDomain domain = project.getSppDomainMap().get("rules");
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        SppService service = (SppService) domain.getSppClass("PickAt");
+        String body = service.getPhysicalJavaStatements().stream().map(statement -> statement.getJavaStatement())
+                .collect(java.util.stream.Collectors.joining("\n"));
+        assertTrue(body, body.contains("ParticipantCollections.at(") && body.contains("ParticipantCollections.atOf("));
+        Path root = Files.createTempDirectory("spp-index-compiled");
+        Path java = root.resolve("Fixture.java");
+        Files.writeString(java, """
+                import java.util.*;
+                public class Fixture {
+                    public static class Item { public java.math.BigDecimal amount; public String code;
+                        public java.math.BigDecimal getAmount(){return amount;} public String getCode(){return code;} }
+                    public static class Batch {
+                        public java.math.BigDecimal total; public int position; public String label;
+                        public java.math.BigDecimal getTotal(){return total;} public void setTotal(java.math.BigDecimal v){total=v;}
+                        public int getPosition(){return position;} public String getLabel(){return label;} public void setLabel(String v){label=v;}
+                    }
+                    static Item item(String amount, String code) { Item i = new Item(); i.amount = new java.math.BigDecimal(amount); i.code = code; return i; }
+                    public static String run(int position) {
+                        Batch target = new Batch(); target.position = position;
+                        List<Item> items = new ArrayList<>(List.of(item("1", "a"), item("20", "b"), item("300", "c")));
+                        %s
+                        return target.total + "/" + target.label;
+                    }
+                }
+                """.formatted(body));
+        compileJava(root, List.of(java.toString()));
+        try (URLClassLoader loader = loader(root)) {
+            var run = loader.loadClass("Fixture").getMethod("run", int.class);
+            String result = run.invoke(null, 1).toString();
+            assertTrue(result, result.endsWith("/c") && new BigDecimal(result.split("/")[0]).compareTo(new BigDecimal("40")) == 0);
+            var failure = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> run.invoke(null, 2));
+            assertTrue(String.valueOf(failure.getCause()), String.valueOf(failure.getCause().getMessage()).contains("SPP_ARRAY_RANGE"));
+        }
+    }
+
     private static final String ROLE = """
             domain rules;
             Role Values short v {

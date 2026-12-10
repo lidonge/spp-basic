@@ -189,7 +189,8 @@ final class SpringExpressions {
             case ParticipantConstruction constructor -> construct(constructor);
             case ArrayExpression array when CollectionChain.of(array) != null -> {
                 var chain = CollectionChain.of(array);
-                String rendered = chain.java("SppCollections", value(chain.base), chain.filter == null ? null : condition(chain.filter.condition));
+                String rendered = chain.java("SppCollections", value(chain.base), chain.index != null ? decimal(chain.index)
+                        : chain.filter == null ? null : condition(chain.filter.condition));
                 yield chain.filter == null ? rendered : CollectionChain.captureLocals("SppCollections", "$local_", rendered, chain.terminal == null);
             }
             case CalculationFunction function when function.useQualifiedReference -> value(function.substitute());
@@ -392,7 +393,8 @@ final class SpringExpressions {
             case ArrayExpression array: {
                 String chained = value(array);
                 return switch (array.getReturnType().getName()) {
-                    case "int", "long", "short" -> "BigDecimal.valueOf(" + chained + ")";
+                    // the cast fixes the type argument of a generic helper (at, atOf, firstOf) that valueOf(long) cannot infer
+                    case "int", "long", "short" -> "BigDecimal.valueOf(((Number) " + chained + ").longValue())";
                     case "BigInteger" -> "new BigDecimal(" + chained + ")";
                     default -> chained;
                 };

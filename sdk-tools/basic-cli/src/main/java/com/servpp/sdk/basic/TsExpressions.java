@@ -154,6 +154,8 @@ final class TsExpressions {
         String predicate = chain.filter == null ? "null" : "(" + element + ") => " + ruleCondition(chain.filter.condition);
         String field = "(" + element + ") => " + element + (chain.projection == null ? "" : "." + chain.projection);
         String terminal = chain.terminal;
+        if (chain.index != null) return chain.projection == null ? "collect.at(" + base + ", " + nullableDecimal(chain.index) + ")"
+                : "collect.atOf(" + base + ", " + nullableDecimal(chain.index) + ", " + field + ")";
         if (terminal == null) return chain.projection == null ? "collect.filter(" + base + ", " + predicate + ")"
                 : "collect.project(" + base + ", " + predicate + ", " + field + ")";
         return switch (terminal) {

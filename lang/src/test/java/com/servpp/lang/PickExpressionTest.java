@@ -60,17 +60,17 @@ public class PickExpressionTest {
 
     @Test public void aPickedPairIsATransferEndpointAndTheLoopFormStillCompiles() throws Exception {
         var errors = errors(move("""
-                Slot source = pick slots by owner = slip.giver and kind = line.kind;
-                Slot target = pick slots by owner = slip.taker and kind = line.kind;
+                Slot source = slots[owner == slip.giver && kind == line.kind].one;
+                Slot target = slots[owner == slip.taker && kind == line.kind].one;
                 source.pieces -> target.pieces : line.units;"""));
         assertEquals(errors.toString(), 0, errors.size());
     }
 
     @Test public void pickWordsStayUsableAsNames() throws Exception {
         var errors = errors(move("""
-                Slot first = pick first slots by owner = slip.giver and kind = line.kind;
-                Slot last = pick last slots by owner = slip.giver and kind = line.kind;
-                Slot by = pick slots by owner = slip.taker and kind = line.kind;
+                Slot first = slots[owner == slip.giver && kind == line.kind].first;
+                Slot last = slots[owner == slip.giver && kind == line.kind].last;
+                Slot by = slots[owner == slip.taker && kind == line.kind].one;
                 first.pieces -> by.pieces : line.units;
                 last.pieces -> by.pieces : 0;"""));
         assertEquals(errors.toString(), 0, errors.size());
@@ -81,52 +81,52 @@ public class PickExpressionTest {
                 Enum Fault { NO_SLOT }
                 atomic calculate mark(Slip slip, Slot[] slots) {
                     for (Line line : slip.lines) {
-                        Slot held = pick last slots by owner = slip.giver and kind = line.kind;
+                        Slot held = slots[owner == slip.giver && kind == line.kind].last;
                         held.rank = held.rank + 1;
                     }
                 }
                 atomic check hasSlot(Slip slip, Slot[] slots) {
-                    Slot found = pick first slots by owner = slip.giver and rank = 1 and open = true;
+                    Slot found = slots[owner == slip.giver && rank == 1 && open == true].first;
                     require(found != null, Fault.NO_SLOT);
                 }""");
         assertEquals(errors.toString(), 0, errors.size());
     }
 
     @Test public void aNonCollectionOrMismatchedTypeIsRejected() throws Exception {
-        rejected("PICK_COLLECTION", move("Slot s = pick slip by kind = line.kind;"));
-        rejected("PICK_COLLECTION", move("Slot s = pick slip.giver by kind = line.kind;"));
-        rejected("PICK_COLLECTION", move("Line s = pick slots by kind = line.kind;"));
-        rejected("PICK_COLLECTION", move("Missing s = pick slots by kind = line.kind;"));
+        rejected("PICK_COLLECTION", move("Slot s = slip[kind == line.kind].one;"));
+        rejected("PICK_COLLECTION", move("Slot s = slip.giver[kind == line.kind].one;"));
+        rejected("PICK_COLLECTION", move("Line s = slots[kind == line.kind].one;"));
+        rejected("PICK_COLLECTION", move("Missing s = slots[kind == line.kind].one;"));
     }
 
     @Test public void keysMustBeDistinctScalarFactsOfTheElementWithComparableValues() throws Exception {
-        rejected("PICK_KEY", move("Slot s = pick slots by absent = line.kind;"));
-        rejected("PICK_KEY", move("Slot s = pick slots by kind = line.kind and kind = line.kind;"));
-        rejected("PICK_KEY", move("Slot s = pick slots by pieces = line.units;"));
-        rejected("PICK_KEY", move("Slot s = pick slots by rank = line.kind;"));
-        rejected("PICK_KEY", move("Slot s = pick slots by kind = null;"));
+        rejected("PICK_KEY", move("Slot s = slots[absent == line.kind].one;"));
+        rejected("PICK_KEY", move("Slot s = slots[kind == line.kind && kind == line.kind].one;"));
+        rejected("PICK_KEY", move("Slot s = slots[pieces == line.units].one;"));
+        rejected("PICK_KEY", move("Slot s = slots[rank == line.kind].one;"));
+        rejected("PICK_KEY", move("Slot s = slots[kind == null].one;"));
     }
 
     @Test public void aPickedElementCannotBeReassigned() throws Exception {
         rejected("PICK_REASSIGNED", move("""
-                Slot s = pick slots by owner = slip.giver and kind = line.kind;
-                Slot t = pick slots by owner = slip.taker and kind = line.kind;
+                Slot s = slots[owner == slip.giver && kind == line.kind].one;
+                Slot t = slots[owner == slip.taker && kind == line.kind].one;
                 s = t;"""));
     }
 
     @Test public void aPickFromAFactCollectionIsNotATransferEndpoint() throws Exception {
         rejected("SPP_QUANTUM_LOOP_ENDPOINT", move("""
-                Slot s = pick slip.held by kind = line.kind;
-                Slot t = pick slots by owner = slip.taker and kind = line.kind;
+                Slot s = slip.held[kind == line.kind].one;
+                Slot t = slots[owner == slip.taker && kind == line.kind].one;
                 s.pieces -> t.pieces : line.units;"""));
     }
 
     @Test public void aPickedEndpointMustKeyEveryFieldOfThePosition() throws Exception {
-        String keyed = "Slot s = pick slots by owner = slip.giver and kind = line.kind;"
-                + " Slot t = pick slots by owner = slip.taker and kind = line.kind; s.pieces -> t.pieces : line.units;";
+        String keyed = "Slot s = slots[owner == slip.giver && kind == line.kind].one;"
+                + " Slot t = slots[owner == slip.taker && kind == line.kind].one; s.pieces -> t.pieces : line.units;";
         var ok = DomainDeploymentValidator.validate(project(move(keyed), "move"));
         assertTrue(ok.toString(), ok.stream().noneMatch(error -> error.contains("PICK_KEY_INCOMPLETE")));
-        var errors = DomainDeploymentValidator.validate(project(move(keyed.replace(" and kind = line.kind;", ";")), "move"));
+        var errors = DomainDeploymentValidator.validate(project(move(keyed.replace(" && kind == line.kind]", "]")), "move"));
         assertTrue(errors.toString(), errors.stream().anyMatch(error -> error.contains("[PICK_KEY_INCOMPLETE]") && error.contains("kind")));
         assertTrue(DiagnosticPages.explain("PICK_KEY_INCOMPLETE").isPresent());
     }
@@ -135,8 +135,8 @@ public class PickExpressionTest {
             atomic query findHeld(Slot key, Slot[] held);
             quantum update move(Slip slip, Slot[] slots) {
                 for (Line line : slip.lines) {
-                    Slot source = pick slots by kind = line.kind;
-                    Slot target = pick slots by kind = line.kind;
+                    Slot source = slots[kind == line.kind].one;
+                    Slot target = slots[kind == line.kind].one;
                     source.pieces -> target.pieces : line.units;
                 }
             }

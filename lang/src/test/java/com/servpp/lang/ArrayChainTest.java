@@ -61,7 +61,16 @@ public class ArrayChainTest {
 
     @Test public void rejectsNonBooleanPredicateAndIndex() throws Exception {
         rejects("order.qty = lines[code].length;", "needs a boolean predicate");
-        rejects("order.qty = lines[1].length;", "needs a boolean predicate");
+        rejects("order.qty = lines[qty].qty;", "cannot depend on the element");
+    }
+
+    @Test public void anIntegerInTheBracketsIsAPositionAndABooleanIsAFilter() throws Exception {
+        accepts("order.qty = lines[1].qty;");
+        accepts("order.qty = lines[order.position].qty + lines[order.position + 1].qty;");
+        accepts("Line l = lines[order.position]; order.total = l.amount;");
+        accepts("order.kind = lines[0].code;");
+        accepts("order.qty = lines[qty > 1].length;");
+        rejects("order.qty = lines[1].nothing;", "Unknown field nothing");
     }
 
     @Test public void rejectsAggregateOfNonNumbers() throws Exception {
@@ -84,7 +93,7 @@ public class ArrayChainTest {
     }
 
     @Test public void defectE_pickWorksInACalculate() throws Exception {
-        accepts("Line chosen = pick first lines by code = order.kind; order.qty = 1;");
+        accepts("Line chosen = lines[code == order.kind].first; order.qty = 1;");
     }
 
     @Test public void defectF_collectionUsedOnlyInAFilterIsNotUnused() throws Exception {

@@ -25,6 +25,7 @@ public final class SppMigrate {
 
     private final boolean dryRun;
     private final boolean java;
+    private boolean structure = true;
     private final Map<String, String> enumRenames = new HashMap<>();
     private int changedFiles, findings, remaining;
     private final List<String> unresolved = new ArrayList<>();
@@ -32,15 +33,17 @@ public final class SppMigrate {
     private SppMigrate(boolean dryRun, boolean java) { this.dryRun = dryRun; this.java = java; }
 
     public static void main(String[] args) throws IOException {
-        boolean dry = false, java = true;
+        boolean dry = false, java = true, noStructure = false;
         var roots = new ArrayList<Path>();
         for (var a : args) {
             if (a.equals("--dry-run")) dry = true;
             else if (a.equals("--no-java")) java = false;
+            else if (a.equals("--no-structure")) noStructure = true;
             else roots.add(Path.of(a));
         }
         if (roots.isEmpty()) { System.err.println("usage: spp-migrate [--dry-run] [--no-java] DIR_OR_FILE..."); System.exit(2); }
         var migrate = new SppMigrate(dry, java);
+        migrate.structure = !noStructure;
         var files = new ArrayList<Path>();
         for (var root : roots)
             try (Stream<Path> walk = Files.walk(root)) {
@@ -48,6 +51,7 @@ public final class SppMigrate {
             }
         for (var f : files) migrate.collect(f);
         for (var f : files) migrate.migrate(f);
+        if (migrate.structure) migrate.structure(files);
         System.out.println("files changed: " + migrate.changedFiles + ", rewrites/findings: " + migrate.findings
                 + ", findings not auto-fixable: " + migrate.remaining + ", enum members renamed: " + migrate.enumRenames.size());
         migrate.unresolved.forEach(System.out::println);
@@ -57,6 +61,33 @@ public final class SppMigrate {
         var s = p.toString();
         if (s.contains("/target/") || s.contains("/.git/") || s.contains("/node_modules/")) return false;
         return s.endsWith(".spp") || s.endsWith(".spptest") || s.endsWith(".spp.fragment") || s.endsWith(".java") || s.endsWith(".md");
+    }
+
+    /**
+     * Whole-domain rewrites on the .spp files (they need every file of the domain at once): participants by short names
+     * (ParticipantMigration), then single-calculate scenarios as aliases (A-371).
+     */
+    private void structure(List<Path> files) throws IOException {
+        var spp = files.stream().filter(f -> f.toString().endsWith(".spp") || f.toString().endsWith(".spp.fragment")).toList();
+        if (spp.isEmpty()) return;
+        var participants = new com.servpp.sdk.compiler.ParticipantMigration().keepExplicitNames().migrate(spp, true);
+        for (var change : participants.changed().entrySet()) {
+            changedFiles++;
+            if (!dryRun) Files.writeString(change.getKey(), change.getValue(), StandardCharsets.UTF_8);
+        }
+        System.out.println("participants by short name: " + participants.servicesRewritten() + " services rewritten in "
+                + participants.changed().size() + " files, " + participants.conflicts().size() + " unresolved conflicts");
+        participants.conflicts().forEach(c -> System.out.println("  conflict: " + c.kind() + " " + c.detail()));
+        // with --dry-run the files above were not written, so the alias scan sees the old parameter lists: still correct
+        var aliases = ScenarioAliases.run(spp.stream().filter(f -> f.toString().endsWith(".spp")).toList());
+        for (var change : aliases.changed().entrySet()) {
+            changedFiles++;
+            if (!dryRun) Files.writeString(change.getKey(), change.getValue(), StandardCharsets.UTF_8);
+        }
+        System.out.println("scenario aliases (A-371): " + aliases.rewrites().size() + " single-calculate scenarios rewritten in "
+                + aliases.changed().size() + " files");
+        aliases.rewrites().forEach(r -> System.out.println("  " + r.file() + ":" + r.line() + " " + r.scenario() + " = " + r.calculate()));
+        aliases.skipped().forEach(System.out::println);
     }
 
     private boolean isJava(Path p) { return p.toString().endsWith(".java"); }
@@ -87,7 +118,7 @@ public final class SppMigrate {
         } else enumRenames.putAll(LegacySpelling.enumRenames(text));
     }
 
-    private static final Pattern STRONG = Pattern.compile("\\b(Scenario|Entity|Reference|Contract|Enum)\\b|BigDecimal\\s*\\(\\s*\\d");
+    private static final Pattern STRONG = Pattern.compile("\\b(Scenario|Entity|Reference|Contract|Enum)\\b|=\\s*pick\\b|BigDecimal\\s*\\(\\s*\\d");
 
     private static final boolean ALL = Boolean.getBoolean("spp.migrate.allLiterals");
 

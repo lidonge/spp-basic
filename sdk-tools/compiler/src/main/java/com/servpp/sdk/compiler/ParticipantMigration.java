@@ -127,6 +127,10 @@ public final class ParticipantMigration {
     private final List<FileSource> files = new ArrayList<>();
     private final List<Service> services = new ArrayList<>();
     private int rewritten;
+    private boolean keepExplicitNames;
+
+    /** Leave explicit parameter names (and the references to them) alone; only type-name spellings are rewritten. */
+    public ParticipantMigration keepExplicitNames() { keepExplicitNames = true; return this; }
 
     public record Result(Map<Path, String> changed, List<Conflict> conflicts, int servicesRewritten) { }
 
@@ -389,6 +393,7 @@ public final class ParticipantMigration {
             ShortNames previous = declaration == null ? null : declaration.names;
             String old = explicit != null ? explicit.getText()
                     : previous == null ? slot.defaultName() : previous.forShape(slot.dimensions);
+            if (keepExplicitNames && explicit != null) shortName = explicit.getText();
             parameters.computeIfAbsent(slot, unused -> new ArrayList<>()).add(old);
             shortNames.computeIfAbsent(shortName, unused -> new ArrayList<>()).add(slot);
             var binding = new Binding(slot, shortName, false);
@@ -399,7 +404,7 @@ public final class ParticipantMigration {
                 valid = false;
             }
             if (!slot.value) typeAliases.put(slot.spelling(), new Binding(slot, shortName, true));
-            if (explicit == null) continue;
+            if (explicit == null || keepExplicitNames) continue;
             Token token = explicit.getSymbol();
             Token typeEnd = (parameter.type() == null ? parameter.roletype() : parameter.type()).getStop();
             int start = service.file.sourceEnd(typeEnd);

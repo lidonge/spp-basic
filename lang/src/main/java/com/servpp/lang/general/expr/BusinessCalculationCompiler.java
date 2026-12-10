@@ -26,7 +26,6 @@ public final class BusinessCalculationCompiler {
     }
 
     private static IJavaStatement parseStatement(SppParser.CalculationStatementContext ctx, SppDomain domain) {
-        if (ctx.pickLocal() != null) { return pick(ctx.pickLocal(), domain); }
         String keyword = ctx.getChild(0).getText();
         if (ctx.quantumTransfer() != null) {
             var transfer = ctx.quantumTransfer();
@@ -49,7 +48,7 @@ public final class BusinessCalculationCompiler {
         }
         if (keyword.equals("if") || keyword.equals("for") || keyword.equals("while")) {
             for (var child : ctx.calculationStatement()) {
-                if (child.calculationLocal() != null || child.pickLocal() != null) { throw new IllegalArgumentException("Local declaration requires a block in a control body."); }
+                if (child.calculationLocal() != null) { throw new IllegalArgumentException("Local declaration requires a block in a control body."); }
             }
         }
         if (keyword.equals("if")) {
@@ -118,41 +117,87 @@ public final class BusinessCalculationCompiler {
         return new CalculationControl(keyword.equals("break") ? CalculationControl.Kind.BREAK
                 : keyword.equals("continue") ? CalculationControl.Kind.CONTINUE : CalculationControl.Kind.EMPTY);
     }
-    private static CalculationControl pick(SppParser.PickLocalContext ctx, com.servpp.lang.models.SppDomain domain) {
-        String typeName = ctx.Identifier(0).getText();
+    /** The filter of {@code coll[f == e && g == e2].one}, or null when the initializer is not a .one terminator. */
+    private static SppParser.ArrayExprContext oneTerminator(SppParser.ExpressionContext initializer) {
+        return initializer instanceof SppParser.MemberExprContext member && member.Identifier() != null
+                && "one".equals(member.Identifier().getText()) && member.expression() instanceof SppParser.ArrayExprContext array
+                ? array : null;
+    }
+
+    private static void keyTerms(SppParser.ExpressionContext condition, java.util.List<SppParser.ExpressionContext> terms) {
+        if (condition instanceof SppParser.LogicAndExprContext both) {
+            keyTerms(both.expression(0), terms); keyTerms(both.expression(1), terms);
+        } else terms.add(condition);
+    }
+
+    private static String simpleName(SppParser.ExpressionContext value) {
+        if (value instanceof SppParser.PrimExprContext primary && primary.primaryExpr().primaryExprQualified() != null) {
+            String name = primary.primaryExpr().primaryExprQualified().getText();
+            if (!name.contains(".") && !name.contains("[")) return name;
+        }
+        return null;
+    }
+
+    /**
+     * {@code T x = coll[f == e && g == e2].one;} lowers to the pick control: exactly one element, quantum-endpoint capable,
+     * with the key coverage check (PICK_KEY_INCOMPLETE) of the position it chooses.
+     */
+    private static CalculationControl pick(String typeName, org.antlr.v4.runtime.tree.TerminalNode variable,
+                                           SppParser.ArrayExprContext filter, com.servpp.lang.models.SppDomain domain) {
         var type = domain.getSppClass(typeName);
-        String location = sourceLocation(ctx.Identifier(1).getSymbol());
+        String location = sourceLocation(variable.getSymbol());
         if (!(type instanceof com.servpp.lang.models.SppClass) || type instanceof com.servpp.lang.models.SppService
                 || type.getType() == null || !java.util.Set.of(com.servpp.lang.general.IConstance.CompilationUnitType.role,
                     com.servpp.lang.general.IConstance.CompilationUnitType.entity,
                     com.servpp.lang.general.IConstance.CompilationUnitType.contract,
                     com.servpp.lang.general.IConstance.CompilationUnitType.reference).contains(type.getType())) {
-            throw new IllegalArgumentException(location + " [PICK_COLLECTION] pick takes a declared participant type, not " + typeName
+            throw new IllegalArgumentException(location + " [PICK_COLLECTION] .one takes a declared participant type, not " + typeName
                     + ". Run spp-basic explain PICK_COLLECTION.");
         }
         var pick = new CalculationControl(CalculationControl.Kind.PICK);
         pick.sourceLocation = location;
-        pick.local = new com.servpp.lang.models.SppLocalVar(type, ctx.Identifier(1).getText());
-        if (ctx.pickMode() != null) {
-            pick.pickMode = CalculationControl.PickMode.valueOf(ctx.pickMode().getText().toUpperCase(java.util.Locale.ROOT));
-        }
-        pick.collectionName = ctx.pickSource().getText();
-        pick.condition = reference(pick.collectionName);
-        for (var key : ctx.pickKey()) {
+        pick.local = new com.servpp.lang.models.SppLocalVar(type, variable.getText());
+        String source = filter.expression(0) instanceof SppParser.PrimExprContext primary
+                && primary.primaryExpr().primaryExprQualified() != null ? primary.primaryExpr().primaryExprQualified().getText() : null;
+        if (source == null || source.contains("["))
+            throw new IllegalArgumentException(location + " [PICK_COLLECTION] .one selects from a participant collection such as slots[kind == k].one, not "
+                    + filter.expression(0).getText() + ". Run spp-basic explain PICK_COLLECTION.");
+        pick.collectionName = source;
+        pick.condition = reference(source);
+        var terms = new java.util.ArrayList<SppParser.ExpressionContext>();
+        keyTerms(filter.expression(1), terms);
+        for (var term : terms) {
+            String field = term instanceof SppParser.LogicEqualsExprContext equality && equality.getChild(1).getText().equals("==")
+                    ? simpleName(equality.expression(0)) : null;
+            if (field == null)
+                throw new IllegalArgumentException(location + " [PICK_KEY] .one needs a filter of field == value terms joined by &&, found "
+                        + term.getText() + ". Run spp-basic explain PICK_KEY.");
+            var equality = (SppParser.LogicEqualsExprContext) term;
+            if (field.equals(simpleName(equality.expression(1))))
+                throw new IllegalArgumentException(location + " [PICK_KEY] " + field + " == " + field
+                        + " compares the element field with itself. Qualify the value, for example slip." + field + ". Run spp-basic explain PICK_KEY.");
             OperationExpression match = new OperationExpression();
             LogicOperation operation = new LogicOperation();
             operation.setOperator("==");
             operation.setType(IOperation.Opers_Type.Double);
             match.setOperation(operation);
-            var value = expression(key.expression(), domain);
-            match.setLeft(reference(CalculationControl.PICK_ELEMENT + "." + key.Identifier().getText()));
+            var value = expression(equality.expression(1), domain);
+            match.setLeft(reference(CalculationControl.PICK_ELEMENT + "." + field));
             match.setRight(value);
-            pick.pickKeys.add(new CalculationControl.PickKey(key.Identifier().getText(), value, match));
+            pick.pickKeys.add(new CalculationControl.PickKey(field, value, match));
         }
         return pick;
     }
     private static CalculationControl local(SppParser.CalculationLocalContext ctx, com.servpp.lang.models.SppDomain domain) {
         String typeName = ctx.getChild(0).getText();
+        // T x = coll[...].one: reported as a pick even when T is not a declared type (PICK_COLLECTION)
+        for (int c = 0; c + 1 < ctx.getChildCount(); c++) {
+            if (ctx.getChild(c).getText().equals("=") && ctx.getChild(c + 1) instanceof SppParser.ExpressionContext init
+                    && oneTerminator(init) != null && c >= 1 && ctx.getChild(c - 1) instanceof org.antlr.v4.runtime.tree.TerminalNode variable
+                    && ctx.getChildCount() == c + 2 && c == (ctx.numericPrecision() == null ? 2 : 3)) {
+                return pick(typeName, variable, oneTerminator(init), domain);
+            }
+        }
         var type = domain.getSppClass(typeName);
         if (type == null && !NumericBinding.isNumeric(typeName)
                 && !java.util.Set.of("boolean", "char", "String").contains(typeName)) {
@@ -173,7 +218,15 @@ public final class BusinessCalculationCompiler {
                 declaration.local.setDeclaredNumericSpecification(typeName + ctx.numericPrecision().getText());
             domain.applyCalculationNumericBinding(declaration.local);
             if (i < ctx.getChildCount() && ctx.getChild(i).getText().equals("=")) {
-                i++; declaration.condition = expression((SppParser.ExpressionContext)ctx.getChild(i++), domain);
+                i++;
+                var initializer = (SppParser.ExpressionContext) ctx.getChild(i++);
+                var filter = oneTerminator(initializer);
+                if (filter != null) {
+                    if (result != null || i < ctx.getChildCount() || dimensions != 0 || ctx.numericPrecision() != null)
+                        throw new IllegalArgumentException(declaration.sourceLocation + " [PICK_KEY] .one declares one element variable: T x = coll[f == e].one;");
+                    return pick(typeName, variable, filter, domain);
+                }
+                declaration.condition = expression(initializer, domain);
             }
             if (result == null) { result = declaration; } else { result.body.add(declaration); }
             if (i < ctx.getChildCount()) { i++; }
