@@ -12,7 +12,7 @@ A domain = `.spp` (business) + `.app` (technical mapping) + `.phy` (facilities).
 
 | Construct | Example |
 |---|---|
-| Entity (stored, identity) | `Entity Account short account, accounts { String code; BigDecimal(15,2) balance; }` |
+| Entity (stored, identity) | `Entity Account short account, accounts { String code; decimal(15,2) balance; }` |
 | Role (fields come from its player when field-less) | `Role Origin short origin;` &nbsp; `Role View { String code; }` |
 | Contract (request / agreement facts) | `Contract Transfer short transfer { long amount; }` |
 | Reference (other domain's entity, read) | `Reference BillingAccount from cardbilling.BillingAccount { String accountId; }` |
@@ -23,9 +23,9 @@ A domain = `.spp` (business) + `.app` (technical mapping) + `.phy` (facilities).
 | Query (bodyless; APP binds it) | `atomic query listA(Account, Account[]);` |
 | Implicit CRUD (every Entity has it; never declare) | `findAccount; insertAccount; updateAccount; deleteAccount;` |
 | Quantum update (only place for `->`) | `quantum update move(Origin, Dest, Transfer) { origin.cash -> dest.cash : transfer.amount; }` |
-| Scenario (front-end entry; orchestration only) | `Scenario serial pay(Account, Req) { findAccount by Req; identify(account); transaction { updateAccount; } }` |
-| Read-only scenario | `readonly Scenario serial showAccount(Account, Req) { findAccount by Req; identify(account); }` |
-| Scenario control | `if (req.amount > 0) { present; } else { identify(account); }` `serial { a; b; }` `Scenario parallel s(..)` |
+| Scenario (front-end entry; orchestration only) | `Scenario pay(Account, Req) { findAccount by Req; identify(account); transaction { updateAccount; } }` |
+| Read-only scenario | `readonly Scenario showAccount(Account, Req) { findAccount by Req; identify(account); }` |
+| Scenario control | `if (req.amount > 0) { present; } else { identify(account); }` `serial { a; b; }`; scenarios are serial by default, only write `Scenario parallel s(..)` (`Scenario serial` is `SPP_LEGACY_SYNTAX`) |
 | Transaction | `transaction { .. }` `transaction REQUIRES_NEW { .. } fail { handler; }` |
 | Roll back from any depth | `present, breakTransaction;` (a failing plain check directly in `transaction {}` already rolls back; wrap it in `serial { }` to leave only a sub-block) |
 | Guarded call | `present { updateAccount; };` |
@@ -79,11 +79,11 @@ Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), n
 
 | Type / literal | Notes |
 |---|---|
-| `short int long double float boolean char` | `char` is `'a'`; ints `12`, `0x1F`, `1_000`; `1e3`; sign only on a const: `const int N = -1;` |
+| `int long boolean` (numbers: `decimal`) | ints `12`, `1_000`; decimals `0.5`, `3.0` (digits.digits); sign only on a const: `const int N = -1;`. Removed (`SPP_LEGACY_SYNTAX`): `short float double char BigInteger DateTime`, hex/octal/binary/`L`/`1e3`/`.5`/`'a'`, bit operators, `++ --` (write `x += 1`) |
 | `String`, `String(10)`, `"x"` | `BLANK` is the abstract empty text (`x == BLANK`, `x = BLANK`); APP decides padding |
-| `BigDecimal(15,2)`, `BigDecimal(15,0,DOWN)`, `decimal(18,3)`, `BigInteger` | declare scale and rounding on the field/local; plain `a / b` rounds once on assignment (default DOWN, with a warning) |
+| `decimal(15,2)`, `decimal(15,0,DOWN)`, `decimal(18,3)` (`BigDecimal` is `SPP_LEGACY_SYNTAX`) | declare scale and rounding on the field/local; plain `a / b` rounds once on assignment (default DOWN, with a warning) |
 | `Date` (no zone), `DateTime` | dates use operators (section 3) |
-| `quantum long x` / `quantum BigDecimal(16,0) x` | changed only by `->` |
+| `quantum long x` / `quantum decimal(16,0) x` | changed only by `->` |
 | `T[]` | arrays of participants, numbers, Strings, enums |
 | Enum member / convert | `Rej.BAD`; `Rej(text)` maps a raw code to a member (unknown code gives the `other` member) |
 
@@ -91,7 +91,7 @@ Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), n
 
 | Group | Forms |
 |---|---|
-| Arithmetic | `+ - * / %` `x ^ 2` (power, right assoc: `2 ^ 3 ^ 2` = 512; `x ^ 0.5` root) `x.ln` `x.abs` `\|a - b\|` `x.sign` `x.round(2)` `x.clamp(lo, hi)` `e` `min(a, b)` `max(a, b)` `floor(x)` `ceil(x)` `roundDown(x, n)` `+= -= *= /= ++ --` |
+| Arithmetic | `+ - * / %` `x ^ 2` (power, right assoc: `2 ^ 3 ^ 2` = 512; `x ^ 0.5` root) `x.ln` `x.abs` `(a - b).abs` `x.sign` `x.floor` `x.ceil` `x.roundDown(n)` `x.roundUp(n)` `x.roundHalfUp(n)` `x.roundHalfEven(n)` `x.clamp(lo, hi)` `e` `min(a, b)` `max(a, b)` `+= -= *= /=`. One receiver = member form; `abs(x)`, `floor(x)`, `roundDown(x, n)`, `x.round(n)`, `\|x\|` are `SPP_LEGACY_SYNTAX` |
 | Compare / logic | `== != < <= > >=` `&& \|\| !` `c ? a : b` `a ~= b` (String, ASCII case ignored) |
 | Membership | `x in arr` (numbers, Strings, enums) `s in t` (substring) `d in [d1, d2]` (**Date only**, inclusive; numbers: `n >= 1 && n <= 5`) |
 | Constant set | `x in {A, B, C}` and `x not in {A, B, C}`: elements are enum values (`Phase.Saved`), literals or named constants of x's type; mixed types or non-constants are compile errors; emits an equality chain |
@@ -100,7 +100,7 @@ Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), n
 | Projection, aggregates | `lines.amount` (array of the field), `lines[cond].amount.sum` (exact decimal, 0 when empty), `.min` `.max` (no value when empty: guard with `.exists`); array members win over an element field of the same name; every chain is one loop, no intermediate array |
 | String | `s<i>` one char `s<i:j>` i inclusive to j exclusive `s<:j>` `s<i:>` `s.length` `a + b` `s.isDigital` `#s` (text as number) |
 | Date | `d + 5 days` `d - 2 months` `d + 1 year` `(b - a) / 1 day` (or `month`, `year`) `d.monthEnd` `d.monthStart` `d.yearEnd` `d.daysInMonth` `d.year` `d.month` `d.day` `d.dayOfWeek` `d.isLeapYear` `"on " + d` |
-| Array | `xs.length` `xs += {amount: 5, code: "FEE"}` (new element, other fields default, quantum 0) `xs += x` `xs -= x` `append(xs, x)` `for (Line l : xs) { }` |
+| Array | `xs.length` `xs += {amount: 5, code: "FEE"}` (new element, other fields default, quantum 0) `xs += x` `xs -= x` `x.copy` (snapshot; `copy(x)` and `append(xs, x)` are `SPP_LEGACY_SYNTAX`) `for (Line l : xs) { }` |
 | Flow in a calculate | `long n = 0;` `Line l = new Line();` `if else while for switch break continue` |
 
 `s<i>` and `s<i:j>` are **String substring operators** (zero-based code points; out of range rejects `SPP_TEXT_RANGE`; strings are not arrays and arrays have
@@ -116,7 +116,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | Rename / compute while mapping | `take Req as Account { String code = acctCode; }` `take Account as Line { mapsame; debit = dir == DEBIT ? amt : 0.00; }` | hand copies |
 | Capture / restore a scalar | `take Account as Image { mapsame; }` `take Image as Account { mapsame; }` then `image = account;` / `account = image;` | field copies |
 | All source facts + own | `take Funds as Wallet { takeall; quantum long amount; }` | |
-| Append a line | `page.lines += {debit: 1.00};` | `Line l = new Line(); l.debit = 1; page.lines = append(page.lines, l);` |
+| Append a line | `page.lines += {debit: 1.00};` | `Line l = new Line(); l.debit = 1; page.lines += l;` |
 | Append a projected object | `Line line = account; page.lines += line;` | |
 | One element by key | `Item hit = pick items by acct = "A";` `pick first ..` `pick last ..` | search loop |
 | Keys from other participants | `findAccount by Selection, Pub;` (keys flow through `take`; APP declares the primary key) | setting key fields by hand |
@@ -168,7 +168,7 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 | "`s<i:j>` is an array slice" | String operator; arrays have no slice |
 | `substring(s,1,3)`, `s.size()`, `Math.pow(a,b)` | `s<1:3>`, `s.length`, `a ^ b` |
 | field-by-field copy between participants | `take ... { mapsame; }` and `View v = account;` |
-| `Line l = new Line(); ..; xs = append(xs, l)` for a literal line | `xs += {f: v};` |
+| `Line l = new Line(); ..; xs += l` for a literal line | `xs += {f: v};` |
 | `a -> b : x` in a calculate or a scenario | put it in a `quantum update` |
 | `account.cash += 5;` / `= 5;` | `a.cash -> b.cash : 5;` |
 | scenario calls scenario; check/update calls a service | one scenario composes atomics; only calculate calls calculate |
@@ -185,3 +185,5 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 
 State at 2026-12-10. Still pending (owner-approved, A-369): the `.one` terminator, and removing `pick` in favour of `xs[cond].one` / `.first` / `.last`. Until then `pick` stays.
 Array indexing `xs[i]` and `xs[i].f` do not compile (a number inside `[]` is rejected as a non-boolean filter).
+
+A-369 done so far: `Scenario` serial default, `quantum update`, decimal-only type, member math, `+=` append, UPPER_SNAKE enum members (compiler rejects PascalCase members), filter `==` only (`[a = b]` is `SPP_LEGACY_SYNTAX`), minimal literals, no bit operators/`++`/`--`. Keywords used as names (A-367) are never flagged.
