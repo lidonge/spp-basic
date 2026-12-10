@@ -628,6 +628,8 @@ public final class NumericJavaRenderer {
                 String adapter = target.getNumericAdapter();
                 if (adapter == null) { adapter = findAdapter(right); }
                 String value = adapter == null ? decimal(right) : adapted(right, adapter);
+                String direct = adapter == null && !checked() ? directDivision(right, target, assignment) : null;
+                if (direct != null) value = direct;
                 if (containsTextNumber(right) && integralType(target)) {
                     // #text into an integer target: a fractional value is not a number of that type.
                     String exact = TEXT + ".integral(" + decimal(right) + ")";
@@ -921,6 +923,25 @@ public final class NumericJavaRenderer {
         int[] declaration = NumericBinding.dimensions(field.getDeclaredNumericSpecification());
         if (declaration == null) return bounded(value);
         return CHECKED + ".checkedStorage(" + value + ", " + declaration[0] + ", " + declaration[1] + ")";
+    }
+
+    /** A quotient assigned straight to a declared-rounding target is divided once, at the target scale, never rounded twice. */
+    private String directDivision(IExpression source, SppLocalVar target, IAssignOperation assignment) {
+        String compound = assignment.getAssocOperation();
+        if (compound != null && !compound.isBlank()) return null;
+        IExpression input = source;
+        while (input instanceof IOperationExpression brackets && "(".equals(brackets.getOperation().getOperator())) input = brackets.getRight();
+        if (!(input instanceof IOperationExpression division) || !"/".equals(division.getOperation().getOperator())
+                || division.getLeft() == null || !numeric(division.getLeft()) || !numeric(division.getRight())) return null;
+        var declaredMode = target.getDeclaredRoundingMode();
+        String spec = target.getPhysicalNumericSpecification();
+        int[] physical = NumericBinding.dimensions(spec == null ? target.getDeclaredNumericSpecification() : spec);
+        Integer scale = declaredMode != null ? target.getDeclaredNumericScale()
+                : physical != null ? Integer.valueOf(physical[1])
+                : integralRepresentation(target.getJavaType()) ? target.getDeclaredNumericScale() : null;
+        if (scale == null) return null;
+        String mode = "java.math.RoundingMode." + (declaredMode == null ? "DOWN" : declaredMode.name());
+        return NUMBERS + ".divideRounded(" + decimal(division.getLeft()) + ", " + decimal(division.getRight()) + ", " + scale + ", " + mode + ")";
     }
 
     private String assignmentValue(String value, String adapter, SppLocalVar target) {

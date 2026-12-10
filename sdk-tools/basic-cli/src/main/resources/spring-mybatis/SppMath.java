@@ -76,7 +76,8 @@ public final class SppMath {
         try {
             return dividend.divide(divisor);
         } catch (ArithmeticException nonTerminating) {
-            return dividend.divide(divisor, MathContext.DECIMAL128);
+            int integerDigits = Math.max(1, (dividend.precision() - dividend.scale()) - (divisor.precision() - divisor.scale()) + 1);
+            return dividend.divide(divisor, new MathContext(Math.max(34, integerDigits + 19), RoundingMode.HALF_EVEN));
         }
     }
 

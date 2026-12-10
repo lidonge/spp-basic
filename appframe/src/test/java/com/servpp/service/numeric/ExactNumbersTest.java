@@ -22,6 +22,18 @@ public class ExactNumbersTest {
     }
 
     @Test
+    public void wideQuotientIsRoundedOnceAtTheTargetScale() {
+        BigDecimal dividend = new BigDecimal("1" + "0".repeat(59));
+        BigDecimal divisor = new BigDecimal("3");
+        // 10^59 / 3 rounded DOWN at scale 0 is 59 threes, not a decimal128 round trip.
+        assertEquals(new BigDecimal("3".repeat(59)), ExactNumbers.divideRounded(dividend, divisor, 0, RoundingMode.DOWN));
+        // 0.99...9 (40 nines) rounded DOWN at scale 0 is 0; an intermediate HALF_EVEN round would give 1.
+        BigDecimal nines = new BigDecimal("0." + "9".repeat(40));
+        assertEquals(BigDecimal.ZERO, ExactNumbers.divideRounded(nines, BigDecimal.ONE, 0, RoundingMode.DOWN));
+        assertEquals(new BigDecimal("3".repeat(59)), ExactNumbers.divide(dividend, divisor).setScale(0, RoundingMode.DOWN));
+    }
+
+    @Test
     public void physicalFloatingRepresentationRoundTripsItsCanonicalDecimalValue() {
         assertEquals(new BigDecimal("0.1"), ExactNumbers.decimal(0.1d));
         assertEquals(new BigDecimal("0.1"), ExactNumbers.decimal(0.1f));
