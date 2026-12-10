@@ -253,7 +253,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
      * capitalised name (getCProduct). Name the model accessors like the derivation so both sides agree.
      */
     static String upperCaseAccessors(String pojo) {
-        return pojo.replace("{{getter}}", "get{{#lambda.titlecase}}{{name}}{{/lambda.titlecase}}").replace("{{setter}}", "set{{#lambda.titlecase}}{{name}}{{/lambda.titlecase}}");
+        // baseName is the declared S++ name; name is the Java-safe variable (const becomes _const), which the S++
+        // derivation never sees. Accessors follow the declared name so a field named like a Java keyword stays reachable.
+        return pojo.replace("{{getter}}", "get{{#lambda.titlecase}}{{baseName}}{{/lambda.titlecase}}").replace("{{setter}}", "set{{#lambda.titlecase}}{{baseName}}{{/lambda.titlecase}}");
     }
 
     /**

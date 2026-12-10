@@ -976,7 +976,7 @@ public class JdbcAppDdlObjectTableReader {
         if (!SqlIdentifiers.simple(identifier)) {
             throw new IllegalArgumentException(label + " is not a safe SQL identifier: " + identifier);
         }
-        return identifier;
+        return SqlIdentifiers.render(identifier);
     }
 
     private interface Property {

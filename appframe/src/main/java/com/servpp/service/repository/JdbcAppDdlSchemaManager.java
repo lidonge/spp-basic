@@ -149,7 +149,7 @@ public class JdbcAppDdlSchemaManager {
         if (identifier == null || !identifier.matches("[A-Za-z_][A-Za-z0-9_]*")) {
             throw new IllegalArgumentException(label + " is not a safe SQL identifier: " + identifier);
         }
-        return identifier;
+        return SqlIdentifiers.render(identifier);
     }
 
     private String normalized(String value) {

@@ -28,8 +28,8 @@ public record NativeUpdate(String table, List<Value> assignments, List<Value> ke
     }
     /** Identifiers are APP-mapped; each fact remains a separately bound parameter. */
     public String sql() {
-        return "update " + table + " set " + assignments.stream().map(value -> value.column()+"=?")
+        return "update " + SqlIdentifiers.render(table) + " set " + assignments.stream().map(value -> SqlIdentifiers.render(value.column())+"=?")
                 .collect(java.util.stream.Collectors.joining(",")) + " where "
-                + keys.stream().map(value -> value.column()+"=?").collect(java.util.stream.Collectors.joining(" and "));
+                + keys.stream().map(value -> SqlIdentifiers.render(value.column())+"=?").collect(java.util.stream.Collectors.joining(" and "));
     }
 }

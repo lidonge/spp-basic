@@ -548,7 +548,7 @@ final class SpringDomainEmitter {
                         ? "context.uniqueKey(supplied." + name + ", service)" : "supplied." + name;
             });
         }
-        String name = upper(identifier(header.getName()));
+        String name = upper(plainName(header.getName()));
         var java = new StringBuilder("import ").append(project.basePackage()).append(".WebCallContext;\n\n");
         line(java, 0, "public record " + name + "(" + String.join(", ", components) + ") {");
         line(java, 1, "static " + name + " forWeb(" + name + " supplied, WebCallContext context, String service) {");
@@ -573,7 +573,7 @@ final class SpringDomainEmitter {
         java.append("public class ").append(name).append(" {\n");
         for (var entry : types.entrySet()) {
             var field = entry.getKey();
-            String property = identifier(field.getName());
+            String property = javaName(field.getName());
             String initial = field.getArrayDimension() == 0 && "boolean".equals(field.getType().getName())
                     ? " = false" : "";
             line(java, 1, "private " + entry.getValue() + " " + property + initial + ";");
@@ -595,14 +595,14 @@ final class SpringDomainEmitter {
             line(java, 1, "public void setSppRevision(String sppRevision) { this.sppRevision = sppRevision; }");
         }
         for (var field : model.getSppFieldList()) {
-            String property = identifier(field.getName());
+            String property = javaName(field.getName());
             String type = javaType(field);
             java.append('\n');
-            line(java, 1, "public " + type + " get" + upper(property) + "() {");
+            line(java, 1, "public " + type + " get" + upper(field.getName()) + "() {");
             line(java, 2, "return " + property + ";");
             line(java, 1, "}");
             java.append('\n');
-            line(java, 1, "public void set" + upper(property) + "(" + type + " " + property + ") {");
+            line(java, 1, "public void set" + upper(field.getName()) + "(" + type + " " + property + ") {");
             line(java, 2, "this." + property + " = " + property + ";");
             line(java, 1, "}");
         }
@@ -1337,7 +1337,7 @@ final class SpringDomainEmitter {
         String wire = wireSignature(participants);
         if (header != null) wire += (wire.isEmpty() ? "" : ", ")
                 + "@com.fasterxml.jackson.annotation.JsonProperty(\"AppHeader\") "
-                + upper(identifier(header.getName())) + " appHeader";
+                + upper(plainName(header.getName())) + " appHeader";
         var statements = serialStatements(scenarioBody(rawStatements));
         boolean nestedOutcome = containsStatement(statements, statement -> statement instanceof TransactionBlock block
                 && !propagation(block).equals("REQUIRED"));
@@ -1845,7 +1845,7 @@ final class SpringDomainEmitter {
     private static String participantSetter(SppService caller, String path) throws CompilationException {
         int dot = path.lastIndexOf('.');
         var target = caller.getServiceBody().getQualifieField(path);
-        return participantArgument(caller, path.substring(0, dot)) + ".set" + upper(identifier(target.getName()));
+        return participantArgument(caller, path.substring(0, dot)) + ".set" + upper(plainName(target.getName()));
     }
 
     private void emitScenarioStage(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> steps,
@@ -2243,7 +2243,7 @@ final class SpringDomainEmitter {
             if (target == null || !(target.getType() instanceof SppClass model) || model.getType() == null
                     || target.getArrayDimension() != 0 && !target.isParticipantCollection())
                 throw unsupported("non-participant APP MyBatis query result on " + name);
-            String namespace = pkg + "." + upper(identifier(name)) + "Query" + (queries.isEmpty() ? "" : queries.size() + 1);
+            String namespace = pkg + "." + upper(plainName(name)) + "Query" + (queries.isEmpty() ? "" : queries.size() + 1);
             var mapper = SpringQueryMapper.select(project.source(), binding.reference(), namespace,
                     pkg + "." + identifier(model.getName()));
             queries.add(new BoundQuery(argument, member, target, namespace, mapper));
@@ -2609,7 +2609,7 @@ final class SpringDomainEmitter {
                 throw unsupported("nested APP query path without a mapped foreign key on " + name + ": " + column.property());
             inputs.add(new QueryInput(index, property, column, association, key.op(), key.tuple()));
         }
-        String method = "select" + upper(identifier(name)) + (ordinal == 0 ? "" : ordinal + 1);
+        String method = "select" + upper(plainName(name)) + (ordinal == 0 ? "" : ordinal + 1);
         return new RepositoryQuery(table, method, result, member, collection, binding, inputs, resultType, projection, identityBatch);
     }
 
@@ -3521,7 +3521,7 @@ final class SpringDomainEmitter {
             throw unsupported("collection quantum transfer without two integer balances on a single string-keyed table in "
                     + provider.getFuncName());
         String members = variable(plan.argument().getName());
-        String member = "$local_" + identifier(plan.loop().local.getName());
+        String member = "$local_" + plainName(plan.loop().local.getName());
         String key = getter(member, table.key());
         var expressions = SpringExpressions.collectionSettlement(provider);
         line(java, 2, "var $settlement = new " + project.basePackage() + ".SppCollectionSettlement<>($jdbc, "
@@ -3593,7 +3593,7 @@ final class SpringDomainEmitter {
                 line(java, depth, "}");
             } else if (statement instanceof CalculationControl control) {
                 String header = control.kind == CalculationControl.Kind.BLOCK ? "{" :
-                        "for (var $local_" + identifier(control.local.getName()) + " : SppCollections.iterable("
+                        "for (var $local_" + plainName(control.local.getName()) + " : SppCollections.iterable("
                                 + expressions.value(control.condition) + ")) {";
                 line(java, depth, header);
                 emitCollectionStages(java, depth + 1, control.body, expressions, key);
@@ -3990,7 +3990,7 @@ final class SpringDomainEmitter {
                                         CalculationControl control) throws CompilationException {
         switch (control.kind) {
             case LOCAL -> {
-                line(java, depth, javaType(control.local) + " $local_" + identifier(control.local.getName())
+                line(java, depth, javaType(control.local) + " $local_" + plainName(control.local.getName())
                         + " = " + expressions.assignedValue(control.local, control.condition) + ";");
                 emitAtomicStatements(java, depth, atomic, expressions, control.body);
             }
@@ -4002,7 +4002,7 @@ final class SpringDomainEmitter {
             case EACH -> {
                 if (control.local.getType() != control.condition.getReturnType())
                     throw unsupported("projected collection loop in " + atomic.getFuncName());
-                line(java, depth, "for (var $local_" + identifier(control.local.getName()) + " : SppCollections.iterable("
+                line(java, depth, "for (var $local_" + plainName(control.local.getName()) + " : SppCollections.iterable("
                         + expressions.value(control.condition) + ")) {");
                 emitAtomicStatements(java, depth + 1, atomic, expressions, control.body);
                 line(java, depth, "}");
@@ -4041,7 +4041,7 @@ final class SpringDomainEmitter {
                                      CalculationControl control) throws CompilationException {
         if (atomic.isDeclaredQuantumService() || control.pickKeys.isEmpty())
             throw unsupported("quantum or unbound collection pick in " + atomic.getFuncName());
-        String selected = "$local_" + identifier(control.local.getName());
+        String selected = "$local_" + plainName(control.local.getName());
         String element = "$local_" + CalculationControl.PICK_ELEMENT;
         String matches = "$matches" + queryOrdinal++;
         boolean unique = control.pickMode == CalculationControl.PickMode.ONE;
@@ -4280,7 +4280,7 @@ final class SpringDomainEmitter {
             String parameters = accessors.stream().map(p -> "request." + p).collect(Collectors.joining(", "));
             if (header != null) {
                 line(java, 2, "var context = WebCallContext.from(http, response);");
-                line(java, 2, "var header = " + upper(identifier(header.getName())) + ".forWeb(request.appHeader(), "
+                line(java, 2, "var header = " + upper(plainName(header.getName())) + ".forWeb(request.appHeader(), "
                         + "context, " + quote(route(name)) + ");");
                 String headed = "new " + request + "(" + appendHeader(parameters) + ")";
                 if (coordinate) {
@@ -4726,9 +4726,28 @@ final class SpringDomainEmitter {
     }
 
     static String identifier(String name) throws CompilationException {
-        if (!SourceVersion.isIdentifier(name) || SourceVersion.isKeyword(name))
+        if (!SourceVersion.isIdentifier(name) || SourceVersion.isKeyword(name)) {
+            new Throwable("IDDBG " + name).printStackTrace();
             throw unsupported("Java identifier " + name);
+        }
         return name;
+    }
+
+    /** A business name that is only a suffix of a generated name (\), so a Java keyword is fine. */
+    static String plainName(String name) throws CompilationException {
+        if (!SourceVersion.isIdentifier(name)) throw unsupported("Java identifier " + name);
+        return name;
+    }
+
+    /** A TypeScript local: the declared name with a lower-case first letter; the $local_ prefix makes a keyword safe. */
+    static String localName(String name) throws CompilationException {
+        return plainName(lower(name));
+    }
+
+    /** A Java name for a business field, variable or parameter: a Java keyword (const, default, switch) is suffixed with $. */
+    static String javaName(String name) throws CompilationException {
+        if (!SourceVersion.isIdentifier(name)) throw unsupported("Java identifier " + name);
+        return SourceVersion.isKeyword(name) ? name + "$" : name;
     }
 
     private static String sqlIdentifier(String name) throws CompilationException {

@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static com.servpp.sdk.basic.SpringDomainEmitter.identifier;
+import static com.servpp.sdk.basic.SpringDomainEmitter.plainName;
 import static com.servpp.sdk.basic.SpringDomainEmitter.upper;
 import static com.servpp.sdk.basic.SpringDomainEmitter.variable;
 import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
@@ -504,9 +505,9 @@ final class SpringExpressions {
         if (parts.length == 0 || (setter && parts.length < 2))
             throw unsupported("participant reassignment " + reference.getValue());
         String result = reference instanceof CalculationReference ref && ref.local
-                ? "$local_" + identifier(parts[0]) : variable(aliases.getOrDefault(parts[0], parts[0]));
+                ? "$local_" + plainName(parts[0]) : variable(aliases.getOrDefault(parts[0], parts[0]));
         for (int index = 1; index < parts.length; index++) {
-            String name = upper(identifier(parts[index]));
+            String name = upper(plainName(parts[index]));
             result += setter && index == parts.length - 1 ? ".set" + name : ".get" + name + "()";
         }
         return result;

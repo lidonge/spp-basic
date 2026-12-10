@@ -298,6 +298,9 @@ public class SppDomain {
                                 .contains(field.getType().getType())))
                     errors.add("SPP field " + type.getName() + "." + name
                             + " can omit its instance name only for a participant type; scalar and enum facts need explicit names.");
+                if (name.equals("class") || name.equals("Class"))
+                    errors.add("SPP field " + type.getName() + "." + name
+                            + " cannot be named class: its Java accessor getClass() would override Object.getClass(); rename the field.");
                 if (field.getBusinessMeaning() != null && field.getBusinessMeaning().isBlank())
                     errors.add("SPP field " + type.getName() + "." + name
                             + " requires an explicit business meaning; move technical identity/version/request metadata to APP/PHY.");

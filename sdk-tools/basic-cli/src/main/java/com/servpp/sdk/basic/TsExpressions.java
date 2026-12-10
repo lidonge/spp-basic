@@ -168,18 +168,23 @@ final class TsExpressions {
     }
 
     private String referencePath(Reference reference, String name) throws CompilationException {
-        String scoped = path(name);
-        if (reference instanceof CalculationReference typed && typed.local)
-            return "$local_" + scoped.replaceFirst("\\.", "!.");
-        return scoped;
+        boolean local = reference instanceof CalculationReference typed && typed.local;
+        String scoped = path(name, local);
+        return local ? "$local_" + scoped.replaceFirst("\\.", "!.") : scoped;
     }
 
     private String path(String name) throws CompilationException {
+        return path(name, false);
+    }
+
+    private String path(String name, boolean local) throws CompilationException {
         if (!name.matches("[A-Za-z_$][A-Za-z_$0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*"))
             throw unsupported("reference " + name);
         int dot = name.indexOf('.');
         String root = dot < 0 ? name : name.substring(0, dot);
-        return SpringDomainEmitter.variable(aliases.getOrDefault(root, root))
+        // The root is a participant or, behind \, a local; a local may be named like a Java keyword.
+        String rooted = aliases.getOrDefault(root, root);
+        return (local ? SpringDomainEmitter.localName(rooted) : SpringDomainEmitter.variable(rooted))
                 + (dot < 0 ? "" : "." + name.substring(dot + 1).replace(".", "!."));
     }
 

@@ -923,7 +923,7 @@ final class TsScenarios {
                                      CalculationControl control) throws CompilationException {
         switch (control.kind) {
             case LOCAL -> {
-                ts.append(indent).append("let $local_").append(variable(control.local.getName()))
+                ts.append(indent).append("let $local_").append(SpringDomainEmitter.localName(control.local.getName()))
                         .append(": ").append(type(control.local, "model.")).append(" = ")
                         .append(expressions.initialValue(control.local, control.condition)).append(";\n");
                 lowerStatements(ts, indent, rule, expressions, control.body);
@@ -941,7 +941,7 @@ final class TsScenarios {
             case EACH -> {
                 if (control.local.getType() != control.condition.getReturnType())
                     throw unsupported("projected collection loop in " + rule.getFuncName());
-                ts.append(indent).append("for (const $local_").append(variable(control.local.getName()))
+                ts.append(indent).append("for (const $local_").append(SpringDomainEmitter.localName(control.local.getName()))
                         .append(" of ").append(expressions.value(control.condition)).append(" ?? []) {\n");
                 lowerStatements(ts, indent + "  ", rule, expressions, control.body);
                 ts.append(indent).append("}\n");
@@ -1016,7 +1016,7 @@ final class TsScenarios {
     private static void lowerPick(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
                                   CalculationControl control) throws CompilationException {
         if (control.pickKeys.isEmpty()) throw unsupported("unbound collection pick in " + rule.getFuncName());
-        String selected = "$local_" + variable(control.local.getName());
+        String selected = "$local_" + SpringDomainEmitter.localName(control.local.getName());
         String member = "$local_" + CalculationControl.PICK_ELEMENT;
         boolean unique = control.pickMode == CalculationControl.PickMode.ONE;
         var conditions = new ArrayList<String>();

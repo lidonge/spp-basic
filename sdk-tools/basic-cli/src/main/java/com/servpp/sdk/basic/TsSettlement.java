@@ -111,7 +111,7 @@ final class TsSettlement {
             } else if (statement instanceof CalculationControl loop && loop.kind == CalculationControl.Kind.EACH
                     && loop.local.getType() instanceof SppClass model && loop.condition instanceof Reference reference
                     && loop.local.getType() == loop.condition.getReturnType()) {
-                String variable = "$local_" + variable(loop.local.getName());
+                String variable = "$local_" + SpringDomainEmitter.localName(loop.local.getName());
                 String header = "for (const " + variable + " of " + call.expressions().value(loop.condition) + " ?? []) {\n";
                 transfers.locks.append(lockIndent).append(header);
                 transfers.stages.append(stageIndent).append(header);
