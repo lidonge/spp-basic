@@ -11,6 +11,23 @@ public class BasicUpdateSchedulingTest {
     @Test public void officialSchedulerIsTheDefaultProvider() {
         assertEquals(OfficialUpdateScheduling.class, UpdateScheduling.provider().getClass());
     }
+    /** Distinct objects that write the same stored row (delete, then re-insert of a copy) must not run concurrently. */
+    @Test public void updatesWritingTheSameStoredRowNeverRunInParallel() throws Exception {
+        var running = new java.util.concurrent.atomic.AtomicInteger(); var overlap = new java.util.concurrent.atomic.AtomicBoolean();
+        var order = Collections.synchronizedList(new ArrayList<String>());
+        java.util.function.BiFunction<String, Set<String>, UpdateSchedulingProvider.Work> work = (name, rows) ->
+                new UpdateSchedulingProvider.Work(new Object[]{new Object()}, () -> { }, () -> () -> {
+                    if (running.incrementAndGet() > 1) overlap.set(true);
+                    try { Thread.sleep(30); } catch (InterruptedException e) { throw new IllegalStateException(e); }
+                    order.add(name); running.decrementAndGet();
+                }, rows);
+        new OfficialUpdateScheduling().executePrepared(List.of(work.apply("delete", Set.of("CartLine#a")), work.apply("insert", Set.of("CartLine#a"))));
+        assertFalse("same row written concurrently", overlap.get());
+        assertEquals(List.of("delete", "insert"), order);
+        overlap.set(false);
+        new OfficialUpdateScheduling().executePrepared(List.of(work.apply("x", Set.of("CartLine#a")), work.apply("y", Set.of("CartLine#b"))));
+        assertTrue("different rows still run in parallel", overlap.get());
+    }
     @Test public void serialPolicyKeepsAutomaticUpdatesSerialOnTheOwnerThread() {
         var events = new ArrayList<Integer>(); Thread owner = Thread.currentThread();
         var calls = new ArrayList<IExecutor>();

@@ -63,6 +63,34 @@ public final class RepositoryWriteSession {
         }
     }
 
+    /**
+     * The stored rows a write set will touch, for conflict detection between parallel updates: "type#identity" for each
+     * participant whose storage identity is already known, "type#*" for natural-key rules (any row of the type), {@code "*"} when nothing can be told in advance. New participants
+     * (no identity yet) get a fresh identity at write time and cannot clash.
+     */
+    public static java.util.Set<String> footprint(List<RepositoryWriteRule> rules, Object[] arguments) {
+        var rows = new java.util.HashSet<String>();
+        try {
+            for (RepositoryWriteRule rule : rules) {
+                if (rule.argumentIndex() < 0 || arguments == null || rule.argumentIndex() >= arguments.length) return java.util.Set.of("*");
+                Object target = arguments[rule.argumentIndex()];
+                List<Object> members = new ArrayList<>();
+                if (target instanceof Collection<?> collection) members.addAll(collection);
+                else if (target != null && target.getClass().isArray()) for (int i = 0; i < Array.getLength(target); i++) members.add(Array.get(target, i));
+                else if (target != null) members.add(target);
+                boolean identityKeyed = rule.projection() == null && (rule.keyPaths().equals(List.of("@generatedIdentity"))
+                        || rule.keyPaths().equals(List.of("@storageIdentity")));
+                for (Object member : members) {
+                    if (member == null) continue;
+                    if (!identityKeyed) { rows.add(rule.objectType() + "#*"); continue; }
+                    RepositoryParticipantSnapshots.objectIdentity(member, rule.objectType())
+                            .ifPresent(id -> rows.add(rule.objectType() + "#" + id));
+                }
+            }
+        } catch (RuntimeException unknown) { return java.util.Set.of("*"); }
+        return rows;
+    }
+
     public static RepositoryWriteSession prepare(Supplier<ObjectRepository> repositorySupplier,
                                                  List<RepositoryWriteRule> rules, Object[] arguments) {
         if (repositorySupplier == null) { throw new IllegalStateException("PERSISTENCE_REPOSITORY_NOT_BOUND"); }
