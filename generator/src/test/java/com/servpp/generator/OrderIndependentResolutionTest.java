@@ -30,7 +30,7 @@ public class OrderIndependentResolutionTest {
     /** The flow file sorts before the file declaring the participant its find binding reads. */
     @Test public void findBindingParticipantDeclaredInALaterSortingFile() throws Exception {
         start();
-        write("a-flow.spp", "domain shop; Scenario readItem(Item) { findItem by Item.code = \"sample\"; }");
+        write("a-flow.spp", "domain shop; Scenario readItem(Item) { findItem by item.code = \"sample\"; }");
         write("z-model.spp", "domain shop; Role Item { String code; String title; }");
         write("shop.app", "domain shop; tables roles { table ITEMS(Item) { primarykey(Item.code); } } scope { local {} } " + PHY);
         generate();
@@ -39,7 +39,7 @@ public class OrderIndependentResolutionTest {
     @Test public void findBindingParticipantDeclaredInAnEarlierSortingFile() throws Exception {
         start();
         write("a-model.spp", "domain shop; Role Item { String code; String title; }");
-        write("z-flow.spp", "domain shop; Scenario readItem(Item) { findItem by Item.code = \"sample\"; }");
+        write("z-flow.spp", "domain shop; Scenario readItem(Item) { findItem by item.code = \"sample\"; }");
         write("shop.app", "domain shop; tables roles { table ITEMS(Item) { primarykey(Item.code); } } scope { local {} } " + PHY);
         generate();
     }
@@ -48,7 +48,7 @@ public class OrderIndependentResolutionTest {
         start();
         write(providerFile, "domain provider; Entity Position { String account; String unit; }");
         write(consumerFile, "domain consumer; Role Played short played { String accountCode; String currency; } "
-                + "Scenario readPlayed(Played) { findPlayed by Played.accountCode = \"sample\", Played.currency = \"01\"; }");
+                + "Scenario readPlayed(Played) { findPlayed by played.accountCode = \"sample\", played.currency = \"01\"; }");
         write("provider.app", "domain provider; tables entities { table POSITIONS(Position) { primarykey(Position.unit, Position.account); } } scope { local {} }");
         write("provider.phy", "domain provider; " + PHY);
         write("consumer.app", "domain consumer; application reads { environment develop { deploy consumer; deploy provider; "
@@ -65,9 +65,9 @@ public class OrderIndependentResolutionTest {
     @Test public void mutualPlaysBetweenTwoDomains() throws Exception {
         start();
         write("a-first.spp", "domain first; Entity Alpha { String code; String name; } Role SecondView short sview { String code; String label; } "
-                + "Scenario readSecondView(SecondView) { findSecondView by SecondView.code = \"sample\"; }");
+                + "Scenario readSecondView(SecondView) { findSecondView by sview.code = \"sample\"; }");
         write("b-second.spp", "domain second; Entity Beta { String code; String label; } Role FirstView short fview { String code; String name; } "
-                + "Scenario readFirstView(FirstView) { findFirstView by FirstView.code = \"sample\"; }");
+                + "Scenario readFirstView(FirstView) { findFirstView by fview.code = \"sample\"; }");
         write("first.app", "domain first; tables entities { table ALPHAS(Alpha) { primarykey(Alpha.code); } } "
                 + "play SecondView by second.Beta { code = code; label = label; } scope { local {} } "
                 + "application sample { environment develop { deploy first; deploy second; transactions { mode: LOCAL; resource: records; } } }");
@@ -85,7 +85,7 @@ public class OrderIndependentResolutionTest {
     private void splitAppFiles(String items, String purchases) throws Exception {
         start();
         write("shop.spp", "domain shop; Role Item { String code; String title; } Role Purchase { String ref; String note; } "
-                + "Scenario readItem(Item) { findItem by Item.code = \"sample\"; } Scenario readPurchase(Purchase) { findPurchase; }");
+                + "Scenario readItem(Item) { findItem by item.code = \"sample\"; } Scenario readPurchase(Purchase) { findPurchase; }");
         write(items, "domain shop; tables roles { table ITEMS(Item) { primarykey(Item.code); } } scope { local { repository(Item) using data findItem; } }");
         write(purchases, "domain shop; tables roles { table ORDERS(Purchase) { primarykey(Purchase.ref); } } scope { local { repository(Purchase) using data findPurchase; } }");
         write("shop.phy", "domain shop; " + PHY);

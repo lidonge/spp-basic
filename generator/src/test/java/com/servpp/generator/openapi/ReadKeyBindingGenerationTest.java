@@ -22,7 +22,7 @@ public class ReadKeyBindingGenerationTest {
                 domain consumer;
                 Role Played short played { String accountCode; String currency; }
                 Scenario readPlayed(Played) {
-                    findPlayed by Played.accountCode = "sample", Played.currency = "01";
+                    findPlayed by played.accountCode = "sample", played.currency = "01";
                 }
                 """);
         Files.writeString(source.resolve("consumer.app"), """
@@ -83,7 +83,7 @@ public class ReadKeyBindingGenerationTest {
                 Role Selection short selection { String wanted; }
                 take Selection as Item { String code = wanted; }
                 Scenario read(Item, Selection) {
-                    findItem by Selection, Item.region = "destination";
+                    findItem by selection, item.region = "destination";
                 }
                 """);
         var app = temporary.newFile("reads.app");

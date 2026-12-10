@@ -176,7 +176,7 @@ final class ReadKeyBindings {
         SppClass performer = null;
         if (participant != null && participant.getArrayDimension() == 0 && participant.getType() instanceof SppClass cls) {
             performer = cls;
-        } else if (constant && matches.isEmpty() && domain.getSppClass(qualifier) instanceof SppClass cls) {
+        } else if (constant && matches.isEmpty() && domain.getSppClassByShortName(qualifier) instanceof SppClass cls) {
             performer = cls;
         }
         if (performer == null) {
