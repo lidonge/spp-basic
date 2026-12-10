@@ -3693,6 +3693,15 @@ public final class HostedPushJava {
         out.append("private static final String[] FIELDS = {")
                 .append(fields.stream().map(field -> quote(field.getName())).collect(Collectors.joining(", ")))
                 .append("};\npublic String[] fieldNames() { return FIELDS; }\n");
+        // A-241 round loop: which fields stay on the stable row, and the word of each field (-1: cold)
+        out.append("private static final int[] COLD = {")
+                .append(fields.stream().filter(field -> slotFields.get(field).kind == 'C')
+                        .map(field -> Integer.toString(fields.indexOf(field))).collect(Collectors.joining(", ")))
+                .append("};\npublic int[] coldSlots() { return COLD; }\n")
+                .append("private static final int[] WORD_OF = {")
+                .append(fields.stream().map(field -> Integer.toString(slotFields.get(field).kind == 'C' ? -1 : slotFields.get(field).word))
+                        .collect(Collectors.joining(", ")))
+                .append("};\npublic int slotWord(int field) { return WORD_OF[field]; }\n");
         out.append("private static final int[] LINKS = {")
                 .append(fields.stream().filter(field -> participant(field.getType())).map(field -> Integer.toString(slot(field)))
                         .collect(Collectors.joining(", ")))
@@ -3872,6 +3881,8 @@ public final class HostedPushJava {
         var dispatch = new StringBuilder();
         var indexes = new StringBuilder();
         var bodies = new StringBuilder();
+        var roundDispatch = new StringBuilder();
+        var resultDispatch = new StringBuilder();
         for (String name : publishableBook) {
             String plain = javaName(name);
             String bindText = bindTexts.get(name), book = bookTexts.get(name), result = resultTexts.get(name);
@@ -3941,6 +3952,12 @@ public final class HostedPushJava {
             bodies.append("return laneentry_").append(plain).append("(call, lane");
             for (String parameter : parameters) bodies.append(", ").append(parameter);
             bodies.append(");\n}\n");
+            String round = laneRound(plain, book, result, parameters.size());
+            if (round != null) {
+                bodies.append(round);
+                roundDispatch.append("case ").append(index).append(": return laneround_").append(plain).append("(call, refs, at);\n");
+                resultDispatch.append("case ").append(index).append(": laneresults_").append(plain).append("(call, refs, at, scheduled); return;\n");
+            }
             dispatch.append("case ").append(index).append(": return lane_").append(plain).append("(call, refs, argumentsAt);\n");
             indexes.append("if (").append(quote(name)).append(".equals(service)) return ").append(index).append(";\n");
         }
@@ -3948,21 +3965,77 @@ public final class HostedPushJava {
         return "    public boolean typedLanes() { return true; }\n"
                 + "    public int laneIndex(String service) {\n" + indexes + "return -1;\n}\n"
                 + "    public HostedPushRow laneEntry(int service, HostedPushInvocation call, Object[] refs, int argumentsAt) {\n"
-                + "switch (service) {\n" + dispatch + "default: return null;\n}\n}\n" + bodies;
+                + "switch (service) {\n" + dispatch + "default: return null;\n}\n}\n"
+                + (roundDispatch.isEmpty() ? "" : "    public boolean laneRounds() { return true; }\n"
+                    + "    public Object laneBook(int service, HostedPushInvocation call, Object[] refs, int at) {\n"
+                    + "switch (service) {\n" + roundDispatch + "default: throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n}\n"
+                    + "    public void laneResults(int service, HostedPushInvocation call, Object[] refs, int at, Object scheduled) {\n"
+                    + "switch (service) {\n" + resultDispatch + "default: throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n}\n")
+                + bodies;
+    }
+
+    /**
+     * A-241 round loop: the round part of a typed lane service (its book dispatch after activation, then its results)
+     * over the lane slot's bound participants (refs[at + i]) instead of an argument array; the one scheduled row the
+     * book part creates (the result frame) is returned and handed to the results. Null when the service does not fit
+     * (more than one scheduled row, or a read of the carry).
+     */
+    private static String laneRound(String plain, String book, String result, int parameters) {
+        var argument = java.util.regex.Pattern.compile("arguments\\[(\\d+)\\]");
+        String bookBody = book.substring(book.indexOf('\n') + 1);
+        String resultBody = result.substring(result.indexOf('\n') + 1);
+        resultBody = resultBody.substring(0, resultBody.lastIndexOf('}'));
+        bookBody = bookBody.replace(", carry);", ", null);");
+        if (bookBody.contains("carry")) return null;
+        int scheduled = -1;
+        var assign = java.util.regex.Pattern.compile("(?m)^arguments\\[(\\d+)\\] = ([\\w$]+);$").matcher(bookBody);
+        var out = new StringBuffer();
+        while (assign.find()) {
+            int slot = Integer.parseInt(assign.group(1));
+            if (slot < parameters || scheduled >= 0 && scheduled != slot) return null;
+            scheduled = slot;
+            assign.appendReplacement(out, java.util.regex.Matcher.quoteReplacement("scheduled = " + assign.group(2) + ";"));
+        }
+        assign.appendTail(out);
+        bookBody = out.toString();
+        for (String text : new String[] {bookBody, resultBody}) {
+            var read = argument.matcher(text);
+            while (read.find()) {
+                int slot = Integer.parseInt(read.group(1));
+                if (slot >= parameters && slot != scheduled) return null;
+            }
+        }
+        final int schedule = scheduled;
+        java.util.function.Function<String, String> mapped = text -> argument.matcher(text).replaceAll(match -> {
+            int slot = Integer.parseInt(match.group(1));
+            return slot == schedule ? "scheduled" : "refs[at + " + slot + "]";
+        });
+        return "private static Object laneround_" + plain + "(HostedPushInvocation call, Object[] refs, int at) {\n"
+                + "Object scheduled = null;\n" + mapped.apply(bookBody) + "return scheduled;\n}\n"
+                + "private static void laneresults_" + plain + "(HostedPushInvocation call, Object[] refs, int at, Object scheduled) {\n"
+                + mapped.apply(resultBody) + "}\n";
     }
 
     /** Every generated row gets laneReset(): host metadata and every field back to a new row's values. */
     private static String laneResets(String layouts) {
         var out = new StringBuilder();
         var field = java.util.regex.Pattern.compile("^private (?!static)([\\w.<>\\[\\]]+) (field_\\w+.*);$");
+        var slotField = java.util.regex.Pattern.compile("^(?!private |public |static )([\\w.<>\\[\\]]+) (field_\\w+.*);$");
         String[] lines = layouts.split("\n", -1);
         for (int i = 0; i < lines.length; i++) {
             out.append(lines[i]).append("\n");
-            var header = java.util.regex.Pattern.compile("^private static final class (Row_\\w+) extends HostedPushRow \\{$").matcher(lines[i]);
+            var header = java.util.regex.Pattern.compile("^private static final class (Row_\\w+) extends (HostedPushRow|com\\.servpp\\.hosted\\.spi\\.HostedPushSlots\\.Row) \\{$").matcher(lines[i]);
             if (!header.matches()) continue;
+            boolean slots = !header.group(2).equals("HostedPushRow");
             var reset = new StringBuilder(header.group(1) + " laneReset() {\nresetHost();\n");
             for (int k = i + 1; k < lines.length && !lines[k].startsWith("private static final class "); k++) {
-                var declaration = field.matcher(lines[k]);
+                if (slots && lines[k].startsWith("public " + header.group(1) + "() { super(false);")) {
+                    // a static-book item: its own slot words back to the constructor's (A-241 round)
+                    String body = lines[k].substring(lines[k].indexOf("super(false);") + "super(false);".length(), lines[k].lastIndexOf('}'));
+                    reset.append(body.trim()).append("\n");
+                    continue;
+                }
+                var declaration = (slots ? slotField : field).matcher(lines[k]);
                 if (!declaration.matches()) continue;
                 String type = declaration.group(1);
                 for (String declarator : declaration.group(2).split(",\\s*(?=field_)")) {
