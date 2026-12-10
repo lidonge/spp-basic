@@ -278,10 +278,18 @@ public class DefaultTransactionManager {
             while (index < entries.size() && entries.get(index).executor().isPreparedOrdinaryUpdate()) {
                 var next = entries.get(index);
                 batch.add(new UpdateSchedulingProvider.Work(next.executor().getArguments(),
-                        next.executor()::prepareForParallelExecution, () -> bindWorker(() -> executeEntry(next, context, executed)))); index++;
+                        next.executor()::prepareForParallelExecution, () -> bindWorker(() -> executeEntry(next, context, executed)),
+                        writtenRows(next.executor()))); index++;
             }
             UpdateScheduling.executePrepared(batch);
         }
+    }
+
+    /** Stored rows the update writes, so a delete and a re-insert of the same row are never run in parallel. */
+    private static java.util.Set<String> writtenRows(com.servpp.service.scenario.IExecutor executor) {
+        if (executor.getService() instanceof com.servpp.service.repository.RepositoryWriteRuleProvider writer)
+            return com.servpp.service.repository.RepositoryWriteSession.footprint(writer.getRepositoryWriteRules(), executor.getArguments());
+        return java.util.Set.of();
     }
 
     private void executeEntry(TransactionEntry entry, TransactionContext context, List<TransactionEntry> executed) {
