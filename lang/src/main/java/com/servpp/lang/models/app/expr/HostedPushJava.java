@@ -272,6 +272,9 @@ public final class HostedPushJava {
                 className, constants, layouts, counts, bindingMethod, bind, badService, dispatch, badService,
                 results, badService, splitText, methods, retirement, helpers);
         if (slotType != null) java = resolveSlots(java);
+        String reports = this.domain.getRuleBlock().getHostedSettings().getOrDefault("hosted.reports", "rows");
+        if (reports.equals("tuples")) java = reportTuples(java);
+        else if (!reports.equals("rows")) throw unsupported("hosted.reports = " + reports + " (rows or tuples)");
         return new Source(packageName + "." + className, java);
     }
 
@@ -4483,5 +4486,257 @@ public final class HostedPushJava {
             }
             default: return null;
         }
+    }
+
+    // ---- A-241 report tuples (APP hosted.reports = tuples) ----
+
+    /**
+     * {@code hosted.reports = tuples}: in the lane round of a typed static-book service, the report rows of its result
+     * frame (the one scheduled row, whose results are its row arrays) are emitted as fixed tuples into the round's
+     * buffers ({@code call.reportTuple}) instead of rows appended to arrays; the generated {@code laneEncode} writes
+     * the same canonical reply bytes from them on the report thread. The report row locals are reused per create
+     * site (their fields stay readable after the append), the result frame is a reused empty row, and the results
+     * part returns at once. Outside the lane round ({@code call.reportTuples()} false) the code is the row path.
+     * Preconditions, checked here (else the generator refuses the key): report element rows have only String fields
+     * and 64-bit decimal words (at most 4 words and 2 strings), plain field names, a laneReset; their locals are only
+     * written, read and appended to the result frame; the result frame's arrays are read only by the results part.
+     */
+    private String reportTuples(String src) {
+        var dispatch = java.util.regex.Pattern.compile("case (\\d+): return laneround_(\\w+)\\(call, refs, at\\);").matcher(src);
+        var services = new LinkedHashMap<String, Integer>();
+        while (dispatch.find()) services.put(dispatch.group(2), Integer.parseInt(dispatch.group(1)));
+        if (services.isEmpty()) return src + "// hosted.reports = tuples: no lane rounds in this unit (row path)\n";
+        record Element(String type, List<String> names, List<Character> kinds, List<Integer> index, List<Integer> precision, List<Integer> scale) { }
+        var elements = new LinkedHashMap<String, Element>();
+        var reportTypes = new LinkedHashMap<String, Map<String, Object[]>>();   // R -> field -> {array slot, element type}
+        var serviceOutputs = new LinkedHashMap<String, List<String[]>>();       // service -> output slot -> {R, field}
+        var scheduleVars = new LinkedHashMap<String, String[]>();               // service -> {R, var}
+        for (var service : services.keySet()) {
+            int roundAt = src.indexOf("private static Object laneround_" + service + "(");
+            int resultAt = src.indexOf("private static void laneresults_" + service + "(");
+            int resultEnd = src.indexOf("\n}\n", resultAt);
+            String round = src.substring(roundAt, resultAt), result = src.substring(resultAt, resultEnd);
+            var schedule = java.util.regex.Pattern.compile("(?m)^(Row_\\w+) ([\\w$]+) = call\\.create\\(new \\1\\(\\)\\);\\nscheduled = \\2;$").matcher(round);
+            if (!schedule.find()) throw unsupported("hosted.reports = tuples: service " + service + " has no scheduled result frame");
+            String report = schedule.group(1), variable = schedule.group(2);
+            var outputs = new ArrayList<String[]>();
+            var output = java.util.regex.Pattern.compile("(?m)^call\\.output\\((\\d+), HostedPushRow\\.elements\\("
+                    + java.util.regex.Pattern.quote(variable) + "\\.field_(\\w+)\\)\\);$").matcher(result);
+            while (output.find()) {
+                int slot = Integer.parseInt(output.group(1));
+                while (outputs.size() <= slot) outputs.add(null);
+                outputs.set(slot, new String[] {report, output.group(2)});
+            }
+            int count = result.split("call\\.output\\(", -1).length - 1;
+            if (count != outputs.size() || outputs.contains(null))
+                throw unsupported("hosted.reports = tuples: service " + service + " has results other than report arrays");
+            serviceOutputs.put(service, outputs);
+            scheduleVars.put(service, new String[] {report, variable});
+            var arrays = reportTypes.computeIfAbsent(report, ignored -> new LinkedHashMap<>());
+            String reportClass = rowClassText(src, report);
+            if (!reportClass.contains(report + " laneReset() {")) throw unsupported("hosted.reports = tuples: " + report + " has no laneReset");
+            var reportNames = fieldNames(reportClass);
+            var array = java.util.regex.Pattern.compile("private Array<(Row_\\w+)> field_(\\w+);").matcher(reportClass);
+            while (array.find()) arrays.put(array.group(2), new Object[] {reportNames.indexOf(array.group(2)), array.group(1)});
+            for (var used : outputs) if (!arrays.containsKey(used[1])) throw unsupported("hosted.reports = tuples: " + report + "." + used[1] + " is not a row array");
+        }
+        for (var arrays : reportTypes.values()) for (var entry : arrays.values()) {
+            String type = (String) entry[1];
+            if (elements.containsKey(type)) continue;
+            String text = rowClassText(src, type);
+            if (!text.contains(type + " laneReset() {")) throw unsupported("hosted.reports = tuples: " + type + " has no laneReset");
+            var names = fieldNames(text);
+            var kinds = new ArrayList<Character>();
+            var index = new ArrayList<Integer>();
+            var precision = new ArrayList<Integer>();
+            var scale = new ArrayList<Integer>();
+            int words = 0, refs = 0;
+            for (int slot = 0; slot < names.size(); slot++) {
+                String name = names.get(slot);
+                if (!name.matches("[A-Za-z0-9_]+")) throw unsupported("hosted.reports = tuples: field name " + name);
+                if (text.contains("private String field_" + name + ";")) {
+                    kinds.add('R');
+                    index.add(refs++);
+                    precision.add(0);
+                    scale.add(0);
+                } else if (text.contains("private long field_" + name + " = HostedPushNumbers.ABSENT;")) {
+                    int p = switchValue(text, "precision", slot), s = switchValue(text, "scale", slot);
+                    if (p <= 0) throw unsupported("hosted.reports = tuples: " + type + "." + name + " is not a decimal word");
+                    kinds.add('W');
+                    index.add(words++);
+                    precision.add(p);
+                    scale.add(s);
+                } else throw unsupported("hosted.reports = tuples: " + type + "." + name + " is neither a String nor a 64-bit decimal word");
+            }
+            if (words > 4 || refs > 2) throw unsupported("hosted.reports = tuples: " + type + " needs more than 4 words or 2 references");
+            elements.put(type, new Element(type, names, kinds, index, precision, scale));
+        }
+        // report element locals: created, written, read and appended to a result frame only
+        // variables declared only with result frame types (a name shared with other row types is not one)
+        var declaredTypes = new java.util.HashMap<String, java.util.Set<String>>();
+        var declared = java.util.regex.Pattern.compile("\\b(Row_\\w+) ([\\w$]+)\\b").matcher(src);
+        while (declared.find()) declaredTypes.computeIfAbsent(declared.group(2), ignored -> new java.util.HashSet<>()).add(declared.group(1));
+        var reportVars = new java.util.HashSet<String>();
+        for (var entry : declaredTypes.entrySet())
+            if (reportTypes.keySet().containsAll(entry.getValue())) reportVars.add(entry.getKey());
+        var reportFields = new java.util.HashSet<String>();
+        for (var arrays : reportTypes.values()) reportFields.addAll(arrays.keySet());
+        var locals = new LinkedHashMap<String, String>();   // local -> element type
+        for (var type : elements.keySet()) {
+            var create = java.util.regex.Pattern.compile("(?m)^" + type + " (local_\\w+) = call\\.create\\(new " + type + "\\(\\)\\);$").matcher(src);
+            int creates = 0;
+            while (create.find()) {
+                String previous = locals.put(create.group(1), type);
+                if (previous != null && !previous.equals(type)) throw unsupported("hosted.reports = tuples: local " + create.group(1) + " has two types");
+                creates++;
+            }
+            int all = src.split("new " + type + "\\(\\)", -1).length - 1;
+            int factory = src.split("return new " + type + "\\(\\);", -1).length - 1;
+            if (creates + factory != all) throw unsupported("hosted.reports = tuples: " + type + " is created other than as a local");
+        }
+        var appendLine = java.util.regex.Pattern.compile("^call\\.append\\(([\\w$]+), (\\d+), (\\w+), null, false, false\\);$");
+        for (String line : src.split("\n")) {
+            var append = appendLine.matcher(line);
+            if (append.matches() && reportVars.contains(append.group(1))) {
+                String type = locals.get(append.group(3));
+                if (type == null) throw unsupported("hosted.reports = tuples: result frame array filled with " + append.group(3));
+                continue;
+            }
+            for (var variable : reportVars) for (var field : reportFields)
+                if (line.contains(variable + ".field_" + field) && !line.startsWith("call.output(")) throw unsupported("hosted.reports = tuples: result frame read: " + line);
+            for (var local : locals.keySet()) {
+                if (!line.matches(".*\\b" + local + "\\b.*")) continue;
+                String rest = line.replaceAll("^\\w+ " + local + " = call\\.create\\(new \\w+\\(\\)\\);$", "")
+                        .replaceAll("call\\.writeField\\(" + local + ", \\d+, ", "(")
+                        .replaceAll("\\b" + local + "\\.write_field_\\w+\\(call, ", "(")
+                        .replaceAll("\\b" + local + "\\.field_\\w+", "x");
+                if (rest.matches(".*\\b" + local + "\\b.*")) throw unsupported("hosted.reports = tuples: report row " + local + " escapes: " + line);
+            }
+        }
+        // rewrite
+        int[] site = {0};
+        var helpers = new StringBuilder("\n// ---- hosted.reports = tuples ----\n");
+        var out = new StringBuilder();
+        var reportOf = new java.util.HashMap<String, String>();
+        for (var entry : scheduleVars.entrySet()) reportOf.put(entry.getValue()[1], entry.getValue()[0]);
+        for (String line : src.split("\n", -1)) {
+            var create = java.util.regex.Pattern.compile("^(Row_\\w+) (local_\\w+) = call\\.create\\(new \\1\\(\\)\\);$").matcher(line);
+            var append = appendLine.matcher(line);
+            if (create.matches() && elements.containsKey(create.group(1))) {
+                out.append(create.group(1)).append(" ").append(create.group(2)).append(" = call.create(call.reportTuples() ? scratch_")
+                        .append(create.group(1)).append("(call, ").append(site[0]++).append(") : new ").append(create.group(1)).append("());\n");
+            } else if (append.matches() && reportVars.contains(append.group(1))) {
+                out.append("if (call.reportTuples()) tuple_").append(locals.get(append.group(3))).append("(call, ").append(append.group(2))
+                        .append(", ").append(append.group(3)).append("); else ").append(line).append("\n");
+            } else out.append(line).append("\n");
+        }
+        src = out.substring(0, out.length() - 1);
+        for (var entry : scheduleVars.entrySet()) {
+            String report = entry.getValue()[0], variable = entry.getValue()[1];
+            String round = "private static Object laneround_" + entry.getKey() + "(";
+            int at = src.indexOf(round);
+            String create = report + " " + variable + " = call.create(new " + report + "());\nscheduled = " + variable + ";";
+            int createAt = src.indexOf(create, at);
+            src = src.substring(0, createAt) + report + " " + variable + " = call.create(call.reportTuples() ? scratch_" + report
+                    + "(call, " + site[0]++ + ") : new " + report + "());\nscheduled = " + variable + ";" + src.substring(createAt + create.length());
+            String results = "private static void laneresults_" + entry.getKey() + "(HostedPushInvocation call, Object[] refs, int at, Object scheduled) {\n";
+            int resultsAt = src.indexOf(results);
+            src = src.substring(0, resultsAt + results.length()) + "if (call.reportTuples()) return;\n" + src.substring(resultsAt + results.length());
+        }
+        var scratchTypes = new java.util.LinkedHashSet<String>(elements.keySet());
+        scratchTypes.addAll(reportTypes.keySet());
+        for (var type : scratchTypes)
+            helpers.append("private static ").append(type).append(" scratch_").append(type).append("(HostedPushInvocation call, int site) {\n")
+                    .append(type).append(" row = (").append(type).append(") call.reportScratch(site);\n")
+                    .append("if (row == null) { row = new ").append(type).append("(); call.reportScratch(site, row); }\n")
+                    .append("return row.laneReset();\n}\n");
+        for (var element : elements.values()) {
+            String type = element.type();
+            String[] words = {"0L", "0L", "0L", "0L"}, refs = {"null", "null"};
+            for (int slot = 0; slot < element.names().size(); slot++) {
+                if (element.kinds().get(slot) == 'W') words[element.index().get(slot)] = "row.field_" + element.names().get(slot);
+                else refs[element.index().get(slot)] = "row.field_" + element.names().get(slot);
+            }
+            helpers.append("private static void tuple_").append(type).append("(HostedPushInvocation call, int array, ").append(type)
+                    .append(" row) {\ncall.reportTuple(array, ").append(String.join(", ", words)).append(", ").append(String.join(", ", refs)).append(");\n}\n");
+            var sorted = new ArrayList<Integer>();
+            for (int slot = 0; slot < element.names().size(); slot++) sorted.add(slot);
+            sorted.sort(java.util.Comparator.comparing(slot -> element.names().get(slot)));
+            for (int slot : sorted) {
+                String name = element.names().get(slot), key = "TK_" + type + "_" + name;
+                helpers.append("private static final byte[] ").append(key).append("_F = \"\\\"").append(name)
+                        .append("\\\":\".getBytes(java.nio.charset.StandardCharsets.US_ASCII), ").append(key).append("_L = \",\\\"")
+                        .append(name).append("\\\":\".getBytes(java.nio.charset.StandardCharsets.US_ASCII);\n");
+            }
+            helpers.append("private static void tencode_").append(type)
+                    .append("(com.servpp.hosted.spi.HostedPushReportSink out, int array, long[] w, Object[] r, int from, int to) {\n")
+                    .append("out.put('[');\nboolean comma = false;\nfor (int t = from; t < to; t++) {\n")
+                    .append("int b = t * com.servpp.hosted.spi.HostedPushReportSink.TUPLE_WORDS, c = t * com.servpp.hosted.spi.HostedPushReportSink.TUPLE_REFS;\n")
+                    .append("if (w[b] != array) continue;\nif (comma) out.put(',');\ncomma = true;\nout.put('{');\nboolean first = true;\n");
+            for (int slot : sorted) {
+                String name = element.names().get(slot), key = "TK_" + type + "_" + name;
+                int index = element.index().get(slot);
+                if (element.kinds().get(slot) == 'R')
+                    helpers.append("{ Object v = r[c + ").append(index).append("]; if (v != null) { out.raw(first ? ").append(key).append("_F : ")
+                            .append(key).append("_L); first = false; out.string((String) v); } }\n");
+                else
+                    helpers.append("{ long v = w[b + ").append(index + 1).append("]; if (v != HostedPushNumbers.ABSENT) { out.raw(first ? ")
+                            .append(key).append("_F : ").append(key).append("_L); first = false; out.unscaled(v, ")
+                            .append(element.scale().get(slot)).append(", ").append(element.precision().get(slot)).append("); } }\n");
+            }
+            helpers.append("out.put('}');\n}\nout.put(']');\n}\n");
+        }
+        helpers.append("    public boolean laneTuples(int service) {\nswitch (service) {\n");
+        for (var index : services.values()) helpers.append("case ").append(index).append(":\n");
+        helpers.append("return true;\ndefault: return false;\n}\n}\n");
+        helpers.append("    public void laneEncode(int service, int output, com.servpp.hosted.spi.HostedPushReportSink out, long[] w, Object[] r, int from, int to) {\nswitch (service) {\n");
+        for (var entry : services.entrySet()) {
+            helpers.append("case ").append(entry.getValue()).append(":\nswitch (output) {\n");
+            var outputs = serviceOutputs.get(entry.getKey());
+            for (int slot = 0; slot < outputs.size(); slot++) {
+                var array = reportTypes.get(outputs.get(slot)[0]).get(outputs.get(slot)[1]);
+                helpers.append("case ").append(slot).append(": tencode_").append(array[1]).append("(out, ").append(array[0])
+                        .append(", w, r, from, to); return;\n");
+            }
+            helpers.append("default: throw new IllegalArgumentException(\"PUSH_OUTPUT_INVALID\");\n}\n");
+        }
+        helpers.append("default: throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n}\n");
+        int end = src.lastIndexOf("}");
+        return src.substring(0, end) + helpers + src.substring(end);
+    }
+
+    /** The text of a generated row class (brace-matched, string literals skipped). */
+    private static String rowClassText(String src, String type) {
+        String head = "private static final class " + type + " extends HostedPushRow {";
+        int start = src.indexOf(head);
+        if (start < 0) throw unsupported("hosted.reports = tuples: no row class " + type);
+        int depth = 0;
+        boolean text = false;
+        for (int i = start; i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (text) {
+                if (c == '\\') i++;
+                else if (c == '"') text = false;
+            } else if (c == '"') text = true;
+            else if (c == '{') depth++;
+            else if (c == '}' && --depth == 0) return src.substring(start, i + 1);
+        }
+        throw unsupported("hosted.reports = tuples: unbalanced row class " + type);
+    }
+
+    private static List<String> fieldNames(String classText) {
+        var names = java.util.regex.Pattern.compile("private static final String\\[\\] FIELDS = \\{([^}]*)\\};").matcher(classText);
+        if (!names.find()) throw unsupported("hosted.reports = tuples: row class without FIELDS");
+        var list = new ArrayList<String>();
+        for (String name : names.group(1).split(",")) if (!name.isBlank()) list.add(name.trim().replace("\"", ""));
+        return list;
+    }
+
+    /** {@code case slot: return N;} of a generated metadata switch (0 when absent). */
+    private static int switchValue(String classText, String method, int slot) {
+        int at = classText.indexOf("public int " + method + "(int slot) { switch (slot) {");
+        int end = classText.indexOf("} }", at);
+        var value = java.util.regex.Pattern.compile("case " + slot + ": return (-?\\d+);").matcher(classText.substring(at, end));
+        return value.find() ? Integer.parseInt(value.group(1)) : 0;
     }
 }
