@@ -4698,9 +4698,8 @@ public final class HostedPushJava {
             sorted.sort(java.util.Comparator.comparing(slot -> element.names().get(slot)));
             for (int slot : sorted) {
                 String name = element.names().get(slot), key = "TK_" + type + "_" + name;
-                helpers.append("private static final byte[] ").append(key).append("_F = \"\\\"").append(name)
-                        .append("\\\":\".getBytes(java.nio.charset.StandardCharsets.US_ASCII), ").append(key).append("_L = \",\\\"")
-                        .append(name).append("\\\":\".getBytes(java.nio.charset.StandardCharsets.US_ASCII);\n");
+                helpers.append("private static final byte[] ").append(key).append("_F = ").append(asciiBytes("\"" + name + "\":"))
+                        .append(", ").append(key).append("_L = ").append(asciiBytes(",\"" + name + "\":")).append(";\n");
             }
             helpers.append("private static void tencode_").append(type)
                     .append("(com.servpp.hosted.spi.HostedPushReportSink out, int array, long[] w, Object[] r, int from, int to) {\n")
@@ -4737,6 +4736,13 @@ public final class HostedPushJava {
         helpers.append("default: throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n}\n");
         int end = src.lastIndexOf("}");
         return src.substring(0, end) + helpers + src.substring(end);
+    }
+
+    /** A byte array literal of ASCII text (generated units may not call String.getBytes: SPI bytecode policy). */
+    private static String asciiBytes(String text) {
+        var out = new StringBuilder("new byte[] {");
+        for (int i = 0; i < text.length(); i++) out.append(i == 0 ? "" : ", ").append((int) text.charAt(i));
+        return out.append("}").toString();
     }
 
     /** The text of a generated row class (brace-matched, string literals skipped). */
