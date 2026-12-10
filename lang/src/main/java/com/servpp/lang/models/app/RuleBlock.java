@@ -85,6 +85,15 @@ public class RuleBlock {
             throw new IllegalArgumentException("Duplicate decimal storage for " + field + ".");
     }
 
+    /** Explicit hosted-runtime options ({@code hosted.<area>.<name> = value;}), checked by the hosted generator. */
+    private final Map<String, String> hostedSettings = new java.util.LinkedHashMap<>();
+
+    public Map<String, String> getHostedSettings() { return hostedSettings; }
+
+    public void declareHostedSetting(String key, String value) {
+        if (hostedSettings.putIfAbsent(key, value) != null) throw new IllegalArgumentException("Duplicate APP setting " + key + ".");
+    }
+
     public void declareDecimal(DecimalRepresentation representation, boolean defaultType) {
         if (!representation.wide() && representation.precision() > 18)
             throw new IllegalArgumentException("Decimal dimensions do not fit the declared representation.");

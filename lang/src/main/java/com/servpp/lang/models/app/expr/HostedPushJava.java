@@ -61,6 +61,7 @@ public final class HostedPushJava {
             if (unit instanceof SppService service && service.hasBusinessImplementation())
                 services.put(service.getFuncName(), service);
         }
+        staticBook();
     }
 
     public static Source generate(SppDomain domain, String group, Map<String, Object> projection) {
@@ -270,6 +271,7 @@ public final class HostedPushJava {
                 decimalDefault == null ? "" : "import com.servpp.hosted.spi.HostedPushFixed;\n",
                 className, constants, layouts, counts, bindingMethod, bind, badService, dispatch, badService,
                 results, badService, splitText, methods, retirement, helpers);
+        if (slotType != null) java = resolveSlots(java);
         return new Source(packageName + "." + className, java);
     }
 
@@ -695,6 +697,21 @@ public final class HostedPushJava {
                 if (!participant(control.local.getType())) throw unsupported("non-participant foreach");
                 String iterator = foreachIterator(control, scope);
                 String source = iterator == null ? expression(control.condition, scope) : null;
+                String single = freshField == null || source == null ? null : "HostedPushRow.elements(";
+                if (single != null && source.startsWith(single) && source.endsWith("." + plainMember(freshField) + ")")
+                        && source.indexOf('(', single.length()) < 0) {
+                    String owner = source.substring(single.length(), source.length() - plainMember(freshField).length() - 2);
+                    String type = javaType(control.local.getType());
+                    // one item at most (hosted.reconcile.fresh = single): a loop that runs once, break/continue as before
+                    out.append("{ ").append(type).append(" ").append(name).append(" = ").append(owner).append(".")
+                            .append(freshMember(freshField)).append("; if (").append(name).append(" != null) do {\n");
+                    if (cachesSlots(control)) { out.append(slotCache(name)); slotLoopLocals.add(control.local); }
+                    var nested = new LinkedHashMap<>(scope);
+                    nested.put(name, control.local);
+                    out.append(loopBody(control, nested, scope));
+                    out.append("} while (false); }\n");
+                    return;
+                }
                 if (iterator == null && !Boolean.getBoolean("spp.hostedPush.viewLoops") && source.startsWith("HostedPushRow.elements(")
                         && source.endsWith(")") && source.indexOf('(', 23) < 0) {
                     String array = "$array" + temporary++, position = "$at" + temporary++;
@@ -710,11 +727,31 @@ public final class HostedPushJava {
                             .append("; if (!").append(items).append(".isEmpty()) for (")
                             .append(javaType(control.local.getType())).append(" ").append(name)
                             .append(" : ").append(items).append(") {\n");
+                } else if (rangeLoop != null) {
+                    // static levels: walk the live bitmap from the bound, no iterator object; others fall back
+                    String[] walk = rangeLoop;
+                    String type = javaType(control.local.getType());
+                    String o = "$levels" + temporary++, c = "$level" + temporary++, it = "$walk" + temporary++, k = "$bound" + temporary++;
+                    String args = walk[1] + ", " + k + ", " + walk[3] + ", " + walk[4];
+                    out.append("{ var ").append(o).append(" = ").append(walk[0]).append("; long ").append(k).append(" = ").append(walk[2])
+                            .append("; Object ").append(c).append(" = ").append(o).append(" == null ? null : ").append(o)
+                            .append(".rangeFirst(").append(args).append("); java.util.Iterator<").append(type).append("> ").append(it)
+                            .append(" = null;\nif (").append(c).append(" == HostedPushRow.Array.NO_RANGE) { ").append(it).append(" = ")
+                            .append(iterator).append("; ").append(c).append(" = ").append(it).append(".hasNext() ? ").append(it)
+                            .append(".next() : null; }\nfor (; ").append(c).append(" != null; ").append(c).append(" = ").append(it)
+                            .append(" != null ? (").append(it).append(".hasNext() ? ").append(it).append(".next() : null) : ")
+                            .append(o).append(".rangeFollowing(").append(c).append(", ").append(args).append(")) {\n")
+                            .append(type).append(" ").append(name).append(" = (").append(type).append(") ").append(c).append(";\n");
+                    iterator = null;
                 } else {
                     String cursor = "$cursor" + temporary++;
                     out.append("for (var ").append(cursor).append(" = ").append(iterator).append("; ")
                             .append(cursor).append(".hasNext();) {\nvar ").append(name).append(" = ")
                             .append(cursor).append(".next();\n");
+                }
+                if (cachesSlots(control)) {
+                    out.append(slotCache(name));
+                    slotLoopLocals.add(control.local);
                 }
                 var nested = new LinkedHashMap<>(scope);
                 nested.put(name, control.local);
@@ -725,7 +762,11 @@ public final class HostedPushJava {
         }
     }
 
+    /** Set by foreachIterator when the walk may run on static levels without an iterator: owner array, comparison, word, scale, reverse. */
+    private String[] rangeLoop;
+
     private String foreachIterator(CalculationControl control, LinkedHashMap<String, SppLocalVar> scope) {
+        rangeLoop = null;
         IExpression source = control.condition;
         boolean reverse = source instanceof OperationExpression operation && operation.collectionDimension == 1
                 && operation.getLeft() == null && "-".equals(operation.getOperation().getOperator());
@@ -747,6 +788,13 @@ public final class HostedPushJava {
                 .append("var cursor = ordered.orderIterator(").append(quote(range.comparison)).append(", ")
                 .append(orderBound(range, scope)).append(", ").append(reverse)
                 .append(");\nreturn cursor == null ? ").append(fallback).append(".iterator() : cursor; }\n");
+        if (slotType != null && filter.getReturnType() == slotItems.getParent()) {
+            var keyField = wordKey(range);
+            String word = keyField == null ? null : units(range.bound, scope, scale(keyField), false);
+            if (word != null)
+                rangeLoop = new String[]{range.array.owner + "." + member(range.array.field), quote(range.comparison), word,
+                        Integer.toString(scale(keyField)), Boolean.toString(reverse)};
+        }
         return method + "(call, " + helperArguments(scope) + ")";
     }
 
@@ -820,7 +868,7 @@ public final class HostedPushJava {
             }
             String value = fixedAssignment(target, right, compound, scope, scale(field));
             if (wide(field)) {
-                out.append(address.owner).append(".write_").append(member(field)).append("(call, HostedPushFixed.checked(")
+                out.append(address.owner).append(".write_").append(plainMember(field)).append("(call, HostedPushFixed.checked(")
                         .append(value).append(", ").append(precision(field)).append("));\n");
             } else {
                 writeWord(out, address, field, fixedCall("narrow", value, limit(field)));
@@ -864,7 +912,7 @@ public final class HostedPushJava {
         if (field != null && wide(field) && !field.isQuantum()) {
             String mulAdd = compound == null && precision(field) == 38 && scale(field) == 0 ? wideMulAdd(right, scope) : null;
             if (mulAdd != null) {
-                out.append(address.owner).append(".write_").append(member(field)).append("(call, ").append(mulAdd).append(");\n");
+                out.append(address.owner).append(".write_").append(plainMember(field)).append("(call, ").append(mulAdd).append(");\n");
                 return;
             }
             if (compound == null && (copyWideField(out, address, right, scope)
@@ -884,7 +932,10 @@ public final class HostedPushJava {
                 }
             } else if (field != null && right instanceof ParticipantConstruction construction
                     && construction.isCollection() && construction.getElements().isEmpty()) {
-                out.append("call.clear(").append(address.owner).append(", ").append(address.arrayField()).append(");\n");
+                if (freshSingle(field))
+                    out.append("if (").append(address.owner).append(".").append(freshMember(field)).append(" != null) call.writeField(")
+                            .append(address.owner).append(", ").append(freshSlot(field)).append(", null);\n");
+                else out.append("call.clear(").append(address.owner).append(", ").append(address.arrayField()).append(");\n");
             } else replace(out, address, value);
             return;
         }
@@ -994,7 +1045,7 @@ public final class HostedPushJava {
     private static void writeWord(StringBuilder out, Address address, SppLocalVar target, String value) {
         if (target.isQuantum()) throw unsupported("assignment to quantum field");
         if (address.field == null) out.append(address.owner).append(" = ").append(value).append(";\n");
-        else out.append(address.owner).append(".write_").append(member(address.field))
+        else out.append(address.owner).append(".write_").append(plainMember(address.field))
                 .append("(call, ").append(value).append(");\n");
     }
 
@@ -1012,6 +1063,8 @@ public final class HostedPushJava {
     private String append(Address array, String value) {
         var field = array.field;
         if (field == null) return array.owner + ".append(" + value + ");";
+        if (freshSingle(field))
+            return "call.append(" + array.owner + ", " + freshSlot(field) + ", " + value + ", null, false, true);";
         String key = field.getArrayOrderKey();
         var keyField = key == null ? null : field((SppClass) field.getType(), key);
         String order = key == null ? "null" : wide(keyField) ? boxedWide(value, keyField)
@@ -1382,6 +1435,8 @@ public final class HostedPushJava {
                     ? "LocalArray<" + javaType(parameter.getValue().getType()) + ">"
                     : compact(parameter.getValue()) ? "long" : javaType(parameter.getValue().getType()))
                     .append(" ").append(name);
+            if (slotLoopLocals.contains(parameter.getValue()))
+                helpers.append(", long[] w$").append(name).append(", int a$").append(name);
             var wide = wideLocals.get(parameter.getValue());
             if (wide != null) {
                 helpers.append(", long ").append(name).append("_hi, long ").append(name).append("_lo");
@@ -1399,6 +1454,7 @@ public final class HostedPushJava {
                 return;
             }
             arguments.add(name);
+            if (slotLoopLocals.contains(local)) arguments.add("w$" + name).add("a$" + name);
             var wide = wideLocals.get(local);
             if (wide != null) {
                 arguments.add(name + "_hi").add(name + "_lo");
@@ -1589,6 +1645,7 @@ public final class HostedPushJava {
         var parameter = scope.get(owner);
         if (parameter == null) throw unsupported("reference " + reference.getValue());
         if (start == path.length) return new Address(owner, null);
+        if (slotLoopLocals.contains(parameter)) owner = "\u0002" + owner;   // words through the loop's locals
         for (int i = start; i < path.length; i++) {
             var field = field((SppClass) parameter.getType(), path[i]);
             if (i == path.length - 1) return new Address(owner, field);
@@ -1616,7 +1673,6 @@ public final class HostedPushJava {
         return field.getParent().getSppFieldList().indexOf(field);
     }
 
-    private static String member(SppField field) { return "field_" + javaName(field.getName()); }
 
     private String wideArguments(String owner, SppField field) {
         String path = owner + "." + member(field);
@@ -1657,9 +1713,9 @@ public final class HostedPushJava {
         if (field.isQuantum()) throw unsupported("assignment to quantum field");
         String source = numeric(field.getType()) ? "HostedPushNumbers.decimal(" + value + ")" : value;
         if (compact(field))
-            return owner + ".write_" + member(field) + "(call, " + word(field, source, rounding(field)) + ");";
+            return owner + ".write_" + plainMember(field) + "(call, " + word(field, source, rounding(field)) + ");";
         if (wide(field))
-            return owner + ".write_" + member(field) + "(call, HostedPushNumbers.roundedWide(" + source + ", "
+            return owner + ".write_" + plainMember(field) + "(call, HostedPushNumbers.roundedWide(" + source + ", "
                     + dimensions(field) + ", RoundingMode." + rounding(field) + "));";
         return "call.writeField(" + owner + ", " + slot(field) + ", " + convert(field, value) + ");";
     }
@@ -1886,9 +1942,9 @@ public final class HostedPushJava {
 
     private void quantumWrite(StringBuilder out, String owner, SppField field, String value) {
         if (compact(field))
-            out.append(owner).append(".write_").append(member(field)).append("(call, ").append(value).append(");\n");
+            out.append(owner).append(".write_").append(plainMember(field)).append("(call, ").append(value).append(");\n");
         else if (wide(field))
-            out.append(owner).append(".write_").append(member(field)).append("(call, ").append(value)
+            out.append(owner).append(".write_").append(plainMember(field)).append("(call, ").append(value)
                     .append(");\n");
         else
             out.append("call.writeField(").append(owner).append(", ").append(slot(field)).append(", ").append(value).append(");\n");
@@ -2508,7 +2564,7 @@ public final class HostedPushJava {
     }
 
     private void writeWide(StringBuilder out, String owner, SppField field, WideTerm value) {
-        out.append(owner).append(".write_").append(member(field)).append("(call, ")
+        out.append(owner).append(".write_").append(plainMember(field)).append("(call, ")
                 .append(value.high).append(", ").append(value.low).append(");\n");
     }
 
@@ -3092,7 +3148,11 @@ public final class HostedPushJava {
         boolean localRetirement = participants.values().stream()
                 .allMatch(type -> localRetirementPredicate(type.getRetireCondition()));
         out.append("public boolean fastStorage() { return ").append(acyclicStorage() && localRetirement).append("; }\n");
-        for (var type : participants.values()) layout(out, type, !localRetirement || retiring.contains(type));
+        for (var type : participants.values()) {
+            if (slotRow(type)) slotLayout(out, type, !localRetirement || retiring.contains(type));
+            else layout(out, type, !localRetirement || retiring.contains(type));
+        }
+        if (slotType != null) out.append(staticBookMethod());
         return out.toString();
     }
 
@@ -3142,7 +3202,12 @@ public final class HostedPushJava {
                         .append(slot(field)).append(", ").append(member).append("); ").append(member).append(" = value; }\n");
         }
         atomicWords(out, type, fields);
+        var single = fields.stream().filter(this::freshSingle).findFirst().orElse(null);
+        if (single != null)
+            out.append(javaType(single.getType())).append(" ").append(freshMember(single)).append(";\n");
         out.append("public Object field(int slot) { switch (slot) {\n");
+        if (single != null)
+            out.append("case ").append(freshSlot(single)).append(": return ").append(freshMember(single)).append(";\n");
         for (var field : fields) {
             String member = member(field);
             String value = compact(field) || wide(field)
@@ -3167,6 +3232,9 @@ public final class HostedPushJava {
             out.append("default: return 0; } }\n");
         }
         out.append("@SuppressWarnings(\"unchecked\") public void restoreField(int slot, Object value) { switch (slot) {\n");
+        if (single != null)
+            out.append("case ").append(freshSlot(single)).append(": ").append(freshMember(single)).append(" = (")
+                    .append(javaType(single.getType())).append(") value; return;\n");
         for (var field : fields)
             out.append("case ").append(slot(field)).append(": ").append(restoreAssignment("", field)).append(" return;\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
@@ -3203,7 +3271,7 @@ public final class HostedPushJava {
         if (words.isEmpty()) return;
         String row = javaType(type);
         for (var field : words)
-            out.append("private static final com.servpp.hosted.spi.HostedPushWords.Word W_").append(member(field))
+            out.append("private static final com.servpp.hosted.spi.HostedPushWords.Word W_").append(plainMember(field))
                     .append(" = com.servpp.hosted.spi.HostedPushWords.word(new ").append(row).append("(), \"").append(member(field)).append("\");\n");
         out.append("public boolean atomicWord(int slot) { switch (slot) {\n");
         for (var field : words) out.append("case ").append(slot(field)).append(": return true;\n");
@@ -3323,6 +3391,461 @@ public final class HostedPushJava {
     private static String quote(String value) { return EnumValue.javaLiteral(value); }
     private static IllegalArgumentException unsupported(String feature) {
         return new IllegalArgumentException("PUSH_GROUP_CODEGEN_UNSUPPORTED: " + feature);
+    }
+
+
+    // ---- A-241 item 4: static book (APP hosted.book.layout = static) ----
+    //
+    // The book item type (the element of hosted.book.items) keeps its hot fields in an 8-word slot of its level's
+    // long[] ring (HostedPushSlots). The generator lays the fields out (quantum words first, the ring's order key at
+    // w3, small enums and booleans as codes in w7, compact decimals of at most 9 digits as int halves, the rest in
+    // declaration order; what does not fit, or is named in hosted.book.cold, stays on the item's stable row).
+    // Every read site names a slot field by a token that the final pass resolves: a loop variable over the items
+    // indexes the ring's words through locals loaded once per item (w$x, a$x); any other row reads x.w[x.at + k].
+
+    private static final String SLOTS = "com.servpp.hosted.spi.HostedPushSlots";
+    private static final java.util.Set<String> BOOK_KEYS = java.util.Set.of("hosted.book.layout", "hosted.book.items",
+            "hosted.book.band", "hosted.book.tick", "hosted.book.ringCapacity", "hosted.book.cold");
+    private static final int KEY_WORD = 3, FLAG_WORD = 7;
+
+    /** kind: W word, I nullable integer word, H int half, E enum code, B boolean code, C cold (stable row). */
+    private record SlotField(char kind, int word, int shift, int bits, boolean high, List<String> names) { }
+
+    private SppClass slotType;
+    private SppField slotItems;
+    private long[] slotGeometry;
+    private final Map<SppField, SlotField> slotFields = new java.util.IdentityHashMap<>();
+    private final Set<SppLocalVar> slotLoopLocals = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+
+    private SppClass domainClass(String name) {
+        for (var unit : domain.getMapsOfClass().values())
+            if (unit instanceof SppClass type && type.getName().equals(name)) return type;
+        throw unsupported("hosted.book: unknown type " + name);
+    }
+
+    private void staticBook() {
+        var settings = domain.getRuleBlock().getHostedSettings();
+        for (var key : settings.keySet())
+            if (key.startsWith("hosted.book.") && !BOOK_KEYS.contains(key)) throw unsupported("APP setting " + key);
+        for (var key : settings.keySet())
+            if (key.startsWith("hosted.reconcile.") && !key.equals("hosted.reconcile.fresh")) throw unsupported("APP setting " + key);
+        String layout = settings.getOrDefault("hosted.book.layout", "dynamic");
+        if (layout.equals("dynamic")) return;
+        if (!layout.equals("static")) throw unsupported("hosted.book.layout = " + layout + " (static or dynamic)");
+        String items = settings.get("hosted.book.items");
+        String band = settings.get("hosted.book.band");
+        String tick = settings.get("hosted.book.tick");
+        if (items == null || band == null || tick == null)
+            throw unsupported("hosted.book.layout = static needs hosted.book.items, hosted.book.band and hosted.book.tick");
+        String[] path = items.split("\\.");
+        if (path.length != 2) throw unsupported("hosted.book.items = Type.field: " + items);
+        var level = domainClass(path[0]);
+        slotItems = level.getField(path[1]);
+        if (slotItems == null || slotItems.getArrayDimension() != 1 || !(slotItems.getType() instanceof SppClass item)
+                || slotItems.getArrayOrderKey() == null || slotItems.isArrayUnique())
+            throw unsupported("hosted.book.items must name an array ordered by a key (not unique): " + items);
+        slotType = item;
+        // the levels: the unique arrays of the level type ordered by one decimal key
+        SppField levelKey = null;
+        for (var unit : domain.getMapsOfClass().values()) {
+            if (!(unit instanceof SppClass owner)) continue;
+            for (var field : owner.getSppFieldList()) {
+                if (field.getArrayDimension() != 1 || field.getType() != level || field.getArrayOrderKey() == null
+                        || !field.isArrayUnique()) continue;
+                var key = level.getField(field.getArrayOrderKey());
+                if (levelKey != null && key != levelKey) throw unsupported("hosted.book: levels ordered by different keys");
+                levelKey = key;
+            }
+        }
+        if (levelKey == null || !compact(levelKey)) throw unsupported("hosted.book: no unique level array keyed by a compact decimal");
+        int scale = scale(levelKey);
+        String[] bounds = band.split(":");
+        if (bounds.length != 2) throw unsupported("hosted.book.band = low : high: " + band);
+        try {
+            long low = new java.math.BigDecimal(bounds[0]).movePointRight(scale).longValueExact();
+            long high = new java.math.BigDecimal(bounds[1]).movePointRight(scale).longValueExact();
+            long step = new java.math.BigDecimal(tick).movePointRight(scale).longValueExact();
+            if (step <= 0 || high <= low || (high - low) % step != 0)
+                throw unsupported("hosted.book.band must span a whole number of ticks: " + band + " / " + tick);
+            long ring = Long.parseLong(settings.getOrDefault("hosted.book.ringCapacity", "64"));
+            if (ring < 1 || ring > (1 << 24)) throw unsupported("hosted.book.ringCapacity = " + ring);
+            slotGeometry = new long[]{low, step, (high - low) / step, ring};
+        } catch (ArithmeticException | NumberFormatException error) {
+            throw unsupported("hosted.book geometry is not exact at the level key scale " + scale + ": " + error.getMessage());
+        }
+        var cold = new java.util.HashSet<String>();
+        for (String name : settings.getOrDefault("hosted.book.cold", "").split(",")) {
+            if (name.isBlank()) continue;
+            String field = name.startsWith(item.getName() + ".") ? name.substring(item.getName().length() + 1) : name;
+            if (item.getField(field) == null) throw unsupported("hosted.book.cold: no field " + name);
+            cold.add(field);
+        }
+        layoutSlots(item, cold);
+        String fresh = settings.getOrDefault("hosted.reconcile.fresh", "array");
+        if (fresh.equals("single")) {
+            for (var unit : domain.getMapsOfClass().values()) {
+                if (!(unit instanceof SppClass owner) || owner == level) continue;
+                for (var field : owner.getSppFieldList())
+                    if (field.getArrayDimension() == 1 && field.getType() == item && field.getArrayOrderKey() == null) {
+                        if (freshField != null) throw unsupported("hosted.reconcile.fresh = single: more than one unordered item array");
+                        freshField = field;
+                    }
+            }
+            if (freshField == null) throw unsupported("hosted.reconcile.fresh = single: no unordered array of " + item.getName());
+        } else if (!fresh.equals("array")) throw unsupported("hosted.reconcile.fresh = " + fresh + " (single or array)");
+    }
+
+    /**
+     * hosted.reconcile.fresh = single (APP): the unordered item array that every command fills with at most one item
+     * and the scheduled reconcile empties (OPEX MarketAccount.fresh) is one hidden row reference instead of an array;
+     * a second item before the clear is PUSH_FRESH_NOT_SINGLE. Snapshots show the array empty, as at every boundary.
+     */
+    private SppField freshField;
+
+    private boolean freshSingle(SppField field) { return freshField != null && field == freshField; }
+
+    private static String freshMember(SppField field) { return "single_" + javaName(field.getName()); }
+
+    private static int freshSlot(SppField field) { return field.getParent().getSppFieldList().size(); }
+
+    private boolean integerField(SppField field) {
+        return field.getArrayDimension() == 0 && "long".equals(field.getType().getName());
+    }
+
+    private void layoutSlots(SppClass item, Set<String> cold) {
+        var key = item.getField(slotItems.getArrayOrderKey());
+        if (cold.contains(key.getName()) || !(integerField(key) || compact(key) && !key.isQuantum()))
+            throw unsupported("hosted.book: the items order key " + key.getName() + " must be a long or a compact decimal");
+        slotFields.put(key, new SlotField(integerField(key) ? 'I' : 'W', KEY_WORD, 0, 0, false, null));
+        var free = new ArrayList<>(List.of(0, 1, 2, 4, 5, 6));
+        int flagBits = 0;
+        var fields = new ArrayList<SppField>();
+        for (var field : item.getSppFieldList()) if (field.isQuantum()) fields.add(field);
+        for (var field : item.getSppFieldList()) if (!field.isQuantum()) fields.add(field);
+        // codes first (they share w7), so that the words left over go to the word fields
+        for (var field : fields) {
+            if (field == key || cold.contains(field.getName()) || field.getArrayDimension() != 0) continue;
+            List<String> names = null;
+            if (field.getType() instanceof com.servpp.lang.models.SppEnum values && !values.preservesUnknownWireValues())
+                names = values.getItems().stream().map(com.servpp.lang.models.SppEnumItem::getWireValue).toList();
+            else if (!"boolean".equals(field.getType().getName())) continue;
+            int count = names == null ? 2 : names.size();
+            int bits = 32 - Integer.numberOfLeadingZeros(count);   // all ones = null
+            if (flagBits + bits > 32) continue;
+            slotFields.put(field, new SlotField(names == null ? 'B' : 'E', FLAG_WORD, flagBits, bits, false, names));
+            flagBits += bits;
+        }
+        if (flagBits == 0) free.add(FLAG_WORD);
+        Integer halfWord = null;
+        for (var field : fields) {
+            if (slotFields.containsKey(field) || cold.contains(field.getName()) || field.getArrayDimension() != 0) continue;
+            boolean half = compact(field) && stored(field) == null && precision(field) <= 9 && !field.isQuantum();
+            if (half && halfWord != null) {
+                slotFields.put(field, new SlotField('H', halfWord, 0, 0, true, null));
+                halfWord = null;
+                continue;
+            }
+            if (free.isEmpty()) continue;
+            if (half) {
+                halfWord = free.remove(0);
+                slotFields.put(field, new SlotField('H', halfWord, 0, 0, false, null));
+            } else if (compact(field)) slotFields.put(field, new SlotField('W', free.remove(0), 0, 0, false, null));
+            else if (integerField(field)) slotFields.put(field, new SlotField('I', free.remove(0), 0, 0, false, null));
+        }
+        for (var field : item.getSppFieldList())
+            slotFields.putIfAbsent(field, new SlotField('C', -1, 0, 0, false, null));
+    }
+
+    private boolean slotRow(SppClass type) { return slotType != null && type == slotType; }
+
+    /** The member name as declared in a row class (write methods, layouts): never a slot token. */
+    private static String plainMember(SppField field) { return "field_" + javaName(field.getName()); }
+
+    private String member(SppField field) {
+        if (slotType == null || field.getParent() != slotType) return plainMember(field);
+        var slot = slotFields.get(field);
+        return "\u0001" + slot.kind + slot(field) + "\u0001";
+    }
+
+    /** Loop variables over the book items whose words are indexed through locals (no appends to the items inside). */
+    private boolean cachesSlots(CalculationControl control) {
+        return control.local.getType() == slotType && slotType != null && !mayModifyCollection(control.body, slotItems);
+    }
+
+    private static String slotCache(String name) {
+        return "long[] w$" + name + " = " + name + ".w; int a$" + name + " = " + name + ".at;\n";
+    }
+
+    private static final java.util.regex.Pattern SLOT_TOKEN = java.util.regex.Pattern.compile(
+            "(\u0002?[A-Za-z_$][\\w$]*(?:\\.[A-Za-z_$][\\w$]*)*)\\.\u0001([WIHEBC])(\\d+)\u0001");
+
+    /** Resolves the slot tokens of the generated text (see the section comment). */
+    private String resolveSlots(String text) {
+        var fieldsBySlot = slotType.getSppFieldList();
+        String row = javaType(slotType);
+        var out = new StringBuilder();
+        var matcher = SLOT_TOKEN.matcher(text);
+        int last = 0;
+        while (matcher.find()) {
+            String owner = matcher.group(1);
+            boolean cached = owner.startsWith("\u0002");
+            String name = cached ? owner.substring(1) : owner;
+            var field = fieldsBySlot.get(Integer.parseInt(matcher.group(3)));
+            var slot = slotFields.get(field);
+            String word = slot.word < 0 ? null : cached ? "w$" + name + "[a$" + name + " + " + slot.word + "]"
+                    : name + ".w[" + name + ".at + " + slot.word + "]";
+            int start = matcher.start(), end = matcher.end();
+            String before = text.substring(last, start);
+            String after = text.substring(end, Math.min(text.length(), end + 12));
+            boolean assigned = after.matches("(?s)\\s*=[^=].*");
+            String value;
+            switch (slot.kind) {
+                case 'W' -> value = word;
+                case 'C' -> value = name + ".s()." + plainMember(field);
+                case 'I' -> {
+                    if (assigned) throw unsupported("hosted.book: direct store to integer slot field " + field.getName());
+                    String call = "HostedPushNumbers.integerWord(";
+                    var nullTest = java.util.regex.Pattern.compile("^\\s*([!=])=\\s*null").matcher(text.substring(end));
+                    if (before.endsWith(call) && text.startsWith(")", end)) {
+                        before = before.substring(0, before.length() - call.length());
+                        value = SLOTS + ".integer(" + word + ")";
+                        end++;
+                    } else if (nullTest.find()) {
+                        value = "(" + word + " " + nullTest.group(1) + "= " + SLOTS + ".ABSENT)";
+                        end += nullTest.end();
+                    } else value = SLOTS + ".boxed(" + word + ")";
+                }
+                case 'H' -> {
+                    if (assigned) throw unsupported("hosted.book: direct store to half slot field " + field.getName());
+                    value = SLOTS + ".half(" + word + ", " + slot.high + ")";
+                }
+                default -> {
+                    if (assigned) throw unsupported("hosted.book: direct store to coded slot field " + field.getName());
+                    var literal = java.util.regex.Pattern.compile("^, \"([^\"\\\\]*)\"\\)").matcher(text.substring(end));
+                    String equals = "Objects.equals(";
+                    if (slot.kind == 'E' && before.endsWith(equals) && literal.find()) {
+                        // an enum test is one int compare of the code (A-241 ladder: no string compare per fill)
+                        before = before.substring(0, before.length() - equals.length());
+                        int code = slot.names.indexOf(literal.group(1));
+                        value = code < 0 ? "false" : "(" + SLOTS + ".code(" + word + ", " + slot.shift + ", " + slot.bits + ") == " + code + ")";
+                        end += literal.end();
+                    } else value = row + ".decode_" + plainMember(field) + "(" + word + ")";
+                }
+            }
+            out.append(before).append(value);
+            last = end;
+        }
+        out.append(text.substring(last));
+        String resolved = out.toString();
+        if (resolved.indexOf('\u0001') >= 0) {
+            int at = resolved.indexOf('\u0001');
+            throw unsupported("hosted.book: unresolved slot field access near "
+                    + resolved.substring(Math.max(0, at - 80), Math.min(resolved.length(), at + 20)).replace('\u0001', '#'));
+        }
+        return resolved.replace("\u0002", "");
+    }
+
+    /** The generated unit's book geometry for the host. */
+    private String staticBookMethod() {
+        return "public long[] staticBook() { return new long[]{" + slotGeometry[0] + "L, " + slotGeometry[1] + "L, "
+                + slotGeometry[2] + "L, " + slotGeometry[3] + "L}; }\n";
+    }
+
+    /** The slot word expression of a field inside the row class (this row). */
+    private static String own(SlotField slot) { return "w[at + " + slot.word + "]"; }
+
+    private String slotValue(SppField field, SlotField slot) {
+        return switch (slot.kind) {
+            case 'W' -> own(slot);
+            case 'H' -> SLOTS + ".half(" + own(slot) + ", " + slot.high + ")";
+            default -> throw new IllegalStateException();
+        };
+    }
+
+    private void slotLayout(StringBuilder out, SppClass type, boolean tracksRetirement) {
+        var fields = type.getSppFieldList();
+        String row = javaType(type);
+        out.append("private static final class ").append(row).append(" extends ").append(SLOTS).append(".Row {\n");
+        // initial words: every field null
+        var init = new StringBuilder();
+        var words = new java.util.TreeMap<Integer, Long>();
+        for (var field : fields) {
+            var slot = slotFields.get(field);
+            switch (slot.kind) {
+                case 'W', 'I' -> words.put(slot.word, Long.MIN_VALUE);
+                case 'H' -> words.merge(slot.word, slot.high ? (long) Integer.MIN_VALUE << 32 : Integer.MIN_VALUE & 0xffffffffL,
+                        (a, b) -> a | b);
+                case 'E', 'B' -> words.merge(slot.word, ((1L << slot.bits) - 1) << slot.shift, (a, b) -> a | b);
+                default -> { }
+            }
+        }
+        words.forEach((word, value) -> init.append(" w[at + ").append(word).append("] = ").append(value).append("L;"));
+        out.append("public ").append(row).append("() { super(false);").append(init).append(" }\n")
+                .append("private ").append(row).append("(boolean cursor) { super(cursor); }\n")
+                .append("protected ").append(SLOTS).append(".Row newCursor() { return new ").append(row).append("(true); }\n")
+                .append("/** The stable row (cold fields, undo, identity) of this item or of the cursor's slot. */\n")
+                .append(row).append(" s() { return cursor ? (").append(row).append(") stable() : this; }\n");
+        if (!tracksRetirement) out.append("public boolean tracksRetirement() { return false; }\n");
+        if (type.getRetireCondition() != null)
+            out.append("public boolean retirable() { return retirable_").append(javaName(type.getName())).append("(this); }\n");
+        else if (tracksRetirement) out.append("public boolean hasLocalRetirement() { return false; }\n");
+        out.append("public String storageType() { return ").append(quote(type.getName())).append("; }\n");
+        out.append("private static final String[] FIELDS = {")
+                .append(fields.stream().map(field -> quote(field.getName())).collect(Collectors.joining(", ")))
+                .append("};\npublic String[] fieldNames() { return FIELDS; }\n");
+        out.append("private static final int[] LINKS = {")
+                .append(fields.stream().filter(field -> participant(field.getType())).map(field -> Integer.toString(slot(field)))
+                        .collect(Collectors.joining(", ")))
+                .append("};\npublic int[] storageLinks() { return LINKS; }\n");
+        out.append("// slot layout:");
+        for (var field : fields) {
+            var slot = slotFields.get(field);
+            out.append(' ').append(field.getName()).append('=').append(slot.kind);
+            if (slot.word >= 0) out.append(slot.word);
+            if (slot.kind == 'H') out.append(slot.high ? "hi" : "lo");
+            if (slot.kind == 'E' || slot.kind == 'B') out.append('@').append(slot.shift).append('/').append(slot.bits);
+        }
+        out.append('\n');
+        for (var field : fields) {
+            var slot = slotFields.get(field);
+            String member = plainMember(field);
+            int index = slot(field);
+            switch (slot.kind) {
+                case 'C' -> {
+                    if (wide(field)) {
+                        out.append("private long ").append(member).append("_hi = HostedPushNumbers.ABSENT_HIGH, ").append(member).append("_lo;\n")
+                                .append("private void set_").append(member).append("(PushDecimal.Int128 value) { ").append(member)
+                                .append("_hi = value == null ? HostedPushNumbers.ABSENT_HIGH : value.high(); ").append(member)
+                                .append("_lo = value == null ? 0 : value.low(); }\n")
+                                .append("private void write_").append(member).append("(HostedPushInvocation call, long high, long low) { var t = s(); ")
+                                .append("if (t.").append(member).append("_hi == high && t.").append(member)
+                                .append("_lo == low) { call.touchRow(t); return; } call.beforeWide(t, ").append(index).append(", t.")
+                                .append(member).append("_hi, t.").append(member).append("_lo); t.").append(member).append("_hi = high; t.")
+                                .append(member).append("_lo = low; }\n")
+                                .append("private void write_").append(member).append("(HostedPushInvocation call, PushDecimal.Int128 value) { write_")
+                                .append(member).append("(call, value == null ? HostedPushNumbers.ABSENT_HIGH : value.high(), value == null ? 0 : value.low()); }\n");
+                        continue;
+                    }
+                    out.append(storageType(field)).append(" ").append(member);
+                    if (compact(field)) out.append(" = HostedPushNumbers.ABSENT");
+                    out.append(";\n");
+                    if (compact(field))
+                        out.append("private void write_").append(member).append("(HostedPushInvocation call, long value) { var t = s(); ")
+                                .append("if (t.").append(member).append(" == value) { call.touchRow(t); return; } call.beforeWord(t, ")
+                                .append(index).append(", t.").append(member).append("); t.").append(member).append(" = value; }\n");
+                }
+                case 'W' -> out.append("private void write_").append(member).append("(HostedPushInvocation call, long value) { ")
+                        .append("long old = ").append(own(slot)).append("; if (old == value) { call.touchRow(this); return; } ")
+                        .append("call.beforeWord(this, ").append(index).append(", old); ").append(own(slot)).append(" = value; }\n");
+                case 'H' -> out.append("private void write_").append(member).append("(HostedPushInvocation call, long value) { ")
+                        .append("long old = ").append(slotValue(field, slot)).append("; if (old == value) { call.touchRow(this); return; } ")
+                        .append("long next = ").append(SLOTS).append(".withHalf(").append(own(slot)).append(", ").append(slot.high)
+                        .append(", value); call.beforeWord(this, ").append(index).append(", old); ").append(own(slot)).append(" = next; }\n");
+                case 'E' -> out.append("private static final String[] NAMES_").append(member).append(" = {")
+                        .append(slot.names.stream().map(HostedPushJava::quote).collect(Collectors.joining(", "))).append("};\n")
+                        .append("static String decode_").append(member).append("(long word) { int code = ").append(SLOTS)
+                        .append(".code(word, ").append(slot.shift).append(", ").append(slot.bits).append("); return code == ")
+                        .append((1 << slot.bits) - 1).append(" ? null : NAMES_").append(member).append("[code]; }\n");
+                case 'B' -> out.append("static Boolean decode_").append(member).append("(long word) { int code = ").append(SLOTS)
+                        .append(".code(word, ").append(slot.shift).append(", ").append(slot.bits)
+                        .append("); return code == 3 ? null : code == 1; }\n");
+                default -> { }
+            }
+        }
+        // atomic word access for the 64-bit quantum fields (A-313), on the slot words
+        var atomic = fields.stream().filter(field -> field.isQuantum() && stored(field) != null
+                && slotFields.get(field).kind == 'W').toList();
+        if (!atomic.isEmpty()) {
+            out.append("public boolean atomicWord(int slot) { switch (slot) {\n");
+            for (var field : atomic) out.append("case ").append(slot(field)).append(": return true;\n");
+            out.append("default: return false; } }\npublic long wordVolatile(int slot) { switch (slot) {\n");
+            for (var field : atomic) out.append("case ").append(slot(field)).append(": return ").append(SLOTS)
+                    .append(".getVolatile(w, at + ").append(slotFields.get(field).word).append(");\n");
+            out.append("default: throw new IllegalArgumentException(); } }\npublic boolean casWord(int slot, long expect, long update) { switch (slot) {\n");
+            for (var field : atomic) out.append("case ").append(slot(field)).append(": return ").append(SLOTS)
+                    .append(".cas(w, at + ").append(slotFields.get(field).word).append(", expect, update);\n");
+            out.append("default: throw new IllegalArgumentException(); } }\n");
+        }
+        out.append("public Object field(int slot) { switch (slot) {\n");
+        for (var field : fields) {
+            var slot = slotFields.get(field);
+            String value = switch (slot.kind) {
+                case 'W', 'H' -> "HostedPushNumbers.decimal(" + slotValue(field, slot) + ", " + scale(field) + presented(field) + ")";
+                case 'I' -> SLOTS + ".boxed(" + own(slot) + ")";
+                case 'E', 'B' -> "decode_" + plainMember(field) + "(" + own(slot) + ")";
+                default -> compact(field) || wide(field)
+                        ? "HostedPushNumbers.decimal(" + (wide(field) ? "s()." + plainMember(field) + "_hi, s()." + plainMember(field) + "_lo"
+                        : "s()." + plainMember(field)) + ", " + scale(field) + presented(field) + ")"
+                        : "s()." + plainMember(field);
+            };
+            out.append("case ").append(slot(field)).append(": return ").append(value).append(";\n");
+        }
+        out.append("default: throw new IllegalArgumentException(); } }\n");
+        out.append("public int decimalWord(int slot, long[] out) { switch (slot) {\n");
+        for (var field : fields) {
+            var slot = slotFields.get(field);
+            String member = plainMember(field);
+            if (slot.kind == 'W' || slot.kind == 'H' || slot.kind == 'C' && compact(field)) {
+                String value = slot.kind == 'C' ? "s()." + member : slotValue(field, slot);
+                out.append("case ").append(slot(field)).append(": { long v = ").append(value)
+                        .append("; if (v == HostedPushNumbers.ABSENT) return 1; out[0] = v >> 63; out[1] = v; return 2; }\n");
+            } else if (slot.kind == 'C' && wide(field))
+                out.append("case ").append(slot(field)).append(": { var t = s(); if (t.").append(member)
+                        .append("_hi == HostedPushNumbers.ABSENT_HIGH) return 1; out[0] = t.").append(member)
+                        .append("_hi; out[1] = t.").append(member).append("_lo; return 2; }\n");
+        }
+        out.append("default: return 0; } }\n");
+        out.append("@SuppressWarnings(\"unchecked\") public void restoreField(int slot, Object value) { var t = s(); switch (slot) {\n");
+        for (var field : fields) {
+            var slot = slotFields.get(field);
+            String member = plainMember(field);
+            out.append("case ").append(slot(field)).append(": ");
+            switch (slot.kind) {
+                case 'W' -> out.append(own(slot)).append(" = ").append(restoreField(field)).append(";");
+                case 'H' -> out.append(own(slot)).append(" = ").append(SLOTS).append(".withHalf(").append(own(slot)).append(", ")
+                        .append(slot.high).append(", ").append(restoreField(field)).append(");");
+                case 'I' -> out.append(own(slot)).append(" = ").append(SLOTS).append(".word(HostedPushNumbers.longValue(value));");
+                case 'E' -> out.append(own(slot)).append(" = ").append(SLOTS).append(".withCode(").append(own(slot)).append(", ")
+                        .append(slot.shift).append(", ").append(slot.bits).append(", value == null ? ").append((1 << slot.bits) - 1)
+                        .append(" : ").append(SLOTS).append(".index(NAMES_").append(member).append(", (String) value));");
+                case 'B' -> out.append(own(slot)).append(" = ").append(SLOTS).append(".withCode(").append(own(slot)).append(", ")
+                        .append(slot.shift).append(", ").append(slot.bits).append(", value == null ? 3 : (Boolean) value ? 1 : 0);");
+                default -> out.append(restoreAssignment("t.", field));
+            }
+            out.append(" return;\n");
+        }
+        out.append("default: throw new IllegalArgumentException(); } }\n");
+        out.append("public void restoreWord(int slot, long value) { switch (slot) {\n");
+        for (var field : fields) {
+            var slot = slotFields.get(field);
+            if (slot.kind == 'W') out.append("case ").append(slot(field)).append(": ").append(own(slot)).append(" = value; return;\n");
+            else if (slot.kind == 'H') out.append("case ").append(slot(field)).append(": ").append(own(slot)).append(" = ").append(SLOTS)
+                    .append(".withHalf(").append(own(slot)).append(", ").append(slot.high).append(", value); return;\n");
+            else if (slot.kind == 'C' && compact(field))
+                out.append("case ").append(slot(field)).append(": s().").append(plainMember(field)).append(" = value; return;\n");
+        }
+        out.append("default: throw new IllegalArgumentException(); } }\n");
+        var wideCold = fields.stream().filter(field -> slotFields.get(field).kind == 'C' && wide(field)).toList();
+        if (!wideCold.isEmpty()) {
+            out.append("public void restoreWide(int slot, long high, long low) { var t = s(); switch (slot) {\n");
+            for (var field : wideCold)
+                out.append("case ").append(slot(field)).append(": t.").append(plainMember(field)).append("_hi = high; t.")
+                        .append(plainMember(field)).append("_lo = low; return;\n");
+            out.append("default: throw new IllegalArgumentException(); } }\n");
+            for (boolean high : new boolean[]{true, false}) {
+                out.append("public long wide").append(high ? "High" : "Low").append("(int slot) { switch (slot) {\n");
+                for (var field : wideCold)
+                    out.append("case ").append(slot(field)).append(": return s().").append(plainMember(field))
+                            .append(high ? "_hi" : "_lo").append(";\n");
+                out.append("default: throw new IllegalArgumentException(); } }\n");
+            }
+        }
+        metadata(out, fields, "int", "precision", "0", field -> Integer.toString(precision(field)));
+        metadata(out, fields, "int", "scale", "0", field -> Integer.toString(scale(field)));
+        metadata(out, fields, "boolean", "quantum", "false", field -> Boolean.toString(field.isQuantum()));
+        metadata(out, fields, "int", "arrayOrderSlot", "-1", field -> field.getArrayOrderKey() == null ? "-1"
+                : Integer.toString(slot(field((SppClass) field.getType(), field.getArrayOrderKey()))));
+        out.append("}\n");
     }
 
     // ---- hi/lo lowering of fixed-point expression trees (generator switch: -Dspp.hostedPush.wideObjects=true keeps Int128 objects) ----
@@ -3726,7 +4249,7 @@ public final class HostedPushJava {
         out.append(w.nullable ? "if (" + w.hi + " != " + ABSENT_HIGH + ") " : "")
                 .append("HostedPushNumbers.checkWideHigh(").append(w.hi).append(", ").append(w.lo).append(", ")
                 .append(precision(field)).append(");\n");
-        out.append(owner).append(".write_").append(member(field)).append("(call, ").append(w.hi).append(", ")
+        out.append(owner).append(".write_").append(plainMember(field)).append("(call, ").append(w.hi).append(", ")
                 .append(w.nullable ? w.hi + " == " + ABSENT_HIGH + " ? 0 : " + w.lo : w.lo).append(");\n");
     }
 
@@ -3741,11 +4264,11 @@ public final class HostedPushJava {
         Node result = Node.of(debit ? "subtract" : "add", read, moved);
         if (wide(field)) {
             var w = lower(out, new Node("checked", List.of(result), null, null, precision(field), null));
-            out.append(owner).append(".write_").append(member(field)).append("(call, ").append(w.hi).append(", ")
+            out.append(owner).append(".write_").append(plainMember(field)).append("(call, ").append(w.hi).append(", ")
                     .append(w.lo).append(");\n");
         } else {
             var w = lower(out, result);
-            out.append(owner).append(".write_").append(member(field)).append("(call, ").append(narrowCode(w, limit(field)))
+            out.append(owner).append(".write_").append(plainMember(field)).append("(call, ").append(narrowCode(w, limit(field)))
                     .append(");\n");
         }
     }
