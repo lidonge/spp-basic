@@ -688,7 +688,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         }
         // Only the local journal store holds the current values; a store settled elsewhere (QService) owns them
         // and returns the settled balances itself, so reading the leftover default journal is a wasted round trip.
-        if (!QuantumTransferExecution.usesLocalJournal(store)) {
+        if (!DefaultTransactionManager.getInstance().getQuantumAccessAdapter().locksRepositoryRows()) {
             return;
         }
         for (int position : lockOrder()) {
