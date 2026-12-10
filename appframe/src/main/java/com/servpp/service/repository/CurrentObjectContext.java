@@ -128,7 +128,9 @@ public final class CurrentObjectContext {
                 if (method.getParameterCount() != 0
                         || method.getReturnType() == Void.TYPE
                         || method.getDeclaringClass() == Object.class
-                        || Modifier.isStatic(method.getModifiers())) {
+                        || Modifier.isStatic(method.getModifiers())
+                        // A leaf-typed result (toString, hashCode, scalar getters) is never traversed.
+                        || isLeafType(method.getReturnType())) {
                     continue;
                 }
                 accessors.add(method);
@@ -137,7 +139,7 @@ public final class CurrentObjectContext {
             Class<?> current = type;
             while (current != null && current != Object.class) {
                 for (Field field : current.getDeclaredFields()) {
-                    if (Modifier.isStatic(field.getModifiers())) continue;
+                    if (Modifier.isStatic(field.getModifiers()) || isLeafType(field.getType())) continue;
                     try {
                         field.setAccessible(true);
                     } catch (RuntimeException inaccessible) {
