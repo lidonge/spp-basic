@@ -2780,7 +2780,9 @@ public final class HostedPushJava {
         return field.getArrayDimension() == 0 && precision(field) > 0 && precision(field) <= 38 && !compact(field);
     }
 
-    private String limit(SppLocalVar field) { return "1" + "0".repeat(precision(field)) + "L"; }
+    private String limit(SppLocalVar field) {
+        return precision(field) > 18 ? "Long.MAX_VALUE" : "1" + "0".repeat(precision(field)) + "L";
+    }
 
     private String rounding(SppLocalVar field) {
         if (narrowedScale(field)) return "UNNECESSARY";
@@ -2945,23 +2947,19 @@ public final class HostedPushJava {
         if (words.isEmpty()) return;
         String row = javaType(type);
         for (var field : words)
-            out.append("private static final java.lang.invoke.VarHandle W_").append(member(field)).append(";\n");
-        out.append("static { try { var lookup = java.lang.invoke.MethodHandles.lookup();\n");
-        for (var field : words)
-            out.append("W_").append(member(field)).append(" = lookup.findVarHandle(").append(row).append(".class, \"")
-                    .append(member(field)).append("\", long.class);\n");
-        out.append("} catch (ReflectiveOperationException e) { throw new ExceptionInInitializerError(e); } }\n");
+            out.append("private static final com.servpp.hosted.spi.HostedPushWords.Word W_").append(member(field))
+                    .append(" = com.servpp.hosted.spi.HostedPushWords.word(new ").append(row).append("(), \"").append(member(field)).append("\");\n");
         out.append("public boolean atomicWord(int slot) { switch (slot) {\n");
         for (var field : words) out.append("case ").append(slot(field)).append(": return true;\n");
         out.append("default: return false; } }\n");
         out.append("public long wordVolatile(int slot) { switch (slot) {\n");
         for (var field : words)
-            out.append("case ").append(slot(field)).append(": return (long) W_").append(member(field)).append(".getVolatile(this);\n");
+            out.append("case ").append(slot(field)).append(": return W_").append(member(field)).append(".get(this);\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
         out.append("public boolean casWord(int slot, long expect, long update) { switch (slot) {\n");
         for (var field : words)
             out.append("case ").append(slot(field)).append(": return W_").append(member(field))
-                    .append(".compareAndSet(this, expect, update);\n");
+                    .append(".cas(this, expect, update);\n");
         out.append("default: throw new IllegalArgumentException(); } }\n");
     }
 

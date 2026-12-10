@@ -50,7 +50,8 @@ public class RuleBlock {
 
     public record DecimalRepresentation(int precision, int scale, boolean wide) {
         public DecimalRepresentation {
-            if (precision < 1 || precision > (wide ? 38 : 18) || scale < 0 || scale > precision)
+            // 19 digits for long: the whole 64-bit range (per-field storage only, see declareFieldStorage)
+            if (precision < 1 || precision > (wide ? 38 : 19) || scale < 0 || scale > precision)
                 throw new IllegalArgumentException("Decimal dimensions do not fit the declared representation.");
         }
     }
@@ -67,7 +68,8 @@ public class RuleBlock {
     /**
      * A-313: per-field 64-bit storage chosen by the APP ({@code decimal Type.field, ... as long(P,S);}). The business
      * declaration is unchanged; the hosted code stores the field as one long at scale S and rejects any value that
-     * does not fit P digits at that scale, or that would need rounding there, with DECIMAL_OVERFLOW.
+     * does not fit P digits at that scale, or that would need rounding there, with DECIMAL_OVERFLOW. P = 19 means
+     * the whole long range (|unscaled| < 2^63 - 1).
      */
     private final Map<String, DecimalRepresentation> fieldStorage = new java.util.LinkedHashMap<>();
 
@@ -84,6 +86,8 @@ public class RuleBlock {
     }
 
     public void declareDecimal(DecimalRepresentation representation, boolean defaultType) {
+        if (!representation.wide() && representation.precision() > 18)
+            throw new IllegalArgumentException("Decimal dimensions do not fit the declared representation.");
         if (defaultType) {
             if (decimalDefault != null) throw new IllegalArgumentException("Duplicate default decimal representation.");
             decimalDefault = representation;
