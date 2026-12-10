@@ -40,11 +40,15 @@ public final class HostedPushJava {
     private record SplitInfo(List<SppLocalVar> parameters, PushSchedulePlan plan, Map<String, SppLocalVar> scope) { }
     private final Map<String, SplitInfo> splitInfo = new LinkedHashMap<>();
     private final Map<String, Integer> splitCarry = new LinkedHashMap<>();
+    private final Set<String> publishableBook = new java.util.HashSet<>();
     private boolean bookDispatch;
     private final StringBuilder entryText = new StringBuilder();
     /** Entry transfer fields as "Type_slot": the credited ones and the debited ones, and their member names. */
     private final java.util.Map<String, String> entryCredits = new LinkedHashMap<>();
     private final java.util.Set<String> entryDebits = new java.util.HashSet<>();
+    /** Selected clearing fields (spp.hostedPush.entryCells) that entry transfers debit or credit. */
+    private final java.util.Map<String, String> entryDebitMembers = new LinkedHashMap<>();
+    private final java.util.Set<String> clearingCredits = new java.util.HashSet<>();
     private final Map<String, String> numbers = new LinkedHashMap<>();
     private final Map<SppLocalVar, WideLocal> wideLocals = new java.util.IdentityHashMap<>();
     private Set<SppLocalVar> assignedLocals = Set.of();
@@ -155,6 +159,7 @@ public final class HostedPushJava {
         var splitText = new StringBuilder();
         var entryDispatch = new StringBuilder();
         var bookDispatchText = new StringBuilder();
+        var publishDispatch = new StringBuilder();
         var splitNames = new StringBuilder();
         for (var split : splitCarry.keySet()) {
             var info = splitInfo.get(split);
@@ -167,6 +172,9 @@ public final class HostedPushJava {
             splitNames.append("if (").append(quote(split)).append(".equals(service)) return true;\n");
             entryDispatch.append("if (").append(quote(split)).append(".equals(service)) return entry_")
                     .append(javaName(split)).append("(").append(args).append(");\n");
+            if (publishableBook.contains(split))
+                publishDispatch.append("if (").append(quote(split)).append(".equals(service)) { book_")
+                        .append(javaName(split)).append("(").append(args).append(", carry); return true; }\n");
             bookDispatchText.append("if (").append(quote(split)).append(".equals(service)) {\n");
             bookDispatch = true;
             dispatch(bookDispatchText, info.parameters(), info.plan(), info.scope());
@@ -180,6 +188,15 @@ public final class HostedPushJava {
                     .append(entryDispatch).append("throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n")
                     .append("    public void executeBook(String service, Object[] arguments, Object[] carry, HostedPushInvocation call) {\n")
                     .append(bookDispatchText).append("throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n");
+            if (!publishDispatch.isEmpty()) {
+                splitText.append("    public boolean publishesBook(String service) {\n");
+                for (var service : splitCarry.keySet())
+                    if (publishableBook.contains(service))
+                        splitText.append("if (").append(quote(service)).append(".equals(service)) return true;\n");
+                splitText.append("return false;\n}\n")
+                        .append("    public boolean publishBook(String service, Object[] arguments, Object[] carry, HostedPushInvocation call) {\n")
+                        .append(publishDispatch).append("return false;\n}\n");
+            }
         }
         var retiring = retirementTypes();
         var retirement = retirementMethods(retiring);
@@ -275,6 +292,8 @@ public final class HostedPushJava {
                 }
             }
             boolean first = step == plan.steps().get(0);
+            if (bookDispatch && first && publishableBook.contains(step.service().getFuncName()))
+                out.append("if (!call.bookPublished()) ");
             out.append(bookDispatch && first ? "book_" : "run_").append(javaName(step.service().getFuncName())).append("(call");
             for (String name : step.arguments()) out.append(", ").append(variable(name, false));
             out.append(bookDispatch && first ? ", carry);\n" : ");\n");
@@ -2164,6 +2183,9 @@ public final class HostedPushJava {
         String debitKey = debitType + "_" + slot(debit);
         String creditKey = creditType + "_" + slot(credit);
         entryDebits.add(debitKey);
+        if (ENTRY_CELLS.contains(debit.getParent().getName() + "." + debit.getName()))
+            entryDebitMembers.putIfAbsent(debitKey, member(debit));
+        if (ENTRY_CELLS.contains(credit.getParent().getName() + "." + credit.getName())) clearingCredits.add(creditKey);
         entryCredits.putIfAbsent(creditKey, member(credit));
         String name = "entry_" + plain;
         String declaration = "private static void " + name + "(HostedPushInvocation call, " + debitType
@@ -2174,8 +2196,9 @@ public final class HostedPushJava {
                 .append("if (HostedPushNumbers.transferSign(high, low) != 0")
                 .append(sameSlot ? " && source != target" : "").append(") call.atomicTransfer(source, ")
                 .append(slot(debit)).append(", target, ").append(slot(credit)).append(", high, low, ")
-                .append(precision(debit)).append(", ").append(precision(credit)).append(", @@CREDITCELL:")
-                .append(creditKey).append("@@);\n}\n");
+                .append(precision(debit)).append(", ").append(precision(credit)).append(", ")
+                .append(ENTRY_CELLS.isEmpty() ? "" : "@@DEBITCELL:" + debitKey + "@@, ")
+                .append("@@CREDITCELL:").append(creditKey).append("@@);\n}\n");
         if (decimalDefault == null)
             helpers.append(declaration).append("BigDecimal decimal) { ").append(plain)
                     .append("(call, source, target, decimal); }\n");
@@ -2202,11 +2225,22 @@ public final class HostedPushJava {
         }
         String text = scanned.toString();
         for (var credit : entryCredits.entrySet()) {
-            boolean cell = !entryDebits.contains(credit.getKey()) && !text.contains(credit.getValue());
+            // a selected clearing field that no entry code reads is a signed cell; otherwise credit-only, as before
+            boolean cell = (clearingCredits.contains(credit.getKey()) || !entryDebits.contains(credit.getKey()))
+                    && !text.contains(credit.getValue());
             String token = "@@CREDITCELL:" + credit.getKey() + "@@";
             int at;
             while ((at = helpers.indexOf(token)) >= 0) helpers.replace(at, at + token.length(), Boolean.toString(cell));
         }
+        for (var debit : entryDebitMembers.entrySet()) {
+            boolean cell = !text.contains(debit.getValue());
+            String token = "@@DEBITCELL:" + debit.getKey() + "@@";
+            int at;
+            while ((at = helpers.indexOf(token)) >= 0) helpers.replace(at, at + token.length(), Boolean.toString(cell));
+        }
+        // every other debit side stays on the row
+        int at;
+        while ((at = helpers.indexOf("@@DEBITCELL:")) >= 0) helpers.replace(at, helpers.indexOf("@@", at + 2) + 2, "false");
     }
 
     private void resolveSharedTransfers() {
@@ -2266,6 +2300,14 @@ public final class HostedPushJava {
             }
         }
         if (pieces.stream().noneMatch(Piece::book) || pieces.stream().allMatch(Piece::book)) return;
+        // A book publication consists of a price-level lookup/create, its item append and the owner's fresh append.
+        // Other split shapes continue to run their book part on the matching thread.
+        var book = pieces.stream().filter(Piece::book).map(Piece::text).toList();
+        if (carry.size() == 1 && book.size() == 4 && book.get(0).contains(" = lookup_")
+                && book.get(1).contains("call.appendWord(") && book.get(1).contains(", true, true);")
+                && book.get(2).contains("call.appendWord(") && book.get(2).contains(", false, true);")
+                && book.get(3).contains("call.append(") && book.get(3).contains(", null, false, true);"))
+            publishableBook.add(service.getFuncName());
         String methodName = javaName(service.getFuncName());
         out.append("private static Object[] entry_").append(methodName).append("(HostedPushInvocation call").append(parameters).append(") {\n");
         for (var piece : pieces) if (!piece.book()) out.append(piece.text());
@@ -2275,17 +2317,24 @@ public final class HostedPushJava {
         for (int i = 0; i < carry.size(); i++)
             out.append(carryType.get(carry.get(i))).append(" ").append(carry.get(i)).append(" = (")
                     .append(carryType.get(carry.get(i))).append(") carry[").append(i).append("];\n");
-        for (var piece : pieces) if (piece.book()) out.append(piece.text());
+        boolean publishes = publishableBook.contains(service.getFuncName());
+        for (var piece : pieces) {
+            if (!piece.book()) continue;
+            out.append(publishes && piece.text().equals(book.getFirst())
+                    ? piece.text().replace(" = lookup_", " = call.publishingBook() ? null : lookup_")
+                    : piece.text());
+        }
         var typed = new ArrayList<>(scope.entrySet());
         boolean retires = typed.stream().anyMatch(parameter -> parameter.getValue().getType() instanceof SppClass type
                 && participant(type) && mayRetire(type, new java.util.HashSet<>()));
+        if (retires && publishes) out.append("if (!call.publishingBook()) {\n");
         if (retires) out.append("if (call.fast()) call.retireWritten(); else {\ncall.beginRetirement();\n");
         for (var parameter : typed) {
             if (parameter.getValue().getType() instanceof SppClass type && participant(type)
                     && mayRetire(type, new java.util.HashSet<>()))
                 out.append("retire_").append(javaName(type.getName())).append("(call, ").append(parameter.getKey()).append(");\n");
         }
-        if (retires) out.append("}\n");
+        if (retires) out.append(publishes ? "}\n}\n" : "}\n");
         out.append("}\n");
         splitCarry.put(service.getFuncName(), carry.size());
     }
@@ -2916,6 +2965,16 @@ public final class HostedPushJava {
 
     private static final boolean INLINE_MULTIPLY = Boolean.parseBoolean(System.getProperty("spp.hostedPush.inlineMultiply", "false"));
     private static final boolean WIDE_OBJECTS = Boolean.getBoolean("spp.hostedPush.wideObjects");
+    /**
+     * A-241/A-313 concurrency option, selected per field by configuration (default: none, credit-only cells as
+     * before): a comma list of Type.field clearing fields, e.g. MarketAccount.cash. A selected field that no entry
+     * code reads is accumulated in per-caller signed cells for debits and credits alike, so it is no single write point
+     * for all callers. Select only fields that no request frame ever bounds: a bound is checked against the row, which
+     * does not include other callers' unfolded cells.
+     */
+    private static final java.util.Set<String> ENTRY_CELLS = java.util.Arrays.stream(
+            System.getProperty("spp.hostedPush.entryCells", "").split("\\s*,\\s*"))
+            .filter(name -> !name.isEmpty()).collect(java.util.stream.Collectors.toUnmodifiableSet());
 
     private record Node(String op, List<Node> kids, String a, String b, int n, String mode) {
         static Node of(String op, String a, String b) { return new Node(op, List.of(), a, b, 0, null); }

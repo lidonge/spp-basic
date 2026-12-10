@@ -200,8 +200,10 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
             boolean useBudget = incoming.tif == TimeInForce.FOK_BUDGET;
             BigDecimal budgetLeft = incoming.budget;
             BigDecimal avail = 0;
+            BigDecimal need = abs(incoming.qty);
             if (incoming.side == OrderSide.BUY) {
                 for (BookQueue al : market.asks[price <= incoming.price]) {
+                    if (avail >= need) { break; }
                     for (QueueItem ask : al.items) {
                         BigDecimal availableQty = ask.qty;
                         if (useBudget) {
@@ -209,10 +211,12 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
                             budgetLeft -= availableQty * al.price;
                         }
                         avail += availableQty;
+                        if (avail >= need) { break; }
                     }
                 }
             } else {
                 for (BookQueue bl : -market.bids[price >= incoming.price]) {
+                    if (avail >= need) { break; }
                     for (QueueItem bid : bl.items) {
                         BigDecimal availableQty = -bid.qty;
                         if (useBudget) {
@@ -220,10 +224,10 @@ quantum update reconcile(Market, MarketAccount, MatchReport) {
                             budgetLeft -= availableQty * bl.price;
                         }
                         avail += availableQty;
+                        if (avail >= need) { break; }
                     }
                 }
             }
-            BigDecimal need = abs(incoming.qty);
             if (avail < need) {
                 Remainder killed = new Remainder();
                 killed.orderId = incoming.orderId;
