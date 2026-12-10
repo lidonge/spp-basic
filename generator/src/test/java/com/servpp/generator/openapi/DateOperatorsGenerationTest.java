@@ -19,43 +19,43 @@ public class DateOperatorsGenerationTest {
                 String text; decimal(12,0) amount;
             }
             atomic calculate shift(Cal) {
-                Cal.shifted = Cal.start + 5 days;
-                Cal.back = Cal.start - 1 day;
-                Cal.later = Cal.start + 1 month + 1 year;
-                Cal.count = Cal.count + 0;
+                cal.shifted = cal.start + 5 days;
+                cal.back = cal.start - 1 day;
+                cal.later = cal.start + 1 month + 1 year;
+                cal.count = cal.count + 0;
             }
             atomic calculate spans(Cal) {
-                Cal.whole = (Cal.finish - Cal.start) / 1 day;
-                Cal.months = (Cal.finish - Cal.start) / 1 month;
-                Cal.years = (Cal.finish - Cal.start) / 2 years;
+                cal.whole = (cal.finish - cal.start) / 1 day;
+                cal.months = (cal.finish - cal.start) / 1 month;
+                cal.years = (cal.finish - cal.start) / 2 years;
             }
             atomic calculate compare(Cal) {
-                Cal.same = Cal.start == Cal.finish;
-                Cal.differs = Cal.start != Cal.finish;
-                Cal.before = Cal.start < Cal.finish;
-                Cal.sameAsNull = Cal.third == null;
-                Cal.text = "on " + Cal.start;
+                cal.same = cal.start == cal.finish;
+                cal.differs = cal.start != cal.finish;
+                cal.before = cal.start < cal.finish;
+                cal.sameAsNull = cal.third == null;
+                cal.text = "on " + cal.start;
             }
             atomic calculate range(Cal) {
-                Cal.inside = Cal.third in [Cal.start, Cal.finish];
+                cal.inside = cal.third in [cal.start, cal.finish];
             }
             atomic calculate parts(Cal) {
-                Cal.year = Cal.start.year;
-                Cal.month = Cal.start.month;
-                Cal.day = Cal.start.day;
-                Cal.weekDay = Cal.start.dayOfWeek;
-                Cal.yearDay = Cal.start.dayOfYear;
-                Cal.leap = Cal.start.isLeapYear;
-                Cal.monthDays = Cal.start.daysInMonth;
-                Cal.monthLast = Cal.start.monthEnd;
-                Cal.firstOfMonth = Cal.start.monthStart;
-                Cal.firstOfYear = Cal.start.yearStart;
-                Cal.lastOfYear = Cal.start.yearEnd;
-                Cal.tomorrowDays = (Cal.start + 1 day).daysInMonth;
+                cal.year = cal.start.year;
+                cal.month = cal.start.month;
+                cal.day = cal.start.day;
+                cal.weekDay = cal.start.dayOfWeek;
+                cal.yearDay = cal.start.dayOfYear;
+                cal.leap = cal.start.isLeapYear;
+                cal.monthDays = cal.start.daysInMonth;
+                cal.monthLast = cal.start.monthEnd;
+                cal.firstOfMonth = cal.start.monthStart;
+                cal.firstOfYear = cal.start.yearStart;
+                cal.lastOfYear = cal.start.yearEnd;
+                cal.tomorrowDays = (cal.start + 1 day).daysInMonth;
             }
             atomic calculate amounts(Cal) {
-                Date base = Cal.start;
-                Cal.shifted = base + Cal.amount days;
+                Date base = cal.start;
+                cal.shifted = base + cal.amount days;
             }
             """;
 
@@ -177,14 +177,14 @@ public class DateOperatorsGenerationTest {
                 domain billing;
                 Role T short t { Date a; Date b; decimal(12,2) amount; decimal(12,2) total; int count; String note; }
                 atomic calculate f(T) {
-                    Date d = T.a + 1 day;
-                    decimal(12,2) x = T.amount;
-                    int n = T.count;
-                    String s = T.note;
-                    T.b = d;
-                    T.total = x;
-                    T.count = n + 1;
-                    T.note = s;
+                    Date d = t.a + 1 day;
+                    decimal(12,2) x = t.amount;
+                    int n = t.count;
+                    String s = t.note;
+                    t.b = d;
+                    t.total = x;
+                    t.count = n + 1;
+                    t.note = s;
                 }
                 """);
         SppProject project = new SppProject();
