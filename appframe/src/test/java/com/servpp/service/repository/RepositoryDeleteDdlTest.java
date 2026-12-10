@@ -38,7 +38,7 @@ public class RepositoryDeleteDdlTest {
                 try { return mapper.writeValueAsString(value); } catch(Exception e) { throw new IllegalStateException(e); }
             });
             String properties="tables=STORED_RECORD\ntable.STORED_RECORD.businessType=Stored\n"
-                +"table.STORED_RECORD.category=roles\ntable.STORED_RECORD.columns=id,region,amount\n"
+                +"table.STORED_RECORD.category=roles\ntable.STORED_RECORD.concurrency=snapshot\ntable.STORED_RECORD.columns=id,region,amount\n"
                 +"table.STORED_RECORD.primaryKeys=id,region\n"
                 +"table.STORED_RECORD.column.id.type=VARCHAR\ntable.STORED_RECORD.column.id.objectBacked=true\n"
                 +"table.STORED_RECORD.column.region.type=VARCHAR\ntable.STORED_RECORD.column.region.objectBacked=true\n"
@@ -153,7 +153,7 @@ public class RepositoryDeleteDdlTest {
             statement.execute("CREATE TABLE precise_record(id DECIMAL(38,20) PRIMARY KEY,amount BIGINT)");
         }
         String properties="tables=PRECISE_RECORD\ntable.PRECISE_RECORD.businessType=Precise\n"
-                +"table.PRECISE_RECORD.category=roles\ntable.PRECISE_RECORD.columns=id,amount\n"
+                +"table.PRECISE_RECORD.category=roles\ntable.PRECISE_RECORD.concurrency=snapshot\ntable.PRECISE_RECORD.columns=id,amount\n"
                 +"table.PRECISE_RECORD.primaryKeys=id\ntable.PRECISE_RECORD.column.id.type=DECIMAL\n"
                 +"table.PRECISE_RECORD.column.id.objectBacked=true\ntable.PRECISE_RECORD.column.amount.type=BIGINT\n"
                 +"table.PRECISE_RECORD.column.amount.objectBacked=true\n";

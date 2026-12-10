@@ -131,7 +131,8 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                     properties.getProperty("table." + normalizedName + ".queryService", ""),
                     parseList(properties.getProperty("table." + normalizedName + ".snapshotFacts", ""), "snapshot facts"),
                     indexNames.stream().filter(index -> parseBoolean(properties,
-                            "table." + normalizedName + ".index." + index + ".unique", false)).toList()));
+                            "table." + normalizedName + ".index." + index + ".unique", false)).toList(),
+                    !primaryKeys.isEmpty() && concurrencyVersioned(properties, normalizedName)));
         }
         Map<String,RoleStorage> roles = new LinkedHashMap<>();
         for (Table table : tables) {
@@ -167,6 +168,14 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                         .filter(value -> !value.isBlank()).map(value -> parseList(value,"role variant")).toList()));
         }
         return new AppDdlCatalog(tables, roles, policy(properties, "propertyTracking"), policy(properties, "optimisticConcurrency"));
+    }
+
+    /** APP key {@code concurrency}: {@code version} (default) keeps a version column; {@code snapshot} keeps the snapshot image. */
+    private static boolean concurrencyVersioned(Properties properties, String table) {
+        String value = properties.getProperty("table." + table + ".concurrency", "version").trim();
+        if (value.equals("version")) return true;
+        if (value.equals("snapshot")) return false;
+        throw new IllegalStateException("APP DDL table " + table + " concurrency must be version or snapshot, but was " + value);
     }
 
     private static void safeRoleStorageIdentifier(String value) {
@@ -294,7 +303,20 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                         List<String> objectBackedPrimaryKeys, List<String> platformPrimaryKeys,
                         List<String> objectBackedIndexPaths, List<String> platformIndexPaths,
                         List<String> platformColumns, List<String> excludedFacts, String queryService, List<String> snapshotFacts,
-                        List<String> uniqueIndexNames) {
+                        List<String> uniqueIndexNames, boolean versioned) {
+        /** Name of the platform column that carries the row version of a {@code versioned} table (APP default, A-370). */
+        public static final String VERSION_COLUMN = "spp_version";
+        public Table(String name, String category, String businessType,
+                     List<String> primaryKeys, List<String> indexes, List<String> indexNames,
+                     List<String> businessCredentialColumns, Map<String,List<String>> indexPathsByName,
+                     List<Column> columns, List<String> objectBackedPrimaryKeys, List<String> platformPrimaryKeys,
+                     List<String> objectBackedIndexPaths, List<String> platformIndexPaths, List<String> platformColumns,
+                     List<String> excludedFacts, String queryService, List<String> snapshotFacts,
+                     List<String> uniqueIndexNames) {
+            this(name,category,businessType,primaryKeys,indexes,indexNames,businessCredentialColumns,indexPathsByName,
+                    columns,objectBackedPrimaryKeys,platformPrimaryKeys,objectBackedIndexPaths,platformIndexPaths,
+                    platformColumns,excludedFacts,queryService,snapshotFacts,uniqueIndexNames,false);
+        }
         public Table(String name, String category, String businessType,
                      List<String> primaryKeys, List<String> indexes, List<String> indexNames,
                      List<String> businessCredentialColumns, Map<String,List<String>> indexPathsByName,
