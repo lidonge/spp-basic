@@ -28,6 +28,15 @@ public class RuleBlock {
     public StringCollation getStringCollation() { return stringCollation; }
     public void setStringCollation(StringCollation value) { stringCollation = value; }
 
+    private String scenarioPath;
+    /** {@code generic} turns the generated straight-line scenario path off; null/{@code straight} keeps it on. */
+    public boolean isStraightScenarioPath() { return !"generic".equals(scenarioPath); }
+    public void setScenarioPath(String mode) {
+        if (!mode.equals("generic") && !mode.equals("straight")) throw new IllegalArgumentException("scenarioPath must be generic or straight");
+        if (scenarioPath != null) throw new IllegalArgumentException("Duplicate scenarioPath policy");
+        scenarioPath = mode;
+    }
+
     private final Map<String, Boolean> systemServiceSwitches = new java.util.LinkedHashMap<>();
     public boolean isSystemServiceEnabled(String name) { return systemServiceSwitches.getOrDefault(name, true); }
     public void setSystemServiceEnabled(String name, boolean enabled) {

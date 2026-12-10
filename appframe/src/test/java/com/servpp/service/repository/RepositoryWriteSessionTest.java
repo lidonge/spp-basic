@@ -87,6 +87,7 @@ public class RepositoryWriteSessionTest {
         var properties = new java.util.Properties();
         properties.setProperty("tables", "inventory");
         properties.setProperty("table.inventory.category", "roles");
+        properties.setProperty("table.inventory.concurrency", "snapshot");
         properties.setProperty("table.inventory.businessType", "Inventory");
         properties.setProperty("table.inventory.primaryKeys", "store_name,goods_sku");
         properties.setProperty("table.inventory.columns", "store_name,goods_sku,available");

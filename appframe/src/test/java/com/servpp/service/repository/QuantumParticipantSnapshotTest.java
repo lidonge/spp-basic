@@ -35,6 +35,7 @@ public class QuantumParticipantSnapshotTest {
         mapping.setProperty("table.ACCOUNTS.businessType", "Account");
         mapping.setProperty("table.ACCOUNTS.primaryKeys", "code");
         mapping.setProperty("table.ACCOUNTS.columns", "code");
+        mapping.setProperty("table.ACCOUNTS.concurrency", "snapshot");
         mapping.setProperty("table.ACCOUNTS.column.code.type", "VARCHAR");
         var source = new DriverManagerJdbcDataSource("org.h2.Driver",
                 "jdbc:h2:mem:external_quantum_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null);

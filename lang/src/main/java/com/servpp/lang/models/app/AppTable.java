@@ -34,6 +34,12 @@ public class AppTable extends Annotation implements INamedObject{
     private final Map<String, String> mappedStorageModes = new LinkedHashMap<>();
     public Map<String, String> getMappedStorageModes() { return mappedStorageModes; }
 
+    private String concurrency;
+    /** {@code version} (default, null) or {@code snapshot}: how concurrent writers are detected on this table. */
+    public String getConcurrency() { return concurrency; }
+    public void setConcurrency(String value) { concurrency = value; }
+    public boolean isVersioned() { return !"snapshot".equals(concurrency); }
+
     private boolean independentIdentity;
     private String performerTable;
     public boolean isIndependentIdentity() { return independentIdentity; }

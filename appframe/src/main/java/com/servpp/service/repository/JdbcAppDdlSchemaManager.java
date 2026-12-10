@@ -26,6 +26,9 @@ public class JdbcAppDdlSchemaManager {
             Statement statement = connection.createStatement()) {
             for (AppDdlCatalog.Table table : catalog.tables()) {
                 statement.execute(SqlDialect.adapt(connection, createTableSql(table, catalog)));
+                if (table.versioned())
+                    statement.execute("alter table " + safeIdentifier(table.name(), "APP DDL table") + " add column if not exists "
+                            + AppDdlCatalog.Table.VERSION_COLUMN + " bigint default 0 not null");
                 for (String indexSql : createIndexSql(table)) {
                     statement.execute(indexSql);
                 }
@@ -44,6 +47,7 @@ public class JdbcAppDdlSchemaManager {
             String nullable = column.nullable() || table.primaryKeys().contains(column.name()) ? "" : " not null";
             definitions.add(columnName + " " + sqlType(column) + nullable);
         }
+        if (table.versioned()) definitions.add(AppDdlCatalog.Table.VERSION_COLUMN + " bigint default 0 not null");
         var role = catalog.roleStorage().get(table.businessType());
         if (role != null && role.performerTable().isBlank())
             for (var performer : role.performers())

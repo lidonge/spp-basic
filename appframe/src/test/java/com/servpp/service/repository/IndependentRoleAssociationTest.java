@@ -51,7 +51,7 @@ public class IndependentRoleAssociationTest {
         p.setProperty("table.EXTENSIONS.category","contracts");p.setProperty("table.EXTENSIONS.businessType","Extension");
         p.setProperty("table.EXTENSIONS.primaryKeys","trial_buyer_accountrowid,number");p.setProperty("table.EXTENSIONS.columns","trial_buyer_accountrowid,number,months");
         p.setProperty("table.EXTENSIONS.column.trial_buyer_accountrowid.type","VARCHAR");p.setProperty("table.EXTENSIONS.column.number.type","INTEGER");p.setProperty("table.EXTENSIONS.column.months.type","INTEGER");
-        if(referenceOnly)p.setProperty("table.REGISTRATIONS.queryService","findRegistration");
+        if(referenceOnly){p.setProperty("table.REGISTRATIONS.queryService","findRegistration");for(String t:new String[]{"ACCOUNTS","AGREEMENTS","REGISTRATIONS","EXTENSIONS"})p.setProperty("table."+t+".concurrency","snapshot");}
         var physical=new Properties();
         p.forEach((key,value)->physical.setProperty(key.toString().replace("holder_accountrowid",foreignKey()).replace("accountRowId",platformKey),value.toString().replace("holder_accountrowid",foreignKey()).replace("accountRowId",platformKey)));
         return AppDdlCatalog.fromProperties(physical);

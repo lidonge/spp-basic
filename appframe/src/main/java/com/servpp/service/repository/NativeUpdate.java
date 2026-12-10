@@ -3,7 +3,12 @@ package com.servpp.service.repository;
 import java.util.*;
 
 /** APP-mapped native columns, after ownership filtering and snapshot revision CAS. */
-public record NativeUpdate(String table, List<Value> assignments, List<Value> keys, Set<String> selectedPaths) {
+public record NativeUpdate(String table, List<Value> assignments, List<Value> keys, Set<String> selectedPaths, Long expectedVersion) {
+    /** The column that carries the row version of a version-column table (A-370). */
+    public static final String VERSION_COLUMN = "spp_version";
+    public NativeUpdate(String table, List<Value> assignments, List<Value> keys, Set<String> selectedPaths) {
+        this(table, assignments, keys, selectedPaths, null);
+    }
     public record Value(String column, Object value) {
         public Value { identifier(column); }
     }
@@ -24,12 +29,16 @@ public record NativeUpdate(String table, List<Value> assignments, List<Value> ke
             throw new IllegalArgumentException("NATIVE_UPDATE_IDENTIFIER_INVALID");
     }
     public List<Value> parameters() {
-        var values = new ArrayList<>(assignments); values.addAll(keys); return List.copyOf(values);
+        var values = new ArrayList<>(assignments); values.addAll(keys);
+        if (expectedVersion != null) values.add(new Value(VERSION_COLUMN, expectedVersion));
+        return List.copyOf(values);
     }
     /** Identifiers are APP-mapped; each fact remains a separately bound parameter. */
     public String sql() {
         return "update " + SqlIdentifiers.render(table) + " set " + assignments.stream().map(value -> SqlIdentifiers.render(value.column())+"=?")
-                .collect(java.util.stream.Collectors.joining(",")) + " where "
-                + keys.stream().map(value -> SqlIdentifiers.render(value.column())+"=?").collect(java.util.stream.Collectors.joining(" and "));
+                .collect(java.util.stream.Collectors.joining(","))
+                + (expectedVersion == null ? "" : "," + VERSION_COLUMN + "=" + VERSION_COLUMN + "+1") + " where "
+                + keys.stream().map(value -> SqlIdentifiers.render(value.column())+"=?").collect(java.util.stream.Collectors.joining(" and "))
+                + (expectedVersion == null ? "" : " and " + VERSION_COLUMN + "=?");
     }
 }

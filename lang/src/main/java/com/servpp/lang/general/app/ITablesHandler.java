@@ -92,6 +92,14 @@ public interface ITablesHandler extends IApplicationHandler {
             logSppError(ctx, "Independent identity requires one APP-only primary key on an entity or role table.");
     }
 
+    @Override default void enterConcurrencyDefine(AppParser.ConcurrencyDefineContext ctx) { }
+    @Override default void exitConcurrencyDefine(AppParser.ConcurrencyDefineContext ctx) {
+        AppTable table = getLastAppTable();
+        String mode = ctx.value.getText();
+        if (!mode.equals("version") && !mode.equals("snapshot")) logSppError(ctx, "Table concurrency must be version or snapshot.");
+        else if (table.getConcurrency() != null) logSppError(ctx, "Duplicate concurrency declaration.");
+        else table.setConcurrency(mode);
+    }
     @Override default void enterRoleIdentityDefine(AppParser.RoleIdentityDefineContext ctx) { }
     @Override default void enterPerformerStorageDefine(AppParser.PerformerStorageDefineContext ctx) { }
     @Override default void exitRoleIdentityDefine(AppParser.RoleIdentityDefineContext ctx) {

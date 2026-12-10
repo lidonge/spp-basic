@@ -126,6 +126,7 @@ annotatableRule
     | blankPolicy
     | stringCollation
     | propertyTrackingPolicy
+    | scenarioPathPolicy
     | systemServices
     | technicalServices
     | serviceInterception
@@ -214,6 +215,11 @@ stringCollation
 
 propertyTrackingPolicy
     : {getCurrentToken().getText().equals("propertyTracking")}? Identifier ':' BooleanLiteral ';'
+    ;
+
+/** Kill switch of the generated straight-line scenario path: {@code scenarioPath: generic;} keeps the generic runtime path. */
+scenarioPathPolicy
+    : {getCurrentToken().getText().equals("scenarioPath")}? Identifier ':' value=Identifier ';'
     ;
 
 ordinaryUpdateScheduling : 'ordinaryUpdates' ':' Identifier ';';
@@ -337,10 +343,13 @@ annotateTableDefine
     ;
 
 tableDefine
-    : 'table' Identifier  '(' identifyList ')' '{' (columnDefine | keyDefine | autoNumberDefine | roleStorageDefine | roleIdentityDefine | performerStorageDefine)* '}'
+    : 'table' Identifier  '(' identifyList ')' '{' (columnDefine | keyDefine | autoNumberDefine | roleStorageDefine | roleIdentityDefine | performerStorageDefine | concurrencyDefine)* '}'
     ;
 
 roleIdentityDefine : 'identity' 'independent' ';';
+
+/** Per-table concurrency control: {@code concurrency: snapshot;} keeps the snapshot image; the default is a version column. */
+concurrencyDefine : {getCurrentToken().getText().equals("concurrency")}? Identifier ':' value=Identifier ';';
 
 performerStorageDefine : 'performers' ('inline' | 'in' Identifier) ';';
 
