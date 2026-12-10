@@ -82,6 +82,8 @@ public class JdbcAppDdlObjectTableWriter {
             boolean same;
             if (column.json(table)) {
                 same = ParticipantSnapshotJson.matches(previous, (String)actual);
+            } else if (actual instanceof java.sql.Date || actual instanceof LocalDate) {
+                same = java.util.Objects.equals(storedDate(previous), storedDate(actual));
             } else {
                 Object normalized = normalizeJdbcValue(previous);
                 if (normalized != null && actual instanceof Number number) {
@@ -627,6 +629,18 @@ public class JdbcAppDdlObjectTableWriter {
 
     private String normalized(String value) {
         return value == null ? "" : value.replace("_", "").toLowerCase(Locale.ROOT);
+    }
+
+    /** A stored image may hold a Date as ISO text or as Jackson's [year, month, day] array; compare it as a date. */
+    private static LocalDate storedDate(Object value) {
+        if (value instanceof LocalDate date) return date;
+        if (value instanceof java.sql.Date date) return date.toLocalDate();
+        if (value instanceof List<?> parts && parts.size() == 3 && parts.stream().allMatch(Number.class::isInstance))
+            return LocalDate.of(((Number)parts.get(0)).intValue(), ((Number)parts.get(1)).intValue(), ((Number)parts.get(2)).intValue());
+        if (value instanceof String text) {
+            try { return LocalDate.parse(text); } catch (java.time.format.DateTimeParseException invalid) { return null; }
+        }
+        return null;
     }
 
     private Object normalizeJdbcValue(Object value) {
