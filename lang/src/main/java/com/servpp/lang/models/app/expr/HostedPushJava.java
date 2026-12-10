@@ -1052,8 +1052,7 @@ public final class HostedPushJava {
         var field = array.field;
         if (field == null) return array.owner + ".append(" + value + ");";
         if (freshSingle(field))
-            return "if (" + array.owner + "." + freshMember(field) + " != null) throw new IllegalStateException(\"PUSH_FRESH_NOT_SINGLE\"); "
-                    + "call.writeField(" + array.owner + ", " + freshSlot(field) + ", " + value + ");";
+            return "call.append(" + array.owner + ", " + freshSlot(field) + ", " + value + ", null, false, true);";
         String key = field.getArrayOrderKey();
         var keyField = key == null ? null : field((SppClass) field.getType(), key);
         String order = key == null ? "null" : wide(keyField) ? boxedWide(value, keyField)
