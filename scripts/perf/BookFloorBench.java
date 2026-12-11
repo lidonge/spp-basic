@@ -251,10 +251,100 @@ public final class BookFloorBench {
         }
     }
 
+    /**
+     * Generic ordered map from a long key to a FIFO of fixed-width long records. Records are addressed by word index in the
+     * key's ring; the primitive accessors let a generated loop keep ring, head and tail in locals. Width is 1 << shift words.
+     */
+    static final class RecordLadder {
+        final long[][] rings;
+        final int[] head, tail;
+        final long[] live;
+        final int shift;
+        RecordLadder(int slots, int shift) {
+            rings = new long[slots][];
+            head = new int[slots];
+            tail = new int[slots];
+            live = new long[(slots + 63) / 64];
+            this.shift = shift;
+        }
+        /** Reserve a record at the tail of the key's FIFO; returns its first word index in {@link #words}. */
+        int append(int key) {
+            long[] ring = rings[key];
+            if (ring == null) ring = rings[key] = new long[64 << shift];
+            int capacity = ring.length >> shift;
+            int count = tail[key] - head[key];
+            if (count == capacity) {
+                long[] bigger = new long[ring.length * 2];
+                for (int i = 0; i < count; i++) System.arraycopy(ring, ((head[key] + i) & (capacity - 1)) << shift, bigger, i << shift, 1 << shift);
+                rings[key] = ring = bigger;
+                head[key] = 0;
+                tail[key] = count;
+                capacity *= 2;
+            }
+            live[key >> 6] |= 1L << key;
+            return (tail[key]++ & (capacity - 1)) << shift;
+        }
+        long[] words(int key) { return rings[key]; }
+        int head(int key) { return head[key]; }
+        int tail(int key) { return tail[key]; }
+        /** Store the new head; an empty FIFO leaves the ordered key set. */
+        void head(int key, int h) {
+            head[key] = h;
+            if (h == tail[key]) live[key >> 6] &= ~(1L << key);
+        }
+        int first() {
+            for (int w = 0; w < live.length; w++) if (live[w] != 0) return (w << 6) + Long.numberOfTrailingZeros(live[w]);
+            return -1;
+        }
+        int next(int key) {
+            int from = key + 1;
+            for (int w = from >> 6; w < live.length; w++) {
+                long bits = live[w] & (w == (from >> 6) ? -1L << from : -1L);
+                if (bits != 0) return (w << 6) + Long.numberOfTrailingZeros(bits);
+            }
+            return -1;
+        }
+    }
+
+    static final class RecordBook2 implements Book {
+        final RecordLadder ladder = new RecordLadder(TICKS, 3);
+        @Override public void add(int tick, long qty, long acceptNo) {
+            int base = ladder.append(tick);
+            long[] ring = ladder.words(tick);
+            ring[base] = qty;
+            ring[base + 1] = acceptNo;
+        }
+        @Override public int best() { return ladder.first(); }
+        @Override public long match(int limit, long qty, long[] filled) {
+            long sum = 0, left = qty;
+            RecordLadder ladder = this.ladder;
+            int shift = ladder.shift;
+            for (int t = ladder.first(); t >= 0 && t <= limit && left > 0; ) {
+                long[] ring = ladder.words(t);
+                int mask = (ring.length >> shift) - 1;
+                int h = ladder.head(t), n = ladder.tail(t);
+                while (h < n && left > 0) {
+                    int base = (h & mask) << shift;
+                    long take = Math.min(left, ring[base]);
+                    ring[base] -= take;
+                    left -= take;
+                    sum += take * (t + 1) + ring[base + 1];
+                    if (ring[base] == 0) h++;
+                }
+                ladder.head(t, h);
+                if (left == 0) break;
+                t = ladder.next(t);
+            }
+            filled[0] = qty - left;
+            return sum;
+        }
+    }
+
     static Book create(String variant) {
         return switch (variant) {
             case "slot" -> new SlotBook();
             case "record" -> new RecordBook();
+            case "record2" -> new RecordBook2();
             case "object" -> new ObjectBook();
             case "default" -> new DefaultBook();
             default -> throw new IllegalArgumentException(variant);
