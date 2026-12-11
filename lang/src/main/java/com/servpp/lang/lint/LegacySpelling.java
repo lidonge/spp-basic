@@ -488,7 +488,7 @@ public final class LegacySpelling {
         return close;
     }
 
-    /** isGregorianDate(n) on an int yyyymmdd: isDate(n / 10000, n / 100 % 100, n % 100). */
+    /** isGregorianDate(n) on an int yyyymmdd: isDate((n / 10000).floor, (n / 100 % 100).floor, n % 100) (/ is decimal division). */
     private int encodedDateTest(int i, StringBuilder out) {
         var open = nextDefault(i);
         var close = closing(open);
@@ -496,8 +496,8 @@ public final class LegacySpelling {
         var args = arguments(open, close);
         if (args.size() != 1 || !atomic(args.get(0)[0], args.get(0)[1])) return -1;
         var n = rewriteIsolated(args.get(0)[0], args.get(0)[1]);
-        report(i, "isGregorianDate(n) is retired: write isDate(n / 10000, n / 100 % 100, n % 100).", "Test the parts of the yyyymmdd number with isDate.", true);
-        out.append("isDate(").append(n).append(" / 10000, ").append(n).append(" / 100 % 100, ").append(n).append(" % 100)");
+        report(i, "isGregorianDate(n) is retired: write isDate((n / 10000).floor, (n / 100 % 100).floor, n % 100).", "Test the parts of the yyyymmdd number with isDate.", true);
+        out.append("isDate((").append(n).append(" / 10000).floor, (").append(n).append(" / 100 % 100).floor, ").append(n).append(" % 100)");
         pos = tokens.get(close).getStopIndex() + 1;
         return close;
     }
