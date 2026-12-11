@@ -263,20 +263,28 @@ public final class BookFloorBench {
 
     /** One op: two resting adds, one crossing incoming order. Deterministic xorshift. */
     static long run(Book book, long ops, long[] state) {
-        long x = state[0], seq = state[1], sum = 0;
+        long x = state[0], seq = state[1], sum = 0, resting = state[2];
         long[] filled = new long[1];
         for (long i = 0; i < ops; i++) {
             for (int k = 0; k < 2; k++) {
                 x ^= x << 13; x ^= x >>> 7; x ^= x << 17;
-                book.add((int) ((x >>> 8) % LEVELS), 1 + (x >>> 40) % 10, seq++);
+                long qty = 1 + (x >>> 40) % 10;
+                book.add((int) ((x >>> 8) % LEVELS), qty, seq++);
+                resting += qty;
             }
             x ^= x << 13; x ^= x >>> 7; x ^= x << 17;
             int best = book.best();
             if (best < 0) continue;
-            sum += book.match(best + (int) ((x >>> 8) % 4), 1 + (x >>> 40) % 20, filled) + filled[0];
+            // keep the resting depth near 20000 units so the book is stationary: when deep, sweep all levels
+            boolean deep = resting > 20000;
+            long want = deep ? 1 + (x >>> 40) % 60 : 1 + (x >>> 40) % 12;
+            int limit = deep ? LEVELS - 1 : best + (int) ((x >>> 8) % 4);
+            sum += book.match(limit, want, filled) + filled[0];
+            resting -= filled[0];
         }
         state[0] = x;
         state[1] = seq;
+        state[2] = resting;
         return sum;
     }
 
@@ -285,11 +293,14 @@ public final class BookFloorBench {
         long ops = args.length > 1 ? Long.parseLong(args[1]) : 20_000_000L;
         long warm = args.length > 2 ? Long.parseLong(args[2]) : 20_000_000L;
         Book book = create(variant);
-        long[] state = {88172645463325252L, 0};
+        long[] state = {88172645463325252L, 0, 0};
         long checksum = run(book, warm, state);
+        var threads = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        long allocBefore = threads.getCurrentThreadAllocatedBytes();
         long start = System.nanoTime();
         checksum += run(book, ops, state);
         long nanos = System.nanoTime() - start;
-        System.out.printf("%s ns/op=%.2f ops/s=%.0f checksum=%d%n", variant, nanos / (double) ops, ops * 1e9 / nanos, checksum);
+        long alloc = threads.getCurrentThreadAllocatedBytes() - allocBefore;
+        System.out.printf("%s ns/op=%.2f ops/s=%.0f alloc/op=%.1fB checksum=%d%n", variant, nanos / (double) ops, ops * 1e9 / nanos, alloc / (double) ops, checksum);
     }
 }
