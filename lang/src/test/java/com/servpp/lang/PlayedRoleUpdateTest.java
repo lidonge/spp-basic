@@ -32,7 +32,7 @@ public class PlayedRoleUpdateTest {
 
     private static final String PLAY = "play Slot by shop.Item { id = id; qty = qty; }";
     private static String scenario(String writes) {
-        return "Scenario serial change(Item, Slot, Seed) { findItem; identify(item); findSlot by Item; transaction { " + writes + " } }";
+        return "Scenario change(Item, Slot, Seed) { findItem; identify(item); findSlot by item; transaction { " + writes + " } }";
     }
 
     @Test public void updateIsAcceptedAndWritesThePlayerTable() throws Exception {
