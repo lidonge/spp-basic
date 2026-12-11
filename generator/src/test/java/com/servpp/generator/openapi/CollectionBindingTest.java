@@ -22,7 +22,7 @@ public class CollectionBindingTest {
     private static final String BOUND = """
             bind BookQueue.items implementation "spp.lib.MonotonicFifoRing" { capacity: "64"; };
             bind MarketAccount.bids implementation "spp.lib.SteppedOrderedMap" { step: "0.01"; low: "50.00"; slots: "10000"; };
-            bind MarketAccount.asks implementation "spp.lib.SteppedOrderedMap";
+            bind MarketAccount.asks implementation "spp.lib.SteppedOrderedMap" { step: "0.01"; low: "50.00"; slots: "10000"; };
             bind MarketAccount.fresh : ring;
             """;
 
@@ -52,15 +52,9 @@ public class CollectionBindingTest {
         return HostedPushJava.generate(inspected.get(), "OrderBook", group).java();
     }
 
-    @Test public void hostedCodeIsTheSameForBoundAndRingCollections() throws Exception {
-        String ring = hosted(fixture(false), temporary.newFolder().toPath());
-        String bound = hosted(fixture(true), temporary.newFolder().toPath());
-        assertEquals(ring, bound);
-    }
-
     @Test public void boundCollectionsGetAGeneratedInterfaceAndBoundHelpers() throws Exception {
         Path output = temporary.newFolder().toPath();
-        hosted(fixture(true), output);
+        hosted(tuned(true), output);
         Path collection = output.resolve("java/generated/opexv11/collection");
         String bids = Files.readString(collection.resolve("MarketAccountBidsCollection.java"));
         assertTrue(bids, bids.contains("interface MarketAccountBidsCollection extends spp.lib.SppCollection<generated.opexv11.model.BookQueue>"));
@@ -87,5 +81,46 @@ public class CollectionBindingTest {
         Files.writeString(app, Files.readString(app) + "bind MarketAccount.bids implementation \"spp.lib.SteppedOrderedMap\";\n");
         var failure = assertThrows(Exception.class, () -> hosted(source, temporary.newFolder().toPath()));
         assertTrue(failure.toString(), failure.toString().contains("Duplicate array implementation binding for MarketAccount.bids"));
+    }
+
+    private static final String TUNED_KEYS = """
+            hosted.book.layout = static;
+            hosted.book.items = BookQueue.items;
+            hosted.book.band = 50.00 : 150.00;
+            hosted.book.tick = 0.01;
+            hosted.book.ringCapacity = 64;
+            hosted.book.cold = QueueItem.price;
+            """;
+    private static final String TUNED_BINDINGS = """
+            bind BookQueue.items implementation "spp.lib.MonotonicFifoRing" { capacity: "64"; layoutCold: "QueueItem.price"; };
+            bind MarketAccount.bids implementation "spp.lib.SteppedOrderedMap" { step: "0.01"; low: "50.00"; slots: "10000"; };
+            bind MarketAccount.asks implementation "spp.lib.SteppedOrderedMap" { step: "0.01"; low: "50.00"; slots: "10000"; };
+            bind MarketAccount.fresh : ring;
+            """;
+
+    private Path tuned(boolean bindings) throws Exception {
+        Path source = fixture(false);
+        Path app = source.resolve("opexv11.app");
+        String text = Files.readString(app);
+        String ring = "bind BookQueue.items : ring;\nbind MarketAccount.bids : ring;\nbind MarketAccount.asks : ring;\nbind MarketAccount.fresh : ring;\n";
+        text = text.replace("decimal (18,10) as long;\n", "decimal (18,10) as long;\ndecimal MarketAccount.cash, QueueItem.budget, QueueItem.qty, QueueItem.claim, QueueItem.improvement, OrderRequest.quantity, OrderRequest.budget, Position.balance, Market.quantityTick, Market.minOrder, Market.maxOrder, Fill.quantity, Fill.buyerFee, Fill.sellerFee, Remainder.quantity as long(19,10);\n");
+        text = bindings ? text.replace(ring, TUNED_BINDINGS) : text + "\n" + TUNED_KEYS;
+        Files.writeString(app, text);
+        return source;
+    }
+
+    @Test public void hostedStaticBookFromBindingsEqualsTheHostedBookKeys() throws Exception {
+        String keys = hosted(tuned(false), temporary.newFolder().toPath());
+        String bound = hosted(tuned(true), temporary.newFolder().toPath());
+        assertTrue(keys.contains("staticBook()"));
+        assertEquals(keys, bound);
+    }
+
+    @Test public void bindingsPlusHostedBookKeysAreRejected() throws Exception {
+        Path source = tuned(true);
+        Path app = source.resolve("opexv11.app");
+        Files.writeString(app, Files.readString(app) + "\nhosted.book.layout = static;\n");
+        var failure = assertThrows(Exception.class, () -> hosted(source, temporary.newFolder().toPath()));
+        assertTrue(failure.toString(), failure.toString().contains("cannot be combined with collection bindings"));
     }
 }

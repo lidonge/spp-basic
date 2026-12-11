@@ -80,6 +80,9 @@ public abstract class AbstractJournaledCollection<E> extends AbstractList<E> imp
         return null;
     }
 
+    /** Parameters named layoutXxx are hints for the hosted record layout; object-based implementations ignore them. */
+    protected static boolean isLayoutHint(String name) { return name.length() > 6 && name.startsWith("layout") && Character.isUpperCase(name.charAt(6)); }
+
     @SuppressWarnings({"unchecked", "rawtypes"})
     protected static int compare(Object left, Object right) {
         if (left instanceof java.math.BigDecimal a && right instanceof java.math.BigDecimal b) return a.compareTo(b);

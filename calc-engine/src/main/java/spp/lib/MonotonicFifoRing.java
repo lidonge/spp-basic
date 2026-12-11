@@ -16,6 +16,7 @@ public final class MonotonicFifoRing<E> extends AbstractJournaledCollection<E> {
 
     @Override public void configure(Map<String, String> params) {
         for (var entry : params.entrySet()) {
+            if (isLayoutHint(entry.getKey())) continue; // hints for the hosted record layout, ignored here
             if (!entry.getKey().equals("capacity"))
                 throw new IllegalArgumentException("MonotonicFifoRing: unknown parameter " + entry.getKey());
             int wanted = Integer.parseInt(entry.getValue());

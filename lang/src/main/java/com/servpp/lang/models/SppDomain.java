@@ -555,6 +555,58 @@ public class SppDomain {
                 : getRuleBlock().getCollectionBindings().get(field.getParent().getName() + "." + field.getName());
     }
 
+    private static final String LADDER_IMPLEMENTATION = "spp.lib.SteppedOrderedMap";
+    private static final String QUEUE_IMPLEMENTATION = "spp.lib.MonotonicFifoRing";
+
+    /**
+     * The hosted lane stores a collection bound to the ordered-ladder library class, whose elements each hold a collection
+     * bound to the FIFO ring class, as per-level rings of record words (the static book). The geometry comes from the
+     * binding parameters: step, low and slots of the ladder, capacity of the ring, and layout.* hints on the ring binding
+     * (layoutCold, layoutColdArrays, ...), which become the matching hosted.book.* settings. An explicit hosted.book.*
+     * key together with such bindings is an error.
+     */
+    private void deriveHostedBook(List<String> errors) {
+        var bindings = getRuleBlock().getCollectionBindings();
+        if (bindings.isEmpty()) return;
+        var settings = getRuleBlock().getHostedSettings();
+        java.util.Map<String, String> ladder = null;
+        for (var entry : bindings.entrySet()) {
+            if (!entry.getValue().implementation().equals(LADDER_IMPLEMENTATION)) continue;
+            var params = entry.getValue().params();
+            if (ladder != null && !ladder.equals(params))
+                errors.add("Bound ladders must share step, low and slots: " + entry.getKey());
+            ladder = params;
+        }
+        if (ladder == null) return;
+        String items = null;
+        java.util.Map<String, String> queue = null;
+        for (var entry : bindings.entrySet())
+            if (entry.getValue().implementation().equals(QUEUE_IMPLEMENTATION)) { items = entry.getKey(); queue = entry.getValue().params(); }
+        if (items == null) return;
+        for (var key : settings.keySet())
+            if (key.equals("hosted.book.layout") || key.equals("hosted.book.items") || key.equals("hosted.book.band")
+                    || key.equals("hosted.book.tick") || key.equals("hosted.book.ringCapacity") || key.equals("hosted.book.cold")) {
+                errors.add("APP setting " + key + " cannot be combined with collection bindings of " + LADDER_IMPLEMENTATION
+                        + " and " + QUEUE_IMPLEMENTATION);
+                return;
+            }
+        try {
+            var step = new java.math.BigDecimal(ladder.getOrDefault("step", "1"));
+            var low = new java.math.BigDecimal(ladder.getOrDefault("low", "0"));
+            int slots = Integer.parseInt(ladder.getOrDefault("slots", "1024"));
+            settings.put("hosted.book.layout", "static");
+            settings.put("hosted.book.items", items);
+            settings.put("hosted.book.tick", step.toPlainString());
+            settings.put("hosted.book.band", low.toPlainString() + ":" + low.add(step.multiply(java.math.BigDecimal.valueOf(slots))).toPlainString());
+            if (queue.containsKey("capacity")) settings.put("hosted.book.ringCapacity", queue.get("capacity"));
+            for (var hint : queue.entrySet())
+                if (hint.getKey().length() > 6 && hint.getKey().startsWith("layout") && Character.isUpperCase(hint.getKey().charAt(6)))
+                    settings.put("hosted.book." + Character.toLowerCase(hint.getKey().charAt(6)) + hint.getKey().substring(7), hint.getValue());
+        } catch (RuntimeException failure) {
+            errors.add("Invalid ladder/ring binding parameters: " + failure.getMessage());
+        }
+    }
+
     private void validateArrayBindings(List<String> errors) {
         var all = new java.util.LinkedHashSet<>(getRuleBlock().getRingArrays());
         all.addAll(getRuleBlock().getCollectionBindings().keySet());
@@ -572,6 +624,7 @@ public class SppDomain {
         List<String> errors = new ArrayList<>();
         errors.addAll(validatePrefabs());
         validateArrayBindings(errors);
+        deriveHostedBook(errors);
         for (var unit : mapsOfClass.values()) {
             if (unit instanceof SppClass participant && !(unit instanceof SppService)) {
                 for (SppField field : participant.getSppFieldList()) validateArrayDeclaration(participant, field, errors);

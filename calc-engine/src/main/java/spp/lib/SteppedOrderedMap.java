@@ -27,6 +27,7 @@ public final class SteppedOrderedMap<E> extends AbstractJournaledCollection<E> {
 
     @Override public void configure(Map<String, String> params) {
         for (var entry : params.entrySet()) {
+            if (isLayoutHint(entry.getKey())) continue; // hints for the hosted record layout, ignored here
             switch (entry.getKey()) {
                 case "step" -> step = new BigDecimal(entry.getValue());
                 case "low" -> low = new BigDecimal(entry.getValue());
