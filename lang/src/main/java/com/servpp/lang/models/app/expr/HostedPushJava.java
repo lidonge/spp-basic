@@ -118,6 +118,7 @@ public final class HostedPushJava {
             }
             var layout = CalcTree.map(entry.getValue());
             bind(bind, parameters, CalcTree.list(layout, "inputs"));
+            for (Object input : CalcTree.list(layout, "inputs")) inputPaths.add(CalcTree.text(CalcTree.map(input), "path"));
             for (var value : plan.values()) {
                 String variable = variable(value.name(), false);
                 scope.put(variable, value.parameter());
@@ -3264,9 +3265,7 @@ public final class HostedPushJava {
             out.append("public int entryOrderIndexCapacity() { return ").append(entryOrderIndexCapacity).append("; }\n")
                     .append("public String entryOrderIndexField() { return ").append(quote(leanKeyField.getName())).append("; }\n");
         }
-        laneDeclaration(out, "hosted.lanes.record", "laneRecord");
-        laneDeclaration(out, "hosted.lanes.acceptTime", "laneAcceptTime");
-        laneDeclaration(out, "hosted.lanes.acceptNumber", "laneAcceptNumber");
+        laneAcceptNumber(out);
         String idle = domain.getRuleBlock().getHostedSettings().getOrDefault("hosted.matcher.idle", "spinThenPark");
         switch (idle) {
             case "spin" -> out.append("public boolean spinMatcherWhenIdle() { return true; }\n");
@@ -3517,12 +3516,37 @@ public final class HostedPushJava {
     private static String javaName(String name) { return name.replaceAll("[^a-zA-Z0-9_$]", "_"); }
     private static String variable(String name, boolean local) { return (local ? "local_" : "parameter_") + javaName(name); }
     private static String bindingVariable(String path) { return "parameter_" + javaName(path); }
-    /** An APP lane key becomes a unit method the host reads (the value is opaque here; quotes are stripped). */
-    private void laneDeclaration(StringBuilder out, String key, String method) {
-        String value = domain.getRuleBlock().getHostedSettings().get(key);
-        if (value == null) return;
-        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) value = value.substring(1, value.length() - 1);
-        out.append("public String ").append(method).append("() { return ").append(quote(value)).append("; }\n");
+    /** Input paths of every service of the group (the compiler projection), for the lane accept number. */
+    private final java.util.Set<String> inputPaths = new java.util.TreeSet<>();
+
+    /**
+     * The entry-order key of the book items is the {@code ordered by} key of the item array that sits inside the
+     * ordered level array (OPEX {@code BookQueue.items ordered by acceptNo}). The lane host sorts a round by it; the
+     * request input of the same name carries its value. Emitted as the unit method laneAcceptNumber(), only when the
+     * item array and a single such input are unambiguous; nothing is declared otherwise.
+     */
+    private void laneAcceptNumber(StringBuilder out) {
+        String key = entryOrderKey();
+        if (key == null) return;
+        var paths = inputPaths.stream().filter(path -> path.endsWith("." + key)).toList();
+        if (paths.size() == 1)
+            out.append("public String laneAcceptNumber() { return ").append(quote(paths.get(0))).append("; }\n");
+    }
+
+    private String entryOrderKey() {
+        if (slotItems != null) return slotItems.getArrayOrderKey();
+        var levels = new java.util.HashSet<SppClass>();
+        for (var unit : domain.getMapsOfClass().values())
+            if (unit instanceof SppClass owner)
+                for (var field : owner.getSppFieldList())
+                    if (field.getArrayDimension() == 1 && field.getArrayOrderKey() != null && field.getType() instanceof SppClass element)
+                        levels.add(element);
+        var keys = new java.util.TreeSet<String>();
+        for (var level : levels)
+            for (var field : level.getSppFieldList())
+                if (field.getArrayDimension() == 1 && field.getArrayOrderKey() != null && field.getType() instanceof SppClass)
+                    keys.add(field.getArrayOrderKey());
+        return keys.size() == 1 ? keys.first() : null;
     }
 
     private static String quote(String value) { return EnumValue.javaLiteral(value); }
@@ -3556,15 +3580,12 @@ public final class HostedPushJava {
     private boolean reverseRollback;
     /** A-241 hot2: APP hosted.lanes.fused = true (typed lane round parts and the host's fused record path). */
     private boolean lanesFused;
-    /** APP keys that name the lane record and its accept fields; opaque to the compiler, carried into the unit. */
-    private static final java.util.Set<String> LANE_KEYS = java.util.Set.of("hosted.lanes.fused", "hosted.lanes.record",
-            "hosted.lanes.acceptTime", "hosted.lanes.acceptNumber");
 
     private void atomicSettings() {
         var settings = domain.getRuleBlock().getHostedSettings();
         for (var key : settings.keySet()) {
             if (key.startsWith("hosted.atomic.") && !ATOMIC_KEYS.contains(key)) throw unsupported("APP setting " + key);
-            if (key.startsWith("hosted.lanes.") && !LANE_KEYS.contains(key)) throw unsupported("APP setting " + key);
+            if (key.startsWith("hosted.lanes.") && !key.equals("hosted.lanes.fused")) throw unsupported("APP setting " + key);
             if (key.startsWith("hosted.rollback.")) throw unsupported("APP setting " + key);
         }
         typedTransfers = flag(settings, "hosted.atomic.typedTransfers");

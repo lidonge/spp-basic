@@ -124,15 +124,15 @@ public class CollectionBindingTest {
         assertTrue(failure.toString(), failure.toString().contains("cannot be combined with collection bindings"));
     }
 
-    @Test public void laneKeysBecomeUnitMethodsAndNoOtherNamesAreEmitted() throws Exception {
+    @Test public void acceptNumberComesFromTheItemOrderKeyAndNoLaneKeysExist() throws Exception {
         Path source = tuned(true);
-        Path app = source.resolve("opexv11.app");
-        Files.writeString(app, Files.readString(app)
-                + "\nhosted.lanes.record = \"a,b;c\";\nhosted.lanes.acceptTime = request.t;\nhosted.lanes.acceptNumber = request.n;\n");
         String unit = hosted(source, temporary.newFolder().toPath());
-        assertTrue(unit.contains("public String laneRecord() { return \"a,b;c\"; }"));
-        assertTrue(unit.contains("public String laneAcceptTime() { return \"request.t\"; }"));
-        assertTrue(unit.contains("public String laneAcceptNumber() { return \"request.n\"; }"));
-        assertFalse(hosted(tuned(true), temporary.newFolder().toPath()).contains("laneRecord"));
+        assertTrue(unit, unit.contains("public String laneAcceptNumber() { return \"request.acceptNo\"; }"));
+        assertFalse(unit.contains("laneAcceptTime"));
+        assertFalse(unit.contains("laneRecord"));
+        Path app = source.resolve("opexv11.app");
+        Files.writeString(app, Files.readString(app) + "\nhosted.lanes.record = x;\n");
+        var failure = assertThrows(Exception.class, () -> hosted(source, temporary.newFolder().toPath()));
+        assertTrue(failure.toString(), failure.toString().contains("hosted.lanes.record"));
     }
 }
