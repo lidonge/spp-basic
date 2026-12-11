@@ -1623,9 +1623,24 @@ public final class HostedPushJava {
         };
     }
 
+    /**
+     * The postfix decimal-math forms x.abs and x.round(n) reach the compiler as the internal operations .abs and .round.
+     * Hosted push code must be exactly what the function forms abs(x) and roundHalfEven(x, n) produce: fixed-point
+     * words, no CalcNumbers or BigDecimal.unscaledValue (the hosted class policy rejects both). .sign, .ln and .clamp
+     * have no function form and stay on the decimal-math path.
+     */
+    private static String hostedName(CalculationFunction function) {
+        String name = function.getName();
+        return switch (name) {
+            case ".abs" -> "abs";
+            case ".round" -> "roundHalfEven";
+            default -> name;
+        };
+    }
+
     private String function(CalculationFunction function, LinkedHashMap<String, SppLocalVar> scope) {
         var args = function.getArguments();
-        String name = function.getName();
+        String name = hostedName(function);
         if (com.servpp.amount.DecimalMath.arity(name) >= 0)
             return "com.servpp.calc.CalcNumbers.math(" + quote(name)
                     + args.stream().map(arg -> ", " + expression(arg, scope)).collect(Collectors.joining()) + ")";
@@ -2031,7 +2046,7 @@ public final class HostedPushJava {
 
     private boolean assignAbsoluteWideField(StringBuilder out, Address target, IExpression expr,
                                             LinkedHashMap<String, SppLocalVar> scope) {
-        if (!(unwrap(expr) instanceof CalculationFunction function) || !"abs".equals(function.getName())) return false;
+        if (!(unwrap(expr) instanceof CalculationFunction function) || !"abs".equals(hostedName(function))) return false;
         var source = numericField(unwrap(function.getArguments().getFirst()), scope);
         var field = target.field;
         if (source == null || !source.field.isQuantum() || !wide(source.field) || scale(source.field) != scale(field))
@@ -2126,7 +2141,7 @@ public final class HostedPushJava {
 
     private static boolean containsDecimalMath(IExpression expr) {
         return switch (expr) {
-            case CalculationFunction call -> com.servpp.amount.DecimalMath.arity(call.getName()) >= 0
+            case CalculationFunction call -> com.servpp.amount.DecimalMath.arity(hostedName(call)) >= 0
                     || call.getArguments().stream().anyMatch(HostedPushJava::containsDecimalMath);
             case IOperationExpression op -> "^".equals(op.getOperation().getOperator())
                     || containsDecimalMath(op.getLeft()) || containsDecimalMath(op.getRight());
@@ -2234,7 +2249,7 @@ public final class HostedPushJava {
     private Fixed fixedFunction(CalculationFunction function, LinkedHashMap<String, SppLocalVar> scope) {
         var args = function.getArguments();
         var source = unwrap(args.getFirst());
-        String name = function.getName();
+        String name = hostedName(function);
         if ("abs".equals(name)) {
             var value = fixed(source, scope);
             return new Fixed(fixedCall(name, value.code), value.scale, Node.of("abs", node(value)));
@@ -2288,7 +2303,7 @@ public final class HostedPushJava {
         var calculation = new StringBuilder();
         var value = wideAmountTerm(calculation, initializer, scope);
         if (value == null && unwrap(initializer) instanceof CalculationFunction function
-                && "roundUp".equals(function.getName())) {
+                && "roundUp".equals(hostedName(function))) {
             calculation.setLength(0);
             value = roundUpWide(calculation, function, scope);
         }
@@ -2691,7 +2706,7 @@ public final class HostedPushJava {
         }
         if (expr instanceof CalculationFunction function) {
             var args = function.getArguments();
-            if ("abs".equals(function.getName())) {
+            if ("abs".equals(hostedName(function))) {
                 var value = wideAmountTerm(out, args.getFirst(), scope);
                 if (value == null) return null;
                 String high = wideLocal(out, value.high + " < 0 ? HostedPushNumbers.negateHighChecked("
@@ -2699,8 +2714,8 @@ public final class HostedPushJava {
                 return new WideTerm(high, wideLocal(out, value.high + " < 0 ? -" + value.low + " : " + value.low),
                         value.scale, value.preferredScale);
             }
-            boolean min = "min".equals(function.getName());
-            if (min || "max".equals(function.getName())) {
+            boolean min = "min".equals(hostedName(function));
+            if (min || "max".equals(hostedName(function))) {
                 var a = wideAmountTerm(out, args.getFirst(), scope);
                 var b = wideAmountTerm(out, args.get(1), scope);
                 if (a == null || b == null) return null;
@@ -2808,7 +2823,7 @@ public final class HostedPushJava {
                 && List.of("(", "+", "-").contains(operation.getOperation().getOperator())) {
             return unitsScale(operation.getRight(), scope);
         }
-        if (expr instanceof CalculationFunction function && List.of("abs", "min", "max").contains(function.getName())) {
+        if (expr instanceof CalculationFunction function && List.of("abs", "min", "max").contains(hostedName(function))) {
             Integer scale = unitsScale(function.getArguments().getFirst(), scope);
             if (function.getArguments().size() == 1) return scale;
             Integer other = unitsScale(function.getArguments().get(1), scope);
@@ -2978,7 +2993,7 @@ public final class HostedPushJava {
 
     private String checkedFunction(CalculationFunction function, LinkedHashMap<String, SppLocalVar> scope, int scale) {
         var args = function.getArguments();
-        String name = function.getName();
+        String name = hostedName(function);
         if ("abs".equals(name) && args.size() == 1) {
             String value = checkedWord(args.getFirst(), scope, scale);
             return value == null ? null : "com.servpp.hosted.spi.HostedPushWords.abs(" + value + ")";
@@ -3079,13 +3094,13 @@ public final class HostedPushJava {
                 return new Word("(" + expression(choice.getCondition(), scope) + " ? " + first.code + " : " + second.code + ")",
                         Math.max(first.digits, second.digits));
         }
-        if (expr instanceof CalculationFunction function && List.of("abs", "min", "max").contains(function.getName())) {
+        if (expr instanceof CalculationFunction function && List.of("abs", "min", "max").contains(hostedName(function))) {
             var first = wordExpression(function.getArguments().getFirst(), scope, scale, false);
             if (first == null) return null;
-            if (function.getName().equals("abs")) return new Word("HostedPushNumbers.absWord(" + first.code + ")", first.digits);
+            if (hostedName(function).equals("abs")) return new Word("HostedPushNumbers.absWord(" + first.code + ")", first.digits);
             var second = wordExpression(function.getArguments().get(1), scope, scale, false);
             if (second == null) return null;
-            return new Word("HostedPushNumbers." + function.getName() + "Word(" + first.code + ", " + second.code + ")",
+            return new Word("HostedPushNumbers." + hostedName(function) + "Word(" + first.code + ", " + second.code + ")",
                     Math.max(first.digits, second.digits));
         }
         if (expr instanceof IOperationExpression operation) {

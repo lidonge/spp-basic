@@ -142,6 +142,27 @@ public class OpexV011RuntimeTest {
         assertTrue(written.contains("lookup_"));
     }
 
+    /**
+     * x.abs reaches the compiler as the internal operation .abs. In a hosted push source it must produce what the retired
+     * function form abs(x) produced (the wide-word absolute block below, captured from that form): the hosted class policy
+     * rejects CalcNumbers and BigDecimal.unscaledValue, which the generic decimal-math path emits.
+     */
+    @Test public void postfixAbsGeneratesTheHostedCodeOfTheFunctionForm() throws Exception {
+        String java = generateOrderBook(null);
+        assertFalse(java, java.contains("CalcNumbers") || java.contains("unscaledValue"));
+        String absolute = String.join("\n",
+                "long local_need_hi, local_need_lo;",
+                "{",
+                "long $q142 = local_incoming.field_qty_hi;",
+                "long $h143 = $q142 == HostedPushNumbers.ABSENT_HIGH ? 0 : $q142; long $l144 = $q142 == HostedPushNumbers.ABSENT_HIGH ? 0 : local_incoming.field_qty_lo;",
+                "boolean $n145 = $h143 < 0;",
+                "long $h146 = $n145 ? HostedPushNumbers.negateHighChecked($h143, $l144) : $h143; long $l147 = $n145 ? -$l144 : $l144;",
+                "HostedPushNumbers.checkWideHigh($h146, $l147, 32);",
+                "local_need_hi = $h146; local_need_lo = $l147;",
+                "}");
+        assertTrue(java, java.contains(absolute));
+    }
+
     private String generateOrderBook(java.util.function.UnaryOperator<String> edit) throws Exception {
         Path root = temporary.newFolder().toPath();
         Path source = copyFixture(root);
