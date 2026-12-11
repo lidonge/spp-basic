@@ -89,4 +89,11 @@ public class LegacySpellingTest {
         // argument, platform and singleton are ordinary names unless an index follows.
         assertTrue(LegacySpelling.checkApp("scope { local { repository argument where (platform == singleton.platform) q; } }").isEmpty());
     }
+
+    @org.junit.Test public void renamedEnumMembersKeepTheirOldExternalSpelling() {
+        String text = "Enum E { Pending, OutOfRange:\"X1\" }\nScenario s(R r) { r.a = E.Pending; }";
+        var out = LegacySpelling.migrate(text, LegacySpelling.enumRenames(text)).text();
+        org.junit.Assert.assertTrue(out, out.contains("Enum E { PENDING:\"Pending\", OUT_OF_RANGE:\"X1\" }"));
+        org.junit.Assert.assertTrue(out, out.contains("E.PENDING;"));
+    }
 }
