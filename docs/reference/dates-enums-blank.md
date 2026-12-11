@@ -38,4 +38,4 @@ read `p.period.months` compiles to a table lookup (a conditional chain), with no
 ## APP forms
 
 `argument(i, ...)`, `platform(i, ...)`, `singleton(i, ...)` and `persist(operation, target)` no longer parse; see
-`docs/app-query-and-persist.md`. The pre-A-369 build (a369-v3) still carries `migrate-app-syntax` for old sources.
+`docs/app-query-and-persist.md`. `spp-migrate` also converts old APP forms (`migrate-app-syntax` is folded into it).

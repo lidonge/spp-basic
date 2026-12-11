@@ -96,4 +96,12 @@ public class LegacySpellingTest {
         org.junit.Assert.assertTrue(out, out.contains("Enum E { PENDING:\"Pending\", OUT_OF_RANGE:\"X1\" }"));
         org.junit.Assert.assertTrue(out, out.contains("E.PENDING;"));
     }
+
+    @org.junit.Test public void isGregorianDateOnAnIntegerIsRewrittenToIsDateParts() {
+        String text = "calculate f(R r) { if (!isGregorianDate(r.when) || hours >= 24) { r.ok = false; } }";
+        var out = LegacySpelling.migrate(text, java.util.Map.of());
+        org.junit.Assert.assertTrue(out.text(), out.text().contains(
+                "!isDate(r.when / 10000, r.when / 100 % 100, r.when % 100) || hours"));
+        org.junit.Assert.assertTrue(LegacySpelling.check(out.text()).isEmpty());
+    }
 }

@@ -406,6 +406,10 @@ public final class LegacySpelling {
             case "CharacterLiteral" -> report(i, "Character literals are removed: use a one-character String.", "Use \"c\".", false);
             default -> { }
         }
+        if (t.equals("isGregorianDate") && next.equals("(") && operandPosition(prev)) {
+            var rewritten = encodedDateTest(i, out);
+            if (rewritten >= 0) return rewritten;
+        }
         if (RETIRED_BUILTINS.contains(t) && next.equals("(") && operandPosition(prev)) {
             report(i, retiredBuiltin(t), "Keep dates in a Date field and test text with s.isDigital / #s.", false);
         }
@@ -480,6 +484,20 @@ public final class LegacySpelling {
             report(i, name + "(x): write x." + name + ".", "Make the argument the receiver.", true);
             out.append(self).append('.').append(name);
         }
+        pos = tokens.get(close).getStopIndex() + 1;
+        return close;
+    }
+
+    /** isGregorianDate(n) on an int yyyymmdd: isDate(n / 10000, n / 100 % 100, n % 100). */
+    private int encodedDateTest(int i, StringBuilder out) {
+        var open = nextDefault(i);
+        var close = closing(open);
+        if (close < 0) return -1;
+        var args = arguments(open, close);
+        if (args.size() != 1 || !atomic(args.get(0)[0], args.get(0)[1])) return -1;
+        var n = rewriteIsolated(args.get(0)[0], args.get(0)[1]);
+        report(i, "isGregorianDate(n): write isDate(n / 10000, n / 100 % 100, n % 100).", "Test the parts of the yyyymmdd number with isDate.", true);
+        out.append("isDate(").append(n).append(" / 10000, ").append(n).append(" / 100 % 100, ").append(n).append(" % 100)");
         pos = tokens.get(close).getStopIndex() + 1;
         return close;
     }

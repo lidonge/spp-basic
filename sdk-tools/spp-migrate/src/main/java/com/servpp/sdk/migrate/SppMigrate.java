@@ -33,15 +33,16 @@ public final class SppMigrate {
     private SppMigrate(boolean dryRun, boolean java) { this.dryRun = dryRun; this.java = java; }
 
     public static void main(String[] args) throws IOException {
-        boolean dry = false, java = true, noStructure = false;
+        boolean dry = false, java = true, noStructure = false, noApp = false;
         var roots = new ArrayList<Path>();
         for (var a : args) {
             if (a.equals("--dry-run")) dry = true;
             else if (a.equals("--no-java")) java = false;
             else if (a.equals("--no-structure")) noStructure = true;
+            else if (a.equals("--no-app")) noApp = true;
             else roots.add(Path.of(a));
         }
-        if (roots.isEmpty()) { System.err.println("usage: spp-migrate [--dry-run] [--no-java] DIR_OR_FILE..."); System.exit(2); }
+        if (roots.isEmpty()) { System.err.println("usage: spp-migrate [--dry-run] [--no-java] [--no-app] DIR_OR_FILE..."); System.exit(2); }
         var migrate = new SppMigrate(dry, java);
         migrate.structure = !noStructure;
         var files = new ArrayList<Path>();
@@ -52,6 +53,7 @@ public final class SppMigrate {
         for (var f : files) migrate.collect(f);
         for (var f : files) migrate.migrate(f);
         if (migrate.structure) migrate.structure(files);
+        if (migrate.structure && !noApp) for (var root : roots) if (Files.isDirectory(root)) migrate.appSyntax(root);
         System.out.println("files changed: " + migrate.changedFiles + ", rewrites/findings: " + migrate.findings
                 + ", findings not auto-fixable: " + migrate.remaining + ", enum members renamed: " + migrate.enumRenames.size());
         migrate.unresolved.forEach(System.out::println);
@@ -88,6 +90,17 @@ public final class SppMigrate {
                 + aliases.changed().size() + " files");
         aliases.rewrites().forEach(r -> System.out.println("  " + r.file() + ":" + r.line() + " " + r.scenario() + " = " + r.calculate()));
         aliases.skipped().forEach(System.out::println);
+    }
+
+    /** The retired APP forms (argument(i, ...), platform, singleton, persist(op, target), number/compareVersion keys) of one tree. */
+    private void appSyntax(Path root) throws IOException {
+        var report = AppSyntaxMigration.run(root, dryRun);
+        System.out.println("APP forms (" + root + "): converted " + report.get("converted") + ", declarations " + report.get("declarations")
+                + ", signatures extended " + report.get("signaturesExtended") + ", files changed " + report.get("filesChanged"));
+        for (var failure : (List<?>) report.get("failures")) {
+            remaining++;
+            System.out.println("  " + failure);
+        }
     }
 
     private boolean isJava(Path p) { return p.toString().endsWith(".java"); }
