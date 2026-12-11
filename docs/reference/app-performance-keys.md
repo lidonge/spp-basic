@@ -170,6 +170,17 @@ columns are plain scalar facts (String, Long, Integer, Short, Boolean, BigDecima
 enclosing transaction, with fault-injection or remote wrappers, runs the generic body of the same transaction. Same failure
 codes, origin, outcome and rollback restore of the locked participants as the generic path.
 
+### Planned: plain direct entry for straight scenarios (design note)
+
+Not built. The remaining cost of a straight scenario is the generated entry wrapper (trace, business checks, participant
+identity and snapshots, saga context, invocation scope). A guarded direct entry may skip a layer only under these rules:
+
+-  semantics stay, inline: rejections still become responses, and LAST/OUTCOME are still reset.
+- Trace,  and  are skipped only when tracing is off.
+- Saga context and saga log rows are skipped only when the scenario has no saga/compensate.
+- Participant snapshots are skipped only when nothing reads them.
+- Otherwise the existing wrapper runs, so the fallback is always the current behaviour.
+
 ## Runtime behaviour on main (no key)
 
 | Behaviour | Effect | Semantic guarantee | Status |
