@@ -50,6 +50,7 @@ public final class SppTestRun implements AutoCloseable {
     private final String unitService;
     private int line;
     private final Map<String, Map<String, Object>> fakes = new LinkedHashMap<>();
+    private boolean journey;
     private final Set<String> seenJournal = new HashSet<>();
     private boolean requested;
     private Set<String> baselineJournal = Set.of();
@@ -230,7 +231,8 @@ public final class SppTestRun implements AutoCloseable {
 
     private final class Faker implements CrossDomainHook.Handler {
         @Override public boolean intercepts(String qualifiedService) {
-            return !qualifiedService.startsWith(app.domain + ".");
+            // In a journey the other deployed domains run for real; a fake still wins for the service it names.
+            return !qualifiedService.startsWith(app.domain + ".") && (!journey || fakes.containsKey(qualifiedService));
         }
 
         @Override public void call(String qualifiedService, Object[] participants, boolean query,
@@ -306,7 +308,7 @@ public final class SppTestRun implements AutoCloseable {
         String objectId = keys.size() == 1 ? keys.getFirst().toString()
                 : com.servpp.service.repository.CompositeObjectId.encode(keys);
         var repository = (JdbcObjectRepository) app.runtime.objectRepository();
-        repository.getStore().find(type, objectId).ifPresent(snapshot ->
+        repository.find(type, objectId).ifPresent(snapshot ->
                 com.servpp.service.repository.RepositoryParticipantSnapshots.loaded(participant, repository, snapshot));
     }
 
@@ -337,12 +339,20 @@ public final class SppTestRun implements AutoCloseable {
     // ------------------------------------------------------------------ request
     private String resolveService(String name) {
         String qualified = name.contains(".") ? name : app.domain + "." + name;
-        if (!qualified.startsWith(app.domain + "."))
-            throw fail("Service " + qualified + " is outside the test domain", app.domain, qualified);
+        if (!qualified.startsWith(app.domain + ".")) {
+            // A test in a deployment (an application of several domains) may run a journey across its domains.
+            String other = qualified.substring(0, Math.max(0, qualified.indexOf('.')));
+            if (app.deployedDomains == null || !app.deployedDomains.contains(other))
+                throw fail("Service " + qualified + " is outside the test domain", app.domain, qualified);
+            journey = true;
+        }
         if (!SppTestApp.catalogue(qualified.substring(0, qualified.indexOf('.'))).containsKey(qualified))
             throw fail("unknown service " + qualified, "a service declared in the S++ sources", "not found");
         return qualified;
     }
+
+    /** The test requests scenarios of several domains of its deployment: cross-domain calls run unless faked. */
+    public void journey() { journey = true; }
 
     public void scenario(String name) {
         String qualified = resolveService(name);
@@ -658,8 +668,8 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private JsonNode storedEntity(String entity, String key, String firstPath) {
-        var store = ((JdbcObjectRepository) app.runtime.objectRepository()).getStore();
-        var snapshots = new ArrayList<>(store.findByType(canonicalType(entity)));
+        var repository = (JdbcObjectRepository) app.runtime.objectRepository();
+        var snapshots = new ArrayList<>(repository.storedSnapshots(canonicalType(entity)));
         if (snapshots.isEmpty()) throw fail("expect " + entity + (key == null ? "" : " " + key) + "." + firstPath,
                 "a stored " + entity, "no stored " + entity + " at all");
         JsonNode chosen = null; String objectId = null; int matches = 0;
@@ -689,9 +699,7 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private String canonicalType(String entity) {
-        var store = ((JdbcObjectRepository) app.runtime.objectRepository()).getStore();
-        for (var snapshot : store.findAll()) if (snapshot.objectType().equalsIgnoreCase(entity)) return snapshot.objectType();
-        return entity;
+        return ((JdbcObjectRepository) app.runtime.objectRepository()).storedTypeName(entity);
     }
 
     private static boolean compare(JsonNode actual, String op, Object expected) {

@@ -41,7 +41,8 @@ final class ParticipantUpdatePatch {
     }
     static boolean affects(String column,Set<String> paths) {
         String normalized = column.replace("_", ".").toLowerCase(Locale.ROOT);
-        return paths.stream().anyMatch(path -> PropertyChanges.overlaps(normalized,path.toLowerCase(Locale.ROOT))
+        // A column named like the path itself (a fact whose own name has an underscore) is that fact, not a nested path.
+        return paths.stream().anyMatch(path -> column.equalsIgnoreCase(path) || PropertyChanges.overlaps(normalized,path.toLowerCase(Locale.ROOT))
                 || normalized.replace(".","").equals(path.replace(".","").toLowerCase(Locale.ROOT)));
     }
 }

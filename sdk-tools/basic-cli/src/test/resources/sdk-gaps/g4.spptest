@@ -1,0 +1,19 @@
+domain gapa;
+application gapapp;
+
+test "An unset numeric field reads as zero in a check" scenario openAcct {
+    request { acct = { id = "X" } }
+    expect accepted;
+    expect Acct "X".balance == 0;
+}
+
+test "Set numeric fields still take part" scenario openAcct {
+    request { acct = { id = "X"; fee = 101 } }
+    expect rejected TOO_HIGH;
+}
+
+test "An unset decimal reads as zero in a check" scenario openAcct {
+    request { acct = { id = "X"; fee = 5; count = 2 } }
+    expect accepted;
+    expect Acct "X".balance == 7;
+}

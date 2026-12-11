@@ -404,6 +404,7 @@ public class SppDomain {
         errors.addAll(validateWebDeclarations());
         errors.addAll(validateRepositoryHydrationDeclarations());
         errors.addAll(validatePersistenceDeclarations());
+        errors.addAll(DeploymentEnvironmentPlanner.validatePlayedRoleWrites(this));
         errors.addAll(validateTccResourceDeclarations());
         errors.addAll(validateCompensationDeclarations());
         errors.addAll(validateRemoteCompensationDeclarations());
@@ -5443,7 +5444,39 @@ public class SppDomain {
                     }
                 }
             }
-            if (!tables.containsKey(participant.getName())) {
+            SppClass playedPlayer = null;
+            if (!tables.containsKey(participant.getName()) && service.isImplicitParticipantCrud()
+                    && service.getServiceType() == IConstance.ServiceType.update
+                    && DeploymentEnvironmentPlanner.isAppPlayedRole(this, participant)) {
+                var samePlays = DeploymentEnvironmentPlanner.plays(this, participant).stream()
+                        .filter(play -> getName().equals(play.providerDomain())).toList();
+                if (samePlays.size() == 1 && getSppClass(samePlays.get(0).providerType()) instanceof SppClass found
+                        && tables.containsKey(found.getName())) {
+                    String operation = service.getPersistenceOperation() == null ? "update" : service.getPersistenceOperation();
+                    var play = samePlays.get(0);
+                    var playerKeys = handler.repositoryTargetsFromAppDdl(context, found.getName());
+                    if (!"update".equals(operation)) {
+                        errors.add("Built-in " + service.getFuncName() + " on played role " + participant.getName()
+                                + " is not allowed: a same-domain played role may only use update; "
+                                + operation + " belongs to the player " + found.getName() + ".");
+                        continue;
+                    }
+                    if (!play.codeTables().isEmpty()) {
+                        errors.add("Built-in " + service.getFuncName() + " on played role " + participant.getName()
+                                + " does not support code-table plays yet.");
+                        continue;
+                    }
+                    if (playerKeys.isEmpty() || !playerKeys.stream().allMatch(key ->
+                            play.fields().containsValue(key.getObjectIdPath().split("\\.", 2)[0]))) {
+                        errors.add("Built-in " + service.getFuncName() + " requires role " + participant.getName()
+                                + " to map the primary key of its player " + found.getName() + " in the APP play.");
+                        continue;
+                    }
+                    playedPlayer = found;
+                    service.setPlayedRoleUpdate(true);
+                }
+            }
+            if (playedPlayer == null && !tables.containsKey(participant.getName())) {
                 if (service.getServiceType() == IConstance.ServiceType.query && participant.getReferenceSource() == null
                         && mapsOfClass.values().stream().anyMatch(mapping -> mapping instanceof SppRoleMapper mapper && mapper.getRole() == participant))
                     service.setQueryFromPerformers(true);
@@ -5457,8 +5490,9 @@ public class SppDomain {
                 errors.add("Default repository for " + service.getFuncName() + " is missing or ambiguous; select a unique PHY default repository or bind explicitly.");
                 continue;
             }
-            var table = tables.get(participant.getName());
-            var keys = inferSinglePerformerPlatformIdentity(participant, table, tables);
+            var table = tables.get(playedPlayer == null ? participant.getName() : playedPlayer.getName());
+            var keys = playedPlayer != null ? handler.repositoryTargetsFromAppDdl(context, playedPlayer.getName())
+                    : inferSinglePerformerPlatformIdentity(participant, table, tables);
             if (keys.isEmpty()) {
                 // Compatibility for historical explicit singleton declarations; never inferred for new models.
                 var legacySingletons=ruleBlock.getAppScope().getScopelist().stream()
@@ -5506,7 +5540,8 @@ public class SppDomain {
                         scope.setTransactionType(IConstance.TransactionType.valueOf(mode.toLowerCase(java.util.Locale.ROOT)));
                     if (scope.getResourceId() == null) scope.setResourceId(resource);
                     scope.getPersistenceRules().add(new com.servpp.lang.models.app.PersistenceRule(
-                            service.getPersistenceOperation() == null ? "update" : service.getPersistenceOperation(), keys, participant.getName()));
+                            service.getPersistenceOperation() == null ? "update" : service.getPersistenceOperation(), keys,
+                            playedPlayer == null ? participant.getName() : playedPlayer.getName()));
                 } catch (IllegalArgumentException failure) {
                     errors.add("Invalid PHY persistenceMode " + mode + " for repository " + repository.getName());
                 }
@@ -8822,8 +8857,9 @@ public class SppDomain {
                         && arguments.get(rule.argumentIndex()).getType() instanceof SppClass role
                         && getSppClass(rule.objectType()) instanceof SppClass player
                         && SharedPlayerBinding.player(this, role) == player) {
-                    var projection = SharedPlayerBinding.resolve(this, role, player);
-                    boolean requiresPerformer = projection == null && service.getRoleProviderUpdate() != null && "update".equals(rule.operation());
+                    var projection = service.isPlayedRoleUpdate() ? null : SharedPlayerBinding.resolve(this, role, player);
+                    boolean requiresPerformer = projection == null && (service.getRoleProviderUpdate() != null || service.isPlayedRoleUpdate())
+                            && "update".equals(rule.operation());
                     if (requiresPerformer) projection = SharedPlayerBinding.resolvePlayerPatch(this, role, player);
                     if (projection != null) {
                         service.setPersistenceProjection(rule.argumentIndex(), player, projection, requiresPerformer);
@@ -10600,6 +10636,10 @@ public class SppDomain {
     }
 
     public record RoleStoragePerformer(String slot, SppClass type, String member) { }
+    private final java.util.Map<String, com.servpp.lang.models.app.StraightTable> straightTables = new java.util.LinkedHashMap<>();
+    /** Typed table helpers the generator emitted for the straight-line scenario path, by entity name. */
+    public java.util.Map<String, com.servpp.lang.models.app.StraightTable> getStraightTables() { return straightTables; }
+
     public List<RoleStoragePerformer> roleStoragePerformers(SppClass role) {
         var types = new java.util.LinkedHashMap<String,SppClass>();
         for (var field : role.getSppFieldList()) if (field.getArrayDimension() == 0 && field.getType() instanceof SppClass type

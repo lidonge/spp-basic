@@ -24,6 +24,9 @@ public final class DeploymentEnvironmentPlanner {
                     if (field instanceof SppRoleField mapping) renames.put(mapping.getEntityName(), mapping.getName());
         var mappings = new java.util.LinkedHashMap<>(play.fields());
         for (var field : player.getSppFieldList()) {
+            // An uncoded enum can only enter a role with a code table: unmapped, it stays with the player.
+            if (field.getType() instanceof SppEnum enumeration && enumeration.needsPlayCodeTable()
+                    && !renames.containsKey(field.getName()) && !play.codeTables().containsKey(field.getName())) continue;
             if (!mappings.containsValue(field.getName()))
                 mappings.putIfAbsent(renames.getOrDefault(field.getName(), field.getName()), field.getName());
         }
@@ -276,6 +279,35 @@ public final class DeploymentEnvironmentPlanner {
                     keys.add(target.getRepositoryObjectIdPath());
         }
         return keys;
+    }
+
+    /**
+     * A played-role update writes the player's own row, so a second update or delete of that player in the same
+     * scenario may hit the same row and make the final state depend on order: refused at compile time.
+     */
+    static List<String> validatePlayedRoleWrites(SppDomain domain) {
+        List<String> errors = new ArrayList<>();
+        for (var unit : domain.getMapsOfClass().values()) {
+            if (!(unit instanceof SppScenario scenario)) continue;
+            List<SppServiceCall> calls = new ArrayList<>();
+            flattenCalls(scenario.getServiceBody().getSppServiceCallList(), calls);
+            for (int i = 0; i < calls.size(); i++) {
+                var first = calls.get(i).getCallee();
+                if (first == null || !first.isPlayedRoleUpdate() || first.getScopeItem() == null) continue;
+                var types = first.getScopeItem().getPersistenceRules().stream()
+                        .map(rule -> rule.objectType()).collect(java.util.stream.Collectors.toSet());
+                for (int j = 0; j < calls.size(); j++) {
+                    var other = j == i ? null : calls.get(j).getCallee();
+                    if (other == null || other.getScopeItem() == null) continue;
+                    boolean clash = other.getScopeItem().getPersistenceRules().stream().anyMatch(rule ->
+                            types.contains(rule.objectType()) && !rule.operation().startsWith("insert"));
+                    if (clash) errors.add("Scenario " + scenario.getFuncName() + ": " + first.getFuncName()
+                            + " writes the row of its player and " + other.getFuncName()
+                            + " may write the same row; two writes to one row in a scenario are refused.");
+                }
+            }
+        }
+        return errors;
     }
 
     private static void flattenCalls(List<IServiceBodyStatement> statements, List<SppServiceCall> result) {

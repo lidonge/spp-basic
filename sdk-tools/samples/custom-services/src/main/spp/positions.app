@@ -17,6 +17,7 @@ blank ADMISSIONS.account { read: spaces; write: spaces; }
 
 tables entities {
     table HOLDS(Hold) {
+        concurrency: snapshot;   // tests inspect the snapshot representation
         primarykey(Hold.code);
         foreignkey(Hold.receive) references Position;
     }

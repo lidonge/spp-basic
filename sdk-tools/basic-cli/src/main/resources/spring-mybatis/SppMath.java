@@ -25,7 +25,9 @@ public final class SppMath {
         return value == null ? null : capacity(value.setScale(scale, RoundingMode.UNNECESSARY), precision);
     }
 
+    /** A numeric with no value (an unset field) is zero, as a null field counts as 0 in a sum. */
     public static BigDecimal decimal(Number value) {
+        if (value == null) { return BigDecimal.ZERO; }
         if (value instanceof BigDecimal decimal) { return decimal; }
         if (value instanceof BigInteger integer) { return new BigDecimal(integer); }
         if (value instanceof Byte || value instanceof Short || value instanceof Integer || value instanceof Long) {

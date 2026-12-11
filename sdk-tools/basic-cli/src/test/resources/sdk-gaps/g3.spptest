@@ -1,0 +1,12 @@
+domain gapa;
+application gapapp;
+
+test "A journey in a deployment requests scenarios of two domains" scenario openAcct {
+    request { acct = { id = "J1"; fee = 5 } }
+    expect accepted;
+    request gapb.writeNote { note = { id = "N1" }; stamp = { text = "opened" } }
+    expect accepted;
+    expect Note "N1".text == "opened";
+    request gapb.writeNote { note = { id = "N1" }; stamp = { text = "again" } }
+    expect rejected DUPLICATE;
+}

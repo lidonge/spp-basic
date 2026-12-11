@@ -316,6 +316,10 @@ public class SppService extends SppClass{
     private boolean numericGeneration;
     private boolean businessImplementation;
     private RoleProviderUpdate roleProviderUpdate;
+    private boolean playedRoleUpdate;
+    /** A built-in update of a same-domain played role: the player does the persistence. */
+    public boolean isPlayedRoleUpdate() { return playedRoleUpdate; }
+    public void setPlayedRoleUpdate(boolean value) { playedRoleUpdate = value; }
     public RoleProviderUpdate getRoleProviderUpdate() { return roleProviderUpdate; }
     public void setRoleProviderUpdate(RoleProviderUpdate update) { roleProviderUpdate = update; }
     public boolean hasBusinessImplementation() { return businessImplementation; }
@@ -916,6 +920,7 @@ public class SppService extends SppClass{
         }
         scenarioBlocks.clear();
         scenarioBlockSequence = 0;
+        straightMembers.setLength(0); straightSequence = 0;
         appendScenarioBlock(java, serviceBody.getSppServiceCallList(), 8);
         if (this instanceof SppScenario scene && scene.isUsesSystemResult())
             java.append("        com.servpp.service.transaction.ScenarioResults.complete(ResultInfo);\n");
@@ -1523,7 +1528,9 @@ public class SppService extends SppClass{
         if (statement instanceof TransactionFailureBlock failureBlock) {
             indent(java, indent).append("com.servpp.service.transaction.TransactionFailureHandling.execute(ResultInfo, ")
                     .append(NameUtil.getNameCall(failureBlock.getContractTarget())).append(", () -> {\n");
-            appendTransactionGroup(java, failureBlock.getTransaction(), indent + 4, true);
+            var straight = straightPlan(failureBlock.getTransaction());
+            if (straight != null) appendStraightTransaction(java, failureBlock.getTransaction(), straight, indent + 4);
+            else appendTransactionGroup(java, failureBlock.getTransaction(), indent + 4, true);
             indent(java, indent).append("}, () -> {\n");
             appendScenarioBlock(java, failureBlock.getFailureHandler().getExecuteCallList(), indent + 4);
             indent(java, indent).append("});\n");
@@ -1686,6 +1693,342 @@ public class SppService extends SppClass{
             java.append(".execute();");
         }
         java.append("\n");
+    }
+
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Straight-line LOCAL scenario path (APP scenarioPath: straight). A declared LOCAL transaction whose steps are
+    // lock reads, plain calculates and versioned upserts of typed APP tables runs as plain typed code: direct reads,
+    // the business code of the calculates, versioned writes and one commit. Anything else keeps the generic path.
+    // ---------------------------------------------------------------------------------------------------------------
+    private final StringBuilder straightMembers = new StringBuilder();
+    private int straightSequence;
+
+    private static final class StraightPlan {
+        final List<Object> steps = new ArrayList<>();
+        final Map<String, String> serviceFields = new LinkedHashMap<>();   // handler field -> Simple class
+        final Map<String, String> locked = new LinkedHashMap<>();          // scenario variable -> entity
+        final List<String> writeFields = new ArrayList<>();
+        final List<String> writeArguments = new ArrayList<>();
+    }
+    private record StraightRead(String variable, String tableClass, boolean forUpdate, String service, String resource) { }
+    private record StraightCalc(String field, String simple, String arguments, String service, String resource) { }
+    private record StraightWrite(String argument, String entity, String tableClass, String service, String resource) { }
+    private record StraightIf(String condition, List<Object> then, List<Object> otherwise) { }
+
+    /** Generated members of the scenario class for its straight-line transactions (empty when there are none). */
+    public String getStraightScenarioMembers() {
+        if (declaringDomain == null || !declaringDomain.getRuleBlock().isStraightScenarioPath()) return "";
+        getScenarioBodyJava();
+        return straightMembers.toString();
+    }
+
+    /** The business body of an atomic calculate without trace, role binding or entry checks, for straight-line callers. */
+    public String getStraightCalculateMethod() {
+        if (declaringDomain == null || !declaringDomain.getRuleBlock().isStraightScenarioPath() || !straightCalculable()) return "";
+        var m = new StringBuilder();
+        m.append("    public void $sppStraight(").append(getParameterSignatureJava()).append(") {\n");
+        String scopeStart = getArrayRetirementScopeStart();
+        if (!scopeStart.isEmpty()) m.append(scopeStart).append('\n');
+        for (var statement : getPhysicalJavaStatements()) m.append("        ").append(statement.getJavaStatement()).append('\n');
+        String retirement = getArrayRetirementStatement();
+        if (!retirement.isBlank()) m.append(retirement).append('\n');
+        String scopeEnd = getArrayRetirementScopeEnd();
+        if (!scopeEnd.isEmpty()) m.append(scopeEnd).append('\n');
+        return m.append("    }\n").toString();
+    }
+
+    private boolean plainStraightScope() {
+        var scope = scopeItem;
+        if (scope == null) return true;
+        return scope.getPersistenceRules().isEmpty() && scope.getPersistenceVersions().isEmpty()
+                && scope.getObjectSnapshotRules().isEmpty() && scope.getBusinessNumbers().isEmpty()
+                && scope.getIdempotencyKeyPaths().isEmpty() && scope.getTccReservationRules().isEmpty()
+                && scope.getCompensationServiceNames().isEmpty() && scope.getRemoteCompensationServiceNames().isEmpty()
+                && scope.getRecordValues().isEmpty() && scope.getPendingRepositoryQueries().isEmpty()
+                && !scope.isBusinessManagedIdempotency() && scope.isLocal() && !scope.isAsync()
+                && (scope.getTransactionType() == null || scope.getTransactionType() == IConstance.TransactionType.db
+                    || scope.getTransactionType() == IConstance.TransactionType.at)
+                && technicalBindings.isEmpty() && localServiceProvider == null;
+    }
+
+    private boolean straightCalculable() {
+        boolean result = straightCalculable0();
+        if (!result && STRAIGHT_DEBUG) System.err.println("straight: calculate " + getFuncName() + " not calculable: type=" + serviceType + " impl=" + hasBusinessImplementation()
+                + " plain=" + plainStraightScope() + " hydrationFree=" + scopeItemHydrationFree() + " pushdown=" + hasPushdownDeclaration()
+                + " quantum=" + isDeclaredQuantumService() + " hydr=[" + getRoleHydrationStatement() + "] persist=[" + getPersistenceCompletionStatement() + "] bind=" + roleBindings.size());
+        return result;
+    }
+    private boolean straightCalculable0() {
+        if (serviceType != IConstance.ServiceType.calculate || getType() != IConstance.CompilationUnitType.atomicservice
+                || !hasBusinessImplementation() || !plainStraightScope() || !scopeItemHydrationFree()
+                || hasPushdownDeclaration() || isDeclaredQuantumService() || !getQuantumServiceAttributes().isEmpty()) return false;
+        if (!getQuantumExecutionRequirementStatement().isBlank() || !getHostedPushInvocationStatement().isBlank()
+                || !getPushdownBudgetStatement().isBlank() || !getBusinessNumberAssignmentStatement().isBlank()
+                || !getPersistencePreparationStatement().isBlank() || !getLocalServiceBindingStatement().isBlank()
+                || !getPushdownTransferCompletion().isBlank() || !getDefaultPersistenceStatement().isBlank()
+                || !getRoleHydrationStatement().isBlank() || !getPersistenceCompletionStatement().isBlank()
+                || !getDirectScheduleStatement().isBlank()) return false;
+        // The generic body binds the role performers of the domain after the business code; skipping it is only
+        // sound when no role or performer type of a binding can be reached from the parameters.
+        var reachable = new java.util.HashSet<String>();
+        for (var parameter : serviceBody.getSppLocalVarList()) collectStraightTypes(parameter.getType(), reachable);
+        for (var mapper : roleBindings) {
+            if (mapper.getRole() != null && mapper.getRole().isSystemBuiltin()) continue;   // ResultInfo is driven by ScenarioResults
+            if (mapper.getRole() != null && reachable.contains(mapper.getRole().getName())) return false;
+            for (var performer : mapper.getEntities()) if (reachable.contains(performer.getName())) return false;
+        }
+        return true;
+    }
+
+    private boolean scopeItemHydrationFree() {
+        return scopeItem == null || scopeItem.getRepositoryHydrationRules().isEmpty();
+    }
+
+    private static void collectStraightTypes(SppCompilationUnit type, java.util.Set<String> into) {
+        if (type == null || !into.add(type.getName())) return;
+        if (type instanceof SppClass cls) for (var field : cls.getSppFieldList()) collectStraightTypes(field.getType(), into);
+    }
+
+    private StraightPlan straightPlan(TransactionBlock block) {
+        if (STRAIGHT_DEBUG) System.err.println("straight: " + getFuncName() + " plan? domain=" + (declaringDomain != null) + " straight=" + (declaringDomain != null && declaringDomain.getRuleBlock().isStraightScenarioPath())
+                + " scenario=" + (this instanceof SppScenario) + " mode=" + block.getDeclaredMode() + " prop=" + block.getPropagation() + " parallel=" + block.isParallelOrdinaryUpdates());
+        if (declaringDomain == null || !declaringDomain.getRuleBlock().isStraightScenarioPath()
+                || !(this instanceof SppScenario)
+                || !"LOCAL".equals(block.getDeclaredMode()) || !"REQUIRED".equals(block.getPropagation())
+                || block.isParallelOrdinaryUpdates()) return null;
+        var plan = new StraightPlan();
+        if (STRAIGHT_DEBUG) System.err.println("straight: " + getFuncName() + " considering transaction");
+        var steps = straightSteps(transactionStatementsInSourceOrder(block), plan);
+        if (STRAIGHT_DEBUG) System.err.println("straight: " + getFuncName() + " steps=" + (steps == null ? "rejected" : steps.size()) + " writes=" + plan.writeFields);
+        if (steps == null || steps.isEmpty() || plan.writeFields.isEmpty()) return null;
+        plan.steps.addAll(steps);
+        for (var argument : plan.writeArguments) if (plan.locked.containsKey(argument)) return null;
+        // Every locked table is also written here, so one data source (that of the writes) serves the transaction.
+        var writtenTables = new java.util.HashSet<String>();
+        collectStraightWrites(plan.steps, writtenTables);
+        for (var table : plan.locked.values()) if (!writtenTables.contains(table)) return null;
+        return plan;
+    }
+
+    private void collectStraightWrites(List<Object> steps, java.util.Set<String> into) {
+        for (var step : steps) {
+            if (step instanceof StraightWrite write) into.add(write.entity());
+            else if (step instanceof StraightIf cond) { collectStraightWrites(cond.then(), into); collectStraightWrites(cond.otherwise(), into); }
+        }
+    }
+
+    private List<IServiceBodyStatement> straightFlatten(List<IServiceBodyStatement> statements) {
+        if (statements == null) return List.of();
+        var flat = new ArrayList<IServiceBodyStatement>();
+        for (var statement : statements) {
+            if (statement instanceof ExecuteBlock group && !(statement instanceof ConditionalBlock)
+                    && !(statement instanceof TransactionFailureBlock) && "Serial".equals(group.getUpperType()))
+                flat.addAll(straightFlatten(group.getExecuteCallList()));
+            else flat.add(statement);
+        }
+        return flat;
+    }
+
+    private List<Object> straightSteps(List<IServiceBodyStatement> statements, StraightPlan plan) {
+        var steps = new ArrayList<Object>();
+        for (var statement : straightFlatten(statements)) {
+            if (statement instanceof SppServiceCall call) {
+                var step = straightCall(call, plan);
+                if (step == null) return null;
+                steps.add(step);
+            } else if (statement instanceof ConditionalBlock conditional) {
+                var then = straightSteps(conditional.getThenStatements(), plan);
+                var otherwise = straightSteps(conditional.getElseStatements(), plan);
+                if (then == null || otherwise == null) return null;
+                String condition = new com.servpp.lang.models.app.expr.NumericJavaRenderer(this).condition(conditional.getCondition());
+                steps.add(new StraightIf(SppSourcePosition.condition(sourceOf(conditional), condition), then, otherwise));
+            } else return null;
+        }
+        return steps;
+    }
+
+    private static final boolean STRAIGHT_DEBUG = Boolean.getBoolean("spp.straight.debug");
+    private Object straightCall(SppServiceCall call, StraightPlan plan) {
+        Object step = straightCall0(call, plan);
+        if (step == null && STRAIGHT_DEBUG) System.err.println("straight: " + getFuncName() + " rejects call " + (call.getCallee() == null ? "?" : call.getCallee().getFuncName()));
+        return step;
+    }
+
+    private Object straightCall0(SppServiceCall call, StraightPlan plan) {
+        var callee = call.getCallee();
+        if (callee == null || isCheckCall(call) || call.getResultTarget() != null
+                || call.getGuardStatements() != null && !call.getGuardStatements().isEmpty()
+                || !call.getBoundReadKeys().isEmpty() || !call.getUniquePredicatePaths().isEmpty()
+                || !call.getSharedPlayerBindings().isEmpty() || !call.getQuantumBounds().isEmpty()
+                || callee.getType() != IConstance.CompilationUnitType.atomicservice || callee.getLocalServiceProvider() != null
+                || callee.isDeclaredQuantumService() || !callee.getQuantumServiceAttributes().isEmpty()
+                || !java.util.Objects.equals(callee.getDomainName(), getDomainName())
+                || !callee.getTechnicalBindings().isEmpty()) return null;
+        String field = callee.getFuncName(), simple = "Simple" + callee.getName();
+        String service = callee.getDomainName() + "." + callee.getFuncName(), resource = callee.getTransactionResourceIdLiteral();
+        var parameters = call.getSppParameterList();
+        switch (callee.getServiceType()) {
+            case calculate -> {
+                if (!callee.straightCalculable()) return null;
+                plan.serviceFields.put(field, simple);
+                return new StraightCalc(field, simple, joinScenarioArguments(call), service, resource);
+            }
+            case query -> {
+                var scope = callee.getScopeItem();
+                if (scope == null || callee.hasBusinessImplementation() || parameters.size() != 1
+                        || parameters.get(0).getArrayDimension() != 0 || scope.getRepositoryHydrationRules().size() != 1
+                        || !scope.getPersistenceRules().isEmpty() || !scope.getObjectSnapshotRules().isEmpty()
+                        || !scope.getBusinessNumbers().isEmpty() || !scope.getIdempotencyKeyPaths().isEmpty()
+                        || scope.getRecordValues().size() > 0 || !scope.getPendingRepositoryQueries().isEmpty()) return null;
+                var rule = scope.getRepositoryHydrationRules().get(0);
+                var table = declaringDomain.getStraightTables().get(rule.getObjectType());
+                if (table == null || rule.queryForm() || !rule.keyRewrites().isEmpty() || rule.limit() != 0
+                        || !callee.repositoryResultProjections.isEmpty()
+                        || !parameters.get(0).getType().getName().equals(rule.getObjectType())) return null;
+                var ids = new java.util.HashSet<String>();
+                for (var key : rule.keyTargets()) {
+                    if (key.argumentIndex() != 0 || key.op() != com.servpp.lang.models.app.RepositoryHydrationRule.Op.EQ || key.tuple()
+                            || !key.getObjectType().equals(rule.getObjectType())
+                            || !key.objectPath().equals(key.repositoryObjectPath()) || !callee.blankKeyArgument(key).isEmpty()) return null;
+                    ids.add(key.getObjectIdPath());
+                }
+                if (!ids.equals(new java.util.HashSet<>(table.keyFields()))) return null;
+                String variable = parameters.get(0).getNameCall();
+                if (!variable.matches("[A-Za-z_][A-Za-z0-9_]*")) return null;
+                plan.serviceFields.put(field, simple);
+                plan.locked.put(variable, rule.getObjectType());
+                return new StraightRead(variable, table.className(), scope.isRepositoryReadLocked(), service, resource);
+            }
+            case update -> {
+                var scope = callee.getScopeItem();
+                if (scope == null || !preparedOrdinaryUpdate(call) || parameters.size() != 1 || parameters.get(0).getArrayDimension() != 0
+                        || scope.getPersistenceRules().size() != 1 || !scope.getPersistenceVersions().isEmpty()
+                        || !scope.getRepositoryHydrationRules().isEmpty() || !scope.getObjectSnapshotRules().isEmpty()
+                        || !scope.getBusinessNumbers().isEmpty() || !scope.getIdempotencyKeyPaths().isEmpty()
+                        || !scope.getTccReservationRules().isEmpty() || !scope.getRecordValues().isEmpty()
+                        || !callee.persistenceProjections.isEmpty()) return null;
+                var rule = scope.getPersistenceRules().get(0);
+                var table = declaringDomain.getStraightTables().get(rule.objectType());
+                if (table == null || !"upsert".equals(rule.operation()) || rule.argumentIndex() != 0
+                        || !parameters.get(0).getType().getName().equals(rule.objectType())) return null;
+                var ids = new java.util.HashSet<String>();
+                for (var key : rule.keys()) {
+                    if (key.argumentIndex() != 0 || !key.getObjectType().equals(rule.objectType())) return null;
+                    ids.add(key.getObjectIdPath());
+                    if (callee.blankKeyLiteral(rule.objectType(), key.getObjectIdPath()) != null) return null;
+                }
+                if (!ids.equals(new java.util.HashSet<>(table.keyFields()))) return null;
+                plan.serviceFields.put(field, simple);
+                plan.writeFields.add(field);
+                String argument = parameters.get(0).getNameCall();
+                plan.writeArguments.add(argument);
+                return new StraightWrite(argument, rule.objectType(), table.className(), service, resource);
+            }
+            default -> { return null; }
+        }
+    }
+
+    private void appendStraightTransaction(StringBuilder java, TransactionBlock block, StraightPlan plan, int indent) {
+        int id = straightSequence++;
+        // Members: the service/data-source check and the transaction opener of this block.
+        var checks = new StringBuilder();
+        for (var entry : plan.serviceFields.entrySet()) {
+            String field = entry.getKey(), type = entry.getValue();
+            straightMembers.append("    private volatile Object $sw").append(id).append('_').append(field).append(";\n");
+            straightMembers.append("    private ").append(type).append(" $sp").append(id).append('_').append(field).append(";\n");
+            straightMembers.append("    private ").append(type).append(" $sp").append(id).append('_').append(field).append("() {\n");
+            straightMembers.append("        Object wrapper = ").append(field).append(";\n");
+            straightMembers.append("        if (wrapper == $sw").append(id).append('_').append(field).append(") return $sp").append(id).append('_').append(field).append(";\n");
+            straightMembers.append("        Object plain = com.servpp.service.straight.StraightTx.plain(wrapper);\n");
+            straightMembers.append("        $sp").append(id).append('_').append(field).append(" = plain instanceof ").append(type).append(" simple ? simple : null;\n");
+            straightMembers.append("        $sw").append(id).append('_').append(field).append(" = wrapper;\n");
+            straightMembers.append("        return $sp").append(id).append('_').append(field).append(";\n    }\n");
+            checks.append(checks.length() == 0 ? "" : " || ").append("$sp").append(id).append('_').append(field).append("() == null");
+        }
+        straightMembers.append("    private volatile javax.sql.DataSource $straightDs").append(id).append(";\n");
+        straightMembers.append("    private com.servpp.service.straight.StraightTx $straightTx").append(id).append("() {\n");
+        straightMembers.append("        if (").append(checks).append(") return null;\n");
+        straightMembers.append("        javax.sql.DataSource ds = $straightDs").append(id).append(";\n");
+        straightMembers.append("        if (ds == null) {\n            try {\n                Object resource = null;\n");
+        for (var write : plan.writeFields) {
+            straightMembers.append("                { Object r = com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(").append(write)
+                    .append("); if (!(r instanceof javax.sql.DataSource) || resource != null && resource != r) return null; resource = r; }\n");
+        }
+        straightMembers.append("                ds = (javax.sql.DataSource) resource;\n");
+        straightMembers.append("            } catch (IllegalStateException unavailable) { return null; }\n");
+        straightMembers.append("            $straightDs").append(id).append(" = ds;\n        }\n");
+        straightMembers.append("        try { return com.servpp.service.straight.StraightTx.begin(ds); }\n");
+        straightMembers.append("        catch (java.sql.SQLException failure) { throw new IllegalStateException(failure.getMessage(), failure); }\n    }\n");
+
+        indent(java, indent).append("com.servpp.service.straight.StraightTx $tx").append(id).append(" = $straightTx").append(id).append("();\n");
+        indent(java, indent).append("if ($tx").append(id).append(" != null) {\n");
+        int in = indent + 4;
+        String tx = "$tx" + id;
+        for (var entry : plan.locked.entrySet()) {
+            var table = declaringDomain.getStraightTables().get(entry.getValue());
+            indent(java, in).append(modelType(entry.getValue())).append(" $before").append(id).append('_').append(entry.getKey())
+                    .append(" = ").append(table.className()).append(".copy(").append(entry.getKey()).append(");\n");
+        }
+        indent(java, in).append("String $svc").append(id).append(" = \"\", $res").append(id).append(" = \"\";\n");
+        indent(java, in).append("try {\n");
+        appendStraightSteps(java, plan.steps, in + 4, id);
+        indent(java, in + 4).append("$svc").append(id).append(" = \"").append(getDeploymentServiceName()).append("\";\n");
+        indent(java, in + 4).append(tx).append(".commit();\n");
+        indent(java, in).append("} catch (RuntimeException | Error $failure) {\n");
+        appendStraightFailure(java, plan, in + 4, id, "$failure");
+        indent(java, in + 4).append("throw $failure;\n");
+        indent(java, in).append("} catch (java.sql.SQLException $failure) {\n");
+        indent(java, in + 4).append("var $wrapped = new IllegalStateException($failure.getMessage(), $failure);\n");
+        appendStraightFailure(java, plan, in + 4, id, "$wrapped");
+        indent(java, in + 4).append("throw $wrapped;\n");
+        indent(java, in).append("} finally {\n");
+        indent(java, in + 4).append(tx).append(".close();\n");
+        indent(java, in).append("}\n");
+        indent(java, indent).append("} else {\n");
+        appendTransactionGroup(java, block, indent + 4, true);
+        indent(java, indent).append("}\n");
+    }
+
+    private String modelType(String entity) {
+        return getBasePackage() + "." + getDomainName() + ".model." + entity;
+    }
+
+    private void appendStraightFailure(StringBuilder java, StraightPlan plan, int indent, int id, String failure) {
+        indent(java, indent).append("$tx").append(id).append(".failed(").append(failure).append(", $svc").append(id).append(", $res").append(id).append(");\n");
+        for (var entry : plan.locked.entrySet())
+            indent(java, indent).append(declaringDomain.getStraightTables().get(entry.getValue()).className()).append(".restore(")
+                    .append(entry.getKey()).append(", $before").append(id).append('_').append(entry.getKey()).append(");\n");
+    }
+
+    private void appendStraightSteps(StringBuilder java, List<Object> steps, int indent, int id) {
+        for (var step : steps) {
+            if (step instanceof StraightRead read) {
+                indent(java, indent).append("$svc").append(id).append(" = \"").append(read.service()).append("\"; $res").append(id)
+                        .append(" = \"").append(read.resource()).append("\";\n");
+                indent(java, indent).append(read.tableClass()).append(".read($tx").append(id).append(", ").append(read.variable())
+                        .append(", ").append(read.forUpdate()).append(");\n");
+            } else if (step instanceof StraightCalc calc) {
+                indent(java, indent).append("$svc").append(id).append(" = \"").append(calc.service()).append("\"; $res").append(id)
+                        .append(" = \"").append(calc.resource()).append("\";\n");
+                indent(java, indent).append("$sp").append(id).append('_').append(calc.field()).append("().$sppStraight(")
+                        .append(calc.arguments()).append(");\n");
+            } else if (step instanceof StraightWrite write) {
+                indent(java, indent).append("$svc").append(id).append(" = \"").append(write.service()).append("\"; $res").append(id)
+                        .append(" = \"").append(write.resource()).append("\";\n");
+                indent(java, indent).append(write.tableClass()).append(".save($tx").append(id).append(", ").append(write.argument()).append(");\n");
+            } else if (step instanceof StraightIf cond) {
+                indent(java, indent).append("if (").append(cond.condition()).append(") {\n");
+                appendStraightSteps(java, cond.then(), indent + 4, id);
+                indent(java, indent).append("}");
+                if (!cond.otherwise().isEmpty()) {
+                    java.append(" else {\n");
+                    appendStraightSteps(java, cond.otherwise(), indent + 4, id);
+                    indent(java, indent).append("}");
+                }
+                java.append("\n");
+            }
+        }
     }
 
     private void appendGroupExecutors(StringBuilder java, List<IServiceBodyStatement> statements, int indent) {

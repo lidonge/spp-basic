@@ -128,6 +128,10 @@ public final class SppTestCompiler {
                 .append(unit ? ", " + service : "").append(", ").append(test.getStart().getLine()).append(")) {\n");
         if (row > 0) java.append("            t.traceCase(").append(name).append(", ").append(row).append(");\n");
         if (!unit) java.append("            t.scenario(").append(service).append(");\n");
+        if (!unit && statements.stream().anyMatch(statement -> statement instanceof RequestContext request
+                && request.qualified() != null && request.qualified().identifier().size() > 1
+                && !quote(request.qualified().identifier(0).getText()).equals(domain)))
+            java.append("            t.journey();\n");
         for (var statement : statements) {
             java.append("            t.at(").append(statement.getStart().getLine()).append(").")
                     .append(statement(statement, service, parameters)).append(";\n");

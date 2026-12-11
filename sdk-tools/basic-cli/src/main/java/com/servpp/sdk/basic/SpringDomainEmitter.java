@@ -441,14 +441,14 @@ final class SpringDomainEmitter {
             reportIf(!hydrated || !play.codeTables().isEmpty(),
                     "APP role provider play " + play.role() + " by " + play.providerDomain() + "." + play.providerType());
         }
-        reportIf(!rules.getDomainRoutes().isEmpty(), "APP remote domain routes");
+        reportIf(!project.distributedClaimed() && !rules.getDomainRoutes().isEmpty(), "APP remote domain routes");
         reportIf(!rules.getSchedules().isEmpty() || !rules.getPushdowns().isEmpty() || !rules.getPushGroups().isEmpty(),
                 "APP schedules, push groups, or pushdown");
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
                 .map(environments -> environments.get(rules.getDeploymentEnvironment()))
                 .filter(Objects::nonNull).map(e -> Objects.toString(e.getTransactionMode(), ""))
                 .anyMatch(Set.of("AT", "XA", "TCC", "SAGA")::contains);
-        reportIf(explicitDistributed || (!rules.getAllTables().isEmpty()
+        reportIf(!project.distributedClaimed() && explicitDistributed || !project.distributedClaimed() && (!rules.getAllTables().isEmpty()
                         && Set.of("AT", "XA", "TCC", "SAGA").contains(Objects.toString(rules.getDeploymentTransactionMode(), ""))),
                 "distributed APP transaction mode " + rules.getDeploymentTransactionMode());
         for (var unit : domain.getMapsOfClass().values()) {
@@ -510,7 +510,8 @@ final class SpringDomainEmitter {
         reportIf(!scope.getObjectSnapshotRules().isEmpty(), "APP object snapshot rule" + location);
         reportIf(!scope.getRecordValues().isEmpty(), "APP record-level value producer" + location);
         var mode = scope.getTransactionType();
-        if (mode != null && mode != com.servpp.lang.general.IConstance.TransactionType.db) {
+        // A claiming TargetEmitExtension supplies the coordinator; the business lowering stays a local transaction.
+        if (mode != null && mode != com.servpp.lang.general.IConstance.TransactionType.db && !project.distributedClaimed()) {
             // Quantum syntax can be bound to the native local JDBC store. The target
             // represents the same balances as columns on the owning table.
             if (!(service.isDeclaredQuantumService() && mode == com.servpp.lang.general.IConstance.TransactionType.quantum)
@@ -851,6 +852,9 @@ final class SpringDomainEmitter {
     Table table(AppTable table) throws CompilationException {
         if (table.getEntity().getReferenceSource() != null)
             throw unsupported("persistence of external reference " + table.getEntity().getName());
+        if (!table.isVersioned())
+            System.err.println("warning: " + domain.getName() + "." + table.getName() + ": APP concurrency: snapshot has no effect on the Spring target;"
+                    + " the table keeps its SPP_REVISION column (optimistic revision check)");
         var platformIdentity = platformIdentityColumn(table);
         var relationships = relationships(table);
         if (table.getPrimaryKeys().isEmpty() && platformIdentity == null)
@@ -1100,6 +1104,19 @@ final class SpringDomainEmitter {
     }
 
     private void emitMapper(Table table, StringBuilder schema) throws IOException, CompilationException {
+        int ddlStart = schema.length();
+        emitMapperBody(table, schema);
+        var quantum = new ArrayList<TargetEmitExtension.QuantumColumn>();
+        for (var column : table.columns())
+            if (column.field().isQuantum())
+                quantum.add(new TargetEmitExtension.QuantumColumn(table.model().getName() + "." + column.property(),
+                        column.name(), column.type()));
+        project.recordTable(new TargetEmitExtension.Table(domain.getName(), table.name(), table.model().getName(),
+                table.mapper(), table.keys().stream().map(Column::name).toList(), List.copyOf(quantum),
+                schema.substring(ddlStart)));
+    }
+
+    private void emitMapperBody(Table table, StringBuilder schema) throws IOException, CompilationException {
         var textColumns = table.columns().stream().filter(column -> encodesJdbcText(table, column)).toList();
         if (!textColumns.isEmpty()) {
             project.domainUtility("SppJdbcText", false);
@@ -1447,16 +1464,17 @@ final class SpringDomainEmitter {
 
     private void validateTransaction(SppScenario scenario, TransactionBlock block) throws CompilationException {
         if (!Set.of("REQUIRED", "REQUIRES_NEW", "NESTED").contains(propagation(block))
-                || !Set.of("", "DB", "LOCAL").contains(Objects.toString(block.getDeclaredMode(), "")))
+                || !Set.of("", "DB", "LOCAL").contains(Objects.toString(block.getDeclaredMode(), ""))
+                && !(project.distributedClaimed() && Set.of("SAGA", "AT", "TCC", "QUANTUM").contains(block.getDeclaredMode())))
             throw unsupported("transaction mode " + block.getDeclaredMode() + " or propagation " + block.getPropagation()
                     + " on " + scenario.getFuncName());
         if (block.isSourcePlan() && propagation(block).equals("NESTED"))
             throw unsupported("NESTED propagation in an APP source transaction plan on " + scenario.getFuncName());
         var statements = serialStatements(scenario.transactionStatementsInSourceOrder(block));
-        if (!"LOCAL".equals(block.getDeclaredMode()) && statements.size() > 1
+        if (!"LOCAL".equals(block.getDeclaredMode()) && !project.distributedClaimed() && statements.size() > 1
                 && containsStatement(statements, SpringDomainEmitter::isQuantumStatement))
             throw unsupported("combined quantum settlement outside a LOCAL source transaction on " + scenario.getFuncName());
-        if (block.isParallelOrdinaryUpdates() && !"LOCAL".equals(block.getDeclaredMode())
+        if (block.isParallelOrdinaryUpdates() && !"LOCAL".equals(block.getDeclaredMode()) && !project.distributedClaimed()
                 && statements.size() > 1 && !independentInserts(statements))
             throw unsupported("APP parallel ordinary updates with possible dependencies on " + scenario.getFuncName());
     }
@@ -2027,7 +2045,8 @@ final class SpringDomainEmitter {
         if (provider == null || provider.hasLocalServiceBinding())
             throw unsupported(limitation + " with an unresolved or delegated provider");
         String owner = identifier(target.substring(0, target.indexOf('.')));
-        if (domain.getName().equals(owner) || !project.sharesApplication(domain.getName(), owner))
+        if (domain.getName().equals(owner)
+                || !project.sharesApplication(domain.getName(), owner) && !project.distributedClaimed())
             throw unsupported(limitation + " without distinct domains in the same Spring application");
         var kind = provider.getServiceType();
         boolean quantum = provider.isDeclaredQuantumService();

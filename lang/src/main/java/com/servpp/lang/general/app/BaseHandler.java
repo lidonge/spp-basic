@@ -375,6 +375,11 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
         catch (IllegalArgumentException failure) { logSppError(ctx, failure.getMessage()); }
     }
     @Override public void exitPropertyTrackingPolicy(AppParser.PropertyTrackingPolicyContext ctx) { }
+    @Override public void enterScenarioPathPolicy(AppParser.ScenarioPathPolicyContext ctx) {
+        try { getCurrentRuleBlock().setScenarioPath(ctx.value.getText()); }
+        catch (IllegalArgumentException failure) { logSppError(ctx, failure.getMessage()); }
+    }
+    @Override public void exitScenarioPathPolicy(AppParser.ScenarioPathPolicyContext ctx) { }
     @Override public void enterSystemServices(AppParser.SystemServicesContext ctx) { }
     @Override public void exitSystemServices(AppParser.SystemServicesContext ctx) { }
     @Override public void enterSystemServiceSwitch(AppParser.SystemServiceSwitchContext ctx) {

@@ -74,6 +74,26 @@ public class JdbcAppDdlObjectTableWriter {
         });
     }
 
+    /**
+     * Identity check of a version-column update: the keys the object now carries must be the keys of the row it was
+     * read as ({@code objectId}); a changed key would otherwise address another row.
+     */
+    void validateVersionedIdentity(String objectType, String objectId, Object after) {
+        catalog.tableForBusinessType(objectType).ifPresent(table -> {
+            var read = decodeObjectId(objectId, table.primaryKeys().size());
+            for (int i = 0; i < table.primaryKeys().size(); i++) {
+                Object next = readPrimaryKeyValue(table, table.primaryKeys().get(i), i, List.of(), null, after);
+                String previous = table.primaryKeys().size() == 1 ? objectId : i < read.size() ? read.get(i) : null;
+                if (next == null || previous == null) continue;
+                next = normalizeJdbcValue(next);
+                boolean same;
+                try { same = new BigDecimal(previous).compareTo(new BigDecimal(next.toString())) == 0; }
+                catch (NumberFormatException text) { same = previous.equals(next.toString()); }
+                if (!same) throw new IllegalStateException("PERSISTENCE_QUERY_IDENTITY_CHANGED");
+            }
+        });
+    }
+
     void verifyImage(AppDdlCatalog.Table table, Object expected, java.util.Map<String,Object> current) {
         for (var column : table.columns()) {
             if (!column.objectBacked() || table.primaryKeys().contains(column.name())) continue;
@@ -98,12 +118,22 @@ public class JdbcAppDdlObjectTableWriter {
 
     /** Called only after the snapshot CAS succeeds in this same JDBC transaction. */
     public void updateChanged(String objectType, String objectId, Object value, java.util.Set<String> paths) {
+        updateChanged(objectType, objectId, value, paths, null);
+    }
+
+    /**
+     * Writes the changed columns. On a version-column table the row is written with
+     * {@code spp_version = expected + 1 ... where key and spp_version = expected}: zero rows is a conflict
+     * (or a missing row), and the next version is returned. Otherwise returns -1.
+     */
+    public long updateChanged(String objectType, String objectId, Object value, java.util.Set<String> paths, Long expectedVersion) {
         var mapping = catalog.tableForBusinessType(objectType);
-        if (mapping.isEmpty()) return;
+        if (mapping.isEmpty()) return -1;
         var table = mapping.orElseThrow();
+        boolean versioned = table.versioned() && expectedVersion != null;
         var columns = table.columns().stream().filter(column -> column.objectBacked()
                 && !table.primaryKeys().contains(column.name()) && ParticipantUpdatePatch.affects(column.name(),paths)).toList();
-        if (columns.isEmpty()) return;
+        if (columns.isEmpty()) return versioned ? expectedVersion : -1;
         var assignments = new ArrayList<NativeUpdate.Value>();
         for (var column : columns) {
             Object fact = readColumnValue(value,column.name());
@@ -114,12 +144,74 @@ public class JdbcAppDdlObjectTableWriter {
         if (keys.isEmpty() || keys.size() != table.primaryKeys().size()) throw new IllegalStateException("PERSISTENCE_UPDATE_NATIVE_KEY_MISSING");
         var identities = new ArrayList<NativeUpdate.Value>();
         for (int index=0; index<keys.size(); index++) identities.add(new NativeUpdate.Value(table.primaryKeys().get(index),keys.get(index)));
-        var update = new NativeUpdate(table.name(),assignments,identities,paths);
+        var update = new NativeUpdate(table.name(),assignments,identities,paths,versioned ? expectedVersion : null);
         Connection connection = JdbcTransactionScope.currentConnection(dataSource)
                 .orElseThrow(() -> new IllegalStateException("PERSISTENCE_REPOSITORY_NOT_ENLISTED"));
         try {
-            if (updates.execute(connection,update) != 1) throw new IllegalStateException("PERSISTENCE_UPDATE_NATIVE_NOT_FOUND");
+            if (updates.execute(connection,update) != 1) {
+                if (versioned) throw new IllegalStateException(rowExists(connection, table, keys) ? "PERSISTENCE_VERSION_CONFLICT" : "PERSISTENCE_NOT_FOUND");
+                throw new IllegalStateException("PERSISTENCE_UPDATE_NATIVE_NOT_FOUND");
+            }
         } catch (SQLException failure) { throw new IllegalStateException("PERSISTENCE_UPDATE_NATIVE_FAILED",failure); }
+        return versioned ? expectedVersion + 1 : -1;
+    }
+
+    private boolean rowExists(Connection connection, AppDdlCatalog.Table table, List<Object> keys) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("select 1 from "
+                + safeIdentifier(table.name(), "APP DDL table") + " where " + wherePrimaryKeys(table))) {
+            bind(statement, keys);
+            try (ResultSet rows = statement.executeQuery()) { return rows.next(); }
+        }
+    }
+
+    /**
+     * Version-column write of one whole object (default concurrency, A-370):
+     * {@code update T set c = coalesce(?, c) ..., spp_version = spp_version + 1 where key [and spp_version = ?]}.
+     * A null property keeps the stored value, exactly as the snapshot path does. Returns false when the row is absent
+     * and no version was expected (the caller inserts, at version 0); a version that no longer matches is a conflict.
+     */
+    boolean updateVersioned(AppDdlCatalog.Table table, String objectId, Object value, Long expectedVersion) {
+        try {
+            return JdbcTransactionScope.execute(dataSource, connection -> {
+                List<Object> keys = primaryKeyValues(table, objectId, value);
+                if (keys.isEmpty()) return true;
+                String sql = cachedSql(expectedVersion == null ? "vupdate" : "vupdateIf", table,
+                        () -> versionedUpdateSql(table, expectedVersion != null));
+                if (sql == null) return false;
+                List<String> names = columnNames(table);
+                List<Object> values = new ArrayList<>();
+                for (int i = 0; i < names.size(); i++) {
+                    if (table.primaryKeys().contains(names.get(i))) continue;
+                    var column = table.columns().get(i);
+                    values.add(column.json(table) ? ParticipantSnapshotJson.encode(readColumnValue(value, column.name()))
+                            : normalizeJdbcValue(readColumnValue(value, column.name())));
+                }
+                values.addAll(keys);
+                if (expectedVersion != null) values.add(expectedVersion);
+                try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                    bind(statement, values);
+                    if (statement.executeUpdate() == 1) return true;
+                }
+                if (expectedVersion != null) throw new IllegalStateException(rowExists(connection, table, keys)
+                        ? "PERSISTENCE_VERSION_CONFLICT" : "PERSISTENCE_NOT_FOUND");
+                return false;
+            });
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot save APP DDL table " + table.name(), e);
+        }
+    }
+
+    private String versionedUpdateSql(AppDdlCatalog.Table table, boolean checked) {
+        if (table.primaryKeys().isEmpty()) return null;
+        List<String> assignments = new ArrayList<>();
+        for (var column : table.columns()) {
+            if (table.primaryKeys().contains(column.name())) continue;
+            String name = safeIdentifier(column.name(), "APP DDL column");
+            assignments.add(column.json(table) ? name + " = ?" : name + " = coalesce(?, " + name + ")");
+        }
+        assignments.add(AppDdlCatalog.Table.VERSION_COLUMN + " = " + AppDdlCatalog.Table.VERSION_COLUMN + " + 1");
+        return "update " + safeIdentifier(table.name(), "APP DDL table") + " set " + String.join(", ", assignments)
+                + " where " + wherePrimaryKeys(table) + (checked ? " and " + AppDdlCatalog.Table.VERSION_COLUMN + " = ?" : "");
     }
 
     public void delete(String objectType, String objectId, Object original) {

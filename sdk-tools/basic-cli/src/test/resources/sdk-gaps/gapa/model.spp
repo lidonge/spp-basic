@@ -1,0 +1,34 @@
+domain gapa;
+
+Enum Rej { TOO_HIGH, MISSING }
+Enum Mode { STANDARD, PREMIUM }
+
+Entity Acct {
+    business("Account id") String id;
+    Mode mode;
+    long balance;
+    long fee;
+    int count;
+    BigDecimal(12,2) rate;
+}
+
+Contract Open {
+    business("Opening note") String note;
+}
+
+atomic check checkLimits(Acct) {
+    require(acct.fee <= 100, Rej.TOO_HIGH);
+    require(acct.count < 5, Rej.TOO_HIGH);
+    require(acct.rate < 1, Rej.TOO_HIGH);
+}
+
+atomic calculate charge(Acct, Open) {
+    acct.balance = acct.balance + acct.fee + acct.count;
+    if (open.note == "double") { acct.balance = acct.balance * 2; }
+}
+
+Scenario serial openAcct(Acct, Open) {
+    checkLimits;
+    charge;
+    transaction { insertAcct; }
+}

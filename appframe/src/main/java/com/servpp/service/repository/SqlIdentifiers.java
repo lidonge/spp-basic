@@ -10,7 +10,7 @@ import java.util.Set;
  * unquoted names to; every statement renders the name through {@link #render}, so the quoted column is created and
  * used the same way on both databases. Names that are not reserved stay unquoted, so existing schemas are unchanged.
  */
-final class SqlIdentifiers {
+public final class SqlIdentifiers {
     private SqlIdentifiers() { }
 
     static boolean simple(String identifier) {
@@ -24,7 +24,7 @@ final class SqlIdentifiers {
     }
 
     /** The identifier as it is written in SQL: quoted in upper case when it is a reserved word, otherwise unchanged. */
-    static String render(String identifier) {
+    public static String render(String identifier) {
         return RESERVED.contains(identifier.toLowerCase(Locale.ROOT)) ? '"' + identifier.toUpperCase(Locale.ROOT) + '"' : identifier;
     }
 

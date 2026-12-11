@@ -2,6 +2,9 @@
 -- app tables {{categoryName}}: {{appTable.entity.name}}
 drop table {{appTable.name}};
 create table {{appTable.name}} (
+{{#appTable.versioned}}
+    spp_version BIGINT NOT NULL DEFAULT 0,
+{{/appTable.versioned}}
 {{#columns.arrayList}}
 
     {{name}} {{jdbcType}}{{#precisionScale}}{{precisionScale}}{{/precisionScale}} {{nullString}}{{^-last}},{{/-last}}{{/columns.arrayList}}{{#primaryKeys}},{{/primaryKeys}}{{^primaryKeys}}{{#dbForeigns}},{{/dbForeigns}}{{/primaryKeys}}

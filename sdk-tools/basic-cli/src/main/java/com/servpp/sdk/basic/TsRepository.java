@@ -24,6 +24,7 @@ final class TsRepository {
         var names = new HashSet<String>();
         for (var app : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
             Table table = storage.table(app);
+            if (!app.isVersioned()) snapshotTables.add(table.model().getName());
             if (!names.add(table.name()) || tables.putIfAbsent(table.model().getName(), table) != null)
                 throw unsupported("multiple bindings for " + table.name());
             if (table.columns().stream().anyMatch(column -> column.field().getArrayDimension() > 1))
@@ -34,6 +35,12 @@ final class TsRepository {
         if (TsRequests.needed(domain) && names.contains("\"SPP_REQUEST_OUTCOMES\""))
             throw unsupported("reserved request outcomes table");
     }
+
+    /** Tables declared {@code concurrency: snapshot}: they keep PostgreSQL's own row revision (xmin), which any writer advances. */
+    private final Set<String> snapshotTables = new HashSet<>();
+
+    private boolean versioned(Table table) { return !table.hasQuantum() && !snapshotTables.contains(table.model().getName()); }
+    private String revisionExpression(Table table) { return snapshotTables.contains(table.model().getName()) ? "xmin::text" : "spp_version::text"; }
 
     String domainName() {
         return domain.getName();
@@ -68,7 +75,42 @@ final class TsRepository {
 
     String schema(boolean includeJournal) {
         var ddl = new StringBuilder();
+        for (Table table : tables.values()) ddl.append(tableDdl(table));
+        if (includeJournal) {
+            ddl.append(JOURNAL);
+        }
+        return ddl.toString();
+    }
+
+    /** The tables for a {@link TargetEmitExtension}; Community output does not depend on it. */
+    List<TargetEmitExtension.Table> manifest() {
+        var result = new ArrayList<TargetEmitExtension.Table>();
         for (Table table : tables.values()) {
+            var quantum = new ArrayList<TargetEmitExtension.QuantumColumn>();
+            for (var column : table.columns())
+                if (column.field().isQuantum())
+                    quantum.add(new TargetEmitExtension.QuantumColumn(table.model().getName() + "." + column.property(),
+                            column.name(), storedType(table, column)));
+            result.add(new TargetEmitExtension.Table(domain.getName(), table.name(), table.model().getName(), "",
+                    table.keys().stream().map(Column::name).toList(), List.copyOf(quantum), tableDdl(table)));
+        }
+        return result;
+    }
+
+    private static final String JOURNAL = """
+            CREATE TABLE "SPP_TRANSFER_JOURNAL" (
+              "ID" BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+              "SOURCE_ATTRIBUTE" VARCHAR NOT NULL,
+              "SOURCE_KEY" VARCHAR NOT NULL,
+              "DESTINATION_ATTRIBUTE" VARCHAR NOT NULL,
+              "DESTINATION_KEY" VARCHAR NOT NULL,
+              "AMOUNT" DECIMAL NOT NULL
+            );
+            """;
+
+    private String tableDdl(Table table) {
+        var ddl = new StringBuilder();
+        {
             var columns = new ArrayList<>(table.columns().stream().map(column -> "  " + column.name() + " "
                     + storedType(table, column) + (column.field().isQuantum() ? " DEFAULT 0" : "") + (column.required() || table.keys().contains(column) ? " NOT NULL" : "")).toList());
             for (var column : table.columns()) {
@@ -77,6 +119,8 @@ final class TsRepository {
                 columns.add("  CHECK (" + length + " <= " + textLength(column) + ")");
             }
             if (table.performer() != null) columns.add("  " + table.performer().column() + " TEXT");
+            // Row version (A-370): the default concurrency control; every update is `spp_version = spp_version + 1 where ... and spp_version = ?`.
+            if (versioned(table)) columns.add("  spp_version BIGINT NOT NULL DEFAULT 0");
             columns.add("  PRIMARY KEY (" + table.keys().stream().map(Column::name).collect(Collectors.joining(", ")) + ")");
             ddl.append("CREATE TABLE ").append(table.name()).append(" (\n")
                     .append(String.join(",\n", columns)).append("\n);\n\n");
@@ -90,18 +134,6 @@ final class TsRepository {
                         .append(" ON ").append(table.name()).append(" (").append(String.join(", ", index.columns()))
                         .append(");\n");
             }
-        }
-        if (includeJournal) {
-            ddl.append("""
-                    CREATE TABLE "SPP_TRANSFER_JOURNAL" (
-                      "ID" BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-                      "SOURCE_ATTRIBUTE" VARCHAR NOT NULL,
-                      "SOURCE_KEY" VARCHAR NOT NULL,
-                      "DESTINATION_ATTRIBUTE" VARCHAR NOT NULL,
-                      "DESTINATION_KEY" VARCHAR NOT NULL,
-                      "AMOUNT" DECIMAL NOT NULL
-                    );
-                    """);
         }
         return ddl.toString();
     }
@@ -127,6 +159,7 @@ final class TsRepository {
             }
             if (table.performer() != null)
                 database.append("    ").append(table.performer().column()).append(": string | null;\n");
+            if (versioned(table)) database.append("    spp_version: import('kysely').Generated<string>;\n");
             database.append("  };\n");
             if (table.relationships() != null)
                 database.append("  ").append(table.relationships().table()).append(": {\n")
@@ -196,7 +229,7 @@ final class TsRepository {
             missingKeys.add("(" + keyValue(table, key, fact("value", key.property())) + ") === null");
         ts.append("  if (").append(String.join(" || ", missingKeys)).append(") return false;\n");
         ts.append("  const query = db.selectFrom(").append(table.name()).append(").selectAll()\n");
-        if (revision) ts.append("    .select(sql<string>`xmin::text`.as('sppRevision'))\n");
+        if (revision) ts.append("    .select(sql<string>`").append(revisionExpression(table)).append("`.as('sppRevision'))\n");
         ts.append(where(table)).append(";\n")
                 .append("  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();\n")
                 .append("  if (!row) return false;\n");
@@ -261,14 +294,15 @@ final class TsRepository {
             if (table.performer() != null)
                 ts.append("      ").append(table.performer().column()).append(": JSON.stringify(value.")
                         .append(table.performer().property()).append("),\n");
+            if (revision && versioned(table)) ts.append("      spp_version: sql<string>`spp_version + 1`,\n");
             ts.append("    })\n").append(where(table)).append(";\n");
             if (revision) {
-                emitRevisionCheck(ts, revisionKey);
+                emitRevisionCheck(ts, revisionKey, revisionExpression(table));
                 ts.append("""
-                        const result = await checked.returning(sql<string>`xmin::text`.as('sppRevision')).executeTakeFirst();
+                        const result = await checked.returning(sql<string>`%s`.as('sppRevision')).executeTakeFirst();
                         if (!result) throw new Rejection(previous === null ? 'PERSISTENCE_NOT_FOUND' : 'PERSISTENCE_VERSION_CONFLICT');
                         rememberStorageRevision(value, { key, revision: result.sppRevision });
-                        """);
+                        """.formatted(revisionExpression(table)));
             }
             else ts.append("    const result = await query.executeTakeFirst();\n")
                     .append("    if (result.numUpdatedRows !== 1n) throw new Rejection('PERSISTENCE_NOT_FOUND');\n");
@@ -280,7 +314,7 @@ final class TsRepository {
                 .append("  const query = db.deleteFrom(").append(table.name()).append(")\n")
                 .append(where(table)).append(";\n");
         if (revision) {
-            emitRevisionCheck(ts, revisionKey);
+            emitRevisionCheck(ts, revisionKey, revisionExpression(table));
             ts.append("""
                     const result = await checked.executeTakeFirst();
                     if (result.numDeletedRows !== 1n)
@@ -345,13 +379,13 @@ final class TsRepository {
                 + TsBlank.write(policy, column.field()) + ")";
     }
 
-    private static void emitRevisionCheck(StringBuilder ts, String key) {
+    private static void emitRevisionCheck(StringBuilder ts, String key, String revisionExpression) {
         ts.append("    const key = ").append(key).append(";\n")
                 .append("""
                         const previous = storageRevision(value);
                         if (previous !== null && previous.key !== key) throw new Rejection('PERSISTENCE_READ_REVISION_REQUIRED');
-                        const checked = previous === null ? query : query.where(sql<string>`xmin::text`, '=', previous.revision);
-                        """);
+                        const checked = previous === null ? query : query.where(sql<string>`%s`, '=', previous.revision);
+                        """.formatted(revisionExpression));
     }
 
     private String storageKey(Table table) throws CompilationException {

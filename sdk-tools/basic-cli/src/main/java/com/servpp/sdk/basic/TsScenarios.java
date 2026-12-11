@@ -508,11 +508,19 @@ final class TsScenarios {
                 && call.getCallee().getServiceType() == query && call.getGuardStatements() == null);
     }
 
-    private static List<IServiceBodyStatement> transactionSteps(SppScenario scenario, TransactionBlock block)
+    /** A claimed distributed environment: the {@code TargetEmitExtension} realizes the declared mode (AT, TCC, ...). */
+    private boolean distributedModes;
+
+    TsScenarios distributedModes(boolean distributed) {
+        this.distributedModes = distributed;
+        return this;
+    }
+
+    private List<IServiceBodyStatement> transactionSteps(SppScenario scenario, TransactionBlock block)
             throws CompilationException {
-        if (block.isParallelOrdinaryUpdates() && !"LOCAL".equals(block.getDeclaredMode())
+        if (!distributedModes && block.isParallelOrdinaryUpdates() && !"LOCAL".equals(block.getDeclaredMode())
                 || !"REQUIRED".equals(block.getPropagation())
-                || !Set.of("", "DB", "LOCAL").contains(Objects.toString(block.getDeclaredMode(), "")))
+                || !distributedModes && !Set.of("", "DB", "LOCAL").contains(Objects.toString(block.getDeclaredMode(), "")))
             throw unsupported("transaction options in " + scenario.getFuncName());
         return scenario.transactionStatementsInSourceOrder(block);
     }

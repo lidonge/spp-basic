@@ -18,7 +18,7 @@ public final class TransactionFailureHandling {
     private static void drain() { Key key; while ((key = (Key)STALE.poll()) != null) ORIGINS.remove(key); }
     private TransactionFailureHandling() { }
 
-    static void recordOrigin(Throwable failure, String service, String resource, String phase) {
+    public static void recordOrigin(Throwable failure, String service, String resource, String phase) {
         synchronized (ORIGINS) { drain(); ORIGINS.putIfAbsent(new Key(failure, STALE), new Origin(service, resource, phase, false)); }
     }
     public static void recordReversed(Throwable failure) {

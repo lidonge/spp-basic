@@ -1,0 +1,18 @@
+domain gaph;
+application gapapp;
+
+test "expect reads an enum fact" scenario peerBalance {
+    given Holder "P2" { id = "P2"; tier = GOLD; balance = 40 }
+    request { holder = { id = "P2" } }
+    expect accepted;
+    expect Holder "P2".tier == GOLD;
+}
+
+test "A built-in update of a played role writes its facts back to the player row" scenario raiseHolder {
+    given Holder "P1" { id = "P1"; tier = GOLD; balance = 40 }
+    request { holder = { id = "P1" }; seed = { note = "raise" } }
+    expect accepted;
+    expect Holder "P1".balance == 50;
+    expect Holder "P1".tier == GOLD;
+}
+

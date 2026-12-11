@@ -62,8 +62,7 @@ public class LocalPhysicalRuntime {
         requestStore = store; BusinessIdempotencyManager.setRequestStore(store);
     }
     public void install() {
-        DefaultTransactionManager.getInstance().setQuantumJournalStore(quantumJournalStore);
-        DefaultTransactionManager.getInstance().setQuantumAccessAdapter(quantumAccessAdapter);
+        DefaultTransactionManager.getInstance().setQuantumStores(quantumJournalStore, quantumAccessAdapter);
         BusinessIdempotencyManager.setStore(idempotencyStore);
         BusinessIdempotencyManager.setRequestStore(requestStore);
         SagaLogManager.setStore(sagaLogStore);
