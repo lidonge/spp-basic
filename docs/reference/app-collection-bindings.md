@@ -57,3 +57,11 @@ Decimals use their 64-bit storage (`decimal ... as long(P,S)`). The rule never r
 is the only per-field hint and is an opaque parameter.
 
 The hosted lane still uses the QService ring runtime for this layout. Columnar rows (`hosted.rows.*`) have no binding yet.
+
+### Entry order (cross-caller round order)
+
+The order in which entries from different callers are applied in one round is not configured anywhere. It is the
+S++ declaration of the bound FIFO: `QueueItem[] items ordered by acceptNo`. The compiler maps that `ordered by` key
+to the request input of the same name (generated unit method `laneAcceptNumber()`), and the host sorts a round by
+that number, then by ticket. There is no accept-time key and no `hosted.lanes.*` field-name key. Lanes are a
+static-book feature; a ring book takes the ordinary path.
