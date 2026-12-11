@@ -14169,6 +14169,43 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
     }
 
     @Test
+    public void quantumAccountKeyIsEmittedForThePositionsOfTheDeclaredAttribute() throws Exception {
+        var domain = compileDomain("""
+                domain creditcommerce;
+                Role Payer { business("Account reference") String code; quantum long balance; }
+                Role Payee { business("Account reference") String code; quantum long balance; }
+                quantum update pay(Payer, Payee) { Payer.balance -> Payee.balance : 5; }
+                """, """
+                domain creditcommerce;
+                quantumStore ledger { attribute Payer.balance account Payer.code; attribute Payee.balance; }
+                scope { local { pay; } }
+                """);
+        assertTrue(domain.validateQuantumStoreDeclarations().toString(), domain.validateQuantumStoreDeclarations().isEmpty());
+        String generated = ((SppService) domain.getSppClass("Pay")).getQuantumConservationParticipantMethod();
+        assertTrue(generated, generated.contains("\"Payer.balance\", \"balance\")\n                .accountKey(\"code\")"));
+        assertFalse(generated, generated.contains("\"Payee.balance\", \"balance\")\n                .accountKey("));
+    }
+
+    @Test
+    public void quantumAccountKeyMustBeAScalarBusinessField() throws Exception {
+        var domain = compileDomain("""
+                domain creditcommerce;
+                Role Payer { String code; quantum long balance; quantum long hold; double rate; }
+                Role Payee { quantum long balance; }
+                quantum update pay(Payer, Payee) { Payer.balance -> Payee.balance : 5; }
+                """, """
+                domain creditcommerce;
+                quantumStore ledger { attribute Payer.balance account Payer.missing; attribute Payer.hold account Payer.rate;
+                    attribute Payee.balance account Payer.code; }
+                scope { local { pay; } }
+                """);
+        var errors = domain.validateQuantumStoreDeclarations();
+        assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains("account key Payer.missing for Payer.balance: no such field")));
+        assertTrue(errors.toString(), errors.stream().anyMatch(e -> e.contains("account key Payer.rate for Payer.hold: the account key must be a String or integral field")));
+        assertFalse(errors.toString(), errors.stream().anyMatch(e -> e.contains("Payee.balance")));
+    }
+
+    @Test
     public void explicitConservationKeepsOtherQuantumWritesInGeneratedParticipant() throws Exception {
         var domain = compileDomain("""
                 domain creditcommerce;

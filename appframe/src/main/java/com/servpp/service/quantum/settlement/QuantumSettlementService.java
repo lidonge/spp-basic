@@ -51,6 +51,14 @@ public interface QuantumSettlementService {
     /** Whether the store evaluates amount expressions after the body (QService) instead of the local participant. */
     default boolean evaluatesAmountsInStore() { return false; }
 
+    /**
+     * The technical account number (0-based, auto-increment, never reused) the store gave the position when it was
+     * provisioned or imported, or -1 when the store does not address positions by number. The application's
+     * technical layer asks once per position and carries the number alongside the business key; commands then
+     * carry it in {@link QuantumMutation#accountNo()}.
+     */
+    default long accountNumber(LogicalQuantumKey key, QuantumDefinition definition) { return -1; }
+
     /** Same-resource atomicity for LOCAL and the central store's own side. */
     default void executeInAccessScope(Runnable action) { action.run(); }
 

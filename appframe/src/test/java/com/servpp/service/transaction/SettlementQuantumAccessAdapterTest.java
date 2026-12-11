@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import org.junit.Test;
+import com.servpp.service.quantum.settlement.LogicalQuantumKey;
 
 public class SettlementQuantumAccessAdapterTest {
     private static final QuantumDefinition DEFINITION =
@@ -115,6 +116,36 @@ public class SettlementQuantumAccessAdapterTest {
         assertEquals("10", command.mutations().get(1).delta());
         assertEquals(DEFINITION, command.mutations().get(0).definition());
         assertEquals(QuantumEntanglementBoundary.Status.COMMITTED, boundary.getStatus());
+    }
+
+    @Test
+    public void commandsCarryTheTechnicalAccountNumberAskedOncePerPosition() {
+        Map<LogicalQuantumKey, Integer> asked = new java.util.HashMap<>();
+        FakeService service = new FakeService(Outcome.SUCCESS) {
+            @Override public long accountNumber(LogicalQuantumKey key, QuantumDefinition definition) {
+                asked.merge(key, 1, Integer::sum);
+                return key.objectId().equals("A") ? 7 : key.objectId().equals("B") ? 0 : -1;
+            }
+        };
+        var adapter = adapter(service, 0);
+        for (int i = 0; i < 3; i++) adapter.commit(context(), boundary(record("Account.balance", "A", "-10"),
+                record("Order.balance", "B", "6"), record("Inventory.quantity", "C", "4")));
+
+        var mutations = service.commands.get(2).mutations();
+        assertEquals(7L, mutations.get(0).accountNo());
+        assertEquals(0L, mutations.get(1).accountNo());
+        assertEquals(-1L, mutations.get(2).accountNo());
+        // a known number is carried, never asked again; a position without one is asked again later
+        assertEquals(Integer.valueOf(1), asked.get(new LogicalQuantumKey("commerce", "Account.balance", "A")));
+        assertEquals(Integer.valueOf(1), asked.get(new LogicalQuantumKey("commerce", "Order.balance", "B")));
+        assertEquals(Integer.valueOf(3), asked.get(new LogicalQuantumKey("commerce", "Inventory.quantity", "C")));
+    }
+
+    @Test
+    public void aStoreWithoutAccountNumbersKeepsTheKeyAlone() {
+        FakeService service = new FakeService(Outcome.SUCCESS);
+        adapter(service, 0).commit(context(), boundary(record("Account.balance", "A", "-10"), record("Order.balance", "B", "10")));
+        assertTrue(service.commands.get(0).mutations().stream().allMatch(mutation -> mutation.accountNo() == -1));
     }
 
     @Test

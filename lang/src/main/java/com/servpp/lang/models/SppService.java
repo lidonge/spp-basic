@@ -855,6 +855,16 @@ public class SppService extends SppClass{
         return localServiceProvider == null ? !transferPaths.isEmpty() : localServiceProvider.hasTransferBody();
     }
 
+    /** The field named by APP {@code attribute X.q account X.field;} for this attribute, or null. */
+    private String declaredQuantumAccountKey(String attributeId) {
+        if (declaringDomain == null || declaringDomain.getRuleBlock() == null) return null;
+        for (var store : declaringDomain.getRuleBlock().getAppQuantumStores()) {
+            String key = store.getAccountKeys().get(attributeId);
+            if (key != null) return key.substring(key.indexOf('.') + 1);
+        }
+        return null;
+    }
+
     public String getQuantumConservationParticipantMethod() {
         if (quantumParticipantGraph)
             return "    @Override public TransactionParticipant getTransactionParticipant() {\n"
@@ -888,11 +898,14 @@ public class SppService extends SppClass{
                     method.append(")");
                 }
             } else {
-                method.append(serviceBody.getSppLocalVarList().get(attribute.getArgumentIndex()).isParticipantCollection()
-                        ? "                .conserveEachArgument(" : "                .conserveArgument(")
+                boolean collection = serviceBody.getSppLocalVarList().get(attribute.getArgumentIndex()).isParticipantCollection();
+                method.append(collection ? "                .conserveEachArgument(" : "                .conserveArgument(")
                         .append(attribute.getArgumentIndex()).append(", \"").append(attribute.getGroupId())
                         .append("\", \"").append(attribute.getAttributeId()).append("\", \"")
                         .append(attribute.getPropertyName()).append("\"");
+                String account = collection || attribute.getPropertyName().contains(".") ? null
+                        : declaredQuantumAccountKey(attribute.getAttributeId());
+                if (account != null) method.append(")\n                .accountKey(\"").append(account).append("\"");
             }
             method.append(")\n");
         }

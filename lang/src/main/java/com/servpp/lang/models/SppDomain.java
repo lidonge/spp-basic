@@ -8233,6 +8233,11 @@ public class SppDomain {
                             + " declares invalid attribute " + attributeId + ": " + error);
                 }
             }
+            store.getAccountKeys().forEach((attributeId, key) -> {
+                String accountError = validateQuantumAccountKey(key);
+                if (accountError != null) errors.add("Quantum store " + store.getName() + " declares invalid account key "
+                        + key + " for " + attributeId + ": " + accountError);
+            });
         }
         for (SppCompilationUnit unit : mapsOfClass.values()) {
             if (!(unit instanceof SppClass sppClass) || !unit.isReal()
@@ -8250,6 +8255,20 @@ public class SppDomain {
             }
         }
         return errors;
+    }
+
+    /** {@code account Owner.field}: a scalar String or integral business field of the attribute's own type. */
+    private String validateQuantumAccountKey(String key) {
+        int dot = key.indexOf('.');
+        if (dot < 0) return "expected Owner.field";
+        if (!(mapsOfClass.get(key.substring(0, dot)) instanceof SppClass owner)) return "unknown type " + key.substring(0, dot);
+        SppField field = owner.getField(key.substring(dot + 1));
+        if (field == null) return "no such field";
+        if (field.getArrayDimension() != 0 || field.isQuantum()) return "the account key must be a scalar, non-quantum field";
+        String type = field.getType() == null ? "" : field.getType().getName();
+        if (!java.util.Set.of("String", "long", "int", "short", "Long", "Integer").contains(type))
+            return "the account key must be a String or integral field, not " + type;
+        return null;
     }
 
     private boolean hasQuantumStore(String storeName) {
