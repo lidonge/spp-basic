@@ -60,23 +60,27 @@ Its `ledger.spp` is:
 ```spp
 domain ledger;
 
+Enum RejectionCode {
+    THE_AMOUNT_MUST_BE_14:"The amount must be 14"
+}
+
 Role Facts {
     int amount;
 }
 
 atomic calculate prepare(Facts) {
-    Facts.amount = 7;
+    facts.amount = 7;
 }
 
 atomic calculate twice(Facts) {
-    Facts.amount *= 2;
+    facts.amount *= 2;
 }
 
 atomic check verifyAmount(Facts) {
-    require(Facts.amount == 14, "The amount must be 14");
+    require(facts.amount == 14, RejectionCode.THE_AMOUNT_MUST_BE_14);
 }
 
-readonly Scenario preview(Facts) {
+Scenario preview(Facts) {
     prepare;
     twice;
     verifyAmount;
@@ -84,10 +88,11 @@ readonly Scenario preview(Facts) {
 ```
 
 `domain` groups the model and services. `Facts` is the participant passed through
-the scenario. A `calculate` service changes its in-memory business facts; it does
+the scenario; a service parameter lists only the type, and the body writes the
+participant by its short name `facts`. A rejection code is an `Enum` member. A `calculate` service changes its in-memory business facts; it does
 not by itself save those facts to a database. A `check` service confirms a
-condition with `require` and must not modify the participant. A serial scenario
-composes the named services in order: initialize 7, double it, then check 14.
+condition with `require` and must not modify the participant. A scenario
+runs the named services in order: initialize 7, double it, then check 14.
 
 The `prepare` service is an example fixture. A real application would normally
 receive or query the starting facts, rather than reset every request to 7.
@@ -172,11 +177,11 @@ rejection. Hosts and tests must inspect business status, not just method return.
 
 H2 supplies the runner's technical storage; this first lesson does not create a
 business ledger table. The runner does not invent an outer business transaction.
-For a failing exercise, change only `Facts.amount == 14` to `Facts.amount == 15`,
+For a failing exercise, change only `facts.amount == 14` to `facts.amount == 15`,
 generate into a new output directory under `target/`, build it and run the same
 adapter with that output's classpath: it must fail with `Business check rejected
-preview`. Restore `14` afterwards. The message string is just a business rejection
-code/message; changing it does not change the condition.
+preview`. Restore `14` afterwards. The enum message is just a business rejection
+text; changing it does not change the condition.
 
 
 ## Sets, filters and aggregates over arrays
@@ -552,7 +557,7 @@ Role AccrualResult {
     decimal(15,0,DOWN) qualifiedUnits;
 }
 atomic calculate accrue(AccrualBasis, AccrualResult) {
-    AccrualResult.qualifiedUnits = AccrualBasis.amount / AccrualBasis.unit;
+    accrualResult.qualifiedUnits = accrualBasis.amount / accrualBasis.unit;
 }
 ```
 
@@ -580,21 +585,19 @@ The literal fraction in `x ^ (1/12)` requests a twelfth root directly.
 Use `e` for Euler's number and `x.ln` for the natural logarithm of a positive
 number. A nonpositive logarithm argument uses the same rejection code.
 `x.abs` returns the absolute value, `x.sign` returns `-1`, `0` or `1`,
-`x.round(scale)` rounds half-even at the specified decimal scale, and
 `x.clamp(lo, hi)` bounds a value to an inclusive interval with `lo <= hi`.
 These operators and properties take scalar numbers. Use them directly on
-numeric literals or parenthesised expressions, as in `3.ln`, `2.5.round(0)`,
+numeric literals or parenthesised expressions, as in `3.ln`, `2.5.roundHalfEven(0)`,
 `(a + 5).ln` and `(1 + r).ln * n`. A dot followed by a letter starts a
 member access after digits. `3.5` and `3.` are both decimal literals.
 
-Write `|a - b|` for the same absolute value as `(a - b).abs`. Bars group
-their contents, so `-|x|` negates the absolute value. Separate adjacent
-bars when nesting, as in `| |x| - |y| |`, or use `.abs`. The token `||`
-means logical OR, as in `|a| > 0 || flag`. SPP business expressions use a
-single `|` only as an absolute-value delimiter.
+Write the absolute value of a difference as `(a - b).abs`. The token `||`
+means logical OR; a single `|` is not available in business expressions.
 
-The existing rounding functions are also available. Use `min(a, b)` and
-`max(a, b)` to choose a bound, and `%` to compute a remainder. The power
+Rounding is a member of the value: `x.roundDown(n)`, `x.roundUp(n)`,
+`x.roundHalfUp(n)` and `x.roundHalfEven(n)`, with `x.floor` and `x.ceil` for whole
+numbers. Use `min(a, b)` and `max(a, b)` to choose a bound, and `%` to compute a
+remainder. The power
 operator replaces the former XOR syntax in business expressions.
 
 ### Work with text
@@ -605,11 +608,11 @@ SPP has no string functions. Text is handled with a few operators:
 Enum RejectionCode { INVALID_PERCENTAGE }
 Role Pct { String text; decimal(40,0,DOWN) base; decimal(40,0,DOWN) amount; }
 atomic check validPercentage(Pct) {
-    require(Pct.text.isDigital, RejectionCode.INVALID_PERCENTAGE);
-    require(#Pct.text >= 0 && #Pct.text <= 100 && (#Pct.text).roundDown(2) == #Pct.text,
+    require(pct.text.isDigital, RejectionCode.INVALID_PERCENTAGE);
+    require(#pct.text >= 0 && #pct.text <= 100 && (#pct.text).roundDown(2) == #pct.text,
             RejectionCode.INVALID_PERCENTAGE);
 }
-atomic calculate applyPercentage(Pct) { Pct.amount = (Pct.base * #Pct.text / 100).ceil; }
+atomic calculate applyPercentage(Pct) { pct.amount = (pct.base * #pct.text / 100).ceil; }
 ```
 
 - `s.isDigital` is true for plain ASCII decimals such as `-12.50`. `#s` is the

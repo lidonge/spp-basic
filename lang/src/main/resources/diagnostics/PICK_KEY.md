@@ -2,7 +2,7 @@
 
 ## Rule
 
-A `.one` key `field == expression` must name a scalar fact of the element (number, String, boolean, char or enum, not a quantum attribute), each field at most once, and the expression must compare with that field. A `null` key is refused: a key value that is null at run time matches no element.
+A `.one` key `field == expression` must name a scalar fact of the element (number, String, boolean or enum, not a quantum attribute), each field at most once, and the expression must compare with that field. A `null` key is refused: a key value that is null at run time matches no element.
 
 ## Example
 

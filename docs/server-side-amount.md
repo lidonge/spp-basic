@@ -44,7 +44,7 @@ from it after settlement.
 - arithmetic `+ - * / %` with exact decimals; a quotient that does not terminate is taken at decimal128, as in
   every S++ calculation; `x.roundHalfUp(places)`, `x.roundHalfEven(places)`, `x.roundDown(places)`, `x.roundUp(places)` (a division receiver is divided
   straight to the places), `x.floor`, `x.ceil`, `x.abs`, `min(x, y)`, `max(x, y)`;
-- `^`, `e`, and the numeric properties `.abs`, `.sign`, `.ln`, `.round(scale)` and `.clamp(lo, hi)`
+- `^`, `e`, and the numeric properties `.abs`, `.sign`, `.ln` and `.clamp(lo, hi)`
   use the [SPP decimal math rules](tutorial/spp-tutorial.md#numeric-operators-and-properties);
 - comparison `< <= > >= == !=`, `&& || !`, conditional `c ? x : y`;
 - references to quantum fields of positions that take part in the same entanglement (the other endpoint, or any

@@ -16,8 +16,8 @@ Wrong:
 domain d;
 Role Input { String value; }
 atomic calculate set(Input) {
-    Input.value = "  ";
-    if (Input.value == "") ;
+    input.value = "  ";
+    if (input.value == "") ;
 }
 ```
 
@@ -27,7 +27,7 @@ Right:
 domain d;
 Role Input { String value; }
 atomic calculate set(Input) {
-    Input.value = BLANK;
-    if (Input.value == BLANK) ;
+    input.value = BLANK;
+    if (input.value == BLANK) ;
 }
 ```

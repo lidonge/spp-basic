@@ -31,7 +31,7 @@ Role DepositRequest {
 
 ```spp
 atomic check checkKernelInput(DepositRequest) {
-    require(DepositRequest.amount >= 0, "E1095");
+    require(depositRequest.amount >= 0, RejectionCode.E1095);
 }
 ```
 

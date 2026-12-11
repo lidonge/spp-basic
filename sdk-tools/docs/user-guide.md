@@ -654,7 +654,7 @@ tables contracts {
 * `range a..b` (default `1..Long.MAX_VALUE`) and `wrap` are applied by S++ to the number
   the engine returns. `format` placeholders: `{seq}`, `{seq:N}` (zero padded), `{scopeField}` and
   `{dateScopeField:yyyyMMdd}`. A rule with a format fills a `String` field; without one it
-  fills `short`, `int`, `long` or `BigInteger`.
+  fills an `int` or `long`.
 * `auto Entity.field serial rule;` assigns the field on insert when it is still empty. SPP
   never mentions it and may read it afterwards. An SPP assignment to the field is a compile error.
 * `gapless` allocates inside the business transaction, so a rollback leaves no gap. The rule's
