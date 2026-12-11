@@ -2998,6 +2998,7 @@ public class SppService extends SppClass{
             if (target.op() != com.servpp.lang.models.app.RepositoryHydrationRule.Op.EQ) {
                 method.append(".condition(\"").append(target.op()).append("\", ").append(target.tuple()).append(")");
             }
+            if (target.isConstant()) method.append(".constant(").append(target.constant()).append(")");
             if (i < rule.keyTargets().size() - 1) {
                 method.append(", ");
             }

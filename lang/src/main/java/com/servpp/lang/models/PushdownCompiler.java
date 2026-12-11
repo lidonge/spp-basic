@@ -359,7 +359,7 @@ public final class PushdownCompiler {
         var rewrite = rule.keyRewrites().get(key.repositoryObjectPath());
         if (rewrite == null) rewrite = rule.keyRewrites().get(key.getRepositoryObjectIdPath());
         if (rewrite != null && rewrite.size() == 1 && rewrite.getFirst().literal()) return checkedLiteral(rewrite.getFirst().text(), null, read.call());
-        if (key.argumentIndex() < 0 || key.argumentIndex() >= read.call().getSppParameterList().size()) {
+        if (key.isConstant() || key.argumentIndex() < 0 || key.argumentIndex() >= read.call().getSppParameterList().size()) {
             add(read.call(), "POOL_SCHEMA", "Query operand is not a bound parameter field.");
             return null;
         }

@@ -1,0 +1,19 @@
+domain dgr;
+application dgrApp;
+test "a constant is a where-predicate operand" scenario listHome {
+    given Entry "a" { code = "a"; groupCode = "H"; sequence = 1 }
+    given Entry "b" { code = "b"; groupCode = "H"; sequence = 2 }
+    given Entry "c" { code = "c"; groupCode = "X"; sequence = 9 }
+    request { lookup = { groupCode = "ignored" } }
+    expect accepted;
+    expect reply.rows[0].groupCode == "H";
+    expect reply.rows[1].groupCode == "H";
+}
+test "a constant combines with a range bound" scenario listHomeFrom {
+    given Entry "a" { code = "a"; groupCode = "H"; sequence = 1 }
+    given Entry "b" { code = "b"; groupCode = "H"; sequence = 2 }
+    given Entry "c" { code = "c"; groupCode = "X"; sequence = 9 }
+    request { lookup = { groupCode = "ignored" } }
+    expect accepted;
+    expect reply.rows[0].code == "b";
+}

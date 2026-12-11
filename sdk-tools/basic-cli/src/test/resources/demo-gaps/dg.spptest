@@ -1,0 +1,52 @@
+domain dg;
+application dgApp;
+test "null filter" scenario sNull {
+    request { cart = { owner = "x" }; items = [ { sku = "a"; amount = 1.5 }, { sku = "b" } ] }
+    expect accepted;
+    expect reply.cart.total == 1.5;
+    expect reply.cart.count == 2;
+    expect reply.cart.ok == false;
+}
+test "missing nested list" scenario sLoop {
+    request { cart = { owner = "x" } }
+    expect accepted;
+    expect reply.cart.count == 0;
+}
+test "price" scenario sPrice {
+    request { cart = { owner = "x" }; items = [ { sku = "a"; qty = 2 }, { sku = "b"; qty = 5 } ] }
+    expect accepted;
+    expect reply.cart.items[0].amount == 4;
+    expect reply.cart.items[1].amount == 10;
+}
+test "missing nested lists are empty in filters and aggregates" scenario sNull {
+    request { cart = { owner = "x" } }
+    expect accepted;
+    expect reply.cart.total == 0;
+    expect reply.cart.count == 0;
+}
+test "a missing list inside a list element is empty" scenario sNullable {
+    request { cart = { owner = "x" }; items = [ { sku = "a"; amount = 1.5 } ] }
+    expect accepted;
+    expect reply.cart.count == 0;
+}
+test "nullable element fields in filters" scenario sNullable {
+    request { cart = { owner = "x" }; items = [ { sku = "a"; amount = 1.5 }, { sku = "x"; note = "n"; amount = 2 } ] }
+    expect accepted;
+    expect reply.cart.count == 1;
+    expect reply.cart.fees == 2;
+    expect reply.cart.ok == true;
+}
+test "null tests of text, enum and date" scenario sNullableOther {
+    request { cart = { owner = "x" }; items = [ { sku = "a" } ] }
+    expect accepted;
+    expect reply.cart.count == 1;
+    expect reply.cart.ok == true;
+}
+test "the nested-list total is a loop over the outer list with a filter on the inner one" scenario sFees {
+    request { cart = { owner = "x" }; items = [
+        { sku = "a"; details = [ { kind = "FEE"; total = 1.5 }, { kind = "TAX"; total = 9 } ] },
+        { sku = "b" },
+        { sku = "c"; details = [ { kind = "FEE"; total = 2 } ] } ] }
+    expect accepted;
+    expect reply.cart.fees == 3.5;
+}

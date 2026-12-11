@@ -232,11 +232,28 @@ public final class RepositoryHydratingServiceProxy {
             return keyTargets.get(0);
         }
 
+        /**
+         * One where-term of a repository key. A term with {@code constantTerm} compares the column with {@code constant}
+         * (a named business constant) and reads no argument.
+         */
         public record KeyTarget(int argumentIndex, String objectType, String objectIdPath,
                                 String repositoryObjectIdPath, BlankKey blankKey,
-                                RepositoryPredicate.Condition condition, boolean tuple) {
+                                RepositoryPredicate.Condition condition, boolean tuple,
+                                boolean constantTerm, Object constant) {
             public KeyTarget {
                 if (condition == null) condition = RepositoryPredicate.Condition.EQ;
+            }
+
+            public KeyTarget(int argumentIndex, String objectType, String objectIdPath,
+                             String repositoryObjectIdPath, BlankKey blankKey,
+                             RepositoryPredicate.Condition condition, boolean tuple) {
+                this(argumentIndex, objectType, objectIdPath, repositoryObjectIdPath, blankKey, condition, tuple, false, null);
+            }
+
+            /** The same term compared with a constant value instead of an argument. */
+            public KeyTarget constant(Object value) {
+                return new KeyTarget(argumentIndex, objectType, objectIdPath, repositoryObjectIdPath, blankKey,
+                        condition, tuple, true, value);
             }
 
             public KeyTarget(int argumentIndex, String objectType, String objectIdPath,
@@ -247,7 +264,7 @@ public final class RepositoryHydratingServiceProxy {
 
             public KeyTarget condition(String name, boolean tupleMember) {
                 return new KeyTarget(argumentIndex, objectType, objectIdPath, repositoryObjectIdPath, blankKey,
-                        RepositoryPredicate.Condition.valueOf(name), tupleMember);
+                        RepositoryPredicate.Condition.valueOf(name), tupleMember, constantTerm, constant);
             }
 
             public KeyTarget(int argumentIndex, String objectType, String objectIdPath,
@@ -975,6 +992,7 @@ public final class RepositoryHydratingServiceProxy {
         private static final class MissingQueryValue extends RuntimeException { }
 
         private static Object boundQueryValue(Object[] args, HydrationRule.KeyTarget target) {
+            if (target.constantTerm()) return target.constant();
             Object source = querySource(args, target);
             if (source == null) return null;
             String path = target.objectIdPath();

@@ -978,6 +978,8 @@ public final class BusinessCalculationValidator {
     }
 
     private boolean nullableReference(IExpression value) {
+        // a bare field of the element inside a filter xs[...] reads the element like a dotted path: a boxed value that may be absent
+        if (value instanceof CalculationReference element && element.filterReceiver != null && element.field != null) return true;
         if (!(value instanceof Reference reference)) { return false; }
         SppLocalVar field = resolve(reference.getValue());
         return field != null && (reference.getValue().contains(".") || field.getArrayDimension() > 0

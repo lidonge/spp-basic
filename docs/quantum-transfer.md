@@ -35,6 +35,13 @@ on the account. An unlimited debit is written `[null, null]`. A missing entry is
 the compile error `SPP_QUANTUM_BOUND_REQUIRED`. Credit-only positions need no
 entry.
 
+A `quantum update` is one command. Every amount that reads a quantum field reads the balance the position held when the
+command started, whatever the statement order: an earlier transfer of the same update does not change what a later
+statement reads, because the legs of the command net as one group and the bounds are checked once on that net result
+(the snapshot rule of [server-side-amount.md](server-side-amount.md)). `a.cash -> b.cash : 10; b.cash -> a.hold : b.cash;`
+moves the old `b.cash` into `a.hold`, and `b.cash` ends at its old value plus 10 minus its old value. To use the result of a
+transfer, read it after the update. This is the intended semantics, not a limitation to work around.
+
 Writing the same endpoint on both sides is a compile error. If two distinct
 endpoints resolve to the same stored attribute and key at execution time, the
 runtime rejects the statement with `QUANTUM_SELF_TRANSFER` and rolls back the

@@ -110,7 +110,15 @@ public record RepositoryHydrationRule(String objectType,
 
     public record KeyTerm(String text, boolean literal) { }
 
-    public record KeyTarget(int argumentIndex, String objectPath, String repositoryObjectPath, Op op, boolean tuple) {
+    /**
+     * One where-term. {@code constant} is the Java expression of a named business constant the column is compared with
+     * (the term then reads no parameter: {@code objectPath} is {@code Type.@constant}), else null.
+     */
+    public record KeyTarget(int argumentIndex, String objectPath, String repositoryObjectPath, Op op, boolean tuple, String constant) {
+        public KeyTarget(int argumentIndex, String objectPath, String repositoryObjectPath, Op op, boolean tuple) {
+            this(argumentIndex, objectPath, repositoryObjectPath, op, tuple, null);
+        }
+        public boolean isConstant() { return constant != null; }
         public KeyTarget(int argumentIndex, String objectPath, String repositoryObjectPath) {
             this(argumentIndex, objectPath, repositoryObjectPath, Op.EQ, false);
         }

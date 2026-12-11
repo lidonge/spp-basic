@@ -1,0 +1,11 @@
+domain ledger;
+application basicLedger;
+test "a quantum read after a transfer in the same update sees the value before the update" scenario transferCash {
+    given Account "A" { code = "A"; cash = 100; hold = 0 }
+    given Account "B" { code = "B"; cash = 30; hold = 0 }
+    request { origin = { code = "A" }; dest = { code = "B" }; transfer = { amount = 10 } }
+    expect accepted;
+    expect Account "A".cash == 90;
+    expect Account "A".hold == 30;
+    expect Account "B".cash == 10;
+}

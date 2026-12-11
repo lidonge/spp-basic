@@ -100,4 +100,11 @@ public class ArrayChainTest {
         var result = compile("order.ok = lines[qty > 1].exists;");
         assertTrue(result.warnings().toString(), result.warnings().stream().noneMatch(w -> w.contains("SPP_UNUSED_PARTICIPANT")));
     }
+
+    @Test public void nullTestInsideAFilterCompiles() throws Exception {
+        accepts("order.ok = lines[amount != null].exists;");
+        accepts("order.total = lines[amount != null && qty > 1].amount.sum;");
+        accepts("order.ok = lines[code == null].exists;");
+        accepts("order.ok = lines[null != amount].exists;");
+    }
 }

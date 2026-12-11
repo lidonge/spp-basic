@@ -707,6 +707,15 @@ public interface IScopeHandler extends IApplicationHandler {
             return null;
         }
         String[] reference = value.split("\\.", 2);
+        var constant = op != Op.IN && reference.length == 1 ? getSppDomian().getConstants().get(value) : null;
+        if (constant != null) {
+            // a named business constant: compared as is, no parameter is read
+            if (!scalarQueryType(constant.getType()) || !constant.getType().getName().equals(field.getType().getName())) {
+                queryError(ctx, "QUERY_PARAMETER_TYPE", "Expected " + field.getType().getName() + " for constant " + value + ".");
+                return null;
+            }
+            return new KeyTarget(0, stored.getName() + ".@constant", stored.getName() + "." + column, op, tuple, constant.getJavaValue());
+        }
         if (op != Op.IN && reference.length == 1) {
             queryError(ctx, "QUERY_PARAMETER_TYPE", "Qualify the compared field with its signature parameter name: " + value + ".");
             return null;

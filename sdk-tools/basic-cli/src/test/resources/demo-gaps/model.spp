@@ -1,0 +1,39 @@
+domain dg;
+Enum Kind { FEE, TAX }
+Role Detail short detail { Kind kind; decimal(12,2) total; decimal(12,2) fee; }
+Role Item short item { String sku; String note; Kind kind; Date due; decimal(12,2) amount; int qty; Detail[] details; }
+Role Cart short cart { String owner; decimal(12,2) total; decimal(12,2) fees; int count; boolean ok; Item[] items; }
+
+atomic calculate nullFilter(Cart) {
+    cart.total = cart.items[amount != null].amount.sum;
+    cart.count = cart.items[amount != null].length;
+    cart.ok = cart.items[amount == null].exists;
+}
+atomic calculate nullableFields(Cart) {
+    cart.count = cart.items[note != null].length;
+    cart.fees = cart.items[note == "n" && amount > 0].amount.sum;
+    cart.ok = cart.items[kind == Kind.FEE].exists || cart.items[kind != Kind.TAX].exists || cart.items[sku == cart.owner].exists;
+    cart.total = cart.items[due != null && qty >= 0].amount.sum;
+}
+atomic calculate nullableOther(Cart) {
+    cart.count = cart.items[note == null].length;
+    cart.ok = cart.items[kind == null].exists && cart.items[due == null].exists;
+}
+atomic calculate loopOver(Cart) {
+    for (Item i : cart.items) { cart.count += 1; }
+}
+atomic calculate priceItem(Item) { item.amount = item.qty * 2.00; }
+atomic calculate priceAll(Cart) {
+    for (Item i : cart.items) { priceItem(i); }
+}
+readonly Scenario sNull = nullFilter;
+readonly Scenario sNullable = nullableFields;
+readonly Scenario sNullableOther = nullableOther;
+readonly Scenario sLoop = loopOver;
+readonly Scenario sPrice = priceAll;
+atomic calculate feesByLoop(Cart) {
+    for (Item i : cart.items) {
+        cart.fees += i.details[kind == Kind.FEE].total.sum;
+    }
+}
+readonly Scenario sFees = feesByLoop;

@@ -147,6 +147,38 @@ public class AppRepositoryPredicateTest {
         }
     }
 
+    @Test public void aNamedConstantIsAWherePredicateOperand() throws Exception {
+        var diagnostics = new ArrayList<RepairDiagnostic>();
+        var domain = compile("const String HOME = \"H\"; const int FIRST = 1;\n" + QUERY + """
+                atomic query homeRows(Cursor start, Entry[] rows);
+                atomic query fromFirst(Cursor start, Entry[] rows);
+                """, """
+                repository rows where (groupCode == HOME and itemCode > start.itemCode) homeRows;
+                repository rows where (groupCode == start.groupCode and itemCode == start.itemCode and sequence >= FIRST) fromFirst;
+                """, diagnostics);
+        assertTrue(diagnostics.toString(), diagnostics.isEmpty());
+        var errors = domain.validateRepositoryHydrationDeclarations();
+        assertTrue(errors.toString(), errors.isEmpty());
+        var homeService = (SppService) domain.getSppClass("HomeRows");
+        var home = homeService.getScopeItem().getRepositoryHydrationRules().getFirst();
+        assertEquals(List.of("groupCode", "itemCode"), home.keyTargets().stream().map(key -> key.getRepositoryObjectIdPath()).toList());
+        assertEquals(List.of(true, false), home.keyTargets().stream().map(key -> key.isConstant()).toList());
+        assertEquals(List.of(Op.EQ, Op.GT), home.keyTargets().stream().map(key -> key.op()).toList());
+        assertTrue(homeService.getObjectSnapshotRulesMethod().contains(".constant("));
+        var from = ((SppService) domain.getSppClass("FromFirst")).getScopeItem().getRepositoryHydrationRules().getFirst();
+        assertEquals(List.of(false, false, true), from.keyTargets().stream().map(key -> key.isConstant()).toList());
+        assertEquals("1", from.keyTargets().getLast().constant());
+    }
+
+    @Test public void aConstantOfAnotherTypeOrAnUnknownNameIsRejected() throws Exception {
+        for (var bad : Map.of("groupCode == FIRST", "QUERY_PARAMETER_TYPE", "sequence >= HOME", "QUERY_PARAMETER_TYPE",
+                "groupCode == NOPE", "QUERY_PARAMETER_TYPE", "groupCode in HOME", "QUERY_PARAMETER_UNKNOWN").entrySet()) {
+            var diagnostics = new ArrayList<RepairDiagnostic>();
+            compile("const String HOME = \"H\"; const int FIRST = 1;\n" + QUERY, "repository rows where (" + bad.getKey() + ") scan;", diagnostics);
+            assertTrue(bad + " " + diagnostics, diagnostics.stream().anyMatch(d -> d.code().equals(bad.getValue())));
+        }
+    }
+
     @Test public void resolvesWriteAndSnapshotParameterNames() throws Exception {
         var diagnostics = new ArrayList<RepairDiagnostic>();
         var domain = compile("""

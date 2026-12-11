@@ -8,13 +8,13 @@ import java.util.List;
 
 /**
  * The default of a numeric fact that has no value is zero (like an unset boolean is false, and a null fact counts
- * as 0 in a sum). It is applied where a participant comes into being: when a request is read and when a stored
+ * as 0 in a sum), and a nested participant list that is absent is an empty list. It is applied where a participant comes into being: when a request is read and when a stored
  * row is loaded, so a field added to an entity after requests were written or rows were stored reads as 0.
  */
 public final class NumericDefaults {
     private NumericDefaults() { }
 
-    private record Slot(Method getter, Method setter, Object zero) { }
+    private record Slot(Method getter, Method setter, java.util.function.Supplier<Object> zero) { }
 
     private static final ClassValue<List<Slot>> SLOTS = new ClassValue<>() {
         @Override protected List<Slot> computeValue(Class<?> type) {
@@ -25,10 +25,12 @@ public final class NumericDefaults {
                 if (getter.getParameterCount() != 0 || !getter.getName().startsWith("get")
                         || getter.getName().length() == 3) continue;
                 Object zero = zero(getter.getReturnType());
-                if (zero == null) continue;
+                // A list-valued fact (a nested participant collection) that is absent is an empty list, never null.
+                boolean list = getter.getReturnType() == List.class;
+                if (zero == null && !list) continue;
                 try {
                     var setter = type.getMethod("set" + getter.getName().substring(3), getter.getReturnType());
-                    slots.add(new Slot(getter, setter, zero));
+                    slots.add(new Slot(getter, setter, list ? ArrayList::new : () -> zero));
                 } catch (NoSuchMethodException none) { /* read-only: nothing to default */ }
             }
             return List.copyOf(slots);
@@ -48,12 +50,12 @@ public final class NumericDefaults {
         return null;
     }
 
-    /** Sets every numeric fact of a generated participant that has no value to zero. */
+    /** Sets every numeric fact of a generated participant that has no value to zero, and every absent list to an empty list. */
     public static <T> T fill(T participant) {
         if (participant == null) return null;
         for (Slot slot : SLOTS.get(participant.getClass())) {
             try {
-                if (slot.getter().invoke(participant) == null) slot.setter().invoke(participant, slot.zero());
+                if (slot.getter().invoke(participant) == null) slot.setter().invoke(participant, slot.zero().get());
             } catch (ReflectiveOperationException failure) {
                 throw new IllegalStateException("Cannot default " + slot.getter().getName(), failure);
             }

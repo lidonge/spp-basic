@@ -1,0 +1,21 @@
+domain dgr;
+
+phy {
+    environment testing {
+        repository records {
+            adapter jdbcObjectRepository;
+            config default = true;
+            config appDdlTables = true;
+            config datasourceUrl = "${dgrapp.url:jdbc:h2:mem:dgrapp;DB_CLOSE_DELAY=-1}";
+            config driverClassName = "${dgrapp.driver:org.h2.Driver}";
+            config table = "dgrapp_records";
+        }
+        backend dgrRecordsDb {
+            adapter localJdbc;
+            at dgrDb;
+            repository records;
+            config datasourceUrl = "${dgrapp.url:jdbc:h2:mem:dgrapp;DB_CLOSE_DELAY=-1}";
+            config driverClassName = "${dgrapp.driver:org.h2.Driver}";
+        }
+    }
+}

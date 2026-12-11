@@ -73,6 +73,7 @@ phy { environment develop {
 } }
 ```
 Quantum positions addressed by technical account number (QService): `quantumStore q { attribute Account.cash account Account.code; }` names the business account field; see `docs/quantum-account-numbers.md`.
+A repository where-term may compare a column with a named `const` of the same type instead of a parameter field: `repository rows where (groupCode == HOME and sequence >= FIRST) homeFrom;` with `const String HOME = "H"; const int FIRST = 2;` (String, number or boolean constants; not with `in`; there is no inline literal, declare a `const`).
 Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), never a calculate over found rows:
 `scope { local { query tots using mybatis "mappers/x.xml#totals" totalsFor; } }` (service `atomic query totalsFor(Account, Totals[]);`, `Role Totals short tot, tots {..}`).
 
@@ -126,7 +127,9 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | Constant key | `findAccount by Selection, Pub.edition = CUR;` | positional keys |
 | Absent / present | `require(!payment, Rej.EXISTS);` `identify(account);` (scenario) | one-line presence checks |
 | Persist | `transaction { insertPayment; updateAccount; deleteAccount; }` | SQL, DB calls |
-| Null / default | `d == null`, `x != null`; dates accept only `==` `!=`; unset `boolean` is `false`; an unset numeric (`long` `int` `BigDecimal`: left out of a request, or a stored row with no value) is `0`, so a field added later reads 0 in old data | |
+| Null / default | `d == null`, `x != null` (also inside a filter: `xs[note != null]`, `xs[due == null]`); dates accept only `==` `!=`; unset `boolean` is `false`; an unset numeric (`long` `int` `BigDecimal`: left out of a request, or a stored row with no value) is `0`, so a field added later reads 0 in old data, and `xs[amount != null]` on a numeric is always true; a list left out of a request (also a list inside a list element) is an empty list, never null: `for`, filters and `.length` just see no elements | |
+| Call a calculate per element | `for (Item i : cart.items) { priceItem(i); }` (a call without an argument list binds only the caller's own parameters, by type; a loop variable is not a parameter, so pass it) | `priceItem;` inside the loop (`Calculation participant binding missing or ambiguous`) |
+| Total over two list levels | `for (Item i : cart.items) { cart.fees += i.details[kind == Kind.FEE].total.sum; }` (a projection reads a scalar field of a one-level array; `cart.items.details[..]` through an array-valued field is not supported) | `cart.items.details[kind == Kind.FEE].total.sum` |
 | Rejection code | `require(c, Rej.BAD)` or an enum value `require(c, req.code)` | `require(c, "BAD")` (rejected) |
 
 ## 5. Quantum
@@ -135,6 +138,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 - `->` is legal **only inside a `quantum update`**: not in a calculate (`QUANTUM_TRANSFER_IN_CALCULATE`), not in a scenario (syntax error). A calculate computes
   the amounts into facts; the quantum update moves them; the scenario calls it inside `transaction { }`.
 - Multi-leg = several transfers, one per line (see the domain above). There is no multi-leg syntax.
+- **One update is one command; every read sees the positions as they were when it started.** A quantum amount that reads a quantum field (`dest.cash -> origin.hold : dest.cash`) reads the value the position held when the update began, whatever the statement order: an earlier transfer of the same update does not change what a later one reads (by design, so the whole update nets as one atomic group and bounds are checked once on the net result; the store evaluates it in its locked step). To act on the result of a transfer, read it after the update, in the scenario or a later update.
 - Every debited position needs a call-site bound: `bounds { origin.cash: [0, null]; }` (`[null, null]` = unlimited), else `SPP_QUANTUM_BOUND_REQUIRED`.
 - Two positions of one entity = two Roles of it. The same endpoint on both sides is an error; different fields of one object are fine (`origin.cash -> origin.hold`).
 - Collections: `quantum update moveSlip(Slip, Giving[], Receiving[]) { for (SlipLine l : slip.lines) { Giving s = givings[owner == slip.giver && kind == l.kind].one; Receiving t = receivings[owner == slip.taker && kind == l.kind].one; s.pieces -> t.pieces : l.units; } }`

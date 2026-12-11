@@ -52,7 +52,7 @@ final class ReadKeyBindings {
         if (conditions.isEmpty()) {
             var scope = service.getScopeItem();
             var indexes = scope == null ? List.<Integer>of() : scope.getRepositoryHydrationRules().stream()
-                    .flatMap(rule -> rule.keyTargets().stream()).map(key -> key.argumentIndex()).distinct().toList();
+                    .flatMap(rule -> rule.keyTargets().stream()).filter(key -> !key.isConstant()).map(key -> key.argumentIndex()).distinct().toList();
             if (indexes.size() == 1 && indexes.get(0) >= 0 && indexes.get(0) < formals.size())
                 conditions = List.of(formals.get(indexes.get(0)));
             else if (indexes.isEmpty() && formals.size() == 1) conditions = formals;

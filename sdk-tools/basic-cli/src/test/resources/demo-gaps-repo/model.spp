@@ -1,0 +1,13 @@
+domain dgr;
+const String HOME = "H";
+const int FIRST = 2;
+Entity Entry { business("Entry code") String code; String groupCode; int sequence; String memo; }
+Role Lookup short lookup { String groupCode; }
+Role Row short row, rows { String code; String groupCode; int sequence; }
+take Entry as Row { mapsame; }
+atomic query homeRows(Lookup, Row[]);
+atomic query homeFrom(Lookup, Row[]);
+readonly Scenario listHome(Lookup, Row[]) { homeRows; }
+readonly Scenario listHomeFrom(Lookup, Row[]) { homeFrom; }
+Contract Stamp short stamp { String note; }
+Scenario addEntry(Entry, Stamp) { transaction { insertEntry; } }

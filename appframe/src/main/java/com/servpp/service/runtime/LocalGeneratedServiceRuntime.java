@@ -8222,6 +8222,7 @@ public class LocalGeneratedServiceRuntime {
     private void validateRepositoryHydrationArgumentPath(GeneratedServiceMetadata service, HydrationRule rule,
                                                          Method serviceMethod, List<String> errors) {
         for (HydrationRule.KeyTarget target : rule.keyTargets()) {
+            if (target.constantTerm()) continue;
             if (target.argumentIndex() < 0 || target.argumentIndex() >= serviceMethod.getParameterCount()) {
                 errors.add("Repository hydration service " + service.serviceName()
                         + " method " + rule.methodName()
