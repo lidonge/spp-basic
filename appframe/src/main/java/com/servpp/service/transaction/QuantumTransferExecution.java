@@ -23,6 +23,12 @@ public final class QuantumTransferExecution {
         if (invocation != null) invocation.conservation = conservation;
     }
 
+    /** True inside a quantum settlement boundary; false on the generated direct path, whose provider settles itself. */
+    public static boolean settling() {
+        Invocation invocation = CURRENT.get();
+        return invocation != null && invocation.conservation != null;
+    }
+
     public static void requireDistinct(Object source, String sourceField, Object destination, String destinationField) {
         if (!distinct(source, sourceField, destination, destinationField))
             throw rejection("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");

@@ -307,6 +307,29 @@ public final class LocalDomainServices {
         }
         return java.util.Arrays.stream(type.getDeclaredMethods()).filter(candidate -> candidate.getName().equals(name) && candidate.getParameterCount() == count).findFirst().orElse(null);
     }
+    /**
+     * Serves a call the generated direct path would make from the fake a test installed on {@link CrossDomainHook}:
+     * the views of the provider model are filled in place, as the generic path fills its projected participants.
+     */
+    public static void serveFake(String qualifiedService, Object[] views, boolean query) {
+        var fake = CrossDomainHook.handlerFor(qualifiedService);
+        if (fake == null) throw new IllegalStateException("LOCAL_FAKE_MISSING: " + qualifiedService);
+        Service service = DefaultServiceContainer.getInstance().getService(qualifiedService);
+        if (service == null) throw new IllegalStateException("LOCAL_PROVIDER_NOT_DEPLOYED: " + qualifiedService);
+        String name = qualifiedService.substring(qualifiedService.lastIndexOf('.') + 1);
+        Method method = providerMethod(service.getClass(), name, views.length);
+        if (method == null) throw new IllegalStateException("LOCAL_PROVIDER_METHOD_MISSING: " + qualifiedService);
+        Type[] types = method.getGenericParameterTypes();
+        var names = service instanceof ScopeMetadataProvider metadata
+                ? metadata.getServiceParameterNames() : java.util.List.<String>of();
+        var provider = com.servpp.service.trace.TraceSite.provider(service);
+        if (provider == null) {
+            fake.call(qualifiedService, views, query, types, names);
+        } else try (var trace = com.servpp.service.trace.ExecutionTrace.enter(provider.sppTraceSite(), views)) {
+            try { fake.call(qualifiedService, views, query, types, names); }
+            catch (RuntimeException | Error failure) { trace.failed(failure); throw failure; }
+        }
+    }
     public static void invoke(String qualifiedService, Object[] participants, Class<?>[] participantTypes, String[][] facts, String[][] identities, boolean[] existing, boolean query) {
         if (participants.length != facts.length) throw new IllegalArgumentException("LOCAL_SERVICE_PARTICIPANT_MAPPING_REQUIRED");
         boolean remote = DomainServiceRouter.isRemote(qualifiedService);

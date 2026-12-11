@@ -202,12 +202,18 @@ row come from the quantum store, and an absent position reads as null.
 The generic body runs instead when any of these holds:
 
 - the scenario has a step of any other kind;
-- tracing is on (level other than `OFF`);
 - an enclosing transaction or JDBC scope is active;
-- a step is routed remote or faked by `CrossDomainHook`;
+- a step is routed remote;
 - a role performer is attached to a cross-domain participant;
 - a service is wrapped by anything but the hydration and participant wrappers;
 - reads, writes and quantum store do not share one data source, or the quantum store is not the local JDBC journal.
+
+Tracing and tests do not turn the direct body off. With tracing on, the body records the same decisions, branches and key
+reads (query steps) as the generic body, and the coverage probes of every step and of the called checks and calculates run
+(`spp test` coverage of a `direct` domain equals the generic coverage); a quantum update shows as its provider's journal rows,
+not as a transfer step. A cross-domain call that a native test fakes (`fake <domain>.<service> returns { ... }`) is served by
+the fake inside the direct body: a faked read fills the provider view, a faked transfer list is applied to the provider views
+inside the provider's own lock, record and settle steps. So `spp test` exercises the direct body of a `direct` domain.
 
 Rows, journal, participants, outcomes and failure codes are the same as on the generic path. This is checked by a difftest of
 `cardauth.authorize` on PostgreSQL that covers declines, failed checks, a failing insert after the hold, an opened position

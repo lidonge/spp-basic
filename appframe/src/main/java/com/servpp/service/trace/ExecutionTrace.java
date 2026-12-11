@@ -316,6 +316,11 @@ public final class ExecutionTrace {
         event("query", "", facts("participant", target, "keys", keys, "rows", rowCount));
     }
 
+    /** A typed key read of the generated direct path: one query step, rows by the identity the read confirmed. */
+    public static void directRead(String target, Object participant) {
+        if (enabled()) query(target, java.util.List.of(), com.servpp.service.runtime.ParticipantIdentity.isIdentified(participant) ? 1 : 0);
+    }
+
     public static void transfer(String source, String from, String to, Object amount,
                                 Object fromBefore, Object fromAfter, Object toBefore, Object toAfter) {
         if (enabled()) event("transfer", TraceSite.location(source), facts("from", from, "to", to, "amount", amount,

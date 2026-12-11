@@ -2071,11 +2071,11 @@ public class SppService extends SppClass{
     }
     private record DirectBlock(String label, List<Object> steps) { }
     private record DirectCheck(String condition, String start) { }
-    private record DirectCall(String statement) { }
+    private record DirectCall(String statement, String start) { }
     private record DirectIf(String condition, String start, List<Object> then, List<Object> otherwise) { }
-    private record DirectTransaction(List<DirectStep> steps) { }
+    private record DirectTransaction(List<DirectStep> steps, String start) { }
     /** A statement of a direct transaction; {@code after} runs once it committed (the participants keep their state on rollback). */
-    private record DirectStep(String service, String resource, String statement, String after) { }
+    private record DirectStep(String service, String resource, String statement, String after, String start) { }
 
     private List<Object> directPlanSteps;
     private DirectPlan directPlan;
@@ -2102,6 +2102,10 @@ public class SppService extends SppClass{
                 Object step = isCheckCall(call) ? directCheck(call, plan) : directCall(call, plan);
                 if (step == null && STRAIGHT_DEBUG) System.err.println("direct: " + getFuncName() + " rejects " + (call.getCallee() == null ? "?" : call.getCallee().getFuncName()));
                 if (step == null) return null;
+                if (step instanceof DirectCall plain) {
+                    SppSourcePosition at = sourceOf(call);
+                    step = new DirectCall(plain.statement(), at == null ? null : at.start());
+                }
                 steps.add(step);
             } else if (statement instanceof ConditionalBlock conditional) {
                 var then = directSteps(conditional.getThenStatements(), plan);
@@ -2162,7 +2166,7 @@ public class SppService extends SppClass{
             if (callee.getServiceType() == IConstance.ServiceType.calculate) {
                 if (!callee.straightCalculable()) return null;
                 plan.localFields.put(callee.getFuncName(), "Simple" + callee.getName());
-                return new DirectCall("$direct_" + callee.getFuncName() + ".$sppStraight(" + joinScenarioArguments(call) + ");");
+                return new DirectCall("$direct_" + callee.getFuncName() + ".$sppStraight(" + joinScenarioArguments(call) + ");", null);
             }
             if (callee.getServiceType() != IConstance.ServiceType.query || parameters.size() != 1) return null;
             var table = callee.directReadTable();
@@ -2172,7 +2176,8 @@ public class SppService extends SppClass{
             if (!quantum.isEmpty()) plan.quantum = true;
             plan.findFields.put(callee.getFuncName(), new String[]{table.entity(), String.join(",", quantum)});
             return new DirectCall(table.className() + ".find($tx, " + parameters.get(0).getNameCall()
-                    + (quantum.isEmpty() ? "" : ", $directStore") + ");");
+                    + (quantum.isEmpty() ? "" : ", $directStore") + "); com.servpp.service.trace.ExecutionTrace.directRead(\"" + table.entity()
+                    + "\", " + parameters.get(0).getNameCall() + ");", null);
         }
         // A query served by another domain of the deployment: the same facts travel to the provider and back.
         var provider = callee.getLocalServiceProvider();
@@ -2191,10 +2196,15 @@ public class SppService extends SppClass{
         plan.delegates.add(callee.getFuncName());
         plan.roleChecks.add(variable + "|" + callee.getServiceBody().getSppLocalVarList().get(0).getType().getName());
         String[] parts = copy.split("\u0000", -1);
+        // A test that fakes the provider serves the read itself; otherwise the typed read of the provider table runs.
         return new DirectCall("{\n" + providerModel(provider, 0) + " " + view + " = new " + providerModel(provider, 0) + "();\n"
-                + parts[0] + table.className() + ".find($tx, " + view + (quantum.isEmpty() ? "" : ", $directStore") + ");\n"
+                + parts[0] + "if (com.servpp.service.runtime.CrossDomainHook.intercepts(\"" + binding.getTarget() + "\")) {\n"
+                + "com.servpp.service.runtime.ParticipantIdentity.confirm(" + view + ", com.servpp.service.runtime.ParticipantIdentity.isIdentified(" + variable + "));\n"
+                + "com.servpp.service.runtime.LocalDomainServices.serveFake(\"" + binding.getTarget() + "\", new Object[]{" + view + "}, true);\n} else {\n"
+                + table.className() + ".find($tx, " + view + (quantum.isEmpty() ? "" : ", $directStore") + ");\n"
+                + "com.servpp.service.trace.ExecutionTrace.directRead(\"" + table.entity() + "\", " + view + ");\n}\n"
                 + parts[1] + "com.servpp.service.runtime.ParticipantIdentity.confirm(" + variable
-                + ", com.servpp.service.runtime.ParticipantIdentity.isIdentified(" + view + "));\n}");
+                + ", com.servpp.service.runtime.ParticipantIdentity.isIdentified(" + view + "));\n}", null);
     }
 
     private boolean directDelegate(SppService callee) {
@@ -2329,15 +2339,18 @@ public class SppService extends SppClass{
                 if (++quantumCalls > 1) return null;
                 var step = directQuantumCall(call, plan, service, resource);
                 if (step == null) return null;
-                steps.add(step);
+                SppSourcePosition at = sourceOf(call);
+                steps.add(new DirectStep(step.service(), step.resource(), step.statement(), step.after(), at == null ? null : at.start()));
                 continue;
             }
             if (!call.getQuantumBounds().isEmpty()) return null;
             var insert = directInsert(call, plan);
             if (insert == null) return null;
-            steps.add(new DirectStep(service, resource, insert, ""));
+            SppSourcePosition at = sourceOf(call);
+            steps.add(new DirectStep(service, resource, insert, "", at == null ? null : at.start()));
         }
-        return new DirectTransaction(steps);
+        SppSourcePosition at = sourceOf(block);
+        return new DirectTransaction(steps, at == null ? null : at.start());
     }
 
     private String directInsert(SppServiceCall call, DirectPlan plan) {
@@ -2408,7 +2421,7 @@ public class SppService extends SppClass{
         String field = "$directQuantum_" + binding.getTarget().replace('.', '_');
         String statement = prepare + field + ".$sppDirect($tx.quantum($directStore, \"" + provider.getTransactionResourceIdLiteral()
                 + "\"), new com.servpp.service.straight.StraightQuantum.Bound[]{" + String.join(", ", bounds) + "}" + arguments + ");";
-        return new DirectStep(service, resource, statement, back.toString());
+        return new DirectStep(service, resource, statement, back.toString(), null);
     }
 
     /**
@@ -2490,11 +2503,16 @@ public class SppService extends SppClass{
             m.append("        java.math.BigDecimal $before").append(i++).append(" = com.servpp.service.straight.StraightQuantum.decimal(")
                     .append(name).append(".get").append(accessor).append("());\n");
         }
+        // A test that fakes this service supplies the transfers; the positions are still locked, recorded and settled.
+        m.append("        if (com.servpp.service.runtime.CrossDomainHook.intercepts(\"").append(getDomainName() + "." + getFuncName()).append("\")) {\n");
+        m.append("            com.servpp.service.runtime.LocalDomainServices.serveFake(\"").append(getDomainName() + "." + getFuncName()).append("\", new Object[]{")
+                .append(participants.stream().map(SppLocalVar::getName).collect(Collectors.joining(", "))).append("}, false);\n        } else {\n");
         String scopeStart = getArrayRetirementScopeStart();
         if (!scopeStart.isEmpty()) m.append(scopeStart).append('\n');
         m.append(body);
         String scopeEnd = getArrayRetirementScopeEnd();
         if (!scopeEnd.isEmpty()) m.append(scopeEnd).append('\n');
+        m.append("        }\n");
         i = 0;
         for (var attribute : attributes) {
             String name = participants.get(attribute.getArgumentIndex()).getName();
@@ -2540,7 +2558,9 @@ public class SppService extends SppClass{
                 indent(java, indent).append("}\n");
                 if (check.start() != null) java.append(SppSourcePosition.END).append('\n');
             } else if (step instanceof DirectCall call) {
+                if (call.start() != null) java.append(call.start());
                 for (String line : call.statement().split("\n")) indent(java, indent).append(line).append('\n');
+                if (call.start() != null) java.append(SppSourcePosition.END).append('\n');
             } else if (step instanceof DirectIf branch) {
                 if (branch.start() != null) java.append(branch.start());
                 indent(java, indent).append("if (").append(branch.condition()).append(") {\n");
@@ -2554,6 +2574,7 @@ public class SppService extends SppClass{
                 java.append('\n');
                 if (branch.start() != null) java.append(SppSourcePosition.END).append('\n');
             } else if (step instanceof DirectTransaction transaction) {
+                if (transaction.start() != null) java.append(transaction.start());
                 indent(java, indent).append("{\n");
                 int in = indent + 4;
                 indent(java, in).append("String $svc = \"\", $res = \"\";\n");
@@ -2561,7 +2582,9 @@ public class SppService extends SppClass{
                 indent(java, in).append("try {\n");
                 for (var s : transaction.steps()) {
                     indent(java, in + 4).append("$svc = \"").append(s.service()).append("\"; $res = \"").append(s.resource()).append("\";\n");
+                    if (s.start() != null) java.append(s.start());
                     for (String line : s.statement().split("\n")) indent(java, in + 4).append(line).append('\n');
+                    if (s.start() != null) java.append(SppSourcePosition.END).append('\n');
                 }
                 indent(java, in + 4).append("$svc = \"").append(getDeploymentServiceName()).append("\";\n");
                 indent(java, in + 4).append("$tx.commit();\n");
@@ -2578,6 +2601,7 @@ public class SppService extends SppClass{
                 indent(java, in + 4).append("$tx.endTransaction();\n");
                 indent(java, in).append("}\n");
                 indent(java, indent).append("}\n");
+                if (transaction.start() != null) java.append(SppSourcePosition.END).append('\n');
             }
         }
     }
@@ -2604,12 +2628,12 @@ public class SppService extends SppClass{
         m.append("        if (wrappers == null");
         for (int i = 0; i < wrappers.size(); i++) m.append(" || wrappers[").append(i).append("] != ").append(wrappers.get(i));
         m.append(") wrappers = $directResolve();\n");
-        m.append("        if (!$directUsable || !com.servpp.service.trace.ExecutionTrace.quiet()\n");
+        m.append("        if (!$directUsable\n");
         m.append("                || com.servpp.service.transaction.DefaultTransactionManager.getInstance().isExecutingTransaction()");
         var remote = new java.util.LinkedHashSet<String>();
         remote.addAll(plan.remoteFinds.keySet()); remote.addAll(plan.quantumProviders.keySet());
         for (var name : remote) m.append("\n                || com.servpp.service.runtime.DomainServiceRouter.isRemote(\"").append(name)
-                .append("\") || com.servpp.service.runtime.CrossDomainHook.intercepts(\"").append(name).append("\")");
+                .append("\")");
         for (var check : plan.roleChecks) {
             String[] parts = check.split("\\|");
             m.append("\n                || com.servpp.service.runtime.RoleIdentityContext.performers(").append(parts[0]).append(", \"")

@@ -23,10 +23,14 @@ final class SppTestTransferFake {
                 throw new IllegalArgumentException("Each transfer requires from, to and a non-negative decimal amount");
             Endpoint from = endpoint(fields.get("from"), names, participants);
             Endpoint to = endpoint(fields.get("to"), names, participants);
-            QuantumTransferExecution.requireDistinct(from.owner(), from.field(), to.owner(), to.field());
+            // The generated direct path has no settlement boundary: its provider locks and settles the positions around the fake.
+            boolean settling = QuantumTransferExecution.settling();
+            if (settling) QuantumTransferExecution.requireDistinct(from.owner(), from.field(), to.owner(), to.field());
+            else if (from.owner() == to.owner() && from.field().equals(to.field()))
+                throw new IllegalArgumentException("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
             from.add(amount.negate(), mapper);
             to.add(amount, mapper);
-            QuantumTransferExecution.applied();
+            if (settling) QuantumTransferExecution.applied();
         }
     }
 
