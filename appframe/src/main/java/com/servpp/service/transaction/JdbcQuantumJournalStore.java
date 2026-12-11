@@ -608,13 +608,18 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
      */
     private boolean settleExisting(Connection connection, TransactionContext context, QuantumEntanglementBoundary boundary,
                                    QuantumConservationRecord record) throws SQLException {
+        return settleExisting(connection, context.getId(), boundary.getServiceId(), record);
+    }
+
+    private boolean settleExisting(Connection connection, String transactionId, String boundaryServiceId,
+                                   QuantumConservationRecord record) throws SQLException {
         BigDecimal stored = record.getAfterValue().setScale(12, java.math.RoundingMode.UNNECESSARY);
         if (stored.precision() > 38) throw new IllegalStateException("QUANTUM_DECIMAL_STORAGE_CAPACITY_EXCEEDED");
         String sql = conditionalUpdate[(record.getMinimum() != null ? 1 : 0) + (record.getMaximum() != null ? 2 : 0)];
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, record.getGroupId());
-            statement.setString(2, boundary.getServiceId());
-            statement.setString(3, context.getId());
+            statement.setString(2, boundaryServiceId);
+            statement.setString(3, transactionId);
             statement.setBigDecimal(4, record.getAfterValue());
             statement.setString(5, record.getAttributeId());
             statement.setString(6, normalizeObjectId(record.getObjectId()));
@@ -657,6 +662,11 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
 
     private void settleValue(Connection connection, TransactionContext context, QuantumEntanglementBoundary boundary,
                              QuantumConservationRecord record, boolean exists) throws SQLException {
+        settleValue(connection, context.getId(), boundary.getServiceId(), record, exists);
+    }
+
+    private void settleValue(Connection connection, String transactionId, String boundaryServiceId,
+                             QuantumConservationRecord record, boolean exists) throws SQLException {
         if (!textDecimals) {
             // A storage codec must not silently change the value whose interval is checked.
             BigDecimal stored = record.getAfterValue().setScale(12, java.math.RoundingMode.UNNECESSARY);
@@ -674,8 +684,8 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         if (record.getMaximum() != null) sql += " and ? <= ?";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, record.getGroupId());
-            statement.setString(2, boundary.getServiceId());
-            statement.setString(3, context.getId());
+            statement.setString(2, boundaryServiceId);
+            statement.setString(3, transactionId);
             statement.setBigDecimal(4, record.getAfterValue());
             statement.setString(5, record.getAttributeId());
             statement.setString(6, normalizeObjectId(record.getObjectId()));
@@ -709,6 +719,124 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             insert.setString(5, transactionId == null ? "" : transactionId);
             insert.setBigDecimal(6, currentValue);
             insert.executeUpdate();
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Direct scenario path (APP scenarioPath: direct). The generated code locks, settles and journals the positions of
+    // a fixed-amount transfer on the connection of its own JDBC transaction, with the same values and rejections as the
+    // generic settlement: the position lock (opening an absent position), the settle write within the bounds, and the
+    // journal batch at commit.
+    // ---------------------------------------------------------------------------------------------------------------
+
+    /**
+     * Locks the positions {@code attributeIds} of one object in one statement, in the given order (rows are locked in
+     * the order of the sort), and returns their values; an absent position is then opened at its {@code initial} value
+     * and reported null.
+     */
+    public BigDecimal[] lockOrOpen(Connection connection, String[] attributeIds, String objectId, BigDecimal[] initial)
+            throws SQLException {
+        var sql = new StringBuilder("select attribute_id, current_value from ").append(valueTable)
+                .append(" where object_id = ? and attribute_id in (");
+        for (int i = 0; i < attributeIds.length; i++) sql.append(i == 0 ? "?" : ", ?");
+        sql.append(") order by case attribute_id");
+        for (int i = 0; i < attributeIds.length; i++) sql.append(" when ? then ").append(i);
+        sql.append(" end for update");
+        BigDecimal[] values = new BigDecimal[attributeIds.length];
+        boolean[] found = new boolean[attributeIds.length];
+        try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+            int index = 1;
+            statement.setString(index++, normalizeObjectId(objectId));
+            for (String attribute : attributeIds) statement.setString(index++, attribute);
+            for (String attribute : attributeIds) statement.setString(index++, attribute);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) {
+                    String attribute = resultSet.getString(1);
+                    for (int i = 0; i < attributeIds.length; i++)
+                        if (attributeIds[i].equals(attribute)) { values[i] = resultSet.getBigDecimal(2); found[i] = true; }
+                }
+            }
+        }
+        for (int i = 0; i < attributeIds.length; i++)
+            if (!found[i]) values[i] = openAndLock(connection, attributeIds[i], objectId, initial[i]).orElse(null);
+        return values;
+    }
+
+
+    /** The committed value of a position read on {@code connection} without a lock (hydration of a quantum fact). */
+    public Optional<BigDecimal> readValue(Connection connection, String attributeId, String objectId) throws SQLException {
+        return findCurrentValue(connection, attributeId, objectId, false);
+    }
+
+    /**
+     * Writes the after-value of a position this transaction has locked at {@code record}'s before-value. The bound
+     * predicates are part of the write; a write that matches no row raises {@link QuantumBoundRejection}.
+     */
+    public void settleLocked(Connection connection, String transactionId, String boundaryServiceId,
+                             QuantumConservationRecord record) throws SQLException {
+        if (!textDecimals) {
+            if (settleExisting(connection, transactionId, boundaryServiceId, record)) return;
+            boolean exists = verifyBeforeValue(connection, record);
+            settleValue(connection, transactionId, boundaryServiceId, record, exists);
+            return;
+        }
+        settleValue(connection, transactionId, boundaryServiceId, record, true);
+    }
+
+    /**
+     * Writes the after-values of positions this transaction has locked, in one round trip. The bounds are checked on
+     * the locked values first, in record order, exactly as the bound predicates of {@link #settleLocked} would reject
+     * them (the first record out of bounds raises {@link QuantumBoundRejection}); text decimals only, others settle
+     * one by one.
+     */
+    public void settleLocked(Connection connection, String transactionId, String boundaryServiceId,
+                             List<QuantumConservationRecord> records) throws SQLException {
+        if (!textDecimals || records.size() < 2) {
+            for (var record : records) settleLocked(connection, transactionId, boundaryServiceId, record);
+            return;
+        }
+        for (var record : records) {
+            BigDecimal after = record.getAfterValue();
+            if (record.getMinimum() != null && after.compareTo(record.getMinimum()) < 0
+                    || record.getMaximum() != null && after.compareTo(record.getMaximum()) > 0)
+                throw new QuantumBoundRejection(record);
+        }
+        try (PreparedStatement statement = connection.prepareStatement("update " + valueTable
+                + " set group_id = ?, boundary_service_id = ?, transaction_id = ?, current_value = ? where attribute_id = ? and object_id = ?")) {
+            for (var record : records) {
+                statement.setString(1, record.getGroupId());
+                statement.setString(2, boundaryServiceId);
+                statement.setString(3, transactionId);
+                statement.setBigDecimal(4, record.getAfterValue());
+                statement.setString(5, record.getAttributeId());
+                statement.setString(6, normalizeObjectId(record.getObjectId()));
+                statement.addBatch();
+            }
+            int[] counts = statement.executeBatch();
+            for (int i = 0; i < counts.length; i++) if (counts[i] != 1) throw new QuantumBoundRejection(records.get(i));
+        }
+    }
+
+    /** Appends the journal entries of a transaction in one batch, numbered in record order. */
+    public void journal(Connection connection, String transactionId, String boundaryServiceId, String status,
+                        List<QuantumConservationRecord> records) throws SQLException {
+        if (records.isEmpty()) return;
+        try (PreparedStatement statement = connection.prepareStatement(insert)) {
+            for (int i = 0; i < records.size(); i++) {
+                QuantumConservationRecord record = records.get(i);
+                statement.setString(1, transactionId);
+                statement.setString(2, boundaryServiceId);
+                statement.setString(3, status);
+                statement.setInt(4, i);
+                statement.setString(5, record.getGroupId());
+                statement.setString(6, record.getAttributeId());
+                statement.setString(7, normalizeObjectId(record.getObjectId()));
+                statement.setBigDecimal(8, record.getBeforeValue());
+                statement.setBigDecimal(9, record.getDeltaValue());
+                statement.setBigDecimal(10, record.getAfterValue());
+                statement.addBatch();
+            }
+            statement.executeBatch();
         }
     }
 

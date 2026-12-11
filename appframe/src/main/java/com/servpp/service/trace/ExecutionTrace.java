@@ -154,6 +154,12 @@ public final class ExecutionTrace {
 
     public static boolean active() { return CURRENT.get() != null; }
 
+    /** True when the running invocation keeps no trace detail (no capture, or level OFF): the generated direct path may run. */
+    public static boolean quiet() {
+        var cursor = CURRENT.get();
+        return cursor == null || cursor.run().level == Level.OFF;
+    }
+
     public static boolean enabled() {
         var cursor = CURRENT.get();
         return cursor != null && cursor.run().level == Level.FULL;
