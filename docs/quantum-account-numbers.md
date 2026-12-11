@@ -21,6 +21,8 @@ absent or unknown. Positions whose number is known are addressed by array index 
 
 ## Where the number is born
 
+Decision A-381: one store, one counter; the S++ application is a user of the space coordinator.
+
 The number is the auto-increment binding number of the quantum store: QService assigns it when a position is
 provisioned or imported (`InMemoryLogicalQuantumBindingRegistry`, starting at 0, never reused), and the coordinator
 log replicates it with the binding. The application's technical layer asks once per position
@@ -68,6 +70,14 @@ that is the table's single-column primary key, as in CardDemo. Without the key, 
 
 A number is cached only when the store answered one. A position the store does not know yet is asked again on its
 next command.
+
+## Open
+
+- **Generation check before handles travel.** A handle must carry a generation check before it is sent over HTTP
+  or kept across a QService restart. Today the lane resolves `bySlot[number]` without comparing the key text, which
+  is safe only in-process, where Basic caches the number under that same key and QService keeps its bindings. A
+  handle that crosses a process boundary, or outlives a re-numbered registry, needs a registry generation (epoch)
+  that the lane checks before it trusts the index.
 
 ## Measured
 
