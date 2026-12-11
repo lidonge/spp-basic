@@ -56,6 +56,71 @@ public final class StraightTx implements AutoCloseable {
         return new StraightTx(dataSource, connection, auto);
     }
 
+    // ---------------------------------------------------------------------------------------------------------------
+    // Direct scenario path (APP scenarioPath: direct): one connection serves the whole scenario body. Its reads run in
+    // auto-commit mode, exactly as the generic hydration reads (plain snapshot reads); each declared transaction block
+    // runs as one JDBC transaction on the same connection (beginTransaction ... commit/failed ... endTransaction).
+    // ---------------------------------------------------------------------------------------------------------------
+    private boolean scenario;
+    private String transactionId;
+    private StraightQuantum quantum;
+
+    /**
+     * Opens the connection of a direct scenario body in auto-commit mode, or returns null when the direct path cannot
+     * run here (no data source, or a JDBC scope or declared transaction of an enclosing caller is active).
+     */
+    public static StraightTx open(DataSource dataSource) throws SQLException {
+        if (dataSource == null || !JdbcTransactionScope.currentConnections().isEmpty()
+                || com.servpp.service.transaction.DeclaredTransactionContext.currentMode() != null) {
+            if (DEBUG) System.err.println("direct: not taken, ds=" + dataSource + " scopes=" + JdbcTransactionScope.currentConnections().size()
+                    + " mode=" + com.servpp.service.transaction.DeclaredTransactionContext.currentMode());
+            return null;
+        }
+        Connection connection = dataSource.getConnection();
+        boolean auto = true;
+        try {
+            auto = connection.getAutoCommit();
+            if (!auto) connection.setAutoCommit(true);
+        } catch (SQLException | RuntimeException failure) {
+            try { connection.close(); } catch (SQLException | RuntimeException ignored) { failure.addSuppressed(ignored); }
+            throw failure;
+        }
+        var tx = new StraightTx(dataSource, connection, auto);
+        tx.scenario = true;
+        return tx;
+    }
+
+    /** Starts a declared transaction block of a direct scenario on its connection. */
+    public void beginTransaction() throws SQLException {
+        connection.setAutoCommit(false);
+        commitAttempted = false; committed = false; count = 0; outcomeRecorded = null; transactionId = null; quantum = null;
+    }
+
+    /** The id of the running transaction block, drawn when first needed (the quantum journal key). */
+    public String transactionId() {
+        if (transactionId == null) transactionId = java.util.UUID.randomUUID().toString();
+        return transactionId;
+    }
+
+    /** The quantum settlement of the running transaction block on {@code store}; one store per transaction. */
+    public StraightQuantum quantum(com.servpp.service.transaction.JdbcQuantumJournalStore store, String boundaryServiceId) {
+        if (quantum == null) quantum = new StraightQuantum(this, store, boundaryServiceId);
+        else if (quantum.store() != store || !quantum.boundaryServiceId().equals(boundaryServiceId))
+            throw new IllegalStateException("DIRECT_QUANTUM_STORE_MISMATCH");
+        return quantum;
+    }
+
+    /** Ends a transaction block of a direct scenario: back to auto-commit, outcome of the resource recorded. */
+    public void endTransaction() {
+        RuntimeException cleanup = null;
+        try { connection.setAutoCommit(true); } catch (SQLException failure) { cleanup = new IllegalStateException(failure); }
+        catch (RuntimeException failure) { cleanup = failure; }
+        TransactionOutcomes.recordResource(dataSource, committed ? TransactionOutcomes.Outcome.COMMITTED
+                : outcomeRecorded == null ? TransactionOutcomes.Outcome.UNREPORTED : outcomeRecorded);
+        quantum = null;
+        if (cleanup != null) throw cleanup;
+    }
+
     /** Handlers of wrappers that change nothing the straight path replaces: hydration of the locked rows (done directly). */
     private static final java.util.Set<String> TRANSPARENT_WRAPPERS = java.util.Set.of("RepositoryHydratingInvocationHandler", "ParticipantDecoratingInvocationHandler");
 
@@ -104,6 +169,7 @@ public final class StraightTx implements AutoCloseable {
     }
 
     public void commit() throws SQLException {
+        if (quantum != null) quantum.beforeCommit(connection);
         com.servpp.service.runtime.ExampleJdbcFaults.beforeCommit(connection);
         commitAttempted = true;
         com.servpp.service.runtime.ExampleJdbcFaults.commit(connection);
@@ -131,6 +197,14 @@ public final class StraightTx implements AutoCloseable {
     private TransactionOutcomes.Outcome outcomeRecorded;
 
     @Override public void close() {
+        if (scenario) {
+            Throwable failure = null;
+            try { if (!autoCommit) connection.setAutoCommit(false); } catch (SQLException | RuntimeException problem) { failure = problem; }
+            try { connection.close(); } catch (SQLException | RuntimeException problem) { if (failure == null) failure = problem; }
+            if (failure instanceof RuntimeException runtime) throw runtime;
+            if (failure != null) throw new IllegalStateException(failure);
+            return;
+        }
         Throwable cleanup = null;
         try { connection.setAutoCommit(autoCommit); } catch (SQLException | RuntimeException failure) { cleanup = failure; }
         try { connection.close(); } catch (SQLException | RuntimeException failure) { if (cleanup == null) cleanup = failure; }

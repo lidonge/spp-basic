@@ -17,6 +17,8 @@ public final class CrossDomainHook {
 
     public static void install(Handler value) { handler = value; }
     public static void clear() { handler = null; }
+    /** True when an installed test handler serves {@code qualifiedService} (the generated direct path then steps aside). */
+    public static boolean intercepts(String qualifiedService) { return handlerFor(qualifiedService) != null; }
     static Handler handlerFor(String qualifiedService) {
         var current = handler;
         return current != null && current.intercepts(qualifiedService) ? current : null;

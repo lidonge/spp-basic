@@ -170,6 +170,50 @@ columns are plain scalar facts (String, Long, Integer, Short, Boolean, BigDecima
 enclosing transaction, with fault-injection or remote wrappers, runs the generic body of the same transaction. Same failure
 codes, origin, outcome and rollback restore of the locked participants as the generic path.
 
+### `scenarioPath: direct;` (direct scenario body)
+
+`direct` includes everything `straight` does and adds a direct body for a whole scenario. The scenario qualifies when every
+step is one of these:
+
+- a check of the domain;
+- a plain calculate of the domain;
+- a key read of a typed APP table, in the domain, or served by another domain of the same deployment through a `Reference`
+  (the provider domain must also be `direct`);
+- an `if` or a serial block over such steps;
+- a declared LOCAL transaction of inserts of typed tables and at most one fixed-amount quantum update (`bind` to the
+  providing domain, with bounds of the call site).
+
+The generator then emits a direct body at the head of the scenario method. It runs on one connection:
+
+- The reads run in auto-commit, as the generic hydration reads do. A cross-domain read copies the listed facts to a provider
+  view and back (enums by wire value), with the participant identity.
+- Each transaction block is one JDBC transaction.
+- The quantum update (`$sppDirect` in the provider) locks the positions of a participant in one statement, in the declared
+  order. It opens absent positions at the value the participant holds, runs the transfer body, and checks the call-site
+  bounds on the locked values in record order (the first violation is `QUANTUM_BOUND_REJECTED`). It writes the positions
+  in one batch.
+- Inserts are typed. A duplicate key is `PERSISTENCE_ALREADY_EXISTS`.
+- At commit, conservation is checked and the journal is written in one batch (status `COMMITTED`).
+- Participants get the provider's results only after the commit, so a rollback leaves them as they were.
+
+The tables use the `straight` helpers and also map `Date` and plain enums (stored by wire value). Quantum facts of a read
+row come from the quantum store, and an absent position reads as null.
+
+The generic body runs instead when any of these holds:
+
+- the scenario has a step of any other kind;
+- tracing is on (level other than `OFF`);
+- an enclosing transaction or JDBC scope is active;
+- a step is routed remote or faked by `CrossDomainHook`;
+- a role performer is attached to a cross-domain participant;
+- a service is wrapped by anything but the hydration and participant wrappers;
+- reads, writes and quantum store do not share one data source, or the quantum store is not the local JDBC journal.
+
+Rows, journal, participants, outcomes and failure codes are the same as on the generic path. This is checked by a difftest of
+`cardauth.authorize` on PostgreSQL that covers declines, failed checks, a failing insert after the hold, an opened position
+and a bound rejection race. The only difference: the trace frames of a failure log name the scenario, not the provider
+service. Off (`generic` or `straight`): byte-identical generator output.
+
 ### Planned: plain direct entry for straight scenarios (design note)
 
 Not built. The remaining cost of a straight scenario is the generated entry wrapper (trace, business checks, participant

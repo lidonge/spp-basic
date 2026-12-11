@@ -65,10 +65,24 @@ public class GeneratorUtil {
                 .anyMatch(domain -> !domain.getRuleBlock().getApplicationDeployments().isEmpty());
         if (multipleDomains) writeApplicationDeployments(project, javaOutputDirectory);
         var generatorHooks = com.servpp.generator.extension.GeneratorArtifactHook.all();
+        // Direct scenario bodies read the typed tables of other domains of the deployment: emit those first.
+        var directTables = new java.util.HashMap<SppDomain, DDLGenerator>();
+        for (ParseTreeListener parseTreeListener : domainHandlers.values()) {
+            SppDomain sppDomain = ((SppGeneralHandler) parseTreeListener).getSppDomain();
+            if (!sppDomain.getRuleBlock().isDirectScenarioPath()) continue;
+            DDLGenerator ddlGenerator = new DDLGenerator(sppDomain, null);
+            try {
+                StraightTableGenerator.generate(sppDomain, ddlGenerator, javaOutputDirectory, basePackage);
+            } catch (IOException e) {
+                throw new MojoExecutionException("Failed to generate direct tables of domain " + sppDomain.getName() + ".", e);
+            }
+            directTables.put(sppDomain, ddlGenerator);
+        }
         for(ParseTreeListener parseTreeListener: domainHandlers.values()){
             SppGeneralHandler sppGeneralHandler = (SppGeneralHandler) parseTreeListener;
             SppDomain sppDomain = sppGeneralHandler.getSppDomain();
-            DDLGenerator ddlGenerator = new DDLGenerator(sppDomain,null);
+            DDLGenerator pregenerated = directTables.get(sppDomain);
+            DDLGenerator ddlGenerator = pregenerated != null ? pregenerated : new DDLGenerator(sppDomain,null);
             List<String> mapperErrors = ddlGenerator.validateMapperDeclarations();
             if (!mapperErrors.isEmpty()) {
                 throw new MojoFailureException("S++ transaction validation failed:\n"
@@ -77,7 +91,7 @@ public class GeneratorUtil {
             try {
                 OpenApiGenerator.createNumericCodegenConfiguration(sppDomain, yamlOutputDirectory);
                 MustacheClassWriter.generateFile(ddlMustacheUrl,ddlGenerator,yamlOutputDirectory, multipleDomains ? "sql/" + sppDomain.getName() + "/ddl.sql" : "sql/ddl.sql");
-                StraightTableGenerator.generate(sppDomain, ddlGenerator, javaOutputDirectory, basePackage);
+                if (pregenerated == null) StraightTableGenerator.generate(sppDomain, ddlGenerator, javaOutputDirectory, basePackage);
                 MybatisGenerator mybatisGenerator = new MybatisGenerator(sppDomain,ddlGenerator);
                 mybatisGenerator.generateManager(GeneratorUtil.class.getResource("/mustache/mybatis/manager.mustache")
                         , javaOutputDirectory,basePackage);

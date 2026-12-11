@@ -55,6 +55,20 @@ public final class RepositoryHydratingServiceProxy {
                 interfaces.toArray(Class[]::new), handler);
     }
 
+    /**
+     * The repository a deployed query service hydrates from, for the generated direct scenario path (APP
+     * {@code scenarioPath: direct}), or null when the service is not wrapped by a hydrating proxy.
+     */
+    public static ObjectRepository directRepository(Object service) {
+        Object current = service;
+        while (current instanceof DelegatingService wrapper && Proxy.isProxyClass(current.getClass())) {
+            if (Proxy.getInvocationHandler(current) instanceof RepositoryHydratingInvocationHandler handler)
+                return handler.repositorySupplier().get();
+            current = wrapper.getDelegateService();
+        }
+        return null;
+    }
+
     public static Set<Class<?>> collectInterfaces(Class<?> type) {
         Set<Class<?>> interfaces = new LinkedHashSet<>();
         Class<?> current = type;
