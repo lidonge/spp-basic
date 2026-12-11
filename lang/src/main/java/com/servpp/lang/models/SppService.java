@@ -316,6 +316,10 @@ public class SppService extends SppClass{
     private boolean numericGeneration;
     private boolean businessImplementation;
     private RoleProviderUpdate roleProviderUpdate;
+    private boolean playedRoleUpdate;
+    /** A built-in update of a same-domain played role: the player does the persistence. */
+    public boolean isPlayedRoleUpdate() { return playedRoleUpdate; }
+    public void setPlayedRoleUpdate(boolean value) { playedRoleUpdate = value; }
     public RoleProviderUpdate getRoleProviderUpdate() { return roleProviderUpdate; }
     public void setRoleProviderUpdate(RoleProviderUpdate update) { roleProviderUpdate = update; }
     public boolean hasBusinessImplementation() { return businessImplementation; }

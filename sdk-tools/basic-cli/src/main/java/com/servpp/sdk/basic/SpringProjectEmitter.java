@@ -52,6 +52,9 @@ final class SpringProjectEmitter {
     private final Set<String> domainUtilities = new HashSet<>();
     private final Set<String> testDomainUtilities = new HashSet<>();
     static final String JOURNAL = "\"SPP_TRANSFER_JOURNAL\"";
+    private final List<TargetEmitExtension.Table> manifestTables = new java.util.ArrayList<>();
+    private String environment = "develop";
+    private TargetEmitExtension claimed;
 
     SpringProjectEmitter(Path output, String basePackage, String groupId) {
         this(output, basePackage, groupId, null);
@@ -63,6 +66,21 @@ final class SpringProjectEmitter {
         this.basePackage = basePackage;
         this.groupId = groupId;
         this.diagnostics = diagnostics;
+    }
+
+    SpringProjectEmitter withEnvironment(String environment) {
+        this.environment = environment;
+        return this;
+    }
+
+    /** Records a mapped table for a {@link TargetEmitExtension}; Community output does not depend on it. */
+    void recordTable(TargetEmitExtension.Table table) {
+        manifestTables.add(table);
+    }
+
+    /** A {@link TargetEmitExtension} generates the distribution (routes, transaction modes) of this environment. */
+    boolean distributedClaimed() {
+        return claimed != null;
     }
 
     SpringProjectEmitter withSource(Path source) {
@@ -121,7 +139,8 @@ final class SpringProjectEmitter {
     }
 
     void reportUnsupported(String location, CompilationException failure) throws CompilationException {
-        if (diagnostics == null || !"SPRING_TARGET_UNSUPPORTED".equals(failure.code())) throw failure;
+        if (diagnostics == null || !Set.of("SPRING_TARGET_UNSUPPORTED", "SPRING_TARGET_ENTERPRISE_REQUIRED")
+                .contains(failure.code())) throw failure;
         diagnostics.accept(location + ": " + failure.getMessage());
     }
 
@@ -141,8 +160,21 @@ final class SpringProjectEmitter {
             rules.getAppPhysicalBackends().forEach(backend -> addDatasource(datasources, backend.getConfiguration()));
             rules.getAppQuantumStoreAdapters().forEach(store -> addDatasource(datasources, store.getConfiguration()));
         }
+        var enterpriseSettings = new java.util.ArrayList<String>();
+        if (datasources.size() > 1)
+            enterpriseSettings.add("APP environment `" + environment + "` uses " + datasources.size()
+                    + " JDBC datasources or schemas");
+        if (applications.size() > 1)
+            enterpriseSettings.add("APP environment `" + environment + "` deploys " + applications.size()
+                    + " applications " + applications.keySet());
+        var extension = TargetEmitExtension.claiming("spring-mybatis", environment, enterpriseSettings);
+        claimed = extension;
         lower("project", () -> {
-            if (datasources.size() > 1) throw unsupported("APP deployment using multiple JDBC datasources or schemas");
+            if (!enterpriseSettings.isEmpty() && extension == null)
+                throw new CompilationException("SPRING_TARGET_ENTERPRISE_REQUIRED", String.join("; ", enterpriseSettings)
+                        + ". spring-mybatis (Community) emits one process with one JDBC transaction manager."
+                        + " Choose a LOCAL environment with --environment, for example develop,"
+                        + " or install the S++ Enterprise distributed target.");
         });
         var order = new LinkedHashSet<String>();
         applications.values().stream().filter(members -> members.containsAll(domains.keySet())).findFirst().ifPresent(order::addAll);
@@ -360,6 +392,23 @@ final class SpringProjectEmitter {
                 source transaction boundaries.
 
                 """));
+        if (extension != null && diagnostics == null) {
+            var schemaFile = output.resolve("src/main/resources/schema.sql");
+            String ddl = Files.exists(schemaFile) ? Files.readString(schemaFile) : "";
+            int tablesEnd = manifestTables.stream().mapToInt(table -> ddl.indexOf(table.ddl()) + table.ddl().length())
+                    .max().orElse(0);
+            var manifest = new TargetEmitExtension.Manifest(List.copyOf(manifestTables), Map.copyOf(applications),
+                    List.copyOf(enterpriseSettings), ddl.substring(Math.max(0, tablesEnd)));
+            try {
+                extension.emit(new TargetEmitExtension.Context("spring-mybatis", environment, project, output,
+                        basePackage, groupId, manifest, report));
+            } catch (CompilationException | IOException failure) {
+                throw failure;
+            } catch (Exception failure) {
+                throw new CompilationException("TARGET_EXTENSION_FAILED", extension.name() + ": " + failure);
+            }
+            report.put("extension", extension.name());
+        }
     }
 
     private static void addDatasource(HashSet<List<String>> datasources, Map<String, String> configuration) {

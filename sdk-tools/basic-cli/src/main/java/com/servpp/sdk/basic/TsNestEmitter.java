@@ -16,6 +16,9 @@ final class TsNestEmitter {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final Path output;
     private final String domainPath;
+    private String environment = "develop";
+    private final List<TargetEmitExtension.Table> manifestTables = new ArrayList<>();
+    private boolean claimed;
 
     TsNestEmitter(Path output) {
         this(output, "");
@@ -24,6 +27,12 @@ final class TsNestEmitter {
     private TsNestEmitter(Path output, String domainPath) {
         this.output = output;
         this.domainPath = domainPath;
+    }
+
+    /** The APP environment being generated, passed to a {@link TargetEmitExtension}; defaults to develop. */
+    TsNestEmitter withEnvironment(String environment) {
+        this.environment = environment;
+        return this;
     }
 
     boolean namespaced() {
@@ -40,7 +49,16 @@ final class TsNestEmitter {
             throws IOException, CompilationException {
         var ordered = new TreeMap<>(domains);
         boolean multiple = ordered.size() > 1;
-        if (multiple) validateApplication(ordered);
+        var applications = new TreeMap<String, List<String>>();
+        var enterpriseSettings = enterpriseSettings(ordered, applications);
+        var extension = TargetEmitExtension.claiming("ts-nest", environment, enterpriseSettings);
+        if (!enterpriseSettings.isEmpty() && extension == null)
+            throw new CompilationException("TS_TARGET_ENTERPRISE_REQUIRED", String.join("; ", enterpriseSettings)
+                    + ". ts-nest (Community) emits one process over one PostgreSQL database."
+                    + " Choose a LOCAL environment with --environment, for example develop,"
+                    + " or install the S++ Enterprise distributed target.");
+        claimed = extension != null;
+        if (multiple && !claimed) validateApplication(ordered);
         var parts = new ArrayList<DomainOutput>();
         var relationNames = new HashSet<String>();
         boolean journal = false;
@@ -49,17 +67,18 @@ final class TsNestEmitter {
         var database = new StringBuilder("export interface Database {\n");
         var repositories = new LinkedHashMap<String, TsRepository>();
         for (var domain : ordered.values()) {
-            validate(domain);
+            validate(domain, claimed);
             repositories.put(domain.getName(), new TsRepository(domain));
         }
         for (var domain : ordered.values()) {
             var repository = repositories.get(domain.getName());
             for (String name : repository.relationNames())
                 if (!relationNames.add(name)) throw unsupported("duplicate SQL relation " + name);
-            var scenarios = new TsScenarios(domain, repository, new TsRoles(domain, repositories));
+            var scenarios = new TsScenarios(domain, repository, new TsRoles(domain, repositories)).distributedModes(claimed);
             var files = multiple ? new TsNestEmitter(output, "domains/" + domain.getName() + "/") : this;
             parts.add(new DomainOutput(domain, repository, scenarios, files));
             schema.append(repository.schema(repository.hasQuantum() && !journal));
+            if (claimed) manifestTables.addAll(repository.manifest());
             database.append(repository.databaseColumns());
             journal |= repository.hasQuantum();
             requests |= scenarios.all().stream().anyMatch(TsRequests::coordinated);
@@ -110,6 +129,55 @@ final class TsNestEmitter {
         report.put("domainCount", ordered.size());
         report.put("scenarioCount", scenarioCount);
         report.put("testCount", testCount);
+        if (extension != null) {
+            String ddl = schema.toString();
+            int tablesEnd = manifestTables.stream().mapToInt(table -> ddl.indexOf(table.ddl()) + table.ddl().length())
+                    .max().orElse(0);
+            var manifest = new TargetEmitExtension.Manifest(List.copyOf(manifestTables), Map.copyOf(applications),
+                    List.copyOf(enterpriseSettings), ddl.substring(Math.max(0, tablesEnd)));
+            try {
+                extension.emit(new TargetEmitExtension.Context("ts-nest", environment,
+                        ordered.values().iterator().next().getProject(), output, "", "", manifest, report));
+            } catch (CompilationException | IOException failure) {
+                throw failure;
+            } catch (Exception failure) {
+                throw new CompilationException("TARGET_EXTENSION_FAILED", extension.name() + ": " + failure);
+            }
+            report.put("extension", extension.name());
+        }
+    }
+
+    /** What the Community target cannot lower: several JDBC datasources, several applications, a distributed mode. */
+    private List<String> enterpriseSettings(Map<String, SppDomain> domains, Map<String, List<String>> applications) {
+        var datasources = new HashSet<List<String>>();
+        var modes = new TreeSet<String>();
+        for (var domain : domains.values()) {
+            var rules = domain.getRuleBlock();
+            applications.putAll(rules.getApplicationDeployments());
+            var configurations = new ArrayList<Map<String, String>>();
+            rules.getAppRepositoryAdapters().forEach(adapter -> configurations.add(adapter.getConfiguration()));
+            rules.getAppPhysicalBackends().forEach(backend -> configurations.add(backend.getConfiguration()));
+            rules.getAppQuantumStoreAdapters().forEach(store -> configurations.add(store.getConfiguration()));
+            for (var configuration : configurations) {
+                String url = configuration.get("datasourceUrl");
+                if (url != null && !url.isBlank())
+                    datasources.add(List.of(url, configuration.getOrDefault("schema", "")));
+            }
+            rules.getDeploymentEnvironments().values().stream()
+                    .map(environments -> environments.get(rules.getDeploymentEnvironment()))
+                    .filter(Objects::nonNull).map(selected -> selected.getTransactionMode())
+                    .filter(mode -> mode != null && !"LOCAL".equals(mode)).forEach(modes::add);
+        }
+        var settings = new ArrayList<String>();
+        if (datasources.size() > 1)
+            settings.add("APP environment `" + environment + "` uses " + datasources.size()
+                    + " JDBC datasources or schemas");
+        if (applications.size() > 1)
+            settings.add("APP environment `" + environment + "` deploys " + applications.size()
+                    + " applications " + applications.keySet());
+        if (!modes.isEmpty())
+            settings.add("APP environment `" + environment + "` uses transaction mode " + String.join(", ", modes));
+        return settings;
     }
 
     private static void validateApplication(Map<String, SppDomain> domains) throws CompilationException {
@@ -182,7 +250,7 @@ final class TsNestEmitter {
         return controller;
     }
 
-    private static void validate(SppDomain domain) throws CompilationException {
+    private static void validate(SppDomain domain, boolean distributed) throws CompilationException {
         var rules = domain.getRuleBlock();
         var deployment = rules.getDeploymentTransactionMode();
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
@@ -191,8 +259,8 @@ final class TsNestEmitter {
                 .anyMatch(mode -> mode != null && !"LOCAL".equals(mode));
         // The compiler may infer SAGA for a standalone domain with no APP tables.
         // There is no distributed transaction to realize in such a project.
-        if (explicitDistributed || deployment != null && !"LOCAL".equals(deployment)
-                && (!"SAGA".equals(deployment) || !rules.getAllTables().isEmpty()))
+        if (!distributed && (explicitDistributed || deployment != null && !"LOCAL".equals(deployment)
+                && (!"SAGA".equals(deployment) || !rules.getAllTables().isEmpty())))
             throw unsupported("APP transaction mode " + deployment);
         if (!rules.getDomainRoutes().isEmpty() || !rules.getAppRemoteAdapters().isEmpty())
             throw unsupported("APP remote bindings");
@@ -201,20 +269,21 @@ final class TsNestEmitter {
         if (!rules.getForms().isEmpty()) throw unsupported("APP record forms");
         for (var play : rules.getRolePlays()) {
             var player = domain.getProject().getDomain(play.providerDomain());
-            if (player == null || !"LOCAL".equals(deployment) || !play.codeTables().isEmpty())
+            if (player == null || !distributed && !"LOCAL".equals(deployment) || !play.codeTables().isEmpty())
                 throw unsupported("APP role provider play " + play.role());
         }
-        if (rules.getAppQuantumStores().size() > 1 || rules.getAppQuantumStoreAdapters().size() > 1
+        if (!distributed && (rules.getAppQuantumStores().size() > 1 || rules.getAppQuantumStoreAdapters().size() > 1)
                 || rules.getAppQuantumStoreAdapters().stream().anyMatch(adapter ->
                         !"jdbcQuantum".equals(adapter.getAdapterName())))
             throw unsupported("quantum storage outside a single local JDBC store");
-        if (rules.getAppRepositoryAdapters().size() > 1 || rules.getAppPhysicalBackends().size() > 1
+        if (!distributed && (rules.getAppRepositoryAdapters().size() > 1 || rules.getAppPhysicalBackends().size() > 1)
                 || rules.getAppRepositoryAdapters().stream().anyMatch(adapter ->
                         !"jdbcObjectRepository".equals(adapter.getAdapterName()))
                 || rules.getAppPhysicalBackends().stream().anyMatch(adapter ->
                         !"localJdbc".equals(adapter.getAdapterName()) || adapter.getBindings().stream().anyMatch(binding ->
-                                !Set.of("at", "repository").contains(binding.getKind().name())
-                                && !("LOCAL".equals(deployment) && "quantum".equals(binding.getKind().name())
+                                !(distributed ? Set.of("at", "saga", "tcc", "repository") : Set.of("at", "repository"))
+                                        .contains(binding.getKind().name())
+                                && !((distributed || "LOCAL".equals(deployment)) && "quantum".equals(binding.getKind().name())
                                 && rules.getAppQuantumStoreAdapters().stream().anyMatch(store ->
                                         store.getName().equals(adapter.getQuantumStoreName())
                                                 && (binding.isAllTargets() || store.getName().equals(binding.getTargetName())))))))
