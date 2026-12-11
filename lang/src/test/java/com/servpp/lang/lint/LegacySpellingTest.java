@@ -60,4 +60,11 @@ public class LegacySpellingTest {
         clean("Scenario run(R r) { check(r); }");
         clean("Role R { String atomic; quantum long quantum_atomic; }");
     }
+
+    @org.junit.Test public void renamedEnumMembersKeepTheirOldExternalSpelling() {
+        String text = "Enum E { Pending, OutOfRange:\"X1\" }\nScenario s(R r) { r.a = E.Pending; }";
+        var out = LegacySpelling.migrate(text, LegacySpelling.enumRenames(text)).text();
+        org.junit.Assert.assertTrue(out, out.contains("Enum E { PENDING:\"Pending\", OUT_OF_RANGE:\"X1\" }"));
+        org.junit.Assert.assertTrue(out, out.contains("E.PENDING;"));
+    }
 }

@@ -550,7 +550,12 @@ public final class LegacySpelling {
                     report(j, "Enum member " + u + ": members are UPPER_SNAKE. Write " + txt(name) + "." + fixed + ".",
                             "Rename to " + fixed + ".", true);
                     collectedRenames.put(txt(name) + "." + u, fixed);
-                    if (enumRenames.containsKey(txt(name) + "." + u)) renameAt.put(j, enumRenames.get(txt(name) + "." + u));
+                    if (enumRenames.containsKey(txt(name) + "." + u)) {
+                        // the old spelling stays the external (wire) value of the member
+                        var after = nextDefault(j);
+                        boolean plain = after >= 0 && (txt(after).equals(",") || txt(after).equals("}"));
+                        renameAt.put(j, enumRenames.get(txt(name) + "." + u) + (plain ? ":\"" + u + "\"" : ""));
+                    }
                 }
             }
         }
