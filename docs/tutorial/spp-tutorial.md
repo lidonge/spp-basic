@@ -193,7 +193,7 @@ compile error. The compiler emits the same equality chain you would write by
 hand, so there is no run-time set object:
 
 ```spp
-if (order.phase in {Phase.Saved, Phase.Deleted}) { reset; }
+if (order.phase in {Phase.SAVED, Phase.DELETED}) { reset; }
 order.known = order.kind not in {"retail", "wholesale"};
 ```
 
