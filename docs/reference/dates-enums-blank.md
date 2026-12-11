@@ -4,7 +4,7 @@
 
 ```spp
 const Date Cutoff = Date("2026-12-31");
-atomic calculate open(Clock clock) {
+atomic calculate open(Clock) {
     clock.day = Date("2026-12-10");
     clock.end = Date(2026, 12, 31);
     clock.valid = isDate(clock.y, clock.m, clock.d);
@@ -25,11 +25,11 @@ spp-migrate reports these calls; they cannot be rewritten mechanically because t
 ```spp
 Enum Period(int months, int days) { MONTHLY(1, 0), WEEKLY(0, 7) }
 Role Plan { Period period; int months; }
-atomic calculate c(Plan p) { p.months = p.period.months; }
+atomic calculate c(Plan) { plan.months = plan.period.months; }
 ```
 
 Value fields are declared once on the enum and every member gives every value, as a literal (a sign is allowed). The
-read `p.period.months` compiles to a table lookup (a conditional chain), with no runtime object.
+read `plan.period.months` compiles to a table lookup (a conditional chain), with no runtime object.
 
 ## Blank text
 

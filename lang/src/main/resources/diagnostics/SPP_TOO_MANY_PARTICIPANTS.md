@@ -13,11 +13,13 @@ The default limit is 8. Set a positive integer with the JVM property `spp.lint.m
 Wrong
 
 ```spp
-Scenario settle(Header header, Account first, Account second) { post(header, first); post(header, second); }
+Role First short first;  Role Second short second;
+take Account as First;  take Account as Second;
+Scenario settle(Header, First, Second) { post(header, first); post(header, second); }
 ```
 
 Right
 
 ```spp
-Scenario settle(Header header, Account[] accounts) { postBatch(header, accounts); }
+Scenario settle(Header, Account[]) { postBatch(header, accounts); }
 ```

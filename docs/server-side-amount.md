@@ -42,8 +42,8 @@ from it after settlement.
 `A -> B : expr`. `expr` is the existing business expression restricted to what the wire grammar below carries:
 
 - arithmetic `+ - * / %` with exact decimals; a quotient that does not terminate is taken at decimal128, as in
-  every S++ calculation; `roundHalfUp|roundHalfEven|roundDown|roundUp(x, places)` (a division argument is divided
-  straight to the places), `floor(x)`, `ceil(x)`, `abs(x)`, `min(x, y)`, `max(x, y)`;
+  every S++ calculation; `x.roundHalfUp(places)`, `x.roundHalfEven(places)`, `x.roundDown(places)`, `x.roundUp(places)` (a division receiver is divided
+  straight to the places), `x.floor`, `x.ceil`, `x.abs`, `min(x, y)`, `max(x, y)`;
 - `^`, `e`, and the numeric properties `.abs`, `.sign`, `.ln`, `.round(scale)` and `.clamp(lo, hi)`
   use the [SPP decimal math rules](tutorial/spp-tutorial.md#numeric-operators-and-properties);
 - comparison `< <= > >= == !=`, `&& || !`, conditional `c ? x : y`;
@@ -90,7 +90,7 @@ Command (`LogicalQuantumServiceCommand`, `LogicalEntanglementCommand`), field `t
 ## Evaluation semantics (`AmountResolver`)
 
 1. Operands read the start-of-command balance; a position that does not exist is `QUANTUM_AMOUNT_OPERAND_MISSING`.
-2. Exact `BigDecimal`. Division by zero, a result beyond the digit limits and `remainder` failures are
+2. Exact decimal arithmetic. Division by zero, a result beyond the digit limits and `remainder` failures are
    `QUANTUM_AMOUNT_ARITHMETIC`. No floating point anywhere.
 3. A negative amount is `QUANTUM_TRANSFER_INVALID_AMOUNT` (the code the client-side body always used); zero moves
    nothing. The amount is normalized (trailing zeros stripped).
@@ -237,6 +237,6 @@ yields a `SPP_QUANTUM_AMOUNT_UNSUPPORTED` follow-up error; impure-reference erro
 - Snapshot rule, provisional derived facts, and the QService position gate (sections above): accepted as written.
 - Prefab functions: **not in the APP layer**. Maintainer: "A2 预制函数不要放在APP层，APP层不承载业务逻辑" (prefab functions must not live in the APP layer; APP carries no business logic). They are declared in the SPP business layer as pure calculation functions (same purity rules: parameters only, exact decimal, no I/O, no loops in v1, no recursion). The compiler verifies them and builds the hashed artifact; APP/PHY only register and transport the artifact to QService. The proposed APP `prefab` declaration above is withdrawn; the SPP declaration form is next work.
 - Prefab declaration syntax (maintainer, 2026-12-02, option 1): a top-level SPP keyword `prefab` in function form,
-  `prefab decimal(18,2) feeByTier(decimal amount, decimal rate, decimal minimum) { return max(roundHalfUp(amount * rate, 2), minimum); }`.
+  `prefab decimal(18,2) feeByTier(decimal amount, decimal rate, decimal minimum) { return max((amount * rate).roundHalfUp(2), minimum); }`.
   Value parameters and a declared result type; the body is one `return` of an amount-grammar expression; usable only in
   transfer amount expressions. Distinct from `atomic calculate` services (participants, field updates, control flow).

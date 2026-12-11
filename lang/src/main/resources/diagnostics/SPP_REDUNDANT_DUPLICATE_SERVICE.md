@@ -15,8 +15,8 @@ Wrong:
 ```spp
 domain D;
 Entity E { String name; }
-atomic calculate first(E a) { a.name = "one"; }
-atomic calculate second(E b) { b.name = "one"; }
+atomic calculate first(E) { e.name = "one"; }
+atomic calculate second(E) { e.name = "one"; }
 ```
 
 Right, when both names represent the same operation:
@@ -24,5 +24,5 @@ Right, when both names represent the same operation:
 ```spp
 domain D;
 Entity E { String name; }
-atomic calculate setName(E item) { item.name = "one"; }
+atomic calculate setName(E) { e.name = "one"; }
 ```

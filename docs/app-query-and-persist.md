@@ -49,6 +49,11 @@ repository codes using referenceData listCodes;
   The primary-key tie breaker remains ascending. Descending reads use the same index
   prefix validation and range diagnostics. `first N` takes a positive integer
   literal and applies to the ordered result.
+- A column may also be compared with a named `const` of the column's type
+  (`groupCode == HOME`, `sequence >= FIRST`, with `const String HOME = "H";` and
+  `const int FIRST = 2;` in the SPP source) in place of a parameter field. The
+  constant may be a string, a number or a boolean; it is not combined with `in`,
+  and a where-term has no inline literal, so declare a `const`.
 - Supply one-dimensional scalar values to `in`, such as `String[]` for an office
   code. Blank and duplicate entries are handled before binding. JDBC splits
   large sets into batches of up to 1000 values and applies the limit after

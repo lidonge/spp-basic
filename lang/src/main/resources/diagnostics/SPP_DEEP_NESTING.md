@@ -13,9 +13,9 @@ Each nested condition, loop, switch, serial or parallel group, transaction or gu
 Wrong
 
 ```spp
-Scenario review(Account item) {
-    if (item.open) {
-        if (item.overdue) { notifyOwner(item); }
+Scenario review(Account) {
+    if (account.open) {
+        if (account.overdue) { notifyOwner(account); }
     }
 }
 ```
@@ -23,7 +23,7 @@ Scenario review(Account item) {
 Right
 
 ```spp
-Scenario review(Account item) {
-    if (item.open && item.overdue) { notifyOwner(item); }
+Scenario review(Account) {
+    if (account.open && account.overdue) { notifyOwner(account); }
 }
 ```

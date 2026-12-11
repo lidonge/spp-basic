@@ -7,12 +7,12 @@ A quantum transfer can debit a position below zero and the call supplies no effe
 ## Example
 
 ```spp
-quantum update pay(Wallet source, Drawer target, Payment order) {
-    source.balance -> target.cash : order.amount;
+quantum update pay(Wallet, Drawer, Payment) {
+    wallet.balance -> drawer.cash : payment.amount;
 }
-Scenario checkout(Wallet payer, Drawer till, Payment order) {
+Scenario checkout(Wallet, Drawer, Payment) {
     transaction {
-        pay(payer, till, order) bounds { payer.balance: [0, null]; };
+        pay(wallet, drawer, payment) bounds { wallet.balance: [0, null]; };
     }
 }
 ```

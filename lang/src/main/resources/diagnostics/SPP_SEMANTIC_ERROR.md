@@ -13,11 +13,11 @@ Use the reported source location and business rule to correct the program.
 Wrong
 
 ```spp
-atomic calculate clear(Item item) { item.unknown = 0; }
+atomic calculate clear(Item) { item.unknown = 0; }
 ```
 
 Right
 
 ```spp
-atomic calculate clear(Item item) { item.quantity = 0; }
+atomic calculate clear(Item) { item.quantity = 0; }
 ```

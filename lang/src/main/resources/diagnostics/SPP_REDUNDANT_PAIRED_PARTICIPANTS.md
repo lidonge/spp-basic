@@ -15,7 +15,9 @@ Wrong:
 ```spp
 domain D;
 Entity E { String name; }
-atomic calculate move(E source, E target) {
+Role Source short source;  Role Target short target;
+take E as Source;  take E as Target;
+atomic calculate move(Source, Target) {
     source.name = "active";
     target.name = "active";
 }
@@ -26,7 +28,7 @@ Right, when both participants are intentionally handled alike:
 ```spp
 domain D;
 Entity E { String name; }
-atomic calculate move(E[] items) {
-    items.name = "active";
+atomic calculate move(E[]) {
+    for (E e : es) { e.name = "active"; }
 }
 ```

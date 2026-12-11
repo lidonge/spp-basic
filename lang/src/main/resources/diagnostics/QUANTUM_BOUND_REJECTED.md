@@ -7,7 +7,7 @@ A quantum position left its declared bounds. Bounds are checked once per command
 ## Example
 
 ```spp
-quantum update move(Slip slip, Giving[] givings, Receiving[] receivings) {
+quantum update move(Slip, Giving[], Receiving[]) {
     for (SlipLine line : slip.lines) {
         for (Giving source : givings) {
             for (Receiving target : receivings) {
@@ -18,7 +18,7 @@ quantum update move(Slip slip, Giving[] givings, Receiving[] receivings) {
         }
     }
 }
-Scenario transfer(Slip slip, Giving[] givings, Receiving[] receivings) {
+Scenario transfer(Slip, Giving[], Receiving[]) {
     transaction {
         move(slip, givings, receivings) bounds { givings.pieces: [0, null]; };
     }

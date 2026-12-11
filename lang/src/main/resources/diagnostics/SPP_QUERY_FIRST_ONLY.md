@@ -9,15 +9,15 @@ A scenario fetches a collection and its only observed use reads the first elemen
 This calculation stops after copying the first posting number.
 
 ```spp
-atomic calculate selectPosting(Posting[] rows, Receipt receipt) {
-    for (Posting row : rows) {
+atomic calculate selectPosting(Posting[], Receipt) {
+    for (Posting row : postings) {
         receipt.postingNumber = row.postingNumber;
         break;
     }
 }
-Scenario preview(Filter filter, Posting[] matches, Receipt receipt) {
-    listPostings(filter, matches);
-    selectPosting(matches, receipt);
+Scenario preview(Filter, Posting[], Receipt) {
+    listPostings(filter, postings);
+    selectPosting(postings, receipt);
 }
 ```
 

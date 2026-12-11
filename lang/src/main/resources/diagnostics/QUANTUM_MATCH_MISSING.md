@@ -7,7 +7,7 @@ Inside a quantum update a `.one` found no element for its key values. A transfer
 ## Example
 
 ```spp
-quantum update move(Slip slip, Slot[] slots) {
+quantum update move(Slip, Slot[]) {
     for (Line line : slip.lines) {
         Slot source = slots[owner == slip.giver && kind == line.kind].one;
         Slot target = slots[owner == slip.taker && kind == line.kind].one;

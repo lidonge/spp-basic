@@ -15,7 +15,7 @@ Declaring an inquiry `readonly` lets the compiler catch a future persistent writ
 ```spp
 domain ledger;
 Entity Entry { int postingNumber; }
-Scenario preview(Entry row) { findEntry(row); }
+Scenario preview(Entry) { findEntry(entry); }
 ```
 
 ### Right for a read-only inquiry
@@ -23,5 +23,5 @@ Scenario preview(Entry row) { findEntry(row); }
 ```spp
 domain ledger;
 Entity Entry { int postingNumber; }
-readonly Scenario preview(Entry row) { findEntry(row); }
+readonly Scenario preview(Entry) { findEntry(entry); }
 ```

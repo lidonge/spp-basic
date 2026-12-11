@@ -220,6 +220,55 @@ if (lines[status == OPEN].exists) { order.biggest = lines[status == OPEN].amount
 order.openTotal = lines[status == OPEN].amount.sum;
 ```
 
+### Null tests, absent lists and two-level lists
+
+A bare name inside a filter may be compared with `null`, so a filter can ask
+which elements have no text, no date or no enum value:
+
+```spp
+domain shop;
+Enum Kind { FEE, TAX }
+Role Detail short detail { Kind kind; decimal(12,2) total; }
+Role Item short item { String sku; String note; Date due; decimal(12,2) amount; int qty; Detail[] details; }
+Role Cart short cart { String owner; decimal(12,2) fees; int unnoted; boolean hasGap; Item[] items; }
+
+atomic calculate markGaps(Cart) {
+    cart.unnoted = cart.items[note == null].length;
+    cart.hasGap = cart.items[due == null].exists;
+}
+```
+
+`xs[note != null]` works the same way. A numeric field is never null (an unset
+number reads `0`), so `xs[amount != null]` is always true.
+
+A list that a request leaves out is an empty list, not null, and so is a list
+inside a list element. `for`, filters, `.length` and `.sum` simply see no
+elements; there is nothing to guard against.
+
+A calculate called from a loop takes the loop element as an explicit argument.
+A call without an argument list binds only the caller's own parameters, by type,
+and a loop variable is not a parameter:
+
+```spp
+atomic calculate priceItem(Item) { item.amount = item.qty * 2.00; }
+atomic calculate priceAll(Cart) {
+    for (Item i : cart.items) { priceItem(i); }
+}
+```
+
+A total over two list levels is a loop over the outer list with a filter over
+the inner one. A chain does not run through an array-valued field
+(`cart.items.details[...]` is not supported), because a projection reads a
+scalar field of a one-level array:
+
+```spp
+atomic calculate feesByLoop(Cart) {
+    for (Item i : cart.items) {
+        cart.fees += i.details[kind == Kind.FEE].total.sum;
+    }
+}
+```
+
 ## 6. Add identity, queries and persistence
 
 Continue with the complete
@@ -316,6 +365,23 @@ afterward.
 For a declared list query such as
 `atomic query listCopies(key Book book, Copy[] matches);`, the values bind to
 `book`'s APP primary key. The query still fills `matches`.
+
+A repository where-term in APP may compare a column with a named `const` of
+the column's type, in place of a parameter field. This fixes part of the
+selection in the declaration, for example one group of a table and a range of
+its sequence numbers:
+
+```spp
+const String HOME = "H";
+const int FIRST = 2;
+```
+
+```app
+repository rows where (groupCode == HOME and sequence >= FIRST) homeFrom;
+```
+
+The constant may be a string, a number or a boolean. It is not combined with
+`in`, and there is no inline literal in a where-term: declare a `const`.
 
 ### Project facts with `take`
 
@@ -493,7 +559,7 @@ atomic calculate accrue(AccrualBasis, AccrualResult) {
 With `amount` equal to `0.29` and `unit` equal to `0.03`, the repeating
 quotient is computed at high precision. Assignment rounds it toward zero,
 giving `9` at scale zero. A calculation local can declare rounding the same
-way, for example `BigDecimal(18,6,HALF_UP) rate`.
+way, for example `decimal(18,6,HALF_UP) rate`.
 
 If a calculation may lose fractional digits at a target with a scale and
 no rounding mode, the compiler warns and uses `DOWN`. Choose the mode in
@@ -691,6 +757,25 @@ of another participant is refused with `SPP_QUANTUM_LOOP_ENDPOINT`. Run
 `QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED` or `QUANTUM_BOUND_REJECTED`,
 to read the rule and an example. An empty slip applies no transfer and is
 rejected. A boolean fact that nothing set is `false` in a generated model.
+
+#### One update, one snapshot
+
+A `quantum update` is one command. An amount that reads a quantum field reads
+the value the position held when the command started, whatever the order of the
+statements. An earlier transfer of the same update does not change what a later
+statement reads:
+
+```spp
+quantum update move(Origin, Dest, Transfer) {
+    origin.cash -> dest.cash : transfer.amount;
+    dest.cash -> origin.hold : dest.cash;
+}
+```
+
+With `dest.cash` equal to 30 and `transfer.amount` equal to 10, the second
+transfer moves 30 (the old value), not 40. The legs of the command net as one
+group and the bounds are checked once on the net result. To use the result of a
+transfer, read it after the update, in the scenario or in a later update.
 
 ### Bind a quantum role across domains
 

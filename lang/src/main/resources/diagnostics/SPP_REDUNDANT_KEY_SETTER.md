@@ -16,11 +16,11 @@ Wrong:
 domain ledger;
 const String KEY = "A";
 Role Lookup { String id; String label; }
-atomic query findLookup(Lookup selection);
-atomic calculate selectLookup(Lookup selection) { selection.id = KEY; }
-Scenario fetch(Lookup selection) {
-    selectLookup(selection);
-    findLookup(selection);
+atomic query findLookup(Lookup);
+atomic calculate selectLookup(Lookup) { lookup.id = KEY; }
+Scenario fetch(Lookup) {
+    selectLookup(lookup);
+    findLookup(lookup);
 }
 ```
 
@@ -30,8 +30,8 @@ Right, bind the key directly in the `find` call:
 domain ledger;
 const String KEY = "A";
 Role Lookup { String id; String label; }
-atomic query findLookup(Lookup selection);
-Scenario fetch(Lookup selection) {
-    findLookup(selection) by selection.id = KEY;
+atomic query findLookup(Lookup);
+Scenario fetch(Lookup) {
+    findLookup(lookup) by lookup.id = KEY;
 }
 ```

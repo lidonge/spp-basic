@@ -21,5 +21,5 @@ Right
 
 ```spp
 Role PaymentDraft { int amount; }
-Scenario pay(PaymentDraft draft) { post(draft); }
+Scenario pay(PaymentDraft) { post(paymentDraft); }
 ```

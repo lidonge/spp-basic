@@ -9,10 +9,12 @@ An ordered scenario replaces the result of an earlier query before any step read
 Both queries fill the same collection. Only the second result reaches the caller.
 
 ```spp
-atomic query listEntries(key Region selector, Entry[] rows);
-Scenario review(Region east, Region west, Entry[] rows) {
-    listEntries(east, rows);
-    listEntries(west, rows);
+Role East short east;  Role West short west;
+take Region as East;  take Region as West;
+atomic query listEntries(key Region, Entry[]);
+Scenario review(East, West, Entry[]) {
+    listEntries(east, entries);
+    listEntries(west, entries);
 }
 ```
 

@@ -9,7 +9,7 @@ A quantum transfer names a local value as an endpoint. The compiler must know wh
 The transfer below moves pieces between two positions of the same collection. Every position the loop can reach belongs to `slots`, which the scenario hydrates and the transaction locks up front.
 
 ```spp
-quantum update move(Slip slip, Slot[] slots) {
+quantum update move(Slip, Slot[]) {
     for (Slot source : slots) {
         for (Slot target : slots) {
             if (source.owner == slip.giver && target.owner == slip.taker) {
@@ -23,7 +23,7 @@ quantum update move(Slip slip, Slot[] slots) {
 These forms are rejected, because the endpoint is chosen while the body runs.
 
 ```spp
-quantum update bad(Slip slip, Slot[] slots) {
+quantum update bad(Slip, Slot[]) {
     for (Slot source : slots) {
         Slot target = source;                      // a local copy is not a locked position
         source.pieces -> target.pieces : slip.units;

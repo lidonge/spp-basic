@@ -9,7 +9,7 @@ A `.one` whose element is a quantum transfer endpoint must key every field that 
 With `primarykey(Slot.owner, Slot.kind)`:
 
 ```spp
-quantum update move(Slip slip, Slot[] slots) {
+quantum update move(Slip, Slot[]) {
     for (Line line : slip.lines) {
         Slot source = slots[owner == slip.giver].one;      // kind is not keyed: PICK_KEY_INCOMPLETE
         Slot target = slots[owner == slip.taker && kind == line.kind].one;

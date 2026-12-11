@@ -7,7 +7,7 @@ An explicit transaction contains a query and all its calls are reads or checks.
 ## Example
 
 ```spp
-Scenario preview(Posting posting) {
+Scenario preview(Posting) {
     transaction {
         findPosting(posting);
         identify(posting);
@@ -18,7 +18,7 @@ Scenario preview(Posting posting) {
 If the inquiry works with an ordinary read, move the calls into the surrounding serial scenario.
 
 ```spp
-readonly Scenario preview(Posting posting) {
+readonly Scenario preview(Posting) {
     findPosting(posting);
     identify(posting);
 }

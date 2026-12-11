@@ -13,11 +13,13 @@ Review all callers before removing a parameter from its signature.
 Wrong
 
 ```spp
-atomic calculate clear(Item item, Item spare) { item.quantity = 0; }
+Role Spare short spare;
+take Item as Spare;
+atomic calculate clear(Item, Spare) { item.quantity = 0; }
 ```
 
 Right
 
 ```spp
-atomic calculate clear(Item item) { item.quantity = 0; }
+atomic calculate clear(Item) { item.quantity = 0; }
 ```

@@ -9,14 +9,14 @@ When a debit has no limit, write it explicitly as `[null, null]`. A missing entr
 ## Example
 
 ```spp
-quantum update move(Slip slip, Giving[] givings, Receiving[] receivings) {
+quantum update move(Slip, Giving[], Receiving[]) {
     for (Giving source : givings) {
         for (Receiving target : receivings) {
             source.pieces -> target.pieces : slip.units;
         }
     }
 }
-Scenario transfer(Slip slip, Giving[] givings, Receiving[] receivings) {
+Scenario transfer(Slip, Giving[], Receiving[]) {
     transaction {
         move(slip, givings, receivings) bounds { givings.pieces: [0, null]; };
     }

@@ -16,7 +16,9 @@ An earlier write may commit even if a later write fails. Use a transaction when 
 domain ledger;
 Entity Entry { int postingNumber; }
 Contract Posting { String reference; }
-Scenario post(Posting request, Entry debit, Entry credit) {
+Role Debit short debit;  Role Credit short credit;
+take Entry as Debit;  take Entry as Credit;
+Scenario post(Posting, Debit, Credit) {
     insertEntry(debit);
     insertEntry(credit);
 }
@@ -28,7 +30,9 @@ Scenario post(Posting request, Entry debit, Entry credit) {
 domain ledger;
 Entity Entry { int postingNumber; }
 Contract Posting { String reference; }
-Scenario post(Posting request, Entry debit, Entry credit) {
+Role Debit short debit;  Role Credit short credit;
+take Entry as Debit;  take Entry as Credit;
+Scenario post(Posting, Debit, Credit) {
     transaction {
         insertEntry(debit);
         insertEntry(credit);

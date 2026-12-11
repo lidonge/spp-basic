@@ -12,4 +12,4 @@ Slot other = slots[owner == slip.taker && kind == line.kind].one;
 source = other;      // PICK_REASSIGNED
 ```
 
-Pick again under another name, or keep the facts you need in a separate local.
+Select again under another name, or keep the facts you need in a separate local.

@@ -14,12 +14,12 @@ Wrong
 
 ```spp
 const int DAILY_LIMIT = 250;
-atomic calculate reset(Allowance item) { item.remaining = 250; }
+atomic calculate reset(Allowance) { allowance.remaining = 250; }
 ```
 
 Right
 
 ```spp
 const int DAILY_LIMIT = 250;
-atomic calculate reset(Allowance item) { item.remaining = DAILY_LIMIT; }
+atomic calculate reset(Allowance) { allowance.remaining = DAILY_LIMIT; }
 ```

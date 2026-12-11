@@ -13,13 +13,13 @@ Check other domains and external bindings before deleting the service. A scenari
 Wrong
 
 ```spp
-atomic calculate applyFee(Account item) { item.amount += 5; }
-Scenario charge(Account item) { }
+atomic calculate applyFee(Account) { account.amount += 5; }
+Scenario charge(Account) { }
 ```
 
 Right
 
 ```spp
-atomic calculate applyFee(Account item) { item.amount += 5; }
-Scenario charge(Account item) { applyFee(item); }
+atomic calculate applyFee(Account) { account.amount += 5; }
+Scenario charge(Account) { applyFee(account); }
 ```

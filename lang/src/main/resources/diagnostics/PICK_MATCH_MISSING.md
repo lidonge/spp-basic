@@ -7,7 +7,7 @@ A `.one` found no element of the collection carrying all the key values, so the 
 ## Example
 
 ```spp
-calculate mark(Slip slip, Slot[] slots) {
+calculate mark(Slip, Slot[]) {
     for (Line line : slip.lines) {
         Slot held = slots[owner == slip.giver && kind == line.kind].one;
         held.rank = 1;

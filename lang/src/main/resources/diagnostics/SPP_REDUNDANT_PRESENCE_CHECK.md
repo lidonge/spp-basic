@@ -15,10 +15,10 @@ Wrong:
 ```spp
 domain D;
 Entity E { String name; }
-atomic check present(E item) {
-    require(item, "PARTICIPANT_NOT_IDENTIFIED");
+atomic check present(E) {
+    require(e, "PARTICIPANT_NOT_IDENTIFIED");
 }
-Scenario flow(E item) { present(item); }
+Scenario flow(E) { present(e); }
 ```
 
 Right:
@@ -26,5 +26,5 @@ Right:
 ```spp
 domain D;
 Entity E { String name; }
-Scenario flow(E item) { identify(item); }
+Scenario flow(E) { identify(e); }
 ```

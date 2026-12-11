@@ -65,7 +65,7 @@ From [placeShopOrder](../src/main/spp/petshop/order/petshop-scene-placeShopOrder
     quoteOrder;
 ```
 
-Scenario serial defines the overall ordering; an explicit parallel group admits
+A scenario runs its steps in order by default; an explicit parallel group admits
 independent work. Generated CRUD names such as findBuyer hydrate declared
 participants. identify confirms that a query identified the participant; it is
 not a null-test convention. Argument-free calls require unambiguous binding by

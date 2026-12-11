@@ -13,11 +13,15 @@ Name the participant for its business responsibility so readers can check argume
 Wrong
 
 ```spp
-Scenario transfer(Account a, Account b) { post(a, b); }
+Role A short a;  Role B short b;
+take Account as A;  take Account as B;
+Scenario transfer(A, B) { post(a, b); }
 ```
 
 Right
 
 ```spp
-Scenario transfer(Account payer, Account payee) { post(payer, payee); }
+Role Payer short payer;  Role Payee short payee;
+take Account as Payer;  take Account as Payee;
+Scenario transfer(Payer, Payee) { post(payer, payee); }
 ```

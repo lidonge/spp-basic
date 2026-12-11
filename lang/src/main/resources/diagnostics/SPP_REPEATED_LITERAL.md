@@ -13,7 +13,7 @@ Give a shared value a business name where the occurrences represent the same fac
 Wrong
 
 ```spp
-atomic calculate setFees(Fees fees) {
+atomic calculate setFees(Fees) {
     fees.issue = 25; fees.renew = 25; fees.replace = 25;
 }
 ```
@@ -22,7 +22,7 @@ Right
 
 ```spp
 const int STANDARD_FEE = 25;
-atomic calculate setFees(Fees fees) {
+atomic calculate setFees(Fees) {
     fees.issue = STANDARD_FEE; fees.renew = STANDARD_FEE; fees.replace = STANDARD_FEE;
 }
 ```

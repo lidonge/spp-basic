@@ -391,7 +391,7 @@ language; they are not substitutes for the current user-facing guides.
 
 ## Decimal declarations and rounding
 
-Use `BigDecimal(precision, scale, mode)` for Entity, Role and Contract fields,
+Use `decimal(precision, scale, mode)` for Entity, Role and Contract fields,
 quantum attributes and calculation locals. The supported modes are `DOWN`,
 `UP`, `HALF_UP`, `HALF_DOWN`, `HALF_EVEN`, `CEILING` and `FLOOR`.
 `DOWN` truncates toward zero, `UP` rounds away from zero, `CEILING` rounds
@@ -407,8 +407,8 @@ a sum or product may exceed the declared scale. When rounding is needed,
 assignment uses `DOWN` at the target's effective scale. An existing PHY
 replacement of the precision or scale can still preserve an exact value
 for a declaration without a mode. A decimal with no effective scale keeps
-the calculated quotient. Explicit functions such as `roundDown(value, places)` and
-`roundHalfUp(value, places)` remain available; the built-in rounding functions `roundDown`, `roundUp`, `roundHalfUp` and `roundHalfEven` take exactly two arguments, and `places` may be a variable (for example `roundHalfUp(amount, Currency.scale)`).
+the calculated quotient. Explicit rounding is a member of the value, such as `value.roundDown(places)` and
+`value.roundHalfUp(places)`; the members `roundDown`, `roundUp`, `roundHalfUp` and `roundHalfEven` take exactly one argument, and `places` may be a variable (for example `amount.roundHalfUp(Currency.scale)`).
 
 ## SPP operators
 
@@ -451,7 +451,7 @@ has the exact rules. These habits avoid the usual mistakes:
   are compile errors in quantum transfer amounts, quantum services and APP
   expressions. Compute the amount in a calculation and pass the number to
   the quantum update.
-- Format amounts for people in APP. Joining a `BigDecimal` with `+` warns
+- Format amounts for people in APP. Joining a `decimal` with `+` warns
   `SPP_TEXT_DECIMAL_CONCAT`, because the number keeps its scale and may use
   exponent notation.
 
@@ -743,7 +743,7 @@ intercept CashMovement {
 field values (`context.value("operatorBranch")`), the service's PHY configuration, the trusted invocation
 context and the business transaction's connection (`context.connection()`). The returned value is converted to
 the field type and stored when the field is still empty. The compiler rejects an unknown technical service, a field
-SPP also assigns, a field of an unsupported type (use `String`, `int`, `long`, `BigInteger` or `BigDecimal`),
+SPP also assigns, a field of an unsupported type (use `String`, `int`, `long` or `decimal`),
 an implementation that does not implement `FieldValueInterceptor`, and a field with two producers.
 
 `auto ... serial` and `auto ... context` are sugar over this mechanism: they attach the built-in services
@@ -758,7 +758,7 @@ first allocation.
 
 ## Scenario read bindings and transaction rejection
 
-Use `readonly Scenario serial preview(Entry, Facts)` for a front-end inquiry.
+Use `readonly Scenario preview(Entry, Facts)` for a front-end inquiry.
 It generates a normal scenario API entry and may call queries, checks and
 calculations. The compiler rejects insert, update, delete and quantum calls
 and explicit transaction blocks, including inside guarded branches.

@@ -13,22 +13,22 @@ The default limit is 40. Set a positive integer with `spp.lint.maxCalculateState
 Wrong
 
 ```spp
-atomic calculate price(Invoice bill) {
-    bill.subtotal = bill.quantity * bill.unitPrice;
-    bill.fee = bill.subtotal * bill.feeRate;
-    bill.total = bill.subtotal + bill.fee;
+atomic calculate price(Invoice) {
+    invoice.subtotal = invoice.quantity * invoice.unitPrice;
+    invoice.fee = invoice.subtotal * invoice.feeRate;
+    invoice.total = invoice.subtotal + invoice.fee;
 }
 ```
 
 Right
 
 ```spp
-atomic calculate addFee(Invoice bill) {
-    bill.fee = bill.subtotal * bill.feeRate;
-    bill.total = bill.subtotal + bill.fee;
+atomic calculate addFee(Invoice) {
+    invoice.fee = invoice.subtotal * invoice.feeRate;
+    invoice.total = invoice.subtotal + invoice.fee;
 }
-atomic calculate price(Invoice bill) {
-    bill.subtotal = bill.quantity * bill.unitPrice;
-    addFee(bill);
+atomic calculate price(Invoice) {
+    invoice.subtotal = invoice.quantity * invoice.unitPrice;
+    addFee(invoice);
 }
 ```

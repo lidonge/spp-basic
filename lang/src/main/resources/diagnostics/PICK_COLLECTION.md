@@ -7,7 +7,7 @@
 ## Example
 
 ```spp
-calculate mark(Slip slip, Slot[] slots) {
+calculate mark(Slip, Slot[]) {
     for (Line line : slip.lines) {
         Slot held = slots[kind == line.kind].one;       // fine: Slot elements of a Slot[] parameter
         Slot bad = slip[kind == line.kind].one;         // slip is not a collection

@@ -15,8 +15,8 @@ Wrong
 ```spp
 Enum State { OPEN:"O","OP", CLOSED:"C" }
 Role Account { State state; }
-Scenario review(Account item) {
-    if (item.state == "O") { inspect(item); }
+Scenario review(Account) {
+    if (account.state == "O") { inspect(account); }
 }
 ```
 
@@ -25,7 +25,7 @@ Right
 ```spp
 Enum State { OPEN:"O","OP", CLOSED:"C" }
 Role Account { State state; }
-Scenario review(Account item) {
-    if (item.state == State.OPEN) { inspect(item); }
+Scenario review(Account) {
+    if (account.state == State.OPEN) { inspect(account); }
 }
 ```
