@@ -3264,6 +3264,9 @@ public final class HostedPushJava {
             out.append("public int entryOrderIndexCapacity() { return ").append(entryOrderIndexCapacity).append("; }\n")
                     .append("public String entryOrderIndexField() { return ").append(quote(leanKeyField.getName())).append("; }\n");
         }
+        laneDeclaration(out, "hosted.lanes.record", "laneRecord");
+        laneDeclaration(out, "hosted.lanes.acceptTime", "laneAcceptTime");
+        laneDeclaration(out, "hosted.lanes.acceptNumber", "laneAcceptNumber");
         String idle = domain.getRuleBlock().getHostedSettings().getOrDefault("hosted.matcher.idle", "spinThenPark");
         switch (idle) {
             case "spin" -> out.append("public boolean spinMatcherWhenIdle() { return true; }\n");
@@ -3514,6 +3517,14 @@ public final class HostedPushJava {
     private static String javaName(String name) { return name.replaceAll("[^a-zA-Z0-9_$]", "_"); }
     private static String variable(String name, boolean local) { return (local ? "local_" : "parameter_") + javaName(name); }
     private static String bindingVariable(String path) { return "parameter_" + javaName(path); }
+    /** An APP lane key becomes a unit method the host reads (the value is opaque here; quotes are stripped). */
+    private void laneDeclaration(StringBuilder out, String key, String method) {
+        String value = domain.getRuleBlock().getHostedSettings().get(key);
+        if (value == null) return;
+        if (value.length() >= 2 && value.startsWith("\"") && value.endsWith("\"")) value = value.substring(1, value.length() - 1);
+        out.append("public String ").append(method).append("() { return ").append(quote(value)).append("; }\n");
+    }
+
     private static String quote(String value) { return EnumValue.javaLiteral(value); }
     private static IllegalArgumentException unsupported(String feature) {
         return new IllegalArgumentException("PUSH_GROUP_CODEGEN_UNSUPPORTED: " + feature);
@@ -3545,12 +3556,15 @@ public final class HostedPushJava {
     private boolean reverseRollback;
     /** A-241 hot2: APP hosted.lanes.fused = true (typed lane round parts and the host's fused record path). */
     private boolean lanesFused;
+    /** APP keys that name the lane record and its accept fields; opaque to the compiler, carried into the unit. */
+    private static final java.util.Set<String> LANE_KEYS = java.util.Set.of("hosted.lanes.fused", "hosted.lanes.record",
+            "hosted.lanes.acceptTime", "hosted.lanes.acceptNumber");
 
     private void atomicSettings() {
         var settings = domain.getRuleBlock().getHostedSettings();
         for (var key : settings.keySet()) {
             if (key.startsWith("hosted.atomic.") && !ATOMIC_KEYS.contains(key)) throw unsupported("APP setting " + key);
-            if (key.startsWith("hosted.lanes.") && !key.equals("hosted.lanes.fused")) throw unsupported("APP setting " + key);
+            if (key.startsWith("hosted.lanes.") && !LANE_KEYS.contains(key)) throw unsupported("APP setting " + key);
             if (key.startsWith("hosted.rollback.")) throw unsupported("APP setting " + key);
         }
         typedTransfers = flag(settings, "hosted.atomic.typedTransfers");
