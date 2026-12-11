@@ -1968,6 +1968,10 @@ public class SppService extends SppClass{
                     : operationExpression.getOperation().getOperator();
             String left = metadataExpression(operationExpression.getLeft());
             String right = metadataExpression(operationExpression.getRight());
+            if (operationExpression.getOperation() instanceof com.servpp.lang.general.app.BracketOperation brackets
+                    && left.isBlank()) {
+                return operator + right + brackets.getRightBracket();
+            }
             if (left.isBlank()) {
                 return operator + right;
             }
