@@ -158,11 +158,21 @@ public class RecordLadder<L, R extends RecordRing<?>> implements RecordRing.Leve
         }
     }
 
+    /** Returned by {@link #bounds} for a comparison with no index form. */
+    public static final long NO_BOUNDS = Long.MIN_VALUE;
+
+    /** The low bound of a packed {@link #bounds} result. */
+    public static int boundLow(long bounds) { return (int) (bounds >> 32); }
+
+    /** The high bound of a packed {@link #bounds} result. */
+    public static int boundHigh(long bounds) { return (int) bounds; }
+
     /**
-     * The level index bounds [out[0], out[1]] of the keys satisfying {@code comparison} ({@code >=, >, <=, <}) against
-     * {@code key} (a key off the grid rounds inward); false for any other comparison.
+     * The level index bounds of the keys satisfying {@code comparison} ({@code >=, >, <=, <}) against {@code key} (a key
+     * off the grid rounds inward), packed as {@code low << 32 | high} (read with {@link #boundLow}/{@link #boundHigh});
+     * {@link #NO_BOUNDS} for any other comparison. Nothing is allocated.
      */
-    public final boolean bounds(String comparison, long key, int[] out) {
+    public final long bounds(String comparison, long key) {
         long offset = key - low;
         int lowAt = 0, highAt = levels.length - 1;
         switch (comparison) {
@@ -170,11 +180,9 @@ public class RecordLadder<L, R extends RecordRing<?>> implements RecordRing.Leve
             case ">" -> lowAt = (int) Math.max(0, Math.min(levels.length, Math.floorDiv(offset, tick) + 1));
             case "<=" -> highAt = (int) Math.min(levels.length - 1, Math.max(-1, Math.floorDiv(offset, tick)));
             case "<" -> highAt = (int) Math.min(levels.length - 1, Math.max(-1, Math.ceilDiv(offset, tick) - 1));
-            default -> { return false; }
+            default -> { return NO_BOUNDS; }
         }
-        out[0] = lowAt;
-        out[1] = highAt;
-        return true;
+        return (long) lowAt << 32 | highAt & 0xffffffffL;
     }
 
     /** Live levels from {@code start} towards {@code end} (descending when {@code reverse}), inclusive. */

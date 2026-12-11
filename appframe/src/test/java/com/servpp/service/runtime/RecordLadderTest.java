@@ -110,16 +110,12 @@ public class RecordLadderTest {
 
     @Test public void boundsRoundInward() {
         var ladder = new RecordLadder<Object, RecordRing<?>>(100, 10, 10);
-        var out = new int[2];
-        assertTrue(ladder.bounds(">=", 125, out));
-        assertEquals(3, out[0]);
-        assertTrue(ladder.bounds(">", 130, out));
-        assertEquals(4, out[0]);
-        assertTrue(ladder.bounds("<=", 125, out));
-        assertEquals(2, out[1]);
-        assertTrue(ladder.bounds("<", 130, out));
-        assertEquals(2, out[1]);
-        assertFalse(ladder.bounds("==", 130, out));
+        assertEquals(3, RecordLadder.boundLow(ladder.bounds(">=", 125)));
+        assertEquals(4, RecordLadder.boundLow(ladder.bounds(">", 130)));
+        assertEquals(2, RecordLadder.boundHigh(ladder.bounds("<=", 125)));
+        assertEquals(2, RecordLadder.boundHigh(ladder.bounds("<", 130)));
+        assertEquals(-1, RecordLadder.boundHigh(ladder.bounds("<", 100)));
+        assertEquals(RecordLadder.NO_BOUNDS, ladder.bounds("==", 130));
     }
 
     @Test public void rollbackRestoresEveryLevel() {
