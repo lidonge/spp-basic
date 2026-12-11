@@ -213,7 +213,7 @@ public final class HostedPushJava {
         resolveCreditCells(retirement);
         resolveSharedTransfers();
         var layouts = layouts(retiring);
-        if (TYPED_CALLS && !publishableBook.isEmpty()) {
+        if (typedCalls && !publishableBook.isEmpty()) {
             var lanes = laneMethods(new ArrayList<>(members.keySet()), methods.toString());
             if (!lanes.isEmpty()) {
                 splitText.append(lanes);
@@ -3564,10 +3564,14 @@ public final class HostedPushJava {
         if (reverseRollback && !typedTransfers)
             throw unsupported("hosted.rollback = reverse needs hosted.atomic.typedTransfers = true");
         lanesFused = flag(settings, "hosted.lanes.fused");
+        // default on (A-389): an ineligible service simply gets no typed lane; false opts out (byte-identical old output)
+        typedCalls = TYPED_CALLS_PROPERTY || flag(settings, "hosted.calls.typed", true);
     }
 
-    private static boolean flag(Map<String, String> settings, String key) {
-        String value = settings.getOrDefault(key, "false");
+    private static boolean flag(Map<String, String> settings, String key) { return flag(settings, key, false); }
+
+    private static boolean flag(Map<String, String> settings, String key, boolean fallback) {
+        String value = settings.getOrDefault(key, Boolean.toString(fallback));
         if (!value.equals("true") && !value.equals("false")) throw unsupported(key + " = " + value + " (true or false)");
         return value.equals("true");
     }
@@ -3794,15 +3798,19 @@ public final class HostedPushJava {
 
     private void orderIndexSettings() {
         var settings = domain.getRuleBlock().getHostedSettings();
-        String mode = settings.getOrDefault("hosted.book.orderIndex", "matcher");
+        boolean explicit = settings.containsKey("hosted.book.orderIndex");
+        String mode = settings.getOrDefault("hosted.book.orderIndex", "entry");
         if (mode.equals("matcher")) {
             if (settings.containsKey("hosted.book.orderIndexCapacity"))
                 throw unsupported("hosted.book.orderIndexCapacity needs hosted.book.orderIndex = entry");
             return;
         }
         if (!mode.equals("entry")) throw unsupported("hosted.book.orderIndex = " + mode + " (matcher or entry)");
-        if (leanKeyField == null || !"String".equals(javaType(leanKeyField.getType())))
+        if (leanKeyField == null || !"String".equals(javaType(leanKeyField.getType()))) {
+            // default (A-389): entry where the book qualifies, the matcher index elsewhere; an explicit entry must qualify
+            if (!explicit) return;
             throw unsupported("hosted.book.orderIndex = entry needs a static book with coldArrays and a String key");
+        }
         String capacity = settings.getOrDefault("hosted.book.orderIndexCapacity", "1048576");
         try {
             entryOrderIndexCapacity = Integer.parseInt(capacity);
@@ -4422,8 +4430,12 @@ public final class HostedPushJava {
     private static final boolean WIDE_OBJECTS = Boolean.getBoolean("spp.hostedPush.wideObjects");
     // ---- A-241 typed calls (APP key hosted.calls.typed; generator property spp.hostedPush.typedCalls) ----
 
-    /** {@code hosted.calls.typed}: book entries get a typed lane method (int dispatch, reused rows, no argument arrays). */
-    private static final boolean TYPED_CALLS = Boolean.getBoolean("spp.hostedPush.typedCalls");
+    /**
+     * {@code hosted.calls.typed}: book entries get a typed lane method (int dispatch, reused rows, no argument arrays).
+     * The APP key decides; the generator property spp.hostedPush.typedCalls = true still forces it on (old scripts).
+     */
+    private static final boolean TYPED_CALLS_PROPERTY = Boolean.getBoolean("spp.hostedPush.typedCalls");
+    private boolean typedCalls;
     private final Map<String, String> bindTexts = new LinkedHashMap<>();
     private final Map<String, String> resultTexts = new LinkedHashMap<>();
     private final Map<String, String> bookTexts = new LinkedHashMap<>();
