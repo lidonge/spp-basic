@@ -4399,7 +4399,7 @@ public final class HostedPushJava {
             String member = plainMember(leanPriceField);
             out.append("long cold$").append(member).append("() { if (!cursor) return ").append(member)
                     .append("; return ring.refs[(int) pos & ring.mask] instanceof ").append(row).append(" t ? t.").append(member)
-                    .append(" : ring.price; }\n");
+                    .append(" : ring.levelKey; }\n");
         }
         out.append("@SuppressWarnings(\"unchecked\") public void restoreField(int slot, Object value) { var t = s(); switch (slot) {\n");
         for (var field : fields) {
