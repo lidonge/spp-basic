@@ -2200,7 +2200,8 @@ public class SppService extends SppClass{
         return new DirectCall("{\n" + providerModel(provider, 0) + " " + view + " = new " + providerModel(provider, 0) + "();\n"
                 + parts[0] + "if (com.servpp.service.runtime.CrossDomainHook.intercepts(\"" + binding.getTarget() + "\")) {\n"
                 + "com.servpp.service.runtime.ParticipantIdentity.confirm(" + view + ", com.servpp.service.runtime.ParticipantIdentity.isIdentified(" + variable + "));\n"
-                + "com.servpp.service.runtime.LocalDomainServices.serveFake(\"" + binding.getTarget() + "\", new Object[]{" + view + "}, true);\n} else {\n"
+                + "{ Object[] $views = new Object[]{" + view + "}; com.servpp.service.repository.BlankReadKeys.project(com.servpp.service.repository.BlankReadKeys.capture(new Object[]{" + variable
+                + "}), $views, () -> com.servpp.service.runtime.LocalDomainServices.serveFake(\"" + binding.getTarget() + "\", $views, true)); }\n} else {\n"
                 + table.className() + ".find($tx, " + view + (quantum.isEmpty() ? "" : ", $directStore") + ");\n"
                 + "com.servpp.service.trace.ExecutionTrace.directRead(\"" + table.entity() + "\", " + view + ");\n}\n"
                 + parts[1] + "com.servpp.service.runtime.ParticipantIdentity.confirm(" + variable
