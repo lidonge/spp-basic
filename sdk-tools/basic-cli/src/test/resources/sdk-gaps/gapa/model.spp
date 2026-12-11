@@ -9,7 +9,7 @@ Entity Acct {
     long balance;
     long fee;
     int count;
-    BigDecimal(12,2) rate;
+    decimal(12,2) rate;
 }
 
 Contract Open {
@@ -27,7 +27,7 @@ atomic calculate charge(Acct, Open) {
     if (open.note == "double") { acct.balance = acct.balance * 2; }
 }
 
-Scenario serial openAcct(Acct, Open) {
+Scenario openAcct(Acct, Open) {
     checkLimits;
     charge;
     transaction { insertAcct; }

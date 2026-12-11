@@ -16,10 +16,10 @@ atomic check checkPeer(Peer) {
     require(peer.balance >= 0, Rej.NEGATIVE);
 }
 
-readonly Scenario serial peerBalance(Holder, Peer) {
+readonly Scenario peerBalance(Holder, Peer) {
     findHolder;
     identify(holder);
-    findPeer by Holder;
+    findPeer by holder;
     checkPeer;
 }
 
@@ -31,7 +31,7 @@ atomic calculate seedHolder(Holder, Seed) {
     holder.balance = holder.balance + 0;
 }
 
-Scenario serial openHolder(Holder, Seed) {
+Scenario openHolder(Holder, Seed) {
     seedHolder;
     transaction { insertHolder; }
 }
@@ -40,10 +40,10 @@ atomic calculate raisePeer(Peer) {
     peer.balance = peer.balance + 10;
 }
 
-Scenario serial raiseHolder(Holder, Peer, Seed) {
+Scenario raiseHolder(Holder, Peer, Seed) {
     findHolder;
     identify(holder);
-    findPeer by Holder;
+    findPeer by holder;
     raisePeer;
     transaction { updatePeer; }
 }

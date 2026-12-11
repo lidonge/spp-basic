@@ -19,7 +19,7 @@ atomic check checkNew(Note) {
     require(!note, Rej.DUPLICATE);
 }
 
-Scenario serial writeNote(Note, Stamp) {
+Scenario writeNote(Note, Stamp) {
     findNote;
     checkNew;
     fill;
