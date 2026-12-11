@@ -86,8 +86,13 @@ public final class BasicCompilerWorker {
             response=Map.of("ok",true,"source",source.toString(),"environment",environment,"project",project);
         }
         catch(CompilationException failure){status=2;response=Map.of("ok",false,"code",failure.code(),"message",failure.getMessage());}
-        catch(org.apache.maven.plugin.MojoFailureException | org.apache.maven.plugin.MojoExecutionException failure){System.err.println(failure.getMessage());status=1;response=Map.of("ok",false,"code","COMPILATION_FAILED","message","Check local compiler diagnostics and source files.");}
-        catch(Exception failure){status=1;response=Map.of("ok",false,"code","COMPILATION_FAILED","message","Check local compiler diagnostics and source files.");}
+        catch(org.apache.maven.plugin.MojoFailureException | org.apache.maven.plugin.MojoExecutionException failure){reportFailure(failure);status=1;response=Map.of("ok",false,"code","COMPILATION_FAILED","message","Check local compiler diagnostics and source files.");}
+        catch(Exception failure){reportFailure(failure);status=1;response=Map.of("ok",false,"code","COMPILATION_FAILED","message","Check local compiler diagnostics and source files.");}
         protocol.println(json.writeValueAsString(response));System.exit(status);
+    }
+    /** Prints the failure and its whole cause chain so compiler diagnostics are not hidden behind the generic response. */
+    private static void reportFailure(Throwable failure){
+        for(Throwable cause=failure;cause!=null;cause=cause.getCause()==cause?null:cause.getCause())
+            System.err.println(cause.getClass().getSimpleName()+": "+cause.getMessage());
     }
 }
