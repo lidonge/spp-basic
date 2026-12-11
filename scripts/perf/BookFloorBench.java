@@ -340,11 +340,88 @@ public final class BookFloorBench {
         }
     }
 
+    /** Width-specialised RecordLadder: records are 8 words (SHIFT = 3), a compile-time constant. Arrays are exposed for the loops. */
+    static final class RecordLadder8 {
+        static final int SHIFT = 3;
+        final long[][] rings;
+        final int[] head, tail;
+        final long[] live;
+        RecordLadder8(int slots) {
+            rings = new long[slots][];
+            head = new int[slots];
+            tail = new int[slots];
+            live = new long[(slots + 63) / 64];
+        }
+        int append(int key) {
+            long[] ring = rings[key];
+            if (ring == null) ring = rings[key] = new long[64 << SHIFT];
+            int capacity = ring.length >> SHIFT;
+            int count = tail[key] - head[key];
+            if (count == capacity) {
+                long[] bigger = new long[ring.length * 2];
+                for (int i = 0; i < count; i++) System.arraycopy(ring, ((head[key] + i) & (capacity - 1)) << SHIFT, bigger, i << SHIFT, 1 << SHIFT);
+                rings[key] = ring = bigger;
+                head[key] = 0;
+                tail[key] = count;
+                capacity *= 2;
+            }
+            live[key >> 6] |= 1L << key;
+            return (tail[key]++ & (capacity - 1)) << SHIFT;
+        }
+        int first() {
+            for (int w = 0; w < live.length; w++) if (live[w] != 0) return (w << 6) + Long.numberOfTrailingZeros(live[w]);
+            return -1;
+        }
+    }
+
+    static final class RecordBook3 implements Book {
+        final RecordLadder8 ladder = new RecordLadder8(TICKS);
+        @Override public void add(int tick, long qty, long acceptNo) {
+            int base = ladder.append(tick);
+            long[] ring = ladder.rings[tick];
+            ring[base] = qty;
+            ring[base + 1] = acceptNo;
+        }
+        @Override public int best() { return ladder.first(); }
+        @Override public long match(int limit, long qty, long[] filled) {
+            long sum = 0, left = qty;
+            final long[][] rings = ladder.rings;
+            final int[] heads = ladder.head, tails = ladder.tail;
+            final long[] live = ladder.live;
+            final int shift = RecordLadder8.SHIFT;
+            for (int t = ladder.first(); t >= 0 && t <= limit && left > 0; ) {
+                long[] ring = rings[t];
+                int mask = (ring.length >> shift) - 1;
+                int h = heads[t], n = tails[t];
+                while (h < n && left > 0) {
+                    int base = (h & mask) << shift;
+                    long take = Math.min(left, ring[base]);
+                    ring[base] -= take;
+                    left -= take;
+                    sum += take * (t + 1) + ring[base + 1];
+                    if (ring[base] == 0) h++;
+                }
+                heads[t] = h;
+                if (h == n) live[t >> 6] &= ~(1L << t);
+                if (left == 0) break;
+                int next = -1;
+                for (int w = (t + 1) >> 6; w < live.length; w++) {
+                    long bits = live[w] & (w == ((t + 1) >> 6) ? -1L << (t + 1) : -1L);
+                    if (bits != 0) { next = (w << 6) + Long.numberOfTrailingZeros(bits); break; }
+                }
+                t = next;
+            }
+            filled[0] = qty - left;
+            return sum;
+        }
+    }
+
     static Book create(String variant) {
         return switch (variant) {
             case "slot" -> new SlotBook();
             case "record" -> new RecordBook();
             case "record2" -> new RecordBook2();
+            case "record3" -> new RecordBook3();
             case "object" -> new ObjectBook();
             case "default" -> new DefaultBook();
             default -> throw new IllegalArgumentException(variant);
