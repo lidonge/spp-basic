@@ -142,7 +142,7 @@ public final class QuantumTransferExecution {
                 : invocation.conservation.graphParents(member);
     }
 
-    public static boolean checkpointRing(com.servpp.calc.RingList<?> ring) {
+    public static boolean checkpointRing(spp.lib.SppCollection<?> ring) {
         var invocation = CURRENT.get();
         return invocation != null && invocation.conservation != null && invocation.conservation.checkpointRing(ring);
     }

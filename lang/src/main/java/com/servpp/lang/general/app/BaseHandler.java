@@ -83,12 +83,26 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     @Override public void exitPushRollbackCheck(AppParser.PushRollbackCheckContext ctx) { }
 
     @Override public void enterArrayBinding(AppParser.ArrayBindingContext ctx) {
+        if (ctx.implementationClass != null) {
+            var params = new java.util.LinkedHashMap<String, String>();
+            for (int i = 0; i < ctx.paramNames.size(); i++)
+                if (params.put(ctx.paramNames.get(i).getText(), normalizeConfigValue(ctx.paramValues.get(i).getText())) != null)
+                    logSppError(ctx, "Duplicate collection parameter " + ctx.paramNames.get(i).getText());
+            var binding = new com.servpp.lang.models.app.RuleBlock.CollectionBinding(
+                    normalizeConfigValue(ctx.implementationClass.getText()), params);
+            for (var field : ctx.fields)
+                if (getCurrentRuleBlock().getRingArrays().contains(field.getText())
+                        || getCurrentRuleBlock().getCollectionBindings().putIfAbsent(field.getText(), binding) != null)
+                    logSppError(ctx, "Duplicate array implementation binding for " + field.getText());
+            return;
+        }
         if (!"ring".equals(ctx.implementation.getText())) {
             logSppError(ctx, "Unknown array implementation " + ctx.implementation.getText());
             return;
         }
         for (var field : ctx.fields) {
-            if (!getCurrentRuleBlock().getRingArrays().add(field.getText()))
+            if (getCurrentRuleBlock().getCollectionBindings().containsKey(field.getText())
+                    || !getCurrentRuleBlock().getRingArrays().add(field.getText()))
                 logSppError(ctx, "Duplicate array implementation binding for " + field.getText());
         }
     }

@@ -56,7 +56,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         return graph == null ? List.of() : graph.parents(member);
     }
 
-    boolean checkpointRing(com.servpp.calc.RingList<?> ring) {
+    boolean checkpointRing(spp.lib.SppCollection<?> ring) {
         if (graph == null || !graph.trackWrites) return false;
         QuantumParticipantGraph.checkpointRing(graphContext, ring);
         return true;

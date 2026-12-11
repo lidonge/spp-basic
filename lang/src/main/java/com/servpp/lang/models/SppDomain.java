@@ -545,11 +545,20 @@ public class SppDomain {
 
     public boolean usesRingArray(SppField field) {
         return field != null && field.getParent() != null
-                && getRuleBlock().getRingArrays().contains(field.getParent().getName() + "." + field.getName());
+                && (getRuleBlock().getRingArrays().contains(field.getParent().getName() + "." + field.getName())
+                || boundCollection(field) != null);
+    }
+
+    /** The APP implementation binding of this collection, or null when it uses the default ring. */
+    public com.servpp.lang.models.app.RuleBlock.CollectionBinding boundCollection(SppField field) {
+        return field == null || field.getParent() == null ? null
+                : getRuleBlock().getCollectionBindings().get(field.getParent().getName() + "." + field.getName());
     }
 
     private void validateArrayBindings(List<String> errors) {
-        for (String binding : getRuleBlock().getRingArrays()) {
+        var all = new java.util.LinkedHashSet<>(getRuleBlock().getRingArrays());
+        all.addAll(getRuleBlock().getCollectionBindings().keySet());
+        for (String binding : all) {
             String[] path = binding.split("\\.", -1);
             if (path.length == 2 && getSppClass(path[0]) instanceof SppClass owner
                     && owner.getSppFieldList().stream().anyMatch(field -> field.getName().equals(path[1])

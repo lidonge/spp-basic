@@ -130,6 +130,11 @@ public class RuleBlock {
     private final java.util.Set<String> ringArrays = new java.util.LinkedHashSet<>();
     public java.util.Set<String> getRingArrays() { return ringArrays; }
 
+    /** A collection bound to a library or user class: APP {@code bind Type.field implementation "cls" { k: "v"; }}. */
+    public record CollectionBinding(String implementation, Map<String, String> params) { }
+    private final Map<String, CollectionBinding> collectionBindings = new java.util.LinkedHashMap<>();
+    public Map<String, CollectionBinding> getCollectionBindings() { return collectionBindings; }
+
     public List<PushGroup> getPushGroups() { return pushGroups; }
 
     private com.servpp.lang.models.SppSourcePosition strictPushdown;

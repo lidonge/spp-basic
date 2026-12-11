@@ -142,6 +142,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         setAdditionalPackage(basePackage, domainName, sppClassMap);
         genAppHeaders(sppDomain, openAPI);
         genSppClasses(domainPath, basePackage, sppClassMap, openAPI, domainName);
+        CollectionInterfaces.generate(sppDomain, domainPath, basePackage, domainName, sppClassMap);
         FormGenerator.generate(sppDomain, domainPath.toPath(), basePackage);
         services.addAll(scenarios);
 

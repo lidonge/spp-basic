@@ -108,6 +108,29 @@ public final class ParticipantCollections {
         return result;
     }
 
+    /** The collection bound by APP {@code bind Type.field implementation "cls"}: descriptor is {@code cls;key=value;...}. */
+    public static <T> List<T> bound(List<T> values, Function<T, ?> key, boolean unique, String binding) {
+        if (values == null || values instanceof spp.lib.SppCollection<?>) return values;
+        var result = spp.lib.CollectionBinding.of(binding).<T>create();
+        for (T element : values) result.insertOrdered(element, key, unique);
+        return result;
+    }
+
+    public static <T> List<T> boundInsert(List<T> values, T element, Function<T, ?> key, boolean unique, String binding) {
+        Objects.requireNonNull(element, "PARTICIPANT_ARRAY_NULL_ELEMENT");
+        ArrayRetirement.touch(element);
+        spp.lib.SppCollection<T> result = values instanceof spp.lib.SppCollection<T> existing ? existing
+                : (spp.lib.SppCollection<T>) bound(values == null ? List.of() : values, key, unique, binding);
+        if (values == result && !QuantumTransferExecution.checkpointRing(result)) result = result.copy();
+        result.insertOrdered(element, key, unique);
+        return result;
+    }
+
+    public static <T> List<T> boundRemove(List<T> values, T element, Predicate<T> canRemove, Function<T, ?> key,
+                                          boolean unique, String binding) {
+        return ringRemove(bound(values, key, unique, binding), element, canRemove);
+    }
+
     public static <T> List<T> ringRemove(List<T> values, T element, Predicate<T> canRemove) {
         if (!containsIdentity(values, element)) return values;
         requireRemovable(element, canRemove);
@@ -116,15 +139,15 @@ public final class ParticipantCollections {
 
     static boolean containsIdentity(List<?> values, Object candidate) {
         if (values == null) return false;
-        if (values instanceof RingList<?> ring) return ring.containsIdentity(candidate);
+        if (values instanceof spp.lib.SppCollection<?> ring) return ring.containsIdentity(candidate);
         for (Object element : values) if (element == candidate) return true;
         return false;
     }
 
     static <T> List<T> retire(List<T> values, Object candidate) {
-        if (values instanceof RingList<T> ring) {
+        if (values instanceof spp.lib.SppCollection<T> ring) {
             if (!ring.containsIdentity(candidate)) return ring;
-            var retained = QuantumTransferExecution.checkpointRing(ring) ? ring : new RingList<>(ring);
+            spp.lib.SppCollection<T> retained = QuantumTransferExecution.checkpointRing(ring) ? ring : ring.copy();
             retained.removeIdentity(candidate);
             return retained;
         }

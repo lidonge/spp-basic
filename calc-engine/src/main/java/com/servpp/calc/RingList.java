@@ -10,7 +10,7 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 
 /** A single-writer circular sequence. Iterators read the current tail on each advance. */
-public final class RingList<E> extends AbstractList<E> {
+public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCollection<E> {
     private static final class Slot<E> {
         final E value;
         long position;
@@ -34,11 +34,49 @@ public final class RingList<E> extends AbstractList<E> {
 
     public RingList(Collection<? extends E> elements) { addAll(elements); }
 
-    public boolean containsIdentity(Object element) { return members.containsKey(element); }
+    @Override public boolean containsIdentity(Object element) { return members.containsKey(element); }
+
+    @Override public void configure(java.util.Map<String, String> params) {
+        if (!params.isEmpty()) throw new IllegalArgumentException("RingList takes no parameter, got " + params.keySet());
+    }
+
+    @Override public RingList<E> copy() { return new RingList<>(this); }
+
+    @Override public E findByKey(Object key, java.util.function.Function<E, ?> keyOf) {
+        for (E member : this) if (compareKeys(keyOf.apply(member), key) == 0) return member;
+        return null;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static int compareKeys(Object left, Object right) {
+        if (left instanceof java.math.BigDecimal a && right instanceof java.math.BigDecimal b) return a.compareTo(b);
+        return ((Comparable) left).compareTo(right);
+    }
+
+    /** Ordered insert: after every member whose key is not greater; a duplicate key in a unique ring fails. */
+    @Override public void insertOrdered(E element, java.util.function.Function<E, ?> key, boolean unique) {
+        Objects.requireNonNull(element, "PARTICIPANT_ARRAY_NULL_ELEMENT");
+        int index = size;
+        if (key != null) {
+            Object elementKey = key.apply(element);
+            if (!isEmpty() && compareKeys(key.apply(getLast()), elementKey) >= 0) {
+                int candidate = 0;
+                for (E member : this) {
+                    int order = compareKeys(key.apply(member), elementKey);
+                    if (order == 0 && unique) throw new IllegalStateException("PARTICIPANT_ARRAY_DUPLICATE_KEY");
+                    if (order > 0) { index = candidate; break; }
+                    candidate++;
+                }
+            }
+        } else if (unique && containsIdentity(element)) {
+            throw new IllegalStateException("PARTICIPANT_ARRAY_DUPLICATE_KEY");
+        }
+        add(index, element);
+    }
 
     @Override public int size() { return size; }
 
-    public final class Checkpoint {
+    public final class Checkpoint implements spp.lib.Rollback {
         private final long savedHead = head;
         private final long savedTail = tail;
         private final int savedSize = size;
@@ -49,7 +87,7 @@ public final class RingList<E> extends AbstractList<E> {
 
         private Checkpoint() { }
 
-        public void finish(boolean commit) {
+        @Override public void finish(boolean commit) {
             if (checkpoint != this) throw new IllegalStateException("Inactive ring checkpoint");
             if (!commit) {
                 for (var slot : appended.reversed()) {
@@ -123,7 +161,7 @@ public final class RingList<E> extends AbstractList<E> {
         return slot(cursor).value;
     }
 
-    public boolean removeIdentity(Object element) {
+    @Override public boolean removeIdentity(Object element) {
         var first = members.get(element);
         if (first == null) return false;
         if (duplicateSlots != 0) {

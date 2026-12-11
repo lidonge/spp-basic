@@ -543,13 +543,31 @@ public final class NumericJavaRenderer {
         return "$sppRemoved -> " + (condition.isEmpty() ? "true" : condition);
     }
 
+    /** The Java string literal "cls;k=v" of an APP collection binding, or null when the field is unbound. */
+    private String bindingDescriptor(SppField field) {
+        var binding = service.getDeclaringDomain() == null ? null : service.getDeclaringDomain().boundCollection(field);
+        if (binding == null) return null;
+        var text = new StringBuilder(binding.implementation());
+        binding.params().forEach((name, value) -> text.append(';').append(name).append('=').append(value));
+        return '"' + text.toString().replace("\\", "\\\\").replace("\"", "\\\"") + '"';
+    }
+
+    private String orderKeyLambda(SppField field) {
+        return field.getArrayOrderKey() == null ? "null"
+                : "$sppKey -> " + NameUtil.getNameCall("$sppKey." + field.getArrayOrderKey());
+    }
+
     private String assignCollection(Reference target, String value) {
         if (entranceCollection(target))
             return "com.servpp.service.runtime.ParticipantFacts.hydrateCollection(" + expression(target) + ", " + value + ")";
         if (target.getValue().contains(".")) {
             if (resolve(target) instanceof SppField field && service.getDeclaringDomain() != null
-                    && service.getDeclaringDomain().usesRingArray(field))
-                value = COLLECTIONS + ".ring(" + value + ")";
+                    && service.getDeclaringDomain().usesRingArray(field)) {
+                String binding = bindingDescriptor(field);
+                value = binding == null ? COLLECTIONS + ".ring(" + value + ")"
+                        : COLLECTIONS + ".bound(" + value + ", " + orderKeyLambda(field) + ", " + field.isArrayUnique()
+                                + ", " + binding + ")";
+            }
             return NameUtil.getNameCall(referenceName(target), true) + "(" + value + ")";
         }
         String arrayType = localType(resolve(target));
@@ -620,11 +638,13 @@ public final class NumericJavaRenderer {
                     if (service.getDeclaringDomain() != null && service.getDeclaringDomain().usesRingArray(policy)) {
                         String key = policy.getArrayOrderKey() == null ? "null"
                                 : "$sppKey -> " + NameUtil.getNameCall("$sppKey." + policy.getArrayOrderKey());
+                        String binding = bindingDescriptor(policy);
                         String call = "+".equals(compound)
-                                ? ".ringInsert(" + expression(left) + ", " + expression(right) + ", " + key
-                                        + ", " + policy.isArrayUnique() + ")"
-                                : ".ringRemove(" + expression(left) + ", " + expression(right) + ", "
-                                        + removable(left.getReturnType()) + ")";
+                                ? (binding == null ? ".ringInsert(" : ".boundInsert(") + expression(left) + ", " + expression(right) + ", " + key
+                                        + ", " + policy.isArrayUnique() + (binding == null ? "" : ", " + binding) + ")"
+                                : (binding == null ? ".ringRemove(" : ".boundRemove(") + expression(left) + ", " + expression(right) + ", "
+                                        + removable(left.getReturnType())
+                                        + (binding == null ? "" : ", " + key + ", " + policy.isArrayUnique() + ", " + binding) + ")";
                         return assignCollection(target, COLLECTIONS + call);
                     }
                     return assignCollection(target, arrayChange(left, right, compound, policy));

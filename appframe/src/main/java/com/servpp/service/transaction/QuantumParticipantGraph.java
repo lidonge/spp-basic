@@ -29,14 +29,14 @@ final class QuantumParticipantGraph {
         if (Boolean.TRUE.equals(context.getAttribute(LOCKED))) LOCK.unlock();
     }
 
-    static void checkpointRing(TransactionContext context, com.servpp.calc.RingList<?> ring) {
-        Map<com.servpp.calc.RingList<?>, com.servpp.calc.RingList<?>.Checkpoint> rings =
+    static void checkpointRing(TransactionContext context, spp.lib.SppCollection<?> ring) {
+        Map<spp.lib.SppCollection<?>, spp.lib.Rollback> rings =
                 context.getOrCreateAttribute(RINGS, IdentityHashMap::new);
-        rings.computeIfAbsent(ring, com.servpp.calc.RingList::checkpoint);
+        rings.computeIfAbsent(ring, spp.lib.SppCollection::checkpoint);
     }
 
     static void finishRings(TransactionContext context, boolean commit) {
-        Map<com.servpp.calc.RingList<?>, com.servpp.calc.RingList<?>.Checkpoint> rings = context.getAttribute(RINGS);
+        Map<spp.lib.SppCollection<?>, spp.lib.Rollback> rings = context.getAttribute(RINGS);
         if (rings == null) return;
         rings.values().forEach(checkpoint -> checkpoint.finish(commit));
         rings.clear();

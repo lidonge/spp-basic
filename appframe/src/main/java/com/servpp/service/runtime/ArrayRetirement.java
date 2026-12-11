@@ -92,7 +92,7 @@ public final class ArrayRetirement implements AutoCloseable {
         for (int change = 0; change < changes.size(); change++) {
             Object candidate = changes.get(change);
             if (!shouldRetire(values, candidate)) continue;
-            if (values instanceof RingList<T> ring) {
+            if (values instanceof spp.lib.SppCollection<T> ring) {
                 QuantumTransferExecution.checkpointRing(ring);
                 ring.removeIdentity(candidate);
             } else {
