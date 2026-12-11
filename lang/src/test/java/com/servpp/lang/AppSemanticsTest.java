@@ -14190,7 +14190,7 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
     public void quantumAccountKeyMustBeAScalarBusinessField() throws Exception {
         var domain = compileDomain("""
                 domain creditcommerce;
-                Role Payer { String code; quantum long balance; quantum long hold; double rate; }
+                Role Payer { String code; quantum long balance; quantum long hold; decimal rate; }
                 Role Payee { quantum long balance; }
                 quantum update pay(Payer, Payee) { Payer.balance -> Payee.balance : 5; }
                 """, """
