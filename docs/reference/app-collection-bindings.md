@@ -25,6 +25,35 @@ bind MarketAccount.fresh : ring;        // the default ring, spelled as before
 | `SteppedOrderedMap` | unique decimal key; keys on the grid `low + n*step` are addressed directly, any other key goes to a sorted fallback; correct for any keys | `step`, `low`, `slots` (hints) |
 | `LongColumnStore` | fixed-capacity columns of `long` fields; fails closed with `COLUMN_STORE_FULL` | constructor |
 
-Each has property tests against the default ring (`appframe` `SppLibCollectionsTest`). The hosted push lane does not
-yet consume bindings: for it a bound collection behaves as the default ring, and the `hosted.book.*`/`hosted.rows.*` keys
-still apply.
+Each has property tests against the default ring (`appframe` `SppLibCollectionsTest`).
+
+## Hosted lane: the static book from bindings
+
+For the hosted push lane, a collection bound to `spp.lib.SteppedOrderedMap` (the ladder) whose elements hold a collection
+bound to `spp.lib.MonotonicFifoRing` (the queue) is stored as per-level rings of record words. The geometry comes from the
+bindings, not from `hosted.book.*` keys:
+
+| Binding parameter | Meaning |
+| --- | --- |
+| ladder `step`, `low`, `slots` | tick and band: `hosted.book.tick = step`, `hosted.book.band = low : low + step * slots` |
+| queue `capacity` | initial slots per ring (`hosted.book.ringCapacity`) |
+| queue `layoutCold`, `layoutColdArrays`, `layoutOrderIndex`, ... | hints for the record layout: `hosted.book.cold` etc. Object-based implementations ignore every `layoutXxx` parameter |
+
+The generated unit is byte-identical to the one the `hosted.book.*` keys produced. An explicit `hosted.book.layout`,
+`items`, `band`, `tick`, `ringCapacity` or `cold` key together with such bindings is an error. All bound ladders must share
+`step`, `low` and `slots`.
+
+### Record mapping rule (general, type-based)
+
+The record of a queue element has 8 words. Fields map to words by type, the same for any element type:
+1. quantum fields first;
+2. the queue's order key next;
+3. small enums and booleans packed as codes in one word;
+4. compact decimals (at most 9 digits) as int halves;
+5. every other field in declaration order;
+6. a field that does not fit, or is named in `layoutCold`, stays on the item's stable row.
+
+Decimals use their 64-bit storage (`decimal ... as long(P,S)`). The rule never refers to a field or business name; `layoutCold`
+is the only per-field hint and is an opaque parameter.
+
+The hosted lane still uses the QService ring runtime for this layout. Columnar rows (`hosted.rows.*`) have no binding yet.
