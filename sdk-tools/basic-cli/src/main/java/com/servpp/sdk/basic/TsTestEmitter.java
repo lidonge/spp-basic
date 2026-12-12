@@ -251,7 +251,7 @@ final class TsTestEmitter {
         if ("unit".equals(test.getStart().getText())) emitUnit(body, test);
         else emitSteps(body, test.statement(), test.qualified());
         ts.append(body.toString().indent(2)).append("  }, ")
-                .append(repository.hasQuantum()).append(", ").append(quote(domain.getName())).append(");\n});\n\n");
+                .append(scenarios.anyQuantum()).append(", ").append(quote(domain.getName())).append(");\n});\n\n");
     }
 
     private static String testName(TestContext test) throws CompilationException {
@@ -338,11 +338,13 @@ final class TsTestEmitter {
 
     private String request(String route, ObjectContext input) throws CompilationException {
         String name = route.substring(route.lastIndexOf('.') + 1);
-        var scenario = scenariosByName.get(name);
+        var owner = foreignOwner(route);
+        var scenario = owner == null ? scenariosByName.get(name) : foreignScenario(owner, name);
+        var ownerDomain = owner == null ? domain : owner;
         var declaration = InterfaceDeclarations.operation(scenario);
         String payload = quote(object(input));
         if (declaration == null || !declaration.hasRequestMapping()
-                || !domain.getRuleBlock().getWebServiceNames().contains(name))
+                || !ownerDomain.getRuleBlock().getWebServiceNames().contains(name))
             return "await t.request(" + quote(route) + ", " + payload + ")";
         var bindings = new ArrayList<List<String>>();
         for (var entry : declaration.request()) {
@@ -350,7 +352,7 @@ final class TsTestEmitter {
             bindings.add(List.of(entry.kind(), entry.name(), participant.getParticipantWireName(), entry.field()));
         }
         return "await t.requestProjected(" + quote(Objects.requireNonNullElse(declaration.method(), "PUT")) + ", "
-                + quote("/" + domain.getName() + "/" + declaration.path()) + ", " + payload + ", " + json(bindings) + ")";
+                + quote("/" + ownerDomain.getName() + "/" + declaration.path()) + ", " + payload + ", " + json(bindings) + ")";
     }
 
     private String route(QualifiedContext input) throws CompilationException {
@@ -358,8 +360,26 @@ final class TsTestEmitter {
         String name = input.getText();
         String domainPrefix = domain.getName() + ".";
         if (name.startsWith(domainPrefix)) name = name.substring(domainPrefix.length());
-        if (!scenariosByName.containsKey(name)) throw unsupported("unknown test scenario " + name);
+        if (!scenariosByName.containsKey(name)) {
+            // A suite may drive a scenario of another domain of the same application.
+            var other = foreignOwner(input.getText());
+            if (other != null && foreignScenario(other, input.getText().substring(input.getText().lastIndexOf('.') + 1)) != null)
+                return input.getText();
+            throw unsupported("unknown test scenario " + name);
+        }
         return qualified ? domainPrefix + name : name;
+    }
+
+    private SppDomain foreignOwner(String route) {
+        int dot = route.lastIndexOf('.');
+        if (dot < 0 || domain.getProject() == null) return null;
+        String prefix = route.substring(0, dot);
+        return prefix.equals(domain.getName()) ? null : domain.getProject().getDomain(prefix);
+    }
+
+    private static SppScenario foreignScenario(SppDomain owner, String name) {
+        return owner.getMapsOfClass().values().stream().filter(SppScenario.class::isInstance).map(SppScenario.class::cast)
+                .filter(candidate -> name.equals(candidate.getFuncName())).findFirst().orElse(null);
     }
 
     private record TestTable(SpringDomainEmitter.Table table, String model, String repository) { }
@@ -368,11 +388,21 @@ final class TsTestEmitter {
         var direct = repository.table(participant);
         if (direct != null) return new TestTable(direct, "model", "repository");
         var unit = domain.getSppClass(participant);
-        if (!(unit instanceof SppClass reference)) return null;
-        var external = scenarios.externalRepository(reference);
-        if (external == null) return null;
-        var owner = external.domainName();
-        String type = reference.getReferenceSource().split("\\.", 2)[1];
+        var external = unit instanceof SppClass reference ? scenarios.externalRepository(reference) : null;
+        String owner;
+        String type;
+        if (external != null) {
+            owner = external.domainName();
+            type = ((SppClass) unit).getReferenceSource().split("\\.", 2)[1];
+        } else {
+            // A role played by another domain, or a table of another domain named by a cross-domain suite.
+            var play = domain.getRuleBlock().getRolePlays().stream()
+                    .filter(candidate -> candidate.role().equals(participant)).findFirst().orElse(null);
+            owner = play != null ? play.providerDomain() : scenarios.ownerOfTable(participant);
+            type = play != null ? play.providerType() : participant;
+            external = owner == null ? null : scenarios.externalRepository(owner);
+            if (external == null) return null;
+        }
         var table = external.table(type);
         if (table == null) return null;
         externalImports.add(owner);
@@ -380,7 +410,7 @@ final class TsTestEmitter {
     }
 
     private String transfer(TransferContext transfer) throws CompilationException {
-        if (!repository.hasQuantum()) throw unsupported("transfer test without local quantum storage");
+        if (!scenarios.anyQuantum()) throw unsupported("transfer test without quantum storage");
         var legs = new ArrayList<String>();
         for (var leg : transfer.reference()) {
             String model = leg.identifier().getText();

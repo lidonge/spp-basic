@@ -178,7 +178,23 @@ final class TsSettlement {
     private int leg(StringBuilder ts, String indent, String legName, CallPlan call, SppClass model,
                     Reference endpoint, String argument, String name, String fact) throws CompilationException {
         var table = call.repository().playerTable(model);
-        var column = table == null ? null : table.column(fact);
+        String columnFact = fact;
+        String keyFact = null;
+        if (table == null) {
+            // A role played by a fact of another domain: the leg addresses that domain's table.
+            var play = call.atomic().getDeclaringDomain().getRuleBlock().getRolePlays().stream()
+                    .filter(candidate -> candidate.role().equals(model.getName())).findFirst().orElse(null);
+            var peer = play == null ? null : roles.repository(play.providerDomain());
+            table = peer == null || !play.codeTables().isEmpty() ? null : peer.table(play.providerType());
+            if (table != null && table.keys().size() == 1) {
+                columnFact = play.fields().get(fact);
+                final var keyProperty = table.key().property();
+                keyFact = play.fields().entrySet().stream().filter(entry -> entry.getValue().equals(keyProperty))
+                        .map(Map.Entry::getKey).findFirst().orElse(null);
+                if (columnFact == null || keyFact == null) table = null;
+            }
+        }
+        var column = table == null ? null : table.column(columnFact);
         if (table == null || table.keys().size() != 1 || column == null || !column.field().isQuantum()
                 || !column.type().startsWith("DECIMAL(") && !Set.of("INTEGER", "BIGINT").contains(column.type())
                 || !Set.of("int", "long", "String").contains(table.key().field().getType().getName()))
@@ -190,7 +206,7 @@ final class TsSettlement {
         property(ts, indent, "keyColumn", table.key().name());
         property(ts, indent, "balanceColumn", column.name());
         property(ts, indent, "attribute", quote(table.model().getName() + "." + column.property()));
-        property(ts, indent, "key", TsRepository.fact(name, table.key().property()));
+        property(ts, indent, "key", TsRepository.fact(name, keyFact == null ? table.key().property() : keyFact));
         property(ts, indent, "minimum", bound == null || bound.minimum == null ? "null" : expressions.value(bound.minimum));
         property(ts, indent, "maximum", bound == null || bound.maximum == null ? "null" : expressions.value(bound.maximum));
         property(ts, indent, "hydrate", "(balance) => { " + name + "." + fact + " = balance; }");

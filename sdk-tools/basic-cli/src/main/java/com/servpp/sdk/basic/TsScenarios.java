@@ -77,6 +77,8 @@ final class TsScenarios {
         if (scenarios.stream().anyMatch(SppScenario::isUsesSystemResult))
             ts.insert(0, "import { transactionOutcome, newResultInfo } from './outcome';\n");
         for (var scenario : scenarios) emitScenario(ts, scenario);
+        if (!repository.hasQuantum() && ts.indexOf("new Settlement(") >= 0)
+            ts.insert(0, "import { Settlement, type Leg } from './settlement';\n");
         if (roles.hasHydration()) ts.insert(0, "import * as roles from './roles';\n");
         ts.insert(0, providerImports(providerImports));
         if (roles.providerFakes())
@@ -295,7 +297,7 @@ final class TsScenarios {
             } else if (quantumCall(callee)) {
                 if (args.stream().anyMatch(arg -> arg.getName().contains(".")))
                     throw unsupported("nested quantum call argument in " + name);
-                if (!transactional || !repository.hasQuantum())
+                if (!transactional)
                     throw unsupported("quantum update outside the local transaction in " + name);
                 var transfers = new ArrayList<SppServiceCall>();
                 transfers.add(call);
@@ -472,10 +474,45 @@ final class TsScenarios {
                         .append(roles.hydrate(provider, 0, argument, executor, Boolean.toString(transactional))).append(";\n");
             if (collection) ts.append(inside).append("}\n");
         } else if (peer.queries.handles(provider)) {
-            if (executor == null || transactional) throw unsupported(diagnostic + " outside a read scope");
+            if (executor == null) throw unsupported(diagnostic + " outside a read scope");
             for (var lookup : peer.queries.providerQueries(provider))
                 ts.append(inside).append("await queries_").append(owner).append(".").append(lookup).append("(")
-                        .append(executor).append(", false, ").append(String.join(", ", names)).append(");\n");
+                        .append(executor).append(", ").append(transactional).append(", ").append(String.join(", ", names)).append(");\n");
+        } else if (provider.getScopeItem() != null && !provider.getScopeItem().getPersistenceRules().isEmpty()) {
+            if (!transactional) throw unsupported(diagnostic + " outside a LOCAL transaction");
+            for (var write : provider.getScopeItem().getPersistenceRules()) {
+                var table = peer.repository.table(write.objectType());
+                var target = formals.get(write.argumentIndex());
+                String operation = write.operation();
+                if (table == null || target.getType() != table.model() || target.getArrayDimension() > 1
+                        || !Set.of("insert", "update").contains(operation)
+                        || operation.equals("update") && table.ordinary().isEmpty())
+                    throw unsupported(diagnostic + " with a persistence rule");
+                var keys = new HashSet<String>();
+                for (var key : write.keys())
+                    if (key.argumentIndex() != write.argumentIndex()
+                            || !key.getObjectIdPath().equals(key.getRepositoryObjectIdPath())
+                            || !keys.add(key.getObjectIdPath())) throw unsupported(diagnostic + " with projected keys");
+                if (!keys.equals(Set.copyOf(peer.repository.keys(table.model().getName()))))
+                    throw unsupported(diagnostic + " without all primary keys");
+                String argument = names.get(write.argumentIndex());
+                String line = inside;
+                if (target.getArrayDimension() == 1) {
+                    ts.append(inside).append("for (const $member of ").append(argument).append(") {\n");
+                    argument = "$member";
+                    line = inside + "  ";
+                }
+                for (var column : table.keys()) {
+                    String value = TsRepository.fact(argument, column.property());
+                    String missing = peer.repository.keyValue(table, column, value) + " == null";
+                    if ("String".equals(column.field().getType().getName()) && peer.repository.blankKey(table, column) == null)
+                        missing += " || " + value + ".trim() === ''";
+                    ts.append(line).append("if (").append(missing).append(") throw new Rejection('PERSISTENCE_MISSING_KEY');\n");
+                }
+                ts.append(line).append("await repository_").append(owner).append(".").append(operation)
+                        .append(table.model().getName()).append("(trx, ").append(argument).append(");\n");
+                if (target.getArrayDimension() == 1) ts.append(inside).append("}\n");
+            }
         } else if (Set.of(calculate, check).contains(provider.getServiceType())) {
             peer.registerRule(provider);
             ts.append(inside).append("rules_").append(owner).append(".").append(provider.getFuncName()).append("(")
@@ -613,6 +650,10 @@ final class TsScenarios {
         String model = argument.getType().getName();
         var table = argument.getType() instanceof SppClass type ? repository.playerTable(type) : null;
         String verb = callee.getServiceType() == query ? "find" : callee.getPersistenceOperation();
+        if (table == null && ("find".equals(verb) || "update".equals(verb) && transactional) && args.size() == 1
+                && argument.getArrayDimension() == 0 && !argument.isParticipantCollection()
+                && argument.getType() instanceof SppClass role
+                && emitForeignFind(ts, indent, role, argument, verb, transactional, identities, db)) return;
         if (table == null || args.size() != 1 || verb == null
                 || argument.getArrayDimension() != 0 && !argument.isParticipantCollection()
                 || !Set.of("find", "insert", "update", "delete").contains(verb)
@@ -655,6 +696,54 @@ final class TsScenarios {
         ts.append("await repository.").append(verb).append(table.model().getName()).append("(")
                 .append(executor).append(", ").append(parameter)
                 .append(lookup && transactional ? ", true" : "").append(lookupEnd).append(";\n");
+    }
+
+    /** A role played by a fact of another domain of the same LOCAL application: read that domain's row, copy the mapped facts. */
+    private boolean emitForeignFind(StringBuilder ts, String indent, SppClass role, SppParameter argument,
+                                    String verb, boolean transactional, Set<String> identities, String db) throws CompilationException {
+        var play = domain.getRuleBlock().getRolePlays().stream()
+                .filter(candidate -> candidate.role().equals(role.getName())).findFirst().orElse(null);
+        if (play == null || !play.codeTables().isEmpty()) return false;
+        var peer = roles.repository(play.providerDomain());
+        var table = peer == null ? null : peer.table(play.providerType());
+        if (table == null) return false;
+        var inverse = new LinkedHashMap<String, String>();
+        play.fields().forEach((roleFact, playerFact) -> inverse.put(playerFact, roleFact));
+        for (var key : table.keys())
+            if (!inverse.containsKey(key.property()))
+                throw unsupported("foreign role lookup without key " + key.property() + " on " + role.getName());
+        String owner = play.providerDomain();
+        providerImports.add(owner);
+        String parameter = readPath(argument.getName()) + (argument.getName().contains(".") ? "!" : "");
+        String type = play.providerType();
+        String executor = transactional ? "trx" : db;
+        ts.append(indent).append("{\n").append(indent).append("  const $player = model_").append(owner).append(".read")
+                .append(type).append("({});\n");
+        for (var key : table.keys())
+            ts.append(indent).append("  $player.").append(key.property()).append(" = ").append(parameter).append(".")
+                    .append(inverse.get(key.property())).append(";\n");
+        if ("update".equals(verb)) {
+            ts.append(indent).append("  if (!await repository_").append(owner).append(".find").append(type)
+                    .append("(trx, $player, true)) throw new Rejection('PERSISTENCE_MISSING_TARGET');\n");
+            for (var entry : inverse.entrySet()) {
+                var fact = table.column(entry.getKey());
+                if (fact == null || fact.field().isQuantum() || table.keys().stream().anyMatch(key -> key == fact)) continue;
+                ts.append(indent).append("  $player.").append(entry.getKey()).append(" = ").append(parameter).append(".")
+                        .append(entry.getValue()).append(";\n");
+            }
+            ts.append(indent).append("  await repository_").append(owner).append(".update").append(type)
+                    .append("(trx, $player);\n").append(indent).append("}\n");
+            return true;
+        }
+        ts.append(indent).append("  const $found = await repository_").append(owner).append(".find").append(type)
+                .append("(").append(executor).append(", $player").append(transactional ? ", true" : "").append(");\n");
+        if (identities.contains(argument.getName()))
+            ts.append(indent).append("  ").append(identityFlag(argument.getName())).append(" = $found;\n");
+        ts.append(indent).append("  if ($found) {\n");
+        inverse.forEach((playerFact, roleFact) -> ts.append(indent).append("    ").append(parameter).append(".")
+                .append(roleFact).append(" = $player.").append(playerFact).append(";\n"));
+        ts.append(indent).append("  }\n").append(indent).append("}\n");
+        return true;
     }
 
     private static void emitBusinessNumbers(StringBuilder ts, String indent, SppService callee,
@@ -771,6 +860,18 @@ final class TsScenarios {
 
     static String identityFlag(String target) throws CompilationException {
         return "found_" + variable(target.replace(".", "$"));
+    }
+
+    TsRepository externalRepository(String owner) {
+        return roles.repository(owner);
+    }
+
+    boolean anyQuantum() {
+        return roles.anyQuantum();
+    }
+
+    String ownerOfTable(String model) {
+        return roles.ownerOfTable(model);
     }
 
     TsRepository externalRepository(SppClass reference) {

@@ -242,7 +242,7 @@ final class TsNestEmitter {
         if (scenarios.all().stream().anyMatch(SppScenario::isUsesSystemResult)) copy("src/outcome.ts");
         write("src/model.ts", models(domain));
         repository.emit(this);
-        if (repository.hasQuantum()) copy("src/settlement.ts");
+        if (repository.hasQuantum() || service.contains("new Settlement(")) copy("src/settlement.ts");
         write("src/service.ts", service);
         write("src/queries.ts", scenarios.queries());
         if (scenarios.hasRoleHydration()) write("src/roles.ts", scenarios.roles());

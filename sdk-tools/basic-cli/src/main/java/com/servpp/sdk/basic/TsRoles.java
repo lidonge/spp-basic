@@ -38,6 +38,17 @@ final class TsRoles {
         return providerFakes;
     }
 
+    /** The domain whose application tables store the named model, when exactly one does. */
+    String ownerOfTable(String model) {
+        var owners = repositories.entrySet().stream().filter(entry -> entry.getValue().table(model) != null)
+                .map(Map.Entry::getKey).toList();
+        return owners.size() == 1 ? owners.getFirst() : null;
+    }
+
+    boolean anyQuantum() {
+        return repositories.values().stream().anyMatch(TsRepository::hasQuantum);
+    }
+
     TsRepository repository(String owner) {
         return repositories.get(owner);
     }

@@ -57,10 +57,11 @@ final class TsRepository {
         var table = table(player.getName());
         if (table == null) return null;
         var mapping = SharedPlayerBinding.resolve(domain, player, role);
-        if (mapping == null || mapping.projection() != null || table.keys().size() != 1
-                || table.columns().stream().anyMatch(column ->
-                        !column.property().equals(mapping.fields().get(column.property()))))
+        if (mapping == null || mapping.projection() != null || table.keys().size() != 1)
             throw unsupported("role lookup with a non-matching player fact on " + role.getName());
+        // A role that shows only some facts of its player is read and written through the row (see TsScenarios).
+        if (table.columns().stream().anyMatch(column -> !column.property().equals(mapping.fields().get(column.property()))))
+            return null;
         return table;
     }
 
