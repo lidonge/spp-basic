@@ -344,7 +344,7 @@ public final class RepoEmit {
     // the binder below is the typed code that reads the call's arguments into the terms of that SQL.
 
     public static String queriesClassName(String domainName) {
-        return Character.toUpperCase(domainName.charAt(0)) + domainName.substring(1) + "Queries";
+        return domainName == null || domainName.isEmpty() ? "Queries" : Character.toUpperCase(domainName.charAt(0)) + domainName.substring(1) + "Queries";
     }
 
     public static String queryConstantName(int service, int rule) {
