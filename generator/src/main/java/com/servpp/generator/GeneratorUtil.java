@@ -172,7 +172,8 @@ public class GeneratorUtil {
         }
         File file = new File(javaRoot.getParentFile(), "resources/META-INF/spp/catalogs.txt");
         try {
-            if (classes.isEmpty()) { java.nio.file.Files.deleteIfExists(file.toPath()); return; }
+            // Always written (empty when there are none): an incremental build without clean then overwrites a list a
+            // previous build left in target/classes instead of keeping it.
             java.nio.file.Files.createDirectories(file.getParentFile().toPath());
             java.nio.file.Files.write(file.toPath(), classes, java.nio.charset.StandardCharsets.UTF_8);
         } catch (IOException failure) { throw new MojoExecutionException("Cannot write the generated catalog list", failure); }
