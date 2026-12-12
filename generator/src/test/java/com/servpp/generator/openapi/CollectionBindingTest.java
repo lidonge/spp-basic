@@ -124,10 +124,10 @@ public class CollectionBindingTest {
         Path app = source.resolve("opexv11.app");
         String initial = Files.readString(app);
         assertFalse(hosted(source, temporary.newFolder().toPath()).contains("HostedPushColumns.Table T$"));
-        for (String implementation : List.of("spp.lib.LongColumnStore", "example.OtherRowStore")) {
+        for (String implementation : List.of("spp.lib.LongColumnStore", "com.servpp.generator.openapi.OtherRowStore")) {
             Files.writeString(app, initial + ROWS.replace("spp.lib.LongColumnStore", implementation));
             String unit = hosted(source, temporary.newFolder().toPath());
-            assertTrue(unit.contains("HostedPushColumns.table(\"Position\", new " + implementation + "(65536))"));
+            assertTrue(unit.contains("HostedPushColumns.table(\"Position\", \"" + implementation + ";columns=balance;capacity=65536\")"));
             assertTrue(unit.contains("char column$"));
         }
     }
@@ -150,12 +150,14 @@ public class CollectionBindingTest {
         String initial = Files.readString(app);
         String[][] invalid = {
                 {ROWS + ROWS, "Duplicate row binding"},
-                {ROWS.replace("65536", "0"), "positive int capacity"},
+                {ROWS.replace("65536", "0"), "capacity must be a positive int"},
+                {ROWS.replace(" capacity: \"65536\";", ""), "requires the parameters columns and capacity"},
+                {ROWS.replace("columns: \"balance\"; ", ""), "requires the parameters columns and capacity"},
                 {ROWS.replace("balance", "balance,balance"), "distinct"},
                 {ROWS.replace("balance", "account"), "scalar 64-bit quantum field"},
                 {ROWS.replace("balance", "missing"), "scalar 64-bit quantum field"},
                 {ROWS.replace("Position", "Missing"), "unknown participant"},
-                {ROWS.replace("columns:", "unknownParam:"), "columns and capacity"},
+                {ROWS.replace("columns:", "unknownParam:"), "unknown parameter unknownParam"},
                 {ROWS.replace("spp.lib.LongColumnStore", "Bad()"), "qualified implementation"},
                 {"hosted.rows.layout = object;", "has been removed"},
                 {ROWS + "hosted.rows.columns = Position.balance;", "has been removed"},

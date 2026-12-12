@@ -23,7 +23,7 @@ bind MarketAccount.fresh : ring;        // the default ring, spelled as before
 | --- | --- | --- |
 | `MonotonicFifoRing` | order key only grows; every insert is an append; a lower key fails with `SPP_COLLECTION_NOT_MONOTONIC` | `capacity` (hint) |
 | `SteppedOrderedMap` | unique decimal key; keys on the grid `low + n*step` are addressed directly, any other key goes to a sorted fallback; correct for any keys | `step`, `low`, `slots` (hints) |
-| `LongColumnStore` | fixed-capacity 64-bit fields with reusable row positions | `columns`, `capacity` for hosted rows (below) |
+| `LongColumnStore` | fixed-capacity 64-bit fields with reusable row positions (a `LongRowStore`) | `columns`, `capacity` for hosted rows (below) |
 
 `SppLibCollectionsTest` checks the collection implementations against the default ring and the column store against a row model.
 
@@ -73,20 +73,28 @@ decimal Position.balance as long(19,10);
 bind Position rows implementation "spp.lib.LongColumnStore" { columns: "balance"; capacity: "4096"; };
 ```
 
-Omit the binding to store words directly on each row object. With the binding above,
-the hosted unit creates one store for `Position` and keeps a position on each row.
-`columns` lists distinct, unqualified fields of that type, separated by commas.
-Each field must be a scalar quantum decimal with explicit 64-bit storage. The
-static ladder slot type has its own storage and cannot also bind its rows.
+`bind Type rows implementation "cls" { key: "value"; };` binds the row store of a participant type. The grammar is the same
+general form as a collection binding; the parameters are opaque to the compiler and go to the class's `configure(Map)`.
+The class validates its own parameters and fails with a clear error (reported as `Row binding Type: ...`).
 
-`capacity` counts live positions per type and accepts a positive Java `int`.
-The row holds a `char` position up to capacity 65536 and an `int` above that.
-A full store fails with `PUSH_ROW_COLUMNS_FULL`. Unreachable rows release their
-positions through the hosted cleaner. A reused position starts with every word absent.
+Omit the binding to store words directly on each row object. With the binding above, the hosted unit creates one store
+for `Position` and keeps a position on each row.
 
-Install the provider alongside the row-store API on the host. The class must implement `spp.lib.LongRowStore`, have a public
-`(int capacity)` constructor, and be admitted by the host's bytecode policy.
-The generator emits that constructor and a column handle for each selected field.
+The class contract is `spp.lib.LongRowStore`: a public no-argument constructor, `configure(Map)`, and `columns()`
+(the unqualified row fields it stores) and `capacity()`, both valid after `configure`. The compiler instantiates and
+configures the class at generation time to read those two answers, so the class must be on the compiler classpath.
+Nothing in the compiler names a parameter. `spp.lib.LongColumnStore` takes `columns` (distinct, comma-separated fields)
+and `capacity` (positive `int`); a missing, unknown or invalid parameter fails in its `configure`.
+
+The compiler checks what only it can: each column is a scalar quantum decimal with explicit 64-bit storage, and the
+static ladder slot type cannot also bind its rows.
+
+The row holds a `char` position up to capacity 65536 and an `int` above that. A full store fails with
+`PUSH_ROW_COLUMNS_FULL`. Unreachable rows release their positions through the hosted cleaner. A reused position starts
+with every word absent.
+
+Install the provider alongside the row-store API on the host. The class must be admitted by the host's bytecode policy.
+The generated unit carries only the descriptor string `cls;key=value;...`; the host builds the store with `LongRowStore.create(descriptor)`. A key must not contain `;` or `=`, a value must not contain `;`. The unit gets a column handle for each field.
 The host uses those handles for atomic transfers, rollback, snapshot and restore.
 
 Existing APP files must replace `hosted.rows.layout`, `hosted.rows.columns` and

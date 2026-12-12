@@ -3735,7 +3735,7 @@ public final class HostedPushJava {
         domain.getRuleBlock().getRowBindings().forEach((owner, binding) -> {
             var type = domainClass(owner);
             if (type == slotType) throw unsupported("Row binding for " + owner + " overlaps the static ladder slot");
-            for (String name : binding.columns()) columnFields.add(type.getField(name));
+            for (String name : binding.layout().columns()) columnFields.add(type.getField(name));
         });
     }
 
@@ -3847,10 +3847,10 @@ public final class HostedPushJava {
         var columns = type.getSppFieldList().stream().filter(columnFields::contains).toList();
         if (columns.isEmpty()) return;
         var binding = domain.getRuleBlock().getRowBindings().get(type.getName());
-        int capacity = binding.capacity();
+        int capacity = binding.layout().capacity();
         String index = capacity <= 65536 ? "char" : "int";
         out.append("private static final com.servpp.hosted.spi.HostedPushColumns.Table T$ = com.servpp.hosted.spi.HostedPushColumns.table(")
-                .append(quote(type.getName())).append(", new ").append(binding.implementation()).append("(").append(capacity).append("));\n");
+                .append(quote(type.getName())).append(", ").append(quote(binding.descriptor())).append(");\n");
         for (var field : columns)
             out.append("static final com.servpp.hosted.spi.HostedPushColumns.Column C_").append(plainMember(field))
                     .append(" = T$.column(").append(quote(field.getName())).append(");\n");

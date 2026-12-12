@@ -7,19 +7,47 @@ package spp.lib;
 public final class LongColumnStore implements LongRowStore {
     private long[][] columns;
     private static final java.lang.invoke.VarHandle WORDS = java.lang.invoke.MethodHandles.arrayElementVarHandle(long[].class);
-    private final int capacity;
+    private int capacity;
+    private java.util.List<String> names = java.util.List.of();
     private int[] free;
     private int freeCount;
     private int next;
     private final java.util.BitSet live = new java.util.BitSet();
 
+    /** Unconfigured; {@link #configure} takes the APP parameters {@code columns} and {@code capacity}. */
+    public LongColumnStore() { this.columns = new long[0][]; }
+
     /** A store whose columns are registered by the host before use. */
     public LongColumnStore(int capacity) {
+        this();
+        setCapacity(capacity);
+    }
+
+    private void setCapacity(int capacity) {
         if (capacity < 1) throw new IllegalArgumentException("capacity must be positive");
         this.capacity = capacity;
-        this.columns = new long[0][];
         this.free = new int[Math.min(16, capacity)];
     }
+
+    @Override public void configure(java.util.Map<String, String> params) {
+        for (String key : params.keySet())
+            if (!key.equals("columns") && !key.equals("capacity"))
+                throw new IllegalArgumentException("LongColumnStore: unknown parameter " + key + "; it takes columns and capacity");
+        String columnList = params.get("columns"), capacityText = params.get("capacity");
+        if (columnList == null || capacityText == null)
+            throw new IllegalArgumentException("LongColumnStore requires the parameters columns and capacity");
+        int parsed;
+        try { parsed = Integer.parseInt(capacityText.trim()); }
+        catch (NumberFormatException bad) { throw new IllegalArgumentException("LongColumnStore: capacity must be a positive int, got " + capacityText); }
+        if (parsed < 1) throw new IllegalArgumentException("LongColumnStore: capacity must be a positive int, got " + capacityText);
+        var list = java.util.Arrays.stream(columnList.split(",", -1)).map(String::trim).toList();
+        if (list.contains("") || new java.util.HashSet<>(list).size() != list.size())
+            throw new IllegalArgumentException("LongColumnStore: columns must be distinct, nonempty field names, got " + columnList);
+        setCapacity(parsed);
+        names = list;
+    }
+
+    @Override public java.util.List<String> columns() { return names; }
 
     public LongColumnStore(int columnCount, int capacity) {
         this(capacity);

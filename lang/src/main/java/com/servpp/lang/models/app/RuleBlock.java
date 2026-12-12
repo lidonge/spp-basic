@@ -137,27 +137,46 @@ public class RuleBlock {
     private final Map<String, CollectionBinding> collectionBindings = new java.util.LinkedHashMap<>();
     public Map<String, CollectionBinding> getCollectionBindings() { return collectionBindings; }
 
-    public record RowBinding(String implementation, List<String> columns, int capacity) { }
+    /** The row fields and capacity a bound row store reports after it has validated its own parameters. */
+    public record RowLayout(List<String> columns, int capacity) { }
+
+    /** A bound row store: the class and its opaque parameters. The class describes its own layout. */
+    public record RowBinding(String implementation, Map<String, String> params) {
+        /** {@code cls;key=value;...}, the form the host turns into a configured store (spp.lib.LongRowStore.create). */
+        public String descriptor() {
+            var out = new StringBuilder(implementation);
+            params.forEach((key, value) -> out.append(';').append(key).append('=').append(value));
+            return out.toString();
+        }
+
+        /** Instantiates and configures the class (it must be on the compiler classpath) and asks it for its layout. */
+        public RowLayout layout() {
+            ClassLoader loader = Thread.currentThread().getContextClassLoader();
+            try {
+                Class<?> type = Class.forName(implementation, true, loader != null ? loader : RuleBlock.class.getClassLoader());
+                Object store = type.getDeclaredConstructor().newInstance();
+                type.getMethod("configure", Map.class).invoke(store, params);
+                @SuppressWarnings("unchecked") List<String> columns = (List<String>) type.getMethod("columns").invoke(store);
+                int capacity = (Integer) type.getMethod("capacity").invoke(store);
+                return new RowLayout(List.copyOf(columns), capacity);
+            } catch (java.lang.reflect.InvocationTargetException failure) {
+                throw new IllegalArgumentException(implementation + ": " + failure.getCause().getMessage());
+            } catch (ReflectiveOperationException | ClassCastException failure) {
+                throw new IllegalArgumentException(implementation + " cannot describe its row layout: it must be on the compiler classpath,"
+                        + " have a public no-argument constructor and implement spp.lib.LongRowStore (" + failure + ")");
+            }
+        }
+    }
     private final Map<String, RowBinding> rowBindings = new java.util.LinkedHashMap<>();
     public Map<String, RowBinding> getRowBindings() { return java.util.Collections.unmodifiableMap(rowBindings); }
 
     public void bindRows(String owner, CollectionBinding binding) {
-        String label = "Row binding for " + owner;
         if (!javax.lang.model.SourceVersion.isName(binding.implementation()) || !binding.implementation().contains("."))
-            throw new IllegalArgumentException(label + " requires a qualified implementation class name.");
-        if (!binding.params().keySet().equals(java.util.Set.of("columns", "capacity")))
-            throw new IllegalArgumentException(label + " requires the parameters columns and capacity.");
-        int capacity;
-        try {
-            capacity = Integer.parseInt(binding.params().get("capacity"));
-        } catch (NumberFormatException error) {
-            throw new IllegalArgumentException(label + " requires a positive int capacity.");
-        }
-        if (capacity < 1) throw new IllegalArgumentException(label + " requires a positive int capacity.");
-        var columns = java.util.Arrays.stream(binding.params().get("columns").split(",", -1)).map(String::trim).toList();
-        if (columns.contains("") || new java.util.HashSet<>(columns).size() != columns.size())
-            throw new IllegalArgumentException(label + " requires distinct, nonempty field names.");
-        if (rowBindings.putIfAbsent(owner, new RowBinding(binding.implementation(), columns, capacity)) != null)
+            throw new IllegalArgumentException("Row binding for " + owner + " requires a qualified implementation class name.");
+        for (var entry : binding.params().entrySet())
+            if (entry.getKey().matches(".*[;=].*") || entry.getValue().indexOf(';') >= 0)
+                throw new IllegalArgumentException("Row binding for " + owner + " parameter " + entry.getKey() + " must not contain ';' or '='.");
+        if (rowBindings.putIfAbsent(owner, new RowBinding(binding.implementation(), binding.params())) != null)
             throw new IllegalArgumentException("Duplicate row binding for " + owner);
     }
 

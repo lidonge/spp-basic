@@ -212,6 +212,16 @@ public class SppLibCollectionsTest {
         assertEquals(absent, reserved[first]);
     }
 
+    @Test public void columnStoreValidatesItsOwnParameters() {
+        var store = LongRowStore.create("spp.lib.LongColumnStore;columns=a,b;capacity=8");
+        assertEquals(java.util.List.of("a", "b"), store.columns());
+        assertEquals(8, store.capacity());
+        for (var bad : java.util.List.of(java.util.Map.of("columns", "a"), java.util.Map.of("capacity", "8"),
+                java.util.Map.of("columns", "a", "capacity", "0"), java.util.Map.of("columns", "a,a", "capacity", "8"),
+                java.util.Map.of("columns", "a", "capacity", "8", "extra", "1")))
+            assertThrows(IllegalArgumentException.class, () -> new LongColumnStore().configure(bad));
+    }
+
     @Test public void columnStoreMatchesAMapOfRows() {
         for (long seed = 1; seed <= 20; seed++) {
             var random = new Random(seed);

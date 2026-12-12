@@ -634,7 +634,14 @@ public class SppDomain {
                 errors.add("Row binding names unknown participant " + owner);
                 return;
             }
-            for (String name : binding.columns()) {
+            com.servpp.lang.models.app.RuleBlock.RowLayout layout;
+            try {
+                layout = binding.layout();
+            } catch (IllegalArgumentException failure) {
+                errors.add("Row binding " + owner + ": " + failure.getMessage());
+                return;
+            }
+            for (String name : layout.columns()) {
                 var field = type.getField(name);
                 if (field == null || !field.isQuantum() || field.getArrayDimension() != 0
                         || getRuleBlock().fieldStorage(owner, name) == null)
