@@ -646,6 +646,25 @@ public class SppDomain {
         List<String> errors = new ArrayList<>();
         errors.addAll(validatePrefabs());
         validateArrayBindings(errors);
+        getRuleBlock().getRowBindings().forEach((owner, binding) -> {
+            if (!(getSppClass(owner) instanceof SppClass type) || type instanceof SppService) {
+                errors.add("Row binding names unknown participant " + owner);
+                return;
+            }
+            com.servpp.lang.models.app.RuleBlock.RowLayout layout;
+            try {
+                layout = binding.layout();
+            } catch (IllegalArgumentException failure) {
+                errors.add("Row binding " + owner + ": " + failure.getMessage());
+                return;
+            }
+            for (String name : layout.columns()) {
+                var field = type.getField(name);
+                if (field == null || !field.isQuantum() || field.getArrayDimension() != 0
+                        || getRuleBlock().fieldStorage(owner, name) == null)
+                    errors.add("Row binding " + owner + "." + name + " requires a scalar 64-bit quantum field (decimal ... as long).");
+            }
+        });
         deriveHostedBook(errors);
         for (var unit : mapsOfClass.values()) {
             if (unit instanceof SppClass participant && !(unit instanceof SppService)) {

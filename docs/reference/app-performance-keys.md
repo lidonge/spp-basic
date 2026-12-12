@@ -1,7 +1,6 @@
 # Performance keys (hosted push)
 
-**Rule.** Every optimisation of generated hosted-push code is an explicit,
-documented APP key. The compiler applies nothing that is not selected here,
+**Rule.** APP selects hosted-push optimisations through documented settings and implementation bindings. The compiler applies nothing that is not selected here,
 and it applies only what the business declarations already allow. With a key
 omitted or set to its default, the generator output is byte-identical to the
 output without the key.
@@ -38,9 +37,7 @@ hosted.reconcile.fresh = single;
 
 // columnar quantum rows and cold arrays
 hosted.atomic.typedTransfers = true;
-hosted.rows.layout = columnar;
-hosted.rows.columns = Position.balance;
-hosted.rows.capacity = Position : 1048576;
+bind Position rows implementation "spp.lib.LongColumnStore" { columns: "balance"; capacity: "1048576"; };
 
 // report tuples
 hosted.reports = tuples;
@@ -72,7 +69,7 @@ typed transfers and static-book slot words all need 64-bit quantum fields.
 | (was `hosted.book.tick`) | Now set by ladder `step`. | Sets the spacing between levels. | Exact at the level key scale. | Prices off the grid are rejected, never rounded. | APP (main) |
 | (was `hosted.book.ringCapacity`) | Now set by queue `capacity`. | Sets the initial slots per level ring, rounded up to a power of two. A full ring grows by copying. | — | Allocation only. Growth keeps item order. | APP (main) |
 | (was `hosted.book.cold`) | Now set by queue `layoutCold`. | Keeps the listed item fields on the stable row instead of in slot words. Example: `QueueItem.price` equals the level price and is not read in the matching loop. | Fields of the item type. | Reads return the same values. | APP (main) |
-| (was `hosted.book.coldArrays`) | Now set by queue `layoutColdArrays` (default false). | Keeps the column positions of the item's cold references to columnar rows (OPEX `QueueItem.pay` and `receive`) in a ring-parallel array. A typed fill then credits slot → position → column, with no row dereference. On the lane round path the runtime makes no stable row per order (a *lean item*). A stable row is made only for generic paths: a cancel lookup hit, a snapshot, or a write to a cold field. | Needs `hosted.book.layout = static`, `hosted.rows.layout = columnar` and `hosted.atomic.typedTransfers = true`. Lean items apply only to typed lane templates whose first other cold reference is the lean key. Per order, the key must be non-null and not a row; otherwise the order takes the ordinary path. Runtime off switch: `-Dspp.push.book.lean=false`. | Same committed state and replies. The undo journal works by ring and position and runs in reverse order, so positions stay valid on rollback. | APP (main) |
+| (was `hosted.book.coldArrays`) | Now set by queue `layoutColdArrays` (default false). | Keeps the column positions of the item's cold references to columnar rows (OPEX `QueueItem.pay` and `receive`) in a ring-parallel array. A typed fill then credits slot → position → column, with no row dereference. On the lane round path the runtime makes no stable row per order (a *lean item*). A stable row is made only for generic paths: a cancel lookup hit, a snapshot, or a write to a cold field. | Needs a bound static ladder, a row binding for the referenced words and `hosted.atomic.typedTransfers = true`. Lean items apply only to typed lane templates whose first other cold reference is the lean key. Per order, the key must be non-null and not a row; otherwise the order takes the ordinary path. Runtime off switch: `-Dspp.push.book.lean=false`. | Same committed state and replies. The undo journal works by ring and position and runs in reverse order, so positions stay valid on rollback. | APP (main) |
 | (was `hosted.book.orderIndex`) | Now set by queue `layoutOrderIndex`. | `entry`: the caller (entry) thread resolves the static book item's cold String order key (OPEX `QueueItem.orderId`) to a dense int handle. Lean lane records and cancel requests carry the handle, and the matching thread addresses resident items by int (ring, position) instead of hashing the String key. **Default ON since A-389 when the book qualifies; `matcher` is the explicit opt-out.** A book without a String lean key silently keeps the matcher index; an explicit `entry` on such a book is rejected. Measured -144 ns/order at 200k and -503 ns/order at 1M (matcherRoundAlone, 1 caller, A-241 n1, 2x AMD EPYC 7571 (Zen 1, 2.2 GHz), load 50-88). | Static book with `hosted.book.coldArrays = true` and a String lean key. The cancel input must name the key field unambiguously. | Same committed state and replies (SHA-256 identical at 200k and 1M). Restored or ordinary resident rows, key writes, duplicates, shifted slots and rollback of a lean retirement fall back to the existing ordered lookup. | APP (main) |
 | (was `hosted.book.orderIndexCapacity`) | Now set by queue `layoutOrderIndexCapacity`. | Bounds the distinct entry handles per executor, including staged cancels. Handles and key names stay allocated for the executor lifetime. | Only with `orderIndex = entry`. | Assignments above capacity use the ordinary lookup: same results. | APP (main) |
 | (was `hosted.book.ringGrowth`) | Now set by queue `layoutRingGrowth`. | `bulk`: when a level ring doubles, the retained span of every ring-parallel array is copied with at most two bulk copies instead of slot by slot. | Static book. | Same item order and positions; stable rows rebind to the grown storage. | APP (main). **No measured gain** (A-241 n1: neutral within noise, also with `ringCapacity = 512`); leave off. |
@@ -87,11 +84,9 @@ declaration order. Overflow fields, text and references stay cold. With
 
 ## Columnar quantum rows
 
-| Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
-| --- | --- | --- | --- | --- | --- |
-| `hosted.rows.layout` | `object` (default) or `columnar` | `columnar`: each listed field lives in a preallocated `long[]` column per row type, and the row keeps only its position. Every access goes through the column: entry CAS, matcher debit and credit, bounds, snapshot and restore. The undo journal logs column moves as primitives (column, position, amount) with no row references. | Needs `columns` and `capacity`. `columns` or `capacity` without `columnar` is a generation error. | Same committed state, replies and snapshots. Positions of unreachable rows are reused. | APP (main) |
-| `hosted.rows.columns` | `Type.field, …` | Selects the column fields. | Each field is a 64-bit quantum field (`decimal … as long`) and not a static-book slot field. | — | APP (main) |
-| `hosted.rows.capacity` | `Type : n, …`, with `1 ≤ n ≤ 2147483647` | Sets the column length per row type. Positions are `char` when the capacity is at most 65536, otherwise `int`. | One entry for every type with a column, and no entry for a type without one. Capacity must cover the live rows of that type. | **Fails closed**: creating a row beyond capacity raises `PUSH_ROW_COLUMNS_FULL`. Columns never grow silently. | APP (main) |
+APP can bind a participant's hosted rows to `spp.lib.LongColumnStore`. Unbound
+rows use object fields. See [hosted row bindings](app-collection-bindings.md#hosted-row-bindings)
+for syntax, field eligibility, capacity and migration.
 
 ## Reports
 

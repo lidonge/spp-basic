@@ -108,6 +108,8 @@ public class RuleBlock {
     public Map<String, String> getHostedSettings() { return hostedSettings; }
 
     public void declareHostedSetting(String key, String value) {
+        if (key.startsWith("hosted.rows."))
+            throw new IllegalArgumentException("APP setting " + key + " has been removed. Use bind Type rows implementation with columns and capacity.");
         if (hostedSettings.putIfAbsent(key, value) != null) throw new IllegalArgumentException("Duplicate APP setting " + key + ".");
     }
 
@@ -134,6 +136,49 @@ public class RuleBlock {
     public record CollectionBinding(String implementation, Map<String, String> params) { }
     private final Map<String, CollectionBinding> collectionBindings = new java.util.LinkedHashMap<>();
     public Map<String, CollectionBinding> getCollectionBindings() { return collectionBindings; }
+
+    /** The row fields and capacity a bound row store reports after it has validated its own parameters. */
+    public record RowLayout(List<String> columns, int capacity) { }
+
+    /** A bound row store: the class and its opaque parameters. The class describes its own layout. */
+    public record RowBinding(String implementation, Map<String, String> params) {
+        /** {@code cls;key=value;...}, the form the host turns into a configured store (spp.lib.LongRowStore.create). */
+        public String descriptor() {
+            var out = new StringBuilder(implementation);
+            params.forEach((key, value) -> out.append(';').append(key).append('=').append(value));
+            return out.toString();
+        }
+
+        /** Instantiates and configures the class (it must be on the compiler classpath) and asks it for its layout. */
+        public RowLayout layout() {
+            ClassLoader loader = Thread.currentThread().getContextClassLoader();
+            try {
+                Class<?> type = Class.forName(implementation, true, loader != null ? loader : RuleBlock.class.getClassLoader());
+                Object store = type.getDeclaredConstructor().newInstance();
+                type.getMethod("configure", Map.class).invoke(store, params);
+                @SuppressWarnings("unchecked") List<String> columns = (List<String>) type.getMethod("columns").invoke(store);
+                int capacity = (Integer) type.getMethod("capacity").invoke(store);
+                return new RowLayout(List.copyOf(columns), capacity);
+            } catch (java.lang.reflect.InvocationTargetException failure) {
+                throw new IllegalArgumentException(implementation + ": " + failure.getCause().getMessage());
+            } catch (ReflectiveOperationException | ClassCastException failure) {
+                throw new IllegalArgumentException(implementation + " cannot describe its row layout: it must be on the compiler classpath,"
+                        + " have a public no-argument constructor and implement spp.lib.LongRowStore (" + failure + ")");
+            }
+        }
+    }
+    private final Map<String, RowBinding> rowBindings = new java.util.LinkedHashMap<>();
+    public Map<String, RowBinding> getRowBindings() { return java.util.Collections.unmodifiableMap(rowBindings); }
+
+    public void bindRows(String owner, CollectionBinding binding) {
+        if (!javax.lang.model.SourceVersion.isName(binding.implementation()) || !binding.implementation().contains("."))
+            throw new IllegalArgumentException("Row binding for " + owner + " requires a qualified implementation class name.");
+        for (var entry : binding.params().entrySet())
+            if (entry.getKey().matches(".*[;=].*") || entry.getValue().indexOf(';') >= 0)
+                throw new IllegalArgumentException("Row binding for " + owner + " parameter " + entry.getKey() + " must not contain ';' or '='.");
+        if (rowBindings.putIfAbsent(owner, new RowBinding(binding.implementation(), binding.params())) != null)
+            throw new IllegalArgumentException("Duplicate row binding for " + owner);
+    }
 
     public List<PushGroup> getPushGroups() { return pushGroups; }
 

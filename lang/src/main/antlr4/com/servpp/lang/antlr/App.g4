@@ -72,7 +72,8 @@ pushRollbackCheck
 
 arrayBinding
     : 'bind' fields+=qualifiedName (',' fields+=qualifiedName)* ':' implementation=Identifier ';'
-    | 'bind' fields+=qualifiedName (',' fields+=qualifiedName)*
+    | 'bind' (fields+=qualifiedName (',' fields+=qualifiedName)*
+             | rowType=Identifier {"rows".equals(getCurrentToken().getText())}? Identifier)
       {getCurrentToken().getText().equals("implementation")}? Identifier implementationClass=StringLiteral
       ('{' (paramNames+=Identifier ':' paramValues+=StringLiteral ';')* '}')? ';'?
     ;
