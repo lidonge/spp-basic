@@ -34,7 +34,7 @@ public class PersistenceGenerationTest {
         Path models=root.resolve("java/example/rules/model");Files.createDirectories(models);
         Files.writeString(models.resolve("Stored.java"),"""
                 package example.rules.model;
-                public class Stored {
+                public class Stored extends com.servpp.service.ngr.TestModel {
                     private String code; private Long value;
                     public String getCode() { return code; } public void setCode(String v) { code=v; }
                     public Long getValue() { return value; } public void setValue(Long v) { value=v; }

@@ -50,7 +50,7 @@ public class ParticipantFactsGenerationTest {
                         public Wrapped negate(Wrapped a) { throw new UnsupportedOperationException(); }
                         public Wrapped round(Wrapped a, int n, java.math.RoundingMode mode) { throw new UnsupportedOperationException(); }
                     }
-                    public static class Evidence {
+                    public static class Evidence extends com.servpp.service.ngr.TestModel {
                         String code; %s value; java.util.List<Evidence> children = java.util.List.of();
                         Evidence(String code, String value) { this.code = code; this.value = %s; }
                         public String getCode() { return code; }

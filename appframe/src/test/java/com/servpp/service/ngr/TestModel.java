@@ -58,7 +58,7 @@ public abstract class TestModel implements SppModel {
         try { var p = property(name); return p == null ? accessible(field(name)).get(this) : open(p.getReadMethod()).invoke(this); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
     @Override public void sppSet(String name, Object value) {
-        try { var p = property(name); if (p == null) accessible(field(name)).set(this, value); else if (p.getWriteMethod() != null) open(p.getWriteMethod()).invoke(this, value); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
+        try { var p = property(name); if (p == null) accessible(field(name)).set(this, value); else if (p.getWriteMethod() != null) open(p.getWriteMethod()).invoke(this, value); else if (field(name) != null) accessible(field(name)).set(this, value); } catch (ReflectiveOperationException e) { throw new IllegalStateException(e); }
     }
     @Override public void sppSetNumber(String name, java.math.BigDecimal value) {
         sppSet(name, ModelFacts.numberAs(value, sppType(name)));
