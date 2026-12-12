@@ -21,6 +21,8 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | ed9c841d, d4c3c4b3 | S1 prefab tip (53e8de08 + revert ae3246ff): scalar-unset and two-collection duplicate tests only (prefab compilation came with 2729c4ea); server-side amount API kept for spp-distributed | 0 |
 | ebbdaad2 | web-entry (ngr/web-entry 011d62c4): generated per-app main in the catalog, APP `web { extension ... }` typed hook; epyc gate 20/0/3 | +5 |
 | b1cca1b8, f9aa4588 | s3-final (55adfb77: services hand in their tables, repo-tables.list and TableRegistry.load gone, snapshot privacy assertion) + s1-prefab 9e1d6855 (catalogs.txt always written); epyc gate 20/0/3, no workarounds | -8 |
+| e2a74783 | S2 (ngr/s2 702f24d8): scenario blocks as `ScenarioTx.run($sppPlanN, ...)` / `ScenarioStages.run`, 6 transaction strategies and straight/* deleted | -781 |
+| dc4d53a8 | s3-predicates (97906044): generated query SQL + typed binders; epyc gate (heavy.sh) 20/0/3 on S2 + predicates | -100 |
 
 Pending order (checklist in extension-points.md section 5): s3-predicates, s3-writes, S2, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
 release freeze).
@@ -50,13 +52,11 @@ and `<outdir>/m2-qs` (deleted at exit; `NGR_GATE_KEEP_M2=1` keeps them), because
 overwrote each other's appframe.
 
 
-## In flight (integrator v3, 2026-12-12 night)
+## In flight (integrator v4, 2026-12-12 night)
 
-* s3-predicates merge candidate `0a743499` (ngr/s3-predicates 97906044 on c9bb5933; one conflict in RepositoryTableGenerator,
-  resolved by keeping `RepositoryQueries.generate` and dropping the removed repo-tables.list block). appframe/src/main
-  78,975 lines (c9bb5933: 79,075, -100); reflection-pattern hits 181 in 56 files (unchanged). NOT pushed to ngr/main until the
-  epyc gate passes. Bundle on epyc `/ssd/sppj/work/ngr1.bundle`, checkout `~/sppj/work/ngr-gate-main` at 0a743499, queued as
-  `heavy.sh -- ngr-gate.sh ... /ssd/sppj/work/ngr-int/out-pred` (log `/ssd/sppj/work/ngr-int/gate-pred.log`); all 20 heavy slots were
-  held by other jobs, so it was still waiting for a slot. Gate outputs go under /ssd (root disk rule 12-12).
-* ngr/s3-writes and ngr/s2 (matching spp-distributed commit) not yet delivered (no s3-writes branch on origin; s2 head 75a07c39 is only a main merge).
-* Final S7 deletion + S6 TCC/remote classes: no owner found in plan (no-generic-runtime-plan.md says S7 deletion is last, S6 TCC trim approved as compile-time diagnostics); needs lead assignment.
+* Gates run only through `~/sppj/heavy.sh -- ~/sppj/ngr-gate.sh <checkout> /ssd/sppj/work/ngr-int/out-<name>` (log next to it);
+  never bypass heavy.sh or raise its -n. Two epyc checkouts: `~/sppj/work/ngr-gate-main` and the worktree
+  `/ssd/sppj/work/ngr-gate-main2`. Never move a checkout while a gate (running or queued) points at it; a queued heavy
+  job builds whatever the checkout holds when its slot frees.
+* Next: ngr/s3-writes (owner afa65de720ed41c3f), then the final S7 deletion with S6's TCC/remote classes (needs an owner),
+  S2 LocalTx follow-up; spp-basic main merge after the freeze.

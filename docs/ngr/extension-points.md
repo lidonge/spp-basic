@@ -155,7 +155,7 @@ snapshot payload" check (needs APP queryService reference-only mode).
 
 - [x] ngr/web-entry (S7b, 011d62c4 / spp-distributed 64b06f2): generated per-app `main`, DeployGen ENTRYPOINT, typed extension hook.
 - [x] ngr/s3-final 55adfb77: snapshot privacy assertion, no `repo-tables.list` / `TableRegistry.load()`.
-- [ ] ngr/s3-predicates: generated query SQL + typed binders.
+- [x] ngr/s3-predicates 97906044: generated query SQL + typed binders.
 - [ ] ngr/s3-writes: typed write methods per table.
 - [x] S2 702f24d8: scenario blocks emitted as `ScenarioTx.run($sppPlanN, ...)` / `ScenarioStages.run`.
 - [ ] S2 follow-up (LocalTx switch, scheduled after S2+S3): emitted blocks still use the callback form
