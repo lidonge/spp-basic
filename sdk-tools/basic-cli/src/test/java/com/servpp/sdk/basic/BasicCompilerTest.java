@@ -4,8 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.sdk.CompilationException;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.repository.JdbcAppDdlObjectTableReader;
-import com.servpp.service.repository.JdbcAppDdlObjectTableWriter;
 import com.servpp.service.repository.JdbcAppDdlSchemaManager;
 import com.servpp.service.runtime.AppDdlCatalog;
 import java.nio.file.Files;
@@ -269,53 +267,6 @@ public class BasicCompilerTest {
                 assertEquals("PUBLIC", ((Enum<?>) otherOnlyClass.getMethod("kind").invoke(member)).name());
                 assertEquals("\"02\"", mapper.writeValueAsString(member));
             }
-            verifyMappedEnumStorage(accountClass, otherOnlyClass, publicMember);
-        }
-    }
-
-    private void verifyMappedEnumStorage(Class<?> accountType, Class<?> enumType, Object publicMember) throws Exception {
-        var properties = new Properties();
-        properties.setProperty("tables", "WIRE_ACCOUNTS");
-        properties.setProperty("table.WIRE_ACCOUNTS.category", "entities");
-        properties.setProperty("table.WIRE_ACCOUNTS.businessType", "WireAccount");
-        properties.setProperty("table.WIRE_ACCOUNTS.primaryKeys", "accountNumber");
-        properties.setProperty("table.WIRE_ACCOUNTS.columns", "accountNumber,accountType");
-        properties.setProperty("table.WIRE_ACCOUNTS.column.accountNumber.type", "VARCHAR");
-        properties.setProperty("table.WIRE_ACCOUNTS.column.accountNumber.precision", "16");
-        properties.setProperty("table.WIRE_ACCOUNTS.column.accountType.type", "VARCHAR");
-        properties.setProperty("table.WIRE_ACCOUNTS.column.accountType.precision", "16");
-        var catalog = AppDdlCatalog.fromProperties(properties);
-        var source = new DriverManagerJdbcDataSource("org.h2.Driver",
-                "jdbc:h2:mem:enum_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null);
-        new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
-        Object account = accountType.getDeclaredConstructor().newInstance();
-        accountType.getMethod("setAccountNumber", String.class).invoke(account, "CANONICAL");
-        accountType.getMethod("setAccountType", enumType).invoke(account, publicMember);
-        new JdbcAppDdlObjectTableWriter(source, catalog).save("WireAccount", account);
-        try (var connection = source.getConnection(); var sql = connection.createStatement()) {
-            assertEquals(1, sql.executeUpdate("insert into WIRE_ACCOUNTS(accountNumber,accountType) values ('LEGACY','62')"));
-            Object unknown = new ObjectMapper().readValue("\"XY901\"", enumType);
-            accountType.getMethod("setAccountNumber", String.class).invoke(account, "UNKNOWN");
-            accountType.getMethod("setAccountType", enumType).invoke(account, unknown);
-            new JdbcAppDdlObjectTableWriter(source, catalog).save("WireAccount", account);
-            var reader = new JdbcAppDdlObjectTableReader(source, catalog);
-            var method = accountType.getMethod("getAccountType");
-            for (String id : List.of("CANONICAL", "LEGACY")) {
-                assertSame(publicMember, method.invoke(reader.find("WireAccount", id, accountType).orElseThrow()));
-            }
-            assertEquals(List.of("CANONICAL"), reader.findObjectIdsBy("WireAccount", "accountType", publicMember));
-            assertEquals(unknown, method.invoke(reader.find("WireAccount", "UNKNOWN", accountType).orElseThrow()));
-            assertEquals(List.of("UNKNOWN"), reader.findObjectIdsBy("WireAccount", "accountType", unknown));
-            try (var rows = sql.executeQuery("select accountType from WIRE_ACCOUNTS order by accountNumber")) {
-                assertTrue(rows.next());
-                assertEquals("02", rows.getString(1));
-                assertTrue(rows.next());
-                assertEquals("62", rows.getString(1));
-                assertTrue(rows.next());
-                assertEquals("XY901", rows.getString(1));
-                assertFalse(rows.next());
-            }
-            sql.execute("SHUTDOWN");
         }
     }
 

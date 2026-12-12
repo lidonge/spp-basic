@@ -6,4 +6,7 @@ package com.servpp.lang.emit.native_;
  */
 public final class RepoEmit {
     private RepoEmit() { }
+
+    /** The generated class of the stored form of an APP table (generator and runtime agree on this name). */
+    public static String tableClassName(String businessType) { return businessType + "Table"; }
 }

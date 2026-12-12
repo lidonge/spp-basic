@@ -704,7 +704,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         return List.copyOf(warnings);
     }
 
-    public void createAppDdlProperties(DDLGenerator ddlGenerator, File genRoot) throws IOException {
+    public File createAppDdlProperties(DDLGenerator ddlGenerator, File genRoot) throws IOException {
         File resources = new File(genRoot.getParent(), "resources");
         ensureDirectory(resources);
         File ddlFile = catalogFile(resources, "app-ddl.properties");
@@ -804,6 +804,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 }
             }
         }
+        return ddlFile;
     }
 
     private List<String> appTableBusinessCredentialFields(AppTable appTable) {

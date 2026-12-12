@@ -16,7 +16,7 @@ public class GeneratedServicePerformanceTest {
         var mapper=new ObjectMapper();
         var store=new JdbcObjectSnapshotStore(source,value->{try{return mapper.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException(e);}});
         store.save("Fact","one",Map.of("id","one","group","wanted"));
-        var jdbc=new JdbcObjectRepository(store,mapper);
+        var jdbc=new TestRepository(store,mapper);
         var json=new JsonObjectSnapshotRepository(store,mapper);
         measure("repository.jdbc.small",()->assertEquals(1,jdbc.findBy("Fact","group","wanted",Fact.class).size()));
         measure("repository.json.small",()->assertEquals(1,json.findAll("Fact",Fact.class).size()));

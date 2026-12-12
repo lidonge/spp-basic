@@ -15,8 +15,7 @@ import com.servpp.service.runtime.AppDdlCatalog;
 public class JdbcObjectRepository implements ObjectRepository {
     private final JdbcObjectSnapshotStore store;
     private final ObjectMapper objectMapper;
-    private JdbcAppDdlObjectTableWriter appDdlObjectTableWriter;
-    private JdbcAppDdlObjectTableReader appDdlObjectTableReader;
+    private final java.util.Map<String, TableOps> tables = new java.util.LinkedHashMap<>();
     private AppDdlCatalog appDdlCatalog;
     private QuantumRepositoryFacts quantumFacts;
     private JdbcRoleRelationshipStore roleRelationships;
@@ -24,9 +23,20 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     public JdbcObjectRepository useNativeUpdateExecutor(NativeUpdateExecutor executor) {
         nativeUpdates = Objects.requireNonNull(executor);
-        if (appDdlObjectTableWriter != null)
-            appDdlObjectTableWriter = new JdbcAppDdlObjectTableWriter(store.getDataSource(),appDdlCatalog,nativeUpdates);
+        tables.values().forEach(table -> table.attach(store.getDataSource(), nativeUpdates));
         return this;
+    }
+
+    /** The generated stored forms of the APP tables this repository serves (one per business type). */
+    public JdbcObjectRepository useTables(java.util.Collection<? extends TableOps> stored) {
+        for (TableOps table : stored) tables.put(table.businessType(), table.attach(store.getDataSource(), nativeUpdates));
+        return this;
+    }
+
+    private TableOps ops(String type) {
+        TableOps table = tables.get(type);
+        if (table == null) throw new IllegalStateException("PERSISTENCE_TABLE_NOT_GENERATED: " + type);
+        return table;
     }
 
     public void useQuantumFacts(com.servpp.service.transaction.QuantumFactLedger ledger, java.util.Collection<String> attributes) {
@@ -78,18 +88,11 @@ public class JdbcObjectRepository implements ObjectRepository {
     public JdbcObjectRepository useAppDdlCatalog(AppDdlCatalog catalog) {
         appDdlCatalog = catalog;
         roleRelationships = catalog == null ? null : new JdbcRoleRelationshipStore(store.getDataSource(),catalog,objectMapper);
-        if (catalog == null || catalog.tables().isEmpty()) {
-            this.appDdlObjectTableWriter = null;
-            this.appDdlObjectTableReader = null;
-        } else {
-            this.appDdlObjectTableWriter = new JdbcAppDdlObjectTableWriter(store.getDataSource(), catalog, nativeUpdates);
-            this.appDdlObjectTableReader = new JdbcAppDdlObjectTableReader(store.getDataSource(), catalog);
-        }
         return this;
     }
 
     public boolean isAppDdlCatalogEnabled() {
-        return appDdlObjectTableWriter != null;
+        return !tables.isEmpty();
     }
 
     public void adjustAppDdlPlatformColumn(String objectType, Object value, String columnName, BigDecimal delta) {
@@ -98,16 +101,16 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     public void adjustAppDdlPlatformColumn(String objectType, String objectId, Object value,
                                            String columnName, BigDecimal delta) {
-        if (appDdlObjectTableWriter != null) {
-            if (value != null && mapped(objectType) && delta != null && delta.signum() != 0) {
-                var table = appDdlCatalog.tableForBusinessType(objectType).orElseThrow();
-                if (table.columns().stream().noneMatch(c -> !c.objectBacked() && c.name().equals(columnName))) return;
+        if (mapped(objectType)) {
+            var table = ops(objectType);
+            if (value != null && delta != null && delta.signum() != 0) {
+                if (!table.platformColumn(columnName)) return;
                 executeInTransaction(() -> {
-                    String id = appDdlObjectTableWriter.physicalId(table, objectId, value);
+                    String id = table.physicalId(objectId, value);
                     save(objectType, id, value);
-                    appDdlObjectTableWriter.adjustPlatformColumn(objectType, id, null, columnName, delta);
+                    table.adjustPlatformColumn(id, null, columnName, delta);
                 });
-            } else appDdlObjectTableWriter.adjustPlatformColumn(objectType, objectId, value, columnName, delta);
+            } else table.adjustPlatformColumn(objectId, value, columnName, delta);
         }
     }
 
@@ -117,23 +120,17 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     public void writeAppDdlPlatformColumn(String objectType, String objectId, Object value,
                                           String columnName, Object columnValue) {
-        if (appDdlObjectTableWriter != null) {
-            appDdlObjectTableWriter.writePlatformColumn(objectType, objectId, value, columnName, columnValue);
-        }
+        if (mapped(objectType)) ops(objectType).writePlatformColumn(objectId, value, columnName, columnValue);
     }
 
     public Optional<Object> readAppDdlPlatformColumn(String objectType, Object value, String columnName) {
-        if (appDdlObjectTableReader == null) {
-            return Optional.empty();
-        }
-        return appDdlObjectTableReader.readPlatformColumn(objectType, value, columnName);
+        if (!mapped(objectType)) return Optional.empty();
+        return ops(objectType).readPlatformColumn(value, columnName);
     }
 
     public Optional<Object> readAppDdlPlatformColumnByObjectId(String objectType, String objectId, String columnName) {
-        if (appDdlObjectTableReader == null) {
-            return Optional.empty();
-        }
-        return appDdlObjectTableReader.readPlatformColumnByObjectId(objectType, objectId, columnName);
+        if (!mapped(objectType)) return Optional.empty();
+        return ops(objectType).readPlatformColumnByObjectId(objectId, columnName);
     }
 
     @Override
@@ -144,21 +141,21 @@ public class JdbcObjectRepository implements ObjectRepository {
             return;
         }
         executeInTransaction(() -> {
-            var table = appDdlCatalog.tableForBusinessType(objectType).orElseThrow();
+            var table = ops(objectType);
             Object facts = ordinary(value);
-            String id = appDdlObjectTableWriter.physicalId(table, objectId, facts);
+            String id = table.physicalId(objectId, facts);
             if (table.versioned()) {
                 // Version column (default): one statement that overwrites under the row lock and bumps the version.
-                if (!appDdlObjectTableWriter.updateVersioned(table, id, facts, null)) appDdlObjectTableWriter.insert(table, id, facts, false);
+                if (!table.updateVersioned(id, facts, null)) table.insert(id, facts, false);
                 saveRoleRelationships(objectType, id, value);
                 return;
             }
             var row = physicalRow(objectType, id, true);
             if (row.isPresent()) {
                 store.find(objectType, id).ifPresent(stored ->
-                        appDdlObjectTableWriter.verifyImage(table, storedFacts(stored), row.get().columns()));
-                appDdlObjectTableWriter.saveLocked(objectType, id, facts, row.get().columns());
-            } else appDdlObjectTableWriter.insert(table, id, facts, false);
+                        table.verifyImage(storedFacts(stored), row.get().columns()));
+                table.saveLocked(id, facts, row.get().columns());
+            } else table.insert(id, facts, false);
             store.save(objectType, id, facts);
             saveRoleRelationships(objectType, id, value);
         });
@@ -183,8 +180,8 @@ public class JdbcObjectRepository implements ObjectRepository {
         Object facts = ordinary(value);
         boolean inserted;
         if (mapped(objectType)) {
-            var table = appDdlCatalog.tableForBusinessType(objectType).orElseThrow();
-            inserted = appDdlObjectTableWriter.insert(table, objectId, facts, ifAbsent);
+            var table = ops(objectType);
+            inserted = table.insert(objectId, facts, ifAbsent);
             if (inserted && !table.versioned()) store.save(objectType, objectId, facts);
         } else if (ifAbsent) inserted = store.insertIfAbsent(objectType, objectId, facts);
         else {
@@ -194,7 +191,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         if (inserted) {
             saveRoleRelationships(objectType,objectId,value);
             if (quantumFacts != null) quantumFacts.initialize(objectType, objectId, value);
-            if (mapped(objectType) && appDdlCatalog.tableForBusinessType(objectType).orElseThrow().versioned())
+            if (mapped(objectType) && ops(objectType).versioned())
                 RepositoryParticipantSnapshots.loaded(value, this, new ObjectSnapshot(objectType, objectId, null, null, "0"));
             else store.find(objectType, objectId).ifPresent(snapshot -> RepositoryParticipantSnapshots.loaded(value, this, snapshot));
             acknowledgeAfterCommit(value);
@@ -226,23 +223,23 @@ public class JdbcObjectRepository implements ObjectRepository {
         if (!mapped(type)) return revision;
         verifyWriteTransaction();
         // A version-column table needs no lock read: the conditional update is the compare-and-set and takes the lock.
-        if (appDdlCatalog.tableForBusinessType(type).orElseThrow().versioned()) return revision;
+        var table = ops(type);
+        if (table.versioned()) return revision;
         var row = physicalRow(type, id, true).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
-        var table = appDdlCatalog.tableForBusinessType(type).orElseThrow();
         if (revision != null && !revision.equals(row.revision())) throw new IllegalStateException("PERSISTENCE_VERSION_CONFLICT");
         var stored = store.find(type, id);
         if (stored.isPresent()) {
-            appDdlObjectTableWriter.verifyImage(table, storedFacts(stored.get()), row.columns());
+            table.verifyImage(storedFacts(stored.get()), row.columns());
             return revision;
         }
         // A first writer must also protect the interval between its revision-zero read and this lock.
         Object previous;
         if (revision != null) {
             previous = ordinary(RepositoryParticipantSnapshots.require(value));
-            appDdlObjectTableWriter.verifyImage(table, previous, row.columns());
+            table.verifyImage(previous, row.columns());
         } else {
-            Object baseline = appDdlObjectTableReader.newInstance(value.getClass());
-            appDdlObjectTableReader.populate(table, row, baseline);
+            Object baseline = table.create();
+            table.populate(row, baseline);
             previous = ordinary(baseline);
         }
         store.insert(type, id, previous);
@@ -251,19 +248,19 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     private String persistUpdate(String objectType,String objectId,Object value,String revision) {
         revision = prepareMappedUpdate(objectType, objectId, value, revision);
-        if (mapped(objectType) && appDdlCatalog.tableForBusinessType(objectType).orElseThrow().versioned())
+        if (mapped(objectType) && ops(objectType).versioned())
             return persistVersionedUpdate(objectType, objectId, value, revision);
         Object facts = ordinary(value);
         var selectedFields = com.servpp.service.technical.UpdateFieldPlans.fields(value);
         if (selectedFields.isPresent()) {
             var stored = store.find(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
             var patch = ParticipantUpdatePatch.create(facts,stored,selectedFields.get(),objectMapper);
-            if (appDdlObjectTableWriter != null) {
-                try { appDdlObjectTableWriter.validateUpdateIdentity(objectType,objectMapper.readerFor(Object.class).with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(stored.payloadJson()),patch.facts()); }
+            if (mapped(objectType)) {
+                try { ops(objectType).validateUpdateIdentity(objectMapper.readerFor(Object.class).with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(stored.payloadJson()),patch.facts()); }
                 catch (java.io.IOException failure) { throw new IllegalStateException("PERSISTENCE_PATCH_INVALID",failure); }
             }
             String next = writeRevision(objectType,objectId,patch.facts(),revision);
-            if (appDdlObjectTableWriter != null) appDdlObjectTableWriter.updateChanged(objectType,objectId,patch.facts(),patch.paths());
+            if (mapped(objectType)) ops(objectType).updateChanged(objectId,patch.facts(),patch.paths(),null);
             com.servpp.service.jdbc.JdbcTransactionScope.afterCommit(store.getDataSource(),
                     com.servpp.service.runtime.PropertyChanges.acknowledgement(value));
             return next;
@@ -284,35 +281,35 @@ public class JdbcObjectRepository implements ObjectRepository {
         long next;
         if (selectedFields.isPresent()) {
             var patch = ParticipantUpdatePatch.create(facts, new ObjectSnapshot(objectType, objectId, "{}", null, revision), selectedFields.get(), objectMapper);
-            appDdlObjectTableWriter.validateVersionedIdentity(objectType, objectId, patch.facts());
-            next = appDdlObjectTableWriter.updateChanged(objectType, objectId, patch.facts(), patch.paths(), expected);
+            ops(objectType).validateVersionedIdentity(objectId, patch.facts());
+            next = ops(objectType).updateChanged(objectId, patch.facts(), patch.paths(), expected);
             com.servpp.service.jdbc.JdbcTransactionScope.afterCommit(store.getDataSource(),
                     com.servpp.service.runtime.PropertyChanges.acknowledgement(value));
         } else {
-            appDdlObjectTableWriter.validateVersionedIdentity(objectType, objectId, facts);
+            ops(objectType).validateVersionedIdentity(objectId, facts);
             var fields = new java.util.LinkedHashSet<String>();
             objectMapper.valueToTree(facts).fieldNames().forEachRemaining(fields::add);
-            next = appDdlObjectTableWriter.updateChanged(objectType, objectId, facts, fields, expected);
+            next = ops(objectType).updateChanged(objectId, facts, fields, expected);
             acknowledgeAfterCommit(value);
         }
         return Long.toString(next);
     }
 
     private void validateFullUpdateIdentity(String objectType,String objectId,Object facts) {
-        if (appDdlObjectTableWriter == null) return;
+        if (!mapped(objectType)) return;
         var stored = store.find(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
         try {
             Object previous = objectMapper.readerFor(Object.class)
                     .with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(stored.payloadJson());
-            appDdlObjectTableWriter.validateUpdateIdentity(objectType,previous,facts);
+            ops(objectType).validateUpdateIdentity(previous,facts);
         } catch (java.io.IOException failure) { throw new IllegalStateException("PERSISTENCE_FACTS_INVALID",failure); }
     }
     private void updateAllMappedFacts(String objectType,String objectId,Object facts) {
-        if (appDdlObjectTableWriter == null) return;
+        if (!mapped(objectType)) return;
         var fields = new java.util.LinkedHashSet<String>();
         objectMapper.valueToTree(facts).fieldNames().forEachRemaining(fields::add);
         // Update the existing row, including explicit nulls; do not delete/reinsert identities or foreign-key targets.
-        appDdlObjectTableWriter.updateChanged(objectType,objectId,facts,fields);
+        ops(objectType).updateChanged(objectId,facts,fields,null);
     }
 
     private boolean optimisticConcurrency() {
@@ -338,11 +335,11 @@ public class JdbcObjectRepository implements ObjectRepository {
         if (mapped(objectType)) {
             verifyWriteTransaction();
             var row = physicalRow(objectType, objectId, true).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
-            var snapshot = appDdlCatalog.tableForBusinessType(objectType).orElseThrow().versioned()
+            var snapshot = ops(objectType).versioned()
                     ? Optional.<ObjectSnapshot>empty() : store.find(objectType, objectId);
             if (snapshot.isPresent()) {
                 original = storedFacts(snapshot.get());
-                appDdlObjectTableWriter.verifyImage(appDdlCatalog.tableForBusinessType(objectType).orElseThrow(), original, row.columns());
+                ops(objectType).verifyImage(original, row.columns());
                 store.delete(objectType, objectId);
             } else original = row.columns();
         } else {
@@ -351,9 +348,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             return;
         }
         if (roleRelationships != null) roleRelationships.delete(objectType,objectId);
-        if (appDdlObjectTableWriter != null) {
-            appDdlObjectTableWriter.delete(objectType, objectId, original);
-        }
+        if (mapped(objectType)) ops(objectType).delete(objectId, original);
     }
 
     @Override public void prepareUnidentifiedParticipant(String objectType,Object participant) {
@@ -372,9 +367,9 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
     @Override public void compareAndSetPlatform(String objectType,String objectId,Object value,String column,Object expectedVersion) {
         verifyWriteTransaction();
-        if (appDdlObjectTableWriter == null) throw new IllegalStateException("PLATFORM_VERSION_REQUIRES_APP_DDL");
+        if (!mapped(objectType)) throw new IllegalStateException("PLATFORM_VERSION_REQUIRES_APP_DDL");
         String revision = requiredRevision(value, objectType, objectId);
-        appDdlObjectTableWriter.compareVersion(objectType,objectId,value,column,expectedVersion);
+        ops(objectType).compareVersion(objectId,value,column,expectedVersion);
         String next = persistUpdate(objectType,objectId,value,revision);
         saveRoleRelationships(objectType,objectId,value);
         RepositoryParticipantSnapshots.advanced(value, this, objectType, objectId, next);
@@ -382,7 +377,7 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     @Override public void compareAndSet(String objectType, String objectId, Object value,
                                        String versionPath, Object expectedVersion) {
-        if (mapped(objectType) && appDdlCatalog.tableForBusinessType(objectType).orElseThrow().versioned()) {
+        if (mapped(objectType) && ops(objectType).versioned()) {
             compareAndSetVersioned(objectType, objectId, value, versionPath, expectedVersion);
             return;
         }
@@ -394,12 +389,12 @@ public class JdbcObjectRepository implements ObjectRepository {
             // Explicit APP version advancement occurs after update.before and is always persisted.
             var fields = new java.util.LinkedHashSet<>(selectedFields.get()); fields.add(versionPath);
             var patch = ParticipantUpdatePatch.create(facts,stored,fields,objectMapper);
-            if (appDdlObjectTableWriter != null) {
-                try { appDdlObjectTableWriter.validateUpdateIdentity(objectType,objectMapper.readerFor(Object.class).with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(stored.payloadJson()),patch.facts()); }
+            if (mapped(objectType)) {
+                try { ops(objectType).validateUpdateIdentity(objectMapper.readerFor(Object.class).with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(stored.payloadJson()),patch.facts()); }
                 catch (java.io.IOException failure) { throw new IllegalStateException("PERSISTENCE_PATCH_INVALID",failure); }
             }
             store.update(objectType,objectId,patch.facts(),versionPath,expectedVersion);
-            if (appDdlObjectTableWriter != null) appDdlObjectTableWriter.updateChanged(objectType,objectId,patch.facts(),patch.paths());
+            if (mapped(objectType)) ops(objectType).updateChanged(objectId,patch.facts(),patch.paths(),null);
             com.servpp.service.jdbc.JdbcTransactionScope.afterCommit(store.getDataSource(),com.servpp.service.runtime.PropertyChanges.acknowledgement(value));
             store.find(objectType,objectId).ifPresent(snapshot -> RepositoryParticipantSnapshots.advanced(value,this,objectType,objectId,snapshot.revision()));
         } else {
@@ -415,8 +410,8 @@ public class JdbcObjectRepository implements ObjectRepository {
     private void compareAndSetVersioned(String objectType, String objectId, Object value, String versionPath, Object expectedVersion) {
         verifyWriteTransaction();
         var row = physicalRow(objectType, objectId, true).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
-        var table = appDdlCatalog.tableForBusinessType(objectType).orElseThrow();
-        String column = appDdlObjectTableReader.columnForPath(table, versionPath).orElse(null);
+        var table = ops(objectType);
+        String column = table.columnForPath(versionPath).orElse(null);
         Object current = column == null ? null : row.columns().get(column);
         boolean same = current instanceof Number a && expectedVersion instanceof Number b
                 ? new BigDecimal(a.toString()).compareTo(new BigDecimal(b.toString())) == 0 : Objects.equals(current, expectedVersion);
@@ -428,13 +423,13 @@ public class JdbcObjectRepository implements ObjectRepository {
         if (selectedFields.isPresent()) {
             var fields = new java.util.LinkedHashSet<>(selectedFields.get()); fields.add(versionPath);
             var patch = ParticipantUpdatePatch.create(facts, new ObjectSnapshot(objectType, objectId, "{}", null, row.revision()), fields, objectMapper);
-            next = appDdlObjectTableWriter.updateChanged(objectType, objectId, patch.facts(), patch.paths(), expected);
+            next = table.updateChanged(objectId, patch.facts(), patch.paths(), expected);
             com.servpp.service.jdbc.JdbcTransactionScope.afterCommit(store.getDataSource(), com.servpp.service.runtime.PropertyChanges.acknowledgement(value));
             RepositoryParticipantSnapshots.advanced(value, this, objectType, objectId, Long.toString(next));
         } else {
             var names = new java.util.LinkedHashSet<String>();
             objectMapper.valueToTree(facts).fieldNames().forEachRemaining(names::add);
-            appDdlObjectTableWriter.updateChanged(objectType, objectId, facts, names, expected);
+            table.updateChanged(objectId, facts, names, expected);
             acknowledgeAfterCommit(value);
         }
         saveRoleRelationships(objectType, objectId, value);
@@ -537,15 +532,14 @@ public class JdbcObjectRepository implements ObjectRepository {
                                  boolean locked, Class<T> type) {
         if (!mapped(objectType)) return ObjectRepository.super.findWhere(objectType, predicates, limit, locked, type);
         if (locked) verifyWriteTransaction();
-        var table = appDdlCatalog.tableForBusinessType(objectType).orElseThrow();
-        return appDdlObjectTableReader.rowsWhere(table, store.getTableName(), predicates, limit, locked)
+        return ops(objectType).rowsWhere(store.getTableName(), predicates, limit, locked)
                 .stream().map(row -> materialize(objectType, row, type)).toList();
     }
 
     @Override
     public <T> Optional<T> findUniqueBy(String objectType, List<String> paths, List<?> values, Class<T> type,
                                         String rejectionCode, boolean locked) {
-        if (appDdlObjectTableReader == null) throw new IllegalStateException("Unique reads require mapped APP columns");
+        if (tables.isEmpty()) throw new IllegalStateException("Unique reads require mapped APP columns");
         if (locked) verifyWriteTransaction();
         if (paths.isEmpty() || paths.size() != values.size()) throw new IllegalArgumentException("QUERY_KEY_ARITY");
         return physicalValues(objectType, paths, values, type, locked, rejectionCode).stream().findFirst();
@@ -596,15 +590,14 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     /** True when {@code type} is a version-column table and its row exists (read under lock when asked). */
     public boolean versionedRowExists(String type, String id, boolean lock) {
-        if (!mapped(type) || !appDdlCatalog.tableForBusinessType(type).orElseThrow().versioned()) return false;
+        if (!mapped(type) || !ops(type).versioned()) return false;
         return physicalRow(type, id, lock).isPresent();
     }
 
     /** Stored rows of one type for inspection: snapshot images, and the rows of a version-column table as facts. */
     public List<ObjectSnapshot> storedSnapshots(String objectType) {
-        if (mapped(objectType) && appDdlCatalog.tableForBusinessType(objectType).orElseThrow().versioned()) {
-            var table = appDdlCatalog.tableForBusinessType(objectType).orElseThrow();
-            return appDdlObjectTableReader.rows(table, store.getTableName(), List.of(), List.of(), false, null).stream()
+        if (mapped(objectType) && ops(objectType).versioned()) {
+            return ops(objectType).rows(store.getTableName(), List.of(), List.of(), false, null).stream()
                     .map(row -> new ObjectSnapshot(objectType, row.id(),
                             objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision())).toList();
         }
@@ -620,46 +613,35 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     boolean mapped(String type) {
-        return appDdlObjectTableReader != null && appDdlCatalog.tableForBusinessType(type).isPresent();
+        return tables.containsKey(type);
     }
 
-    private Optional<JdbcAppDdlObjectTableReader.PhysicalRow> physicalRow(String type, String id, boolean locked) {
-        var table = appDdlCatalog.tableForBusinessType(type).orElseThrow();
-        List<String> keys = table.primaryKeys().size() == 1 ? List.of(id)
-                : CompositeObjectId.decode(id, table.primaryKeys().size());
+    private Optional<TableOps.Row> physicalRow(String type, String id, boolean locked) {
+        var table = ops(type);
+        List<String> keys = table.keyColumns().size() == 1 ? List.of(id)
+                : CompositeObjectId.decode(id, table.keyColumns().size());
         if (keys.isEmpty()) return Optional.empty();
-        return appDdlObjectTableReader.rows(table, store.getTableName(), table.primaryKeys(), keys, locked, null)
+        return table.rows(store.getTableName(), table.keyColumns(), keys, locked, null)
                 .stream().findFirst();
     }
 
     private <T> List<T> physicalValues(String type, List<String> paths, List<?> values, Class<T> model,
                                         boolean locked, String rejection) {
-        var table = appDdlCatalog.tableForBusinessType(type).orElseThrow();
-        boolean local = paths.stream().allMatch(path -> appDdlObjectTableReader.columnForPath(table, path).isPresent());
+        var table = ops(type);
+        boolean local = paths.stream().allMatch(path -> table.columnForPath(path).isPresent());
         if (!local && rejection != null) throw new IllegalArgumentException("No mapped column for " + paths);
-        var rows = appDdlObjectTableReader.rows(table, store.getTableName(), local ? paths : List.of(),
+        var rows = table.rows(store.getTableName(), local ? paths : List.of(),
                 local ? values : List.of(), locked, rejection);
         return rows.stream().map(row -> materialize(type, row, model))
                 .filter(value -> local || pathsMatch(completeQueryFacts(type, value, paths), paths, values)).toList();
     }
 
-    private java.util.Map<String,Object> physicalFacts(String type, JdbcAppDdlObjectTableReader.PhysicalRow row) {
-        var table = appDdlCatalog.tableForBusinessType(type).orElseThrow();
-        var facts = new java.util.LinkedHashMap<String,Object>();
-        for (var column : table.columns()) {
-            if (!column.objectBacked()) continue;
-            Object value = row.columns().get(column.name());
-            if (value != null && column.json(table)) {
-                try { value = ParticipantStoredIdentities.encoded(objectMapper, (String)value); }
-                catch (java.io.IOException failure) { throw new IllegalStateException("PERSISTENCE_FACTS_INVALID", failure); }
-            }
-            facts.put(column.name(), value);
-        }
-        return facts;
+    private java.util.Map<String,Object> physicalFacts(String type, TableOps.Row row) {
+        return ops(type).physicalFacts(row, objectMapper);
     }
 
-    private <T> T materialize(String type, JdbcAppDdlObjectTableReader.PhysicalRow row, Class<T> model) {
-        if (model.isRecord() || model == Object.class || java.util.Map.class.isAssignableFrom(model)) {
+    private <T> T materialize(String type, TableOps.Row row, Class<T> model) {
+        if (model != ops(type).modelClass()) {
             var facts = physicalFacts(type, row);
             if (model.isRecord()) {
                 var fields = java.util.Arrays.stream(model.getRecordComponents()).map(java.lang.reflect.RecordComponent::getName)
@@ -670,17 +652,40 @@ public class JdbcObjectRepository implements ObjectRepository {
             finishRead(type, row, value);
             return value;
         }
-        T target = appDdlObjectTableReader.newInstance(model);
+        T target = model.cast(ops(type).create());
         populate(type, row, target);
         return target;
     }
 
-    private void populate(String type, JdbcAppDdlObjectTableReader.PhysicalRow row, Object target) {
-        appDdlObjectTableReader.populate(appDdlCatalog.tableForBusinessType(type).orElseThrow(), row, target);
+    private void populate(String type, TableOps.Row row, Object target) {
+        var table = ops(type);
+        if (table.modelClass().isInstance(target)) table.populate(row, target);
+        else populateForeign(table, row, target);
         finishRead(type, row, target);
     }
 
-    private void finishRead(String type, JdbcAppDdlObjectTableReader.PhysicalRow row, Object target) {
+    /** A model of another class than the table's own (another domain's view of the same business type): its facts by name. */
+    private void populateForeign(TableOps table, TableOps.Row row, Object target) {
+        var nested = new java.util.LinkedHashMap<String,Object>();
+        for (var fact : table.physicalFacts(row, objectMapper).entrySet()) {
+            if (fact.getValue() == null) continue;
+            java.util.Map<String,Object> level = nested;
+            String[] segments = fact.getKey().split("_");
+            for (int i = 0; i < segments.length - 1; i++) {
+                Object next = level.computeIfAbsent(segments[i], key -> new java.util.LinkedHashMap<String,Object>());
+                if (!(next instanceof java.util.Map<?,?>)) { level = null; break; }
+                @SuppressWarnings("unchecked") var map = (java.util.Map<String,Object>) next;
+                level = map;
+            }
+            if (level != null) level.put(segments[segments.length - 1], fact.getValue());
+        }
+        try {
+            objectMapper.copy().configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                    .readerForUpdating(target).readValue(objectMapper.writeValueAsString(nested));
+        } catch (java.io.IOException failure) { throw new IllegalStateException("PERSISTENCE_FACTS_INVALID", failure); }
+    }
+
+    private void finishRead(String type, TableOps.Row row, Object target) {
         if (row.id() != null) RepositoryParticipantSnapshots.attachIdentity(target, type, row.id());
         var evidence = new ObjectSnapshot(type, row.id(), null, null, row.revision());
         if (quantumFacts != null) quantumFacts.hydrate(type, row.id(), target, true);
@@ -688,13 +693,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         com.servpp.service.runtime.ParticipantRelationshipQueries.complete(target,appDdlCatalog);
         com.servpp.service.runtime.PropertyChanges.clean(target);
         if (row.id() != null) {
-            var platform = new java.util.HashMap<String,Object>();
-            for (var column : appDdlCatalog.tableForBusinessType(type).orElseThrow().columns()) {
-                Object value = row.columns().get(column.name());
-                if (value != null && !column.objectBacked() && !column.name().startsWith("spp_performer_"))
-                    platform.put(column.name(), value);
-            }
-            RepositoryParticipantSnapshots.loaded(target, this, evidence, platform);
+            RepositoryParticipantSnapshots.loaded(target, this, evidence, ops(type).platformColumns(row));
         }
     }
 
@@ -707,10 +706,10 @@ public class JdbcObjectRepository implements ObjectRepository {
     @Override
     public <T> boolean hydrateIfPresent(String objectType, String objectId, T target) {
         if (mapped(objectType)) {
-            var table = appDdlCatalog.tableForBusinessType(objectType).orElseThrow();
-            var key = appDdlObjectTableReader.keyPredicate(table, objectId, target);
+            var table = ops(objectType);
+            var key = table.keyPredicate(objectId, target);
             if (key.values().isEmpty()) return false;
-            var rows = appDdlObjectTableReader.rows(table, store.getTableName(), key.columns(), key.values(), false, null);
+            var rows = table.rows(store.getTableName(), key.columns(), key.values(), false, null);
             if (rows.size() > 1) throw new IllegalStateException("APP DDL table " + table.name()
                     + " has multiple rows for " + key.columns() + ".");
             if (rows.isEmpty()) return false;

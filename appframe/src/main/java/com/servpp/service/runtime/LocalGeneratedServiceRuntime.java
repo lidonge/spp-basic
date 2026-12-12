@@ -8777,6 +8777,9 @@ public class LocalGeneratedServiceRuntime {
             ObjectRepository repository = generatedServiceRuntime.getRepository();
             if (repository instanceof JdbcObjectRepository jdbcObjectRepository) {
                 jdbcObjectRepository.useAppDdlCatalog(appDdlCatalog);
+                var generated = new java.util.ArrayList<com.servpp.service.repository.TableOps>();
+                generated.addAll(com.servpp.service.repository.TableRegistry.load(Thread.currentThread().getContextClassLoader()));
+                jdbcObjectRepository.useTables(generated);
                 jdbcObjectRepository.useNativeUpdateExecutor(com.servpp.service.repository.NativeUpdateExecutor.load(
                         PhysicalRuntimeCatalog.resolveConfigValue(config.getOrDefault("nativeUpdateExecutor","")),
                         Thread.currentThread().getContextClassLoader()));
