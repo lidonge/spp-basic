@@ -25,6 +25,17 @@ one class. `SppService`/`SppDomain` keep only the mustache hook getters, as one-
 | S7 bootstrap/catalog | `AppWiringEmit` | `<App>Application` emission (see §3); `OpenApiGenerator` properties-catalog emission (lines ~366-870) moves here when S7 replaces it |
 | S8 spptest/examples | `TestEmit` | `.spptest` → JUnit emission, generated provider fakes, fault injection classes |
 
+C0 move (done): 198 methods moved out of `SppService` into the six `*Emit` classes as `public static` methods taking
+`SppService self` first (generated sources byte-identical on petstore, bank-deposit, custom-services, tutorial,
+credit card, CardDemo — 6,834 files, `diff -r` = 0). `SppService` keeps one-line delegating getters for every hook
+and for helpers still called by model code. To make the move mechanical, the model state the emitters read was made
+`public` (fields such as `serviceBody`, `scopeItem`, `declaringDomain`, `playQueries`, `directPlanSteps`) together
+with `PlayCodeBinding`, `SppService.PlayQuery`, `SppService.DirectPlan` fields, `UnusedParticipantWarnings.expression`
+and `SppDomain.retirementScope`. Slices may move emitter-only state (e.g. the straight/direct caches, owned by S2)
+into their class. `SppDomain` holds validation only; the domain-level runtime catalog is emitted by
+`generator/.../OpenApiGenerator` (properties, lines ~366-870), owned by S7 (`AppWiringEmit` lives in `lang` and
+cannot reference the generator module; S7 moves what it needs).
+
 Conflict rule: edit only your class and the template placeholders of your hooks. Adding a hook = one new one-line
 getter in `SppService` (append it next to its siblings) plus your placeholder in the template; that is the only
 allowed shared-file edit and it is additive. Generator-module templates (`generator/src/main/resources/*.mustache`)
