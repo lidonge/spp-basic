@@ -132,12 +132,19 @@ public final class AppWiringEmit {
         for (var unit : domains) for (var service : unit.services())
             nodes.put(unit.domain().getName() + "." + service.getName(), new Node(unit.domain().getName(), service));
         for (var node : nodes.values()) {
-            for (var field : node.service.getSppFieldList()) {
-                if (field.getType() == null || field.getType().getName() == null) continue;
-                var dependency = nodes.get(node.domain + "." + field.getType().getName());
+            // Constructor parameter order: a scenario's callee fields; an atomic service's calculate callees.
+            var callees = new ArrayList<String>();
+            if (node.service instanceof com.servpp.lang.models.SppScenario) {
+                for (var field : node.service.getSppFieldList())
+                    if (field.getType() != null && field.getType().getName() != null) callees.add(node.domain + "." + field.getType().getName());
+            } else {
+                for (var callee : calculationCalls(node.service).values()) callees.add(callee.getDomainName() + "." + callee.getName());
+            }
+            for (String callee : callees) {
+                var dependency = nodes.get(callee);
                 if (dependency == null)
                     problems.add("SPP_APP_WIRING: " + node.domain + "." + node.service.getFuncName() + " calls "
-                            + field.getType().getName() + " that has no generated service in the application (remote or non-local call)");
+                            + callee + " that has no generated service in the application (remote or non-local call)");
                 else node.dependencies.add(dependency);
             }
         }
@@ -318,23 +325,60 @@ public final class AppWiringEmit {
     }
     public static String pascal(String value) { return cap(camel(value)); }
 
-    /** The constructor-injected form of a generated scenario service: its callees are parameters wired by the application class. */
-    public static String addInjectedConstructor(String rendered, SppClass service) {
+    /**
+     * The callee fields of a generated scenario service and its only constructor: every callee is a final field the
+     * generated application class passes in, in declaration order. Nothing is looked up.
+     */
+    public static String injectedConstructor(SppClass service) {
         var fields = service.getSppFieldList().stream()
                 .filter(field -> field.getType() != null && field.getType().getName() != null).toList();
-        if (fields.isEmpty()) return rendered;
-        String head = "    public Simple" + service.getName() + "() {";
-        int start = rendered.indexOf(head);
-        if (start < 0) throw new IllegalStateException("Generated service " + service.getName() + " has no container constructor");
-        int end = rendered.indexOf("\n    }\n", start);
-        if (end < 0) throw new IllegalStateException("Generated service " + service.getName() + " has an unterminated constructor");
-        end += "\n    }\n".length();
-        String parameters = fields.stream().map(field -> "final " + field.getType().getName() + " " + field.getName())
-                .collect(Collectors.joining(", "));
-        var body = new StringBuilder("    /** Constructor injection used by the generated application class; the no-argument constructor serves the service container. */\n");
-        body.append("    public Simple").append(service.getName()).append('(').append(parameters).append(") {\n");
-        for (var field : fields) body.append("        this.").append(field.getName()).append(" = ").append(field.getName()).append(";\n");
-        body.append("    }\n");
-        return rendered.substring(0, end) + body + rendered.substring(end);
+        var out = new StringBuilder();
+        for (var field : fields)
+            out.append("    private final ").append(field.getType().getName()).append(' ').append(field.getName()).append(";\n");
+        out.append("    public Simple").append(service.getName()).append('(')
+                .append(fields.stream().map(field -> "final " + field.getType().getName() + " " + field.getName())
+                        .collect(Collectors.joining(", ")))
+                .append(") {\n");
+        for (var field : fields) out.append("        this.").append(field.getName()).append(" = ").append(field.getName()).append(";\n");
+        return out.append("    }").toString();
+    }
+
+    /** The field of a generated atomic service that holds the calculate it calls by {@code name}. */
+    public static String calculationField(String name) { return "$calc_" + name; }
+
+    /** The calculates a generated atomic service calls, by call name, in first-call order. */
+    public static Map<String, SppService> calculationCalls(SppService service) {
+        var calls = new LinkedHashMap<String, SppService>();
+        collectCalculationCalls(service.getDeclaredJavaStatements(), calls);
+        collectCalculationCalls(service.getJavaStatements(), calls);
+        return calls;
+    }
+
+    private static void collectCalculationCalls(List<com.servpp.lang.models.app.expr.IJavaStatement> statements, Map<String, SppService> calls) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            if (statement instanceof com.servpp.lang.models.app.expr.CalculationServiceCall call && call.callee != null)
+                calls.putIfAbsent(call.name, call.callee);
+            else if (statement instanceof com.servpp.lang.models.app.expr.CalculationControl control) collectCalculationCalls(control.children(), calls);
+            else if (statement instanceof com.servpp.lang.models.app.expr.CalculationRule rule) {
+                collectCalculationCalls(rule.getWhenTrue(), calls); collectCalculationCalls(rule.getWhenFalse(), calls);
+            }
+        }
+    }
+
+    /** Final fields and constructor of a generated atomic service for the calculates it calls; empty when it calls none. */
+    public static String calculationCallees(SppService service) {
+        var calls = calculationCalls(service);
+        if (calls.isEmpty()) return "";
+        var out = new StringBuilder();
+        var parameters = new ArrayList<String>();
+        calls.forEach((name, callee) -> {
+            String type = callee.getBasePackage() + "." + callee.getDomainName() + ".handler." + callee.getName();
+            out.append("    private final ").append(type).append(' ').append(calculationField(name)).append(";\n");
+            parameters.add("final " + type + " " + calculationField(name));
+        });
+        out.append("    public Simple").append(service.getName()).append('(').append(String.join(", ", parameters)).append(") {\n");
+        for (String name : calls.keySet()) out.append("        this.").append(calculationField(name)).append(" = ").append(calculationField(name)).append(";\n");
+        return out.append("    }\n").toString();
     }
 }

@@ -105,7 +105,7 @@ Per-request data handling (allowed): numeric/date/text/JSON functions, the `Loca
 See `lang/src/main/java/com/servpp/lang/emit/native_/package-info.java`. One emitted class per application:
 builds the PHY `DataSource` (pooled: `PooledJdbcConnections` / `DriverManagerJdbcDataSource` with PHY values as
 literals), constructs spp.lib stores, constructs every service in dependency order passing callees and bound
-technical services through constructors, registers HTTP routes on `GeneratedWebServer`, and runs the emitted
+technical services through constructors, registers typed HTTP routes on `HttpRouteServer`, and runs the emitted
 `schema.sql`. Until S7 lands, slices keep the existing service constructors working (the old container may still
 construct services); new constructor parameters must also be reachable by the old construction path or be added by
 S7 — say which in your PR.
@@ -123,7 +123,8 @@ S7 — say which in your PR.
 * Per-request helpers: `numeric/*`, `SppText`, `SppDates`, `BusinessChecks` (result recording only),
   `TransactionOutcomes`/`ScenarioCommitEvidence` (evidence recording), `trace/*` data collection,
   `BusinessTransactionRejection` and the other rejection exception types.
-* OSS adapters: `runtime/HttpRouteServer` (JDK HttpServer over emitted typed routes; `GeneratedWebServer` is deleted), JDK HttpClient adapters, Seata/DTM clients.
+* OSS adapters: `runtime/HttpRouteServer` (thin JDK HttpServer adapter over the typed routes the generated
+  `<App>Application` builds; `GeneratedWebServer` is deleted, not retained), JDK HttpClient adapters, Seata/DTM clients.
 
 Everything else in `appframe/src/main` is generic layer to delete (baseline 82,859 lines; target ~7,000).
 

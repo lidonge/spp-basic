@@ -1161,10 +1161,9 @@ public class SppService extends SppClass{
             value = "com.servpp.service.repository.BlankReadKeys.execute(" + participant + ", java.util.Set.of("
                     + paths + "), () -> " + value + ")";
         }
-        String site=getDomainName()+"."+getFuncName()+":"+call.getInvocationOrdinal();
         var keys = call.getBoundReadKeys();
-        var invocation = new StringBuilder("com.servpp.service.runtime.DomainServiceRouter.atCallSite(\"")
-                .append(site).append("\", () -> { ");
+        // Every call is local (Community): the call is a plain block, no call-site routing (NGR S7).
+        var invocation = new StringBuilder("{ ");
         var position = sourceOf(call);
         if (position != null) invocation.append("com.servpp.service.trace.ExecutionTrace.at(\"")
                 .append(position.id()).append("\", () -> { ");
@@ -1198,7 +1197,7 @@ public class SppService extends SppClass{
         invocation.append(value).append("; ");
         appendReadKeys(invocation, keys, true);
         if (position != null) invocation.append("}); ");
-        return invocation.append("})").toString();
+        return invocation.append("}").toString();
     }
 
     private void appendReadKeys(StringBuilder java, List<SppServiceCall.BoundReadKey> keys, boolean restore) {
@@ -1730,6 +1729,11 @@ public class SppService extends SppClass{
     private record StraightCalc(String field, String simple, String arguments, String service, String resource) { }
     private record StraightWrite(String argument, String entity, String tableClass, String service, String resource) { }
     private record StraightIf(String condition, List<Object> then, List<Object> otherwise) { }
+
+    /** Callee fields and the constructor the generated application class wires them through (NGR S7). */
+    public String getInjectedConstructorJava() { return com.servpp.lang.emit.native_.AppWiringEmit.injectedConstructor(this); }
+    /** The calculate callees of a generated atomic service as constructor-injected final fields (NGR S7). */
+    public String getCalculationCalleesJava() { return com.servpp.lang.emit.native_.AppWiringEmit.calculationCallees(this); }
 
     /** Generated members of the scenario class for its straight-line transactions (empty when there are none). */
     public String getStraightScenarioMembers() {

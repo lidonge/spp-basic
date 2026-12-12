@@ -36,6 +36,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
     @Autowired
     private {{defaultPersistenceClass.name}}Mapper mapper{{defaultPersistenceClass.name}};{{/defaultPersistenceClass}}
 
+{{calculationCalleesJava}}
     @Override
     public String getName() {
         return "{{deploymentServiceName}}";
