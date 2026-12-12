@@ -54,7 +54,7 @@ public final class ReviewLint {
     private static final Pattern NUMBERED = Pattern.compile("(.+?)([0-9]+)");
     private static final Pattern LEGACY = Pattern.compile("(?i).*(?:head|tail|para(?:graph)?|field|fld|detail|dtl)_?[0-9]+");
     private static final Pattern WORDS = Pattern.compile("[_$0-9]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
-    private static final Set<String> TEST_WORDS = Set.of("fixture", "fixtures", "test", "tests", "probe", "probes");
+    private static final Set<String> TEST_WORDS = Set.of("fixture", "fixtures", "test", "tests");
     private static final Set<String> ACCEPTANCE_DIRS = Set.of("acceptance", "test", "tests", "fixture", "fixtures");
 
     private static boolean acceptancePath(String path) {

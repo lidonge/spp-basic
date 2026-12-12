@@ -84,4 +84,20 @@ public class BlankLiteralTest {
         var call = (SppServiceCall) block.getExecuteCallList().get(0);
         assertEquals("(String) null", call.getBoundReadKeys().get(0).javaValue());
     }
+
+    @Test public void blankIsAllowedAsATernaryBranchOfAnAssignment() throws Exception {
+        var body = """
+                atomic calculate mark(Note n) {
+                    n.code = n.present ? n.memo : BLANK;
+                    n.flag = n.count > 1 ? BLANK : n.count > 0 ? (BLANK) : "AB";
+                }
+                """;
+        var java = generated(compile(body, "blank NOTES { read: spaces; write: spaces; }"));
+        assertTrue(java, java.contains("n.setCode(\" \".repeat(8))"));
+        assertTrue(java, java.contains("n.setFlag(\" \".repeat(3))"));
+        assertTrue(java, java.contains("n.setFlag(\"AB\")"));
+        // a ternary that is not assigned still has no field to give BLANK its meaning
+        var domain = compile("atomic calculate mark(Note n) { n.count = (n.present ? BLANK : n.memo).length; }", "");
+        assertTrue(domain.validateAppDeclarations().stream().anyMatch(error -> error.contains("BLANK")));
+    }
 }

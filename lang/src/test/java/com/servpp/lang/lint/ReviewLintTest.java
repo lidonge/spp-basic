@@ -129,11 +129,11 @@ public class ReviewLintTest {
 
     @Test public void productionTestWordsRespectIdentifierAndPathBoundaries() {
         String declarations = """
-                Role SettlementFixture { String probeId; String latestQuote; String contestant; }
+                Role SettlementFixture { String fixtureId; String probe; String probes; String latestQuote; String contestant; }
                 const int TEST_LIMIT = 4;
                 Scenario testSettlement(SettlementFixture request) { }
                 """;
-        assertEquals(List.of("SettlementFixture", "probeId", "TEST_LIMIT", "testSettlement"),
+        assertEquals(List.of("SettlementFixture", "fixtureId", "TEST_LIMIT", "testSettlement"),
                 tokens(run(source("file:///project/latest/src/main/settle.spp", declarations)), "SPP_TEST_NAME"));
         for (String path : List.of("file:///project/acceptance/settle.spp", "src\\test\\spp\\settle.spp"))
             assertTrue(tokens(run(source(path, declarations)), "SPP_TEST_NAME").isEmpty());
