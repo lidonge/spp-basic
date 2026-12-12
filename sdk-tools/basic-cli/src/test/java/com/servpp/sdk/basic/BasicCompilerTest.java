@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.sdk.CompilationException;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.repository.JdbcAppDdlSchemaManager;
 import com.servpp.service.runtime.AppDdlCatalog;
 import java.nio.file.Files;
 import java.nio.file.Path;

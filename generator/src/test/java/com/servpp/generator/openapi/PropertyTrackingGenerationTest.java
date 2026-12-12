@@ -63,7 +63,7 @@ public class PropertyTrackingGenerationTest {
             Class<?> type=loader.loadClass("generated.shop.model.Account");
             assertEquals(tracking,ChangeTrackedParticipant.class.isAssignableFrom(type));
             var mapper=new ObjectMapper(); var ds=new JdbcDataSource();ds.setURL("jdbc:h2:mem:"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
-            var catalog=AppDdlCatalog.fromProperties(properties);new JdbcAppDdlSchemaManager(ds).ensureTables(catalog);
+            var catalog=AppDdlCatalog.fromProperties(properties);try (var c = ds.getConnection(); var st = c.createStatement()) { for (var t : catalog.tables()) for (String d : com.servpp.generator.RepositoryDdl.statements(t, catalog)) st.execute(d); }
             var repository=new JdbcObjectRepository(new JdbcObjectSnapshotStore(ds,value->mapper.valueToTree(value).toString()),mapper).useAppDdlCatalog(catalog);
             Object account=type.getConstructor().newInstance();
             type.getMethod("setAccountNumber",String.class).invoke(account,"A");type.getMethod("name",String.class).invoke(account,"old");

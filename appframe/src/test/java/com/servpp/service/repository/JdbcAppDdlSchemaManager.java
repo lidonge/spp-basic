@@ -11,6 +11,7 @@ import javax.sql.DataSource;
 
 import com.servpp.service.runtime.AppDdlCatalog;
 
+/** Test fixture: the schema of an ad hoc APP catalog (production tables carry their emitted DDL, see TableOps#ddl). */
 public class JdbcAppDdlSchemaManager {
     private final DataSource dataSource;
 
@@ -33,7 +34,13 @@ public class JdbcAppDdlSchemaManager {
                     statement.execute(indexSql);
                 }
             }
-            JdbcRoleRelationshipStore.ensureTables(connection,catalog);
+            for (var role : catalog.roleStorage().values()) {
+                if (role.performerTable().isBlank()) continue;
+                statement.execute(SqlDialect.adapt(connection, "create table if not exists " + role.performerTable()
+                        + " (role_type varchar(255) not null, role_id varchar(2048) not null,"
+                        + " performer_type varchar(255) not null, performer_key clob not null,"
+                        + " primary key(role_type, role_id, performer_type))"));
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot create APP DDL repository tables", e);
         }

@@ -373,4 +373,34 @@ public final class RepoEmit {
 
     /** The generated class of the stored form of an APP table (generator and runtime agree on this name). */
     public static String tableClassName(String businessType) { return businessType + "Table"; }
+
+    /** The generated list of a domain's APP tables, {@code <basePackage>.<domain>.repo.<Domain>Tables} (written for every domain). */
+    public static String tablesClassName(String domain, String basePackage) {
+        String simple = domain.isEmpty() ? domain : Character.toUpperCase(domain.charAt(0)) + domain.substring(1);
+        return basePackage + "." + domain + ".repo." + simple + "Tables";
+    }
+
+    /**
+     * The wiring statement of a domain's APP tables for {@code <App>Application} (S7 emits it right after the repository is
+     * constructed): {@code <repositoryExpr>.useTables(new <Domain>Tables().tables());}. The tables carry their DDL, so the
+     * same list also creates the schema ({@code JdbcAppDdlSchemaManager.ensureTables(dataSource, tables)}).
+     */
+    public static String applicationTablesStatement(com.servpp.lang.models.SppDomain domain, String basePackage, String repositoryExpr) {
+        return repositoryExpr + ".useTables(new " + tablesClassName(domain.getName(), basePackage) + "().tables());";
+    }
+
+    /**
+     * The whole repository wiring of an application's domains for {@code <App>Application}: gathers every domain's
+     * generated tables, creates their schema from the emitted DDL on {@code dataSourceExpr}, and hands them to the
+     * repository {@code repositoryExpr} (already constructed). Statements are separated by new lines.
+     */
+    public static String applicationRepositoryStatements(java.util.List<com.servpp.lang.models.SppDomain> domains, String basePackage,
+                                                         String dataSourceExpr, String repositoryExpr) {
+        var j = new StringBuilder("var $sppTables = new java.util.ArrayList<com.servpp.service.repository.TableOps>();\n");
+        for (var domain : domains)
+            j.append("$sppTables.addAll(new ").append(tablesClassName(domain.getName(), basePackage)).append("().tables());\n");
+        j.append("com.servpp.service.repository.TableOps.createTables(").append(dataSourceExpr).append(", $sppTables);\n");
+        j.append(repositoryExpr).append(".useTables($sppTables);\n");
+        return j.toString();
+    }
 }

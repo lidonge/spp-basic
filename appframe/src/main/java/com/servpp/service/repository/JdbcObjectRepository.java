@@ -23,13 +23,13 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     public JdbcObjectRepository useNativeUpdateExecutor(NativeUpdateExecutor executor) {
         nativeUpdates = Objects.requireNonNull(executor);
-        tables.values().forEach(table -> table.attach(store.getDataSource(), nativeUpdates));
+        tables.values().forEach(table -> table.attach(store.getDataSource(), nativeUpdates, store.getTableName()));
         return this;
     }
 
     /** The generated stored forms of the APP tables this repository serves (one per business type). */
     public JdbcObjectRepository useTables(java.util.Collection<? extends TableOps> stored) {
-        for (TableOps table : stored) tables.put(table.businessType(), table.attach(store.getDataSource(), nativeUpdates));
+        for (TableOps table : stored) tables.put(table.businessType(), table.attach(store.getDataSource(), nativeUpdates, store.getTableName()));
         return this;
     }
 
@@ -597,7 +597,7 @@ public class JdbcObjectRepository implements ObjectRepository {
     /** Stored rows of one type for inspection: snapshot images, and the rows of a version-column table as facts. */
     public List<ObjectSnapshot> storedSnapshots(String objectType) {
         if (mapped(objectType) && ops(objectType).versioned()) {
-            return ops(objectType).rows(store.getTableName(), List.of(), List.of(), false, null).stream()
+            return ops(objectType).allRows().stream()
                     .map(row -> new ObjectSnapshot(objectType, row.id(),
                             objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision())).toList();
         }
@@ -621,8 +621,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         List<String> keys = table.keyColumns().size() == 1 ? List.of(id)
                 : CompositeObjectId.decode(id, table.keyColumns().size());
         if (keys.isEmpty()) return Optional.empty();
-        return table.rows(store.getTableName(), table.keyColumns(), keys, locked, null)
-                .stream().findFirst();
+        return table.rowsByKey(keys, locked).stream().findFirst();
     }
 
     private <T> List<T> physicalValues(String type, List<String> paths, List<?> values, Class<T> model,
@@ -630,8 +629,8 @@ public class JdbcObjectRepository implements ObjectRepository {
         var table = ops(type);
         boolean local = paths.stream().allMatch(path -> table.columnForPath(path).isPresent());
         if (!local && rejection != null) throw new IllegalArgumentException("No mapped column for " + paths);
-        var rows = table.rows(store.getTableName(), local ? paths : List.of(),
-                local ? values : List.of(), locked, rejection);
+        var rows = paths.isEmpty() && !locked && rejection == null ? table.allRows()
+                : table.rows(store.getTableName(), local ? paths : List.of(), local ? values : List.of(), locked, rejection);
         return rows.stream().map(row -> materialize(type, row, model))
                 .filter(value -> local || pathsMatch(completeQueryFacts(type, value, paths), paths, values)).toList();
     }

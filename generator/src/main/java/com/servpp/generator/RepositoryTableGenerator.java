@@ -44,7 +44,7 @@ public final class RepositoryTableGenerator {
         for (AppDdlCatalog.Table table : catalog.tables()) {
             SppClass entity = entities.get(table.name());
             String className = RepoEmit.tableClassName(table.businessType());
-            String source = new Emission(pkg, model, catalog, table, entity, className, owners).source();
+            String source = new Emission(pkg, model, catalog, table, entity, className, owners, domain).source();
             Files.writeString(new File(dir, className + ".java").toPath(), source, StandardCharsets.UTF_8);
             classNames.add(className);
         }
@@ -70,7 +70,7 @@ public final class RepositoryTableGenerator {
     }
 
     static String str(String value) {
-        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\"";
     }
 
     static String norm(String value) {
@@ -86,12 +86,13 @@ public final class RepositoryTableGenerator {
         private final AppDdlCatalog.Table table;
         private final SppClass entity;
         private final List<String> owners;
+        private final SppDomain domain;
         private final StringBuilder j = new StringBuilder();
 
         Emission(String pkg, String model, AppDdlCatalog catalog, AppDdlCatalog.Table table, SppClass entity, String className,
-                 List<String> owners) {
+                 List<String> owners, SppDomain domain) {
             this.pkg = pkg; this.model = model; this.catalog = catalog; this.table = table; this.entity = entity;
-            this.className = className; this.owners = owners;
+            this.className = className; this.owners = owners; this.domain = domain;
         }
 
         private String entityType() { return model + "." + entity.getName(); }
@@ -165,18 +166,32 @@ public final class RepositoryTableGenerator {
 
         private boolean platformKey(String type, String rest) {
             var owner = catalog.tableForBusinessType(type);
-            if (owner.isEmpty()) return !PRIMITIVE_OWNERS.contains(type); // another domain's table: decided when its stored form is attached
+            if (owner.isEmpty()) return !PRIMITIVE_OWNERS.contains(type) && foreignPlatformKey(type, rest);
             return owner.get().primaryKeys().size() == 1
                     && owner.get().platformPrimaryKeys().stream().anyMatch(key -> key.equalsIgnoreCase(rest));
         }
 
         private static final java.util.Set<String> PRIMITIVE_OWNERS = java.util.Set.of("String", "Integer", "Long");
 
-        /** The runtime test for a key owned by a table of another domain; trivially true for this domain's own tables. */
-        private String keyTest(String type, String rest) {
-            return catalog.tableForBusinessType(type).isPresent() ? "true"
-                    : "TableOps.isPlatformKey(" + str(type) + ", " + str(rest) + ")";
+        /**
+         * A key of a table of another domain of the project, decided here from that domain's APP table: the column is the
+         * table's single primary key and is not a fact of the model (an APP-only identity).
+         */
+        private boolean foreignPlatformKey(String type, String rest) {
+            var project = domain.getProject();
+            if (project == null) return false;
+            for (SppDomain other : project.getSppDomainMap().values()) {
+                if (other == domain) continue;
+                for (var group : other.getRuleBlock().getAppTables()) for (var appTable : group.getAppTableList()) {
+                    if (appTable.getEntity() == null || !appTable.getEntity().getName().equals(type)) continue;
+                    var keys = appTable.getAppColumns().stream().filter(com.servpp.lang.models.app.AppColumn::isPrimaryKey).toList();
+                    return keys.size() == 1 && !keys.get(0).isObjectBacked() && keys.get(0).getName() != null
+                            && keys.get(0).getName().equalsIgnoreCase(rest);
+                }
+            }
+            return false;
         }
+
 
         private String readCase(int index, String column) {
             var steps = path(column);
@@ -184,7 +199,7 @@ public final class RepositoryTableGenerator {
             String[] segments = column.split("_");
             // The platform identity of the entity itself answers a key column that has no property.
             if (platformKey(entity.getName(), column))
-                code.append("        if (").append(keyTest(entity.getName(), column)).append(") { var id = RepositoryParticipantSnapshots.objectIdentity(m, ").append(str(entity.getName()))
+                code.append("        { var id = RepositoryParticipantSnapshots.objectIdentity(m, ").append(str(entity.getName()))
                         .append("); if (id.isPresent()) return id.get(); }\n");
             if (steps == null) return code.append("        return null;\n").toString();
             if (steps.size() == 1 && isAssociation(steps.get(0).field())) return code.append("        return null;\n").toString();
@@ -193,8 +208,7 @@ public final class RepositoryTableGenerator {
                 var step = steps.get(i);
                 String var = "t" + i;
                 if (i > 0 && platformKey(step.owner().getName(), String.join("_", java.util.Arrays.copyOfRange(segments, i, segments.length))))
-                    code.append("        if (").append(keyTest(step.owner().getName(), String.join("_", java.util.Arrays.copyOfRange(segments, i, segments.length))))
-                            .append(") { var id = RepositoryParticipantSnapshots.objectIdentity(").append(current).append(", ")
+                    code.append("        { var id = RepositoryParticipantSnapshots.objectIdentity(").append(current).append(", ")
                             .append(str(step.owner().getName())).append("); if (id.isPresent()) return id.get(); }\n");
                 if (i == steps.size() - 1) code.append("        return ").append(current).append(".get").append(accessor(step.field())).append("();\n");
                 else {
@@ -214,7 +228,7 @@ public final class RepositoryTableGenerator {
             String keyType = entity.getName();
             if (steps == null || plain && javaType(steps.get(0).field()) == null) {
                 if (platformKey(keyType, column))
-                    code.append("        if (v != null && ").append(keyTest(keyType, column)).append(") RepositoryParticipantSnapshots.attachIdentity(m, ").append(str(keyType)).append(", v.toString());\n");
+                    code.append("        if (v != null) RepositoryParticipantSnapshots.attachIdentity(m, ").append(str(keyType)).append(", v.toString());\n");
                 else if (steps == null) return code.append("        // no fact of the model: the column is stored only\n").toString();
                 else return code.append("        // fact type not set from a column\n").toString();
                 if (steps == null) {
@@ -233,7 +247,7 @@ public final class RepositoryTableGenerator {
                 var step = steps.get(i);
                 if (i < steps.size() - 1) {
                     if (platformKey(step.owner().getName(), String.join("_", java.util.Arrays.copyOfRange(segments, i, segments.length))))
-                        code.append("        if (v != null && ").append(keyTest(step.owner().getName(), String.join("_", java.util.Arrays.copyOfRange(segments, i, segments.length)))).append(") { RepositoryParticipantSnapshots.attachIdentity(").append(current).append(", ")
+                        code.append("        if (v != null) { RepositoryParticipantSnapshots.attachIdentity(").append(current).append(", ")
                                 .append(str(step.owner().getName())).append(", v.toString()); return; }\n");
                     String type = javaType(step.field());
                     String var = "t" + i;
@@ -284,6 +298,24 @@ public final class RepositoryTableGenerator {
             j.append("    @Override protected String[] platformKeys() { return new String[]").append(array(table.primaryKeys().size() == 1 ? table.platformPrimaryKeys() : List.of())).append("; }\n");
             j.append("    @Override protected TableOps.Role role() { return ROLE; }\n");
             j.append("    @Override protected TableOps.Owner[] owners() { return OWNERS; }\n");
+            String[] cols = columns.stream().map(AppDdlCatalog.Column::name).toArray(String[]::new);
+            String[] keyCols = table.primaryKeys().toArray(String[]::new);
+            com.servpp.service.repository.TableOps.Role roleFacts = role == null ? null : new com.servpp.service.repository.TableOps.Role(
+                    role.type(), role.primaryKey(), role.independent(), role.performerTable(),
+                    role.performers().stream().map(AppDdlCatalog.Performer::slot).toList());
+            var keyOrder = java.util.Arrays.stream(keyCols).map(key -> new com.servpp.service.repository.RepositoryPredicate.Order(key, false)).toList();
+            var keyConditions = java.util.Arrays.stream(keyCols).map(key -> "p." + com.servpp.service.repository.SqlIdentifiers.render(key) + " = ?").toList();
+            String snapshot = com.servpp.service.repository.TableOps.SNAPSHOT_TABLE;
+            var selects = List.of(
+                    com.servpp.service.repository.TableOps.selectSql(table.name(), cols, keyCols, table.versioned(), roleFacts, snapshot, keyConditions, keyOrder, 0, false),
+                    com.servpp.service.repository.TableOps.selectSql(table.name(), cols, keyCols, table.versioned(), roleFacts, snapshot, keyConditions, keyOrder, 0, true),
+                    com.servpp.service.repository.TableOps.selectSql(table.name(), cols, keyCols, table.versioned(), roleFacts, snapshot, List.of(), keyOrder, 0, false));
+            j.append("    private static final String[] SELECTS = ").append(array(selects)).append(";\n");
+            j.append("    @Override protected String[] selects() { return SELECTS; }\n");
+            var ddl = RepositoryDdl.statements(table, catalog);
+            j.append("    private static final String[] DDL = ").append(array(ddl)).append(";\n");
+            j.append("    private static final String[] DDL_POSTGRES = ").append(array(RepositoryDdl.postgres(ddl))).append(";\n");
+            j.append("    @Override public String[] ddl(boolean postgres) { return postgres ? DDL_POSTGRES : DDL; }\n");
             j.append("    @Override public Object create() { return new ").append(entityType()).append("(); }\n");
             j.append("    @Override public Class<?> modelClass() { return ").append(entityType()).append(".class; }\n\n");
             j.append("    @Override protected Object read(Object model, int column) {\n");
