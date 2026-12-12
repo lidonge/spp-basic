@@ -1,6 +1,7 @@
 domain bankdeposit;
 
 phy {
+    config testHooks = "on";
     numeric {
         replace BigDecimal(19, 2) with BigDecimal(25, 6);
     }

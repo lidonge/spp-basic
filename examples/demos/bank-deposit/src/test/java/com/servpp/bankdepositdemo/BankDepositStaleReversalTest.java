@@ -14,32 +14,18 @@ public class BankDepositStaleReversalTest {
         try (var demo=new BankDepositTestSupport()) {
             open(demo);var paid=demo.call("depositCash",deposit(100));
             Object request=demo.request("reverseCash",reversal(paid.path("cashDepositAgreement"),20261007,false));
-            var prepared=new CountDownLatch(1);var resume=new CountDownLatch(1);var armed=new AtomicBoolean(true);
-            var services=com.servpp.service.server.DefaultServiceContainer.getInstance();
-            var originalService=services.getService("bankdeposit", "prepareCashReversalPostings");
-            var gated=(com.servpp.service.Service)java.lang.reflect.Proxy.newProxyInstance(
-                    originalService.getClass().getClassLoader(), originalService.getClass().getInterfaces(), (proxy, method, arguments) -> {
-                    if (method.getName().equals("prepareCashReversalPostings") && armed.compareAndSet(true,false)) {
-                        prepared.countDown();
-                        try { if (!resume.await(30,TimeUnit.SECONDS)) throw new IllegalStateException("TEST_REVERSAL_GATE_TIMEOUT"); }
-                        catch (InterruptedException interrupted) { Thread.currentThread().interrupt();throw new IllegalStateException(interrupted); }
-                    }
-                    try { return method.invoke(originalService, arguments); }
-                    catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
-                });
-            services.registerService("bankdeposit.prepareCashReversalPostings", gated);
-            demo.runtime.registerService("/META-INF/spp/domains/bankdeposit/services.properties", "bankdeposit.reverseCash");
+            var gate=com.servpp.service.runtime.ExampleServiceBarrier.gate("bankdeposit.prepareCashReversalPostings");
             var worker=Executors.newSingleThreadExecutor();
             try {
                 var attempt=worker.submit(()->demo.execute("reverseCash",request));
-                assertTrue("Reversal reached its prepared boundary",prepared.await(20,TimeUnit.SECONDS));
+                assertTrue("Reversal reached its prepared boundary",gate.awaitReached(20_000));
                 com.fasterxml.jackson.databind.JsonNode later=null;
                 if (changedReceipt) changeStoredReceiptFee(demo,paid.path("cashDepositAgreement").path("depositNumber").asText(),1);
                 else {
                     later=demo.call("depositCash",deposit(5));
                     assertEquals("SUCCEEDED",later.path("cashDepositAgreement").path("resultInfo").path("status").asText());
                 }
-                resume.countDown();
+                gate.release();
                 boolean partial=changedReceipt && "testing".equals(System.getProperty("spp.environment"));
                 com.fasterxml.jackson.databind.JsonNode response;
                 if (partial) {
@@ -69,7 +55,7 @@ public class BankDepositStaleReversalTest {
                 var remaining=demo.call("readCashDeposit",Map.of("cashDepositAgreement",Map.of("depositNumber",later.path("cashDepositAgreement").path("depositNumber").asText())));
                 assertEquals(8,remaining.path("depositPostingLines").size());
                 }
-            } finally { resume.countDown();worker.shutdownNow();assertTrue(worker.awaitTermination(5,TimeUnit.SECONDS)); }
+            } finally { gate.close();worker.shutdownNow();assertTrue(worker.awaitTermination(5,TimeUnit.SECONDS)); }
         }
     }
     private void changeStoredReceiptFee(BankDepositTestSupport demo,String number,int fee) throws Exception {

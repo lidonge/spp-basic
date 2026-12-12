@@ -1,6 +1,7 @@
 domain ledger;
 
 phy {
+    config testHooks = "on";
     environment develop {
         repository records {
             adapter jdbcObjectRepository;

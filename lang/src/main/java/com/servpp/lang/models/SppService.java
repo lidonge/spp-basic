@@ -131,6 +131,13 @@ public class SppService extends SppClass{
         return java.append("    }\n").toString();
     }
 
+    public String getTestProbeEntry() {
+        return com.servpp.lang.emit.native_.TestEmit.probeEntry(declaringDomain == null ? null : declaringDomain.getRuleBlock(), getDeploymentServiceName());
+    }
+    public String getTestProbeExit() {
+        return com.servpp.lang.emit.native_.TestEmit.probeExit(declaringDomain == null ? null : declaringDomain.getRuleBlock(), getDeploymentServiceName());
+    }
+
     public String getTraceMetadataJava() {
         var source = sourceOf(this);
         if (source == null && implicitCrudTarget != null) source = sourceOf(implicitCrudTarget);

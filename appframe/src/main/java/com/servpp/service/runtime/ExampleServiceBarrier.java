@@ -24,7 +24,37 @@ public final class ExampleServiceBarrier {
         if (!ACTIVE.compareAndSet(null, plan)) throw new IllegalStateException("EXAMPLE_BARRIER_ALREADY_ACTIVE");
         return new Scope(plan);
     }
-    static void before(String service) {
+    /**
+     * Hold the first call of {@code service} at its entry until {@link Gate#release()}; the test waits for the call to
+     * arrive with {@link Gate#awaitReached(long)}.
+     */
+    public static Gate gate(String service) {
+        var gate = new Gate(service);
+        if (!GATE.compareAndSet(null, gate)) throw new IllegalStateException("EXAMPLE_GATE_ALREADY_ACTIVE");
+        return gate;
+    }
+    private static final AtomicReference<Gate> GATE = new AtomicReference<>();
+    public static final class Gate implements AutoCloseable {
+        private final String service;
+        private final java.util.concurrent.CountDownLatch reached = new java.util.concurrent.CountDownLatch(1);
+        private final java.util.concurrent.CountDownLatch released = new java.util.concurrent.CountDownLatch(1);
+        private final java.util.concurrent.atomic.AtomicBoolean armed = new java.util.concurrent.atomic.AtomicBoolean(true);
+        private Gate(String service) { this.service = service; }
+        public boolean awaitReached(long timeoutMillis) throws InterruptedException {
+            return reached.await(timeoutMillis, TimeUnit.MILLISECONDS);
+        }
+        public void release() { released.countDown(); }
+        @Override public void close() { released.countDown(); GATE.compareAndSet(this, null); }
+        private void pass() {
+            if (!armed.compareAndSet(true, false)) return;
+            reached.countDown();
+            try { if (!released.await(30, TimeUnit.SECONDS)) throw new IllegalStateException("EXAMPLE_GATE_TIMEOUT"); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); throw new IllegalStateException(interrupted); }
+        }
+    }
+    public static void before(String service) {
+        Gate gate = GATE.get();
+        if (gate != null && gate.service.equals(service)) gate.pass();
         Plan plan = ACTIVE.get();
         if (plan == null || !plan.service.equals(service) || plan.claims.getAndIncrement() >= plan.parties) return;
         try { plan.barrier.await(plan.timeoutMillis, TimeUnit.MILLISECONDS); }

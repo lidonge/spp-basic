@@ -23,7 +23,6 @@ final class PetstoreTestSupport implements AutoCloseable {
         System.setProperty("spp.petstore.datasource-url", jdbcUrl);
         GeneratedApp.reset();
         runtime = GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver", jdbcUrl, null, null), mapper);
-        runtime.enableExampleFaults();
         runtime.install("petstore");
         callProvider("customer", "initializeCustomerDomain", Map.of("subject", Map.of(), "agreement", Map.of()));
         callProvider("product", "initializeProductDomain", Map.of("selection", Map.of(), "products", List.of(), "roots", List.of(), "agreement", Map.of()));

@@ -107,7 +107,6 @@ public class BasicPersistenceTest {
             dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
             GeneratedApp.reset();
             runtime = GeneratedApp.boot(dataSource, mapper);
-            runtime.enableExampleFaults();
             runtime.install("basicLedger");
         }
         JsonNode call(String service, Map<String,?> input) throws Exception {

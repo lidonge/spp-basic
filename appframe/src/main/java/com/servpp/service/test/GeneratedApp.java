@@ -35,7 +35,6 @@ public final class GeneratedApp {
     /** Make the deployed application ready to serve (physical backends). */
     public void install() { runtime.install(); }
 
-    public void enableExampleFaults() { runtime.enableExampleFaults(); }
 
     /** Run the service named {@code <domain>.<service>} with a typed request; returns its typed response. */
     public Object execute(String qualifiedService, Object request) {
@@ -65,11 +64,6 @@ public final class GeneratedApp {
     /** Replace the request-idempotency store of the deployment (null selects the JDBC default). */
     public void requestStore(com.servpp.service.idempotency.RequestIdempotencyStore store) {
         runtime.getPhysicalRuntime().setRequestStore(store);
-    }
-
-    /** Register one more service of a generated catalogue. */
-    public void registerService(String catalogueResource, String qualifiedService) {
-        runtime.registerGeneratedService(catalogueResource, qualifiedService);
     }
 
     /** Run a locally generated atomic service directly (calculation tests). */

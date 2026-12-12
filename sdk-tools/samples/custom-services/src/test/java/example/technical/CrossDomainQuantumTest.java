@@ -42,7 +42,6 @@ public class CrossDomainQuantumTest {
         try {
             var mapper = new ObjectMapper().findAndRegisterModules();
             var runtime = GeneratedApp.boot(source, mapper);
-            runtime.enableExampleFaults();
             runtime.install("basicLedger");
             var repository = runtime.repository();
             DeclaredTransactionContext.execute(TransactionMode.LOCAL, () -> repository.executeInTransaction(() -> {

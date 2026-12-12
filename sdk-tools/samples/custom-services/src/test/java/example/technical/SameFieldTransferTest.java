@@ -79,7 +79,6 @@ public class SameFieldTransferTest {
         try {
             var mapper = new ObjectMapper().findAndRegisterModules();
             var runtime = GeneratedApp.boot(source, mapper);
-            runtime.enableExampleFaults();
             runtime.install("basicLedger");
             String attribute = played ? "Position.outstanding" : "LocalWallet.amount";
             String a = played ? CompositeObjectId.encode(List.of("A", "UNIT")) : "A";

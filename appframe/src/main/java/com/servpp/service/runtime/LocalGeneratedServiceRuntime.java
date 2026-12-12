@@ -156,7 +156,6 @@ public class LocalGeneratedServiceRuntime {
         return runtime;
     }
 
-    public void enableExampleFaults() { generatedServiceRuntime.enableExampleFaults(); }
 
     /** The object repository of this runtime, for S++ test fixtures and assertions. */
     public com.servpp.service.repository.ObjectRepository objectRepository() { return generatedServiceRuntime.getRepository(); }

@@ -36,8 +36,6 @@ public class GeneratedServiceRuntime {
     private JdbcObjectSnapshotStore snapshotStore;
     private ObjectRepository objectRepository;
     private final Function<String, Object> currentObjectResolver;
-    private boolean exampleFaultsEnabled;
-    public void enableExampleFaults() { exampleFaultsEnabled = true; }
 
     private Function<Service, Service> serviceDecorator = Function.identity();
     private RepositoryHydratingServiceProxy.RoleIdentityResolver roleIdentityResolver =
@@ -248,7 +246,6 @@ public class GeneratedServiceRuntime {
         decorated = decorateObjectSnapshots(decorated);
         decorated = decorateTccReservations(decorated);
         decorated = serviceDecorator.apply(decorated);
-        decorated = exampleFaultsEnabled ? com.servpp.service.runtime.ExampleServiceFaults.decorate(decorated) : decorated;
         return com.servpp.service.technical.ServiceInterceptors.decorate(decorated);
     }
 

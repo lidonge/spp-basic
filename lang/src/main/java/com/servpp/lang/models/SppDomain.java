@@ -1688,6 +1688,12 @@ public class SppDomain {
                 if (adapter.isPresent() && adapter.get().isBlank()) errors.add("PHY requestIdempotencyAdapter must not be blank.");
                 continue;
             }
+            if ("testHooks".equals(key)) {
+                Optional<String> mode = configValueForStaticValidation(value);
+                if (mode.isPresent() && !Set.of("on", "off").contains(mode.get().strip().toLowerCase(java.util.Locale.ROOT)))
+                    errors.add("PHY config testHooks must be on or off.");
+                continue;
+            }
             if ("executionTrace".equals(key)) {
                 Optional<String> level = configValueForStaticValidation(value);
                 if (level.isPresent() && !Set.of("off", "failures", "full")

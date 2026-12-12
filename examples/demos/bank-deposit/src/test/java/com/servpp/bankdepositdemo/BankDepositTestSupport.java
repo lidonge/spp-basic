@@ -28,7 +28,6 @@ final class BankDepositTestSupport implements AutoCloseable {
         System.setProperty("spp.bankdeposit.datasource-url", url);
         GeneratedApp.reset();
         runtime = GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null), mapper);
-        runtime.enableExampleFaults();
         runtime.install("bankDeposit");
     }
     Object request(String service, Map<String, ?> input) throws Exception {
