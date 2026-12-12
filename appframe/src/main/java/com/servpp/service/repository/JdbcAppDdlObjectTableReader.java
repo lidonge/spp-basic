@@ -1,7 +1,5 @@
 package com.servpp.service.repository;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -800,11 +798,8 @@ public class JdbcAppDdlObjectTableReader {
     }
 
     private Object readProperty(Object value, String propertyName) {
-        Property property = findReadableProperty(value.getClass(), propertyName);
-        if (property == null) {
-            return null;
-        }
-        return property.read(value);
+        String property = propertyOf(value, propertyName);
+        return property == null ? null : com.servpp.service.ngr.ModelFacts.get(value, property);
     }
 
     private void writeColumnValue(Object target, String columnName, Object value) {
@@ -827,96 +822,42 @@ public class JdbcAppDdlObjectTableReader {
     }
 
     private Object readOrCreateNestedProperty(Object value, String propertyName) {
-        Property property = findReadableProperty(value.getClass(), propertyName);
+        String property = propertyOf(value, propertyName);
         if (property == null) {
             return null;
         }
-        Object nested = property.read(value);
+        Object nested = com.servpp.service.ngr.ModelFacts.get(value, property);
         if (nested != null) {
             return nested;
         }
-        Class<?> propertyType = property.type();
-        if (propertyType == null) {
+        Object created = value instanceof com.servpp.service.ngr.SppModel model ? model.sppNewFact(property) : null;
+        if (created == null) {
             return null;
         }
-        try {
-            Object created = propertyType.getDeclaredConstructor().newInstance();
-            return writeProperty(value, propertyName, created) ? created : null;
-        } catch (ReflectiveOperationException e) {
-            return null;
-        }
+        return writeProperty(value, propertyName, created) ? created : null;
     }
 
     private boolean writeProperty(Object value, String propertyName, Object propertyValue) {
-        WritableProperty property = findWritableProperty(value.getClass(), propertyName);
-        if (property == null) {
+        String property = propertyOf(value, propertyName);
+        if (property == null || !(value instanceof com.servpp.service.ngr.SppModel model)) {
             return ParticipantPlatformKeys.restore(value,propertyName,propertyValue,catalog);
         }
-        Object converted = convert(propertyValue, property.type());
-        if (converted == null) converted = com.servpp.service.numeric.NumericDefaults.zero(property.type());
-        property.write(value, converted);
+        Class<?> type = model.sppType(property);
+        Object converted = convert(propertyValue, type);
+        if (converted == null) converted = com.servpp.service.numeric.NumericDefaults.zero(type);
+        model.sppSet(property, converted);
         return true;
     }
 
-    private final com.servpp.service.runtime.ClassMemo<Property> readableProperties = new com.servpp.service.runtime.ClassMemo<>();
-    private final com.servpp.service.runtime.ClassMemo<WritableProperty> writableProperties = new com.servpp.service.runtime.ClassMemo<>();
+    /** The declared property a column or path segment names, matched ignoring case, underscores and dots; null when none. */
+    private final com.servpp.service.runtime.ClassMemo<String> propertyNames = new com.servpp.service.runtime.ClassMemo<>();
 
-    private Property findReadableProperty(Class<?> type, String propertyName) {
-        return readableProperties.get(type, propertyName, name -> lookupReadableProperty(type, name));
-    }
-
-    private Property lookupReadableProperty(Class<?> type, String propertyName) {
-        for (Method method : type.getMethods()) {
-            if (method.getParameterCount() == 0 && methodNameMatches(method.getName(), propertyName)) {
-                return new MethodProperty(method);
-            }
-        }
-        Field field = findField(type, propertyName);
-        return field == null ? null : new FieldProperty(field);
-    }
-
-    private WritableProperty findWritableProperty(Class<?> type, String propertyName) {
-        return writableProperties.get(type, propertyName, name -> lookupWritableProperty(type, name));
-    }
-
-    private WritableProperty lookupWritableProperty(Class<?> type, String propertyName) {
-        for (Method method : type.getMethods()) {
-            if (method.getParameterCount() == 1 && setterNameMatches(method.getName(), propertyName)) {
-                return new MethodWritableProperty(method);
-            }
-        }
-        Field field = findField(type, propertyName);
-        return field == null ? null : new FieldProperty(field);
-    }
-
-    private Field findField(Class<?> type, String propertyName) {
-        Class<?> current = type;
-        while (current != null && current != Object.class) {
-            for (Field field : current.getDeclaredFields()) {
-                if (propertyMatches(field.getName(), propertyName)) {
-                    field.setAccessible(true);
-                    return field;
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return null;
-    }
-
-    private boolean methodNameMatches(String methodName, String propertyName) {
-        if (methodName.startsWith("get") && methodName.length() > 3) {
-            return propertyMatches(methodName.substring(3), propertyName);
-        }
-        if (methodName.startsWith("is") && methodName.length() > 2) {
-            return propertyMatches(methodName.substring(2), propertyName);
-        }
-        return propertyMatches(methodName, propertyName);
-    }
-
-    private boolean setterNameMatches(String methodName, String propertyName) {
-        return methodName.startsWith("set")
-                && methodName.length() > 3
-                && propertyMatches(methodName.substring(3), propertyName);
+    private String propertyOf(Object value, String propertyName) {
+        if (!(value instanceof com.servpp.service.ngr.SppModel model)) return null;
+        return propertyNames.get(value.getClass(), propertyName, name -> {
+            for (String declared : model.sppProperties()) if (propertyMatches(declared, name)) return declared;
+            return null;
+        });
     }
 
     private boolean propertyMatches(String actual, String expected) {
@@ -984,81 +925,6 @@ public class JdbcAppDdlObjectTableReader {
         return SqlIdentifiers.render(identifier);
     }
 
-    private interface Property {
-        Object read(Object target);
-
-        Class<?> type();
-    }
-
-    private interface WritableProperty {
-        void write(Object target, Object value);
-
-        Class<?> type();
-    }
-
     record KeyPredicate(List<String> columns, List<Object> values) {
-    }
-
-    private record MethodProperty(Method method) implements Property {
-        @Override
-        public Object read(Object target) {
-            try {
-                return method.invoke(target);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("Cannot read " + method.getName()
-                        + " from " + target.getClass().getName(), e);
-            }
-        }
-
-        @Override
-        public Class<?> type() {
-            return method.getReturnType();
-        }
-    }
-
-    private record MethodWritableProperty(Method method, com.servpp.service.runtime.FastAccess.Setter access) implements WritableProperty {
-        MethodWritableProperty(Method method) { this(method, com.servpp.service.runtime.FastAccess.setter(method)); }
-
-        @Override
-        public void write(Object target, Object value) {
-            try {
-                access.set(target, value);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("Cannot write " + method.getName()
-                        + " on " + target.getClass().getName(), e);
-            }
-        }
-
-        @Override
-        public Class<?> type() {
-            return method.getParameterTypes()[0];
-        }
-    }
-
-    private record FieldProperty(Field field) implements Property, WritableProperty {
-        @Override
-        public Object read(Object target) {
-            try {
-                return field.get(target);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("Cannot read " + field.getName()
-                        + " from " + target.getClass().getName(), e);
-            }
-        }
-
-        @Override
-        public void write(Object target, Object value) {
-            try {
-                field.set(target, value);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("Cannot write " + field.getName()
-                        + " on " + target.getClass().getName(), e);
-            }
-        }
-
-        @Override
-        public Class<?> type() {
-            return field.getType();
-        }
     }
 }

@@ -1,7 +1,5 @@
 package com.servpp.service.repository;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -662,57 +660,7 @@ public class JdbcAppDdlObjectTableWriter {
             }
             return null;
         }
-        var accessor = ACCESSORS.get(value.getClass()).computeIfAbsent(propertyName, name -> accessor(value.getClass(), name));
-        if (accessor instanceof Method method) {
-            try {
-                return method.invoke(value);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("Cannot read property " + propertyName
-                        + " from " + value.getClass().getName(), e);
-            }
-        }
-        if (accessor instanceof Field field) {
-            try {
-                field.setAccessible(true);
-                return field.get(value);
-            } catch (ReflectiveOperationException e) {
-                throw new IllegalStateException("Cannot read field " + propertyName
-                        + " from " + value.getClass().getName(), e);
-            }
-        }
-        return null;
-    }
-
-    /** The accessor a property name resolves to on a class (first matching public method, else field); looked up once. */
-    private static final ClassValue<java.util.concurrent.ConcurrentHashMap<String, Object>> ACCESSORS = new ClassValue<>() {
-        @Override protected java.util.concurrent.ConcurrentHashMap<String, Object> computeValue(Class<?> type) {
-            return new java.util.concurrent.ConcurrentHashMap<>();
-        }
-    };
-    private static final Object NO_ACCESSOR = new Object();
-
-    private Object accessor(Class<?> type, String propertyName) {
-        for (Method method : type.getMethods()) {
-            if (method.getParameterCount() == 0 && methodNameMatches(method.getName(), propertyName)) return method;
-        }
-        Class<?> current = type;
-        while (current != null && current != Object.class) {
-            for (Field field : current.getDeclaredFields()) {
-                if (propertyMatches(field.getName(), propertyName)) return field;
-            }
-            current = current.getSuperclass();
-        }
-        return NO_ACCESSOR;
-    }
-
-    private boolean methodNameMatches(String methodName, String propertyName) {
-        if (methodName.startsWith("get") && methodName.length() > 3) {
-            return propertyMatches(methodName.substring(3), propertyName);
-        }
-        if (methodName.startsWith("is") && methodName.length() > 2) {
-            return propertyMatches(methodName.substring(2), propertyName);
-        }
-        return propertyMatches(methodName, propertyName);
+        return com.servpp.service.ngr.ModelFacts.readLoose(value, propertyName);
     }
 
     private boolean propertyMatches(String actual, String expected) {

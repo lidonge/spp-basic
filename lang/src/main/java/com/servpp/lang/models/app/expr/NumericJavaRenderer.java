@@ -1202,8 +1202,7 @@ public final class NumericJavaRenderer {
             java.util.List<String> fields = new java.util.ArrayList<>();
             for (var field : type.getSppFieldList()) {
                 if (field.isSyntheticRolePerformer()) { continue; }
-                String getter = "get" + NameUtil.firstToLowerCase(field.getName(), false);
-                fields.add("new " + runtime + ".Field(\"" + getter + "\""
+                fields.add("new " + runtime + ".Field(\"" + field.getName() + "\""
                         + (field.getNumericAdapter() == null ? "" : ", " + adapterCall(field.getNumericAdapter())) + ")");
             }
             schemas.add("new " + runtime + ".Type(\"" + type.getName() + "\", java.util.List.of(" + String.join(", ", fields) + "))");

@@ -11,7 +11,7 @@ import static org.junit.Assert.*;
 import static com.servpp.service.transaction.TransactionOutcomes.Outcome.*;
 
 public class TransactionOutcomeEvidenceTest {
-    private static final class Fixture {
+    private static final class Fixture extends com.servpp.service.ngr.TestModel {
         final JdbcDataSource actual=new JdbcDataSource();
         boolean commitBefore,commitAfter,rollbackFail,closeFail,resetFail;
         int commits,rollbacks;

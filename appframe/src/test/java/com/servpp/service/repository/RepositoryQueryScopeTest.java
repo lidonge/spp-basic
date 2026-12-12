@@ -9,8 +9,8 @@ import static org.junit.Assert.*;
 
 /** PERF-QUERY-1: verify actual result rows and SQL projection on H2. */
 public class RepositoryQueryScopeTest {
-    public static class Fact { public String id; public String group; }
-    public static class NativeFact { public String id; public int sequence; public String groupKey; public String payload; }
+    public static class Fact extends com.servpp.service.ngr.TestModel { public String id; public String group; }
+    public static class NativeFact extends com.servpp.service.ngr.TestModel { public String id; public int sequence; public String groupKey; public String payload; }
 
     private JdbcDataSource source() {
         var source=new JdbcDataSource();

@@ -54,8 +54,8 @@ public class BusinessCalculationGenerationTest {
         Files.writeString(java, """
                 import java.util.*;
                 public class Fixture {
-                    public static class Item { public java.math.BigDecimal amount; public java.math.BigDecimal getAmount(){return amount;} }
-                    public static class Batch {
+                    public static class Item extends com.servpp.service.ngr.TestModel { public java.math.BigDecimal amount; public java.math.BigDecimal getAmount(){return amount;} }
+                    public static class Batch extends com.servpp.service.ngr.TestModel {
                         public Item entry; public List<Item> items;
                         public Item getEntry(){return entry;} public void setEntry(Item value){entry=value;}
                         public List<Item> getItems(){return items;} public void setItems(List<Item> value){items=value;}
@@ -97,9 +97,9 @@ public class BusinessCalculationGenerationTest {
         Files.writeString(java, """
                 import java.util.*;
                 public class Fixture {
-                    public static class Item { public java.math.BigDecimal amount; public String code;
+                    public static class Item extends com.servpp.service.ngr.TestModel { public java.math.BigDecimal amount; public String code;
                         public java.math.BigDecimal getAmount(){return amount;} public String getCode(){return code;} }
-                    public static class Batch {
+                    public static class Batch extends com.servpp.service.ngr.TestModel {
                         public java.math.BigDecimal total; public int position; public String label;
                         public java.math.BigDecimal getTotal(){return total;} public void setTotal(java.math.BigDecimal v){total=v;}
                         public int getPosition(){return position;} public String getLabel(){return label;} public void setLabel(String v){label=v;}
@@ -218,7 +218,7 @@ public class BusinessCalculationGenerationTest {
         assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
         Path root = Files.createTempDirectory("spp-numeric-foreach-java"); Path java = root.resolve("Fixture.java");
         Files.writeString(java, "public class Fixture { " + modelSource("java.math.BigDecimal", "java.math.BigDecimal").replace("public class Values", "public static class Values")
-                + " public static class Numbers { private java.util.List<java.math.BigDecimal> items; public java.util.List<java.math.BigDecimal> getItems() { return items; } }"
+                + " public static class Numbers extends com.servpp.service.ngr.TestModel { private java.util.List<java.math.BigDecimal> items; public java.util.List<java.math.BigDecimal> getItems() { return items; } }"
                 + " public static java.math.BigDecimal run(java.math.BigDecimal[] items) { Values v = new Values(); Numbers numbers = new Numbers(); numbers.items = java.util.Arrays.asList(items); " + statements(domain) + " return v.a; } }");
         compileJava(root, List.of(java.toString()));
         try (URLClassLoader loader = loader(root)) {
@@ -440,7 +440,7 @@ public class BusinessCalculationGenerationTest {
         }
     }
     private static String modelSource(String aType, String inputType) {
-        StringBuilder source = new StringBuilder("public class Values {");
+        StringBuilder source = new StringBuilder("public class Values extends com.servpp.service.ngr.TestModel {");
         for (String name : List.of("a", "b", "c", "total", "allowed", "exempt", "label")) {
             String type = name.equals("a") ? aType : List.of("allowed", "exempt").contains(name) ? "boolean" : name.equals("label") ? "String" : inputType;
             String upper = Character.toUpperCase(name.charAt(0)) + name.substring(1);

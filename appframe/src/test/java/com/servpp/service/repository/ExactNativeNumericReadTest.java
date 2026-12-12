@@ -11,7 +11,7 @@ import java.util.UUID;
 import static org.junit.Assert.*;
 
 public class ExactNativeNumericReadTest {
-    public static class Evidence {
+    public static class Evidence extends com.servpp.service.ngr.TestModel {
         public String id; public BigDecimal decimalValue; public BigInteger integerValue;
     }
     @Test public void declaredNativeColumnsReadTextNumbersExactlyAndRejectFractionalIntegers() throws Exception {

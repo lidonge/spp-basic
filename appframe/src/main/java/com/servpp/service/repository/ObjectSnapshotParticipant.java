@@ -1,7 +1,5 @@
 package com.servpp.service.repository;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -216,29 +214,9 @@ public class ObjectSnapshotParticipant implements ArgumentAwareTransactionPartic
     }
 
     private static Object readProperty(Object value, String property) {
-        Class<?> type = value.getClass();
-        String accessorSuffix = Character.toUpperCase(property.charAt(0)) + property.substring(1);
-        for (String methodName : List.of("get" + accessorSuffix, "is" + accessorSuffix, property)) {
-            try {
-                Method method = type.getMethod(methodName);
-                if (method.getParameterCount() == 0) {
-                    return method.invoke(value);
-                }
-            } catch (ReflectiveOperationException ignored) {
-                // Try the next JavaBean style before falling back to field access.
-            }
-        }
-        Class<?> current = type;
-        while (current != null && current != Object.class) {
-            try {
-                Field field = current.getDeclaredField(property);
-                field.setAccessible(true);
-                return field.get(value);
-            } catch (ReflectiveOperationException ignored) {
-                current = current.getSuperclass();
-            }
-        }
-        throw new IllegalStateException("Cannot read property " + property + " from " + type.getName());
+        if (!(value instanceof java.util.Map<?, ?>) && !com.servpp.service.ngr.ModelFacts.hasProperty(value, property))
+            throw new IllegalStateException("Cannot read property " + property + " from " + value.getClass().getName());
+        return com.servpp.service.ngr.ModelFacts.readOrNull(value, property);
     }
 
     @FunctionalInterface

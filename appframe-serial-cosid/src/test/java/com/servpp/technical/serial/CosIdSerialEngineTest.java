@@ -20,7 +20,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class CosIdSerialEngineTest {
-    public static class Row {
+    public static class Row extends com.servpp.service.ngr.TestModel {
         private String branch = "B1", reference;
         private OffsetDateTime businessDate = OffsetDateTime.parse("2026-11-26T10:00:00Z");
         private long seqNo;

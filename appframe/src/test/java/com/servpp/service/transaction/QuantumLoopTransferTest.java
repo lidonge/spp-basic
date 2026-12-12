@@ -17,7 +17,7 @@ import org.junit.Test;
  * (a later leg may repay an earlier overdraw), one failure rolls back all legs.
  */
 public class QuantumLoopTransferTest {
-    public static class Position {
+    public static class Position extends com.servpp.service.ngr.TestModel {
         public String id;
         public BigDecimal pieces;
 

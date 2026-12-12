@@ -11,12 +11,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class IndependentEntityStorageTest {
-    public static class Person {
+    public static class Person extends com.servpp.service.ngr.TestModel {
         private String email;
         public String getEmail() { return email; }
         public void setEmail(String value) { email = value; }
     }
-    public static class Holder {
+    public static class Holder extends com.servpp.service.ngr.TestModel {
         private boolean active;
         public boolean isActive() { return active; }
         public void setActive(boolean value) { active = value; }

@@ -7,11 +7,11 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class ParticipantStorageSnapshotTest {
-    public static class Receipt {
+    public static class Receipt extends com.servpp.service.ngr.TestModel {
         public String getCode() { return "UNCOMMITTED"; }
         public String getFailureReason() { return "Original failure"; }
     }
-    public static class Record {
+    public static class Record extends com.servpp.service.ngr.TestModel {
         public Receipt getOriginal() { return new Receipt(); }
         public List<Receipt> getAttempts() { return List.of(new Receipt()); }
     }

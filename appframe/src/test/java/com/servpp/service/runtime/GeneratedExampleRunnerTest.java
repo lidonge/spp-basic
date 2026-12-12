@@ -7,13 +7,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class GeneratedExampleRunnerTest {
-    public static class Facts { @com.fasterxml.jackson.annotation.JsonProperty("value") public int value; }
-    public static class Header {
+    public static class Facts extends com.servpp.service.ngr.TestModel { @com.fasterxml.jackson.annotation.JsonProperty("value") public int value; }
+    public static class Header extends com.servpp.service.ngr.TestModel {
         private String token;
         public String getToken() { return token; }
         public void setToken(String value) { token = value; }
     }
-    public static class Request {
+    public static class Request extends com.servpp.service.ngr.TestModel {
         private Facts facts; private Header appHeader;
         @com.fasterxml.jackson.annotation.JsonProperty("facts")
         public Facts getFacts() { return facts; }

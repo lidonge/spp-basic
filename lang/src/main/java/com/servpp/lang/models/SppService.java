@@ -114,9 +114,6 @@ public class SppService extends SppClass{
     public record OwnedRoleWrite(int participantIndex, String operation, SppRoleMapper mapper, SppClass performer, List<String> keys) { }
     public final List<OwnedRoleWrite> ownedRoleWrites = new ArrayList<>();
     public List<OwnedRoleWrite> getOwnedRoleWrites() { return ownedRoleWrites; }
-    public String roleDefinition(SppRoleMapper mapper) {
-        return RoleEmit.roleDefinition(this, mapper);
-    }
     public record PlayQuery(String service, String providerClass, Map<String, String> fields, List<String> keyPaths,
                      Map<String, PlayCodeBinding> codeTables) { }
     public final Map<Integer, List<PlayQuery>> playQueries = new LinkedHashMap<>();
@@ -126,6 +123,8 @@ public class SppService extends SppClass{
         return RoleEmit.getPlayCodeTables(this);
     }
 
+    public String getRoleAttachMethod() { return com.servpp.lang.emit.native_.RoleEmit.roleAttachMethod(this) + com.servpp.lang.emit.native_.RoleEmit.roleBindMembers(this); }
+    public String getRoleAttachStatement() { return com.servpp.lang.emit.native_.RoleEmit.roleAttachStatement(this); }
     public String getRoleHydrationStatement() {
         return RoleEmit.getRoleHydrationStatement(this);
     }
@@ -897,6 +896,7 @@ public class SppService extends SppClass{
     public String getRoleBindingCompletionStatement() {
         return RoleEmit.getRoleBindingCompletionStatement(this);
     }
+    public java.util.List<SppRoleMapper> getRoleBindings() { return roleBindings; }
     public String getBusinessNumberAssignmentStatement() {
         return RepoEmit.getBusinessNumberAssignmentStatement(this);
     }

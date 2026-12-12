@@ -15,7 +15,7 @@ import java.util.UUID;
 import static org.junit.Assert.*;
 
 public class RepositoryDeleteDdlTest {
-    public static class Stored {
+    public static class Stored extends com.servpp.service.ngr.TestModel {
         private String id, region;
         private long amount;
         public Stored() { }
@@ -25,7 +25,7 @@ public class RepositoryDeleteDdlTest {
         public long getAmount() { return amount; } public void setAmount(long amount) { this.amount=amount; }
         public String id() { return id; } public String region() { return region; } public long amount() { return amount; }
     }
-    private static final class Fixture {
+    private static final class Fixture extends com.servpp.service.ngr.TestModel {
         final JdbcDataSource source = new JdbcDataSource();
         final ObjectMapper mapper = new ObjectMapper();
         final JdbcObjectRepository repository;

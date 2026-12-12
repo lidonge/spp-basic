@@ -1,6 +1,5 @@
 package com.servpp.service.numeric;
 
-import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -14,28 +13,26 @@ import java.util.List;
 public final class NumericDefaults {
     private NumericDefaults() { }
 
-    private record Slot(Method getter, Method setter, java.util.function.Supplier<Object> zero) { }
+    private record Slot(String property, java.util.function.Supplier<Object> zero) { }
 
-    private static final ClassValue<List<Slot>> SLOTS = new ClassValue<>() {
-        @Override protected List<Slot> computeValue(Class<?> type) {
+    private static final java.util.concurrent.ConcurrentHashMap<Class<?>, List<Slot>> SLOTS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static List<Slot> slots(com.servpp.service.ngr.SppModel model) {
+        return SLOTS.computeIfAbsent(model.getClass(), type -> {
             var slots = new ArrayList<Slot>();
             // Generated participants live in a "model" package; other beans are left as they are.
             if (!type.getPackageName().endsWith(".model")) return List.of();
-            for (Method getter : type.getMethods()) {
-                if (getter.getParameterCount() != 0 || !getter.getName().startsWith("get")
-                        || getter.getName().length() == 3) continue;
-                Object zero = zero(getter.getReturnType());
+            for (String property : model.sppProperties()) {
+                Class<?> propertyType = model.sppType(property);
+                Object zero = zero(propertyType);
                 // A list-valued fact (a nested participant collection) that is absent is an empty list, never null.
-                boolean list = getter.getReturnType() == List.class;
+                boolean list = propertyType == List.class;
                 if (zero == null && !list) continue;
-                try {
-                    var setter = type.getMethod("set" + getter.getName().substring(3), getter.getReturnType());
-                    slots.add(new Slot(getter, setter, list ? ArrayList::new : () -> zero));
-                } catch (NoSuchMethodException none) { /* read-only: nothing to default */ }
+                slots.add(new Slot(property, list ? ArrayList::new : () -> zero));
             }
             return List.copyOf(slots);
-        }
-    };
+        });
+    }
 
     /** Zero of a boxed numeric type, or null for any other type (including primitives, which are never null). */
     public static Object zero(Class<?> type) {
@@ -52,14 +49,9 @@ public final class NumericDefaults {
 
     /** Sets every numeric fact of a generated participant that has no value to zero, and every absent list to an empty list. */
     public static <T> T fill(T participant) {
-        if (participant == null) return null;
-        for (Slot slot : SLOTS.get(participant.getClass())) {
-            try {
-                if (slot.getter().invoke(participant) == null) slot.setter().invoke(participant, slot.zero().get());
-            } catch (ReflectiveOperationException failure) {
-                throw new IllegalStateException("Cannot default " + slot.getter().getName(), failure);
-            }
-        }
+        if (participant instanceof com.servpp.service.ngr.SppModel model)
+            for (Slot slot : slots(model))
+                if (model.sppGet(slot.property()) == null) model.sppSet(slot.property(), slot.zero().get());
         return participant;
     }
 }

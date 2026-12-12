@@ -27,6 +27,10 @@ import com.servpp.lang.models.SppService.*;
 /**
  * NGR seam (docs/ngr/extension-points.md). S4: role binding, accessors, local delegates, calculation metadata, array retirement.
  * Owned by one slice; SppService/SppDomain keep only one-line hook getters delegating here.
+ *
+ * <p>Typed model access: every generated model class implements {@code com.servpp.service.ngr.SppModel} with accessors
+ * emitted from its schema (property names, typed get/set/convert, shallow assign, deep copy, fresh instance), so the
+ * runtime never reads or writes a model through reflection.
  */
 public final class RoleEmit {
     private RoleEmit() { }
@@ -68,13 +72,12 @@ public final class RoleEmit {
         return "        com.servpp.service.runtime.RoleBoundArguments.invoke(\"" + self.localServiceBinding.getTarget() + "\", new Object[]{" + participants.stream().map(SppLocalVar::getName).collect(Collectors.joining(",")) + "}, new Class<?>[]{" + participants.stream().map(p -> p.getType().getName() + ".class").collect(Collectors.joining(",")) + "}, new com.servpp.service.runtime.RoleBoundArguments.Adapter[]{" + adapters + "}, " + (self.getServiceType() == IConstance.ServiceType.query) + ");";
     }
 
-    public static String roleDefinition(SppService self, SppRoleMapper mapper) {
-        String model = self.getBasePackage() + "." + self.getDomainName() + ".model.";
-        return "new com.servpp.service.runtime.MaterializedRolePerformers.Definition(" + model + mapper.getRole().getName() + ".class, java.util.List.of(" + mapper.getEntities().stream().map(entity -> model + entity.getName() + ".class").collect(Collectors.joining(",")) + "), new " + model + mapper.getName() + "(), java.util.List.of(" + mapper.getRole().getSppFieldList().stream().filter(SppField::isSnapshotStorageFact).map(field -> "\"" + field.getName() + "\"").collect(Collectors.joining(", ")) + "), " + RoleEmit.roleAlternatives(self, mapper, model) + ")";
+    public static String roleMapper(SppService self, SppRoleMapper mapper) {
+        return "new " + self.getBasePackage() + "." + self.getDomainName() + ".model." + mapper.getName() + "()";
     }
 
-    public static String roleAlternatives(SppService self, SppRoleMapper mapper, String model) {
-        return "java.util.List.of(" + mapper.getAlternatives().stream().map(actors -> "java.util.List.of(" + actors.stream().map(actor -> model + actor.getName() + ".class").collect(Collectors.joining(",")) + ")").collect(Collectors.joining(",")) + ")";
+    public static String roleSnapshotFacts(SppRoleMapper mapper) {
+        return "java.util.List.of(" + mapper.getRole().getSppFieldList().stream().filter(SppField::isSnapshotStorageFact).map(field -> "\"" + field.getName() + "\"").collect(Collectors.joining(", ")) + ")";
     }
 
     public static String codeTableName(int parameter, int alternative, String field) {
@@ -116,13 +119,13 @@ public final class RoleEmit {
         return begin + RoleEmit.playQueryStatements(self) + self.roleHydrations.stream().map(hydration -> {
             var parameter = self.serviceBody.getLocalVar(hydration.participantIndex());
             var facts = hydration.binding().getParticipantFacts().get(0).stream().map(fact -> "\"" + fact + "\"").collect(Collectors.joining(","));
-            return "        com.servpp.service.runtime.ParticipantRoleQueries.complete(" + parameter.getName() + ", new com.servpp.service.runtime.ParticipantRoleQueries.Step(\"" + hydration.binding().getTarget() + "\", " + model + hydration.performer().getName() + ".class, new String[]{" + facts + "}, " + RoleEmit.roleDefinition(self, hydration.mapper()) + "));";
+            return "        com.servpp.service.runtime.ParticipantRoleQueries.complete(" + parameter.getName() + ", new com.servpp.service.runtime.ParticipantRoleQueries.Step(\"" + hydration.binding().getTarget() + "\", " + model + hydration.performer().getName() + ".class, new String[]{" + facts + "}, " + RoleEmit.roleMapper(self, hydration.mapper()) + ", " + RoleEmit.roleSnapshotFacts(hydration.mapper()) + "));";
         }).collect(Collectors.joining("\n"));
     }
 
     public static String ownedRolePersistenceStatement(SppService self) {
         String model = self.getBasePackage() + "." + self.getDomainName() + ".model.";
-        return self.ownedRoleWrites.stream().map(write -> "        com.servpp.service.runtime.ParticipantRolePersistence.persist(" + self.serviceBody.getLocalVar(write.participantIndex()).getName() + ", this.$sppRepositorySupplier, com.servpp.service.repository.RepositoryWriteRule.Operation." + write.operation().toUpperCase() + ", new com.servpp.service.runtime.ParticipantRolePersistence.Step(" + model + write.performer().getName() + ".class, java.util.List.of(" + write.keys().stream().map(key -> "\"" + key + "\"").collect(Collectors.joining(",")) + "), " + RoleEmit.roleDefinition(self, write.mapper()) + "));").collect(Collectors.joining("\n"));
+        return self.ownedRoleWrites.stream().map(write -> "        com.servpp.service.runtime.ParticipantRolePersistence.persist(" + self.serviceBody.getLocalVar(write.participantIndex()).getName() + ", this.$sppRepositorySupplier, com.servpp.service.repository.RepositoryWriteRule.Operation." + write.operation().toUpperCase() + ", new com.servpp.service.runtime.ParticipantRolePersistence.Step(" + model + write.performer().getName() + ".class, java.util.List.of(" + write.keys().stream().map(key -> "\"" + key + "\"").collect(Collectors.joining(",")) + "), " + RoleEmit.roleMapper(self, write.mapper()) + "));").collect(Collectors.joining("\n"));
     }
 
     public static String getArrayRetirementScopeStart(SppService self) {
@@ -321,11 +324,508 @@ public final class RoleEmit {
     }
 
     public static String getRoleBindingCompletionStatement(SppService self) {
-        if (self.isCheckService() || self.roleBindings.isEmpty())
-            return "";
-        String model = self.getBasePackage() + "." + self.getDomainName() + ".model.";
-        var definitions = self.roleBindings.stream().map(self::roleDefinition).collect(Collectors.joining(", "));
-        var roots = self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "));
-        return "        com.servpp.service.runtime.MaterializedRolePerformers.bind(java.util.List.of(" + definitions + "), new Object[]{" + roots + "});";
+        return roleBindStatement(self);
+    }
+
+    private static final String IMPLEMENTS_OLD =
+            "{{#vendorExtensions.x-implements}}{{#-first}} implements {{{.}}}{{/-first}}{{^-first}}, {{{.}}}{{/-first}}{{/vendorExtensions.x-implements}} {";
+    private static final String IMPLEMENTS_NEW =
+            " implements com.servpp.service.ngr.SppModel{{#vendorExtensions.x-implements}}, {{{.}}}{{/vendorExtensions.x-implements}} {";
+
+    private static final String NULLABLE =
+            "{{#openApiNullable}}{{#isNullable}}JsonNullable<{{{datatypeWithEnum}}}>{{/isNullable}}{{^isNullable}}{{{datatypeWithEnum}}}{{/isNullable}}{{/openApiNullable}}{{^openApiNullable}}{{{datatypeWithEnum}}}{{/openApiNullable}}";
+
+    private static final String GETTER = "get{{#lambda.titlecase}}{{baseName}}{{/lambda.titlecase}}";
+    private static final String SETTER = "set{{#lambda.titlecase}}{{baseName}}{{/lambda.titlecase}}";
+
+    /** The pojo template of the native target with the typed model access block (see class comment). */
+    public static String modelAccessTemplate(String pojo) {
+        if (!pojo.contains(IMPLEMENTS_OLD)) throw new IllegalStateException("MODEL_TEMPLATE_UNEXPECTED: class declaration");
+        pojo = pojo.replace(IMPLEMENTS_OLD, IMPLEMENTS_NEW);
+        int end = pojo.lastIndexOf('}');
+        if (end < 0) throw new IllegalStateException("MODEL_TEMPLATE_UNEXPECTED: no class end");
+        String block = """
+
+  // ---- generated typed model access (com.servpp.service.ngr.SppModel) ----
+  private static final String[] $SPP_PROPERTIES = { {{#allVars}}"{{baseName}}"{{^-last}}, {{/-last}}{{/allVars}} };
+
+  @Override
+  public String[] sppProperties() { return $SPP_PROPERTIES; }
+
+  @Override
+  public Object sppGet(String property) {
+    switch (property) {
+    {{#allVars}}
+      case "{{baseName}}": return @GETTER@();
+    {{/allVars}}
+      default: throw new IllegalArgumentException("MODEL_PROPERTY_UNKNOWN: {{classname}}." + property);
+    }
+  }
+
+  @Override
+  public void sppEach(java.util.function.BiConsumer<String, Object> visitor) {
+    {{#allVars}}
+    visitor.accept("{{baseName}}", @GETTER@());
+    {{/allVars}}
+  }
+
+  @Override
+  @SuppressWarnings("unchecked")
+  public void sppSet(String property, Object value) {
+    switch (property) {
+    {{#allVars}}
+      case "{{baseName}}": @SETTER@((@NULLABLE@) value); return;
+    {{/allVars}}
+      default: throw new IllegalArgumentException("MODEL_PROPERTY_UNKNOWN: {{classname}}." + property);
+    }
+  }
+
+  @Override
+  public void sppSetNumber(String property, java.math.BigDecimal value) {
+    switch (property) {
+    {{#allVars}}
+    {{#isNumeric}}
+      case "{{baseName}}": @SETTER@(com.servpp.service.ngr.ModelFacts.numberAs(value, {{{datatypeWithEnum}}}.class)); return;
+    {{/isNumeric}}
+    {{/allVars}}
+      default: throw new IllegalArgumentException("MODEL_PROPERTY_NOT_NUMERIC: {{classname}}." + property);
+    }
+  }
+
+  @Override
+  public Class<?> sppType(String property) {
+    switch (property) {
+    {{#allVars}}
+      case "{{baseName}}": return {{#isArray}}java.util.List.class{{/isArray}}{{#isMap}}java.util.Map.class{{/isMap}}{{^isContainer}}{{{datatypeWithEnum}}}.class{{/isContainer}};
+    {{/allVars}}
+      default: throw new IllegalArgumentException("MODEL_PROPERTY_UNKNOWN: {{classname}}." + property);
+    }
+  }
+
+  @Override
+  public Object sppNewFact(String property) {
+    switch (property) {
+    {{#allVars}}
+    {{#isModel}}
+      case "{{baseName}}": return new {{{datatypeWithEnum}}}();
+    {{/isModel}}
+    {{/allVars}}
+      default: return null;
+    }
+  }
+
+  @Override
+  public Object sppConvert(String property, Object value, com.fasterxml.jackson.databind.ObjectMapper mapper) {
+    switch (property) {
+    {{#allVars}}
+      case "{{baseName}}": return mapper.convertValue(value, new com.fasterxml.jackson.core.type.TypeReference<@NULLABLE@>() { });
+    {{/allVars}}
+      default: throw new IllegalArgumentException("MODEL_PROPERTY_UNKNOWN: {{classname}}." + property);
+    }
+  }
+
+  @Override
+  public {{classname}} sppNew() { return new {{classname}}(); }
+
+  @Override
+  public void sppAssign(com.servpp.service.ngr.SppModel target) {
+    {{classname}} to = ({{classname}}) target;
+    {{#allVars}}
+    to.@SETTER@(@GETTER@());
+    {{/allVars}}
+  }
+
+  @Override
+  public {{classname}} sppCopy() {
+    {{classname}} copy = new {{classname}}();
+    {{#allVars}}
+    copy.@SETTER@(com.servpp.service.ngr.ModelFacts.copy(@GETTER@()));
+    {{/allVars}}
+    return copy;
+  }
+""".replace("@GETTER@", GETTER).replace("@SETTER@", SETTER).replace("@NULLABLE@", NULLABLE);
+        return pojo.substring(0, end) + block + pojo.substring(end);
+    }
+
+    /**
+     * The per-request role attach code of the service: a typed walk over exactly the request paths whose declared role
+     * type has several takes with all performer sidecars declared on the request (declared-type pruning at generation
+     * time). For each such role value the emitted code clears its identity context when a take's sidecars are
+     * supplied and attaches the performers of the take selected by which sidecars are present (a statically expanded
+     * selection table). Emitted from the domain's take mappings and the request schema; the runtime reads no catalog
+     * and walks no metadata.
+     */
+    public static String roleAttachMethod(com.servpp.lang.models.SppService service) {
+        String body = new RoleAttach(service).body();
+        if (body.isEmpty()) return "";
+        return "    static void $sppAttachRoles(" + service.getName() + service.getRequestSuffix() + " arg) {\n"
+                + "        if (arg == null) return;\n" + body + "    }\n";
+    }
+
+    public static String roleAttachStatement(com.servpp.lang.models.SppService service) {
+        if (service.getRequestSuffix() == null || service.getRequestSuffix().isEmpty()) return "";
+        return new RoleAttach(service).body().isEmpty() ? "" : "        $sppAttachRoles(arg);";
+    }
+
+    /** Generation-time walk of the request schema; mirrors the request class built by the OpenAPI generator. */
+    private static final class RoleAttach {
+        private record Prop(String name, com.servpp.lang.models.SppClass type, boolean list) { }
+        private final java.util.List<Prop> root = new java.util.ArrayList<>();
+        private final java.util.Map<String, java.util.List<java.util.List<String>>> plans = new java.util.LinkedHashMap<>();
+        private final StringBuilder out = new StringBuilder();
+        private int counter;
+        private boolean visited;
+
+        RoleAttach(com.servpp.lang.models.SppService service) {
+            var domain = service.getDeclaringDomain();
+            var takes = new java.util.ArrayList<com.servpp.lang.models.SppRoleMapper>();
+            var performersByRole = new java.util.LinkedHashMap<String, java.util.List<com.servpp.lang.models.SppClass>>();
+            for (var unit : domain.getMapsOfClass().values())
+                if (unit instanceof com.servpp.lang.models.SppRoleMapper mapper && mapper.getRole() != null
+                        && mapper.getEntities() != null && !mapper.getEntities().isEmpty()) {
+                    takes.add(mapper);
+                    var known = performersByRole.computeIfAbsent(mapper.getRole().getName(), ignored -> new java.util.ArrayList<>());
+                    for (var entity : mapper.getEntities())
+                        if (entity != null && entity.getName() != null && !entity.getName().isBlank()
+                                && known.stream().noneMatch(k -> k.getName().equals(entity.getName()))) known.add(entity);
+                }
+            var perRole = new java.util.LinkedHashMap<String, Integer>();
+            for (var mapper : takes) perRole.merge(mapper.getRole().getName(), 1, Integer::sum);
+            for (var mapper : takes) {
+                if (perRole.get(mapper.getRole().getName()) < 2) continue;
+                var performers = new java.util.ArrayList<String>();
+                for (var entity : mapper.getEntities()) if (entity != null && entity.getName() != null && !entity.getName().isBlank()) performers.add(entity.getName());
+                if (!performers.isEmpty()) plans.computeIfAbsent(mapper.getRole().getName(), ignored -> new java.util.ArrayList<>()).add(performers);
+            }
+            if (service.getRequestSuffix() == null || service.getRequestSuffix().isEmpty() || plans.isEmpty()) return;
+            for (var variable : service.getServiceBody().getSppLocalVarList()) {
+                root.add(new Prop(variable.getParticipantWireName(), variable.getType() instanceof com.servpp.lang.models.SppClass c ? c : null,
+                        variable.getArrayDimension() != 0));
+                if (variable.getType() instanceof com.servpp.lang.models.SppClass roleClass && !performersByRole.isEmpty())
+                    sidecars(variable.getParticipantWireName(), roleClass, variable.getArrayDimension(), new java.util.LinkedHashSet<>(), performersByRole);
+            }
+        }
+
+        /** The performer sidecar properties of the request, in the order the OpenAPI generator adds them. */
+        private void sidecars(String rolePath, com.servpp.lang.models.SppClass roleClass, int dimension, java.util.Set<String> visiting,
+                              java.util.Map<String, java.util.List<com.servpp.lang.models.SppClass>> performersByRole) {
+            for (var performer : performersByRole.getOrDefault(roleClass.getName(), java.util.List.of())) {
+                String name = rolePath + capitalize(lowerFirst(performer.getName()));
+                if (root.stream().noneMatch(p -> p.name().equals(name))) root.add(new Prop(name, performer, dimension != 0));
+            }
+            if (!visiting.add(roleClass.getName())) return;
+            for (var field : roleClass.getSppFieldList())
+                if (field.getType() instanceof com.servpp.lang.models.SppClass nested)
+                    sidecars(rolePath + capitalize(field.getName()), nested, dimension + field.getArrayDimension(), visiting, performersByRole);
+            visiting.remove(roleClass.getName());
+        }
+
+        String body() {
+            if (root.isEmpty()) return "";
+            var code = new StringBuilder();
+            for (var prop : root) code.append(property("arg." + getter(prop.name()) + "()", prop.name(), prop.type(), prop.list(), new java.util.LinkedHashSet<>(), 2));
+            if (code.isEmpty()) return "";
+            return (visited ? "        java.util.Set<Object> $sppSeen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());\n"
+                    + "        $sppSeen.add(arg);\n" : "") + code;
+        }
+
+        private String property(String read, String path, com.servpp.lang.models.SppClass type, boolean list, java.util.Set<String> visiting, int depth) {
+            if (type == null || type.getName() == null) return "";
+            String pad = "    ".repeat(depth);
+            if (!list) {
+                String v = "$sppV" + counter++;
+                String inner = value(v, path, type, null, visiting, depth + 2);
+                return inner.isEmpty() ? "" : pad + "{\n" + pad + "    var " + v + " = " + read + ";\n" + pad + "    if (" + v + " != null) {\n" + inner + pad + "    }\n" + pad + "}\n";
+            }
+            String items = "$sppL" + counter++, item = "$sppE" + counter++, index = "$sppI" + counter++;
+            String inner = value(item, path, type, index, visiting, depth + 3);
+            if (inner.isEmpty()) return "";
+            return pad + "{\n" + pad + "    var " + items + " = " + read + ";\n" + pad + "    if (" + items + " != null) {\n"
+                    + pad + "        int " + index + " = 0;\n" + pad + "        for (var " + item + " : " + items + ") {\n"
+                    + pad + "            if (" + item + " != null) {\n" + inner + pad + "            }\n"
+                    + pad + "            " + index + "++;\n" + pad + "        }\n" + pad + "    }\n" + pad + "}\n";
+        }
+
+        private String value(String v, String path, com.servpp.lang.models.SppClass type, String index, java.util.Set<String> visiting, int depth) {
+            String binding = binding(v, path, type.getName(), index, depth);
+            String nested = "";
+            if (visiting.add(type.getName())) {
+                var code = new StringBuilder();
+                for (var field : type.getSppFieldList()) {
+                    if (field.isSyntheticRolePerformer() || !(field.getType() instanceof com.servpp.lang.models.SppClass nestedType)) continue;
+                    code.append(property(v + "." + getter(field.getName()) + "()", path + capitalize(field.getName()), nestedType,
+                            field.getArrayDimension() != 0, visiting, depth + 1));
+                }
+                visiting.remove(type.getName());
+                if (!code.isEmpty()) {
+                    visited = true;
+                    String pad = "    ".repeat(depth);
+                    nested = pad + "if ($sppSeen.add(" + v + ")) {\n" + code + pad + "}\n";
+                }
+            }
+            return binding + nested;
+        }
+
+        /** The declared request property named {@code name} up to the case of its first letter (bean getter naming). */
+        private String declared(String name) {
+            for (var prop : root)
+                if (prop.name().length() == name.length() && !name.isEmpty()
+                        && Character.toUpperCase(prop.name().charAt(0)) == Character.toUpperCase(name.charAt(0))
+                        && prop.name().regionMatches(1, name, 1, name.length() - 1)) return prop.name();
+            return null;
+        }
+
+        private String binding(String v, String path, String roleType, String index, int depth) {
+            var rolePlans = plans.getOrDefault(roleType, java.util.List.of());
+            if (rolePlans.isEmpty()) return "";
+            var bindable = rolePlans.stream().filter(plan -> plan.stream().allMatch(actor -> declared(path + actor) != null)).toList();
+            if (bindable.isEmpty()) return "";
+            String pad = "    ".repeat(depth);
+            var code = new StringBuilder();
+            // A take whose sidecar containers are all supplied resets the role's identity context.
+            var clear = new java.util.ArrayList<String>();
+            for (var plan : bindable)
+                clear.add(String.join(" && ", plan.stream().map(actor -> "arg." + getter(declared(path + actor)) + "() != null").toList()));
+            code.append(pad).append("if (").append(clear.stream().map(c -> "(" + c + ")").collect(java.util.stream.Collectors.joining(" || ")))
+                    .append(") com.servpp.service.runtime.RoleIdentityContext.clear(").append(v).append(");\n");
+            var actors = new java.util.ArrayList<String>();
+            for (var plan : rolePlans) for (String actor : plan) if (!actors.contains(actor) && declared(path + actor) != null) actors.add(actor);
+            String mask = "$sppM" + counter++;
+            var reads = new java.util.ArrayList<String>();
+            for (int i = 0; i < actors.size(); i++) {
+                String read = "arg." + getter(declared(path + actors.get(i))) + "()";
+                if (index != null) read = "com.servpp.service.runtime.GeneratedRoleIdentityContextBinder.at(" + read + ", " + index + ")";
+                code.append(pad).append("Object ").append(mask).append("p").append(i).append(" = ").append(read).append(";\n");
+                reads.add("(" + mask + "p" + i + " != null ? " + (1 << i) + " : 0)");
+            }
+            code.append(pad).append("switch (").append(String.join(" | ", reads)).append(") {\n");
+            for (int set = 1; set < (1 << actors.size()); set++) {
+                var present = new java.util.LinkedHashSet<String>();
+                for (int i = 0; i < actors.size(); i++) if ((set & (1 << i)) != 0) present.add(actors.get(i));
+                var matching = bindable.stream().filter(plan -> new java.util.LinkedHashSet<>(plan).equals(present)).toList();
+                java.util.List<String> selected = matching.size() == 1 ? matching.get(0) : matching.isEmpty() ? joint(bindable, present) : null;
+                code.append(pad).append("    case ").append(set).append(": ");
+                if (selected == null) {
+                    code.append("throw new IllegalStateException(\"ROLE_PERFORMER_VARIANT_INVALID: ").append(roleType).append("\");\n");
+                    continue;
+                }
+                code.append("com.servpp.service.runtime.RoleIdentityContext.attachPerformers(").append(v).append(", \"").append(roleType).append("\"");
+                for (String actor : selected) code.append(", ").append(mask).append("p").append(actors.indexOf(actor));
+                code.append("); break;\n");
+            }
+            code.append(pad).append("    default: break;\n").append(pad).append("}\n");
+            return code.toString();
+        }
+
+        /** Takes whose sidecars are supplied together are joint when the present performers are a union of whole takes. */
+        private static java.util.List<String> joint(java.util.List<java.util.List<String>> bindable, java.util.Set<String> present) {
+            var covered = new java.util.LinkedHashSet<String>();
+            for (var plan : bindable) if (present.containsAll(plan)) covered.addAll(plan);
+            return covered.equals(present) ? new java.util.ArrayList<>(present) : null;
+        }
+
+        private static String getter(String property) { return "get" + capitalize(property); }
+    }
+
+    /**
+     * The bind step of a service: a typed walk from the service's participants to every value whose declared type is
+     * the role of a take mapping of the domain, calling the generated {@code bind} of each mapping. Only types that can
+     * reach such a role are entered (declared-type pruning); one walk method per type keeps recursive models exact.
+     */
+    public static String roleBindMembers(com.servpp.lang.models.SppService service) {
+        var walk = new RoleBind(service);
+        return walk.statement().isEmpty() ? "" : walk.members();
+    }
+
+    public static String roleBindStatement(com.servpp.lang.models.SppService service) {
+        return new RoleBind(service).statement();
+    }
+
+    private static final class RoleBind {
+        private final com.servpp.lang.models.SppService service;
+        private final String model;
+        private final java.util.Map<String, java.util.List<com.servpp.lang.models.SppRoleMapper>> mappersByRole = new java.util.LinkedHashMap<>();
+        private final java.util.Map<String, com.servpp.lang.models.SppClass> reaching = new java.util.LinkedHashMap<>();
+
+        RoleBind(com.servpp.lang.models.SppService service) {
+            this.service = service;
+            this.model = service.getBasePackage() + "." + service.getDomainName() + ".model.";
+            if (service.isCheckService()) return;
+            for (var mapper : service.getRoleBindings())
+                if (mapper.getRole() != null && mapper.getEntities() != null && !mapper.getEntities().isEmpty())
+                    mappersByRole.computeIfAbsent(mapper.getRole().getName(), ignored -> new java.util.ArrayList<>()).add(mapper);
+            if (mappersByRole.isEmpty()) return;
+            var types = new java.util.LinkedHashMap<String, com.servpp.lang.models.SppClass>();
+            for (var variable : service.getServiceBody().getSppLocalVarList())
+                if (variable.getType() instanceof com.servpp.lang.models.SppClass type) collect(type, types);
+            boolean changed = true;
+            while (changed) {
+                changed = false;
+                for (var type : types.values()) {
+                    if (reaching.containsKey(type.getName())) continue;
+                    boolean reaches = mappersByRole.containsKey(type.getName());
+                    for (var field : fields(type)) if (reaching.containsKey(((com.servpp.lang.models.SppClass) field.getType()).getName())) reaches = true;
+                    if (reaches) { reaching.put(type.getName(), type); changed = true; }
+                }
+            }
+        }
+
+        private boolean local(com.servpp.lang.models.SppClass type) {
+            return type.getName() != null && (type.getDomainName() == null || type.getDomainName().equals(service.getDomainName()));
+        }
+
+        private java.util.List<com.servpp.lang.models.SppField> fields(com.servpp.lang.models.SppClass type) {
+            var result = new java.util.ArrayList<com.servpp.lang.models.SppField>();
+            for (var field : type.getSppFieldList())
+                if (!field.isSyntheticRolePerformer() && field.getType() instanceof com.servpp.lang.models.SppClass nested && local(nested)) result.add(field);
+            return result;
+        }
+
+        private void collect(com.servpp.lang.models.SppClass type, java.util.Map<String, com.servpp.lang.models.SppClass> types) {
+            if (!local(type) || types.containsKey(type.getName())) return;
+            types.put(type.getName(), type);
+            for (var field : fields(type)) collect((com.servpp.lang.models.SppClass) field.getType(), types);
+        }
+
+        String statement() {
+            if (reaching.isEmpty()) return "";
+            var code = new StringBuilder("        {\n            java.util.Set<Object> $sppBound = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());\n");
+            for (var variable : service.getServiceBody().getSppLocalVarList()) {
+                if (!(variable.getType() instanceof com.servpp.lang.models.SppClass type) || !reaching.containsKey(type.getName()) || !local(type)) continue;
+                if (variable.getArrayDimension() != 0)
+                    code.append("            if (").append(variable.getName()).append(" != null && $sppBound.add(").append(variable.getName()).append(")) for (var $sppItem : ")
+                        .append(variable.getName()).append(") ").append(method(type)).append("($sppItem, $sppBound);\n");
+                else code.append("            ").append(method(type)).append("(").append(variable.getName()).append(", $sppBound);\n");
+            }
+            return code.append("        }").toString();
+        }
+
+        String members() {
+            var code = new StringBuilder();
+            for (var mappers : mappersByRole.values())
+                for (var mapper : mappers)
+                    if (reaching.containsKey(mapper.getRole().getName()))
+                        code.append("    private static final ").append(model).append(mapper.getName()).append(" ").append(constant(mapper))
+                            .append(" = new ").append(model).append(mapper.getName()).append("();\n");
+            for (var type : reaching.values()) {
+                code.append("    private static void ").append(method(type)).append("(").append(model).append(type.getName())
+                    .append(" v, java.util.Set<Object> seen) {\n        if (v == null || !seen.add(v)) return;\n");
+                for (var mapper : mappersByRole.getOrDefault(type.getName(), java.util.List.of()))
+                    code.append("        ").append(constant(mapper)).append(".bind(v);\n");
+                for (var field : fields(type)) {
+                    var nested = (com.servpp.lang.models.SppClass) field.getType();
+                    if (!reaching.containsKey(nested.getName())) continue;
+                    String read = "v.get" + capitalize(field.getName()) + "()";
+                    if (field.getArrayDimension() != 0)
+                        code.append("        { var items = ").append(read).append("; if (items != null && seen.add(items)) for (var item : items) ")
+                            .append(method(nested)).append("(item, seen); }\n");
+                    else code.append("        ").append(method(nested)).append("(").append(read).append(", seen);\n");
+                }
+                code.append("    }\n");
+            }
+            return code.toString();
+        }
+
+        private static String constant(com.servpp.lang.models.SppRoleMapper mapper) { return "$sppTake" + mapper.getName(); }
+        private static String method(com.servpp.lang.models.SppClass type) { return "$sppBind" + type.getName(); }
+    }
+
+    /**
+     * The take selection and materialization of a generated role mapper ({@code RoleMapping.active/materialize/bind}):
+     * the alternatives of the role are expanded at generation time into a table from the observed performer types to
+     * the outcome, and the performer entities are found or created by typed {@code instanceof}/constructor code.
+     */
+    public static String mapperMembers(com.servpp.lang.models.SppRoleMapper mapper) {
+        String role = mapper.getRole().getName();
+        var entities = new java.util.ArrayList<String>();
+        for (var entity : mapper.getEntities()) if (entity != null && entity.getName() != null && !entities.contains(entity.getName())) entities.add(entity.getName());
+        var branches = new java.util.ArrayList<java.util.LinkedHashSet<String>>();
+        for (var branch : mapper.getAlternatives()) {
+            var names = new java.util.LinkedHashSet<String>();
+            for (var actor : branch) names.add(actor.getName());
+            branches.add(names);
+        }
+        var code = new StringBuilder();
+        code.append("    private static java.util.List<Object> $sppActors(").append(role).append(" role) {\n")
+            .append("        java.util.List<Object> actors = new java.util.ArrayList<>(com.servpp.service.runtime.RoleIdentityContext.performers(role, \"")
+            .append(role).append("\").orElse(java.util.List.of()));\n")
+            .append("        role.sppEach((name, value) -> { if (value != null) actors.add(value); });\n")
+            .append("        return actors;\n    }\n");
+        // active: which branch the observed performer types select
+        code.append("    @Override public boolean active(").append(role).append(" role, boolean requireSelection) {\n");
+        if (branches.size() < 2) code.append("        return true;\n");
+        else {
+            var common = new java.util.LinkedHashSet<>(branches.get(0));
+            var possible = new java.util.LinkedHashSet<String>();
+            for (var branch : branches) { common.retainAll(branch); possible.addAll(branch); }
+            var observable = new java.util.ArrayList<String>();
+            for (String type : possible) if (!common.contains(type)) observable.add(type);
+            code.append("        int observed = 0;\n        for (Object actor : $sppActors(role)) {\n");
+            for (int i = 0; i < observable.size(); i++)
+                code.append("            if (actor instanceof ").append(observable.get(i)).append(") observed |= ").append(1 << i).append(";\n");
+            code.append("        }\n        switch (observed) {\n");
+            var own = new java.util.LinkedHashSet<>(entities);
+            own.removeAll(common);
+            for (int mask = 0; mask < (1 << observable.size()); mask++) {
+                var seen = new java.util.LinkedHashSet<String>();
+                for (int i = 0; i < observable.size(); i++) if ((mask & (1 << i)) != 0) seen.add(observable.get(i));
+                var matching = new java.util.ArrayList<java.util.LinkedHashSet<String>>();
+                for (var branch : branches) {
+                    var distinct = new java.util.LinkedHashSet<>(branch); distinct.removeAll(common);
+                    if (distinct.equals(seen)) matching.add(branch);
+                }
+                String outcome;
+                if (matching.size() > 1) outcome = "throw new IllegalStateException(\"ROLE_PERFORMER_VARIANT_AMBIGUOUS: " + role + "\");";
+                else if (matching.size() == 1) outcome = "return " + matching.get(0).equals(new java.util.LinkedHashSet<>(entities)) + ";";
+                else {
+                    String joint = null;
+                    if (!seen.isEmpty()) {
+                        var covered = new java.util.LinkedHashSet<String>();
+                        for (var branch : branches) {
+                            var distinct = new java.util.LinkedHashSet<>(branch); distinct.removeAll(common);
+                            if (seen.containsAll(distinct)) covered.addAll(distinct);
+                        }
+                        if (covered.equals(seen)) joint = "return " + seen.containsAll(own) + ";";
+                    }
+                    if (joint != null) outcome = joint;
+                    else if (seen.isEmpty()) outcome = "if (requireSelection) throw new IllegalStateException(\"ROLE_PERFORMER_VARIANT_INVALID: " + role + "\"); return false;";
+                    else outcome = "throw new IllegalStateException(\"ROLE_PERFORMER_VARIANT_INVALID: " + role + "\");";
+                }
+                code.append("            case ").append(mask).append(": ").append(outcome).append("\n");
+            }
+            code.append("            default: throw new IllegalStateException(\"ROLE_PERFORMER_VARIANT_INVALID: ").append(role).append("\");\n        }\n");
+        }
+        code.append("    }\n");
+        // materialize: bound or new performers, written from the role facts and attached
+        code.append("    @Override public java.util.Map<String, Object> materialize(").append(role).append(" role) {\n")
+            .append("        if (!active(role, false)) throw new IllegalStateException(\"ROLE_PERFORMER_VARIANT_REQUIRED: ").append(role).append("\");\n")
+            .append("        java.util.List<Object> previous = $sppActors(role);\n");
+        for (int i = 0; i < entities.size(); i++) code.append("        Object e").append(i).append(" = null;\n");
+        code.append("        for (Object actor : previous) {\n");
+        for (int i = 0; i < entities.size(); i++)
+            code.append("            if (e").append(i).append(" == null && actor instanceof ").append(entities.get(i)).append(") e").append(i).append(" = actor;\n");
+        code.append("        }\n        java.util.Map<String, Object> entities = new java.util.LinkedHashMap<>();\n");
+        for (int i = 0; i < entities.size(); i++)
+            code.append("        entities.put(\"").append(entities.get(i)).append("\", e").append(i).append(" != null ? e").append(i).append(" : new ").append(entities.get(i)).append("());\n");
+        code.append("        roleToEntity(role, entities);\n")
+            .append("        com.servpp.service.runtime.RoleIdentityContext.attachPerformers(role, \"").append(role).append("\", entities.values().toArray());\n")
+            .append("        return entities;\n    }\n");
+        // bind: a role never found and never filled carries no facts and is not materialized
+        code.append("    @Override public void bind(").append(role).append(" role) {\n")
+            .append("        if (!active(role, false)) return;\n")
+            .append("        if (!com.servpp.service.runtime.ParticipantIdentity.isIdentified(role)) {\n")
+            .append("            boolean[] blank = {true};\n")
+            .append("            role.sppEach((name, value) -> { if (value != null && !(value instanceof Iterable<?> items && !items.iterator().hasNext())) blank[0] = false; });\n")
+            .append("            if (blank[0]) return;\n        }\n");
+        code.append("        materialize(role);\n    }\n");
+        return code.toString();
+    }
+
+    private static String capitalize(String value) {
+        return value == null || value.isEmpty() ? "" : Character.toUpperCase(value.charAt(0)) + value.substring(1);
+    }
+
+    private static String lowerFirst(String value) {
+        return value == null || value.isEmpty() ? "" : Character.toLowerCase(value.charAt(0)) + value.substring(1);
     }
 }

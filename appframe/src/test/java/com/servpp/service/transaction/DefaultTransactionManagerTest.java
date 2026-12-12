@@ -1591,7 +1591,7 @@ public class DefaultTransactionManagerTest {
         }
     }
 
-    public static class MutableBalance {
+    public static class MutableBalance extends com.servpp.service.ngr.TestModel {
         public int amount;
 
         public MutableBalance() {
@@ -1602,7 +1602,7 @@ public class DefaultTransactionManagerTest {
         }
     }
 
-    public static class MutableInventory {
+    public static class MutableInventory extends com.servpp.service.ngr.TestModel {
         public int availableQty;
         public int lockedQty;
 

@@ -7,7 +7,7 @@ import com.servpp.service.runtime.AppDdlCatalog;
 import static org.junit.Assert.*;
 
 public class ParticipantSnapshotJdbcTest {
-    public static class Failure {
+    public static class Failure extends com.servpp.service.ngr.TestModel {
         private String reason;
         private List<String> causes;
         public String getReason() { return reason; }
@@ -15,7 +15,7 @@ public class ParticipantSnapshotJdbcTest {
         public List<String> getCauses() { return causes; }
         public void setCauses(List<String> value) { causes=value; }
     }
-    public static class Record {
+    public static class Record extends com.servpp.service.ngr.TestModel {
         private String code;
         private Failure original;
         private List<Failure> attempts;

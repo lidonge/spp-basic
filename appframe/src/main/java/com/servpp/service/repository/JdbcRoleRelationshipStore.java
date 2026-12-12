@@ -136,8 +136,7 @@ public final class JdbcRoleRelationshipStore {
             mapper.readerForUpdating(actor).readValue(mapper.writeValueAsString(facts));
             if (identity != null) RepositoryParticipantSnapshots.attachIdentity(actor,performer.type(),identity);
             if (!performer.member().isBlank()) {
-                String member = performer.member();
-                target.getClass().getMethod("set" + Character.toUpperCase(member.charAt(0)) + member.substring(1),type).invoke(target,actor);
+                com.servpp.service.ngr.ModelFacts.writeDeclared(target, performer.member(), actor);
             }
             return actor;
         } catch (ReflectiveOperationException | java.io.IOException failure) {

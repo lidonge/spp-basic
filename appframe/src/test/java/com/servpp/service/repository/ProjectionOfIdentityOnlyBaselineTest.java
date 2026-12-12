@@ -7,10 +7,10 @@ import static org.junit.Assert.*;
 
 /** A participant that only has a provisional identity (no loaded facts) can still be projected to a role view. */
 public class ProjectionOfIdentityOnlyBaselineTest {
-    public static class Item { private String name, note;
+    public static class Item extends com.servpp.service.ngr.TestModel { private String name, note;
         public String getName() { return name; } public void setName(String v) { name = v; }
         public String getNote() { return note; } public void setNote(String v) { note = v; } }
-    public static class ItemView { private String name;
+    public static class ItemView extends com.servpp.service.ngr.TestModel { private String name;
         public String getName() { return name; } public void setName(String v) { name = v; } }
 
     @Test public void projectionOfFreshParticipantWithIdentityKeepsIdentityAndHasNoBaselineFacts() {

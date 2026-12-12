@@ -3,7 +3,6 @@ package com.servpp.service.runtime;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Array;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -37,7 +36,7 @@ public final class GeneratedRoleIdentityContextBinder {
         attach(request, roleBindingPlans());
     }
 
-    static void attach(Object request, List<RoleBindingPlan> plans) {
+    public static void attach(Object request, List<RoleBindingPlan> plans) {
         if (request == null) {
             return;
         }
@@ -53,8 +52,8 @@ public final class GeneratedRoleIdentityContextBinder {
         if (currentValue == null || !isTraversable(currentValue) || !visited.add(currentValue)) {
             return;
         }
-        for (RoleGetter roleGetter : roleGetters(currentValue.getClass())) {
-            Object roleValue = read(roleGetter, currentValue);
+        for (RoleGetter roleGetter : roleGetters(currentValue)) {
+            Object roleValue = read(currentValue, roleGetter.property());
             if (roleValue == null) {
                 continue;
             }
@@ -104,8 +103,8 @@ public final class GeneratedRoleIdentityContextBinder {
             if (rolePlans.size() > 1) {
                 Set<String> present = new LinkedHashSet<>();
                 for (var plan : rolePlans) for (String actor : plan.performerTypes()) {
-                    Object value = getter(rootRequest.getClass(),rolePath + actor)
-                            .flatMap(method -> invoke(method,rootRequest)).orElse(null);
+                    Object value = getter(rootRequest,rolePath + actor)
+                            .map(property -> read(rootRequest,property)).orElse(null);
                     if (collectionIndex != null) value = indexedValue(value,collectionIndex);
                     if (value != null) present.add(actor);
                 }
@@ -139,7 +138,7 @@ public final class GeneratedRoleIdentityContextBinder {
             return true;
         }
         return plan.performerTypes().stream()
-                .allMatch(performerType -> getter(rootRequest.getClass(), rolePath + performerType).isPresent());
+                .allMatch(performerType -> getter(rootRequest, rolePath + performerType).isPresent());
     }
 
     private static boolean roleBindingSidecarsDeclared(Object rootRequest, String rolePath, RoleBindingPlan plan) {
@@ -147,7 +146,7 @@ public final class GeneratedRoleIdentityContextBinder {
             return false;
         }
         return plan.performerTypes().stream()
-                .allMatch(performerType -> getter(rootRequest.getClass(), rolePath + performerType).isPresent());
+                .allMatch(performerType -> getter(rootRequest, rolePath + performerType).isPresent());
     }
 
     private static boolean roleBindingSidecarContainersAvailable(Object rootRequest, String rolePath,
@@ -156,8 +155,8 @@ public final class GeneratedRoleIdentityContextBinder {
             return false;
         }
         return plan.performerTypes().stream()
-                .allMatch(performerType -> getter(rootRequest.getClass(), rolePath + performerType)
-                        .flatMap(method -> invoke(method, rootRequest))
+                .allMatch(performerType -> getter(rootRequest, rolePath + performerType)
+                        .map(property -> read(rootRequest, property))
                         .isPresent());
     }
 
@@ -165,11 +164,11 @@ public final class GeneratedRoleIdentityContextBinder {
                                   RoleBindingPlan plan) {
         List<Object> performers = new ArrayList<>();
         for (String performerType : plan.performerTypes()) {
-            Optional<Method> performerGetter = getter(request.getClass(), rolePath + performerType);
+            Optional<String> performerGetter = getter(request, rolePath + performerType);
             if (performerGetter.isEmpty()) {
                 return false;
             }
-            Object performer = invoke(performerGetter.get(), request).orElse(null);
+            Object performer = read(request, performerGetter.get());
             if (collectionIndex != null) {
                 performer = indexedValue(performer, collectionIndex);
             }
@@ -180,6 +179,11 @@ public final class GeneratedRoleIdentityContextBinder {
         }
         RoleIdentityContext.attachPerformers(roleValue, plan.roleType(), performers.toArray());
         return true;
+    }
+
+    /** The performer sidecar value at the role's collection index (generated role attach code). */
+    public static Object at(Object value, int index) {
+        return indexedValue(value, index);
     }
 
     private static Object indexedValue(Object value, int index) {
@@ -374,24 +378,13 @@ public final class GeneratedRoleIdentityContextBinder {
         }
     }
 
-    /** A role-candidate getter with its property name, computed once per class. */
-    private record RoleGetter(Method method, String property, String capitalized, FastAccess.Getter access) { }
+    /** A role-candidate property, computed once per class. */
+    private record RoleGetter(String property, String capitalized) { }
 
-    private static final ClassValue<List<RoleGetter>> ROLE_GETTERS = new ClassValue<>() {
-        @Override protected List<RoleGetter> computeValue(Class<?> type) {
-            var getters = new ArrayList<RoleGetter>();
-            for (Method method : type.getMethods())
-                if (method.getParameterCount() == 0 && method.getName().startsWith("get") && !"getClass".equals(method.getName())
-                        && !scalarReturn(method.getReturnType())) {
-                    String property = propertyName(method.getName());
-                    getters.add(new RoleGetter(method, property, capitalize(property), FastAccess.getter(method)));
-                }
-            return List.copyOf(getters);
-        }
-    };
+    private static final java.util.concurrent.ConcurrentHashMap<Class<?>, List<RoleGetter>> ROLE_GETTERS = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
-     * A getter whose declared type can only yield a scalar never carries a role: such a value is not traversable and
+     * A property whose declared type can only yield a scalar never carries a role: such a value is not traversable and
      * no role type is named after it, so reading it cannot bind anything.
      */
     private static boolean scalarReturn(Class<?> type) {
@@ -399,36 +392,31 @@ public final class GeneratedRoleIdentityContextBinder {
                 || type == Boolean.class || type == Character.class || java.time.temporal.Temporal.class.isAssignableFrom(type);
     }
 
-    /** The public zero-argument {@code get*} methods of the class in {@code getMethods()} order, computed once per class. */
-    private static List<RoleGetter> roleGetters(Class<?> type) { return ROLE_GETTERS.get(type); }
+    /** The non-scalar properties of the model, computed once per class. */
+    private static List<RoleGetter> roleGetters(Object value) {
+        return ROLE_GETTERS.computeIfAbsent(value.getClass(), ignored -> {
+            var getters = new ArrayList<RoleGetter>();
+            if (value instanceof com.servpp.service.ngr.SppModel model)
+                for (String property : model.sppProperties())
+                    if (!scalarReturn(model.sppType(property))) getters.add(new RoleGetter(property, capitalize(property)));
+            return List.copyOf(getters);
+        });
+    }
 
-    private static final ClassMemo<Method> NAMED_GETTERS = new ClassMemo<>();
+    private static final ClassMemo<String> NAMED_GETTERS = new ClassMemo<>();
 
-    private static Optional<Method> getter(Class<?> type, String propertyName) {
-        return Optional.ofNullable(NAMED_GETTERS.get(type, propertyName, name -> {
-            String suffix = Character.toUpperCase(name.charAt(0)) + name.substring(1);
-            try {
-                return type.getMethod("get" + suffix);
-            } catch (NoSuchMethodException e) {
-                return null;
-            }
+    /** The declared property whose accessor name is {@code get} + the capitalised {@code propertyName}. */
+    private static Optional<String> getter(Object model, String propertyName) {
+        return Optional.ofNullable(NAMED_GETTERS.get(model.getClass(), propertyName, name -> {
+            for (String declared : com.servpp.service.ngr.ModelFacts.properties(model))
+                if (declared.length() == name.length() && Character.toUpperCase(declared.charAt(0)) == Character.toUpperCase(name.charAt(0))
+                        && declared.regionMatches(1, name, 1, name.length() - 1)) return declared;
+            return null;
         }));
     }
 
-    private static Object read(RoleGetter getter, Object target) {
-        try {
-            return getter.access().get(target);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Cannot read generated role identity metadata", e);
-        }
-    }
-
-    private static Optional<Object> invoke(Method method, Object target) {
-        try {
-            return Optional.ofNullable(method.invoke(target));
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Cannot read generated role identity metadata", e);
-        }
+    private static Object read(Object target, String property) {
+        return com.servpp.service.ngr.ModelFacts.get(target, property);
     }
 
     private static String propertyName(String getterName) {
@@ -443,8 +431,8 @@ public final class GeneratedRoleIdentityContextBinder {
         return Character.toUpperCase(value.charAt(0)) + value.substring(1);
     }
 
-    record RoleBindingPlan(String roleType, List<String> performerTypes) {
-        RoleBindingPlan {
+    public record RoleBindingPlan(String roleType, List<String> performerTypes) {
+        public RoleBindingPlan {
             performerTypes = performerTypes == null ? List.of() : performerTypes.stream()
                     .filter(value -> value != null && !value.isBlank())
                     .toList();

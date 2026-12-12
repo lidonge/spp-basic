@@ -19,7 +19,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class OpenApiClientRemoteAdapterTest {
-    public static class Party { private String partyId; private String name; private String status;
+    public static class Party extends com.servpp.service.ngr.TestModel { private String partyId; private String name; private String status;
         public String getPartyId() { return partyId; } public void setPartyId(String v) { partyId = v; }
         public String getName() { return name; } public void setName(String v) { name = v; }
         public String getStatus() { return status; } public void setStatus(String v) { status = v; } }
@@ -133,7 +133,7 @@ public class OpenApiClientRemoteAdapterTest {
         assertEquals("PUT /api/Party/Register", requests.get(1));
     }
 
-    public static class Money { private String id; private java.math.BigDecimal amount, fee, whole;
+    public static class Money extends com.servpp.service.ngr.TestModel { private String id; private java.math.BigDecimal amount, fee, whole;
         public String getId() { return id; } public void setId(String v) { id = v; }
         public java.math.BigDecimal getAmount() { return amount; } public void setAmount(java.math.BigDecimal v) { amount = v; }
         public java.math.BigDecimal getFee() { return fee; } public void setFee(java.math.BigDecimal v) { fee = v; }

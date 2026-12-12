@@ -291,7 +291,7 @@ public class SourceTransactionPropagationTest {
         assertTrue(failure.getMessage().startsWith("SOURCE_SAGA_COMPENSATION_RESOURCE_MISMATCH"));
         assertEquals(List.of(1, 2), facts());
     }
-    public static final class MutableId {
+    public static final class MutableId extends com.servpp.service.ngr.TestModel {
         private int id;
         public int getId() { return id; }
         public void setId(int id) { this.id = id; }

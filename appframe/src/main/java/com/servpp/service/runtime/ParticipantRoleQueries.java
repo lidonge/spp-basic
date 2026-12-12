@@ -6,7 +6,7 @@ import java.util.Map;
 
 /** A generated default query recursively resolves the participants that perform its role. */
 public final class ParticipantRoleQueries {
-    public record Step(String provider, Class<?> performer, String[] facts, MaterializedRolePerformers.Definition definition) { }
+    public record Step(String provider, Class<?> performer, String[] facts, com.servpp.service.ngr.RoleMapping<?> mapper, List<String> snapshotFacts) { }
     private ParticipantRoleQueries() { }
     public static void begin(Object participant) {
         if (participant instanceof java.util.Collection<?> members) {
@@ -54,24 +54,21 @@ public final class ParticipantRoleQueries {
             return;
         }
         if (!ParticipantIdentity.isIdentified(participant)) return;
-        if (!MaterializedRolePerformers.isQueryActive(step.definition(),participant)) return;
-        var entities = MaterializedRolePerformers.materialize(step.definition(),participant);
+        @SuppressWarnings("unchecked") var mapper = (com.servpp.service.ngr.RoleMapping<Object>) step.mapper();
+        if (!mapper.active(participant, true)) return;
+        var entities = mapper.materialize(participant);
         Object performer = entities.get(step.performer().getSimpleName());
         com.servpp.service.repository.TransactionQueryReads.project(new Object[]{participant},new Object[]{performer},
                 () -> LocalDomainServices.invoke(step.provider(),new Object[]{performer},new Class<?>[]{step.performer()},
                         new String[][]{step.facts()},new String[][]{new String[0]},new boolean[]{false},true));
         if (!ParticipantIdentity.isIdentified(performer)) { ParticipantIdentity.confirm(participant,false); return; }
-        try {
-            var captured = new java.util.LinkedHashMap<String,Object>();
-            for (String property : step.definition().snapshotFacts())
-                captured.put(property, com.servpp.service.repository.ObjectPropertyAccess.read(participant, property));
-            step.definition().mapper().getClass().getMethod("entityToRole",Map.class,step.definition().role())
-                    .invoke(step.definition().mapper(),entities,participant);
-            for (var property : BeanProperties.of(participant.getClass()))
-                if (captured.containsKey(property.getName()))
-                    property.getWriteMethod().invoke(participant,captured.get(property.getName()));
-            PropertyChanges.clean(participant);
-            RepositoryParticipantSnapshots.transfer(performer,participant);
-        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) { throw new IllegalStateException("ROLE_QUERY_MAPPING_FAILED",failure); }
+        var captured = new java.util.LinkedHashMap<String,Object>();
+        for (String property : step.snapshotFacts())
+            captured.put(property, com.servpp.service.repository.ObjectPropertyAccess.read(participant, property));
+        mapper.entityToRole(entities,participant);
+        for (String property : com.servpp.service.ngr.ModelFacts.properties(participant))
+            if (captured.containsKey(property)) com.servpp.service.ngr.ModelFacts.set(participant,property,captured.get(property));
+        PropertyChanges.clean(participant);
+        RepositoryParticipantSnapshots.transfer(performer,participant);
     }
 }

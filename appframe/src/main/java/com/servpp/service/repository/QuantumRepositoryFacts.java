@@ -54,14 +54,12 @@ final class QuantumRepositoryFacts {
             Map<String,Object> result = new LinkedHashMap<>();
             Set<String> excluded = attributes.getOrDefault(value.getClass().getSimpleName(), Set.of());
             Set<String> snapshots = snapshotProperties(value.getClass().getSimpleName());
-            for (var property : com.servpp.service.runtime.BeanProperties.of(value.getClass()))
-                if (property.getReadMethod() != null && !excluded.contains(property.getName()))
-                    result.put(property.getName(), snapshots.contains(property.getName())
-                            ? mapper.convertValue(property.getReadMethod().invoke(value), Object.class)
-                            : project(property.getReadMethod().invoke(value), seen));
+            for (String property : com.servpp.service.ngr.ModelFacts.properties(value))
+                if (!excluded.contains(property)) {
+                    Object fact = com.servpp.service.ngr.ModelFacts.get(value, property);
+                    result.put(property, snapshots.contains(property) ? mapper.convertValue(fact, Object.class) : project(fact, seen));
+                }
             return result;
-        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
-            throw new IllegalStateException("PERSISTENCE_FACT_PROJECTION_FAILED", failure);
         } finally { seen.remove(value); }
     }
 
@@ -103,7 +101,7 @@ final class QuantumRepositoryFacts {
 
     private void hydrate(String type, String id, Object value, Set<Object> seen, boolean allowAbsentLedgerFact) {
         if (value == null || simple(value) || !seen.add(value)) return;
-        try {
+        {
             if (value instanceof Iterable<?> values) { values.forEach(item -> hydrate(null, null, item, seen, allowAbsentLedgerFact)); return; }
             if (value.getClass().isArray()) {
                 for (int i = 0; i < java.lang.reflect.Array.getLength(value); i++) hydrate(null, null, java.lang.reflect.Array.get(value, i), seen, allowAbsentLedgerFact);
@@ -113,25 +111,23 @@ final class QuantumRepositoryFacts {
             Set<String> quantum = attributes.getOrDefault(actualType, Set.of());
             Set<String> snapshots = snapshotProperties(actualType);
             String identity = quantum.isEmpty() ? id : id == null ? identity(actualType, value) : id;
-            for (var property : com.servpp.service.runtime.BeanProperties.of(value.getClass())) {
-                if (snapshots.contains(property.getName())) continue;
-                if (quantum.contains(property.getName())) {
-                    if (property.getWriteMethod() == null) throw new IllegalStateException("QUANTUM_FACT_UNWRITABLE");
-                    BigDecimal number = ledger.findCurrentValue(actualType + "." + property.getName(), identity)
+            for (String property : com.servpp.service.ngr.ModelFacts.properties(value)) {
+                if (snapshots.contains(property)) continue;
+                if (quantum.contains(property)) {
+                    var model = (com.servpp.service.ngr.SppModel) value;
+                    Class<?> target = model.sppType(property);
+                    BigDecimal number = ledger.findCurrentValue(actualType + "." + property, identity)
                             .orElseGet(() -> {
                                 if (openingTasks != null && openingTasks.pending(actualType, identity,
-                                        actualType + "." + property.getName())) return BigDecimal.ZERO;
-                                if (allowAbsentLedgerFact && !property.getPropertyType().isPrimitive()) return null;
+                                        actualType + "." + property)) return BigDecimal.ZERO;
+                                if (allowAbsentLedgerFact && !target.isPrimitive()) return null;
                                 throw new IllegalStateException("QUANTUM_FACT_NOT_PROVISIONED");
                             });
-                    Class<?> target = property.getPropertyType();
                     Object converted = number == null ? null : target == java.math.BigInteger.class ? number.toBigIntegerExact()
                             : target == BigDecimal.class ? number : mapper.convertValue(number, target);
-                    property.getWriteMethod().invoke(value, converted);
-                } else if (property.getReadMethod() != null) hydrate(null, null, property.getReadMethod().invoke(value), seen, allowAbsentLedgerFact);
+                    model.sppSet(property, converted);
+                } else hydrate(null, null, com.servpp.service.ngr.ModelFacts.get(value, property), seen, allowAbsentLedgerFact);
             }
-        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
-            throw new IllegalStateException("QUANTUM_FACT_HYDRATION_FAILED", failure);
         }
     }
 

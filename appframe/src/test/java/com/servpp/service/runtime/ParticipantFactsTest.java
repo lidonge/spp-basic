@@ -8,8 +8,20 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class ParticipantFactsTest {
-    public record Amount(BigDecimal value) {}
-    public record Evidence(String id, Object lines) {
+    public static class Amount extends com.servpp.service.ngr.TestModel {
+    public BigDecimal value;
+    public Amount() { }
+    public Amount(BigDecimal value) { this.value = value; }
+    public BigDecimal value() { return value; }
+}
+    public static class Evidence extends com.servpp.service.ngr.TestModel {
+    public String id;
+    public Object lines;
+    public Evidence() { }
+    public Evidence(String id, Object lines) { this.id = id; this.lines = lines; }
+    public String id() { return id; }
+    public Object lines() { return lines; }
+
         public Object getTechnicalCache() { throw new AssertionError("not a declared property"); }
     }
     private final ParticipantFacts.Type amount = new ParticipantFacts.Type("Amount", List.of(new ParticipantFacts.Field("value")));
@@ -27,20 +39,30 @@ public class ParticipantFactsTest {
         assertTrue(ParticipantFacts.same(new Evidence("A", null), new Evidence("A", null), evidence, amount));
         assertEquals("1.0", ((Amount) ((List<?>) a.lines()).get(0)).value().toPlainString());
     }
-    public static class Node {
+    public static class Node extends com.servpp.service.ngr.TestModel {
         final String name; Node next;
         Node(String name) { this.name = name; }
         public String getName() { return name; }
         public Node getNext() { return next; }
     }
     @Test public void terminatesCyclesAndStillFindsDifferentDeclaredValues() {
-        var type = new ParticipantFacts.Type("Node", List.of(new ParticipantFacts.Field("getName"), new ParticipantFacts.Field("getNext")));
+        var type = new ParticipantFacts.Type("Node", List.of(new ParticipantFacts.Field("name"), new ParticipantFacts.Field("next")));
         Node a = new Node("A"), b = new Node("A"), c = new Node("B");
         a.next = a; b.next = b; c.next = c;
         assertTrue(ParticipantFacts.same(a, b, type)); assertFalse(ParticipantFacts.same(a, c, type));
     }
-    public record Wrapped(String encoded) {}
-    public record Holder(Wrapped value) {}
+    public static class Wrapped extends com.servpp.service.ngr.TestModel {
+    public String encoded;
+    public Wrapped() { }
+    public Wrapped(String encoded) { this.encoded = encoded; }
+    public String encoded() { return encoded; }
+}
+    public static class Holder extends com.servpp.service.ngr.TestModel {
+    public Wrapped value;
+    public Holder() { }
+    public Holder(Wrapped value) { this.value = value; }
+    public Wrapped value() { return value; }
+}
     public static class ComparisonAdapter implements NumericAdapter<Wrapped> {
         public Wrapped literal(String value) { return new Wrapped(value); }
         public int compare(Wrapped a, Wrapped b) { return new BigDecimal(a.encoded()).compareTo(new BigDecimal(b.encoded())); }

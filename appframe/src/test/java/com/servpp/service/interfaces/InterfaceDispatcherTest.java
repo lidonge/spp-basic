@@ -13,17 +13,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class InterfaceDispatcherTest {
-    public static class Ref { private String number; private String holder;
+    public static class Ref extends com.servpp.service.ngr.TestModel { private String number; private String holder;
         public String getNumber() { return number; } public void setNumber(String v) { number = v; }
         public String getHolder() { return holder; } public void setHolder(String v) { holder = v; } }
-    public static class Order { private String number; private BigDecimal amount;
+    public static class Order extends com.servpp.service.ngr.TestModel { private String number; private BigDecimal amount;
         public String getNumber() { return number; } public void setNumber(String v) { number = v; }
         public BigDecimal getAmount() { return amount; } public void setAmount(BigDecimal v) { amount = v; } }
-    public static class Account { private String number; private String holder; private BigDecimal balance;
+    public static class Account extends com.servpp.service.ngr.TestModel { private String number; private String holder; private BigDecimal balance;
         public String getNumber() { return number; } public void setNumber(String v) { number = v; }
         public String getHolder() { return holder; } public void setHolder(String v) { holder = v; }
         public BigDecimal getBalance() { return balance; } public void setBalance(BigDecimal v) { balance = v; } }
-    public static class Request { private Ref ref; private Order order; private Account account;
+    public static class Request extends com.servpp.service.ngr.TestModel { private Ref ref; private Order order; private Account account;
         public Ref getRef() { return ref; } public void setRef(Ref v) { ref = v; }
         public Order getOrder() { return order; } public void setOrder(Order v) { order = v; }
         public Account getAccount() { return account; } public void setAccount(Account v) { account = v; } }

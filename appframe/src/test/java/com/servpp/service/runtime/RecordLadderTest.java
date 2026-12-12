@@ -16,7 +16,7 @@ public class RecordLadderTest {
 
     private record Item(long id) { }
 
-    private static final class Fixture {
+    private static final class Fixture extends com.servpp.service.ngr.TestModel {
         final RecordLadder<Object, RecordRing<RecordRing.Level>> ladder;
         final TreeMap<Long, ArrayDeque<Item>> reference = new TreeMap<>();
         final long low, tick;

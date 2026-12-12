@@ -37,23 +37,15 @@ public final class ParticipantRelationshipQueries {
                 if (!ParticipantIdentity.isIdentified(value)) throw new IllegalStateException("PARTICIPANT_ASSOCIATION_NOT_FOUND: " + mapping.queryService());
             }
         }
-        try {
-            for (var property : BeanProperties.of(value.getClass()))
-                if (property.getReadMethod() != null
-                        && (table.isEmpty() || !table.get().snapshotFacts().contains(property.getName())))
-                    visit(property.getReadMethod().invoke(value),catalog,false);
-            if (completedKey != null) {
-                ACTIVE.get().completed().put(completedKey,value);
-                ACTIVE.get().active().remove(completedKey.subList(0,completedKey.size()-1));
-            }
-        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
-            throw new IllegalStateException("PARTICIPANT_ASSOCIATION_QUERY_FAILED",failure);
+        com.servpp.service.ngr.ModelFacts.each(value, (property, fact) -> {
+            if (table.isEmpty() || !table.get().snapshotFacts().contains(property)) visit(fact,catalog,false);
+        });
+        if (completedKey != null) {
+            ACTIVE.get().completed().put(completedKey,value);
+            ACTIVE.get().active().remove(completedKey.subList(0,completedKey.size()-1));
         }
     }
     private static String[] facts(Object value) {
-        try { return Arrays.stream(BeanProperties.of(value.getClass()))
-                .filter(property -> property.getReadMethod() != null && property.getWriteMethod() != null)
-                .map(java.beans.PropertyDescriptor::getName).toArray(String[]::new); }
-        catch (java.beans.IntrospectionException failure) { throw new IllegalStateException("PARTICIPANT_ASSOCIATION_MODEL_INVALID",failure); }
+        return com.servpp.service.ngr.ModelFacts.properties(value).clone();
     }
 }

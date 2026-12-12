@@ -114,20 +114,11 @@ public final class InterfaceDispatcher {
     }
 
     /** Output participants are filled by the scenario, so every participant of the request starts as an empty instance. */
-    private static void instantiateParticipants(Object request) throws ReflectiveOperationException {
-        try {
-            for (PropertyDescriptor property : com.servpp.service.runtime.BeanProperties.of(request.getClass())) {
-                Class<?> type = property.getPropertyType();
-                if (property.getWriteMethod() == null || type.isPrimitive() || type.isEnum() || type.isInterface()
-                        || type.getName().startsWith("java.")) continue;
-                try {
-                    property.getWriteMethod().invoke(request, type.getDeclaredConstructor().newInstance());
-                } catch (NoSuchMethodException none) {
-                    // not a plain participant
-                }
-            }
-        } catch (IntrospectionException failure) {
-            throw new IllegalStateException(failure);
+    private static void instantiateParticipants(Object request) {
+        if (!(request instanceof com.servpp.service.ngr.SppModel model)) return;
+        for (String property : model.sppProperties()) {
+            Object participant = model.sppNewFact(property);
+            if (participant != null) model.sppSet(property, participant);
         }
     }
 

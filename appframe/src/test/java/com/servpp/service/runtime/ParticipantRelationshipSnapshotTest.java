@@ -5,12 +5,12 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class ParticipantRelationshipSnapshotTest {
-    public static class Receipt {
+    public static class Receipt extends com.servpp.service.ngr.TestModel {
         private String number = "UNCOMMITTED";
         public String getNumber() { return number; }
         public void setNumber(String value) { number=value; }
     }
-    public static class Record {
+    public static class Record extends com.servpp.service.ngr.TestModel {
         private Receipt original = new Receipt();
         private List<Receipt> attempts = List.of(new Receipt());
         public Receipt getOriginal() { return original; }

@@ -7,7 +7,7 @@ import static org.junit.Assert.*;
 
 /** Repository hydration outside a scenario needs an explicit technical scope; atomic services stay scenario-only. */
 public class TechnicalHydrationTest {
-    public static class Doc { private String name; public String getName() { return name; } public void setName(String v) { name = v; } }
+    public static class Doc extends com.servpp.service.ngr.TestModel { private String name; public String getName() { return name; } public void setName(String v) { name = v; } }
     public interface Find extends Service { void find(Doc doc); }
     public static class Finder implements Find {
         int calls;
