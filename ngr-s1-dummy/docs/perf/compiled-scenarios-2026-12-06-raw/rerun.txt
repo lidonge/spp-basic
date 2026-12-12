@@ -1,2 +1,0 @@
-# 2026-12-07T10:55:27+08:00 rerun-pgon-after billpay pre node6-7 busy=3.8% load: 27.41 29.61 36.12
-# 2026-12-07T10:56:30+08:00 rerun-pgon-after billpay post node6-7 busy=3.0% load: 26.35 28.84 35.40
