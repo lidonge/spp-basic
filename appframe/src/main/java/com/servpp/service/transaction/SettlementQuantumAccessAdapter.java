@@ -1,5 +1,6 @@
 package com.servpp.service.transaction;
 
+import com.servpp.service.quantum.settlement.AmountTransfer;
 import com.servpp.service.quantum.settlement.LogicalQuantumKey;
 import com.servpp.service.quantum.settlement.ProvisionCommand;
 import com.servpp.service.quantum.settlement.ProvisionResponse;
@@ -74,6 +75,12 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
     @Override
     public boolean supportsInvocationBounds() {
         return service.capabilities().contains(QuantumSettlementService.Capability.INVOCATION_BOUNDS);
+    }
+
+    /** Whether the service evaluates a balance-dependent transfer amount itself, inside its locked step. */
+    @Override
+    public boolean supportsServerSideAmount() {
+        return service.capabilities().contains(QuantumSettlementService.Capability.SERVER_SIDE_AMOUNT);
     }
 
     @Override
@@ -241,8 +248,16 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                         .record(command.mutations(), response.balances(), response.appliedDeltas(),
                                 operation == Operation.SETTLE ? 1 : -1);
             }
+            if (!command.transfers().isEmpty()) adoptEvaluatedAmounts(context, boundary, command, response);
             mark(operation, boundary);
             return;
+        }
+        if (operation == Operation.SETTLE && response.outcome() == Outcome.BUSINESS_FAILED
+                && response.failureReason().map(reason -> reason.code().equals("AMOUNT_REJECTED")).orElse(false)) {
+            // The service evaluated the amount and refused it: the same exception the LOCAL store raises.
+            var rejection = QuantumAmountRejection.fromMessage(response.failureReason().get().message());
+            SourceTransactionBoundary.markRollbackOnly(rejection);
+            throw rejection;
         }
         if (operation == Operation.SETTLE && response.outcome() == Outcome.BUSINESS_FAILED) {
             QuantumBoundRejection bound = callerBoundRejection(boundary, response);
@@ -256,6 +271,43 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         if (operation == Operation.SETTLE && response.outcome() == Outcome.BUSINESS_FAILED)
             TransactionOutcomes.recordDefinitiveRollback(refused);
         throw refused;
+    }
+
+    /**
+     * The service evaluated the amounts: the boundary's records become what it applied (the provisional values the
+     * body saw are replaced), so the reversal of this command carries the applied deltas, and the scenario's
+     * participants receive the settled balances.
+     */
+    private void adoptEvaluatedAmounts(TransactionContext context, QuantumEntanglementBoundary boundary,
+                                       SettlementCommand command, SettlementResponse response) {
+        if (response.appliedDeltas().isEmpty() && !command.mutations().stream().allMatch(
+                mutation -> mutation.deltaValue().signum() == 0))
+            throw new IllegalStateException("QUANTUM_AMOUNT_RESULT_MISSING: " + service.name()
+                    + " advertises SERVER_SIDE_AMOUNT but replied without appliedDeltas");
+        Map<String, BigDecimal> after = new LinkedHashMap<>();
+        List<QuantumConservationRecord> evaluated = new ArrayList<>();
+        Map<LogicalQuantumKey, QuantumConservationRecord> first = new LinkedHashMap<>();
+        Map<LogicalQuantumKey, BigDecimal[]> bounds = new LinkedHashMap<>();
+        for (QuantumConservationRecord record : boundary.getRecords()) {
+            LogicalQuantumKey key = new LogicalQuantumKey(namespace, record.getAttributeId(), record.getObjectId());
+            first.putIfAbsent(key, record);
+            if (record.getMinimum() != null || record.getMaximum() != null)
+                bounds.merge(key, new BigDecimal[] {record.getMinimum(), record.getMaximum()}, (a, b) -> new BigDecimal[] {
+                        a[0] == null ? b[0] : b[0] == null ? a[0] : a[0].max(b[0]),
+                        a[1] == null ? b[1] : b[1] == null ? a[1] : a[1].min(b[1])});
+        }
+        for (var entry : first.entrySet()) {
+            QuantumConservationRecord record = entry.getValue();
+            BigDecimal delta = response.appliedDeltas().getOrDefault(entry.getKey(), BigDecimal.ZERO);
+            BigDecimal settled = response.balances().get(entry.getKey());
+            BigDecimal before = settled == null ? record.getBeforeValue() : settled.subtract(delta);
+            BigDecimal[] interval = bounds.get(entry.getKey());
+            evaluated.add(new QuantumConservationRecord(record.getGroupId(), record.getAttributeId(), record.getObjectId(),
+                    before, delta, before.add(delta), interval == null ? null : interval[0], interval == null ? null : interval[1]));
+            after.put(record.getAttributeId() + "\u0000" + record.getObjectId(), before.add(delta));
+        }
+        boundary.adoptEvaluatedRecords(evaluated);
+        if (!response.balances().isEmpty()) QuantumParticipantResults.refillBalances(context, after);
     }
 
     /**
@@ -305,6 +357,27 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         requireNamespace();
         Map<LogicalQuantumKey, BigDecimal> netDeltas = new LinkedHashMap<>();
         Map<LogicalQuantumKey, BigDecimal[]> bounds = new LinkedHashMap<>();
+        List<AmountTransfer> transfers = new ArrayList<>();
+        java.util.Set<LogicalQuantumKey> transferKeys = new java.util.LinkedHashSet<>();
+        if (operation == Operation.SETTLE && !boundary.getAmountTransfers().isEmpty()) {
+            if (!supportsServerSideAmount()) throw new IllegalStateException("QUANTUM_SERVER_SIDE_AMOUNT_UNSUPPORTED");
+            for (AmountTransferSpec spec : boundary.getAmountTransfers()) {
+                LogicalQuantumKey from = new LogicalQuantumKey(namespace, spec.from().attributeId(), spec.from().objectId());
+                LogicalQuantumKey to = new LogicalQuantumKey(namespace, spec.to().attributeId(), spec.to().objectId());
+                Map<String, LogicalQuantumKey> operands = new LinkedHashMap<>();
+                spec.operands().forEach((name, position) ->
+                        operands.put(name, new LogicalQuantumKey(namespace, position.attributeId(), position.objectId())));
+                Map<String, String> params = new LinkedHashMap<>();
+                spec.params().forEach((name, value) -> params.put(name, value.stripTrailingZeros().toPlainString()));
+                transfers.add(new AmountTransfer(from, to, spec.expr(), operands, params));
+                transferKeys.add(from);
+                transferKeys.add(to);
+                transferKeys.addAll(operands.values());
+                // the records carry the provisional amount; what travels as fixed is the rest
+                netDeltas.merge(from, spec.provisional(), BigDecimal::add);
+                netDeltas.merge(to, spec.provisional().negate(), BigDecimal::add);
+            }
+        }
         for (QuantumConservationRecord record : boundary.getRecords()) {
             LogicalQuantumKey key = new LogicalQuantumKey(namespace, record.getAttributeId(), record.getObjectId());
             netDeltas.merge(key, record.getDeltaValue(), BigDecimal::add);
@@ -316,8 +389,9 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
             }
         }
         List<QuantumMutation> mutations = new ArrayList<>();
+        for (LogicalQuantumKey key : transferKeys) netDeltas.putIfAbsent(key, BigDecimal.ZERO);
         for (Map.Entry<LogicalQuantumKey, BigDecimal> entry : netDeltas.entrySet()) {
-            if (entry.getValue().signum() == 0) {
+            if (entry.getValue().signum() == 0 && !transferKeys.contains(entry.getKey())) {
                 continue;
             }
             QuantumDefinition definition = definitions.get(entry.getKey().attributeId());
@@ -333,7 +407,7 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
                             interval[1] == null ? null : interval[1].stripTrailingZeros().toPlainString())),
                     accountNumber(entry.getKey(), definition)));
         }
-        if (mutations.isEmpty()) {
+        if (mutations.isEmpty() && transfers.isEmpty()) {
             return Optional.empty();
         }
         if (mutations.size() < 2) {
@@ -347,7 +421,8 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
         return Optional.of(new SettlementCommand(
                 new SettlementKey(namespace, operation == Operation.SETTLE ? original : original + ":reversal"),
                 operation == Operation.SETTLE ? Optional.empty() : Optional.of(original),
-                boundary.getServiceId(), SettlementCommand.deriveShape(mutations), mutations,
+                boundary.getServiceId(), transfers.isEmpty() ? SettlementCommand.deriveShape(mutations)
+                        : SettlementCommand.AtomicGroupShape.NETTED, mutations, transfers,
                 // Forward: the time the key was minted, identical on every retry. A reversal's own first-issue time
                 // is not stored, and the original's would expire a late compensation: send none.
                 operation == Operation.SETTLE ? context.requestTimeMicros() : java.util.OptionalLong.empty()));
