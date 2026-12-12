@@ -29,13 +29,10 @@ public class RuleBlock {
     public void setStringCollation(StringCollation value) { stringCollation = value; }
 
     private String scenarioPath;
-    /** {@code straight} generates the straight-line LOCAL scenario path where a scenario qualifies; null/{@code generic} (the kill switch) does not. */
+    /** Enables typed LOCAL transactions and whole scenarios with inserts or supported same-deployment calls. */
     public boolean isStraightScenarioPath() { return "straight".equals(scenarioPath) || isDirectScenarioPath(); }
     /**
-     * {@code direct} adds to {@code straight} the direct scenario body: a scenario whose every step is a check, a key
-     * read (also from another domain of the deployment), a plain calculate, a branch, or a LOCAL transaction of inserts,
-     * upserts and fixed-amount quantum updates runs as typed code on one connection; any other scenario keeps the
-     * generic body.
+     * {@code direct} also tries the whole-scenario planner for scenarios without inserts or same-deployment bindings.
      */
     public boolean isDirectScenarioPath() { return "direct".equals(scenarioPath); }
     public void setScenarioPath(String mode) {

@@ -1776,7 +1776,7 @@ public class SppService extends SppClass{
         return result;
     }
     private boolean straightCalculable0() {
-        if (serviceType != IConstance.ServiceType.calculate && !(serviceType == IConstance.ServiceType.check && directDomain())
+        if (serviceType != IConstance.ServiceType.calculate && !(serviceType == IConstance.ServiceType.check && straightDomain())
                 || getType() != IConstance.CompilationUnitType.atomicservice
                 || !hasBusinessImplementation() || !plainStraightScope() || !scopeItemHydrationFree()
                 || hasPushdownDeclaration() || isDeclaredQuantumService() || !getQuantumServiceAttributes().isEmpty()) return false;
@@ -1900,7 +1900,7 @@ public class SppService extends SppClass{
                         || scope.getRecordValues().size() > 0 || !scope.getPendingRepositoryQueries().isEmpty()) return null;
                 var rule = scope.getRepositoryHydrationRules().get(0);
                 var table = declaringDomain.getStraightTables().get(rule.getObjectType());
-                if (table == null || rule.queryForm() || !rule.keyRewrites().isEmpty() || rule.limit() != 0
+                if (table == null || !table.blockEligible() || rule.queryForm() || !rule.keyRewrites().isEmpty() || rule.limit() != 0
                         || !callee.repositoryResultProjections.isEmpty()
                         || !parameters.get(0).getType().getName().equals(rule.getObjectType())) return null;
                 var ids = new java.util.HashSet<String>();
@@ -1927,7 +1927,7 @@ public class SppService extends SppClass{
                         || !callee.persistenceProjections.isEmpty()) return null;
                 var rule = scope.getPersistenceRules().get(0);
                 var table = declaringDomain.getStraightTables().get(rule.objectType());
-                if (table == null || !"upsert".equals(rule.operation()) || rule.argumentIndex() != 0
+                if (table == null || !table.blockEligible() || !"upsert".equals(rule.operation()) || rule.argumentIndex() != 0
                         || !parameters.get(0).getType().getName().equals(rule.objectType())) return null;
                 var ids = new java.util.HashSet<String>();
                 for (var key : rule.keys()) {
@@ -2049,14 +2049,16 @@ public class SppService extends SppClass{
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // Direct scenario path (APP scenarioPath: direct). When every step of a scenario is a check, a key read (also one
+    // Whole-scenario path (APP scenarioPath: straight or direct). When every step of a scenario is a check, a key read (also one
     // served by another domain of the deployment), a plain calculate, a branch, or a LOCAL transaction of inserts and
     // fixed-amount quantum updates, the scenario body runs first as typed code on one connection: the reads in
     // auto-commit (the generic hydration reads), each transaction block as one JDBC transaction, the quantum positions
     // locked, settled with the bounds of the call site and journalled with the conservation check at commit. A runtime
     // that is not the plain local one (wrappers, tracing, remote routing, an enclosing transaction) runs the generic body.
     // ---------------------------------------------------------------------------------------------------------------
-    private boolean directDomain() { return declaringDomain != null && declaringDomain.getRuleBlock().isDirectScenarioPath(); }
+    private boolean straightDomain() {
+        return declaringDomain != null && declaringDomain.getRuleBlock().isStraightScenarioPath();
+    }
 
     private static final class DirectPlan {
         final Map<String, String> localFields = new LinkedHashMap<>();     // handler field -> Simple class (checks, calculates)
@@ -2082,14 +2084,15 @@ public class SppService extends SppClass{
 
     /** The direct plan of this scenario, or null when it keeps only the generic body. */
     private DirectPlan directPlan() {
-        if (!directDomain() || !(this instanceof SppScenario scene) || scene.isUsesSystemResult() || !technicalBindings.isEmpty()
+        if (!straightDomain() || !(this instanceof SppScenario scene) || scene.isUsesSystemResult() || !technicalBindings.isEmpty()
                 || serviceBody == null || serviceBody.getSppServiceCallList() == null) return null;
         for (var participant : serviceBody.getSppLocalVarList())
             if (participant.getArrayDimension() != 0 || !participant.getName().matches("[A-Za-z_][A-Za-z0-9_]*")) return null;
         var plan = new DirectPlan();
         var steps = directSteps(serviceBody.getSppServiceCallList(), plan);
-        if (STRAIGHT_DEBUG) System.err.println("direct: " + getFuncName() + (steps == null ? " not direct" : " direct"));
-        if (steps == null) return null;
+        if (steps == null || !declaringDomain.getRuleBlock().isDirectScenarioPath()
+                && plan.writeFields.isEmpty() && plan.delegates.isEmpty()) return null;
+        if (STRAIGHT_DEBUG) System.err.println("direct: " + getFuncName() + " direct");
         directPlanSteps = steps;
         return plan;
     }
@@ -2183,7 +2186,7 @@ public class SppService extends SppClass{
         var provider = callee.getLocalServiceProvider();
         var binding = callee.getLocalServiceBinding();
         if (callee.getServiceType() != IConstance.ServiceType.query || parameters.size() != 1 || !directDelegate(callee)
-                || provider.getServiceType() != IConstance.ServiceType.query || !provider.directDomain()) return null;
+                || provider.getServiceType() != IConstance.ServiceType.query || !provider.straightDomain()) return null;
         var table = provider.directReadTable();
         if (table == null) return null;
         var quantum = directQuantumProperties(provider, table.entity());
@@ -2385,7 +2388,7 @@ public class SppService extends SppClass{
     private DirectStep directQuantumCall(SppServiceCall call, DirectPlan plan, String service, String resource) {
         var callee = call.getCallee();
         var provider = callee.getLocalServiceProvider();
-        if (provider == null || !directDelegate(callee) || !provider.directDomain() || provider.getDirectQuantumMethod().isEmpty()) return null;
+        if (provider == null || !directDelegate(callee) || !provider.straightDomain() || provider.getDirectQuantumMethod().isEmpty()) return null;
         var binding = callee.getLocalServiceBinding();
         var parameters = call.getSppParameterList();
         var prepare = new StringBuilder(); var back = new StringBuilder(); var arguments = new StringBuilder();
@@ -2431,7 +2434,7 @@ public class SppService extends SppClass{
      * every position with the bounds of the call site and settle them. Empty when the update does not qualify.
      */
     public String getDirectQuantumMethod() {
-        if (!directDomain() || serviceType != IConstance.ServiceType.update || getType() != IConstance.CompilationUnitType.atomicservice
+        if (!straightDomain() || serviceType != IConstance.ServiceType.update || getType() != IConstance.CompilationUnitType.atomicservice
                 || !hasBusinessImplementation() || localServiceProvider != null || !technicalBindings.isEmpty()
                 || usesQuantumParticipantGraph() || usesBoundTransferEndpoints()) return "";
         var attributes = getQuantumServiceAttributes();

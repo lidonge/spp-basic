@@ -39,52 +39,59 @@ final class StraightTableGenerator {
         String pkg = basePackage + "." + domain.getName() + ".straight";
         String model = basePackage + "." + domain.getName() + ".model";
         for (DbTable table : ddl.getTableList().getArrayList()) {
-            var source = emit(table, pkg, model, direct);
-            if (source == null) continue;
+            var generated = emit(table, pkg, model);
+            if (generated == null) continue;
             String entity = table.getAppTable().getEntity().getName();
             String className = entity + "Straight";
             File dir = new File(javaOutput, pkg.replace('.', '/'));
             Files.createDirectories(dir.toPath());
-            Files.writeString(new File(dir, className + ".java").toPath(), source, StandardCharsets.UTF_8);
+            Files.writeString(new File(dir, className + ".java").toPath(), generated.source(), StandardCharsets.UTF_8);
             var keys = new ArrayList<String>();
             for (Object key : table.getPrimaryKeys().getArrayList()) keys.add(((DbColumn<?>) key).getName());
-            domain.getStraightTables().put(entity, new StraightTable(entity, pkg + "." + className, table.getAppTable().getName(), keys));
+            domain.getStraightTables().put(entity, new StraightTable(entity, pkg + "." + className,
+                    table.getAppTable().getName(), keys, direct || generated.blockEligible()));
         }
     }
 
     private record Col(String name, String type, String accessor) { }
+    private record GeneratedTable(String source, boolean blockEligible) { }
 
-    private static String javaType(SppField field, boolean direct, String model) {
+    private static String blockJavaType(SppField field) {
+        String declared = field.getJavaType();
+        return TYPES.getOrDefault(declared, MORE_TYPES.get(declared));
+    }
+
+    private static String javaType(SppField field, String model) {
         String declared = field.getJavaType();
         String boxed = TYPES.get(declared);
         if (boxed != null) return boxed;
-        if (direct) {
-            // The direct path also maps dates and plain enums (stored by their wire value, read through fromValue).
-            if ("java.time.LocalDate".equals(declared)) return "java.time.LocalDate";
-            if ("boolean".equals(declared) || "Boolean".equals(declared)) return "Boolean";
-            if (field.getType() instanceof com.servpp.lang.models.SppEnum e && e.getValueFields().isEmpty()
-                    && !e.preservesUnknownWireValues() && e.getItems().stream().allMatch(item -> item.getAliases().isEmpty()))
-                return ENUM + model + "." + e.getName();
-        }
+        // Whole scenarios also map dates and plain enums stored by their wire value.
+        if ("java.time.LocalDate".equals(declared)) return "java.time.LocalDate";
+        if ("boolean".equals(declared) || "Boolean".equals(declared)) return "Boolean";
+        if (field.getType() instanceof com.servpp.lang.models.SppEnum e && e.getValueFields().isEmpty()
+                && !e.preservesUnknownWireValues() && e.getItems().stream().allMatch(item -> item.getAliases().isEmpty()))
+            return ENUM + model + "." + e.getName();
         return MORE_TYPES.get(declared);
     }
 
     private static final String ENUM = "enum:";
 
-    private static String emit(DbTable table, String pkg, String model, boolean direct) {
+    private static GeneratedTable emit(DbTable table, String pkg, String model) {
         var appTable = table.getAppTable();
         var entity = appTable.getEntity();
         if (!appTable.isVersioned() || appTable.getPerformerTable() != null || appTable.isIndependentIdentity()
                 || !appTable.getRecordAutos().isEmpty() || entity.getReferenceSource() != null
                 || table.getPrimaryKeys() == null || table.getPrimaryKeys().getArrayList().isEmpty()) return null;
         var columns = new ArrayList<Col>();
+        boolean blockEligible = true;
         for (Object item : table.getColumns().getArrayList()) {
             var column = (DbColumn<?>) item;
             if (!(column.getField() instanceof SppField field) || !column.isObjectBacked() || !field.isStoredHere()
                     || field.isQuantum() || field.isSnapshotStorageFact() || field.getArrayDimension() != 0
                     || !field.getName().equals(column.getName()) || !field.getName().matches("[a-z][A-Za-z0-9]*")) return null;
-            String type = javaType(field, direct, model);
+            String type = javaType(field, model);
             if (type == null) return null;
+            blockEligible &= blockJavaType(field) != null;
             columns.add(new Col(column.getName(), type, Character.toUpperCase(field.getName().charAt(0)) + field.getName().substring(1)));
         }
         var names = columns.stream().map(Col::name).toList();
@@ -92,11 +99,12 @@ final class StraightTableGenerator {
         var quantum = new ArrayList<Col>();
         for (SppField field : entity.getSppFieldList()) {
             if (names.contains(field.getName())) continue;
-            if (!direct || !field.isQuantum() || field.getArrayDimension() != 0 || !"Long".equals(TYPES.get(field.getJavaType()))
+            if (!field.isQuantum() || field.getArrayDimension() != 0 || !"Long".equals(TYPES.get(field.getJavaType()))
                     || !field.getName().matches("[a-z][A-Za-z0-9]*")) return null;
             quantum.add(new Col(field.getName(), "Long", Character.toUpperCase(field.getName().charAt(0)) + field.getName().substring(1)));
         }
-        if (columns.size() + quantum.size() != entity.getSppFieldList().size()) return null;
+        if (columns.size() + quantum.size() != entity.getSppFieldList().size()
+                || !quantum.isEmpty() && table.getPrimaryKeys().getArrayList().size() != 1) return null;
         var keys = new ArrayList<Col>();
         for (Object item : table.getPrimaryKeys().getArrayList()) {
             var key = columns.stream().filter(c -> c.name().equals(((DbColumn<?>) item).getName())).findFirst().orElse(null);
@@ -169,11 +177,9 @@ final class StraightTableGenerator {
         j.append("            try (ResultSet rs = p.executeQuery()) { return rs.next(); }\n        }\n    }\n\n");
         j.append("    private static Long getLong(ResultSet rs, int i) throws SQLException { long x = rs.getLong(i); return rs.wasNull() ? null : x; }\n");
         j.append("    private static Integer getInt(ResultSet rs, int i) throws SQLException { int x = rs.getInt(i); return rs.wasNull() ? null : x; }\n");
-        if (direct) {
-            j.append("    private static Boolean getBoolean(ResultSet rs, int i) throws SQLException { boolean x = rs.getBoolean(i); return rs.wasNull() ? null : x; }\n");
-            j.append("    private static java.time.LocalDate getDate(ResultSet rs, int i) throws SQLException { java.sql.Date x = rs.getDate(i); return x == null ? null : x.toLocalDate(); }\n");
-            j.append("    private static <T> T getEnum(ResultSet rs, int i, java.util.function.Function<String, T> from) throws SQLException { String x = rs.getString(i); return x == null ? null : from.apply(x); }\n");
-        }
+        j.append("    private static Boolean getBoolean(ResultSet rs, int i) throws SQLException { boolean x = rs.getBoolean(i); return rs.wasNull() ? null : x; }\n");
+        j.append("    private static java.time.LocalDate getDate(ResultSet rs, int i) throws SQLException { java.sql.Date x = rs.getDate(i); return x == null ? null : x.toLocalDate(); }\n");
+        j.append("    private static <T> T getEnum(ResultSet rs, int i, java.util.function.Function<String, T> from) throws SQLException { String x = rs.getString(i); return x == null ? null : from.apply(x); }\n");
         j.append("\n");
         // copy / restore
         j.append("    /** Typed copy of a participant, for rollback. */\n");
@@ -183,9 +189,9 @@ final class StraightTableGenerator {
         for (var c : columns) j.append("        r.set").append(c.accessor()).append("(s.get").append(c.accessor()).append("());\n");
         for (var c : quantum) j.append("        r.set").append(c.accessor()).append("(s.get").append(c.accessor()).append("());\n");
         j.append("    }\n");
-        if (direct) emitDirect(j, e, columns, keys, quantum, entity.getName());
+        emitDirect(j, e, columns, keys, quantum, entity.getName());
         j.append("}\n");
-        return j.toString();
+        return new GeneratedTable(j.toString(), blockEligible && quantum.isEmpty());
     }
 
     /**
@@ -212,7 +218,6 @@ final class StraightTableGenerator {
         for (var c : columns) j.append("                    v.set").append(c.accessor()).append("(").append(getter(c, i++)).append(");\n");
         j.append("                }\n            }\n        }\n");
         if (!quantum.isEmpty()) {
-            if (keys.size() != 1) throw new IllegalStateException("direct quantum facts need a single key");
             j.append("        if (found) {\n");
             j.append("            String id = com.servpp.service.straight.StraightQuantum.objectId(v.get").append(keys.get(0).accessor()).append("());\n");
             for (var q : quantum)

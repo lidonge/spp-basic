@@ -69,7 +69,7 @@ public class GeneratorUtil {
         var directTables = new java.util.HashMap<SppDomain, DDLGenerator>();
         for (ParseTreeListener parseTreeListener : domainHandlers.values()) {
             SppDomain sppDomain = ((SppGeneralHandler) parseTreeListener).getSppDomain();
-            if (!sppDomain.getRuleBlock().isDirectScenarioPath()) continue;
+            if (!sppDomain.getRuleBlock().isStraightScenarioPath()) continue;
             DDLGenerator ddlGenerator = new DDLGenerator(sppDomain, null);
             try {
                 StraightTableGenerator.generate(sppDomain, ddlGenerator, javaOutputDirectory, basePackage);
