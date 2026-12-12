@@ -9,7 +9,7 @@ import java.util.function.Function;
  * lower than the last member's fails loudly (never silently reordered). Retiring the oldest member is O(1).
  * Parameter {@code capacity}: initial slots (rounded up to a power of two, default 64); a hint only.
  */
-public final class MonotonicFifoRing<E> extends AbstractJournaledCollection<E> {
+public final class MonotonicFifoRing<E> extends AbstractJournaledCollection<E> implements HotBookCapability.Queue {
     private Object[] slots = new Object[64];
     private int head;
     private int size;
