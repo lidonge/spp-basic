@@ -112,7 +112,7 @@ public class BasicCompilerTest {
             services.registerService(check.getName(), check);
             services.registerService(calculation.getName(), calculation);
             var scene = loader.loadClass(prefix + "service.SimpleReadProvider");
-            var scenario = (com.servpp.service.Service) scene.getDeclaredConstructor().newInstance();
+            var scenario = com.servpp.service.server.DefaultServiceContainer.construct(scene, com.servpp.service.server.DefaultServiceContainer.getInstance());
             var requestType = loader.loadClass(prefix + "model.ReadProviderRequest");
             Object request = requestType.getDeclaredConstructor().newInstance();
             requestType.getMethod("setResult", role).invoke(request, result);
@@ -143,7 +143,7 @@ public class BasicCompilerTest {
                 var type = loader.loadClass(prefix + "service.SimpleCheck" + name);
                 var atomic = (com.servpp.service.Service) type.getConstructor().newInstance();
                 services.registerService(atomic.getName(), atomic);
-                var entry = (com.servpp.service.Service) loader.loadClass(prefix + "service.SimpleRead" + name).getConstructor().newInstance();
+                var entry = com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass(prefix + "service.SimpleRead" + name), com.servpp.service.server.DefaultServiceContainer.getInstance());
                 var input = loader.loadClass(prefix + "model.Read" + name + "Request").getConstructor().newInstance();
                 input.getClass().getMethod("setResult", role).invoke(input, result);
                 var exception = assertThrows(IllegalArgumentException.class,

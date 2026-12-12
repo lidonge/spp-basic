@@ -135,18 +135,25 @@ GENAPP, OPEX; Spring Boot H2 + TypeScript parity unchanged; `git diff -- '*.spp'
 `Proxy.newProxyInstance|Method.invoke|getDeclaredField|META-INF/spp` in code your slice touched. Report
 `appframe/src/main` LOC change. Merge order: C0 → S5 → S4 → S3 → S1 → S2 → S6 → S8 → S7.
 
-## 6. S2 handoff (from S7, 12-12)
+## 6. Service construction and wiring (S7, 12-12)
 
-* `MustacheClassWriter.genClassFile` post-processes the rendered `scenarioservice.mustache` text through
-  `lang/.../emit/native_/AppWiringEmit.addInjectedConstructor`, which adds a constructor-injected overload
-  (`SimpleX(final Callee a, ...)`) next to the container no-arg constructor. Reason: the vendored mustache treats any
-  non-null value (including `false`) as true and the field loop shadows `{{name}}`, so a template-only constructor
-  was not possible. It is a stopgap: when S2 restructures `scenarioservice.mustache` / lands `TxEmit`, emit the
-  constructor there, delete the post-processing hook, and delete the no-arg constructor (it only serves the container).
-* `<App>Application` (S7, `AppWiringEmit.emit`) constructs every service in call-graph order through that constructor
-  and serves routes via `HttpRouteServer` (appframe, replaces `GeneratedWebServer`, which reflects over requests and
-  reads the catalog and is therefore deleted, not retained; section 4 above is amended accordingly).
-  Start-up currently stops at `DefaultTransactionManager` (`PERSISTENCE_REPOSITORY_REQUIRED`) until S1-S3 land.
+* Generated services have exactly one constructor. A scenario's callees and an atomic service's calculate callees are
+  `private final` fields set by it (`{{injectedConstructorJava}}` in `scenarioservice.mustache`,
+  `{{calculationCalleesJava}}` in `service.mustache`, both `AppWiringEmit`). There is no no-arg container constructor
+  and no `DefaultServiceContainer.getInstance()` lookup in generated code; calculate -> calculate calls go through the
+  injected field (`NumericJavaRenderer`). Scenario call sites are plain blocks (no `DomainServiceRouter.atCallSite`).
+  S2: when `TxEmit` restructures `scenarioservice.mustache`, keep the `{{injectedConstructorJava}}` hook (or emit the
+  same members) and add the `DataSource`/store parameters next to the callees.
+* `<App>Application` (`AppWiringEmit.emit`) constructs every service in call-graph order through those constructors
+  and serves typed routes via `HttpRouteServer` (appframe; `GeneratedWebServer` is deleted, section 4).
+* Transitional, removed by S7 at the end: `<App>Application(DataSources, UnaryOperator<Service> deploy)` hands each
+  constructed service to `deploy` before passing it to its callers, so the generic runtime can still decorate it
+  (`LocalGeneratedServiceRuntime.deploy`) while S1-S5 replace those decorations with emitted code; identity otherwise.
+  The old runtime builds services through `DefaultServiceContainer.construct` (callees from the container, in
+  constructor-dependency order). Both go away with the runtime.
+* Start-up of the plain `<App>Application` (identity `deploy`) currently stops at `DefaultTransactionManager`
+  (`PERSISTENCE_REPOSITORY_REQUIRED`) until S1-S3 land; outside callers (benches, acceptance tests, the S8 facade)
+  move onto it then.
 
 ## 7. S7 compile-time deployment and catalogs (S7a, 12-12)
 
