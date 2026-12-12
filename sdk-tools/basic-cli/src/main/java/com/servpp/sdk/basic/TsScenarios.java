@@ -761,10 +761,12 @@ final class TsScenarios {
         String lookup = "await repository_" + owner + ".find" + type + "(" + executor + ", $player"
                 + (transactional ? ", true" : "") + ")";
         if (roles.providerFakes() && !owner.equals(domain.getName()))
-            ts.append(indent).append("  const $found = applyProviderFake(").append(quote(domain.getName())).append(", ")
+            // The real row is read first and a fake only overlays the facts it names.
+            ts.append(indent).append("  const $stored = ").append(lookup).append(";\n")
+                    .append(indent).append("  const $found = applyProviderFake(").append(quote(domain.getName())).append(", ")
                     .append(quote(owner + ".find" + type)).append(", true, [{ name: ").append(quote(argument.getParticipantWireName()))
                     .append(", type: ").append(quote(type)).append(", value: $player, read: model_").append(owner)
-                    .append(".read").append(type).append(" }]) || ").append(lookup).append(";\n");
+                    .append(".read").append(type).append(" }]) || $stored;\n");
         else ts.append(indent).append("  const $found = ").append(lookup).append(";\n");
         if (identities.contains(argument.getName()))
             ts.append(indent).append("  ").append(identityFlag(argument.getName())).append(" = $found;\n");

@@ -431,8 +431,10 @@ final class TsTestEmitter {
         if (binding == null) throw unsupported("test seed without a table for " + model);
         String payload = fixtureKey(binding.table(), given.key(), object(given.object()));
         String name = binding.table().model().getName();
-        return "await " + binding.repository() + ".insert" + name + "(t.db, " + binding.model() + ".read" + name
-                + "(t.payload(" + quote(payload) + ")))";
+        // A seed replaces a row an earlier fixture may have written.
+        String row = binding.model() + ".read" + name + "(t.payload(" + quote(payload) + "))";
+        return "{ const $row = " + row + "; await " + binding.repository() + ".delete" + name
+                + "(t.db, $row).catch(() => undefined); await " + binding.repository() + ".insert" + name + "(t.db, $row); }";
     }
 
     private String assertion(CompareContext assertion) throws CompilationException {

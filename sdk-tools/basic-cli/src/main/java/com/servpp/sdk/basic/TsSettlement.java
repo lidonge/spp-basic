@@ -98,7 +98,7 @@ final class TsSettlement {
                     throw unsupported("different balance scales in " + call.scenario().getFuncName());
                 transfers.stages.append(stageIndent).append("$settlement.stage(").append(source.expression()).append(", ")
                         .append(destination.expression()).append(", ").append(source.scale()).append(", ")
-                        .append(call.expressions().value(transfer.amount())).append(");\n");
+                        .append(call.expressions().decimal(transfer.amount())).append(");\n");
             } else if (statement instanceof CalculationRule branch) {
                 transfers.stages.append(stageIndent).append("if (").append(call.expressions().ruleCondition(branch.getCondition()))
                         .append(") {\n");
