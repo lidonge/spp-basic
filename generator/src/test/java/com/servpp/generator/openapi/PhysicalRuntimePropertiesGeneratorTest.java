@@ -122,7 +122,7 @@ public class PhysicalRuntimePropertiesGeneratorTest {
     }
 
     @Test
-    public void physicalRuntimePropertiesAcceptTccObjectStoreQuantumAccessAdapter() throws Exception {
+    public void physicalRuntimePropertiesRejectTccObjectStoreQuantumAccessAdapterInCommunity() throws Exception {
         SppDomain domain = compileDomain("""
                 domain commerce;
 
@@ -153,17 +153,11 @@ public class PhysicalRuntimePropertiesGeneratorTest {
         Path genRoot = Files.createTempDirectory("spp-tcc-object-quantum-physical-properties")
                 .resolve("generated-sources/java");
 
-        new OpenApiGenerator().createPhysicalRuntimeProperties(domain, genRoot.toFile());
-
-        Properties properties = new Properties();
-        try (InputStream input = Files.newInputStream(genRoot.getParent()
-                .resolve("resources/META-INF/spp/physical.properties"))) {
-            properties.load(input);
-        }
-        assertEquals("globalQuantum", properties.getProperty("quantumStores"));
-        assertEquals("tccObjectStore", properties.getProperty("quantumStore.globalQuantum.adapter"));
-        assertEquals("objectStore", properties.getProperty("quantumStore.globalQuantum.config.repository"));
-        assertFalse(properties.containsKey("quantumStore.globalQuantum.config.datasourceUrl"));
+        // NGR S6: the TCC object-store quantum coordinator is Enterprise; Community rejects it at generation.
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> new OpenApiGenerator().createPhysicalRuntimeProperties(domain, genRoot.toFile()));
+        assertTrue(failure.getMessage(), failure.getMessage().contains(
+                "Community native target does not generate PHY quantumStore adapter tccObjectStore (TCC) on globalQuantum"));
     }
 
     @Test
@@ -385,10 +379,7 @@ public class PhysicalRuntimePropertiesGeneratorTest {
                     config strictAppMigration = true;
                     config strictRoleOnlyBusinessModel = false;
                     backend creditTx{
-                        adapter seata;
-                        config applicationId = " credit-commerce";
-                        config transactionServiceGroup = "credit-commerce-tx-group";
-                        config transactionBridgeClass = "com.servpp.creditcommerce.SeataBridge";
+                        adapter localJdbc;
                         at salesOrder;
                         saga submitOrder;
                     }
@@ -422,13 +413,9 @@ public class PhysicalRuntimePropertiesGeneratorTest {
         assertTrue(propertiesText, propertiesText.contains("backends=creditTx"));
         assertTrue(propertiesText, propertiesText.contains("config.strictAppMigration=true"));
         assertTrue(propertiesText, propertiesText.contains("config.strictRoleOnlyBusinessModel=false"));
-        assertTrue(propertiesText, propertiesText.contains("backend.creditTx.adapter=seata"));
+        assertTrue(propertiesText, propertiesText.contains("backend.creditTx.adapter=localJdbc"));
         assertTrue(propertiesText, propertiesText.contains(
                 "backend.creditTx.bindings=at:salesOrder,saga:submitOrder"));
-        assertTrue(propertiesText, propertiesText.contains(
-                "backend.creditTx.config.applicationId=\\ credit-commerce"));
-        assertTrue(propertiesText, propertiesText.contains(
-                "backend.creditTx.config.transactionBridgeClass=com.servpp.creditcommerce.SeataBridge"));
         assertTrue(propertiesText, propertiesText.contains("repositories=objectStore"));
         assertTrue(propertiesText, propertiesText.contains("repository.objectStore.adapter=objectSnapshot"));
         assertTrue(propertiesText, propertiesText.contains("quantumStores=globalQuantum"));
@@ -453,15 +440,9 @@ public class PhysicalRuntimePropertiesGeneratorTest {
         assertEquals("creditTx", properties.getProperty("backends"));
         assertEquals("true", properties.getProperty("config.strictAppMigration"));
         assertEquals("false", properties.getProperty("config.strictRoleOnlyBusinessModel"));
-        assertEquals("seata", properties.getProperty("backend.creditTx.adapter"));
+        assertEquals("localJdbc", properties.getProperty("backend.creditTx.adapter"));
         assertEquals("at:salesOrder,saga:submitOrder",
                 properties.getProperty("backend.creditTx.bindings"));
-        assertEquals(" credit-commerce",
-                properties.getProperty("backend.creditTx.config.applicationId"));
-        assertEquals("credit-commerce-tx-group",
-                properties.getProperty("backend.creditTx.config.transactionServiceGroup"));
-        assertEquals("com.servpp.creditcommerce.SeataBridge",
-                properties.getProperty("backend.creditTx.config.transactionBridgeClass"));
         assertEquals("objectStore", properties.getProperty("repositories"));
         assertEquals("objectSnapshot", properties.getProperty("repository.objectStore.adapter"));
         assertEquals("spp_object_snapshot",
