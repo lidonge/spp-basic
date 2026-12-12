@@ -217,9 +217,9 @@ public final class AppWiringEmit {
         out.append("    private static String prop(String key, String fallback) { String value = System.getProperty(key); return value == null ? fallback : value; }\n\n");
         out.append("    public static void main(String[] args) throws Exception {\n");
         out.append("        var application = new ").append(className).append("();\n");
-        out.append("        var server = application.serve(new java.net.InetSocketAddress(System.getProperty(\"spp.web.host\", \"127.0.0.1\"), Integer.getInteger(\"spp.web.port\", 8086)));\n");
+        out.append("        var server = application.serve(new java.net.InetSocketAddress(prop(\"spp.web.host\", \"127.0.0.1\"), Integer.parseInt(prop(\"spp.web.port\", \"8086\"))));\n");
         out.append("        Runtime.getRuntime().addShutdownHook(new Thread(server::close));\n");
-        out.append("        System.out.println(\"SPP web: http://\" + System.getProperty(\"spp.web.host\", \"127.0.0.1\") + \":\" + server.port());\n");
+        out.append("        System.out.println(\"SPP web: http://\" + prop(\"spp.web.host\", \"127.0.0.1\") + \":\" + server.port());\n");
         out.append("    }\n}\n");
         return new Emitted(className, out.toString(), problems);
     }
