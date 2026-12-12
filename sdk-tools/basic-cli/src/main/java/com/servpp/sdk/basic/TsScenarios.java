@@ -936,9 +936,59 @@ final class TsScenarios {
     }
 
     void registerUnit(SppService service) throws CompilationException {
+        if (service.isDeclaredQuantumService() && !service.hasLocalServiceBinding()) {
+            registerPlan(service);
+            return;
+        }
         if (service.getServiceType() != check && service.getServiceType() != calculate)
             throw unsupported("atomic test service " + service.getFuncName());
         registerRule(service);
+    }
+
+    /** A quantum update as a plain function over its participants that lists the transfers it makes (for unit tests). */
+    private void registerPlan(SppService service) throws CompilationException {
+        if (rules.containsKey(service)) return;
+        var statements = service.getDeclaredJavaStatements();
+        if (statements == null || statements.isEmpty()) throw unsupported("quantum update " + service.getFuncName());
+        var ts = new StringBuilder("export function ").append(service.getFuncName()).append("(").append(signature(service))
+                .append("): Array<{ source: string; sourceKey: string; destination: string; destinationKey: string; amount: Decimal }> {\n")
+                .append("  const $moves: Array<{ source: string; sourceKey: string; destination: string; destinationKey: string; amount: Decimal }> = [];\n");
+        lowerPlan(ts, "  ", service, new TsExpressions(service), statements);
+        rules.put(service, ts.append("  return $moves;\n}\n\n").toString());
+    }
+
+    private void lowerPlan(StringBuilder ts, String indent, SppService service, TsExpressions expressions,
+                           List<IJavaStatement> statements) throws CompilationException {
+        for (var statement : statements) {
+            if (statement instanceof QuantumTransferStatement transfer) {
+                ts.append(indent).append("$moves.push({ ");
+                endpoint(ts, service, transfer.source(), "source");
+                ts.append(", ");
+                endpoint(ts, service, transfer.destination(), "destination");
+                ts.append(", amount: ").append(expressions.decimal(transfer.amount())).append(" });\n");
+            } else if (statement instanceof CalculationRule branch) {
+                ts.append(indent).append("if (").append(expressions.ruleCondition(branch.getCondition())).append(") {\n");
+                lowerPlan(ts, indent + "  ", service, expressions, branch.getWhenTrue());
+                if (!branch.getWhenFalse().isEmpty()) {
+                    ts.append(indent).append("} else {\n");
+                    lowerPlan(ts, indent + "  ", service, expressions, branch.getWhenFalse());
+                }
+                ts.append(indent).append("}\n");
+            } else throw unsupported("quantum statement " + statement.getClass().getSimpleName() + " in " + service.getFuncName());
+        }
+    }
+
+    private void endpoint(StringBuilder ts, SppService service, Reference reference, String side) throws CompilationException {
+        String[] path = reference.getValue().split("\\.");
+        var formal = path.length == 2 ? parameters(service).stream().filter(value -> value.getName().equals(path[0]))
+                .findFirst().orElse(null) : null;
+        var table = formal != null && formal.getArrayDimension() == 0 && formal.getType() instanceof SppClass model
+                ? repository.playerTable(model) : null;
+        var column = table == null ? null : table.column(path[1]);
+        if (column == null || !column.field().isQuantum() || table.keys().size() != 1)
+            throw unsupported("transfer endpoint " + reference.getValue() + " in " + service.getFuncName());
+        ts.append(side).append(": ").append(quote(table.model().getName() + "." + column.property())).append(", ")
+                .append(side).append("Key: String(").append(TsRepository.fact(variable(path[0]), table.key().property())).append(")");
     }
 
     private void registerRule(SppService rule) throws CompilationException {

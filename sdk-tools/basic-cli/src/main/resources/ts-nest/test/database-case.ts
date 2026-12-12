@@ -148,9 +148,18 @@ export class TestCase {
     this.language = value;
   }
 
-  async unit(invoke: () => Promise<void>) {
+  private moves?: ReadonlyArray<{
+    source: string;
+    sourceKey: string;
+    destination: string;
+    destinationKey: string;
+    amount: Decimal;
+  }>;
+
+  async unit(invoke: () => Promise<unknown> | unknown) {
     try {
-      await invoke();
+      const result = await invoke();
+      if (Array.isArray(result)) this.moves = result;
       this.response = { status: 200, body: {}, projected: false };
     } catch (error) {
       if (!(error instanceof Rejection)) throw error;
@@ -194,6 +203,20 @@ export class TestCase {
     destinationKey: string,
     amount: Decimal,
   ) {
+    if (this.moves) {
+      expect(
+        this.moves.some(
+          (move) =>
+            move.source === source &&
+            move.sourceKey === sourceKey &&
+            move.destination === destination &&
+            move.destinationKey === destinationKey &&
+            amount.eq(move.amount),
+        ),
+        "Expected a planned transfer",
+      ).toBe(true);
+      return;
+    }
     const result = await sql<{ amount: string }>`
       SELECT "AMOUNT" AS amount FROM "SPP_TRANSFER_JOURNAL"
       WHERE "ID" > ${this.journalStart}

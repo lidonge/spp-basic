@@ -306,7 +306,7 @@ final class TsTestEmitter {
             scenarios.registerUnit(service);
             invocation = "rules." + name + "(" + String.join(", ", args) + ")";
         }
-        ts.append("  await t.unit(async () => { ").append(invocation).append("; });\n");
+        ts.append("  await t.unit(async () => { return ").append(invocation).append("; });\n");
         emitSteps(ts, assertions, null);
     }
 
