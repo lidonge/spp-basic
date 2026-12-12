@@ -58,5 +58,5 @@ overwrote each other's appframe.
   never bypass heavy.sh or raise its -n. Two epyc checkouts: `~/sppj/work/ngr-gate-main` and the worktree
   `/ssd/sppj/work/ngr-gate-main2`. Never move a checkout while a gate (running or queued) points at it; a queued heavy
   job builds whatever the checkout holds when its slot frees.
-* Next: ngr/s3-writes (owner afa65de720ed41c3f), then the final S7 deletion with S6's TCC/remote classes (needs an owner),
+* Next: ngr/s3-writes (owner afa65de720ed41c3f), then the final S7 deletion with S6's TCC/remote classes (owner aa77c0d947936f6a1),
   S2 LocalTx follow-up; spp-basic main merge after the freeze.

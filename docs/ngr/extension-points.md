@@ -162,7 +162,7 @@ snapshot payload" check (needs APP queryService reference-only mode).
       `ScenarioTx.run(plan, quantum, scopes, objects, tx -> { tx.call(...); })`; switch to `try (LocalTx tx = ...)` with
       callees' `$body(LocalTx, ...)` and S1/S3 reading `tx.connection()`. Custom (cross-process) saga coordinators are
       rejected at run time in Community (`SAGA_COORDINATOR_UNSUPPORTED`); staged in-process plans are emitted.
-- [ ] Final S7 deletion together with S6's 54 TCC/remote classes.
+- [ ] Final S7 deletion together with S6's 54 TCC/remote classes (owner aa77c0d947936f6a1, branches ngr/s6, ngr/s7).
 - [x] S3-1 coverage gap (12 tests), restored by S3 stage 2.
 - [x] A-414 downstream: spp-credit-card main e36cf088 (cardadapters in spp/pro/src), spp-distributed b1ae6d5
       (ngr-compat + web-entry + S1 qservice-client test port); gate workarounds dropped.
