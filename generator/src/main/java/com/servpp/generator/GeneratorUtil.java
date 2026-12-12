@@ -63,7 +63,7 @@ public class GeneratorUtil {
         URL ddlMustacheUrl = SppPlugin.class.getResource("/ddl.mustache");
         boolean multipleDomains = domainHandlers.size() > 1 || project.getSppDomainMap().values().stream()
                 .anyMatch(domain -> !domain.getRuleBlock().getApplicationDeployments().isEmpty());
-        if (multipleDomains) writeApplicationDeployments(project, javaOutputDirectory);
+        if (multipleDomains) writeApplicationDeployments(project, javaOutputDirectory, basePackage);
         var generatorHooks = com.servpp.generator.extension.GeneratorArtifactHook.all();
         // Direct scenario bodies read the typed tables of other domains of the deployment: emit those first.
         var directTables = new java.util.HashMap<SppDomain, DDLGenerator>();
@@ -388,7 +388,7 @@ public class GeneratorUtil {
                 file, line, column, detail, detail, hint, List.of(), List.of(), false));
     }
 
-    private static void writeApplicationDeployments(SppProject project, File javaRoot) throws MojoExecutionException {
+    private static void writeApplicationDeployments(SppProject project, File javaRoot, String basePackage) throws MojoExecutionException {
         var properties = new java.util.Properties();
         int index = 0;
         for (var domain : project.getSppDomainMap().values().stream().sorted(java.util.Comparator.comparing(SppDomain::getName)).toList()) {
@@ -396,6 +396,8 @@ public class GeneratorUtil {
                 String prefix = "application." + index++ + ".";
                 properties.setProperty(prefix + "name", application.getKey());
                 properties.setProperty(prefix + "entryDomain", domain.getName());
+                // The typed entry point of this application (deploy-gen points the container ENTRYPOINT at it).
+                properties.setProperty(prefix + "mainClass", basePackage + "." + com.servpp.lang.emit.native_.AppWiringEmit.className(application.getKey()));
                 properties.setProperty(prefix + "domains", String.join(",", application.getValue()));
                 var rules = domain.getRuleBlock();
                 if (rules.getDeploymentEnvironment() != null) {

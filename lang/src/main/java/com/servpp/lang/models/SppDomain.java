@@ -9096,7 +9096,13 @@ public class SppDomain {
 
     private List<String> validateWebDeclarations() {
         List<String> errors = new ArrayList<>();
-        for (String action : ruleBlock.getInvalidWebActions()) errors.add("APP web action must be expose or start: " + action);
+        for (String action : ruleBlock.getInvalidWebActions()) errors.add("APP web action must be expose, start or extension \"class\": " + action);
+        Set<String> extensions = new LinkedHashSet<>();
+        for (String extension : ruleBlock.getWebExtensionClasses()) {
+            if (!extension.matches("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*)+"))
+                errors.add("APP web extension must name a fully qualified class: " + extension);
+            if (!extensions.add(extension)) errors.add("APP web extension " + extension + " is declared multiple times.");
+        }
         for (List<String> names : List.of(ruleBlock.getWebServiceNames(), ruleBlock.getWebStartupNames())) {
             Set<String> seen = new LinkedHashSet<>();
             for (String name : names) {
