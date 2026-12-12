@@ -32,17 +32,9 @@ public class DeclaredTransactionGroupTest {
         assertThrows(IllegalStateException.class, () -> group(TransactionMode.AT,
                 executor(new Action("first", TransactionMode.AT, events), false),
                 executor(new Action("second", TransactionMode.AT, events), true)).execute());
-        assertEquals(List.of("begin:first", "begin:second", "execute:first", "execute:second",
+        // NGR S2: an explicit block begins each participant at its call.
+        assertEquals(List.of("begin:first", "execute:first", "begin:second", "execute:second",
                 "rollback:second", "rollback:first"), events);
-    }
-
-    @Test public void explicitSagaUsesTheConfiguredCoordinator() {
-        List<String> events = new ArrayList<>();
-        SagaTransactionGroupManager.useCoordinator((scope, calls) -> {
-            events.add("coordinate"); calls.forEach(IExecutor::execute);
-        });
-        group(TransactionMode.SAGA, executor(new Action("write", TransactionMode.SAGA, events), false)).execute();
-        assertEquals(List.of("coordinate", "execute:write"), events);
     }
 
     @Test public void sagaDoesNotWrapLocalNodesInOneQuantumAccessScope() {

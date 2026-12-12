@@ -49,9 +49,9 @@ public class ParallelUpdateGroupingTest {
     @Test public void checkAndCalculationBetweenUpdatesSplitTheRunAndWarn() throws Exception {
         var domain = parse("transaction { updateFirst; valid; updateSecond; derive; updateThird; updateFourth; }", "ordinaryUpdates: PARALLEL;");
         String java = java(domain);
-        assertEquals(java, 1, java.split("executeParallel", -1).length - 1);
-        ordered(java, "return updateFirst;", "valid.valid(", "return updateSecond;", "derive.derive(",
-                "executeParallel(", "return updateThird;", "return updateFourth;");
+        assertEquals(java, 1, java.split("updateParallel", -1).length - 1);
+        ordered(java, "Call(updateFirst,", "valid.valid(", "Call(updateSecond,", "derive.derive(",
+                "updateParallel(", "Call(updateThird,", "Call(updateFourth,");
         var warnings = interleaved(domain);
         assertEquals(warnings.toString(), 2, warnings.size());
         assertTrue(warnings.toString(), warnings.stream().anyMatch(w -> w.contains("check valid between updates updateFirst and updateSecond")));
@@ -59,27 +59,27 @@ public class ParallelUpdateGroupingTest {
     }
     @Test public void checksAndCalculationsOutsideTheRunKeepItParallelWithoutWarning() throws Exception {
         var domain = parse("transaction { valid; updateFirst; updateSecond; derive; }", "ordinaryUpdates: PARALLEL;");
-        ordered(java(domain), "valid.valid(", "executeParallel(", "return updateFirst;", "return updateSecond;", "derive.derive(");
+        ordered(java(domain), "valid.valid(", "updateParallel(", "Call(updateFirst,", "Call(updateSecond,", "derive.derive(");
         assertTrue(interleaved(domain).isEmpty());
     }
     @Test public void serialPolicyDoesNotWarn() throws Exception {
         var domain = parse("transaction { updateFirst; valid; updateSecond; }", "");
-        assertFalse(java(domain).contains("executeParallel"));
+        assertFalse(java(domain).contains("updateParallel("));
         assertTrue(interleaved(domain).isEmpty());
     }
     @Test public void explicitSerialGroupIsNeverParallelisedAndBoundsTheAutomaticRun() throws Exception {
         var domain = parse("transaction { updateFirst; updateSecond; serial { updateThird; updateFourth; } }", "ordinaryUpdates: PARALLEL;");
         String java = java(domain);
-        assertFalse(java, java.contains("executeParallel"));
-        String group = java.substring(at(java, "return updateSecond;"));
-        ordered(group, "public Service getService() { return null; }", "SourceTransactionUpdates.execute(",
-                "return updateThird;", "SourceTransactionUpdates.execute(", "return updateFourth;");
+        assertFalse(java, java.contains("updateParallel("));
+        String group = java.substring(at(java, "Call(updateSecond,"));
+        ordered(group, ".opaque(() -> {", "ScenarioTx.update(",
+                "Call(updateThird,", "ScenarioTx.update(", "Call(updateFourth,");
         assertTrue(interleaved(domain).isEmpty());
     }
     @Test public void explicitParallelGroupRunsConcurrentlyWithoutTheAppRequest() throws Exception {
         String java = java(parse("parallel { updateFirst; updateSecond; }", ""));
-        ordered(java, "new IParallelExecuteGroup()", "return updateFirst;", "return updateSecond;");
-        assertFalse(java.contains("parallelOrdinaryUpdates()"));
+        ordered(java, "ScenarioTx.concurrently(", "updateFirst.updateFirst(", "updateSecond.updateSecond(");
+        assertFalse(java.contains("ScenarioTx.run("));
     }
     @Test public void explicitParallelGroupIsNotAcceptedInsideATransaction() {
         assertThrows(Exception.class, () -> parse("transaction { parallel { updateFirst; updateSecond; } }", "ordinaryUpdates: PARALLEL;"));
@@ -87,9 +87,9 @@ public class ParallelUpdateGroupingTest {
     @Test public void mixedExplicitGroupAutomaticRunAndCheckBarrier() throws Exception {
         var domain = parse("transaction { updateFirst; updateSecond; serial { updateThird; } valid; updateFourth; }", "ordinaryUpdates: PARALLEL;");
         String java = java(domain);
-        assertEquals(java, 1, java.split("executeParallel", -1).length - 1);
-        ordered(java, "executeParallel(", "return updateFirst;", "return updateSecond;",
-                "SourceTransactionUpdates.execute(", "return updateThird;", "valid.valid(", "return updateFourth;");
+        assertEquals(java, 1, java.split("updateParallel", -1).length - 1);
+        ordered(java, "updateParallel(", "Call(updateFirst,", "Call(updateSecond,",
+                "ScenarioTx.update(", "Call(updateThird,", "valid.valid(", "Call(updateFourth,");
         assertTrue(interleaved(domain).isEmpty());
     }
 }

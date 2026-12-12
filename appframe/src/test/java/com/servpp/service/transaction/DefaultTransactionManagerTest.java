@@ -534,11 +534,10 @@ public class DefaultTransactionManagerTest {
                 new ChainedTransactionParticipant("inventoryTcc", tcc, snapshot);
         TransactionContext context = new TransactionContext(Map.of("inventoryTcc", TransactionMode.TCC),
                 new InMemoryQuantumJournalStore());
-        TccTransactionStrategy strategy = new TccTransactionStrategy();
-
-        strategy.beforeExecute(context, participant);
-        strategy.afterExecute(context, participant);
-        strategy.commit(context, participant);
+        // NGR S2: the block dispatches a TCC participant's phases itself (no strategy object).
+        participant.beforeTry(context);
+        participant.afterTry(context);
+        participant.confirm(context);
 
         assertEquals(List.of("beforeTry", "afterTry", "confirm"), tcc.events);
         assertEquals(List.of("before", "after", "commit"), snapshot.events);

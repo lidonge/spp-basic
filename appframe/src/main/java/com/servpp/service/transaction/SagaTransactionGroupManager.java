@@ -18,18 +18,14 @@ public final class SagaTransactionGroupManager {
         coordinator.execute(SagaExecutionContext.currentScope(), safeExecutors);
     }
 
+    /** Whether no saga engine (DTM, Enterprise) was installed: staged blocks then recover in process. */
+    static boolean usesDefaultCoordinator() { return coordinator == DEFAULT_COORDINATOR; }
+
     public static SagaRecoveryScanResult recoverPending(int limit) {
         if (limit <= 0) {
             throw new IllegalArgumentException("Saga recovery scan limit must be positive");
         }
         return coordinator.recoverPending(limit);
-    }
-
-    static void executeSourceStages(String boundaryId, java.util.function.Supplier<List<SourceSagaStage>> stages, Runnable localFallback) {
-        var selected = coordinator;
-        if (selected == DEFAULT_COORDINATOR) localFallback.run();
-        else selected.executeSourceStages(selected.requiresBusinessKey() ? SagaExecutionContext.nextSourceScope(boundaryId)
-                : SagaExecutionContext.optionalSourceScope(boundaryId), List.copyOf(stages.get()));
     }
 
     public static synchronized void useCoordinator(

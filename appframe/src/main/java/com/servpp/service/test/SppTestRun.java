@@ -518,12 +518,9 @@ public final class SppTestRun implements AutoCloseable {
                         com.servpp.service.transaction.SourceTransactionBoundary.execute(
                                 com.servpp.service.transaction.TransactionPropagation.REQUIRED,
                                 ((com.servpp.service.transaction.TransactionalService) service).getTransactionMode(),
-                                () -> com.servpp.service.transaction.SourceTransactionUpdates.execute(
-                                        new com.servpp.service.scenario.IExecutor() {
-                                            @Override public Service getService() { return service; }
-                                            @Override public Object[] getArguments() { return participants; }
-                                            @Override public void execute() { service.execute(request); }
-                                        }));
+                                () -> com.servpp.service.transaction.ScenarioTx.update(com.servpp.service.transaction.ScenarioTx.Call.of(
+                                        service, participants, com.servpp.service.transaction.QuantumInvocationBounds.current(),
+                                        null, false, false, null, () -> { }, () -> service.execute(request))));
                         return null;
                     });
                 } else {

@@ -3,9 +3,7 @@ package com.servpp.service.runtime;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Service;
 import com.servpp.service.repository.BlankReadKeys;
-import com.servpp.service.scenario.IExecutor;
 import com.servpp.service.server.DefaultServiceContainer;
-import com.servpp.service.transaction.DefaultTransactionManager;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Type;
@@ -380,20 +378,16 @@ public final class LocalDomainServices {
             } catch (ReflectiveOperationException failure) { throw new IllegalStateException("LOCAL_PROVIDER_INVOCATION_FAILED", failure); }
         });
         var bounds = com.servpp.service.transaction.QuantumInvocationBounds.project(participants, projected);
-        var manager = DefaultTransactionManager.getInstance();
         if (remote && fake == null) {
             Object[] returned = DomainServiceRouter.invoke(qualifiedService,service,projected,types,blankKeys);
             for (int index = 0; index < projected.length; index++) {
                 projected[index] = returned[index];
                 PROJECTIONS.get().get(participants[index]).put(types[index].getTypeName(),returned[index]);
             }
-        } else if (manager.isExecutingTransaction()) {
-            Runnable invocation = () -> manager.execute(List.of(new IExecutor() {
-                public Service getService() { return service; }
-                public Object[] getArguments() { return projected; }
-                public List<com.servpp.service.transaction.QuantumInvocationBounds.Bound> getQuantumBounds() { return bounds; }
-                public void execute() { com.servpp.service.repository.TransactionQueryReads.project(participants, projected, action); }
-            }));
+        } else if (com.servpp.service.transaction.ScenarioTx.current() != null) {
+            Runnable invocation = () -> com.servpp.service.transaction.ScenarioTx.execute(false,
+                    com.servpp.service.transaction.ScenarioTx.Call.of(service, projected, bounds, null, false, false, null, () -> { },
+                            () -> com.servpp.service.repository.TransactionQueryReads.project(participants, projected, action)));
             if (com.servpp.service.transaction.DeclaredTransactionContext.currentMode() == com.servpp.service.transaction.TransactionMode.SAGA
                     && service instanceof com.servpp.service.repository.RepositoryWriteRuleProvider)
                 com.servpp.service.repository.RepositoryWriteRuleProvider.executeInRepositoryScope(service, invocation);

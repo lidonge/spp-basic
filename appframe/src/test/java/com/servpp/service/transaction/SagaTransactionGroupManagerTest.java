@@ -20,29 +20,6 @@ public class SagaTransactionGroupManagerTest {
     }
 
     @Test
-    public void transactionGroupCarriesSagaAndBusinessIdentityToCoordinator() {
-        List<String> events = new ArrayList<>();
-        SagaTransactionGroupManager.useCoordinator((scope, executors) -> {
-            events.add(scope.sagaServiceName());
-            events.add(scope.businessKey());
-            executors.forEach(IExecutor::execute);
-        });
-
-        BusinessTraceContext.execute("GSN-1001", () ->
-                SagaExecutionContext.execute("submitOrder", () -> {
-                    new ITransactionGroup() {
-                        @Override
-                        public IExecutor[] getServices() {
-                            return new IExecutor[]{executor(() -> events.add("executed"))};
-                        }
-                    }.execute();
-                    return null;
-                }));
-
-        assertEquals(List.of("submitOrder", "GSN-1001", "executed"), events);
-    }
-
-    @Test
     public void delegatesPendingRecoveryScanToConfiguredCoordinator() {
         SagaTransactionGroupManager.useCoordinator(new SagaTransactionGroupCoordinator() {
             @Override

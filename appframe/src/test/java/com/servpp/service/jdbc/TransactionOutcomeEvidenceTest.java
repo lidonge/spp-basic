@@ -1,6 +1,6 @@
 package com.servpp.service.jdbc;
 import com.servpp.service.transaction.TransactionOutcomes;
-import com.servpp.service.scenario.ScenarioFailures;
+import com.servpp.service.transaction.ScenarioFailures;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.Test;
 import java.lang.reflect.*;

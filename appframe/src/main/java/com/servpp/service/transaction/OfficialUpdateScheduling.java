@@ -1,21 +1,9 @@
 package com.servpp.service.transaction;
 
-import com.servpp.service.scenario.IExecutor;
-import com.servpp.service.runtime.QuantumServiceMetadataProvider;
 import java.util.*;
 
-/** Default scheduler: quantum-first ordering and identity-disjoint parallel update batching. */
+/** Default scheduler: identity-disjoint parallel update batching. */
 public final class OfficialUpdateScheduling implements UpdateSchedulingProvider {
-    public List<IExecutor> prioritizeReady(List<IExecutor> ready) {
-        var result = new ArrayList<IExecutor>();
-        ready.stream().filter(OfficialUpdateScheduling::quantum).forEach(result::add);
-        ready.stream().filter(call -> !quantum(call)).forEach(result::add);
-        return result;
-    }
-    private static boolean quantum(IExecutor call) {
-        return call.isQuantumUpdate() || call.getService() instanceof QuantumServiceMetadataProvider metadata
-                && !metadata.getQuantumAttributeIds().isEmpty();
-    }
     public void executePrepared(List<Work> work) {
         for (int index = 0; index < work.size();) {
             var batch = new ArrayList<Work>();

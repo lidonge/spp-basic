@@ -52,7 +52,7 @@ public final class TxEmit {
             java.append("    public Simple").append(self.getName()).append("() {\n").append("        throw new IllegalStateException(\"SCHEDULE_CONTINUOUS_UNSUPPORTED: ").append(self.getFuncName()).append("\");\n    }\n");
         if (self.scheduleInvocations.isEmpty())
             return java.toString();
-        java.append("    @Override public void runScheduledServices(com.servpp.service.transaction.DefaultTransactionManager manager, Object[] arguments) {\n");
+        java.append("    @Override public void runScheduledServices(Object[] arguments) {\n");
         for (var invocation : self.scheduleInvocations) {
             var target = invocation.target();
             String handler = target.getBasePackage() + "." + target.getDomainName() + ".handler." + target.getName();
@@ -95,7 +95,7 @@ public final class TxEmit {
                 values.add(value);
                 typed.add("(" + type + ") " + value);
             }
-            java.append("        com.servpp.service.runtime.ScheduledServices.invoke(manager, \"").append(target.getDomainName()).append("\", \"").append(target.getFuncName()).append("\", ").append(handler).append(".class, new Object[]{").append(String.join(", ", values)).append("}, target -> target.").append(target.getFuncName()).append("(").append(String.join(", ", typed)).append("));\n");
+            java.append("        com.servpp.service.runtime.ScheduledServices.invoke(\"").append(target.getDomainName()).append("\", \"").append(target.getFuncName()).append("\", ").append(handler).append(".class, new Object[]{").append(String.join(", ", values)).append("}, target -> target.").append(target.getFuncName()).append("(").append(String.join(", ", typed)).append("));\n");
             results.forEach((name, value) -> java.append("        com.servpp.service.runtime.ScheduledServices.publish(\"").append(self.getDomainName()).append("\", \"").append(name).append("\", ").append(value).append(");\n"));
             if (invocation.explicit())
                 java.append("        }\n");
@@ -120,6 +120,18 @@ public final class TxEmit {
         if (self.serviceBody == null || self.serviceBody.getSppServiceCallList() == null) {
             return "";
         }
+        var members = new StringBuilder();
+        PLAN_MEMBERS.set(members);
+        try {
+            String body = scenarioBody(self);
+            EMITTED.put(self, new String[]{body, members.toString()});
+            return body;
+        } finally {
+            PLAN_MEMBERS.remove();
+        }
+    }
+
+    static String scenarioBody(SppService self) {
         StringBuilder java = new StringBuilder();
         if (!self.technicalBindings.isEmpty())
             java.append("        $sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO, new Object[]{").append(self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "))).append("}, () -> {\n");
@@ -180,13 +192,13 @@ public final class TxEmit {
                             index++;
                         }
                         if (batch.size() > 1) {
-                            TxEmit.indent(self, java, indent + 4).append("com.servpp.service.transaction.SourceTransactionUpdates.executeParallel(java.util.List.of(\n");
+                            TxEmit.indent(self, java, indent + 4).append(TX).append(".updateParallel(\n");
                             for (int member = 0; member < batch.size(); member++) {
                                 if (member > 0)
                                     java.append(",\n");
-                                TxEmit.appendExecutor(self, java, batch.get(member), indent + 8);
+                                TxEmit.indent(self, java, indent + 8).append(callExpression(self, batch.get(member), indent + 8));
                             }
-                            java.append("));\n");
+                            java.append(");\n");
                         } else
                             TxEmit.appendScenarioStatement(self, java, batch.get(0), indent + 4);
                     } else {
@@ -277,13 +289,6 @@ public final class TxEmit {
         return false;
     }
 
-    public static void appendRepositoryScopeServices(SppService self, StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
-        Set<String> services = new java.util.LinkedHashSet<>();
-        TxEmit.collectRepositoryScopeServices(self, statements, services);
-        if (!services.isEmpty())
-            TxEmit.indent(self, java, indent).append("public java.util.List<Service> getRepositoryScopeServices() { return java.util.List.of(").append(String.join(",", services)).append("); }\n");
-    }
-
     public static void collectRepositoryScopeServices(SppService self, List<IServiceBodyStatement> statements, Set<String> services) {
         if (statements == null)
             return;
@@ -303,25 +308,6 @@ public final class TxEmit {
             } else if (statement instanceof TransactionBlock block && "REQUIRED".equals(block.getPropagation()))
                 TxEmit.collectRepositoryScopeServices(self, block.getTransactionCallList(), services);
         }
-    }
-
-    public static void appendBlockExecutor(SppService self, StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
-        TxEmit.indent(self, java, indent).append("new IExecutor() {\n");
-        TxEmit.indent(self, java, indent + 4).append("public Service getService() { return null; }\n");
-        TxEmit.appendRepositoryScopeServices(self, java, statements, indent + 4);
-        TxEmit.indent(self, java, indent + 4).append("public Object[] getArguments() { return new Object[]{ ").append(self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(","))).append(" }; }\n");
-        TxEmit.indent(self, java, indent + 4).append("public void execute() {\n");
-        // A new executor is a Java method boundary; outer block labels cannot be crossed.
-        var outer = new java.util.ArrayDeque<>(self.scenarioBlocks);
-        self.scenarioBlocks.clear();
-        try {
-            TxEmit.appendScenarioBlock(self, java, statements, indent + 8);
-        } finally {
-            self.scenarioBlocks.clear();
-            self.scenarioBlocks.addAll(outer);
-        }
-        TxEmit.indent(self, java, indent + 4).append("}\n");
-        TxEmit.indent(self, java, indent).append("}");
     }
 
     public static String scenarioInvocation(SppService self, SppServiceCall call) {
@@ -534,7 +520,7 @@ public final class TxEmit {
         }
         TxEmit.indent(self, java, indent).append("} catch (RuntimeException | Error ").append(original).append(") {\n");
         TxEmit.indent(self, java, indent + 4).append("try {\n");
-        TxEmit.indent(self, java, indent + 8).append("com.servpp.service.scenario.ScenarioFailures.describe(").append(original).append(", ").append(NameUtil.getNameCall(block.getFailureTarget())).append(");\n");
+        TxEmit.indent(self, java, indent + 8).append("com.servpp.service.transaction.ScenarioFailures.describe(").append(original).append(", ").append(NameUtil.getNameCall(block.getFailureTarget())).append(");\n");
         self.caughtScenarioFailures.put(block.getFailureTarget(), original);
         try {
             for (var member : block.getCatchStatements()) {
@@ -719,9 +705,7 @@ public final class TxEmit {
                 return;
             }
             if (serviceCall.getCallee().getType() == IConstance.CompilationUnitType.atomicservice && (serviceCall.getCallee().getServiceType() == IConstance.ServiceType.update || TxEmit.quantumUpdate(self, serviceCall)) && TxEmit.insideDeclaredTransaction(self, statement)) {
-                TxEmit.indent(self, java, indent).append("com.servpp.service.transaction.SourceTransactionUpdates.execute(\n");
-                TxEmit.appendExecutor(self, java, serviceCall, indent + 4);
-                java.append(");\n");
+                TxEmit.indent(self, java, indent).append(TX).append(".update(").append(callExpression(self, serviceCall, indent)).append(");\n");
             } else {
                 TxEmit.indent(self, java, indent).append(TxEmit.scenarioInvocation(self, serviceCall)).append(";\n");
             }
@@ -732,104 +716,6 @@ public final class TxEmit {
         } else if (statement instanceof TransactionBlock transactionBlock) {
             TxEmit.appendTransactionGroup(self, java, transactionBlock, indent, true);
         }
-    }
-
-    public static void appendExecutor(SppService self, StringBuilder java, IServiceBodyStatement statement, int indent) {
-        if (statement instanceof TransactionFailureBlock || statement instanceof TryBlock || statement instanceof ScenarioThrow) {
-            TxEmit.indent(self, java, indent).append("new IExecutor() {\n");
-            TxEmit.indent(self, java, indent + 4).append("public Service getService() { return null; }\n");
-            TxEmit.appendRepositoryScopeServices(self, java, List.of(statement), indent + 4);
-            TxEmit.indent(self, java, indent + 4).append("public void execute() {\n");
-            TxEmit.appendScenarioStatement(self, java, statement, indent + 8);
-            TxEmit.indent(self, java, indent + 4).append("}\n");
-            TxEmit.indent(self, java, indent).append("}");
-        } else if (statement instanceof SppServiceCall serviceCall) {
-            if (TxEmit.isCheckCall(self, serviceCall)) {
-                TxEmit.appendBlockExecutor(self, java, List.of(serviceCall), indent);
-                return;
-            }
-            TxEmit.indent(self, java, indent).append("new IExecutor() {\n");
-            TxEmit.indent(self, java, indent + 4).append("@Override\n");
-            TxEmit.indent(self, java, indent + 4).append("public Service getService() {\n");
-            TxEmit.indent(self, java, indent + 8).append("return ").append(serviceCall.getCallee().getFuncName()).append(";\n");
-            TxEmit.indent(self, java, indent + 4).append("}\n\n");
-            TxEmit.indent(self, java, indent + 4).append("@Override\n");
-            if (TxEmit.insideParallelTransaction(self, serviceCall) && serviceCall.getCallee().getServiceType() == IConstance.ServiceType.update) {
-                TxEmit.indent(self, java, indent + 4).append("public com.servpp.service.transaction.TransactionMode getTransactionModeHint() { return com.servpp.service.transaction.TransactionMode.").append(serviceCall.getCallee().getTransactionModeName()).append("; }\n");
-                TxEmit.indent(self, java, indent + 4).append("@Override\n");
-            }
-            if (TxEmit.preparedOrdinaryUpdate(self, serviceCall)) {
-                TxEmit.indent(self, java, indent + 4).append("public boolean isPreparedOrdinaryUpdate() { return true; }\n");
-                TxEmit.indent(self, java, indent + 4).append("public void prepareForParallelExecution() {\n");
-                var callee = serviceCall.getCallee();
-                if (callee.getScopeItem() != null)
-                    for (var number : callee.getScopeItem().getBusinessNumbers()) {
-                        TxEmit.indent(self, java, indent + 8).append("com.servpp.service.runtime.BusinessNumbering.assign(").append(serviceCall.getSppParameterList().get(number.target().argumentIndex()).getNameCall()).append(", \"").append(number.target().getObjectIdPath()).append("\", \"").append(number.prefix()).append("\");\n");
-                    }
-                TxEmit.indent(self, java, indent + 4).append("}\n");
-                TxEmit.indent(self, java, indent + 4).append("@Override\n");
-            }
-            if (TxEmit.quantumUpdate(self, serviceCall)) {
-                TxEmit.indent(self, java, indent + 4).append("public boolean isQuantumUpdate() { return true; }\n");
-                TxEmit.indent(self, java, indent + 4).append("@Override\n");
-            }
-            TxEmit.indent(self, java, indent + 4).append("public Object[] getArguments() {\n");
-            TxEmit.indent(self, java, indent + 8).append("return new Object[]{ ").append(TxEmit.joinScenarioArguments(self, serviceCall)).append(" };\n");
-            TxEmit.indent(self, java, indent + 4).append("}\n\n");
-            if (!serviceCall.getSharedPlayerBindings().isEmpty()) {
-                TxEmit.indent(self, java, indent + 4).append("@Override\n");
-                TxEmit.indent(self, java, indent + 4).append("public com.servpp.service.runtime.LocalDomainServices.RoleArgument[] getRoleArguments() {\n");
-                TxEmit.indent(self, java, indent + 8).append("return ").append(SharedPlayerBinding.roleArguments(serviceCall.getCallee().getServiceBody().getSppLocalVarList(), serviceCall.getSharedPlayerBindings())).append(";\n");
-                TxEmit.indent(self, java, indent + 4).append("}\n\n");
-            }
-            TxEmit.indent(self, java, indent + 4).append("@Override\n");
-            if (!serviceCall.getQuantumBounds().isEmpty()) {
-                TxEmit.indent(self, java, indent + 4).append("public java.util.List<com.servpp.service.transaction.QuantumInvocationBounds.Bound> getQuantumBounds() {\n");
-                TxEmit.indent(self, java, indent + 8).append("return ").append(QuantumEmit.quantumBoundsExpression(self, serviceCall)).append(";\n");
-                TxEmit.indent(self, java, indent + 4).append("}\n");
-                TxEmit.indent(self, java, indent + 4).append("@Override\n");
-            }
-            TxEmit.indent(self, java, indent + 4).append("public void execute() {\n");
-            TxEmit.indent(self, java, indent + 8).append(SppSourcePosition.wrap(self.sourceOf(serviceCall), TxEmit.scenarioInvocation(self, serviceCall) + ";"));
-            TxEmit.indent(self, java, indent + 4).append("}\n");
-            TxEmit.indent(self, java, indent).append("}");
-        } else if (statement instanceof ConditionalBlock conditional) {
-            TxEmit.indent(self, java, indent).append("new IExecutor() {\n");
-            TxEmit.indent(self, java, indent + 4).append("public Service getService() { return null; }\n");
-            TxEmit.appendRepositoryScopeServices(self, java, List.of(conditional), indent + 4);
-            TxEmit.indent(self, java, indent + 4).append("public void execute() {\n");
-            var outer = new java.util.ArrayDeque<>(self.scenarioBlocks);
-            self.scenarioBlocks.clear();
-            try {
-                TxEmit.appendScenarioBlock(self, java, List.of(conditional), indent + 8);
-            } finally {
-                self.scenarioBlocks.clear();
-                self.scenarioBlocks.addAll(outer);
-            }
-            TxEmit.indent(self, java, indent + 4).append("}\n");
-            TxEmit.indent(self, java, indent).append("}");
-        } else if (statement instanceof ExecuteBlock executeBlock) {
-            TxEmit.appendExecuteGroup(self, java, executeBlock.getUpperType(), executeBlock.getExecuteCallList(), indent, false);
-        } else if (statement instanceof TransactionBlock transactionBlock) {
-            TxEmit.appendTransactionGroup(self, java, transactionBlock, indent, false);
-        }
-    }
-
-    public static void appendExecuteGroup(SppService self, StringBuilder java, String groupType, List<IServiceBodyStatement> statements, int indent, boolean execute) {
-        if ("Serial".equals(groupType)) {
-            if (execute)
-                TxEmit.appendScenarioBlock(self, java, statements, indent);
-            else
-                TxEmit.appendBlockExecutor(self, java, statements, indent);
-            return;
-        }
-        TxEmit.indent(self, java, indent).append("new I").append(groupType).append("ExecuteGroup() {\n");
-        TxEmit.appendGroupExecutors(self, java, statements, indent);
-        TxEmit.indent(self, java, indent).append("}");
-        if (execute) {
-            java.append(".execute();");
-        }
-        java.append("\n");
     }
 
     public static void appendConditional(SppService self, StringBuilder java, ConditionalBlock block, int indent) {
@@ -845,51 +731,452 @@ public final class TxEmit {
         java.append("\n");
     }
 
-    public static void appendTransactionGroup(SppService self, StringBuilder java, TransactionBlock block, int indent, boolean execute) {
-        TxEmit.indent(self, java, indent).append("new ITransactionGroup() {\n");
-        if (block.isParallelOrdinaryUpdates())
-            TxEmit.indent(self, java, indent + 4).append("@Override public boolean parallelOrdinaryUpdates() { return true; }\n");
-        if (block.isSourcePlan())
-            TxEmit.indent(self, java, indent + 4).append("@Override public boolean usesSourceTransactionPlan() { return true; }\n");
-        if (block.getDeclaredMode() != null) {
-            TxEmit.indent(self, java, indent + 4).append("@Override\n");
-            TxEmit.indent(self, java, indent + 4).append("public com.servpp.service.transaction.TransactionMode getDeclaredTransactionMode() {\n");
-            TxEmit.indent(self, java, indent + 8).append("return com.servpp.service.transaction.TransactionMode.").append(block.getDeclaredMode()).append(";\n");
-            TxEmit.indent(self, java, indent + 4).append("}\n");
-        }
-        TxEmit.indent(self, java, indent + 4).append("@Override public com.servpp.service.transaction.TransactionPropagation getPropagation() { return com.servpp.service.transaction.TransactionPropagation.").append(block.getPropagation()).append("; }\n");
-        var statements = self.transactionStatementsInSourceOrder(block);
-        if (TxEmit.containsChecks(self, statements)) {
-            TxEmit.indent(self, java, indent + 4).append("public IExecutor[] getServices() { return new IExecutor[]{\n");
-            TxEmit.appendBlockExecutor(self, java, statements, indent + 8);
-            java.append("\n");
-            TxEmit.indent(self, java, indent + 4).append("}; }\n");
-        } else
-            TxEmit.appendGroupExecutors(self, java, statements, indent);
-        TxEmit.indent(self, java, indent).append("}");
-        if (execute) {
-            java.append(".execute();");
-        }
-        java.append("\n");
+    // ------------------------------------------------------------------------------------------------------------
+    // NGR S2: explicit transaction blocks. Every decision the generic transaction manager used to take per request
+    // (flattening of nested REQUIRED blocks, quantum-first order, resource/mode map, repository scopes, whether the
+    // block can move quantum) is taken here; the emitted code hands the result to ScenarioTx as constants.
+
+    private static final String TX = "com.servpp.service.transaction.ScenarioTx";
+    private static final String MODE = "com.servpp.service.transaction.TransactionMode.";
+    private static final Map<SppService, String[]> EMITTED = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+    private static final ThreadLocal<StringBuilder> PLAN_MEMBERS = new ThreadLocal<>();
+
+    /**
+     * The static plan constants of the scenario's transaction blocks (class members). The template places this hook
+     * after the scenario body, so it returns the constants of the body rendered last (the plan names match).
+     */
+    public static String getTransactionPlanMembers(SppService self) {
+        if (!EMITTED.containsKey(self)) getScenarioBodyJava(self);
+        String[] emitted = EMITTED.get(self);
+        return emitted == null ? "" : emitted[1];
     }
 
-    public static void appendGroupExecutors(SppService self, StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
-        TxEmit.indent(self, java, indent + 4).append("@Override\n");
-        TxEmit.indent(self, java, indent + 4).append("public IExecutor[] getServices() {\n");
-        TxEmit.indent(self, java, indent + 8).append("return new IExecutor[]{\n");
-        if (statements != null) {
-            for (int i = 0; i < statements.size(); i++) {
-                if (i > 0) {
-                    java.append(",\n");
-                }
-                TxEmit.appendExecutor(self, java, statements.get(i), indent + 12);
+    /** One entry of a transaction block: a call site (callee non-null) or an opaque statement. */
+    record TxEntry(IServiceBodyStatement statement, SppServiceCall call, boolean joinedChecks) {
+        TxEntry(IServiceBodyStatement statement, SppServiceCall call) { this(statement, call, false); }
+        boolean opaque() { return call == null; }
+    }
+
+    static SppService provider(SppService callee) {
+        while (callee.getLocalServiceProvider() != null) callee = callee.getLocalServiceProvider();
+        return callee;
+    }
+
+    static String kind(SppService callee) { return InterceptEmit.getGeneratedServiceKindLiteral(callee); }
+
+    /** Whether the callee's generated getQuantumAttributeIds() is non-empty. */
+    static boolean quantumAttributeIds(SppService callee) {
+        if (callee.quantumParticipantGraph)
+            return QuantumEmit.graphTypes(callee).stream().anyMatch(type -> type.getSppFieldList().stream().anyMatch(SppField::isQuantum));
+        return !callee.getQuantumServiceAttributes().isEmpty();
+    }
+
+    /** The callee, or the local provider it delegates to, can take part in a quantum transfer. */
+    static boolean mayTransfer(SppService callee, int depth) {
+        if (callee == null || depth > 8) return false;
+        if (quantumAttributeIds(callee) || "QUANTUM".equals(callee.getTransactionModeName())) return true;
+        return callee.localServiceBinding != null && mayTransfer(callee.getLocalServiceProvider(), depth + 1);
+    }
+
+    static boolean ordinaryUpdate(SppService self, SppServiceCall call) {
+        var callee = call.getCallee();
+        return !quantumUpdate(self, call) && !quantumAttributeIds(callee) && "ATOMIC_UPDATE".equals(kind(callee));
+    }
+
+    static int callFlags(SppService self, SppServiceCall call) {
+        var callee = call.getCallee();
+        int flags = 0;
+        if (preparedOrdinaryUpdate(self, call)) flags |= 1;
+        if (quantumUpdate(self, call)) flags |= 2;
+        if (ordinaryUpdate(self, call)) flags |= 4;
+        if (quantumAttributeIds(callee)) flags |= 8;
+        String kind = kind(callee);
+        if ("ATOMIC_QUERY".equals(kind) || "ATOMIC_CALCULATE".equals(kind) || "ATOMIC_CHECK".equals(kind)) flags |= 16;
+        if (quantumUpdate(self, call) || mayTransfer(callee, 0)) flags |= 32;
+        return flags;
+    }
+
+    /** The emitted ScenarioTx.Call of a call site. */
+    public static String callExpression(SppService self, SppServiceCall call, int indent) {
+        var callee = call.getCallee();
+        var java = new StringBuilder("new ").append(TX).append(".Call(").append(callee.getFuncName()).append(", \"")
+                .append(SppSourcePosition.escapeJava(callee.getTransactionResourceIdLiteral())).append("\", ").append(MODE)
+                .append(callee.getTransactionModeName()).append(", ").append(callFlags(self, call)).append(", new Object[]{ ")
+                .append(TxEmit.joinScenarioArguments(self, call)).append(" }, ");
+        java.append(call.getQuantumBounds().isEmpty() ? "null" : QuantumEmit.quantumBoundsExpression(self, call)).append(", ");
+        java.append(call.getSharedPlayerBindings().isEmpty() ? "null"
+                : SharedPlayerBinding.roleArguments(callee.getServiceBody().getSppLocalVarList(), call.getSharedPlayerBindings())).append(", ");
+        if (preparedOrdinaryUpdate(self, call)) {
+            var numbers = new StringBuilder();
+            if (callee.getScopeItem() != null)
+                for (var number : callee.getScopeItem().getBusinessNumbers())
+                    numbers.append(" com.servpp.service.runtime.BusinessNumbering.assign(").append(call.getSppParameterList().get(number.target().argumentIndex()).getNameCall()).append(", \"").append(number.target().getObjectIdPath()).append("\", \"").append(number.prefix()).append("\");");
+            java.append("() -> {").append(numbers).append(" }, ");
+        } else java.append("null, ");
+        java.append("() -> {\n");
+        TxEmit.indent(self, java, indent + 4).append(SppSourcePosition.wrap(self.sourceOf(call), TxEmit.scenarioInvocation(self, call) + ";"));
+        if (java.charAt(java.length() - 1) != '\n') java.append('\n');
+        TxEmit.indent(self, java, indent).append("})");
+        return java.toString();
+    }
+
+    /** Old executor argument lists: what the block publishes as its current objects. */
+    static List<String> entryObjects(SppService self, IServiceBodyStatement statement) {
+        if (statement instanceof SppServiceCall call) {
+            if (isCheckCall(self, call)) return self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).toList();
+            return call.getSppParameterList().stream().map(SppParameter::getNameCall).toList();
+        }
+        if (statement instanceof ExecuteBlock group && !(group instanceof ConditionalBlock) && "Serial".equals(group.getUpperType()))
+            return self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).toList();
+        return List.of();
+    }
+
+    /** Repository scope services of one opaque entry, in the order the runtime opened them (one per callee name). */
+    static List<SppService> entryScopeCallees(SppService self, TxEntry entry, List<IServiceBodyStatement> top) {
+        var statement = entry.statement();
+        List<IServiceBodyStatement> body;
+        if (statement == null) body = top;
+        else if (entry.joinedChecks()) body = self.transactionStatementsInSourceOrder((TransactionBlock) statement);
+        else if (statement instanceof TransactionBlock) return List.of();
+        else if (statement instanceof ExecuteBlock group && !(group instanceof ConditionalBlock))
+            body = "Serial".equals(group.getUpperType()) ? group.getExecuteCallList() : List.of();
+        else body = List.of(statement);
+        List<SppService> callees = new ArrayList<>();
+        collectScopeCallees(self, body, callees);
+        Map<String, SppService> unique = new LinkedHashMap<>();
+        for (var callee : callees) unique.putIfAbsent(callee.getFuncName(), callee);
+        return new ArrayList<>(unique.values());
+    }
+
+    static void collectScopeCallees(SppService self, List<IServiceBodyStatement> statements, List<SppService> callees) {
+        if (statements == null) return;
+        for (var statement : statements) {
+            if (statement instanceof SppServiceCall call) {
+                if (call.getCallee() != null && call.getCallee().getServiceType() == IConstance.ServiceType.update) callees.add(call.getCallee());
+                collectScopeCallees(self, call.getGuardStatements(), callees);
+            } else if (statement instanceof ExecuteBlock block) collectScopeCallees(self, block.getExecuteCallList(), callees);
+            else if (statement instanceof ConditionalBlock block) {
+                collectScopeCallees(self, block.getThenStatements(), callees);
+                collectScopeCallees(self, block.getElseStatements(), callees);
+            } else if (statement instanceof TryBlock block) {
+                collectScopeCallees(self, block.getTryStatements(), callees);
+                collectScopeCallees(self, block.getCatchStatements(), callees);
+            } else if (statement instanceof TransactionBlock block && "REQUIRED".equals(block.getPropagation()))
+                collectScopeCallees(self, block.getTransactionCallList(), callees);
+        }
+    }
+
+    /** Nested REQUIRED blocks of a source plan join it: their entries take part in its single transaction. */
+    static void flatten(SppService self, List<IServiceBodyStatement> statements, List<TxEntry> entries) {
+        for (var statement : statements) {
+            if (statement instanceof TransactionBlock nested && "REQUIRED".equals(nested.getPropagation())) {
+                var members = self.transactionStatementsInSourceOrder(nested);
+                if (TxEmit.containsChecks(self, members)) entries.add(new TxEntry(nested, null, true));
+                else flatten(self, members, entries);
+            } else entries.add(new TxEntry(statement, statement instanceof SppServiceCall call && !isCheckCall(self, call) ? call : null));
+        }
+    }
+
+    static boolean readyEntry(SppService self, TxEntry entry) {
+        return !entry.opaque() && (preparedOrdinaryUpdate(self, entry.call()) || quantumUpdate(self, entry.call())
+                || quantumAttributeIds(entry.call().getCallee()));
+    }
+
+    static boolean quantumEntry(SppService self, TxEntry entry) {
+        return quantumUpdate(self, entry.call()) || quantumAttributeIds(entry.call().getCallee());
+    }
+
+    /** Quantum-first order of each segment of ready updates (the official update scheduling order). */
+    static List<TxEntry> quantumFirst(SppService self, List<TxEntry> entries) {
+        List<TxEntry> ordered = new ArrayList<>(), ready = new ArrayList<>();
+        for (var entry : entries) {
+            if (readyEntry(self, entry)) { ready.add(entry); continue; }
+            ready.stream().filter(e -> quantumEntry(self, e)).forEach(ordered::add);
+            ready.stream().filter(e -> !quantumEntry(self, e)).forEach(ordered::add);
+            ready.clear();
+            ordered.add(entry);
+        }
+        ready.stream().filter(e -> quantumEntry(self, e)).forEach(ordered::add);
+        ready.stream().filter(e -> !quantumEntry(self, e)).forEach(ordered::add);
+        return ordered;
+    }
+
+    static boolean isUpdate(SppService self, SppServiceCall call) {
+        return quantumUpdate(self, call) || quantumAttributeIds(call.getCallee()) || "ATOMIC_UPDATE".equals(kind(call.getCallee()));
+    }
+
+    /** The transaction mode of a call within a source plan (the stage it would belong to). */
+    /** The executor of a call inside a parallel transaction declared its callee's mode as a hint. */
+    static boolean modeHint(SppService self, SppServiceCall call) {
+        return TxEmit.insideParallelTransaction(self, call) && call.getCallee().getServiceType() == IConstance.ServiceType.update;
+    }
+
+    static String planMode(SppService self, SppServiceCall call) {
+        var callee = call.getCallee();
+        if (modeHint(self, call)) return callee.getTransactionModeName();
+        boolean quantum = quantumUpdate(self, call) || quantumAttributeIds(callee);
+        boolean local = callee.getScopeItem() == null || callee.getScopeItem().isLocal();
+        if (!local && isUpdate(self, call) && "ATOMIC_UPDATE".equals(kind(callee))) return "SAGA";
+        if (!"ATOMIC_UPDATE".equals(kind(callee)) && !quantum) return "AT";
+        return callee.getTransactionModeName();
+    }
+
+    public static void appendTransactionGroup(SppService self, StringBuilder java, TransactionBlock block, int indent, boolean execute) {
+        var top = self.transactionStatementsInSourceOrder(block);
+        boolean checks = TxEmit.containsChecks(self, top);
+        List<TxEntry> entries = new ArrayList<>();
+        if (checks) entries.add(new TxEntry(null, null));
+        else if (block.isSourcePlan()) flatten(self, top, entries);
+        else for (var statement : top) entries.add(new TxEntry(statement, statement instanceof SppServiceCall call && !isCheckCall(self, call) ? call : null));
+        String mode = block.getDeclaredMode();
+        if (block.isSourcePlan()) {
+            Set<String> modes = new LinkedHashSet<>();
+            for (var entry : entries) if (!entry.opaque() && isUpdate(self, entry.call())) modes.add(planMode(self, entry.call()));
+            if (mode != null) modes.add(mode);
+            boolean independent = entries.stream().anyMatch(entry -> independentEntry(entry));
+            if (modes.size() > 1 || modes.contains("SAGA")
+                    || independent && !modes.isEmpty() && !modes.contains("AT") && !modes.contains("LOCAL")) {
+                appendStagedGroup(self, java, block, top, block.isParallelOrdinaryUpdates() ? quantumFirst(self, entries) : entries, indent);
+                return;
             }
-            if (!statements.isEmpty()) {
-                java.append("\n");
+            mode = modes.isEmpty() ? "AT" : modes.iterator().next();
+            if (block.isParallelOrdinaryUpdates() && !"LOCAL".equals(mode)) entries = quantumFirst(self, entries);
+        } else if (!checks) {
+            String conflict = unplannedConflict(self, block, entries);
+            if (conflict != null) {
+                TxEmit.indent(self, java, indent).append("if (true) throw new IllegalStateException(\"").append(SppSourcePosition.escapeJava(conflict)).append("\");\n");
+                return;
             }
         }
-        TxEmit.indent(self, java, indent + 8).append("};\n");
-        TxEmit.indent(self, java, indent + 4).append("}\n");
+        // Resources the context starts with, and those it enlists when it joins an enclosing block of the same mode.
+        List<String> resources = new ArrayList<>(), resourceModes = new ArrayList<>(), joins = new ArrayList<>(), joinModes = new ArrayList<>();
+        StringBuilder quantum = new StringBuilder();
+        boolean mayTransfer = false;
+        List<String> scopes = new ArrayList<>();
+        for (var entry : entries) {
+            String resource = "unknown", entryMode = "AT";
+            if (!entry.opaque()) {
+                var callee = entry.call().getCallee();
+                resource = callee.getTransactionResourceIdLiteral();
+                entryMode = callee.getTransactionModeName();
+                if ("LOCAL".equals(entryMode) || "QUANTUM".equals(entryMode)) { joins.add(resource); joinModes.add(entryMode); }
+                mayTransfer |= quantumUpdate(self, entry.call()) || mayTransfer(callee, 0)
+                        || modeHint(self, entry.call()) && "QUANTUM".equals(entryMode);
+                if (!entry.call().getQuantumBounds().isEmpty())
+                    quantum.append(" || com.servpp.service.transaction.QuantumInvocationBounds.hasLimits(").append(QuantumEmit.quantumBoundsExpression(self, entry.call())).append(")");
+                scopes.add(callee.getFuncName());
+                int flags = callFlags(self, entry.call());
+                if ("LOCAL".equals(mode) && (flags & 16) != 0 && (flags & 2) == 0) continue;
+            } else {
+                for (var callee : entryScopeCallees(self, entry, top)) {
+                    scopes.add(callee.getFuncName());
+                    mayTransfer |= mayTransfer(callee, 0);
+                }
+            }
+            resources.add(resource); resourceModes.add(entryMode);
+        }
+        boolean defaultBounds = entries.stream().anyMatch(entry -> entry.opaque() || entry.call().getQuantumBounds().isEmpty());
+        String quantumExpression = mayTransfer ? "true"
+                : ((defaultBounds ? "com.servpp.service.transaction.QuantumInvocationBounds.hasLimits(com.servpp.service.transaction.QuantumInvocationBounds.current())" : "false") + quantum);
+        List<String> objects = new ArrayList<>();
+        if (checks) objects.addAll(self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).toList());
+        else for (var statement : top) objects.addAll(entryObjects(self, statement));
+        String plan = TxEmit.failureVariable(self, "$sppPlan"), tx = plan.replace("$sppPlan", "$sppTx");
+        var members = PLAN_MEMBERS.get();
+        if (members != null)
+            members.append("    private static final ").append(TX).append(".Plan ").append(plan).append(" = new ").append(TX).append(".Plan(")
+                    .append("com.servpp.service.transaction.TransactionPropagation.").append(block.getPropagation()).append(", ")
+                    .append(mode == null ? "null" : MODE + mode).append(", ").append(block.isSourcePlan()).append(", ")
+                    .append(block.isSourcePlan() && block.isParallelOrdinaryUpdates()).append(",\n            ")
+                    .append(stringArray(resources)).append(", ").append(modeArray(resourceModes)).append(",\n            ")
+                    .append(stringArray(joins)).append(", ").append(modeArray(joinModes)).append(");\n");
+        TxEmit.indent(self, java, indent).append(TX).append(".run(").append(plan).append(", ").append(quantumExpression)
+                .append(", new Service[]{").append(String.join(", ", scopes)).append("}, new Object[]{")
+                .append(String.join(", ", objects)).append("}, ").append(tx).append(" -> {\n");
+        if (checks) {
+            TxEmit.indent(self, java, indent + 4).append(tx).append(".opaque(() -> {\n");
+            appendFreshBlock(self, java, top, indent + 8);
+            TxEmit.indent(self, java, indent + 4).append("});\n");
+        } else {
+            boolean parallel = block.isSourcePlan() && block.isParallelOrdinaryUpdates();
+            for (int index = 0; index < entries.size();) {
+                var entry = entries.get(index);
+                if (parallel && !entry.opaque() && preparedOrdinaryUpdate(self, entry.call())) {
+                    TxEmit.indent(self, java, indent + 4).append(tx).append(".parallel(");
+                    boolean first = true;
+                    while (index < entries.size() && !entries.get(index).opaque() && preparedOrdinaryUpdate(self, entries.get(index).call())) {
+                        if (!first) java.append(",\n").append(" ".repeat(indent + 8));
+                        java.append(callExpression(self, entries.get(index).call(), indent + 8));
+                        first = false; index++;
+                    }
+                    java.append(");\n");
+                    continue;
+                }
+                if (!entry.opaque()) TxEmit.indent(self, java, indent + 4).append(tx).append(".call(").append(callExpression(self, entry.call(), indent + 4)).append(");\n");
+                else {
+                    TxEmit.indent(self, java, indent + 4).append(tx).append(".opaque(() -> {\n");
+                    if (entry.joinedChecks()) appendFreshBlock(self, java, self.transactionStatementsInSourceOrder((TransactionBlock) entry.statement()), indent + 8);
+                    else appendExecutorBody(self, java, entry.statement(), indent + 8);
+                    TxEmit.indent(self, java, indent + 4).append("});\n");
+                }
+                index++;
+            }
+        }
+        TxEmit.indent(self, java, indent).append("});\n");
+    }
+
+    /** A nested block that does not join (REQUIRES_NEW / NESTED, or any nested block of an unplanned block). */
+    static boolean independentEntry(TxEntry entry) {
+        return entry.opaque() && entry.statement() instanceof TransactionBlock && !entry.joinedChecks();
+    }
+
+    static String entryMode(SppService self, TxEntry entry) {
+        return entry.opaque() ? "AT" : planMode(self, entry.call());
+    }
+
+    /**
+     * A source block whose calls use several transaction modes: stages fixed here (ready updates grouped by mode with
+     * the quantum stage first, every other call a stage of its own, independent nested blocks between segments).
+     */
+    static void appendStagedGroup(SppService self, StringBuilder java, TransactionBlock block, List<IServiceBodyStatement> top,
+                                  List<TxEntry> entries, int indent) {
+        List<String> objects = new ArrayList<>();
+        for (var statement : top) objects.addAll(entryObjects(self, statement));
+        List<List<TxEntry>> stages = new ArrayList<>();
+        List<String> stageModes = new ArrayList<>();
+        List<TxEntry> ready = new ArrayList<>();
+        for (var entry : entries) {
+            if (!entry.opaque() && (preparedOrdinaryUpdate(self, entry.call()) || quantumEntry(self, entry))) { ready.add(entry); continue; }
+            readyStages(self, ready, stages, stageModes);
+            stages.add(List.of(entry));
+            stageModes.add(independentEntry(entry) ? null : entryMode(self, entry));
+        }
+        readyStages(self, ready, stages, stageModes);
+        String stage = "com.servpp.service.transaction.ScenarioStages.Stage";
+        TxEmit.indent(self, java, indent).append("com.servpp.service.transaction.ScenarioStages.run(com.servpp.service.transaction.TransactionPropagation.")
+                .append(block.getPropagation()).append(", ").append(block.isParallelOrdinaryUpdates()).append(", new Object[]{")
+                .append(String.join(", ", objects)).append("}");
+        for (int index = 0; index < stages.size(); index++) {
+            var members = stages.get(index);
+            java.append(",\n");
+            if (stageModes.get(index) == null) {
+                TxEmit.indent(self, java, indent + 4).append(stage).append(".independent(() -> {\n");
+                appendExecutorBody(self, java, members.get(0).statement(), indent + 8);
+                TxEmit.indent(self, java, indent + 4).append("})");
+                continue;
+            }
+            boolean mayTransfer = false;
+            List<String> scopes = new ArrayList<>();
+            for (var entry : members) {
+                if (!entry.opaque()) {
+                    scopes.add(entry.call().getCallee().getFuncName());
+                    mayTransfer |= quantumUpdate(self, entry.call()) || mayTransfer(entry.call().getCallee(), 0)
+                            || modeHint(self, entry.call()) && "QUANTUM".equals(entry.call().getCallee().getTransactionModeName());
+                } else for (var callee : entryScopeCallees(self, entry, top)) {
+                    scopes.add(callee.getFuncName());
+                    mayTransfer |= mayTransfer(callee, 0);
+                }
+            }
+            TxEmit.indent(self, java, indent + 4).append("new ").append(stage).append("(").append(MODE).append(stageModes.get(index))
+                    .append(", ").append(mayTransfer).append(", new Service[]{").append(String.join(", ", scopes))
+                    .append("}, new ").append(TX).append(".Call[]{");
+            for (int member = 0; member < members.size(); member++) {
+                var entry = members.get(member);
+                java.append(member == 0 ? "\n" : ",\n");
+                if (!entry.opaque()) TxEmit.indent(self, java, indent + 8).append(callExpression(self, entry.call(), indent + 8));
+                else {
+                    TxEmit.indent(self, java, indent + 8).append(TX).append(".opaqueCall(() -> {\n");
+                    if (entry.joinedChecks()) appendFreshBlock(self, java, self.transactionStatementsInSourceOrder((TransactionBlock) entry.statement()), indent + 12);
+                    else appendExecutorBody(self, java, entry.statement(), indent + 12);
+                    TxEmit.indent(self, java, indent + 8).append("})");
+                }
+            }
+            java.append("}, null)");
+        }
+        java.append(");\n");
+    }
+
+    static void readyStages(SppService self, List<TxEntry> ready, List<List<TxEntry>> stages, List<String> stageModes) {
+        if (ready.isEmpty()) return;
+        Map<String, List<TxEntry>> groups = new LinkedHashMap<>();
+        for (var entry : ready) groups.computeIfAbsent(planMode(self, entry.call()), ignored -> new ArrayList<>()).add(entry);
+        var quantum = groups.remove("QUANTUM");
+        if (quantum != null) { stages.add(quantum); stageModes.add("QUANTUM"); }
+        groups.forEach((mode, members) -> { stages.add(members); stageModes.add(mode); });
+        ready.clear();
+    }
+
+    /** The runtime validation of a declared block without a transaction policy, decided here. */
+    static String unplannedConflict(SppService self, TransactionBlock block, List<TxEntry> entries) {
+        String mode = block.getDeclaredMode();
+        if (mode == null) return null;
+        if (entries.isEmpty()) return "Empty declared transaction " + mode + " group";
+        for (var entry : entries) {
+            if (entry.opaque()) continue;
+            var callee = entry.call().getCallee();
+            String kind = kind(callee);
+            if ("SCENARIO".equals(kind)) return "TRANSACTION_REQUIRES_ATOMIC_SERVICES";
+            if ("ATOMIC_QUERY".equals(kind) || "ATOMIC_CHECK".equals(kind) || "ATOMIC_CALCULATE".equals(kind)) continue;
+            if (!mode.equals(callee.getTransactionModeName()))
+                return "Declared transaction " + mode + " conflicts with service " + callee.getDeploymentServiceName() + " mode " + callee.getTransactionModeName();
+        }
+        return null;
+    }
+
+    static String stringArray(List<String> values) {
+        return "new String[]{" + values.stream().map(value -> "\"" + SppSourcePosition.escapeJava(value) + "\"").collect(Collectors.joining(", ")) + "}";
+    }
+
+    static String modeArray(List<String> values) {
+        return "new com.servpp.service.transaction.TransactionMode[]{" + values.stream().map(value -> MODE + value).collect(Collectors.joining(", ")) + "}";
+    }
+
+    /** A block body in a new Java method/lambda boundary: outer block labels cannot be crossed. */
+    static void appendFreshBlock(SppService self, StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
+        var outer = new java.util.ArrayDeque<>(self.scenarioBlocks);
+        self.scenarioBlocks.clear();
+        try {
+            TxEmit.appendScenarioBlock(self, java, statements, indent);
+        } finally {
+            self.scenarioBlocks.clear();
+            self.scenarioBlocks.addAll(outer);
+        }
+    }
+
+    /** The code of one block entry or parallel group member that is run as a unit. */
+    public static void appendExecutorBody(SppService self, StringBuilder java, IServiceBodyStatement statement, int indent) {
+        if (statement instanceof TransactionFailureBlock || statement instanceof TryBlock || statement instanceof ScenarioThrow) {
+            TxEmit.appendScenarioStatement(self, java, statement, indent);
+        } else if (statement instanceof SppServiceCall serviceCall) {
+            if (TxEmit.isCheckCall(self, serviceCall)) appendFreshBlock(self, java, List.of(serviceCall), indent);
+            else {
+                TxEmit.indent(self, java, indent).append(SppSourcePosition.wrap(self.sourceOf(serviceCall), TxEmit.scenarioInvocation(self, serviceCall) + ";"));
+                if (java.charAt(java.length() - 1) != '\n') java.append('\n');
+            }
+        } else if (statement instanceof ConditionalBlock conditional) {
+            appendFreshBlock(self, java, List.of(conditional), indent);
+        } else if (statement instanceof ExecuteBlock executeBlock) {
+            if ("Serial".equals(executeBlock.getUpperType())) appendFreshBlock(self, java, executeBlock.getExecuteCallList(), indent);
+            else appendConcurrently(self, java, executeBlock.getExecuteCallList(), indent);
+        } else if (statement instanceof TransactionBlock transactionBlock) {
+            TxEmit.appendTransactionGroup(self, java, transactionBlock, indent, true);
+        }
+    }
+
+    static void appendConcurrently(SppService self, StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
+        TxEmit.indent(self, java, indent).append(TX).append(".concurrently(");
+        if (statements != null)
+            for (int i = 0; i < statements.size(); i++) {
+                java.append(i == 0 ? "() -> {\n" : ", () -> {\n");
+                appendExecutorBody(self, java, statements.get(i), indent + 4);
+                TxEmit.indent(self, java, indent).append("}");
+            }
+        java.append(");\n");
+    }
+
+    public static void appendExecuteGroup(SppService self, StringBuilder java, String groupType, List<IServiceBodyStatement> statements, int indent, boolean execute) {
+        if ("Serial".equals(groupType)) TxEmit.appendScenarioBlock(self, java, statements, indent);
+        else appendConcurrently(self, java, statements, indent);
     }
 
     public static String joinScenarioArguments(SppService self, SppServiceCall serviceCall) {

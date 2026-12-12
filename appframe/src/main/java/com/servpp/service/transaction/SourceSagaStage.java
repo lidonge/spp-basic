@@ -26,5 +26,8 @@ public interface SourceSagaStage extends IExecutor {
     default String compensationEvidence() { return ""; }
 
     /** Compensates a committed stage from persisted {@link #compensationEvidence()} in a process that never ran it. */
-    static void compensateFromEvidence(String evidence) { SourceTransactionPlan.compensateFromEvidence(evidence); }
+    static void compensateFromEvidence(String evidence) {
+        // Community generates no staged source plans (NGR S2): there is no evidence of such a stage to compensate.
+        throw new IllegalStateException("SOURCE_SAGA_STAGES_UNSUPPORTED");
+    }
 }

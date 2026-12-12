@@ -548,6 +548,8 @@ public class SppService extends SppClass{
         return TxEmit.getScenarioBodyJava(this);
     }
 
+    public String getTransactionPlanMembers() { return TxEmit.getTransactionPlanMembers(this); }
+
     public final java.util.Deque<String> scenarioBlocks = new java.util.ArrayDeque<>();
     public int scenarioBlockSequence;
     /**

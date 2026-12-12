@@ -1,10 +1,10 @@
 package com.servpp.service.transaction;
 
-import com.servpp.service.scenario.IExecutor;
 import java.util.List;
 
 /**
- * Replaceable automatic update scheduler; {@link OfficialUpdateScheduling} is the default.
+ * Replaceable automatic update scheduler; {@link OfficialUpdateScheduling} is the default. The order of updates
+ * (quantum first within a segment of ready updates) is fixed by the generator; the provider only runs prepared batches.
  * Register at most one implementation per assembly. Each supplied operation already carries the owner's transaction context.
  */
 public interface UpdateSchedulingProvider {
@@ -17,8 +17,6 @@ public interface UpdateSchedulingProvider {
         public Work { arguments = arguments == null ? new Object[0] : arguments.clone(); rows = rows == null ? java.util.Set.of() : java.util.Set.copyOf(rows); }
         public Work(Object[] arguments, Runnable prepare, java.util.function.Supplier<Runnable> action) { this(arguments, prepare, action, java.util.Set.of()); }
     }
-    /** A ready segment contains no calculation, query or independent-boundary barrier. */
-    List<IExecutor> prioritizeReady(List<IExecutor> ready);
     /** Prepare on the owner thread before binding actions; join every started operation even after failure. */
     void executePrepared(List<Work> work);
 }
