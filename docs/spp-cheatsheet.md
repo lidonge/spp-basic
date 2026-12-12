@@ -1,6 +1,6 @@
 # S++ 语法速查表 (authoritative syntax cheat sheet)
 
-Updated 2026-12-10 against spp-basic `main` @ c3a9e44 plus the SDK gap fixes 1bfcc666. Every example here was compiled with `spp-basic check` from that commit
+Updated 2026-12-12 against spp-basic `main` @ 77793081 (the former "Coming soon" items, Date literals, enums with values, `s.isBlank`, set literals, `.empty`, filter `.length` and `.sum`, are available and listed in the tables above). Every example here was compiled with `spp-basic check` from a recent commit
 (inside a minimal domain; `Account` etc. stand for your own types). **Anything not on this sheet is unverified: do not guess; grep `docs/`
 or ask.** If a construct here stops compiling, fix this file (`docs/spp-cheatsheet.md`).
 Check: `java -jar sdk-tools/basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar check --source <dir>` (add `--environment <env>` for multi-domain
@@ -197,9 +197,3 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 | `String transactionId;`, `int version;` (warning) | `business("..") String transactionId;` or move to APP/PHY |
 | scenario `view` next to `Role View` | names differing only in first-letter case clash: rename |
 | aggregate as calculate over found rows | `atomic query` + APP `query .. using mybatis` |
-
-## 9. Coming soon (NOT YET AVAILABLE; do not write until this box is removed)
-
-State at the A-369 part 4b branch. Not yet in this branch (part 4a): Date literals, App.g4 legacy forms, encoding builtins, enums with values, `s.isBlank`.
-
-A-369 done so far: `.one` terminator and no `pick`, `Scenario name = calculate;` alias, participants only by short name, positional `xs[i]`, `Scenario` serial default, `quantum update`, decimal-only type, member math, `+=` append, UPPER_SNAKE enum members (compiler rejects PascalCase members), filter `==` only (`[a = b]` is `SPP_LEGACY_SYNTAX`), minimal literals, no bit operators/`++`/`--`. Keywords used as names (A-367) are never flagged.
