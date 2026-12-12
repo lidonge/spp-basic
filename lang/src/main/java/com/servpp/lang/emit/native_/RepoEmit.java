@@ -295,7 +295,7 @@ public final class RepoEmit {
             if (segment.equals("@storageIdentity")) {
                 if (i != segments.length - 1)
                     throw new IllegalStateException("SPP_REPOSITORY_READ: storage identity inside key path " + path + " of " + self.getFuncName());
-                code.append("v = com.servpp.service.repository.RepositoryParticipantSnapshots.objectIdentity(v, v.getClass().getSimpleName()).orElse(null); ");
+                code.append("v = ((com.servpp.service.repository.StorageIdentified) v).sppStorageIdentity(); ");
                 break;
             }
             SppField field = current == null ? null : current.getField(segment);
@@ -515,5 +515,34 @@ public final class RepoEmit {
         j.append("com.servpp.service.repository.TableOps.createTables(").append(dataSourceExpr).append(", $sppTables);\n");
         j.append(repositoryExpr).append(".useTables($sppTables);\n");
         return j.toString();
+    }
+
+    private static final String MODEL_IMPLEMENTS = " implements com.servpp.service.ngr.SppModel";
+
+    /**
+     * The native pojo template with the storage identity of the model (after S4's typed model access): a private field
+     * the repository keeps equal to the identity of the model's own business type, read by generated code with
+     * {@link #storageIdentity(String)}. Not a property: Jackson, sppEach, copies and equality do not see it.
+     */
+    public static String modelIdentityTemplate(String pojo) {
+        if (!pojo.contains(MODEL_IMPLEMENTS)) throw new IllegalStateException("MODEL_TEMPLATE_UNEXPECTED: SppModel declaration");
+        pojo = pojo.replace(MODEL_IMPLEMENTS, MODEL_IMPLEMENTS + ", com.servpp.service.repository.StorageIdentified");
+        int end = pojo.lastIndexOf('}');
+        return pojo.substring(0, end) + """
+
+  // ---- storage identity of the stored row (S3) ----
+  private String $sppStorageIdentity;
+
+  @Override
+  public String sppStorageIdentity() { return com.servpp.service.repository.StorageIdentified.checked($sppStorageIdentity); }
+
+  @Override
+  public void sppStorageIdentity(String identity) { $sppStorageIdentity = identity; }
+""" + pojo.substring(end);
+    }
+
+    /** The typed read of the storage identity of a generated model expression (null when it has none). */
+    public static String storageIdentity(String modelExpression) {
+        return "(" + modelExpression + " == null ? null : " + modelExpression + ".sppStorageIdentity())";
     }
 }

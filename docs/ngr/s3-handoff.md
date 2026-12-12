@@ -7,11 +7,15 @@ Epyc clone `~/sppj/work/ngr-s3`, private maven repo `~/sppj/work/m2-s3` (`-Dmave
 
 ## Stage 2 state
 1. Transitional, per S7b: the old runtime still loads `META-INF/spp/repo-tables.list` via `TableRegistry.load()` and dies with it. `RepoEmit.applicationRepositoryStatements(domains, basePackage, dataSourceExpr, repoExpr)` is the hook S7 emits into `<App>Application` (creates every domain's tables, `useTables`). Tell S7b when the `JdbcObjectRepository` constructor changes.
-2. Done for fixed shapes: each table emits `SELECTS` (by key, by key for update, all rows) rendered at generation time. Predicate query shapes still render once per shape at run time (cached) - possible follow-up.
+2. Done for fixed shapes: each table emits `SELECTS` (by key, by key for update, all rows) rendered at generation time. Predicate query shapes still render once per shape at run time (cached): possible follow-up.
 3. Done: `RepositoryDdl` renders `DDL`/`DDL_POSTGRES` per table; `TableOps.createTables` runs them. `JdbcAppDdlSchemaManager` moved to appframe tests (fixture).
-4. Done: tables emit typed readers/writers for every other domain's class with the same name (`createView`, `rv<k>_<i>`/`wv<k>_<i>`); Jackson `factsOf`/`populateForeign` removed. `TableOps.factOf(Map)` keeps the Map-fact path.
+4. Done: tables emit typed readers/writers for every other domain's class with the same name (`createView`, `rv<k>_<i>`/`wv<k>_<i>`); Jackson `factsOf`/`populateForeign` removed. `TableOps.factOf(Map)` keeps the Map-fact path. Association columns that hold the APP-only identity of the associated type (`holder_accountrowid`, `trial_buyer_accountrowid`) are emitted (`nestedPlatformKey`): stage 1 had left them unread.
 5. Done: `foreignPlatformKey` decides at generation time; `isPlatformKey` removed.
-6. Reads done: services emit `$SPP_HYDRATION_RULES` and `$SPP_READS` plans (typed key readers, typed member writers) and call `RepositoryReads.hydrate` first in the body (`{{repositoryReadStatement}}`). `RepositoryHydratingServiceProxy` is now only a holder of rule records plus `directRepository`; the proxy machinery lives in the test fixture `TestHydratingProxy`. Writes: `RepositoryWriteSession` stays rule-driven; S4 owns removing its reflection (ModelFacts).
+6. Reads done: services emit `$SPP_HYDRATION_RULES` and `$SPP_READS` plans (typed key readers, typed member writers) and call `RepositoryReads.hydrate` first in the body (`{{repositoryReadStatement}}`). `RepositoryHydratingServiceProxy` now only holds the rule records plus `directRepository`; the proxy machinery lives in the test fixture `TestHydratingProxy`. Writes: `RepositoryWriteSession` stays rule-driven; S4 owns removing its reflection (ModelFacts).
+7. Storage identity accessor (asked by S1): every native model implements `StorageIdentified` (`RepoEmit.modelIdentityTemplate`), a private field `RepositoryParticipantSnapshots` keeps equal to `objectIdentity(model, ownType)` (synced on every baseline change, checkpoint restore and scope exit). Generated tables and key readers use `m.sppStorageIdentity()`; S1 switches its quantum prologue to `RepoEmit.storageIdentity(var)`.
+
+## Coverage of the stage-1 deleted tests
+`sdk-tools/basic-cli/.../GeneratedRepositoryTablesTest` generates one S++/APP sample, compiles it and runs the repository on the generated tables on H2 (no `TestRepository`).
 
 ## Not yet run
 dm-run.sh (credit card, CardDemo, GENAPP), OPEX `run.sh all` and `run-combined.sh` (2783 = 2728 exact + 55 classified), Spring/TS parity, PostgreSQL.

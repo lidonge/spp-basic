@@ -222,8 +222,7 @@ public final class RepositoryTableGenerator {
                 code.append("        if (").append(var).append(" == null) return null;\n");
                 current = var;
             }
-            return code.append("        return RepositoryParticipantSnapshots.objectIdentity(").append(current).append(", ")
-                    .append(str(nested.type().getName())).append(").orElse(null);\n").toString();
+            return code.append("        return ").append(current).append(".sppStorageIdentity();\n").toString();
         }
 
         private String writeNested(Nested nested) {
@@ -247,8 +246,7 @@ public final class RepositoryTableGenerator {
             String[] segments = column.split("_");
             // The platform identity of the entity itself answers a key column that has no property.
             if (platformKey(entity.getName(), column))
-                code.append("        { var id = RepositoryParticipantSnapshots.objectIdentity(m, ").append(str(entity.getName()))
-                        .append("); if (id.isPresent()) return id.get(); }\n");
+                code.append("        { var id = m.sppStorageIdentity(); if (id != null) return id; }\n");
             if (steps == null) {
                 var nested = nestedPlatformKey(column);
                 return code.append(nested == null ? "        return null;\n" : readNested(nested)).toString();
@@ -259,8 +257,7 @@ public final class RepositoryTableGenerator {
                 var step = steps.get(i);
                 String var = "t" + i;
                 if (i > 0 && platformKey(step.owner().getName(), String.join("_", java.util.Arrays.copyOfRange(segments, i, segments.length))))
-                    code.append("        { var id = RepositoryParticipantSnapshots.objectIdentity(").append(current).append(", ")
-                            .append(str(step.owner().getName())).append("); if (id.isPresent()) return id.get(); }\n");
+                    code.append("        { var id = ").append(current).append(".sppStorageIdentity(); if (id != null) return id; }\n");
                 if (i == steps.size() - 1) code.append("        return ").append(current).append(".get").append(accessor(step.field())).append("();\n");
                 else {
                     code.append("        var ").append(var).append(" = ").append(current).append(".get").append(accessor(step.field())).append("();\n");
