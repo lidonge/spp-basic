@@ -1428,28 +1428,6 @@ public class SppService extends SppClass{
         return type.contains(".") ? type : callee.getDomainName() + "." + type;
     }
 
-    /** A prepared save can be deferred until settlement only while its input remains the same. */
-    void validateQuantumPreparation(List<SppServiceCall> calls, List<String> errors) {
-        int lastQuantum = -1;
-        for (int i = 0; i < calls.size(); i++) if (quantumUpdate(calls.get(i))) lastQuantum = i;
-        var pending = new LinkedHashSet<String>();
-        for (int i = 0; i < lastQuantum; i++) {
-            var call = calls.get(i);
-            if (preparedOrdinaryUpdate(call)) {
-                call.getSppParameterList().forEach(p -> pending.add(p.getName()));
-            } else if (!pending.isEmpty() && call.getCallee() != null
-                    && call.getCallee().getServiceType() == IConstance.ServiceType.calculate) {
-                var changes = new LinkedHashSet<String>();
-                mapOrdinaryMutations(call.getCallee(),
-                        call.getSppParameterList().stream().map(SppParameter::getName).toList(), changes);
-                for (String path : changes) if (pending.stream().anyMatch(input -> path.equals(input)
-                        || path.startsWith(input + ".") || input.startsWith(path + ".")))
-                    errors.add("Scenario " + getFuncName() + ": calculation " + call.getCallee().getFuncName()
-                            + " changes deferred write input " + path + " before quantum settlement.");
-            }
-        }
-    }
-
     private boolean schedulableLocalCall(IServiceBodyStatement statement) {
         if (!(statement instanceof SppServiceCall call) || isCheckCall(call) || call.getCallee() == null) return false;
         var callee = call.getCallee();
