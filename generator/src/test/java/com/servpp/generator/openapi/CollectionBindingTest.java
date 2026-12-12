@@ -103,7 +103,7 @@ public class CollectionBindingTest {
 
     @Test public void hostedStaticBookComesFromBindings() throws Exception {
         String bound = hosted(tuned(true), temporary.newFolder().toPath());
-        assertTrue(bound.contains("staticBook()"));
+        assertTrue(bound.contains("staticLadder()"));
     }
 
     @Test public void hostedBookKeysAreRejectedWithOrWithoutBindings() throws Exception {

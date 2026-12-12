@@ -61,7 +61,7 @@ public final class HostedPushJava {
             if (unit instanceof SppService service && service.hasBusinessImplementation())
                 services.put(service.getFuncName(), service);
         }
-        staticBook();
+        staticLadder();
         atomicSettings();
         rowColumns();
         coldArrays();
@@ -197,15 +197,15 @@ public final class HostedPushJava {
                     .append("return false;\n}\n")
                     .append("    public Object[] executeEntry(String service, Object[] arguments, HostedPushInvocation call) {\n")
                     .append(entryDispatch).append("throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n")
-                    .append("    public void executeBook(String service, Object[] arguments, Object[] carry, HostedPushInvocation call) {\n")
+                    .append("    public void executeLadder(String service, Object[] arguments, Object[] carry, HostedPushInvocation call) {\n")
                     .append(bookDispatchText).append("throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n");
             if (!publishDispatch.isEmpty()) {
-                splitText.append("    public boolean publishesBook(String service) {\n");
+                splitText.append("    public boolean publishesLadder(String service) {\n");
                 for (var service : splitCarry.keySet())
                     if (publishableBook.contains(service))
                         splitText.append("if (").append(quote(service)).append(".equals(service)) return true;\n");
                 splitText.append("return false;\n}\n")
-                        .append("    public boolean publishBook(String service, Object[] arguments, Object[] carry, HostedPushInvocation call) {\n")
+                        .append("    public boolean publishLadder(String service, Object[] arguments, Object[] carry, HostedPushInvocation call) {\n")
                         .append(publishDispatch).append("return false;\n}\n");
             }
         }
@@ -319,7 +319,7 @@ public final class HostedPushJava {
             }
             boolean first = step == plan.steps().get(0);
             if (bookDispatch && first && publishableBook.contains(step.service().getFuncName()))
-                out.append("if (!call.bookPublished()) ");
+                out.append("if (!call.ladderPublished()) ");
             out.append(bookDispatch && first ? "book_" : "run_").append(javaName(step.service().getFuncName())).append("(call");
             for (String name : step.arguments()) out.append(", ").append(variable(name, false));
             out.append(bookDispatch && first ? ", carry);\n" : ");\n");
@@ -1360,8 +1360,8 @@ public final class HostedPushJava {
                 .append(";\nif (indexed == null || indexed.isEmpty()) return null;\nif (indexed.hasEqLookup()) { Object key = ")
                 .append(expression(equal.bound, scope)).append("; if (key != null) return indexed.eqLookup(")
                 .append(slot(equal.field)).append(", key, ").append(last);
-        if (entryOrderIndexCapacity != 0 && equal.field == leanKeyField && !last)
-            helpers.append(", call.entryOrderHandle(key)");
+        if (entryKeyIndexCapacity != 0 && equal.field == leanKeyField && !last)
+            helpers.append(", call.entryKeyHandle(key)");
         helpers.append("); }\nreturn ").append(fallback)
                 .append("; }\n");
         return method + "(call, " + helperArguments(scope) + ")";
@@ -2577,13 +2577,13 @@ public final class HostedPushJava {
         for (var piece : pieces) {
             if (!piece.book()) continue;
             out.append(publishes && piece.text().equals(book.getFirst())
-                    ? piece.text().replace(" = lookup_", " = call.publishingBook() ? null : lookup_")
+                    ? piece.text().replace(" = lookup_", " = call.publishingLadder() ? null : lookup_")
                     : piece.text());
         }
         var typed = new ArrayList<>(scope.entrySet());
         boolean retires = typed.stream().anyMatch(parameter -> parameter.getValue().getType() instanceof SppClass type
                 && participant(type) && mayRetire(type, new java.util.HashSet<>()));
-        if (retires && publishes) out.append("if (!call.publishingBook()) {\n");
+        if (retires && publishes) out.append("if (!call.publishingLadder()) {\n");
         if (retires) out.append("if (call.fast()) call.retireWritten(); else {\ncall.beginRetirement();\n");
         for (var parameter : typed) {
             if (parameter.getValue().getType() instanceof SppClass type && participant(type)
@@ -3261,9 +3261,9 @@ public final class HostedPushJava {
         }
         if (slotType != null) out.append(staticBookMethod());
         if (bulkRingGrowth) out.append("public boolean bulkRingGrowth() { return true; }\n");
-        if (entryOrderIndexCapacity != 0) {
-            out.append("public int entryOrderIndexCapacity() { return ").append(entryOrderIndexCapacity).append("; }\n")
-                    .append("public String entryOrderIndexField() { return ").append(quote(leanKeyField.getName())).append("; }\n");
+        if (entryKeyIndexCapacity != 0) {
+            out.append("public int entryKeyIndexCapacity() { return ").append(entryKeyIndexCapacity).append("; }\n")
+                    .append("public String entryKeyIndexField() { return ").append(quote(leanKeyField.getName())).append("; }\n");
         }
         laneAcceptNumber(out);
         String idle = domain.getRuleBlock().getHostedSettings().getOrDefault("hosted.matcher.idle", "spinThenPark");
@@ -3526,14 +3526,14 @@ public final class HostedPushJava {
      * item array and a single such input are unambiguous; nothing is declared otherwise.
      */
     private void laneAcceptNumber(StringBuilder out) {
-        String key = entryOrderKey();
+        String key = entryKeyValue();
         if (key == null) return;
         var paths = inputPaths.stream().filter(path -> path.endsWith("." + key)).toList();
         if (paths.size() == 1)
             out.append("public String laneAcceptNumber() { return ").append(quote(paths.get(0))).append("; }\n");
     }
 
-    private String entryOrderKey() {
+    private String entryKeyValue() {
         if (slotItems != null) return slotItems.getArrayOrderKey();
         var levels = new java.util.HashSet<SppClass>();
         for (var unit : domain.getMapsOfClass().values())
@@ -3829,7 +3829,7 @@ public final class HostedPushJava {
                 && scale(price) == scale(slotLevelKey)) leanPriceField = price;
     }
 
-    private int entryOrderIndexCapacity;
+    private int entryKeyIndexCapacity;
 
     private void orderIndexSettings() {
         var settings = domain.getRuleBlock().getHostedSettings();
@@ -3848,11 +3848,11 @@ public final class HostedPushJava {
         }
         String capacity = settings.getOrDefault("hosted.book.orderIndexCapacity", "1048576");
         try {
-            entryOrderIndexCapacity = Integer.parseInt(capacity);
+            entryKeyIndexCapacity = Integer.parseInt(capacity);
         } catch (NumberFormatException invalid) {
             throw unsupported("hosted.book.orderIndexCapacity = " + capacity);
         }
-        if (entryOrderIndexCapacity < 1 || entryOrderIndexCapacity > (1 << 24))
+        if (entryKeyIndexCapacity < 1 || entryKeyIndexCapacity > (1 << 24))
             throw unsupported("hosted.book.orderIndexCapacity = " + capacity);
     }
 
@@ -3992,7 +3992,7 @@ public final class HostedPushJava {
         throw unsupported("hosted.book: unknown type " + name);
     }
 
-    private void staticBook() {
+    private void staticLadder() {
         var settings = domain.getRuleBlock().getHostedSettings();
         for (var key : settings.keySet())
             if (key.startsWith("hosted.book.") && !BOOK_KEYS.contains(key)) throw unsupported("APP setting " + key);
@@ -4230,7 +4230,7 @@ public final class HostedPushJava {
 
     /** The generated unit's book geometry for the host. */
     private String staticBookMethod() {
-        return "public long[] staticBook() { return new long[]{" + slotGeometry[0] + "L, " + slotGeometry[1] + "L, "
+        return "public long[] staticLadder() { return new long[]{" + slotGeometry[0] + "L, " + slotGeometry[1] + "L, "
                 + slotGeometry[2] + "L, " + slotGeometry[3] + "L}; }\n";
     }
 
@@ -4525,7 +4525,7 @@ public final class HostedPushJava {
                 var use = java.util.regex.Pattern.compile("\\b" + java.util.regex.Pattern.quote(variable) + "\\b");
                 for (String line : (book + result).split("\n")) {
                     if (line.matches("^\\w+ " + java.util.regex.Pattern.quote(variable) + " = \\(\\w+\\) arguments\\[\\d+\\];$")) continue;
-                    if (line.startsWith("if (!call.bookPublished()) book_" + plain + "(")) continue;
+                    if (line.startsWith("if (!call.ladderPublished()) book_" + plain + "(")) continue;
                     if (use.matcher(line).find()) fits = false;
                 }
             }
@@ -4607,7 +4607,7 @@ public final class HostedPushJava {
                 + "    public HostedPushRow laneEntry(int service, HostedPushInvocation call, Object[] refs, int argumentsAt) {\n"
                 + "switch (service) {\n" + dispatch + "default: return null;\n}\n}\n"
                 + (roundDispatch.isEmpty() ? "" : "    public boolean laneRounds() { return true; }\n"
-                    + "    public Object laneBook(int service, HostedPushInvocation call, Object[] refs, int at) {\n"
+                    + "    public Object laneLadder(int service, HostedPushInvocation call, Object[] refs, int at) {\n"
                     + "switch (service) {\n" + roundDispatch + "default: throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n}\n"
                     + "    public void laneResults(int service, HostedPushInvocation call, Object[] refs, int at, Object scheduled) {\n"
                     + "switch (service) {\n" + resultDispatch + "default: throw new IllegalArgumentException(\"PUSH_SERVICE_UNKNOWN\");\n}\n}\n")
@@ -4692,11 +4692,11 @@ public final class HostedPushJava {
                 String rest = body.replace(c[0], "");
                 boolean onlyBook = true;
                 for (String line : rest.split("\n", -1))
-                    if (use.matcher(line).find() && !line.startsWith("if (!call.bookPublished()) ")) onlyBook = false;
+                    if (use.matcher(line).find() && !line.startsWith("if (!call.ladderPublished()) ")) onlyBook = false;
                 if (!onlyBook) continue;
                 var lines = rest.split("\n", -1);
                 for (int i = 0; i < lines.length; i++)
-                    if (lines[i].startsWith("if (!call.bookPublished()) "))
+                    if (lines[i].startsWith("if (!call.ladderPublished()) "))
                         lines[i] = use.matcher(lines[i]).replaceAll(java.util.regex.Matcher.quoteReplacement("(" + c[1] + ") refs[at + " + c[3] + "]"));
                 body = String.join("\n", lines);
             }
