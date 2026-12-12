@@ -15,9 +15,10 @@ public class CustomServiceTest {
         try {
             try{Class.forName("com.servpp.service.runtime.OfficialPropertyChanges");fail("Commercial implementation installed");}
             catch(ClassNotFoundException expected){}
-            container.registerService("ledger.twice",ServiceInterceptors.decorate(new SimpleTwice()));
+            var twice=ServiceInterceptors.decorate(new SimpleTwice());
+            container.registerService("ledger.twice",twice);
             var facts=new Facts().amount(7);
-            var scenario = ServiceInterceptors.decorate(new SimplePreview());
+            var scenario = ServiceInterceptors.decorate(new SimplePreview((example.generated.ledger.handler.Twice) twice));
             var request = new example.generated.ledger.model.PreviewRequest().facts(facts);
             com.servpp.service.runtime.RemoteServiceIngress.execute(scenario, request, "fixture", "preview");
             assertEquals(Integer.valueOf(14),facts.getAmount());
