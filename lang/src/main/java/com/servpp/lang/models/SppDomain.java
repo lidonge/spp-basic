@@ -709,7 +709,7 @@ public class SppDomain {
         }
     }
 
-    SppService retirementScope(SppClass type) {
+    public SppService retirementScope(SppClass type) {
         var scope = new SppService(type.getName() + " retire when");
         scope.setDeclaringDomain(this);
         scope.setBusinessConstants(getConstants());

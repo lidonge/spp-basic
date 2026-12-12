@@ -7,7 +7,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 
 /** Resolves APP entries and inherited SPP defaults once for validation and generation. */
-record PlayCodeBinding(SppEnum enumeration, Map<String, List<String>> overrides) {
+public record PlayCodeBinding(SppEnum enumeration, Map<String, List<String>> overrides) {
     private List<String> codes(SppEnumItem item) {
         return overrides.getOrDefault(item.getName(), item.getAliases());
     }
@@ -27,12 +27,12 @@ record PlayCodeBinding(SppEnum enumeration, Map<String, List<String>> overrides)
         }
     }
 
-    String declaration(String field) {
+    public String declaration(String field) {
         return "    private static final com.servpp.service.runtime.PlayCodeTable<" + enumeration.getPackageName()
                 + "." + enumeration.getName() + "> " + field + " = " + expression() + ";\n";
     }
 
-    String expression() {
+    public String expression() {
         String type = enumeration.getPackageName() + "." + enumeration.getName();
         String entries = overrides == null ? "" : enumeration.getItems().stream()
                 .filter(item -> item.getFallback() == null || !codes(item).isEmpty())

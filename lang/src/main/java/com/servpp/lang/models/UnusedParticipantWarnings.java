@@ -8,7 +8,7 @@ import java.util.List;
 import java.util.Set;
 
 /** Syntactic usage of declared participants, independent of physical lowering. */
-final class UnusedParticipantWarnings {
+public final class UnusedParticipantWarnings {
     private UnusedParticipantWarnings() { }
 
     static List<String> collect(SppService service) {
@@ -97,7 +97,7 @@ final class UnusedParticipantWarnings {
         }
     }
 
-    static void expression(IExpression expression, Set<String> used) {
+    public static void expression(IExpression expression, Set<String> used) {
         if (expression instanceof Reference reference) {
             // Resolved lexical locals must not count as formal participants.
             if (!(reference instanceof CalculationReference calculation && (calculation.local || calculation.filterReceiver != null))) {
