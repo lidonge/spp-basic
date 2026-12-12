@@ -5,7 +5,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
-import com.servpp.service.DelegatingService;
 import com.servpp.service.runtime.LocalDomainServices;
 
 /**
@@ -15,19 +14,6 @@ import com.servpp.service.runtime.LocalDomainServices;
  */
 public final class RepositoryHydratingServiceProxy {
     private RepositoryHydratingServiceProxy() {
-    }
-
-    /**
-     * The repository a deployed query service hydrates from, for the generated direct scenario path (APP
-     * {@code scenarioPath: direct}), or null when the service is not wrapped by a hydrating proxy.
-     */
-    public static ObjectRepository directRepository(Object service) {
-        for (Object current = service; current != null; ) {
-            if (current instanceof RepositoryReadsAware reads)
-                return reads.repositoryReads() == null ? null : reads.repositoryReads().repository();
-            current = current instanceof DelegatingService wrapper ? wrapper.getDelegateService() : null;
-        }
-        return null;
     }
 
     @FunctionalInterface

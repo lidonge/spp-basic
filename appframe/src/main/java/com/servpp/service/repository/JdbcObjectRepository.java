@@ -67,22 +67,6 @@ public class JdbcObjectRepository implements ObjectRepository {
         return store;
     }
     @Override public Object transactionResourceIdentity() { return store.getDataSource(); }
-    /** The data source of the rows, for the generated direct scenario path (APP scenarioPath: direct). */
-    public javax.sql.DataSource directDataSource() { return store.getDataSource(); }
-    /** True when {@code objectType} is an APP-mapped table of this repository. */
-    public boolean directMapped(String objectType) { return mapped(objectType); }
-    /**
-     * The quantum fact ledger of {@code objectType} for the direct path, or null when its quantum facts cannot be read
-     * directly (no quantum facts here, deferred opening tasks, or another set of quantum properties than {@code properties}).
-     */
-    public com.servpp.service.transaction.QuantumFactLedger directQuantumLedger(String objectType, java.util.Set<String> properties) {
-        if (quantumFacts == null) return null;
-        return quantumFacts.directLedger(objectType, properties);
-    }
-    /** True when reading {@code objectType} hydrates no quantum facts. */
-    public boolean directQuantumFree(String objectType) {
-        return quantumFacts == null || quantumFacts.directLedger(objectType, java.util.Set.of()) != null;
-    }
     public boolean hasIndependentIdentity(String objectType) {
         if(appDdlCatalog==null)return false;
         var storage=appDdlCatalog.roleStorage().get(objectType);

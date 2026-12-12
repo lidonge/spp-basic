@@ -31,7 +31,6 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
     {{^responseSuffix}}{{#returns.sppLocalVarList}}private {{javaType}}{{toArrayString}} ret;{{/returns.sppLocalVarList}}{{/responseSuffix}}
 {{injectedConstructorJava}}
 
-{{straightScenarioMembers}}
     private void {{funcName}}({{parameterSignatureJava}}){
 {{scenarioBodyJava}}
     }

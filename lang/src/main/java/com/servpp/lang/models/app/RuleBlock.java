@@ -28,23 +28,6 @@ public class RuleBlock {
     public StringCollation getStringCollation() { return stringCollation; }
     public void setStringCollation(StringCollation value) { stringCollation = value; }
 
-    private String scenarioPath;
-    /** {@code straight} generates the straight-line LOCAL scenario path where a scenario qualifies; null/{@code generic} (the kill switch) does not. */
-    public boolean isStraightScenarioPath() { return "straight".equals(scenarioPath) || isDirectScenarioPath(); }
-    /**
-     * {@code direct} adds to {@code straight} the direct scenario body: a scenario whose every step is a check, a key
-     * read (also from another domain of the deployment), a plain calculate, a branch, or a LOCAL transaction of inserts,
-     * upserts and fixed-amount quantum updates runs as typed code on one connection; any other scenario keeps the
-     * generic body.
-     */
-    public boolean isDirectScenarioPath() { return "direct".equals(scenarioPath); }
-    public void setScenarioPath(String mode) {
-        if (!mode.equals("generic") && !mode.equals("straight") && !mode.equals("direct"))
-            throw new IllegalArgumentException("scenarioPath must be generic, straight or direct");
-        if (scenarioPath != null) throw new IllegalArgumentException("Duplicate scenarioPath policy");
-        scenarioPath = mode;
-    }
-
     private final Map<String, Boolean> systemServiceSwitches = new java.util.LinkedHashMap<>();
     public boolean isSystemServiceEnabled(String name) { return systemServiceSwitches.getOrDefault(name, true); }
     public void setSystemServiceEnabled(String name, boolean enabled) {

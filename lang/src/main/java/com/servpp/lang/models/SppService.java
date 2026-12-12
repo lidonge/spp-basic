@@ -631,78 +631,10 @@ public class SppService extends SppClass{
     }
 
 
-    // ---------------------------------------------------------------------------------------------------------------
-    // Straight-line LOCAL scenario path (APP scenarioPath: straight). A declared LOCAL transaction whose steps are
-    // lock reads, plain calculates and versioned upserts of typed APP tables runs as plain typed code: direct reads,
-    // the business code of the calculates, versioned writes and one commit. Anything else keeps the generic path.
-    // ---------------------------------------------------------------------------------------------------------------
-    public final StringBuilder straightMembers = new StringBuilder();
-    public int straightSequence;
-
     /** Callee fields and the constructor the generated application class wires them through (NGR S7). */
     public String getInjectedConstructorJava() { return com.servpp.lang.emit.native_.AppWiringEmit.injectedConstructor(this); }
     /** The calculate callees of a generated atomic service as constructor-injected final fields (NGR S7). */
     public String getCalculationCalleesJava() { return com.servpp.lang.emit.native_.AppWiringEmit.calculationCallees(this); }
-
-    /** Generated members of the scenario class for its straight-line transactions (empty when there are none). */
-    public String getStraightScenarioMembers() {
-        return TxEmit.getStraightScenarioMembers(this);
-    }
-
-    /** The business body of an atomic calculate without trace, role binding or entry checks, for straight-line callers. */
-    public String getStraightCalculateMethod() {
-        return TxEmit.getStraightCalculateMethod(this);
-    }
-
-    public boolean straightCalculable() {
-        return TxEmit.straightCalculable(this);
-    }
-    public static final boolean STRAIGHT_DEBUG = Boolean.getBoolean("spp.straight.debug");
-    // ---------------------------------------------------------------------------------------------------------------
-    // Direct scenario path (APP scenarioPath: direct). When every step of a scenario is a check, a key read (also one
-    // served by another domain of the deployment), a plain calculate, a branch, or a LOCAL transaction of inserts and
-    // fixed-amount quantum updates, the scenario body runs first as typed code on one connection: the reads in
-    // auto-commit (the generic hydration reads), each transaction block as one JDBC transaction, the quantum positions
-    // locked, settled with the bounds of the call site and journalled with the conservation check at commit. A runtime
-    // that is not the plain local one (wrappers, tracing, remote routing, an enclosing transaction) runs the generic body.
-    // ---------------------------------------------------------------------------------------------------------------
-    public boolean directDomain() {
-        return TxEmit.directDomain(this);
-    }
-
-    public static final class DirectPlan {
-        public final Map<String, String> localFields = new LinkedHashMap<>();     // handler field -> Simple class (checks, calculates)
-        public final Map<String, String[]> findFields = new LinkedHashMap<>();    // handler field -> {entity, quantum properties}
-        public final Map<String, String> writeFields = new LinkedHashMap<>();     // handler field -> entity (inserts)
-        public final Map<String, String[]> remoteFinds = new LinkedHashMap<>();   // provider service -> {entity, quantum properties}
-        public final Map<String, String> quantumProviders = new LinkedHashMap<>(); // provider service -> provider Simple class
-        public final java.util.Set<String> delegates = new java.util.LinkedHashSet<>(); // handler fields of cross-domain calls
-        public final java.util.Set<String> roleChecks = new java.util.LinkedHashSet<>(); // participant -> simple type, for performer checks
-        public boolean quantum;
-        public int labels, temporaries;
-    }
-    /** A statement of a direct transaction; {@code after} runs once it committed (the participants keep their state on rollback). */
-    public List<Object> directPlanSteps;
-    private DirectPlan directPlan;
-
-
-
-
-    /** The typed table a single-participant key read of this query service is served from on the direct path, or null. */
-    public com.servpp.lang.models.app.StraightTable directReadTable() {
-        return TxEmit.directReadTable(this);
-    }
-
-    /**
-     * The quantum update of the direct path, in the providing service: lock and synchronise the positions in the
-     * declared order (an absent position is opened at the value the participant holds), run the transfer body, record
-     * every position with the bounds of the call site and settle them. Empty when the update does not qualify.
-     */
-    public String getDirectQuantumMethod() {
-        return TxEmit.getDirectQuantumMethod(this);
-    }
-
-
 
     public String getTechnicalFrameMembers() { return com.servpp.lang.emit.native_.InterceptEmit.frameMembers(this); }
     public String getTechnicalScenarioOpen() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioOpen(this); }
