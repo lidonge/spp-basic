@@ -1,12 +1,23 @@
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.lang.management.ManagementFactory;
 import java.lang.management.ThreadMXBean;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.UUID;
 
-/** Standalone single-thread floor for the string-key ring and LaneResultLog on dd3ed36d. */
+/**
+ * Standalone single-thread floor for the string-key ring and result log.
+ * The hosted modes use the same keys and batch size as the hosted runtime benchmark.
+ */
 public final class IdemClaimFloor {
     private static final int WORDS = 8, RING_SLOTS = 32768, SEGMENT = 4096, BATCH = 64;
     private static final long GOLDEN = 0x9E3779B97F4A7C15L, MIX = 0xC2B2AE3D27D4EB4FL;
@@ -15,6 +26,7 @@ public final class IdemClaimFloor {
     private static final long HANDLE_MASK = (1L << 44) - 1;
     private static final int ASK_LOG = -1, HIT = -2;
     private static final String NAMESPACE = "\u0000push:OPEX";
+    private static final String HOSTED_NAMESPACE = "\u0000push:opexv11";
     private static final VarHandle LONGS = MethodHandles.arrayElementVarHandle(long[].class);
     private static final VarHandle COUNT;
     private static final ThreadMXBean THREADS = ManagementFactory.getThreadMXBean();
@@ -32,10 +44,10 @@ public final class IdemClaimFloor {
         private long nsA = 0xCBF29CE484222325L, nsB = 0x2545F4914F6CDD1DL;
         long a, b;
 
-        Fingerprint() {
-            for (int i = 0; i < NAMESPACE.length(); i++) {
-                nsA = (nsA ^ NAMESPACE.charAt(i)) * FNV;
-                nsB = (nsB + NAMESPACE.charAt(i)) * GOLDEN;
+        Fingerprint(String namespace) {
+            for (int i = 0; i < namespace.length(); i++) {
+                nsA = (nsA ^ namespace.charAt(i)) * FNV;
+                nsB = (nsB + namespace.charAt(i)) * GOLDEN;
                 nsB ^= nsB >>> 29;
             }
         }
@@ -86,8 +98,17 @@ public final class IdemClaimFloor {
         final Object[] attachments = new Object[RING_SLOTS];
         long checkedEviction;
 
+        int home(long a) {
+            return ((int) ((a * GOLDEN) >>> 38) & (RING_SLOTS - 1)) * WORDS;
+        }
+
+        boolean needsDrain(long a) {
+            long state = (long) LONGS.getAcquire(words, home(a) + 2);
+            return state != 0 && (state & LOGGED) == 0;
+        }
+
         int claim(long a, long b, long time, boolean checked) {
-            int slot = ((int) ((a * GOLDEN) >>> 38) & (RING_SLOTS - 1)) * WORDS;
+            int slot = home(a);
             long old = (long) LONGS.getAcquire(words, slot + 2);
             long bk = b & ~0xFFL;
             if ((old & STATE) != 0 && (old & ~0xFFL) == bk && words[slot + 1] == a) {
@@ -188,6 +209,23 @@ public final class IdemClaimFloor {
             tail.millis = millis;
         }
 
+        synchronized void appendPush(long[] rows, Object[] results, int start, int length, long millis) {
+            int copied = 0;
+            while (copied < length) {
+                if (tail == null || count == SEGMENT) {
+                    rotate();
+                    tail.results = new Object[SEGMENT];
+                }
+                int amount = Math.min(length - copied, SEGMENT - count);
+                System.arraycopy(rows, (start + copied) * WORDS, tail.words, count * WORDS, amount * WORDS);
+                System.arraycopy(results, start + copied, tail.results, count, amount);
+                count += amount;
+                copied += amount;
+                tail.count = count;
+                tail.millis = millis;
+            }
+        }
+
         synchronized long lookup(long a, long b) {
             extend();
             long bk = b >>> 8, hash = hash(a, bk), tag = hash >>> 44;
@@ -249,7 +287,7 @@ public final class IdemClaimFloor {
 
     private enum Mode {
         HASH, CLOCK, RING_DATED, PROBE, CLAIM_UNDATED, APPEND_INLINE, APPEND_PUSH,
-        CLAIM_APPEND_READY, CLAIM_APPEND_CATCH_UP
+        CLAIM_APPEND_READY, CLAIM_APPEND_CATCH_UP, HOSTED_UNDATED, HOSTED_DATED
     }
 
     private static void require(boolean condition, String reason) {
@@ -272,15 +310,18 @@ public final class IdemClaimFloor {
 
     private record Timing(long wall, long cpu) { }
 
-    private static Timing run(Mode mode, String[] keys, long[] rows, Object[] results, Log history) {
-        Fingerprint fp = new Fingerprint();
+    private static Timing run(Mode mode, String[] keys, long[] rows, Object[] results, Log history, boolean measured) {
         boolean catchUp = mode == Mode.CLAIM_APPEND_CATCH_UP;
-        boolean appendDuringClaim = catchUp || mode == Mode.CLAIM_APPEND_READY;
+        boolean hosted = mode == Mode.HOSTED_UNDATED || mode == Mode.HOSTED_DATED;
+        Fingerprint fp = new Fingerprint(hosted ? HOSTED_NAMESPACE : NAMESPACE);
+        boolean appendDuringClaim = hosted || catchUp || mode == Mode.CLAIM_APPEND_READY;
         boolean claims = appendDuringClaim || mode == Mode.RING_DATED || mode == Mode.CLAIM_UNDATED;
         boolean append = appendDuringClaim || mode == Mode.APPEND_INLINE || mode == Mode.APPEND_PUSH;
         Ring ring = claims ? new Ring() : null;
         Log log = appendDuringClaim ? new Log(history) : append ? new Log(1) : null;
+        int[] slots = hosted ? new int[BATCH] : null;
         long sum = 0;
+        PerfWindow.toggle(measured, true);
         long cpuStart = THREADS.getCurrentThreadCpuTime();
         long start = System.nanoTime();
         switch (mode) {
@@ -324,6 +365,8 @@ public final class IdemClaimFloor {
                     sum += slot;
                 }
             }
+            case HOSTED_UNDATED, HOSTED_DATED ->
+                    sum = runHosted(mode == Mode.HOSTED_DATED, keys, rows, results, fp, ring, log, slots);
             case APPEND_INLINE -> {
                 for (int at = 0; at < rows.length; at += WORDS) {
                     log.appendInline(rows, at);
@@ -337,6 +380,7 @@ public final class IdemClaimFloor {
         }
         long elapsed = System.nanoTime() - start;
         long cpu = THREADS.getCurrentThreadCpuTime() - cpuStart;
+        PerfWindow.toggle(measured, false);
         int newSegments = keys.length / SEGMENT;
         if (append) {
             log.verifyTail(newSegments + (appendDuringClaim ? history.segments.size() : 0), rows);
@@ -350,7 +394,7 @@ public final class IdemClaimFloor {
         if (claims) {
             int at = rows.length - WORDS;
             require(ring.claim(rows[at + 1], rows[at + 2], 0, false) == HIT, "last ring key must hit");
-            if (catchUp) {
+            if (catchUp || hosted) {
                 require(log.lookup(rows[at + 1], rows[at + 2]) == rows[at + 3], "last log key must hit");
             }
         }
@@ -358,7 +402,43 @@ public final class IdemClaimFloor {
         return new Timing(elapsed, cpu);
     }
 
+    private static long runHosted(boolean dated, String[] keys, long[] rows, Object[] results,
+                                  Fingerprint fp, Ring ring, Log log, int[] slots) {
+        long sum = 0;
+        int pending = 0;
+        for (int i = 0; i < keys.length; i++) {
+            fp.compute(keys[i]);
+            long a = fp.a, b = fp.b;
+            if (ring.needsDrain(a)) {
+                finishBatch(ring, log, slots, rows, results, i - pending, pending);
+                pending = 0;
+            }
+            long stamp = dated ? BenchKeys.stamp(i) : 0;
+            int slot = ring.claim(a, b, stamp, false);
+            if (slot == ASK_LOG) {
+                require(log.lookup(a, b) == -1, "fresh key found in history");
+                slot = ring.claim(a, b, stamp, true);
+            }
+            slots[pending++] = slot;
+            sum += slot;
+            if (pending == BATCH || i == keys.length - 1) {
+                finishBatch(ring, log, slots, rows, results, i + 1 - pending, pending);
+                pending = 0;
+            }
+        }
+        return sum;
+    }
+
+    private static void finishBatch(Ring ring, Log log, int[] slots, long[] rows, Object[] results,
+                                    int start, int length) {
+        log.appendPush(rows, results, start, length, System.currentTimeMillis());
+        for (int i = 0; i < length; i++) {
+            ring.markLogged(slots[i], rows[(start + i) * WORDS + 2]);
+        }
+    }
+
     public static void main(String[] args) {
+        PerfWindow.initialize();
         int historyCount = args.length > 0 ? Integer.parseInt(args[0]) : 262144;
         int orders = args.length > 1 ? Integer.parseInt(args[1]) : 65536;
         int warmups = args.length > 2 ? Integer.parseInt(args[2]) : 6;
@@ -374,11 +454,12 @@ public final class IdemClaimFloor {
         }
         Mode selected = args.length > 4 ? Mode.valueOf(args[4]) : null;
         anchor = newAnchor();
-        var fp = new Fingerprint();
+        boolean paired = selected == Mode.HOSTED_UNDATED || selected == Mode.HOSTED_DATED;
+        var fp = new Fingerprint(paired ? HOSTED_NAMESPACE : NAMESPACE);
         var history = new Log(historyCount);
         var record = new long[WORDS];
         for (int i = 0; i < historyCount; i++) {
-            fill(fp, "y" + i, record, 0, i + 1L);
+            fill(fp, (paired ? "x" : "y") + i, record, 0, i + 1L);
             history.appendInline(record, 0);
         }
         require(history.lookup(fp.a, fp.b) == historyCount, "history hit");
@@ -388,21 +469,22 @@ public final class IdemClaimFloor {
         var rows = new long[orders * WORDS];
         var results = new Object[orders];
         for (int i = 0; i < orders; i++) {
-            keys[i] = "y" + (historyCount + i);
+            keys[i] = paired ? BenchKeys.key(i) : "y" + (historyCount + i);
             fill(fp, keys[i], rows, i, historyCount + i + 1L);
             results[i] = new Object();
         }
         System.out.printf("history=%d orders=%d indexSlots=%d warmups=%d passes=%d%n",
                 historyCount, orders, history.index.length, warmups, passes);
-        Mode[] modes = selected == null ? Mode.values() : new Mode[]{selected};
+        Mode[] modes = selected == null
+                ? Arrays.copyOf(Mode.values(), Mode.HOSTED_UNDATED.ordinal()) : new Mode[]{selected};
         double[][] wall = new double[modes.length][passes];
         double[][] cpu = new double[modes.length][passes];
         // Rotate order so a single noisy interval cannot bias every sample of one mode.
         for (int pass = 0; pass < warmups + passes; pass++) {
             for (int i = 0; i < modes.length; i++) {
                 int m = (i + pass) % modes.length;
-                Timing t = run(modes[m], keys, rows, results, history);
                 int sample = pass - warmups;
+                Timing t = run(modes[m], keys, rows, results, history, sample >= 0);
                 if (sample < 0) {
                     continue;
                 }
@@ -421,6 +503,58 @@ public final class IdemClaimFloor {
             System.out.printf(Locale.ROOT,
                     "%s wall=%.1f (%.1f..%.1f) cpu=%.1f (%.1f..%.1f) ns/order%n",
                     modes[m], w[passes / 2], w[0], w[passes - 1], c[passes / 2], c[0], c[passes - 1]);
+        }
+    }
+
+    static final class BenchKeys {
+        private static final long START_MILLIS = Long.parseLong(System.getenv()
+                .getOrDefault("IDEM_EPOCH_MILLIS", Long.toString(System.currentTimeMillis() - 100_000)));
+
+        static String key(int index) {
+            return new UUID(((START_MILLIS + index) << 16) | 0x7000, Long.MIN_VALUE | index).toString();
+        }
+
+        static long stamp(int index) {
+            return ((START_MILLIS + index) * 1000 & 0xFFFFFFFFL) | 1;
+        }
+    }
+
+    /** Measures only the Java benchmark thread between these markers. */
+    static final class PerfWindow {
+        private static final PerfWindow WINDOW = open();
+        private final OutputStream control;
+        private final BufferedReader ack;
+
+        private PerfWindow(Path dir) throws IOException {
+            String tid = Files.readSymbolicLink(Path.of("/proc/thread-self")).getFileName().toString();
+            Files.writeString(dir.resolve("tid"), tid);
+            control = Files.newOutputStream(dir.resolve("control"), java.nio.file.StandardOpenOption.WRITE);
+            ack = Files.newBufferedReader(dir.resolve("ack"));
+        }
+
+        private static PerfWindow open() {
+            String dir = System.getenv("IDEM_PERF_DIR");
+            try {
+                return dir == null ? null : new PerfWindow(Path.of(dir));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
+        static void initialize() { }
+
+        static void toggle(boolean enabled, boolean start) {
+            if (WINDOW == null || !enabled) return;
+            try {
+                WINDOW.control.write((start ? "enable\n" : "disable\n").getBytes(StandardCharsets.US_ASCII));
+                WINDOW.control.flush();
+                String reply = WINDOW.ack.readLine();
+                if (reply == null || !"ack".equals(reply.replace("\0", ""))) {
+                    throw new IOException("invalid perf acknowledgement: " + reply);
+                }
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
         }
     }
 }
