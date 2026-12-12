@@ -123,7 +123,7 @@ atomic check checkPostingRules(DepositPostingLine[], DepositFeePlan) {
             line.slot == expected && line.subject != BLANK,
             RejectionCode.INVALID_DEPOSIT_POSTING_RULES
         );
-        if (line.slot == 1 || line.slot == 2 || line.slot == 7) {
+        if (line.slot in {1, 2, 7}) {
             require(line.side == "Debit", RejectionCode.INVALID_DEPOSIT_POSTING_SIDE);
         } else {
             require(line.side == "Credit", RejectionCode.INVALID_DEPOSIT_POSTING_SIDE);
@@ -143,12 +143,7 @@ atomic calculate preserveDepositPostingEvidence(CashDepositAgreement, DepositPos
     cashDepositAgreement.postingEvidence = new DepositPostingLine[] {
     };
     for (DepositPostingLine line : depositPostingLines) {
-        DepositPostingLine evidence = new DepositPostingLine();
-        evidence.slot = line.slot;
-        evidence.subject = line.subject;
-        evidence.side = line.side;
-        evidence.amount = line.amount;
-        cashDepositAgreement.postingEvidence += evidence;
+        cashDepositAgreement.postingEvidence += {slot: line.slot, subject: line.subject, side: line.side, amount: line.amount};
     }
 }
 
