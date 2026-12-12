@@ -9,7 +9,7 @@ import static org.junit.Assume.assumeTrue;
 
 /** Opt-in scaling probe; business types outside the query remain synthetic. */
 public class GeneratedServicePerformanceTest {
-    public static class Fact { public String id; public String group; }
+    public static class Fact extends com.servpp.service.ngr.TestModel { public String id; public String group; }
     @Test public void collectionQueryScaling() throws Exception {
         assumeTrue(Boolean.getBoolean("spp.perf"));
         var source=new JdbcDataSource(); source.setURL("jdbc:h2:mem:query_perf_"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");

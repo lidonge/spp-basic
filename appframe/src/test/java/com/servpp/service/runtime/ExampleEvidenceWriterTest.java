@@ -10,7 +10,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ExampleEvidenceWriterTest {
-    public static class Facts {
+    public static class Facts extends com.servpp.service.ngr.TestModel {
         @JsonProperty("amount") public BigDecimal getAmount() { return new BigDecimal("12345678901234567890.0000000000000000000000001"); }
         @JsonProperty("notes") public List<String> getNotes() { return List.of("源参与者说明", "未执行候选"); }
         public Object getRuntimeHelper() { throw new AssertionError("Runtime helper must not be read"); }

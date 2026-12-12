@@ -1,8 +1,6 @@
 package com.servpp.service.transaction;
 
 import com.servpp.service.repository.ObjectPropertyAccess;
-import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -142,24 +140,8 @@ final class QuantumParticipantGraph {
         if (!trackWrites || owner == null || !types.containsKey(owner.getClass())
                 || QuantumTransferExecution.isCreated(owner)
                 || !written.computeIfAbsent(owner, ignored -> new java.util.HashSet<>()).add(property)) return;
-        for (Class<?> type = owner.getClass(); type != null; type = type.getSuperclass()) {
-            try {
-                Field field = type.getDeclaredField(property);
-                field.setAccessible(true);
-                Object before = field.get(owner);
-                undo.add(() -> restore(field, owner, before));
-                return;
-            } catch (NoSuchFieldException ignored) {
-            } catch (IllegalAccessException e) {
-                throw new IllegalStateException(e);
-            }
-        }
-        throw new IllegalStateException("Undefined participant property " + property);
-    }
-
-    private static void restore(Field field, Object owner, Object before) {
-        try { field.set(owner, before); }
-        catch (IllegalAccessException failure) { throw new IllegalStateException(failure); }
+        Object before = com.servpp.service.ngr.ModelFacts.readDeclared(owner, property);
+        undo.add(() -> com.servpp.service.ngr.ModelFacts.writeDeclared(owner, property, before));
     }
 
     <T> void recordRemoval(List<T> values, int index, T removed) {
@@ -179,21 +161,7 @@ final class QuantumParticipantGraph {
     }
 
     private void snapshotFields(Object participant) {
-        for (Class<?> type = participant.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
-            for (Field field : type.getDeclaredFields()) {
-                if (Modifier.isStatic(field.getModifiers()) || Modifier.isFinal(field.getModifiers())
-                        || Modifier.isTransient(field.getModifiers())) continue;
-                field.setAccessible(true);
-                try {
-                    Object before = field.get(participant);
-                    undo.add(() -> {
-                        try { field.set(participant, before); }
-                        catch (IllegalAccessException failure) { throw new IllegalStateException(failure); }
-                    });
-                } catch (IllegalAccessException failure) {
-                    throw new IllegalStateException(failure);
-                }
-            }
-        }
+        if (participant instanceof com.servpp.service.ngr.SppModel model)
+            model.sppEach((property, before) -> undo.add(() -> model.sppSet(property, before)));
     }
 }

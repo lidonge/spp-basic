@@ -5,7 +5,7 @@ import com.servpp.service.repository.CurrentObjectContext;
 import com.servpp.service.server.DefaultServiceContainer;
 
 /** Local generated atomic entry for tests using the installed application deployment. */
-public final class AtomicServiceTesting {
+public final class AtomicServiceTesting extends com.servpp.service.ngr.TestModel {
     private AtomicServiceTesting() { }
 
     public static Object invokeAtomic(LocalGeneratedServiceRuntime runtime, String name, Object request) {

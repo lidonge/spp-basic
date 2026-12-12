@@ -5,18 +5,19 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RolePerformerAlternativesTest {
-    public static class A { String key; }
-    public static class B { }
-    public static class C { }
-    public static class D { }
-    public static class R1 { }
-    public static class R2 { }
-    public static class R {
+    public static class A extends com.servpp.service.ngr.TestModel { String key; }
+    public static class B extends com.servpp.service.ngr.TestModel { }
+    public static class C extends com.servpp.service.ngr.TestModel { }
+    public static class D extends com.servpp.service.ngr.TestModel { }
+    public static class R1 extends com.servpp.service.ngr.TestModel { }
+    public static class R2 extends com.servpp.service.ngr.TestModel { }
+    public static class R extends com.servpp.service.ngr.TestModel {
         private R1 r1 = new R1(); private R2 r2 = new R2();
         public R1 getR1() { return r1; } public void setR1(R1 value) { r1 = value; }
         public R2 getR2() { return r2; } public void setR2(R2 value) { r2 = value; }
     }
-    public static class Mapper {
+    public static class Mapper extends com.servpp.service.ngr.TestMapping<R> {
+        public Mapper() { super(R.class); }
         int calls;
         public void roleToEntity(R role, Map<String,Object> actors) { calls++; }
     }
@@ -86,10 +87,11 @@ public class RolePerformerAlternativesTest {
         R one = new R(); RoleIdentityContext.attachPerformers(one,"R",new A());
         assertTrue(MaterializedRolePerformers.isActive(forA,one)); assertFalse(MaterializedRolePerformers.isActive(forB,one));
     }
-    public static class Facts {
+    public static class Facts extends com.servpp.service.ngr.TestModel {
         private String key; public String getKey() { return key; } public void setKey(String value) { key = value; }
     }
-    public static class FactsMapper {
+    public static class FactsMapper extends com.servpp.service.ngr.TestMapping<Facts> {
+        public FactsMapper() { super(Facts.class); }
         int calls;
         public void roleToEntity(Facts role, Map<String,Object> actors) { calls++; ((A)actors.get("A")).key = role.getKey(); }
     }

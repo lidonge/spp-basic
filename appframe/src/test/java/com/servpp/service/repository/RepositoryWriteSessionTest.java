@@ -11,7 +11,16 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RepositoryWriteSessionTest {
-    public record Stored(String id, long version, long value) { }
+    public static class Stored extends com.servpp.service.ngr.TestModel {
+    public String id;
+    public long version;
+    public long value;
+    public Stored() { }
+    public Stored(String id, long version, long value) { this.id = id; this.version = version; this.value = value; }
+    public String id() { return id; }
+    public long version() { return version; }
+    public long value() { return value; }
+ }
     private final JdbcDataSource dataSource = new JdbcDataSource();
     private final ObjectMapper mapper = new ObjectMapper();
     private final JsonObjectSnapshotRepository repository;
@@ -21,9 +30,24 @@ public class RepositoryWriteSessionTest {
             try { return mapper.writeValueAsString(value); } catch(Exception e) { throw new IllegalStateException(e); }
         }), mapper);
     }
-    public record Store(String name) { }
-    public record Goods(String sku) { }
-    public record Inventory(int available) { }
+    public static class Store extends com.servpp.service.ngr.TestModel {
+    public String name;
+    public Store() { }
+    public Store(String name) { this.name = name; }
+    public String name() { return name; }
+ }
+    public static class Goods extends com.servpp.service.ngr.TestModel {
+    public String sku;
+    public Goods() { }
+    public Goods(String sku) { this.sku = sku; }
+    public String sku() { return sku; }
+ }
+    public static class Inventory extends com.servpp.service.ngr.TestModel {
+    public int available;
+    public Inventory() { }
+    public Inventory(int available) { this.available = available; }
+    public int available() { return available; }
+ }
 
     @Test public void compositePerformerKeysWriteOnlyRoleAndRejectMissingOrAmbiguousIdentity() {
         var role = new Inventory(12);
@@ -46,7 +70,7 @@ public class RepositoryWriteSessionTest {
         com.servpp.service.runtime.RoleIdentityContext.clear(role);
     }
 
-    public static class GuardedInventory {
+    public static class GuardedInventory extends com.servpp.service.ngr.TestModel {
         private long version;
         private int available;
         public GuardedInventory() { }

@@ -26,7 +26,7 @@ import org.junit.Test;
  * several collection members is several ordinary transfers, so the boundary nets them as one group.
  */
 public class QuantumCollectionFundingTest {
-    public static class Account {
+    public static class Account extends com.servpp.service.ngr.TestModel {
         public String accountNo;
         public BigDecimal available;
 
@@ -41,7 +41,7 @@ public class QuantumCollectionFundingTest {
         public void setAvailable(BigDecimal value) { available = value; }
     }
 
-    public static class Hold {
+    public static class Hold extends com.servpp.service.ngr.TestModel {
         public String holdNo;
         public BigDecimal amount;
         public BigDecimal reserved;

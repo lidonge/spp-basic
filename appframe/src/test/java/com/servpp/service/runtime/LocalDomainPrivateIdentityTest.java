@@ -10,25 +10,25 @@ import static org.junit.Assert.*;
 
 /** Nominal cross-domain views keep private nested identities outside business JSON. */
 public class LocalDomainPrivateIdentityTest {
-    public static class Consumer {
-        public static class Account {
+    public static class Consumer extends com.servpp.service.ngr.TestModel {
+        public static class Account extends com.servpp.service.ngr.TestModel {
             private String email;
             public String getEmail(){return email;}
             public void setEmail(String value){email=value;}
         }
-        public static class Document {
+        public static class Document extends com.servpp.service.ngr.TestModel {
             private Account owner;
             public Account getOwner(){return owner;}
             public void setOwner(Account value){owner=value;}
         }
     }
-    public static class Provider {
-        public static class Account {
+    public static class Provider extends com.servpp.service.ngr.TestModel {
+        public static class Account extends com.servpp.service.ngr.TestModel {
             private String email;
             public String getEmail(){return email;}
             public void setEmail(String value){email=value;}
         }
-        public static class Document {
+        public static class Document extends com.servpp.service.ngr.TestModel {
             private Account owner;
             public Account getOwner(){return owner;}
             public void setOwner(Account value){owner=value;}

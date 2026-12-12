@@ -8,12 +8,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class LocalDomainCollectionFactsTest {
-    public static class Line {
+    public static class Line extends com.servpp.service.ngr.TestModel {
         private String number;
         public String getNumber() { return number; }
         public void setNumber(String value) { number = value; }
     }
-    public static class Document {
+    public static class Document extends com.servpp.service.ngr.TestModel {
         private List<Line> lines = new ArrayList<>();
         public List<Line> getLines() { return lines; }
         public void setLines(List<Line> value) { lines = value; }

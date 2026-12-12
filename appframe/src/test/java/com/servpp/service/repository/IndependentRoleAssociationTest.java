@@ -12,10 +12,10 @@ import static org.junit.Assert.*;
 
 /** Same contact can describe distinct accounts; APP associations must preserve their storage identity. */
 public class IndependentRoleAssociationTest {
-    public static class Account { public String email; }
-    public static class Agreement { public String receipt; public Account holder; }
-    public static class Registration { public Account buyer; public int extensions; public Account getBuyer(){return buyer;} public void setBuyer(Account value){buyer=value;} public void setExtensions(int value){extensions=value;} }
-    public static class Extension { public Registration trial; public int number; public int months; }
+    public static class Account extends com.servpp.service.ngr.TestModel { public String email; }
+    public static class Agreement extends com.servpp.service.ngr.TestModel { public String receipt; public Account holder; }
+    public static class Registration extends com.servpp.service.ngr.TestModel { public Account buyer; public int extensions; public Account getBuyer(){return buyer;} public void setBuyer(Account value){buyer=value;} public void setExtensions(int value){extensions=value;} }
+    public static class Extension extends com.servpp.service.ngr.TestModel { public Registration trial; public int number; public int months; }
     public interface RegistrationQuery extends com.servpp.service.Service { void find(Registration registration); }
     public static class RegistrationQueryService implements RegistrationQuery {
         public void find(Registration registration) { }

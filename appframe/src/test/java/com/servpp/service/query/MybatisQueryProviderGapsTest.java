@@ -40,19 +40,19 @@ public class MybatisQueryProviderGapsTest {
 
     public enum Plain { RED, BLUE }
 
-    public static class Order {
+    public static class Order extends com.servpp.service.ngr.TestModel {
         private Integer id; private Status status; private String note;
         public Integer getId() { return id; } public void setId(Integer v) { id = v; }
         public Status getStatus() { return status; } public void setStatus(Status v) { status = v; }
         public String getNote() { return note; } public void setNote(String v) { note = v; }
     }
 
-    public static class Name {
+    public static class Name extends com.servpp.service.ngr.TestModel {
         private String name;
         public String getName() { return name; } public void setName(String v) { name = v; }
     }
 
-    public static class Params {
+    public static class Params extends com.servpp.service.ngr.TestModel {
         private Status status;
         public Status getStatus() { return status; } public void setStatus(Status v) { status = v; }
     }

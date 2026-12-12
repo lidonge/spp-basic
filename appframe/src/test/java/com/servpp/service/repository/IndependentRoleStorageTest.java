@@ -10,21 +10,21 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class IndependentRoleStorageTest {
-    public static class Buyer {
+    public static class Buyer extends com.servpp.service.ngr.TestModel {
         private String number;
         public Buyer() { }
         public Buyer(String number) { this.number = number; }
         public String getNumber() { return number; }
         public void setNumber(String number) { this.number = number; }
     }
-    public static class Extra {
+    public static class Extra extends com.servpp.service.ngr.TestModel {
         private String code;
         public Extra() { }
         public Extra(String code) { this.code = code; }
         public String getCode() { return code; }
         public void setCode(String code) { this.code = code; }
     }
-    public static class Line {
+    public static class Line extends com.servpp.service.ngr.TestModel {
         private Buyer buyer;
         private Buyer secondBuyer;
         public Buyer getSecondBuyer() { return secondBuyer; }
@@ -35,7 +35,7 @@ public class IndependentRoleStorageTest {
         public int getQuantity() { return quantity; }
         public void setQuantity(int quantity) { this.quantity = quantity; }
     }
-    public static class Cart {
+    public static class Cart extends com.servpp.service.ngr.TestModel {
         private List<Line> lines = new ArrayList<>();
         public List<Line> getLines() { return lines; }
         public void setLines(List<Line> lines) { this.lines = lines; }

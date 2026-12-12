@@ -124,7 +124,16 @@ public class GeneratedRoleIdentityContextBinderTest {
         assertEquals(List.of(a,b),GeneratedRoleIdentityContextBinder.multiTakePlans(List.of(single,a,b)));
     }
     private static class Bundle { }
-    private record AlternativeGoodsRequest(Goods goods, Product goodsProduct, Bundle goodsBundle) {
+    private static class AlternativeGoodsRequest extends com.servpp.service.ngr.TestModel {
+    public Goods goods;
+    public Product goodsProduct;
+    public Bundle goodsBundle;
+    public AlternativeGoodsRequest() { }
+    public AlternativeGoodsRequest(Goods goods, Product goodsProduct, Bundle goodsBundle) { this.goods = goods; this.goodsProduct = goodsProduct; this.goodsBundle = goodsBundle; }
+    public Goods goods() { return goods; }
+    public Product goodsProduct() { return goodsProduct; }
+    public Bundle goodsBundle() { return goodsBundle; }
+
         public Goods getGoods() { return goods; }
         public Product getGoodsProduct() { return goodsProduct; }
         public Bundle getGoodsBundle() { return goodsBundle; }
@@ -297,7 +306,7 @@ public class GeneratedRoleIdentityContextBinderTest {
     private static class Product {
     }
 
-    private static class Order {
+    private static class Order extends com.servpp.service.ngr.TestModel {
         private final Account account;
         private final Item[] items;
 
@@ -332,7 +341,14 @@ public class GeneratedRoleIdentityContextBinderTest {
     private static class Inventory {
     }
 
-    private record ProductGoodsRequest(Goods goods, Product goodsProduct) {
+    private static class ProductGoodsRequest extends com.servpp.service.ngr.TestModel {
+    public Goods goods;
+    public Product goodsProduct;
+    public ProductGoodsRequest() { }
+    public ProductGoodsRequest(Goods goods, Product goodsProduct) { this.goods = goods; this.goodsProduct = goodsProduct; }
+    public Goods goods() { return goods; }
+    public Product goodsProduct() { return goodsProduct; }
+
         public Goods getGoods() {
             return goods;
         }
@@ -342,7 +358,14 @@ public class GeneratedRoleIdentityContextBinderTest {
         }
     }
 
-    private record SubmitOrderRequest(Order order, Customer orderAccountCustomer) {
+    private static class SubmitOrderRequest extends com.servpp.service.ngr.TestModel {
+    public Order order;
+    public Customer orderAccountCustomer;
+    public SubmitOrderRequest() { }
+    public SubmitOrderRequest(Order order, Customer orderAccountCustomer) { this.order = order; this.orderAccountCustomer = orderAccountCustomer; }
+    public Order order() { return order; }
+    public Customer orderAccountCustomer() { return orderAccountCustomer; }
+
         public Order getOrder() {
             return order;
         }
@@ -352,7 +375,14 @@ public class GeneratedRoleIdentityContextBinderTest {
         }
     }
 
-    private record SubmitOrderItemsRequest(Order order, Goods[] orderItemsGoods) {
+    private static class SubmitOrderItemsRequest extends com.servpp.service.ngr.TestModel {
+    public Order order;
+    public Goods[] orderItemsGoods;
+    public SubmitOrderItemsRequest() { }
+    public SubmitOrderItemsRequest(Order order, Goods[] orderItemsGoods) { this.order = order; this.orderItemsGoods = orderItemsGoods; }
+    public Order order() { return order; }
+    public Goods[] orderItemsGoods() { return orderItemsGoods; }
+
         public Order getOrder() {
             return order;
         }
@@ -362,8 +392,18 @@ public class GeneratedRoleIdentityContextBinderTest {
         }
     }
 
-    private record InventoryGoodsRequest(Goods goods, Product goodsProduct,
-                                         Inventory inventory, Goods inventoryGoods) {
+    private static class InventoryGoodsRequest extends com.servpp.service.ngr.TestModel {
+    public Goods goods;
+    public Product goodsProduct;
+    public Inventory inventory;
+    public Goods inventoryGoods;
+    public InventoryGoodsRequest() { }
+    public InventoryGoodsRequest(Goods goods, Product goodsProduct, Inventory inventory, Goods inventoryGoods) { this.goods = goods; this.goodsProduct = goodsProduct; this.inventory = inventory; this.inventoryGoods = inventoryGoods; }
+    public Goods goods() { return goods; }
+    public Product goodsProduct() { return goodsProduct; }
+    public Inventory inventory() { return inventory; }
+    public Goods inventoryGoods() { return inventoryGoods; }
+
         public Goods getGoods() {
             return goods;
         }

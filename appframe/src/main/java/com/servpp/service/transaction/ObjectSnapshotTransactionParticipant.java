@@ -2,9 +2,7 @@ package com.servpp.service.transaction;
 
 import com.servpp.service.runtime.WireMappedEnum;
 
-import java.lang.reflect.Field;
 import java.lang.reflect.Array;
-import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.time.temporal.Temporal;
@@ -82,18 +80,12 @@ public class ObjectSnapshotTransactionParticipant implements ArgumentAwareTransa
             map.forEach((key, item) -> result.put(copy(key, visited), copy(item, visited)));
             return result;
         }
-        try {
-            Shape shape = SHAPES.get(value.getClass());
-            if (shape.constructor() == null) throw shape.missing();
-            Object copy = shape.constructor().newInstance();
-            visited.put(value, copy);
-            for (Field field : shape.fields()) {
-                field.set(copy, copy(field.get(value), visited));
-            }
-            return copy;
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Cannot snapshot " + value.getClass().getName(), e);
-        }
+        if (!(value instanceof com.servpp.service.ngr.SppModel model))
+            throw new IllegalStateException("Cannot snapshot " + value.getClass().getName() + ": MODEL_ACCESS_MISSING");
+        com.servpp.service.ngr.SppModel copy = model.sppNew();
+        visited.put(value, copy);
+        model.sppEach((property, fact) -> copy.sppSet(property, copy(fact, visited)));
+        return copy;
     }
 
     @SuppressWarnings({"rawtypes", "unchecked"})
@@ -138,18 +130,16 @@ public class ObjectSnapshotTransactionParticipant implements ArgumentAwareTransa
             }
             return;
         }
-        try {
-            for (Field field : SHAPES.get(target.getClass()).fields()) {
-                Object targetValue = field.get(target);
-                Object snapshotValue = field.get(snapshot);
+        if (target instanceof com.servpp.service.ngr.SppModel into && snapshot instanceof com.servpp.service.ngr.SppModel from) {
+            for (String property : into.sppProperties()) {
+                Object targetValue = into.sppGet(property);
+                Object snapshotValue = from.sppGet(property);
                 if (canRestoreInPlace(targetValue, snapshotValue)) {
                     restore(targetValue, snapshotValue, visited);
                 } else {
-                    field.set(target, copy(snapshotValue, new IdentityHashMap<>()));
+                    into.sppSet(property, copy(snapshotValue, new IdentityHashMap<>()));
                 }
             }
-        } catch (IllegalAccessException e) {
-            throw new IllegalStateException("Cannot restore " + target.getClass().getName(), e);
         }
     }
 
@@ -159,38 +149,6 @@ public class ObjectSnapshotTransactionParticipant implements ArgumentAwareTransa
                 && target.getClass() == snapshot.getClass()
                 && !isImmutable(target.getClass())
                 && (!target.getClass().isArray() || Array.getLength(target) == Array.getLength(snapshot));
-    }
-
-    /** Per-class copy plan: the no-argument constructor and the opened instance fields, looked up once. */
-    private record Shape(java.lang.reflect.Constructor<?> constructor, ReflectiveOperationException failure, Field[] fields) {
-        ReflectiveOperationException missing() { return failure; }
-    }
-
-    private static final ClassValue<Shape> SHAPES = new ClassValue<>() {
-        @Override protected Shape computeValue(Class<?> type) {
-            java.lang.reflect.Constructor<?> constructor = null;
-            ReflectiveOperationException failure = null;
-            try { constructor = type.getDeclaredConstructor(); }
-            catch (NoSuchMethodException absent) { failure = absent; }
-            List<Field> fields = fieldsOf(type);
-            for (Field field : fields) field.setAccessible(true);
-            return new Shape(constructor, failure, fields.toArray(Field[]::new));
-        }
-    };
-
-    private static List<Field> fieldsOf(Class<?> type) {
-        List<Field> fields = new ArrayList<>();
-        Class<?> current = type;
-        while (current != null && current != Object.class) {
-            for (Field field : current.getDeclaredFields()) {
-                int modifiers = field.getModifiers();
-                if (!Modifier.isStatic(modifiers) && !Modifier.isTransient(modifiers)) {
-                    fields.add(field);
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return fields;
     }
 
     private boolean isImmutable(Class<?> type) {

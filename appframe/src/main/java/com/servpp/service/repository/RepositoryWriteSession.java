@@ -167,11 +167,9 @@ public final class RepositoryWriteSession {
         try {
             Object stored = repository.hydrate(rule.objectType(), objectId(rule, player), rowType.getConstructor().newInstance());
             var all = new LinkedHashMap<String, String>();
-            for (var property : java.beans.Introspector.getBeanInfo(rowType, Object.class).getPropertyDescriptors())
-                if (property.getReadMethod() != null && property.getWriteMethod() != null)
-                    all.put(property.getName(), property.getName());
+            for (String property : com.servpp.service.ngr.ModelFacts.properties(stored)) all.put(property, property);
             LocalDomainServices.mergeRole(player, stored, all);
-        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
+        } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException("PERSISTENCE_PLAYER_ROW_UNREADABLE", failure);
         }
     }
@@ -216,13 +214,9 @@ public final class RepositoryWriteSession {
             if (path.contains(".") || path.startsWith("@")) return;
             Object current = ObjectPropertyAccess.read(value, path);
             if (!blank.matches(current) || blank.canonical().equals(current)) return;
-            String setter = "set" + Character.toUpperCase(path.charAt(0)) + path.substring(1);
-            for (var method : value.getClass().getMethods()) {
-                if (!method.getName().equals(setter) || method.getParameterCount() != 1
-                        || !method.getParameterTypes()[0].isAssignableFrom(String.class)) continue;
-                try { method.invoke(value, blank.canonical()); return; }
-                catch (ReflectiveOperationException failure) { throw new IllegalStateException("PERSISTENCE_KEY_WRITE_FAILED", failure); }
-            }
+            if (com.servpp.service.ngr.ModelFacts.hasProperty(value, path)
+                    && ((com.servpp.service.ngr.SppModel) value).sppType(path).isAssignableFrom(String.class))
+                com.servpp.service.ngr.ModelFacts.writeDeclared(value, path, blank.canonical());
         });
     }
 
@@ -231,20 +225,16 @@ public final class RepositoryWriteSession {
         for (int i = 0; i < parts.length - 1; i++) target = ObjectPropertyAccess.read(target, parts[i]);
         if (target == null) throw new IllegalStateException("PERSISTENCE_VERSION_TARGET_REQUIRED");
         String property = parts[parts.length - 1];
-        String setter = "set" + Character.toUpperCase(property.charAt(0)) + property.substring(1);
-        for (var method : target.getClass().getMethods()) {
-            if (!method.getName().equals(setter) || method.getParameterCount() != 1) continue;
-            Class<?> type = method.getParameterTypes()[0];
-            Object converted;
-            if (type == long.class || type == Long.class) converted = value.longValueExact();
-            else if (type == int.class || type == Integer.class) converted = value.intValueExact();
-            else if (type == BigDecimal.class) converted = value;
-            else if (type == java.math.BigInteger.class) converted = value.toBigIntegerExact();
-            else throw new IllegalStateException("PERSISTENCE_VERSION_TYPE_UNSUPPORTED");
-            try { method.invoke(target, converted); return; }
-            catch (ReflectiveOperationException failure) { throw new IllegalStateException("PERSISTENCE_VERSION_WRITE_FAILED", failure); }
-        }
-        throw new IllegalStateException("PERSISTENCE_VERSION_SETTER_REQUIRED");
+        if (!com.servpp.service.ngr.ModelFacts.hasProperty(target, property))
+            throw new IllegalStateException("PERSISTENCE_VERSION_SETTER_REQUIRED");
+        Class<?> type = ((com.servpp.service.ngr.SppModel) target).sppType(property);
+        Object converted;
+        if (type == long.class || type == Long.class) converted = value.longValueExact();
+        else if (type == int.class || type == Integer.class) converted = value.intValueExact();
+        else if (type == BigDecimal.class) converted = value;
+        else if (type == java.math.BigInteger.class) converted = value.toBigIntegerExact();
+        else throw new IllegalStateException("PERSISTENCE_VERSION_TYPE_UNSUPPORTED");
+        com.servpp.service.ngr.ModelFacts.writeDeclared(target, property, converted);
     }
 
     private String objectId(RepositoryWriteRule rule, Object value) {

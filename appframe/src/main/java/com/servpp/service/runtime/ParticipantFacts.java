@@ -179,7 +179,8 @@ public final class ParticipantFacts {
             return values;
         }
         private static Object read(Object target, String property) {
-            return com.servpp.service.ngr.ModelFacts.get(target, property);
+            try { return com.servpp.service.ngr.ModelFacts.get(target, property); }
+            catch (IllegalArgumentException failure) { throw new IllegalStateException("PARTICIPANT_FACTS_READ_FAILED: " + property, failure); }
         }
     }
 }

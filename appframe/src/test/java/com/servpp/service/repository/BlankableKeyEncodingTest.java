@@ -15,7 +15,7 @@ import static org.junit.Assert.*;
 
 /** Blankable key parts: the blank forms, the object id encoding and the write path. */
 public class BlankableKeyEncodingTest {
-    public static class Rate {
+    public static class Rate extends com.servpp.service.ngr.TestModel {
         private String quoteType, currency;
         private long rate;
         public Rate() { }

@@ -3,9 +3,6 @@ package com.servpp.service.repository;
 import com.servpp.service.runtime.WireMappedEnum;
 
 import java.lang.reflect.Array;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -92,7 +89,7 @@ public final class CurrentObjectContext {
 
     private static void find(Object value, String objectType, String objectIdPath, Map<Object, Boolean> visited,
                              List<Object> matches) {
-        if (value == null || PLANS.get(value.getClass()).leaf() || visited.put(value, Boolean.TRUE) != null) {
+        if (value == null || isLeafType(value.getClass()) || visited.put(value, Boolean.TRUE) != null) {
             return;
         }
         Class<?> type = value.getClass();
@@ -112,67 +109,7 @@ public final class CurrentObjectContext {
         if (type.getSimpleName().equals(objectType) && hasUsableObjectId(value, objectIdPath)) {
             matches.add(value);
         }
-        findFromAccessors(value, objectType, objectIdPath, visited, matches);
-        findFromFields(value, objectType, objectIdPath, visited, matches);
-    }
-
-    /** Per-class traversal plan: the public bean accessors and instance fields, looked up and opened once. */
-    private record Plan(boolean leaf, Method[] accessors, Field[] fields) { }
-
-    private static final ClassValue<Plan> PLANS = new ClassValue<>() {
-        @Override
-        protected Plan computeValue(Class<?> type) {
-            if (isLeafType(type)) return new Plan(true, new Method[0], new Field[0]);
-            List<Method> accessors = new ArrayList<>();
-            for (Method method : type.getMethods()) {
-                if (method.getParameterCount() != 0
-                        || method.getReturnType() == Void.TYPE
-                        || method.getDeclaringClass() == Object.class
-                        || Modifier.isStatic(method.getModifiers())
-                        // A leaf-typed result (toString, hashCode, scalar getters) is never traversed.
-                        || isLeafType(method.getReturnType())) {
-                    continue;
-                }
-                accessors.add(method);
-            }
-            List<Field> fields = new ArrayList<>();
-            Class<?> current = type;
-            while (current != null && current != Object.class) {
-                for (Field field : current.getDeclaredFields()) {
-                    if (Modifier.isStatic(field.getModifiers()) || isLeafType(field.getType())) continue;
-                    try {
-                        field.setAccessible(true);
-                    } catch (RuntimeException inaccessible) {
-                        continue; // Reading such a field always failed and was skipped.
-                    }
-                    fields.add(field);
-                }
-                current = current.getSuperclass();
-            }
-            return new Plan(false, accessors.toArray(Method[]::new), fields.toArray(Field[]::new));
-        }
-    };
-
-    private static void findFromAccessors(Object value, String objectType, String objectIdPath,
-                                          Map<Object, Boolean> visited, List<Object> matches) {
-        for (Method method : PLANS.get(value.getClass()).accessors()) {
-            try {
-                find(method.invoke(value), objectType, objectIdPath, visited, matches);
-            } catch (ReflectiveOperationException ignored) {
-                // Try the remaining bean accessors, then fields.
-            }
-        }
-    }
-
-    private static void findFromFields(Object value, String objectType, String objectIdPath,
-                                       Map<Object, Boolean> visited, List<Object> matches) {
-        for (Field field : PLANS.get(value.getClass()).fields()) {
-            try {
-                find(field.get(value), objectType, objectIdPath, visited, matches);
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // Continue scanning other fields.
-            }
-        }
+        com.servpp.service.ngr.ModelFacts.each(value, (property, fact) -> find(fact, objectType, objectIdPath, visited, matches));
     }
 
     private static boolean hasUsableObjectId(Object value, String objectIdPath) {
@@ -195,29 +132,7 @@ public final class CurrentObjectContext {
     }
 
     private static Object readProperty(Object value, String property) {
-        Class<?> type = value.getClass();
-        String accessorSuffix = Character.toUpperCase(property.charAt(0)) + property.substring(1);
-        for (String methodName : java.util.List.of("get" + accessorSuffix, "is" + accessorSuffix, property)) {
-            try {
-                Method method = type.getMethod(methodName);
-                if (method.getParameterCount() == 0) {
-                    return method.invoke(value);
-                }
-            } catch (ReflectiveOperationException ignored) {
-                // Try the next bean style before falling back to field access.
-            }
-        }
-        Class<?> current = type;
-        while (current != null && current != Object.class) {
-            try {
-                Field field = current.getDeclaredField(property);
-                field.setAccessible(true);
-                return field.get(value);
-            } catch (ReflectiveOperationException ignored) {
-                current = current.getSuperclass();
-            }
-        }
-        return null;
+        return com.servpp.service.ngr.ModelFacts.readOrNull(value, property);
     }
 
     private static boolean isLeafType(Class<?> type) {

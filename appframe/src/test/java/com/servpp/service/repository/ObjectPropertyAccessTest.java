@@ -6,7 +6,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ObjectPropertyAccessTest {
-    public static class Item { public String lineNumber; }
+    public static class Item extends com.servpp.service.ngr.TestModel { public String lineNumber; }
     @Test public void deserializedSnapshotsReadNestedFactsAndOmittedNullableProperties() throws Exception {
         var facts = new ObjectMapper().readValue("{\"lineNumber\":\"LINE-1\",\"goods\":{\"sku\":\"CAT-001\"}}", Map.class);
         assertEquals("LINE-1", ObjectPropertyAccess.read(facts, "lineNumber"));

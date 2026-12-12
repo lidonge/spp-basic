@@ -6,7 +6,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ObjectRepositoryRemoteParticipantTest {
-    public static class Customer {
+    public static class Customer extends com.servpp.service.ngr.TestModel {
         private String membershipNumber, region, name;
         public String getMembershipNumber() { return membershipNumber; }
         public void setMembershipNumber(String value) { membershipNumber=value; }

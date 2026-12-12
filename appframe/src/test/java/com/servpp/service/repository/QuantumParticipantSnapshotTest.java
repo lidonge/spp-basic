@@ -10,7 +10,7 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class QuantumParticipantSnapshotTest {
-    public static class Account {
+    public static class Account extends com.servpp.service.ngr.TestModel {
         public String code;
         public BigDecimal balance;
         public String getCode() { return code; }
@@ -18,7 +18,7 @@ public class QuantumParticipantSnapshotTest {
         public BigDecimal getBalance() { return balance; }
         public void setBalance(BigDecimal v) { balance=v; }
     }
-    public static class History {
+    public static class History extends com.servpp.service.ngr.TestModel {
         public Account original;
         public List<Account> attempts;
         public Account current;
