@@ -1,10 +1,14 @@
 package com.servpp.service.repository;
 
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
+import javax.sql.DataSource;
+import com.servpp.service.ngr.LocalTx;
 
 /**
  * Per-request data functions the generated repository writes call (NGR S3). The write of every APP persistence rule
@@ -29,6 +33,30 @@ public final class RepositoryWrites {
         if (repository == null) throw new IllegalStateException("PERSISTENCE_REPOSITORY_NOT_BOUND");
         repository.verifyWriteTransaction();
         return repository;
+    }
+
+    /** The bound repository of a generated update on the caller's transaction ({@code tx} null: a non-JDBC repository). */
+    public static ObjectRepository open(Supplier<ObjectRepository> supplier, LocalTx tx) {
+        if (tx == null) return open(supplier);
+        if (supplier == null || supplier.get() == null) throw new IllegalStateException("PERSISTENCE_REPOSITORY_NOT_BOUND");
+        ObjectRepository repository = supplier.get().on(tx.connection());
+        repository.verifyWriteTransaction();
+        return repository;
+    }
+
+    /**
+     * Runs a generated update body on the transaction already open on its repository's data source (the body checks
+     * the declared write transaction as before). Until scenarios pass their own LocalTx, the atomic entry joins it here.
+     */
+    public static void joined(Supplier<ObjectRepository> supplier, Consumer<LocalTx> body) {
+        ObjectRepository repository = open(supplier);
+        if (!(repository.transactionResourceIdentity() instanceof DataSource dataSource)) { body.accept(null); return; }
+        try (LocalTx tx = LocalTx.begin(dataSource)) {
+            body.accept(tx);
+            tx.commit();
+        } catch (SQLException failure) {
+            throw new IllegalStateException("PERSISTENCE_TRANSACTION_FAILED", failure);
+        }
     }
 
     public static <T> T target(T value) {

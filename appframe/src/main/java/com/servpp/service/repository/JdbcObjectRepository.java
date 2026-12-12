@@ -13,12 +13,15 @@ import com.servpp.service.runtime.AppDdlCatalog;
 public class JdbcObjectRepository implements ObjectRepository {
     private final JdbcObjectSnapshotStore store;
     private final ObjectMapper objectMapper;
-    private final java.util.Map<String, TableOps> tables = new java.util.LinkedHashMap<>();
+    private final java.util.Map<String, TableOps> tables;
     private final StoredFacts storedFacts;
     private AppDdlCatalog appDdlCatalog;
     private QuantumRepositoryFacts quantumFacts;
     private JdbcRoleRelationshipStore roleRelationships;
     private NativeUpdateExecutor nativeUpdates = NativeUpdateExecutor.jdbc();
+    /** The repository the shared state belongs to (participant revisions name it), and the connection of a bound view. */
+    private final JdbcObjectRepository root;
+    private final java.sql.Connection bound;
 
     public JdbcObjectRepository useNativeUpdateExecutor(NativeUpdateExecutor executor) {
         nativeUpdates = Objects.requireNonNull(executor);
@@ -78,8 +81,21 @@ public class JdbcObjectRepository implements ObjectRepository {
     public JdbcObjectRepository(JdbcObjectSnapshotStore store, ObjectMapper objectMapper) {
         this.store = store;
         this.objectMapper = objectMapper;
+        this.tables = new java.util.LinkedHashMap<>();
         this.storedFacts = new StoredFacts(tables::get, fact -> objectMapper.convertValue(fact, Object.class), this::referencing);
+        this.root = this;
+        this.bound = null;
     }
+
+    /** A view of {@code root} whose reads and writes run on {@code connection} (the caller's {@code LocalTx}). */
+    private JdbcObjectRepository(JdbcObjectRepository root, java.sql.Connection connection) {
+        this.store = root.store; this.objectMapper = root.objectMapper; this.tables = root.tables; this.storedFacts = root.storedFacts;
+        this.appDdlCatalog = root.appDdlCatalog; this.quantumFacts = root.quantumFacts; this.roleRelationships = root.roleRelationships;
+        this.nativeUpdates = root.nativeUpdates; this.referencing = root.referencing;
+        this.root = root; this.bound = java.util.Objects.requireNonNull(connection);
+    }
+
+    @Override public ObjectRepository on(java.sql.Connection connection) { return new JdbcObjectRepository(root, connection); }
 
     public JdbcObjectSnapshotStore getStore() {
         return store;
@@ -92,7 +108,7 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     public JdbcObjectRepository useAppDdlCatalog(AppDdlCatalog catalog) {
         appDdlCatalog = catalog;
-        roleRelationships = catalog == null ? null : new JdbcRoleRelationshipStore(store.getDataSource(),catalog,objectMapper,this::newPerformer);
+        roleRelationships = catalog == null ? null : new JdbcRoleRelationshipStore(catalog,objectMapper,this::newPerformer);
         return this;
     }
 
@@ -141,7 +157,7 @@ public class JdbcObjectRepository implements ObjectRepository {
     @Override
     public void save(String objectType, String objectId, Object value) {
         if (!mapped(objectType)) {
-            store.save(objectType, objectId, ordinary(value));
+            onOpen(connection -> { store.save(connection, objectType, objectId, ordinary(value)); return null; }, "Cannot save object snapshot " + objectType + ":" + objectId);
             saveRoleRelationships(objectType, objectId, value);
             return;
         }
@@ -157,16 +173,18 @@ public class JdbcObjectRepository implements ObjectRepository {
             }
             var row = physicalRow(objectType, id, true);
             if (row.isPresent()) {
-                store.find(objectType, id).ifPresent(stored ->
+                stored(objectType, id).ifPresent(stored ->
                         table.verifyImage(storedFacts(stored), row.get().columns()));
                 table.saveLocked(enlisted(), id, facts, row.get().columns());
             } else table.insert(enlisted(), id, facts, false);
-            store.save(objectType, id, facts);
+            onOpen(connection -> { store.save(connection, objectType, id, facts); return null; }, "Cannot save object snapshot " + objectType + ":" + id);
             saveRoleRelationships(objectType, id, value);
         });
     }
 
-    @Override public void verifyWriteTransaction() { store.verifyWriteTransaction(); }
+    @Override public void verifyWriteTransaction() {
+        if (bound != null) JdbcObjectSnapshotStore.verifyWriteTransaction(bound); else store.verifyWriteTransaction();
+    }
 
     @Override public void insert(String objectType, String objectId, Object value) {
         if (com.servpp.service.runtime.DatabaseInitializationContext.isActive()) {
@@ -187,18 +205,18 @@ public class JdbcObjectRepository implements ObjectRepository {
         if (mapped(objectType)) {
             var table = ops(objectType);
             inserted = table.insert(enlisted(), objectId, facts, ifAbsent);
-            if (inserted && !table.versioned()) store.save(objectType, objectId, facts);
-        } else if (ifAbsent) inserted = store.insertIfAbsent(objectType, objectId, facts);
+            if (inserted && !table.versioned()) onOpen(connection -> { store.save(connection, objectType, objectId, facts); return null; }, "Cannot save object snapshot " + objectType + ":" + objectId);
+        } else if (ifAbsent) inserted = store.insertIfAbsent(enlisted(), objectType, objectId, facts);
         else {
-            store.insert(objectType, objectId, facts);
+            store.insert(enlisted(), objectType, objectId, facts);
             inserted = true;
         }
         if (inserted) {
             saveRoleRelationships(objectType,objectId,value);
             if (quantumFacts != null) quantumFacts.initialize(objectType, objectId, value);
             if (mapped(objectType) && ops(objectType).versioned())
-                RepositoryParticipantSnapshots.loaded(value, this, new ObjectSnapshot(objectType, objectId, null, null, "0"));
-            else store.find(objectType, objectId).ifPresent(snapshot -> RepositoryParticipantSnapshots.loaded(value, this, snapshot));
+                RepositoryParticipantSnapshots.loaded(value, root, new ObjectSnapshot(objectType, objectId, null, null, "0"));
+            else stored(objectType, objectId).ifPresent(snapshot -> RepositoryParticipantSnapshots.loaded(value, root, snapshot));
             acknowledgeAfterCommit(value);
         } else if (com.servpp.service.runtime.DatabaseInitializationContext.isActive() && quantumFacts != null) {
             quantumFacts.initialize(objectType, objectId, value);
@@ -209,7 +227,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         String revision = requiredRevision(value, objectType, objectId);
         String next = persistUpdate(objectType,objectId,value,revision);
         saveRoleRelationships(objectType,objectId,value);
-        RepositoryParticipantSnapshots.advanced(value, this, objectType, objectId, next);
+        RepositoryParticipantSnapshots.advanced(value, root, objectType, objectId, next);
     }
 
     private void acknowledgeAfterCommit(Object value) {
@@ -232,7 +250,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         if (table.versioned()) return revision;
         var row = physicalRow(type, id, true).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
         if (revision != null && !revision.equals(row.revision())) throw new IllegalStateException("PERSISTENCE_VERSION_CONFLICT");
-        var stored = store.find(type, id);
+        var stored = stored(type, id);
         if (stored.isPresent()) {
             table.verifyImage(storedFacts(stored.get()), row.columns());
             return revision;
@@ -247,8 +265,8 @@ public class JdbcObjectRepository implements ObjectRepository {
             table.populate(row, baseline);
             previous = ordinary(baseline);
         }
-        store.insert(type, id, previous);
-        return store.find(type, id).orElseThrow().revision();
+        store.insert(enlisted(), type, id, previous);
+        return stored(type, id).orElseThrow().revision();
     }
 
     private String persistUpdate(String objectType,String objectId,Object value,String revision) {
@@ -258,7 +276,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         Object facts = ordinary(value);
         var selectedFields = com.servpp.service.technical.UpdateFieldPlans.fields(value);
         if (selectedFields.isPresent()) {
-            var stored = store.find(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
+            var stored = stored(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
             var patch = ParticipantUpdatePatch.create(facts,stored,selectedFields.get(),objectMapper);
             if (mapped(objectType)) {
                 try { ops(objectType).validateUpdateIdentity(objectMapper.readerFor(Object.class).with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(stored.payloadJson()),patch.facts()); }
@@ -302,7 +320,7 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     private void validateFullUpdateIdentity(String objectType,String objectId,Object facts) {
         if (!mapped(objectType)) return;
-        var stored = store.find(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
+        var stored = stored(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
         try {
             Object previous = objectMapper.readerFor(Object.class)
                     .with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(stored.payloadJson());
@@ -322,13 +340,13 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     private String requiredRevision(Object value, String objectType, String objectId) {
-        return optimisticConcurrency() ? RepositoryParticipantSnapshots.requireRevision(value, this, objectType, objectId) : null;
+        return optimisticConcurrency() ? RepositoryParticipantSnapshots.requireRevision(value, root, objectType, objectId) : null;
     }
 
     private String writeRevision(String objectType, String objectId, Object facts, String revision) {
-        if (optimisticConcurrency()) return store.updateRevision(objectType, objectId, facts, revision);
-        store.update(objectType, objectId, facts, null, null);
-        return store.find(objectType, objectId).orElseThrow().revision();
+        if (optimisticConcurrency()) return store.updateRevision(enlisted(), objectType, objectId, facts, revision);
+        store.update(enlisted(), objectType, objectId, facts, null, null);
+        return stored(objectType, objectId).orElseThrow().revision();
     }
 
     @Override public void updateFromRead(String objectType, String objectId, Object value) {
@@ -341,18 +359,18 @@ public class JdbcObjectRepository implements ObjectRepository {
             verifyWriteTransaction();
             var row = physicalRow(objectType, objectId, true).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
             var snapshot = ops(objectType).versioned()
-                    ? Optional.<ObjectSnapshot>empty() : store.find(objectType, objectId);
+                    ? Optional.<ObjectSnapshot>empty() : stored(objectType, objectId);
             if (snapshot.isPresent()) {
                 original = storedFacts(snapshot.get());
                 ops(objectType).verifyImage(original, row.columns());
-                store.delete(objectType, objectId);
+                store.delete(enlisted(), objectType, objectId);
             } else original = row.columns();
         } else {
-            store.delete(objectType, objectId);
-            if (roleRelationships != null) roleRelationships.delete(objectType, objectId);
+            store.delete(enlisted(), objectType, objectId);
+            if (roleRelationships != null) roleRelationships.delete(enlisted(), objectType, objectId);
             return;
         }
-        if (roleRelationships != null) roleRelationships.delete(objectType,objectId);
+        if (roleRelationships != null) roleRelationships.delete(enlisted(), objectType, objectId);
         if (mapped(objectType)) ops(objectType).delete(enlisted(), objectId, original);
     }
 
@@ -378,7 +396,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         ops(objectType).compareVersion(enlisted(), objectId, value, column, expectedVersion);
         String next = persistUpdate(objectType,objectId,value,revision);
         saveRoleRelationships(objectType,objectId,value);
-        RepositoryParticipantSnapshots.advanced(value, this, objectType, objectId, next);
+        RepositoryParticipantSnapshots.advanced(value, root, objectType, objectId, next);
     }
 
     @Override public void compareAndSet(String objectType, String objectId, Object value,
@@ -391,7 +409,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         Object facts = ordinary(value);
         var selectedFields = com.servpp.service.technical.UpdateFieldPlans.fields(value);
         if (selectedFields.isPresent()) {
-            var stored = store.find(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
+            var stored = stored(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
             // Explicit APP version advancement occurs after update.before and is always persisted.
             var fields = new java.util.LinkedHashSet<>(selectedFields.get()); fields.add(versionPath);
             var patch = ParticipantUpdatePatch.create(facts,stored,fields,objectMapper);
@@ -399,13 +417,13 @@ public class JdbcObjectRepository implements ObjectRepository {
                 try { ops(objectType).validateUpdateIdentity(objectMapper.readerFor(Object.class).with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(stored.payloadJson()),patch.facts()); }
                 catch (java.io.IOException failure) { throw new IllegalStateException("PERSISTENCE_PATCH_INVALID",failure); }
             }
-            store.update(objectType,objectId,patch.facts(),versionPath,expectedVersion);
+            store.update(enlisted(), objectType,objectId,patch.facts(),versionPath,expectedVersion);
             if (mapped(objectType)) ops(objectType).updateChanged(enlisted(), objectId,patch.facts(),patch.paths(),null);
             com.servpp.service.jdbc.JdbcTransactionScope.afterCommit(store.getDataSource(),com.servpp.service.runtime.PropertyChanges.acknowledgement(value));
-            store.find(objectType,objectId).ifPresent(snapshot -> RepositoryParticipantSnapshots.advanced(value,this,objectType,objectId,snapshot.revision()));
+            stored(objectType,objectId).ifPresent(snapshot -> RepositoryParticipantSnapshots.advanced(value,root,objectType,objectId,snapshot.revision()));
         } else {
             validateFullUpdateIdentity(objectType,objectId,facts);
-            store.update(objectType,objectId,facts,versionPath,expectedVersion);
+            store.update(enlisted(), objectType,objectId,facts,versionPath,expectedVersion);
             updateAllMappedFacts(objectType,objectId,facts);
             acknowledgeAfterCommit(value);
         }
@@ -431,7 +449,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             var patch = ParticipantUpdatePatch.create(facts, new ObjectSnapshot(objectType, objectId, "{}", null, row.revision()), fields, objectMapper);
             next = table.updateChanged(enlisted(), objectId, patch.facts(), patch.paths(), expected);
             com.servpp.service.jdbc.JdbcTransactionScope.afterCommit(store.getDataSource(), com.servpp.service.runtime.PropertyChanges.acknowledgement(value));
-            RepositoryParticipantSnapshots.advanced(value, this, objectType, objectId, Long.toString(next));
+            RepositoryParticipantSnapshots.advanced(value, root, objectType, objectId, Long.toString(next));
         } else {
             var names = new java.util.LinkedHashSet<String>();
             objectMapper.valueToTree(facts).fieldNames().forEachRemaining(names::add);
@@ -445,7 +463,7 @@ public class JdbcObjectRepository implements ObjectRepository {
     public Optional<ObjectSnapshot> find(String objectType, String objectId) {
         if (mapped(objectType)) return physicalRow(objectType, objectId, false).map(row ->
                 new ObjectSnapshot(objectType, row.id(), objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision()));
-        return store.find(objectType, objectId);
+        return stored(objectType, objectId);
     }
 
     @Override
@@ -453,7 +471,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         verifyWriteTransaction();
         if (mapped(objectType)) return physicalRow(objectType, objectId, true)
                 .map(row -> materialize(objectType, row, type));
-        return store.findForUpdate(objectType, objectId).map(value -> read(value, type));
+        return store.findForUpdate(enlisted(), objectType, objectId).map(value -> read(value, type));
     }
 
     @Override public <T> T withQueryConnection(ConnectionWork<T> work) {
@@ -464,6 +482,19 @@ public class JdbcObjectRepository implements ObjectRepository {
         } catch (java.sql.SQLException e) {
             throw new IllegalStateException("QUERY_EXECUTION_FAILED", e);
         }
+    }
+
+    /** The snapshot of one object, read on the bound or open connection, else on a short-lived one. */
+    private Optional<ObjectSnapshot> stored(String objectType, String objectId) {
+        return onOpen(connection -> store.find(connection, objectType, objectId), "Cannot query object snapshot " + objectType + ":" + objectId);
+    }
+
+    /** Snapshot-store work on the bound or open connection, else in a JDBC transaction of its own. */
+    private <T> T onOpen(com.servpp.service.jdbc.JdbcTransactionScope.JdbcWork<T> work, String failure) {
+        try {
+            var open = transactionConnection();
+            return open.isPresent() ? work.execute(open.get()) : com.servpp.service.jdbc.JdbcTransactionScope.execute(store.getDataSource(), work);
+        } catch (java.sql.SQLException e) { throw new IllegalStateException(failure, e); }
     }
 
     /** The connection of the open repository transaction: table writes run only inside one. */
@@ -481,16 +512,19 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     /** A table write in the open transaction, or in a transaction of its own when none is open. */
     private void writing(java.util.function.Consumer<java.sql.Connection> work) {
+        if (bound != null) { work.accept(bound); return; }
         try {
             com.servpp.service.jdbc.JdbcTransactionScope.execute(store.getDataSource(), connection -> { work.accept(connection); return null; });
         } catch (java.sql.SQLException failure) { throw new IllegalStateException("Cannot execute repository transaction", failure); }
     }
 
     @Override public java.util.Optional<java.sql.Connection> transactionConnection() {
+        if (bound != null) return Optional.of(bound);
         return com.servpp.service.jdbc.JdbcTransactionScope.currentConnection(store.getDataSource());
     }
 
     @Override public void executeInTransaction(Runnable action) {
+        if (bound != null) { action.run(); return; }
         try {
             com.servpp.service.jdbc.JdbcTransactionScope.execute(store.getDataSource(), connection -> {
                 action.run(); return null;
@@ -503,7 +537,7 @@ public class JdbcObjectRepository implements ObjectRepository {
     public <T> Optional<T> find(String objectType, String objectId, Class<T> type) {
         if (mapped(objectType)) return physicalRow(objectType, objectId, false)
                 .map(row -> materialize(objectType, row, type));
-        return store.find(objectType, objectId).map(row -> read(row, type));
+        return stored(objectType, objectId).map(row -> read(row, type));
     }
 
     public <T> T require(String objectType, String objectId, Class<T> type) {
@@ -692,7 +726,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         com.servpp.service.runtime.ParticipantRelationshipQueries.complete(target,appDdlCatalog,tables::get);
         com.servpp.service.runtime.PropertyChanges.clean(target);
         if (row.id() != null) {
-            RepositoryParticipantSnapshots.loaded(target, this, evidence, ops(type).platformColumns(row));
+            RepositoryParticipantSnapshots.loaded(target, root, evidence, ops(type).platformColumns(row));
         }
     }
 
@@ -715,7 +749,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             populate(objectType, rows.get(0), target);
             return true;
         }
-        var snapshot = store.find(objectType, objectId);
+        var snapshot = stored(objectType, objectId);
         snapshot.ifPresent(value -> readInto(value, target));
         return snapshot.isPresent();
     }
@@ -726,10 +760,10 @@ public class JdbcObjectRepository implements ObjectRepository {
             // Relationship query keys need the private identity before completing nested facts.
             RepositoryParticipantSnapshots.attachIdentity(target, snapshot.objectType(), snapshot.objectId());
             hydrateQuantum(snapshot, target);
-            if (roleRelationships != null) roleRelationships.load(snapshot.objectType(),snapshot.objectId(),target);
+            if (roleRelationships != null) onOpen(connection -> { roleRelationships.load(connection, snapshot.objectType(), snapshot.objectId(), target); return null; }, "ROLE_RELATIONSHIP_READ_FAILED");
             com.servpp.service.runtime.ParticipantRelationshipQueries.complete(target,appDdlCatalog,tables::get);
             com.servpp.service.runtime.PropertyChanges.clean(target);
-            RepositoryParticipantSnapshots.loaded(target, this, snapshot);
+            RepositoryParticipantSnapshots.loaded(target, root, snapshot);
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Cannot hydrate " + snapshot.objectType()
                     + " object " + snapshot.objectId(), e);
@@ -742,10 +776,10 @@ public class JdbcObjectRepository implements ObjectRepository {
             // Recursive relationship queries must cache this row under its actual private identity.
             RepositoryParticipantSnapshots.attachIdentity(value, snapshot.objectType(), snapshot.objectId());
             hydrateQuantum(snapshot, value);
-            if (roleRelationships != null) roleRelationships.load(snapshot.objectType(),snapshot.objectId(),value);
+            if (roleRelationships != null) onOpen(connection -> { roleRelationships.load(connection, snapshot.objectType(), snapshot.objectId(), value); return null; }, "ROLE_RELATIONSHIP_READ_FAILED");
             com.servpp.service.runtime.ParticipantRelationshipQueries.complete(value,appDdlCatalog,tables::get);
             com.servpp.service.runtime.PropertyChanges.clean(value);
-            RepositoryParticipantSnapshots.loaded(value, this, snapshot);
+            RepositoryParticipantSnapshots.loaded(value, root, snapshot);
             return value;
         } catch (java.io.IOException e) {
             throw new IllegalStateException("Cannot read " + snapshot.objectType()
@@ -754,7 +788,7 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     private void saveRoleRelationships(String type,String identity,Object value) {
-        if (roleRelationships != null) roleRelationships.save(type,identity,value);
+        if (roleRelationships != null) roleRelationships.save(enlisted(),type,identity,value);
     }
 
     private Object readPath(Object value, String keyPath) {

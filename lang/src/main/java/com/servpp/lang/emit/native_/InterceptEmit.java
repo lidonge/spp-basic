@@ -211,14 +211,18 @@ public final class InterceptEmit {
     public static String atomicBodyEntry(SppService service) {
         String names = service.getParameterNamesJava(), func = service.getFuncName();
         String signature = service.getParameterSignatureJava();
+        boolean writes = service.hasPersistenceRules();
+        // A writing service's body runs on the caller's LocalTx: $body(tx, ...); the interface method joins the open one.
+        String call = writes ? "com.servpp.service.repository.RepositoryWrites.joined(this.$sppRepositorySupplier, $sppTx -> $body($sppTx"
+                + (names.isBlank() ? "" : ", " + names) + "))" : "$sppBody_" + func + "(" + names + ")";
+        String body = writes ? "    public void $body(com.servpp.service.ngr.LocalTx $sppTx" + (signature.isBlank() ? "" : ", " + signature) + ") {\n"
+                : "    private void $sppBody_" + func + "(" + signature + ") {\n";
         if (service.getTechnicalBindings().isEmpty()) {
-            if (!"ATOMIC_UPDATE".equals(service.getGeneratedServiceKindLiteral())) return "";
-            return "        com.servpp.service.technical.UpdateFieldPlans.invoke(() -> { $sppBody_" + func + "(" + names
-                    + "); return null; });\n    }\n\n    private void $sppBody_" + func + "(" + signature + ") {\n";
+            if (!writes && !"ATOMIC_UPDATE".equals(service.getGeneratedServiceKindLiteral())) return "";
+            return "        com.servpp.service.technical.UpdateFieldPlans.invoke(() -> { " + call + "; return null; });\n    }\n\n" + body;
         }
         return "        $sppTechnical.invoke(getName(), GeneratedServiceKind." + service.getGeneratedServiceKindLiteral() + ", new Object[]{" + names
-                + "}, () -> { $sppBody_" + func + "(" + names + "); return null; });\n    }\n\n"
-                + "    private void $sppBody_" + func + "(" + signature + ") {\n";
+                + "}, () -> { " + call + "; return null; });\n    }\n\n" + body;
     }
     public static String atomicExecuteEntry(SppService service) {
         if (service.getTechnicalBindings().isEmpty()) return "";

@@ -15,6 +15,9 @@ public interface ObjectRepository {
     /** Execute a local Saga stage against this repository's own resource. */
     default void executeInTransaction(Runnable action) { action.run(); }
 
+    /** This repository with its reads and writes on {@code connection}, the caller's transaction (NGR LocalTx). */
+    default ObjectRepository on(java.sql.Connection connection) { return this; }
+
     /** The JDBC connection of the business transaction in progress on this repository's resource, if any. */
     default java.util.Optional<java.sql.Connection> transactionConnection() { return java.util.Optional.empty(); }
 

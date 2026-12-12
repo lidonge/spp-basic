@@ -27,7 +27,7 @@ public class PersistenceDeclarationTest {
         assertTrue(domain.validatePersistenceDeclarations().toString(),domain.validatePersistenceDeclarations().isEmpty());
         var service=(SppService)domain.getSppClass("Store");
         String prepared = service.getPersistencePreparationStatement(), written = service.getPersistenceCompletionStatement();
-        assertTrue(prepared, prepared.contains("RepositoryWrites.open(this.$sppRepositorySupplier)"));
+        assertTrue(prepared, prepared.contains("RepositoryWrites.open(this.$sppRepositorySupplier, $sppTx)"));
         assertTrue(prepared, prepared.contains("var $sppBase = (") && prepared.contains(") before;"));
         assertTrue(written, written.contains(".compareAndSet(\"Stored\", ") && written.contains("\"version\", $sppV0)"));
         assertFalse(written, written.contains(".setVersion("));
