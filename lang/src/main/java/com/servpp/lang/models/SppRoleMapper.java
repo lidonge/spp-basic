@@ -43,6 +43,14 @@ public class SppRoleMapper extends SppService{
                         && mapper.getValueProjection()).findFirst().orElse(null);
     }
 
+    /** The take that maps one source participant onto a role by value, whether or not it moves facts by name. */
+    public static SppRoleMapper takeFrom(SppDomain domain, SppCompilationUnit source, SppCompilationUnit target) {
+        if (domain == null || source == target) return null;
+        return domain.getMapsOfClass().values().stream().filter(SppRoleMapper.class::isInstance)
+                .map(SppRoleMapper.class::cast).filter(mapper -> mapper.role == target && !mapper.isAppPlay()
+                        && mapper.valueSource() == source).findFirst().orElse(null);
+    }
+
     /** Source and target facts of this mapper's resolved value projection. */
     public Map<SppField, SppField> valueFields() {
         Map<SppField, SppField> result = new LinkedHashMap<>();

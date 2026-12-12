@@ -92,6 +92,11 @@ public final class SppMath {
         return ONE.divide(normalized.pow(Math.negateExact(n)), MathContext.DECIMAL128);
     }
 
+    public static BigDecimal clamp(BigDecimal value, BigDecimal lo, BigDecimal hi) {
+        if (lo.compareTo(hi) > 0) throw new ArithmeticException(".clamp requires lo <= hi.");
+        return value.max(lo).min(hi);
+    }
+
     public static BigDecimal log(BigDecimal value) {
         if (value.signum() <= 0) throw new ArithmeticException("A logarithm requires a positive value");
         return logarithm(value).round(MathContext.DECIMAL128);

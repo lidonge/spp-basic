@@ -83,16 +83,9 @@ final class SpringExpressions {
         }
         if ((operator == null || operator.isEmpty()) && target instanceof CalculationReference reference
                 && !reference.local && !reference.getValue().contains(".") && field.getArrayDimension() == 0) {
-            var projection = SppRoleMapper.valueMapping(service.getDeclaringDomain(),
-                    assignment.getRight().getReturnType(), field.getType());
-            if (projection != null && projection.valueExpressions().isEmpty()) {
-                var fields = projection.valueFields().entrySet().stream()
-                        .map(entry -> "java.util.Map.entry(" + EnumValue.javaLiteral(entry.getKey().getName()) + ", "
-                                + EnumValue.javaLiteral(entry.getValue().getName()) + ")")
-                        .collect(Collectors.joining(", "));
-                return "SppParticipants.projectInto(" + value(assignment.getRight()) + ", " + path(target, false)
-                        + ", java.util.Map.ofEntries(" + fields + "));";
-            }
+            if (assignment.getRight().getReturnType() instanceof SppClass sourceType && field.getType() instanceof SppClass targetType
+                    && sourceType != targetType && SppRoleMapper.takeFrom(service.getDeclaringDomain(), sourceType, targetType) != null)
+                return takeProjection(sourceType, targetType, value(assignment.getRight()), path(target, false)) + ";";
         }
         String result;
         if (operator == null || operator.isEmpty()) {
@@ -123,15 +116,7 @@ final class SpringExpressions {
         if (field.getArrayDimension() == 0 && field.getType() instanceof SppClass target && target.getType() != null
                 && right.getReturnType() instanceof SppClass source && source != target && source.getType() != null
                 && !(unparenthesized(right) instanceof ParticipantConstruction)) {
-            var projection = SppRoleMapper.valueMapping(service.getDeclaringDomain(), source, target);
-            if (projection == null || !projection.valueExpressions().isEmpty())
-                throw unsupported("take projection " + source.getName() + " to " + target.getName());
-            var fields = projection.valueFields().entrySet().stream()
-                    .map(entry -> "java.util.Map.entry(" + EnumValue.javaLiteral(entry.getKey().getName()) + ", "
-                            + EnumValue.javaLiteral(entry.getValue().getName()) + ")")
-                    .collect(Collectors.joining(", "));
-            return "SppParticipants.projected(" + value(right) + ", new " + identifier(target.getName())
-                    + "(), java.util.Map.ofEntries(" + fields + "))";
+            return takeProjection(source, target, value(right));
         }
         boolean number = field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !isNull(right);
         String result = number ? decimal(right) : value(right);
@@ -149,6 +134,52 @@ final class SpringExpressions {
                 && usesTextNumber(right))
             result = "SppText.integral(" + result + ")";
         return number ? convertNumber(field, result) : result;
+    }
+
+    /** A new target participant filled from the take that maps the source onto it. */
+    private String takeProjection(SppClass source, SppClass target, String sourceValue) throws CompilationException {
+        return takeProjection(source, target, sourceValue, null);
+    }
+
+    /** With an existing target the mapped facts are copied into it instead of into a new participant. */
+    private String takeProjection(SppClass source, SppClass target, String sourceValue, String existing)
+            throws CompilationException {
+        var domain = service.getDeclaringDomain();
+        var take = SppRoleMapper.takeFrom(domain, source, target);
+        if (take == null) throw unsupported("take projection " + source.getName() + " to " + target.getName());
+        var names = new LinkedHashMap<String, String>();
+        for (var fact : target.getSppFieldList()) {
+            if (fact.isQuantum() || fact.isSyntheticRolePerformer() || take.hasExpression(fact.getName())) continue;
+            var mapping = take.getField(fact.getName());
+            String origin = mapping instanceof com.servpp.lang.models.SppRoleField renamed ? renamed.getEntityName()
+                    : take.isMapSame() || take.isTakeAll() ? fact.getName() : null;
+            var from = origin == null ? null : source.getField(origin);
+            if (from != null && fact.getType().getName().equals(from.getType().getName())
+                    && fact.getArrayDimension() == from.getArrayDimension()) names.put(fact.getName(), from.getName());
+        }
+        String fields = names.entrySet().stream()
+                .map(entry -> "java.util.Map.entry(" + EnumValue.javaLiteral(entry.getKey()) + ", "
+                        + EnumValue.javaLiteral(entry.getValue()) + ")")
+                .collect(Collectors.joining(", "));
+        String create = "new " + identifier(target.getName()) + "()";
+        if (take.valueExpressions().isEmpty() && existing != null)
+            return "SppParticipants.projectInto(" + sourceValue + ", " + existing + ", java.util.Map.ofEntries(" + fields + "))";
+        if (take.valueExpressions().isEmpty())
+            return "SppParticipants.projected(" + sourceValue + ", " + create + ", java.util.Map.ofEntries(" + fields + "))";
+        var calculation = new SpringExpressions(take.valueExpressionContext(),
+                Map.of("$sppTakeSource", "$source", "$sppTakeTarget", "$target"));
+        var body = new StringBuilder();
+        for (var entry : take.valueExpressions().entrySet()) {
+            var fact = target.getField(entry.getKey());
+            if (fact == null) throw unsupported("unresolved calculated take fact " + entry.getKey());
+            body.append(" $target.set").append(SpringDomainEmitter.upper(fact.getName())).append("(")
+                    .append(calculation.assignedValue(fact, entry.getValue())).append(");");
+        }
+        if (existing != null)
+            return "SppParticipants.projectInto(" + sourceValue + ", " + existing + ", java.util.Map.ofEntries(" + fields
+                    + "), ($source, $target) -> {" + body + " })";
+        return "SppParticipants.projectedWith(" + sourceValue + ", " + create + ", java.util.Map.ofEntries(" + fields
+                + "), ($source, $target) -> {" + body + " })";
     }
 
     private String dateDivision(OperationExpression operation) throws CompilationException {
@@ -195,6 +226,12 @@ final class SpringExpressions {
             case "/" -> "SppMath.divide(" + left + ", " + right + ")";
             default -> throw unsupported("decimal operator " + operator);
         };
+    }
+
+    /** A participant used as a condition tests whether it was identified. */
+    private String choiceCondition(IExpression expression) throws CompilationException {
+        return expression instanceof Reference ref && field(ref).getType() instanceof SppClass model && model.getType() != null
+                ? condition(expression) : value(expression);
     }
 
     String condition(IExpression expression) throws CompilationException {
@@ -283,7 +320,7 @@ final class SpringExpressions {
             case CalculationFunction function when function.getName().equals("append") && function.getArguments().size() == 2 ->
                     "SppCollections.append(" + value(function.getArguments().getFirst()) + ", "
                             + value(function.getArguments().getLast()) + ")";
-            case ConditionalExpression choice -> "(" + value(choice.getCondition()) + " ? "
+            case ConditionalExpression choice -> "(" + choiceCondition(choice.getCondition()) + " ? "
                     + value(choice.getWhenTrue()) + " : " + value(choice.getWhenFalse()) + ")";
             case OperationExpression operation -> numeric(operation) ? decimal(operation) : operation(operation);
             case CalculationFunction function -> throw unsupported("calculation function " + function.getName()
@@ -460,7 +497,7 @@ final class SpringExpressions {
                 };
             }
             case ConditionalExpression choice:
-                return "(" + value(choice.getCondition()) + " ? " + decimal(choice.getWhenTrue())
+                return "(" + choiceCondition(choice.getCondition()) + " ? " + decimal(choice.getWhenTrue())
                         + " : " + decimal(choice.getWhenFalse()) + ")";
             case CalculationFunction function:
                 if (function.useQualifiedReference) return decimal(function.substitute());
@@ -471,6 +508,8 @@ final class SpringExpressions {
                 return switch (function.getName()) {
                     case ".abs", "abs" -> decimal(args.getFirst()) + ".abs()";
                     case ".sign" -> "BigDecimal.valueOf(" + decimal(args.getFirst()) + ".signum())";
+                    case ".clamp" -> "SppMath.clamp(" + decimal(args.get(0)) + ", " + decimal(args.get(1)) + ", "
+                            + decimal(args.get(2)) + ")";
                     case ".ln" -> checkedPrefab("SppMath.log(" + decimal(args.getFirst()) + ")");
                     case ".round" -> decimal(args.getFirst()) + ".setScale(" + decimal(args.get(1))
                             + ".intValueExact(), RoundingMode.HALF_EVEN)";
@@ -652,7 +691,7 @@ final class SpringExpressions {
             return numeric(function.substitute());
         if (expression instanceof CalculationFunction function) {
             String name = function.getName();
-            return Set.of("abs", ".abs", ".ln", ".sign", ".round", "min", "max", "floor", "ceil", "roundDown", "roundUp",
+            return Set.of("abs", ".abs", ".ln", ".sign", ".clamp", ".round", "min", "max", "floor", "ceil", "roundDown", "roundUp",
                     "roundHalfUp", "roundHalfEven", "#").contains(name)
                     || service.getDeclaringDomain() != null && service.getDeclaringDomain().findPrefab(name) != null;
         }

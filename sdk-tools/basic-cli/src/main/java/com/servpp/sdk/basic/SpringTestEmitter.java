@@ -35,6 +35,8 @@ final class SpringTestEmitter {
     private String file;
     private Map<String, JsonNode> caseValues = Map.of();
     private final Set<String> privateScenarios = new LinkedHashSet<>();
+    /** Rows seeded so far by the case being emitted. */
+    private final Set<String> seededRows = new HashSet<>();
 
     SpringTestEmitter(SpringProjectEmitter project, SpringDomainEmitter emitter, SppDomain domain, String pkg,
                       Map<String, SpringDomainEmitter.Table> tables) {
@@ -117,9 +119,13 @@ final class SpringTestEmitter {
                 }
                 scenario = scenario(test.qualified());
             } catch (CompilationException failure) {
-                project.reportUnsupported(file, failure);
+                if (project.skipUnsupportedTests() && "SPRING_TARGET_UNSUPPORTED".equals(failure.code()))
+                    project.skippedTest(file + " " + test.STRING().getText(), failure.getMessage());
+                else project.reportUnsupported(file, failure);
                 continue;
             }
+            boolean skipped = false;
+            seededRows.clear();
             java.append('\n');
             line(java, 1, "@Test");
             line(java, 1, "@DisplayName(" + quote(displayName) + ")");
@@ -162,8 +168,15 @@ final class SpringTestEmitter {
                         default -> throw limitation(statement, "test statement " + statement.getStart().getText());
                     }
                 } catch (CompilationException failure) {
-                    project.reportUnsupported(file + " " + test.STRING().getText(), failure);
+                    if (project.skipUnsupportedTests() && "SPRING_TARGET_UNSUPPORTED".equals(failure.code())) {
+                        if (!skipped) project.skippedTest(file + " " + test.STRING().getText(), failure.getMessage());
+                        skipped = true;
+                    } else project.reportUnsupported(file + " " + test.STRING().getText(), failure);
                 }
+            }
+            if (skipped) {
+                count--;
+                continue;
             }
             line(java, 1, "}");
             testClasses.put(testName, java.toString());
@@ -277,16 +290,19 @@ final class SpringTestEmitter {
         line(java, 2, "private final org.springframework.context.ApplicationContext context;");
         line(java, 2, "TestScenarioEndpoint(org.springframework.context.ApplicationContext context) { this.context = context; }");
         for (String name : privateScenarios) {
-            String service = SpringDomainEmitter.scenarioClass(name);
-            var scenario = emitter.namedScenario(name);
-            String request = service + "." + upper(name) + "Request";
-            line(java, 2, "@org.springframework.web.bind.annotation.PostMapping(" + quote(emitter.webPath(name, null)) + ")");
-            line(java, 2, "java.util.Map<String, Object> " + name + "(@org.springframework.web.bind.annotation.RequestBody "
+            var owner = ownerOf(name);
+            String simple = simpleName(name);
+            String prefix = owner == emitter ? "" : owner.packageName() + ".";
+            String service = prefix + SpringDomainEmitter.scenarioClass(simple);
+            var scenario = owner.namedScenario(simple);
+            String request = service + "." + upper(simple) + "Request";
+            line(java, 2, "@org.springframework.web.bind.annotation.PostMapping(" + quote(owner.webPath(simple, null)) + ")");
+            line(java, 2, "java.util.Map<String, Object> " + name.replace('.', '_') + "(@org.springframework.web.bind.annotation.RequestBody "
                     + request + " request) {");
             String args = scenario.getServiceBody().getSppLocalVarList().stream()
                     .map(participant -> "request." + participant.getParticipantWireName() + "()")
                     .collect(Collectors.joining(", "));
-            line(java, 3, "return java.util.Map.of(\"participants\", context.getBean(" + service + ".class)." + name + "(" + args + "), \"replayed\", false);");
+            line(java, 3, "return java.util.Map.of(\"participants\", context.getBean(" + service + ".class)." + simple + "(" + args + "), \"replayed\", false);");
             line(java, 2, "}");
         }
         line(java, 1, "}");
@@ -296,6 +312,17 @@ final class SpringTestEmitter {
         String qualified = fake.qualified().getText();
         String[] parts = qualified.split("\\.", 2);
         var target = parts.length == 2 ? project.providerDomain(parts[0]) : null;
+        if (target != null && !domain.getName().equals(parts[0])
+                && target.unitService(parts[1]) instanceof SppService read && read.isImplicitParticipantCrud()
+                && read.getServiceType() == ServiceType.query && read.getImplicitCrudTarget() != null
+                && target.fixtureTable(read.getImplicitCrudTarget().getName()) != null) {
+            // The provider's row is in the shared database: the fake read becomes its seeded row.
+            var table = target.fixtureTable(read.getImplicitCrudTarget().getName());
+            var facts = object(fake.object());
+            boolean keyed = table.keys().stream().allMatch(key -> facts.has(key.property()));
+            if (keyed) seedRow(java, table, facts, List.of(), fake, true);
+            if (keyed && !project.isLocalProvider(parts[0], parts[1])) return;
+        }
         if (target == null || domain.getName().equals(parts[0]) || target.unitService(parts[1]) == null
                 || !project.isLocalProvider(parts[0], parts[1]))
             throw limitation(fake, "unknown cross-domain fake " + qualified);
@@ -445,11 +472,13 @@ final class SpringTestEmitter {
     private boolean emitRequest(StringBuilder java, String name, String locale, RequestContext request,
                                 boolean previousProjected, Map<JsonNode, String> replyValues)
             throws IOException, CompilationException {
-        var operation = emitter.webOperation(name);
+        var owner = ownerOf(name);
+        String scenarioName = simpleName(name);
+        var operation = owner.webOperation(scenarioName);
         var participants = object(request.object(), replyValues);
         String previousRoot = previousProjected ? "" : "/participants";
         String method = "POST";
-        String path = emitter.webPath(name, operation);
+        String path = owner.webPath(scenarioName, operation);
         var body = participants;
         var query = new LinkedHashMap<String, String>();
         var pathValues = new ArrayList<String>();
@@ -458,7 +487,7 @@ final class SpringTestEmitter {
             body = json.createObjectNode();
             var pathParameters = new LinkedHashMap<String, String>();
             for (var input : operation.request()) {
-                var binding = emitter.webBinding(name, input.participant(), input.field());
+                var binding = owner.webBinding(scenarioName, input.participant(), input.field());
                 var value = participants.path(binding.participant().getParticipantWireName()).path(binding.field().getName());
                 if (value.isMissingNode() || value.isNull()) continue;
                 switch (input.kind()) {
@@ -535,6 +564,21 @@ final class SpringTestEmitter {
     }
 
     private String scenario(QualifiedContext reference) throws CompilationException {
+        String text = reference.getText();
+        int dot = text.indexOf('.');
+        if (dot > 0 && !text.substring(0, dot).equals(domain.getName())) {
+            // A scenario of another domain deployed in the same application: its route or a test-only endpoint.
+            var owner = project.providerDomain(text.substring(0, dot));
+            String other = text.substring(dot + 1);
+            if (owner == null || owner.namedScenario(other) == null)
+                throw limitation(reference, "unknown or projected non-web test scenario " + text);
+            if (!owner.isWebService(other)) {
+                if (owner.webOperation(other) != null)
+                    throw limitation(reference, "unknown or projected non-web test scenario " + text);
+                privateScenarios.add(text);
+            }
+            return text;
+        }
         String name = localName(reference);
         if (!domain.getRuleBlock().getWebServiceNames().contains(name)) {
             if (emitter.namedScenario(name) == null || emitter.webOperation(name) != null)
@@ -542,6 +586,15 @@ final class SpringTestEmitter {
             privateScenarios.add(name);
         }
         return name;
+    }
+
+    private SpringDomainEmitter ownerOf(String scenario) {
+        int dot = scenario.indexOf('.');
+        return dot < 0 ? emitter : project.providerDomain(scenario.substring(0, dot));
+    }
+
+    private static String simpleName(String scenario) {
+        return scenario.substring(scenario.indexOf('.') + 1);
     }
 
     private String localName(QualifiedContext reference) {
@@ -554,6 +607,11 @@ final class SpringTestEmitter {
         var table = table(given.identifier().getText(), given);
         var facts = object(given.object());
         var keys = given.key() == null ? List.<JsonNode>of() : keyParts(table, given.key(), given);
+        seedRow(java, table, facts, keys, given, false);
+    }
+
+    private void seedRow(StringBuilder java, SpringDomainEmitter.Table table, JsonNode facts, List<JsonNode> keys,
+                         ParserRuleContext given, boolean ifAbsent) throws IOException, CompilationException {
         var fields = new LinkedHashMap<String, JsonNode>();
         flattenSeed("", facts, fields, SpringDomainEmitter.fixtureSnapshots(table).keySet());
         var names = new ArrayList<String>();
@@ -587,6 +645,15 @@ final class SpringTestEmitter {
         }
         String sql = "INSERT INTO " + table.name() + " (" + String.join(", ", names) + ") VALUES ("
                 + names.stream().map(n -> "?").collect(Collectors.joining(", ")) + ")";
+        // A later fixture row (or a fake read of the provider's row) replaces an earlier one with the same key.
+        var keyArgs = args.subList(0, table.keys().size());
+        String row = table.name() + "|" + String.join("|", keyArgs);
+        boolean fresh = seededRows.add(row);
+        if (ifAbsent || !fresh) {
+            String where = table.keys().stream().map(key -> key.name() + " = ?").collect(Collectors.joining(" AND "));
+            line(java, 2, "db.update(" + quote("DELETE FROM " + table.name() + " WHERE " + where) + ", "
+                    + String.join(", ", keyArgs) + ");");
+        }
         line(java, 2, "db.update(" + quote(sql) + ", " + String.join(", ", args) + ");");
     }
 

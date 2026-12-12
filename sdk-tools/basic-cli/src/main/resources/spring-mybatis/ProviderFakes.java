@@ -33,7 +33,9 @@ public final class ProviderFakes implements ProviderOverrides {
     @Override
     public boolean invoke(String caller, String service, Set<Object> confirmed, boolean query, List<Argument> arguments) {
         if (!domain.equals(caller)) return false;
-        var reply = requiredReply(service);
+        var reply = replies.get(service);
+        // Without a fake the call goes to the real provider of the same application.
+        if (reply == null) return false;
         var used = new HashSet<String>();
         for (var argument : arguments) {
             if (argument.participant() instanceof List<?> list) {
