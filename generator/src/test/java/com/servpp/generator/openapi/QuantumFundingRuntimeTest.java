@@ -30,7 +30,13 @@ public class QuantumFundingRuntimeTest {
             quantum update fundHolds(Account, Hold[]) {
                 for (Hold h : holds) { account.available -> h.reserved : h.amount; }
             }
+            quantum update collectHolds(Account, Hold[]) {
+                for (Hold h : holds) { h.reserved -> account.available : h.amount; }
+            }
             Contract Funding short funding { String reference; }
+            Scenario collect(Funding, Account, Hold[]) {
+                transaction { collectHolds(account, holds) bounds { holds.reserved: [0, null]; }; }
+            }
             Scenario fund(Funding, Account, Hold[]) {
                 transaction { fundHolds(account, holds) bounds { account.available: [0, null]; }; }
             }
@@ -48,6 +54,7 @@ public class QuantumFundingRuntimeTest {
                 quantumStore values { attribute Account.available account Account.accountNo; attribute Hold.reserved; }
                 scope { local {
                     quantum resource(movement, Account.available, Hold.reserved) fundHolds;
+                    quantum resource(movement, Account.available, Hold.reserved) collectHolds;
                 } }
                 """);
         Files.writeString(source.resolve("f.phy"), """
@@ -85,6 +92,9 @@ public class QuantumFundingRuntimeTest {
     /** One source and two members: three positions, deltas net to zero, unseen holds open at zero. */
     @Test public void aLoopFundingCollectionMembersNetsAsOneGroup() throws Exception { run("fund"); }
 
+    /** A scalar position the store has never seen opens at zero and receives what the members give. */
+    @Test public void anUnsetScalarPositionOpensAtZero() throws Exception { run("collect"); }
+
     /** A bound on the source rejects the whole loop and nothing moves. */
     @Test public void aLoopOverTheSourceBoundMovesNothing() throws Exception { run("bound"); }
 
@@ -98,7 +108,7 @@ public class QuantumFundingRuntimeTest {
             var observer = new JdbcQuantumJournalStore(dataSource, "f_journal", "f_value");
             switch (args[0]) {
                 case "fund" -> {
-                    call(runtime, mapper, "fund");
+                    call(runtime, mapper, "fund", "A-1");
                     // the declared account key (accountNo) is the object id of the account position
                     assertEquals(0, BigDecimal.valueOf(50).compareTo(observer.findCurrentValue("Account.available", "A-1").orElseThrow()));
                     // holds the store had no value for open at zero and receive their amounts
@@ -109,9 +119,19 @@ public class QuantumFundingRuntimeTest {
                     assertEquals(0, entries.stream().map(entry -> entry.getDeltaValue())
                             .reduce(BigDecimal.ZERO, BigDecimal::add).signum());
                 }
+                case "collect" -> {
+                    runtime.journal().seedCurrentValue("$state", "Hold.reserved", "H1", BigDecimal.valueOf(30));
+                    runtime.journal().seedCurrentValue("$state", "Hold.reserved", "H2", BigDecimal.valueOf(25));
+                    assertTrue(observer.findCurrentValue("Account.available", "A-9").isEmpty());
+                    call(runtime, mapper, "collect", "A-9");
+                    assertEquals(0, BigDecimal.valueOf(50).compareTo(observer.findCurrentValue("Account.available", "A-9").orElseThrow()));
+                    assertEquals(0, BigDecimal.ZERO.compareTo(observer.findCurrentValue("Hold.reserved", "H1").orElseThrow()));
+                    assertEquals(0, BigDecimal.valueOf(5).compareTo(observer.findCurrentValue("Hold.reserved", "H2").orElseThrow()));
+                    assertEquals(3, observer.findAll().size());
+                }
                 case "bound" -> {
                     runtime.journal().seedCurrentValue("$state", "Account.available", "A-1", BigDecimal.valueOf(40));
-                    try { call(runtime, mapper, "fund"); }
+                    try { call(runtime, mapper, "fund", "A-1"); }
                     catch (RuntimeException rejected) { assertTrue(rejected.toString(), rejected.toString().contains("QUANTUM_BOUND")); }
                     assertEquals(0, observer.findAll().size());
                     assertEquals(0, BigDecimal.valueOf(40).compareTo(observer.findCurrentValue("Account.available", "A-1").orElseThrow()));
@@ -121,10 +141,10 @@ public class QuantumFundingRuntimeTest {
             }
         }
 
-        private static Object call(GeneratedApp runtime, ObjectMapper mapper, String service) throws Exception {
+        private static Object call(GeneratedApp runtime, ObjectMapper mapper, String service, String account) throws Exception {
             var body = new java.util.HashMap<String, Object>();
             body.put("funding", Map.of("reference", "F-1"));
-            body.put("account", Map.of("accountNo", "A-1"));
+            body.put("account", Map.of("accountNo", account));
             body.put("holds", List.of(Map.of("holdNo", "H1", "amount", 30), Map.of("holdNo", "H2", "amount", 20)));
             var request = mapper.convertValue(body, Class.forName("generated.f.model."
                     + Character.toUpperCase(service.charAt(0)) + service.substring(1) + "Request"));

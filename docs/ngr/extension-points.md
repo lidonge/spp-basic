@@ -151,6 +151,18 @@ generic table reader/writer have generated-table equivalents in sdk-tools/basic-
 (real generated tables on H2). Not ported: the remote-adapter variant of the physical test and the "no email in the
 snapshot payload" check (needs APP queryService reference-only mode).
 
+**Open before NGR→main** (integrator keeps this list current):
+
+- [ ] ngr/web-entry (S7b): generated per-app `main`, DeployGen ENTRYPOINT, typed extension hook.
+- [ ] ngr/s3-final: the email-privacy (no email in the snapshot payload) test, generated predicate shapes, typed writes,
+      no `repo-tables.list`.
+- [ ] S2 (no agent yet).
+- [ ] Final S7 deletion together with S6's 54 TCC/remote classes.
+- [x] S3-1 coverage gap (12 tests), restored by S3 stage 2.
+- [x] A-414 downstream: spp-credit-card main e36cf088 (cardadapters in spp/pro/src), spp-distributed ngr-compat 090ef32;
+      gate workarounds dropped.
+- After the release freeze (Mon 12-14): spp-basic main merge, then point spp-distributed main at ngr-compat.
+
 ## 6. S5 notes (interception)
 
 * Interception is emitted by `InterceptEmit`: bound technical services are `new`-ed in the generated class, hooks are constant
@@ -171,6 +183,14 @@ snapshot payload" check (needs APP queryService reference-only mode).
   same members) and add the `DataSource`/store parameters next to the callees.
 * `<App>Application` (`AppWiringEmit.emit`) constructs every service in call-graph order through those constructors
   and serves typed routes via `HttpRouteServer` (appframe; `GeneratedWebServer` is deleted, section 4).
+* Entry point (ngr/web-entry): `<App>Application.main` is the process entry. The generator records it as
+  `application.<i>.mainClass` in `META-INF/spp/applications.properties`; spp-distributed deploy-gen sets the
+  container `SPP_MAIN_CLASS` per application from it (the image ENTRYPOINT runs `$SPP_MAIN_CLASS`).
+* Web extensions: APP `web { extension "a.b.Endpoints"; }` lists `WebServerExtension` classes (explicit APP key, no
+  `ServiceLoader`, no reflection). `serve()` emits `server.register(new a.b.Endpoints());` per declared class (deduped
+  over the application's domains, declaration order) before `server.start()`; a class that does not implement the
+  interface fails the compile of the generated application. spp-distributed's `DistributedWebEndpoints`
+  (`/spp/atomic`, `/spp/deployment`) is declared this way.
 * Transitional, removed by S7 at the end: `<App>Application(DataSources, UnaryOperator<Service> deploy)` hands each
   constructed service to `deploy` before passing it to its callers, so the generic runtime can still decorate it
   (`LocalGeneratedServiceRuntime.deploy`) while S1-S5 replace those decorations with emitted code; identity otherwise.
