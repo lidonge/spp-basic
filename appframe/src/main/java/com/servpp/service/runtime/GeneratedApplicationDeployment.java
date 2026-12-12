@@ -30,8 +30,10 @@ public final class GeneratedApplicationDeployment {
         var allPhysical = new java.util.LinkedHashMap<String,Properties>(domainPhysical);
         for (String domain : applications.getProperty("sourceDomains",String.join(",",domains)).split(","))
             allPhysical.putIfAbsent(domain,read("/META-INF/spp/domains/"+domain+"/physical.properties",true));
-        boolean perDomainStores = extensionCoordinated(applications, prefix, domainPhysical);
-        if (DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical) && !perDomainStores)
+        boolean extension = extensionCoordinated(applications, prefix, domainPhysical);
+        boolean unifiedExtension = extension && "UNIFIED_SERVICE".equals(applications.getProperty(prefix + "quantumSystem"));
+        boolean perDomainStores = extension && !unifiedExtension;
+        if (unifiedExtension || (DeploymentContracts.usesCrossDomainQuantumTransfer(domainPhysical) && !perDomainStores))
             unifyLocalQuantumStores(domainPhysical);
         Properties ddl = new Properties(), physical = new Properties(), services = new Properties(), roles = new Properties(), web = new Properties();
         roles.setProperty("roleParticipant.count", "0");
@@ -140,8 +142,7 @@ public final class GeneratedApplicationDeployment {
         for (String key : owner.stringPropertyNames())
             if (key.startsWith(canonicalRoot) && !key.equals(canonicalRoot + "attributes"))
                 configuration.setProperty(key, owner.getProperty(key));
-        // A QService store stays a QService store: the domains share its one endpoint and namespace.
-        if (!"quantumService".equals(owner.getProperty(canonicalRoot + "adapter")))
+        if ("jdbc-quantum".equals(owner.getProperty(canonicalRoot + "adapter")))
             configuration.setProperty(canonicalRoot + "adapter", "jdbcQuantum");
 
         // The one store serves every domain, so it carries the quantum definitions of all of them. Each attribute is

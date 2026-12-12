@@ -45,6 +45,14 @@ public final class DeploymentContracts {
                 }
                 if (!found) throw new IllegalStateException("DISTRIBUTED_TRANSACTION_RESOURCE_REQUIRED: "+domain.getKey());
             }
+            if (!"SAGA".equals(mode)) {
+                for (String store : list(physical, "quantumStores")) {
+                    String adapter = physical.getProperty("quantumStore." + store + ".adapter");
+                    if (com.servpp.service.extension.QuantumStoreAdapterFactory.find(adapter)
+                            .map(com.servpp.service.extension.QuantumStoreAdapterFactory::requiresSaga).orElse(false))
+                        throw new IllegalStateException("APP_QUANTUM_STORE_REQUIRES_SAGA: " + adapter);
+                }
+            }
             if ("LOCAL".equals(mode)) {
                 boolean backendFound = false;
                 for (String backend : list(physical, "backends")) {
@@ -80,11 +88,18 @@ public final class DeploymentContracts {
             }
             if ("UNIFIED_SERVICE".equals(system) && !list(physical, "quantumStores").isEmpty()) {
                 String root = "quantumStore." + quantumResource + ".";
-                if (!"quantumService".equals(physical.getProperty(root + "adapter")))
-                    throw new IllegalStateException("UNIFIED_QUANTUM_SERVICE_ADAPTER_REQUIRED: " + domain.getKey());
-                quantumStores.add(value(physical, root + "config.endpoint", "") + "|"
-                        + value(physical, root + "config.namespace", "") + "|"
-                        + value(physical, root + "config.serviceProtocol", ""));
+                String adapter = physical.getProperty(root + "adapter");
+                if ("quantumService".equals(adapter)) {
+                    quantumStores.add(adapter + "|" + value(physical, root + "config.endpoint", "") + "|"
+                            + value(physical, root + "config.namespace", "") + "|"
+                            + value(physical, root + "config.serviceProtocol", ""));
+                } else {
+                    String identity = extensionCoordinatorIdentity(system, physical, root);
+                    if (identity == null || identity.isBlank())
+                        throw new IllegalStateException("UNIFIED_QUANTUM_SERVICE_ADAPTER_REQUIRED: " + domain.getKey());
+                    quantumStores.add(adapter + "|" + identity);
+                }
+                continue;
             }
             String extensionIdentity = list(physical, "quantumStores").isEmpty() ? null
                     : extensionCoordinatorIdentity(system, physical, "quantumStore." + quantumResource + ".");
