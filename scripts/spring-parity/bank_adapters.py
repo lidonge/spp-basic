@@ -49,6 +49,12 @@ def adapt(name, text):
         case 'BankDepositCurrentEligibilityTest':
             return replace_range(text, '            var snapshots=', '            try(var connection')
         case 'BankDepositStaleReversalTest':
+            if '            var gate=com.servpp.service.runtime.ExampleServiceBarrier.gate(' in text:
+                # NGR S8: the demo test uses the generated barrier probe; the Spring target keeps its latch + SpringFaults gate.
+                text = text.replace('            var gate=com.servpp.service.runtime.ExampleServiceBarrier.gate(',
+                                    '            var prepared=new CountDownLatch(1);var resume=new CountDownLatch(1);\n            var services=', 1)
+                text = (text.replace('gate.awaitReached(20_000)', 'prepared.await(20,TimeUnit.SECONDS)')
+                        .replace('gate.release();', 'resume.countDown();').replace('gate.close();', 'resume.countDown();'))
             text = replace_range(text, '            var services=', '                var attempt=', '''            var worker = Executors.newSingleThreadExecutor();
             try (var gate = SpringFaults.gate("bankdeposit.prepareCashReversalPostings", prepared, resume)) {
 ''')
