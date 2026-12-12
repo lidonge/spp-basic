@@ -73,7 +73,7 @@ public class BlankableKeyEncodingTest {
     }
 
     @Test public void blankPartIsWrittenCanonicallyAndFoundUnderTheCanonicalIdentity() {
-        var rule = new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT, 0, "Rate",
+        var rule = new TestWriteRule(TestWriteRule.Operation.INSERT, 0, "Rate",
                 List.of("quoteType", "currency"), null, null, Map.of("quoteType", BLANK_KEY));
         var spellings = new String[] {null, "", "   "};
         for (int index = 0; index < spellings.length; index++) {
@@ -90,7 +90,7 @@ public class BlankableKeyEncodingTest {
     }
 
     @Test public void singlePartBlankKeyIsItsCanonicalString() {
-        var rule = new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT, 0, "Rate",
+        var rule = new TestWriteRule(TestWriteRule.Operation.INSERT, 0, "Rate",
                 List.of("quoteType"), null, null, Map.of("quoteType", new BlankKey(true, true, true, "  ")));
         var rate = new Rate(null, "C", 5);
         transaction(() -> write(rule, rate));
@@ -99,13 +99,13 @@ public class BlankableKeyEncodingTest {
     }
 
     @Test public void undeclaredPartStillRejectsABlankKey() {
-        var rule = new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT, 0, "Rate",
+        var rule = new TestWriteRule(TestWriteRule.Operation.INSERT, 0, "Rate",
                 List.of("quoteType", "currency"), null);
         for (String blank : new String[] {null, "", "  "})
             assertEquals("PERSISTENCE_MISSING_KEY", assertThrows(IllegalStateException.class,
                     () -> transaction(() -> write(rule, new Rate(blank, "C", 1)))).getMessage());
         assertTrue(repository.findAll("Rate", Rate.class).isEmpty());
-        var otherPart = new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT, 0, "Rate",
+        var otherPart = new TestWriteRule(TestWriteRule.Operation.INSERT, 0, "Rate",
                 List.of("quoteType", "currency"), null, null, Map.of("quoteType", BLANK_KEY));
         assertEquals("a blankable quoteType does not make currency blankable", "PERSISTENCE_MISSING_KEY",
                 assertThrows(IllegalStateException.class,
@@ -119,7 +119,7 @@ public class BlankableKeyEncodingTest {
         });
     }
 
-    private void write(RepositoryWriteRule rule, Object... values) {
-        RepositoryWriteSession.prepare(() -> repository, List.of(rule), values).persist();
+    private void write(TestWriteRule rule, Object... values) {
+        TestWriteSession.prepare(() -> repository, List.of(rule), values).persist();
     }
 }

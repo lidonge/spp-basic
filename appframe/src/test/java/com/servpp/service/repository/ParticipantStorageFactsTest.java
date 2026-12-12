@@ -6,6 +6,7 @@ import java.util.*;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
+/** Stored images (NGR S3 {@link StoredFacts}) with the decisions of the tables. */
 public class ParticipantStorageFactsTest {
     public static class Buyer extends com.servpp.service.ngr.TestModel { public String membershipNumber; public String name;
         public String getMembershipNumber() { return membershipNumber; } public String getName() { return name; } }
@@ -35,12 +36,12 @@ public class ParticipantStorageFactsTest {
         var line = new CartLine(); line.buyer=buyer; line.goods=goods; line.quantity=2;
         var cart = new Cart(); cart.buyer=buyer; cart.lines=List.of(line);
         var mapper = new ObjectMapper();
-        var parent = (Map<String,Object>)ParticipantStorageFacts.project(cart,cart,catalog(),mapper);
+        var parent = (Map<String,Object>)new StoredFacts(TestRepository.tables(catalog())::get, f -> mapper.convertValue(f, Object.class), () -> TestRepository.referencing(catalog())).of(cart);
         var storedLine = (Map<String,Object>)((List<?>)parent.get("lines")).get(0);
         assertFalse(storedLine.containsKey("quantity"));
         assertEquals(Map.of("membershipNumber","B1"),storedLine.get("buyer"));
         assertEquals(Map.of("sku","CAT1"),storedLine.get("goods"));
-        var child = (Map<String,Object>)ParticipantStorageFacts.project(line,line,catalog(),mapper);
+        var child = (Map<String,Object>)new StoredFacts(TestRepository.tables(catalog())::get, f -> mapper.convertValue(f, Object.class), () -> TestRepository.referencing(catalog())).of(line);
         assertEquals(2,child.get("quantity")); assertFalse(((Map<?,?>)child.get("buyer")).containsKey("name"));
     }
 }

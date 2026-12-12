@@ -1,10 +1,15 @@
 package com.servpp.service.repository;
 
-import java.util.List;
 import java.util.function.Supplier;
 
+/** A generated update with typed repository writes (NGR S3): its repository binding, scope and written rows. */
 public interface RepositoryWriteRuleProvider {
-    List<RepositoryWriteRule> getRepositoryWriteRules();
+    /**
+     * The stored rows the write set will touch, for conflict detection between parallel updates: "type#identity" for each
+     * participant whose storage identity is already known, "type#*" for natural-key writes (any row of the type),
+     * {@code "*"} when nothing can be told in advance. New participants get a fresh identity at write time and cannot clash.
+     */
+    java.util.Set<String> repositoryFootprint(Object[] arguments);
     void configureRepositoryWrites(Supplier<ObjectRepository> repository);
 
     default Object getRepositoryTransactionResource() { return null; }

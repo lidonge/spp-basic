@@ -124,11 +124,6 @@ public final class RoleEmit {
         }).collect(Collectors.joining("\n"));
     }
 
-    public static String ownedRolePersistenceStatement(SppService self) {
-        String model = self.getBasePackage() + "." + self.getDomainName() + ".model.";
-        return self.ownedRoleWrites.stream().map(write -> "        com.servpp.service.runtime.ParticipantRolePersistence.persist(" + self.serviceBody.getLocalVar(write.participantIndex()).getName() + ", this.$sppRepositorySupplier, com.servpp.service.repository.RepositoryWriteRule.Operation." + write.operation().toUpperCase() + ", new com.servpp.service.runtime.ParticipantRolePersistence.Step(" + model + write.performer().getName() + ".class, java.util.List.of(" + write.keys().stream().map(key -> "\"" + key + "\"").collect(Collectors.joining(",")) + "), " + RoleEmit.roleMapper(self, write.mapper()) + "));").collect(Collectors.joining("\n"));
-    }
-
     public static String getArrayRetirementScopeStart(SppService self) {
         return self.hasBusinessImplementation() ? "        try (var $sppRetirement = com.servpp.service.runtime.ArrayRetirement.open()) {" : "";
     }

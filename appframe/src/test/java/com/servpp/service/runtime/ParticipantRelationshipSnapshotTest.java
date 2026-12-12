@@ -29,11 +29,12 @@ public class ParticipantRelationshipSnapshotTest {
     }
     @Test public void snapshotsDoNotQueryMissingAssociationOrCollectionMembers() {
         var record = new Record(); var original = record.getOriginal(); var attempts = record.getAttempts();
-        ParticipantRelationshipQueries.complete(record,catalog("original,attempts"));
+        var catalog = catalog("original,attempts");
+        ParticipantRelationshipQueries.complete(record,catalog,com.servpp.service.repository.TestRepository.tables(catalog)::get);
         assertSame(original,record.getOriginal()); assertSame(attempts,record.getAttempts());
         assertEquals("UNCOMMITTED",record.getOriginal().getNumber());
     }
     @Test public void ordinaryAssociationStillRequiresItsQueryService() {
-        assertThrows(RuntimeException.class,() -> ParticipantRelationshipQueries.complete(new Record(),catalog("")));
+        assertThrows(RuntimeException.class,() -> ParticipantRelationshipQueries.complete(new Record(),catalog(""),com.servpp.service.repository.TestRepository.tables(catalog(""))::get));
     }
 }

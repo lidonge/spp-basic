@@ -61,35 +61,14 @@ public final class RepoEmit {
     }
 
     public static String getPersistenceInterface(SppService self) {
-        return self.hasPersistenceRules() ? ", com.servpp.service.repository.RepositoryWriteRuleProvider" : "";
+        if (!self.hasPersistenceRules()) return "";
+        return ", com.servpp.service.repository.RepositoryWriteRuleProvider"
+                + (RepoWriteEmit.hasSeeds(self) ? ", com.servpp.service.repository.RepositoryWrites.SeedProvider" : "");
     }
 
+    /** The repository binding, footprint and spptest seeds of a generated update (typed writes, {@link RepoWriteEmit}). */
     public static String getPersistenceRuleMethods(SppService self) {
-        if (!self.hasPersistenceRules()) {
-            return "";
-        }
-        String prefix = "com.servpp.service.repository.";
-        java.util.List<String> rules = new java.util.ArrayList<>();
-        for (var rule : self.scopeItem.getPersistenceRules()) {
-            var version = self.scopeItem.getPersistenceVersions().stream().filter(v -> v.proposed().argumentIndex() == rule.argumentIndex()).findFirst().orElse(null);
-            String guard = version == null ? "null" : "new " + prefix + "RepositoryWriteRule.VersionCheck(" + version.expected().argumentIndex() + ", \"" + version.expected().getObjectIdPath() + "\", \"" + version.proposed().getObjectIdPath() + "\", " + version.advanceVersion() + ")";
-            String keys = rule.keys().stream().map(k -> "\"" + (k.getObjectType().equals(rule.objectType()) ? k.getObjectIdPath() : "@performer:" + k.objectPath()) + "\"").collect(Collectors.joining(", ", "java.util.List.of(", ")"));
-            var projection = self.persistenceProjections.get(rule.argumentIndex());
-            String projectionArgument = projection == null ? "" : ", new " + prefix + "RepositoryWriteRule.ArgumentProjection(" + self.getBasePackage() + "." + self.getDomainName() + ".model." + projection.player().getName() + ".class, " + projection.binding().javaFields() + ", " + projection.requiresPerformer() + ")";
-            var blankKeys = new java.util.ArrayList<String>();
-            String keyOwner = projection == null ? rule.objectType() : projection.player().getName();
-            for (var key : rule.keys()) {
-                if (!key.getObjectType().equals(rule.objectType()))
-                    continue;
-                String literal = RepoEmit.blankKeyLiteral(self, keyOwner, key.getObjectIdPath());
-                if (literal != null)
-                    blankKeys.add("\"" + key.getObjectIdPath() + "\", " + literal);
-            }
-            if (!blankKeys.isEmpty())
-                projectionArgument = (projection == null ? ", null" : projectionArgument) + ", java.util.Map.of(" + String.join(", ", blankKeys) + ")";
-            rules.add("new " + prefix + "RepositoryWriteRule(" + prefix + "RepositoryWriteRule.Operation." + (rule.operation().equals("insertIfAbsent") ? "INSERT_IF_ABSENT" : rule.operation().toUpperCase(java.util.Locale.ROOT)) + ", " + rule.argumentIndex() + ", \"" + rule.objectType() + "\", " + keys + ", " + guard + projectionArgument + ")");
-        }
-        return "    private java.util.function.Supplier<" + prefix + "ObjectRepository> $sppRepositorySupplier;\n" + "    @Override public void configureRepositoryWrites(java.util.function.Supplier<" + prefix + "ObjectRepository> repository) { this.$sppRepositorySupplier = repository; }\n" + "    @Override public Object getRepositoryTransactionResource() {\n" + "        if ($sppRepositorySupplier == null) throw new IllegalStateException(\"PERSISTENCE_REPOSITORY_REQUIRED\");\n" + "        return $sppRepositorySupplier.get().transactionResourceIdentity();\n    }\n" + "    @Override public void executeInRepositoryScope(Runnable action) {\n" + "        if ($sppRepositorySupplier == null) throw new IllegalStateException(\"PERSISTENCE_REPOSITORY_REQUIRED\");\n" + "        $sppRepositorySupplier.get().executeInTransaction(action);\n    }\n" + "    @Override public java.util.List<" + prefix + "RepositoryWriteRule> getRepositoryWriteRules() {\n" + "        return java.util.List.of(" + String.join(",\n                ", rules) + ");\n    }\n";
+        return self.hasPersistenceRules() ? RepoWriteEmit.members(self) : "";
     }
 
     public static String getBusinessNumberAssignmentStatement(SppService self) {
@@ -99,18 +78,16 @@ public final class RepoEmit {
     }
 
     public static String getPersistencePreparationStatement(SppService self) {
-        if (!self.hasPersistenceRules()) {
-            return "";
-        }
-        String arguments = self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "));
-        return "        var $sppPersistenceSession = com.servpp.service.repository.RepositoryWriteSession.prepare(" + "this.$sppRepositorySupplier, getRepositoryWriteRules(), new Object[]{" + arguments + "});";
+        return self.hasPersistenceRules() ? RepoWriteEmit.preparation(self) : "";
     }
 
+    /** The typed writes of the APP persistence rules; owned performer rows before them (after them for a delete). */
     public static String getPersistenceCompletionStatement(SppService self) {
         if (!self.hasPersistenceRules())
             return "";
-        String owned = RoleEmit.ownedRolePersistenceStatement(self);
-        return owned.isEmpty() ? "        $sppPersistenceSession.persist();" : "delete".equals(self.persistenceOperation) ? "        $sppPersistenceSession.persist();\n" + owned : owned + "\n        $sppPersistenceSession.persist();";
+        String writes = RepoWriteEmit.completion(self);
+        String owned = RepoWriteEmit.ownedRoleWrites(self);
+        return "delete".equals(self.persistenceOperation) ? writes + owned : owned + writes;
     }
 
     public static String getDefaultPersistenceStatement(SppService self) {

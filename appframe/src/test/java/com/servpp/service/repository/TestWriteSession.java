@@ -11,25 +11,25 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.function.Supplier;
 
-/** One generated update invocation; the enclosing declared boundary owns commit and rollback. */
-public final class RepositoryWriteSession {
+/** Test fixture (NGR S3): the former rule-driven write session, for repository tests on hand-built models; generated services emit typed writes. */
+public final class TestWriteSession {
     private final ObjectRepository repository;
-    private final List<RepositoryWriteRule> rules;
+    private final List<TestWriteRule> rules;
     private final Object[] arguments;
     private final List<Object> expectedVersions;
     private final List<String> expectedIds;
     private final List<java.util.Map<Object, ExpectedRow>> expectedRows = new ArrayList<>();
     private record ExpectedRow(Object version, String identity) { }
 
-    private RepositoryWriteSession(ObjectRepository repository, List<RepositoryWriteRule> rules, Object[] arguments) {
+    private TestWriteSession(ObjectRepository repository, List<TestWriteRule> rules, Object[] arguments) {
         this.repository = repository;
         this.rules = List.copyOf(rules);
         this.arguments = arguments.clone();
         this.expectedVersions = new ArrayList<>();
         this.expectedIds = new ArrayList<>();
-        for (RepositoryWriteRule rule : rules) {
+        for (TestWriteRule rule : rules) {
             var version = rule.versionCheck();
-            if (rule.operation() == RepositoryWriteRule.Operation.DELETE && version != null) {
+            if (rule.operation() == TestWriteRule.Operation.DELETE && version != null) {
                 throw new IllegalStateException("PERSISTENCE_DELETE_VERSION_UNSUPPORTED");
             }
             java.util.Map<Object, ExpectedRow> rows = new java.util.IdentityHashMap<>();
@@ -68,10 +68,10 @@ public final class RepositoryWriteSession {
      * participant whose storage identity is already known, "type#*" for natural-key rules (any row of the type), {@code "*"} when nothing can be told in advance. New participants
      * (no identity yet) get a fresh identity at write time and cannot clash.
      */
-    public static java.util.Set<String> footprint(List<RepositoryWriteRule> rules, Object[] arguments) {
+    public static java.util.Set<String> footprint(List<TestWriteRule> rules, Object[] arguments) {
         var rows = new java.util.HashSet<String>();
         try {
-            for (RepositoryWriteRule rule : rules) {
+            for (TestWriteRule rule : rules) {
                 if (rule.argumentIndex() < 0 || arguments == null || rule.argumentIndex() >= arguments.length) return java.util.Set.of("*");
                 Object target = arguments[rule.argumentIndex()];
                 List<Object> members = new ArrayList<>();
@@ -91,19 +91,19 @@ public final class RepositoryWriteSession {
         return rows;
     }
 
-    public static RepositoryWriteSession prepare(Supplier<ObjectRepository> repositorySupplier,
-                                                 List<RepositoryWriteRule> rules, Object[] arguments) {
+    public static TestWriteSession prepare(Supplier<ObjectRepository> repositorySupplier,
+                                                 List<TestWriteRule> rules, Object[] arguments) {
         if (repositorySupplier == null) { throw new IllegalStateException("PERSISTENCE_REPOSITORY_NOT_BOUND"); }
         ObjectRepository repository = repositorySupplier.get();
         if (repository == null) { throw new IllegalStateException("PERSISTENCE_REPOSITORY_NOT_BOUND"); }
         repository.verifyWriteTransaction();
         if (rules == null || rules.isEmpty()) { throw new IllegalStateException("PERSISTENCE_EMPTY_BINDING"); }
-        return new RepositoryWriteSession(repository, rules, arguments);
+        return new TestWriteSession(repository, rules, arguments);
     }
 
     public void persist() {
         for (int i = 0; i < rules.size(); i++) {
-            RepositoryWriteRule rule = rules.get(i);
+            TestWriteRule rule = rules.get(i);
             Object target = argument(rule.argumentIndex());
             if (target == null) { throw new IllegalStateException("PERSISTENCE_MISSING_TARGET"); }
             if (target instanceof Collection<?> collection) {
@@ -114,7 +114,7 @@ public final class RepositoryWriteSession {
         }
     }
 
-    private void writeMember(int index, RepositoryWriteRule rule, Object member) {
+    private void writeMember(int index, TestWriteRule rule, Object member) {
         if (rule.versionCheck() == null) { write(rule, member, null, null); return; }
         ExpectedRow baseline = expectedRows.get(index).get(member);
         if (baseline == null) throw new IllegalStateException("PERSISTENCE_COLLECTION_MEMBER_CHANGED");
@@ -126,7 +126,7 @@ public final class RepositoryWriteSession {
         return arguments[index];
     }
 
-    private void write(RepositoryWriteRule rule, Object value, Object expectedVersion, String expectedId) {
+    private void write(TestWriteRule rule, Object value, Object expectedVersion, String expectedId) {
         if (value == null) { throw new IllegalStateException("PERSISTENCE_MISSING_TARGET"); }
         var projection = rule.projection();
         if (projection != null) {
@@ -137,7 +137,7 @@ public final class RepositoryWriteSession {
                 if (played == null) played = LocalDomainServices.playedPerformer(value);
                 if (played != null) { performer = played; playedPlayer = true; }
             }
-            boolean updatesPerformer = rule.operation() == RepositoryWriteRule.Operation.UPDATE
+            boolean updatesPerformer = rule.operation() == TestWriteRule.Operation.UPDATE
                     && projection.rowType().isInstance(performer);
             if (projection.requiresPerformer() && !updatesPerformer) {
                 throw new IllegalStateException("PERSISTENCE_UPDATE_PERFORMER_REQUIRED");
@@ -163,7 +163,7 @@ public final class RepositoryWriteSession {
         } else writeRow(rule, value, expectedVersion, expectedId);
     }
 
-    private void completeFromRow(RepositoryWriteRule rule, Object player, Class<?> rowType) {
+    private void completeFromRow(TestWriteRule rule, Object player, Class<?> rowType) {
         try {
             Object stored = repository.hydrate(rule.objectType(), objectId(rule, player), rowType.getConstructor().newInstance());
             var all = new LinkedHashMap<String, String>();
@@ -174,7 +174,7 @@ public final class RepositoryWriteSession {
         }
     }
 
-    private void writeRow(RepositoryWriteRule rule, Object value, Object expectedVersion, String expectedId) {
+    private void writeRow(TestWriteRule rule, Object value, Object expectedVersion, String expectedId) {
         String id = objectId(rule, value);
         canonicalizeBlankKeys(rule, value);
         if (expectedId != null && !expectedId.equals(id)) { throw new IllegalStateException("PERSISTENCE_IDENTITY_CHANGED"); }
@@ -209,7 +209,7 @@ public final class RepositoryWriteSession {
     }
 
     /** A blank key part is stored in its canonical form, whichever blank spelling the participant carries. */
-    private static void canonicalizeBlankKeys(RepositoryWriteRule rule, Object value) {
+    private static void canonicalizeBlankKeys(TestWriteRule rule, Object value) {
         rule.blankKeys().forEach((path, blank) -> {
             if (path.contains(".") || path.startsWith("@")) return;
             Object current = ObjectPropertyAccess.read(value, path);
@@ -237,7 +237,7 @@ public final class RepositoryWriteSession {
         com.servpp.service.ngr.ModelFacts.writeDeclared(target, property, converted);
     }
 
-    private String objectId(RepositoryWriteRule rule, Object value) {
+    private String objectId(TestWriteRule rule, Object value) {
         if (rule.keyPaths().equals(List.of("@generatedIdentity")))
             return RepositoryParticipantSnapshots.identityOrCreate(value,rule.objectType());
         if (rule.keyPaths().isEmpty()) { throw new IllegalStateException("PERSISTENCE_MISSING_KEY"); }
@@ -245,14 +245,14 @@ public final class RepositoryWriteSession {
         return keys.size() == 1 ? keys.get(0) : CompositeObjectId.encode(keys);
     }
 
-    private String expectedIdentity(RepositoryWriteRule rule, Object participant, Object baseline) {
+    private String expectedIdentity(TestWriteRule rule, Object participant, Object baseline) {
         if (rule.keyPaths().stream().anyMatch(path -> path.startsWith("@performer:") || "@storageIdentity".equals(path) || path.endsWith(".@storageIdentity")))
             return RepositoryParticipantSnapshots.objectIdentity(participant, rule.objectType())
                     .orElseThrow(() -> new IllegalStateException("PERSISTENCE_READ_IDENTITY_REQUIRED"));
         return objectId(rule, baseline);
     }
 
-    private Object identityProperty(RepositoryWriteRule rule, Object value, String path) {
+    private Object identityProperty(TestWriteRule rule, Object value, String path) {
         if ("@storageIdentity".equals(path))
             return RepositoryParticipantSnapshots.objectIdentity(value, rule.objectType())
                     .orElseThrow(() -> new IllegalStateException("PERSISTENCE_READ_IDENTITY_REQUIRED"));

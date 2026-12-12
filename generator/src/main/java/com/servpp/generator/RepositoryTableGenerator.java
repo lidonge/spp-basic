@@ -397,11 +397,126 @@ public final class RepositoryTableGenerator {
                     j.append("    private static void w").append(prefix).append(i).append("(").append(entityType()).append(" m, Object v) {\n").append(writeCase(i, column)).append("    }\n");
                 }
             }
+            storedFacts(models, ownModel, own);
             select(own, ownModel, own);
             j.append("}\n");
             return j.toString();
         }
 
+        // ----- stored facts (NGR S3 writes): the decisions the repository applies when it stores a participant of
+        // this business type, resolved here from APP: facts kept out, facts stored as JSON snapshots, the reference
+        // form of a queried table (its object-backed key facts) and the key facts of a ledger identity.
+
+        /** One step of a key fact path: a property of the model, or the storage identity of its owner. */
+        private record KeyStep(SppField field, SppClass owner) { boolean identity() { return field == null; } }
+
+        /** The key fact path of an object-backed key column on the current model (APP flattened column names). */
+        private List<KeyStep> keyPath(String column) {
+            String prefix = entity.getName() + ".";
+            String key = column.startsWith(prefix) ? column.substring(prefix.length()) : column;
+            var steps = new ArrayList<KeyStep>();
+            if (key.contains(".")) {
+                SppClass current = entity;
+                for (String segment : key.split("\\.")) {
+                    if (segment.equals("@storageIdentity")) { steps.add(new KeyStep(null, current)); return steps; }
+                    SppField field = current == null ? null : current.getField(segment);
+                    if (field == null) return null;
+                    steps.add(new KeyStep(field, current));
+                    current = field.getType() instanceof SppClass next ? next : null;
+                }
+                return steps;
+            }
+            for (SppField field : entity.getSppFieldList()) if (field.getName().equalsIgnoreCase(key)) return List.of(new KeyStep(field, entity));
+            String[] segments = key.split("_");
+            SppClass current = entity;
+            for (int index = 0; index < segments.length; index++) {
+                if (current == null) return null;
+                String remaining = String.join("_", java.util.Arrays.copyOfRange(segments, index, segments.length));
+                var role = catalog.roleStorage().get(current.getName());
+                if (role != null && role.independent() && role.primaryKey().equalsIgnoreCase(remaining)) {
+                    steps.add(new KeyStep(null, current));
+                    return steps;
+                }
+                SppField found = null;
+                for (SppField field : current.getSppFieldList()) if (field.getName().equalsIgnoreCase(segments[index])) { found = field; break; }
+                if (found == null) return null;
+                steps.add(new KeyStep(found, current));
+                current = found.getType() instanceof SppClass next && found.getArrayDimension() == 0 ? next : null;
+            }
+            return steps;
+        }
+
+        /** Statements that walk {@code steps} from {@code m}: into the nested key map, or appended to a flat list. */
+        private String keyWalk(List<KeyStep> steps, boolean nested) {
+            var code = new StringBuilder();
+            String current = "m";
+            String cursor = "keys";
+            for (int i = 0; i < steps.size(); i++) {
+                var step = steps.get(i);
+                boolean last = i == steps.size() - 1;
+                if (step.identity()) {
+                    if (nested) code.append("            identityKey(").append(cursor).append(", ").append(str(step.owner().getName())).append(", ").append(current).append(");\n");
+                    else code.append("            values.add(identityOf(").append(current).append(", ").append(str(step.owner().getName())).append("));\n");
+                    break;
+                }
+                String value = current + ".get" + accessor(step.field()) + "()";
+                if (last) {
+                    if (nested) code.append("            ").append(cursor).append(".put(").append(str(step.field().getName())).append(", ").append(value).append(");\n");
+                    else code.append("            values.add(").append(value).append(");\n");
+                } else {
+                    String var = "k" + i;
+                    code.append("            var ").append(var).append(" = ownerOf(").append(value).append(");\n");
+                    if (nested) {
+                        String next = "c" + i;
+                        code.append("            var ").append(next).append(" = nested(").append(cursor).append(", ").append(str(step.field().getName())).append(");\n");
+                        cursor = next;
+                    }
+                    current = var;
+                }
+            }
+            return "        {\n" + code + "        }\n";
+        }
+
+        private void storedFacts(List<SppClass> models, String ownModel, SppClass own) {
+            j.append("\n    private static final String[] EXCLUDED = ").append(array(table.excludedFacts())).append(";\n");
+            j.append("    private static final String[] SNAPSHOT_FACTS = ").append(array(table.snapshotFacts())).append(";\n");
+            j.append("    @Override public String[] excludedFacts() { return EXCLUDED; }\n");
+            j.append("    @Override public String[] snapshotFacts() { return SNAPSHOT_FACTS; }\n");
+            j.append("    @Override public boolean queried() { return ").append(!table.queryService().isBlank()).append("; }\n");
+            j.append("    @Override public boolean platformKeyed() { return ").append(!table.platformPrimaryKeys().isEmpty()).append("; }\n");
+            j.append("    @Override public boolean objectKeyed() { return ").append(!table.objectBackedPrimaryKeys().isEmpty()).append("; }\n");
+            var keys = new StringBuilder();
+            var flat = new StringBuilder();
+            for (SppClass view : models) {
+                select(view, ownModel, own);
+                var nested = new StringBuilder();
+                var values = new StringBuilder();
+                boolean unmapped = false;
+                for (String column : table.objectBackedPrimaryKeys()) {
+                    var steps = keyPath(column);
+                    if (steps == null) {
+                        String failure = "            throw new IllegalStateException(" + str("PARTICIPANT_IDENTITY_COLUMN_UNMAPPED: " + column) + ");\n";
+                        nested.append(failure);
+                        values.append(failure);
+                        unmapped = true;
+                        break;
+                    }
+                    nested.append(keyWalk(steps, true));
+                    values.append(keyWalk(steps, false));
+                }
+                keys.append("        if (model instanceof ").append(entityType()).append(" m) {\n");
+                keys.append("            var keys = new java.util.LinkedHashMap<String, Object>();\n").append(nested);
+                if (!unmapped) keys.append("            return keys;\n");
+                keys.append("        }\n");
+                flat.append("        if (model instanceof ").append(entityType()).append(" m) {\n");
+                flat.append("            var values = new java.util.ArrayList<Object>();\n").append(values);
+                if (!unmapped) flat.append("            return values;\n");
+                flat.append("        }\n");
+            }
+            String missing = "        throw new IllegalStateException(\"PERSISTENCE_MODEL_NOT_GENERATED: \" + model.getClass().getName());\n";
+            j.append("    @Override public java.util.Map<String, Object> referenceKeys(Object model) {\n").append(keys).append(missing).append("    }\n");
+            j.append("    @Override public java.util.List<Object> keyFacts(Object model) {\n").append(flat).append(missing).append("    }\n");
+        }
         /** Emits for {@code view} (a model of {@code own}'s business type) from here on. */
         private void select(SppClass view, String ownModel, SppClass own) {
             entity = view;

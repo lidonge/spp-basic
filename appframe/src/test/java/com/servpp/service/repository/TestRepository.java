@@ -17,11 +17,10 @@ public final class TestRepository extends JdbcObjectRepository {
     @Override public JdbcObjectRepository useAppDdlCatalog(AppDdlCatalog catalog) {
         super.useAppDdlCatalog(catalog);
         if (catalog != null) {
-            var tables = new ArrayList<TableOps>();
-            for (var table : catalog.tables()) tables.add(new CatalogTable(table, catalog.roleStorage().get(table.businessType()), catalog));
+            var tables = tables(catalog);
             byType.clear();
-            for (var table : tables) byType.put(table.businessType(), table);
-            useTables(tables);
+            byType.putAll(tables);
+            useTables(tables.values());
         }
         return this;
     }
@@ -31,11 +30,25 @@ public final class TestRepository extends JdbcObjectRepository {
     /** The stand-in table of a business type (test code reaches its emitted constants). */
     TableOps table(String type) { return byType.get(type); }
 
+    /** The test tables of an ad hoc catalog by business type (stand-ins for the generated tables). */
+    public static java.util.Map<String, TableOps> tables(AppDdlCatalog catalog) {
+        var tables = new java.util.LinkedHashMap<String, TableOps>();
+        for (var table : catalog.tables())
+            tables.put(table.businessType(), new CatalogTable(table, catalog.roleStorage().get(table.businessType()), catalog));
+        return tables;
+    }
+
+    /** Whether stored images are projected for this catalog (roles, excluded facts or query services). */
+    public static boolean referencing(AppDdlCatalog catalog) {
+        return !(catalog.roleStorage().isEmpty() && catalog.tables().stream().allMatch(table -> table.excludedFacts().isEmpty() && table.queryService().isBlank()));
+    }
+
     private static final ObjectMapper FACTS = new ObjectMapper().findAndRegisterModules()
             .configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
 
     private static final class CatalogTable extends TableOps {
         private final AppDdlCatalog.Table table;
+        private final AppDdlCatalog catalog;
         private final String[] columns, types, normalized, keys, platformKeys;
         private final boolean[] objectBacked, json;
         private final Role role;
@@ -43,6 +56,7 @@ public final class TestRepository extends JdbcObjectRepository {
 
         CatalogTable(AppDdlCatalog.Table table, AppDdlCatalog.RoleStorage storage, AppDdlCatalog catalog) {
             this.table = table;
+            this.catalog = catalog;
             var cols = new ArrayList<>(table.columns());
             if (storage != null && storage.performerTable().isBlank()) for (var performer : storage.performers()) {
                 String column = JdbcRoleRelationshipStore.column(performer.slot());
@@ -65,6 +79,34 @@ public final class TestRepository extends JdbcObjectRepository {
         }
 
         @Override public String businessType() { return table.businessType(); }
+        @Override public String[] excludedFacts() { return table.excludedFacts().toArray(String[]::new); }
+        @Override public String[] snapshotFacts() { return table.snapshotFacts().toArray(String[]::new); }
+        @Override public boolean queried() { return !table.queryService().isBlank(); }
+        @Override public boolean platformKeyed() { return !table.platformPrimaryKeys().isEmpty(); }
+        @Override public boolean objectKeyed() { return !table.objectBackedPrimaryKeys().isEmpty(); }
+        /** Test-only: resolves the key paths at run time (the generator resolves them for the generated tables). */
+        @SuppressWarnings("unchecked")
+        @Override public Map<String, Object> referenceKeys(Object original) {
+            Map<String, Object> keys = new java.util.LinkedHashMap<>();
+            for (String column : table.objectBackedPrimaryKeys()) {
+                String path = TestStorageKeys.path(original, column, catalog);
+                String[] parts = path.split("\\.");
+                Map<String, Object> cursor = keys;
+                for (int i = 0; i < parts.length - 1; i++) cursor = (Map<String, Object>) cursor.computeIfAbsent(parts[i], ignored -> new java.util.LinkedHashMap<>());
+                Object identity = ObjectPropertyAccess.read(original, path);
+                if ("@storageIdentity".equals(parts[parts.length - 1])) {
+                    Object owner = parts.length == 1 ? original : ObjectPropertyAccess.read(original, String.join(".", java.util.Arrays.copyOf(parts, parts.length - 1)));
+                    cursor.put(ParticipantStoredIdentities.MARKER, Map.of("type", owner.getClass().getSimpleName(), "id", identity));
+                } else cursor.put(parts[parts.length - 1], identity);
+            }
+            return keys;
+        }
+        @Override public java.util.List<Object> keyFacts(Object original) {
+            var values = new ArrayList<Object>();
+            for (String column : table.objectBackedPrimaryKeys())
+                values.add(ObjectPropertyAccess.read(original, TestStorageKeys.path(original, column, catalog)));
+            return values;
+        }
         @Override public String name() { return table.name(); }
         @Override public boolean versioned() { return table.versioned(); }
         @Override protected String[] columns() { return columns; }

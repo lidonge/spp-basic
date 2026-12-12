@@ -90,7 +90,7 @@ public class ParticipantRelationshipViewCacheTest {
         var container=DefaultServiceContainer.getInstance();container.clear();var finder=new Finder();container.registerService(finder.getName(),finder);
         try {
             var root=new Associations();var first=root.getFirst();var second=root.getSecond();var third=root.getThird();
-            LocalDomainServices.executeScope(()->ParticipantRelationshipQueries.complete(root,AppDdlCatalog.fromProperties(p)));
+            LocalDomainServices.executeScope(()->ParticipantRelationshipQueries.complete(root,AppDdlCatalog.fromProperties(p),com.servpp.service.repository.TestRepository.tables(AppDdlCatalog.fromProperties(p))::get));
             assertSame(first,root.getFirst());assertSame(second,root.getSecond());assertSame(third,root.getThird());
             assertEquals("loaded",first.getName());assertEquals("loaded",second.getName());assertEquals("loaded",third.getName());
             assertEquals(2,finder.calls);

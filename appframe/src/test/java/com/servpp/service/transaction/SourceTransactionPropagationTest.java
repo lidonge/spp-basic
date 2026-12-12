@@ -121,7 +121,7 @@ public class SourceTransactionPropagationTest {
             public void commit(TransactionContext context, QuantumEntanglementBoundary boundary) { }
         });
         class Node implements Service, TransactionalService, com.servpp.service.repository.RepositoryWriteRuleProvider {
-            public List<com.servpp.service.repository.RepositoryWriteRule> getRepositoryWriteRules() { return List.of(); }
+            public java.util.Set<String> repositoryFootprint(Object[] arguments) { return java.util.Set.of(); }
             public void configureRepositoryWrites(java.util.function.Supplier<com.servpp.service.repository.ObjectRepository> supplier) { }
             public void executeInRepositoryScope(Runnable action) { repository.executeInTransaction(action); }
             public Object getRepositoryTransactionResource() { return repository.transactionResourceIdentity(); }
@@ -247,7 +247,7 @@ public class SourceTransactionPropagationTest {
         public Object execute(Object... arguments) { return null; }
         public String getTransactionResourceId() { return "same-logical-name"; }
         public TransactionMode getTransactionMode() { return TransactionMode.SAGA; }
-        public List<com.servpp.service.repository.RepositoryWriteRule> getRepositoryWriteRules() { return List.of(); }
+        public java.util.Set<String> repositoryFootprint(Object[] arguments) { return java.util.Set.of(); }
         public void configureRepositoryWrites(java.util.function.Supplier<com.servpp.service.repository.ObjectRepository> supplier) { }
         public Object getRepositoryTransactionResource() { return repository.transactionResourceIdentity(); }
         public void executeInRepositoryScope(Runnable action) { repository.executeInTransaction(action); }

@@ -101,7 +101,7 @@ public class CrossDomainLocalTransactionTest {
         abstract void run(boolean fail);
         public String getTransactionResourceId() { return "ordinary"; }
         public TransactionMode getTransactionMode() { return TransactionMode.LOCAL; }
-        public java.util.List<RepositoryWriteRule> getRepositoryWriteRules() { return java.util.List.of(); }
+        public java.util.Set<String> repositoryFootprint(Object[] arguments) { return java.util.Set.of(); }
         public void configureRepositoryWrites(java.util.function.Supplier<ObjectRepository> supplier) { }
         public void executeInRepositoryScope(Runnable work) { repository.executeInTransaction(work); }
     }

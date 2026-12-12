@@ -45,10 +45,10 @@ public class RepositoryStorageIdentityQueryTest {
             query.find(unknown);
             assertFalse(ParticipantIdentity.isIdentified(unknown));
             assertEquals(99, unknown.amount);
-            var update = new RepositoryWriteRule(RepositoryWriteRule.Operation.UPDATE, 0, "Opaque",
+            var update = new TestWriteRule(TestWriteRule.Operation.UPDATE, 0, "Opaque",
                     List.of("@storageIdentity"), null);
             assertEquals("PERSISTENCE_READ_IDENTITY_REQUIRED", assertThrows(IllegalStateException.class,
-                    () -> transaction(source, () -> RepositoryWriteSession.prepare(() -> repository,
+                    () -> transaction(source, () -> TestWriteSession.prepare(() -> repository,
                             List.of(update), new Object[]{unknown}).persist())).getMessage());
             var known = repository.require("Opaque", "technical-a", Opaque.class);
             known.amount = 99;
@@ -56,7 +56,7 @@ public class RepositoryStorageIdentityQueryTest {
             assertTrue(ParticipantIdentity.isIdentified(known));
             assertEquals(10, known.amount);
             known.amount = 15;
-            transaction(source, () -> RepositoryWriteSession.prepare(() -> repository,
+            transaction(source, () -> TestWriteSession.prepare(() -> repository,
                     List.of(update), new Object[]{known}).persist());
             assertEquals(15, repository.require("Opaque", "technical-a", Opaque.class).amount);
             assertEquals(20, repository.require("Opaque", "technical-b", Opaque.class).amount);

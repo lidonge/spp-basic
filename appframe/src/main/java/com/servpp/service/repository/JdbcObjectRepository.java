@@ -14,6 +14,7 @@ public class JdbcObjectRepository implements ObjectRepository {
     private final JdbcObjectSnapshotStore store;
     private final ObjectMapper objectMapper;
     private final java.util.Map<String, TableOps> tables = new java.util.LinkedHashMap<>();
+    private final StoredFacts storedFacts;
     private AppDdlCatalog appDdlCatalog;
     private QuantumRepositoryFacts quantumFacts;
     private JdbcRoleRelationshipStore roleRelationships;
@@ -27,6 +28,7 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     /** The generated stored forms of the APP tables this repository serves (one per business type). */
     public JdbcObjectRepository useTables(java.util.Collection<? extends TableOps> stored) {
+        referencing = null;
         for (TableOps table : stored) tables.put(table.businessType(), table.attach(store.getDataSource(), nativeUpdates, store.getTableName()));
         return this;
     }
@@ -44,15 +46,30 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     public void useQuantumFacts(com.servpp.service.transaction.QuantumFactLedger ledger, java.util.Collection<String> attributes) {
-        quantumFacts = new QuantumRepositoryFacts(objectMapper, ledger, appDdlCatalog, attributes, store);
+        quantumFacts = new QuantumRepositoryFacts(objectMapper, ledger, tables::get, attributes, store);
+        storedFacts.useQuantum(quantumFacts.attributes());
     }
 
     /** Replay durable technical opening tasks after restart or a transient ledger outage. */
     public void recoverQuantumOpenings() { if (quantumFacts != null) quantumFacts.recoverOpenings(); }
 
+    /** The stored image of a participant, decided by the generated tables (no catalog). */
     private Object ordinary(Object value) {
-        Object facts = quantumFacts == null ? value : quantumFacts.ordinary(value);
-        return ParticipantStorageFacts.project(facts,value,appDdlCatalog,objectMapper);
+        return storedFacts.of(value);
+    }
+
+    private Boolean referencing;
+
+    /** True when some table stores references or keeps facts out: stored images are then projected. */
+    private boolean referencing() {
+        Boolean known = referencing;
+        if (known == null) {
+            known = false;
+            for (TableOps table : tables.values())
+                if (table.role() != null || table.excludedFacts().length > 0 || table.queried()) { known = true; break; }
+            referencing = known;
+        }
+        return known;
     }
     private void hydrateQuantum(ObjectSnapshot snapshot, Object value) {
         if (quantumFacts != null) quantumFacts.hydrate(snapshot.objectType(), snapshot.objectId(), value);
@@ -61,6 +78,7 @@ public class JdbcObjectRepository implements ObjectRepository {
     public JdbcObjectRepository(JdbcObjectSnapshotStore store, ObjectMapper objectMapper) {
         this.store = store;
         this.objectMapper = objectMapper;
+        this.storedFacts = new StoredFacts(tables::get, fact -> objectMapper.convertValue(fact, Object.class), this::referencing);
     }
 
     public JdbcObjectSnapshotStore getStore() {
@@ -68,9 +86,8 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
     @Override public Object transactionResourceIdentity() { return store.getDataSource(); }
     public boolean hasIndependentIdentity(String objectType) {
-        if(appDdlCatalog==null)return false;
-        var storage=appDdlCatalog.roleStorage().get(objectType);
-        return storage!=null && storage.independent();
+        TableOps table = tables.get(objectType);
+        return table != null && table.role() != null && table.role().independent();
     }
 
     public JdbcObjectRepository useAppDdlCatalog(AppDdlCatalog catalog) {
@@ -340,17 +357,18 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     @Override public void prepareUnidentifiedParticipant(String objectType,Object participant) {
-        if(appDdlCatalog!=null && appDdlCatalog.roleStorage().containsKey(objectType)
-                && appDdlCatalog.roleStorage().get(objectType).independent())
+        if (hasIndependentIdentity(objectType))
             RepositoryParticipantSnapshots.prepareTransientIdentity(participant,objectType);
     }
 
     @Override public java.util.Map<String,Object> platformFacts(String objectType,String objectId) {
         var result = new java.util.HashMap<String,Object>();
-        if (appDdlCatalog != null) appDdlCatalog.tableForBusinessType(objectType).ifPresent(table -> {
-            for(var column:table.columns()) if(!column.objectBacked() && !column.name().startsWith("spp_performer_"))
-                readAppDdlPlatformColumnByObjectId(objectType,objectId,column.name()).ifPresent(value -> result.put(column.name(),value));
-        });
+        TableOps table = tables.get(objectType);
+        if (table != null) for (int i = 0; i < table.columns().length; i++) {
+            String column = table.columns()[i];
+            if (!table.objectBacked()[i] && !column.startsWith("spp_performer_"))
+                readAppDdlPlatformColumnByObjectId(objectType, objectId, column).ifPresent(value -> result.put(column, value));
+        }
         return java.util.Map.copyOf(result);
     }
     @Override public void compareAndSetPlatform(String objectType,String objectId,Object value,String column,Object expectedVersion) {
@@ -593,7 +611,7 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     /** The stored spelling of a type name, ignoring case; the name itself when nothing is stored under it. */
     public String storedTypeName(String name) {
-        if (appDdlCatalog != null) for (var table : appDdlCatalog.tables())
+        for (TableOps table : tables.values())
             if (table.versioned() && table.businessType().equalsIgnoreCase(name)) return table.businessType();
         for (var snapshot : store.findAll()) if (snapshot.objectType().equalsIgnoreCase(name)) return snapshot.objectType();
         return name;
@@ -651,7 +669,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         var evidence = new ObjectSnapshot(type, row.id(), null, null, row.revision());
         if (quantumFacts != null) quantumFacts.hydrate(type, row.id(), target, true);
         roleRelationships.loadMapped(type, row.columns(), target);
-        com.servpp.service.runtime.ParticipantRelationshipQueries.complete(target,appDdlCatalog);
+        com.servpp.service.runtime.ParticipantRelationshipQueries.complete(target,appDdlCatalog,tables::get);
         com.servpp.service.runtime.PropertyChanges.clean(target);
         if (row.id() != null) {
             RepositoryParticipantSnapshots.loaded(target, this, evidence, ops(type).platformColumns(row));
@@ -689,7 +707,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             RepositoryParticipantSnapshots.attachIdentity(target, snapshot.objectType(), snapshot.objectId());
             hydrateQuantum(snapshot, target);
             if (roleRelationships != null) roleRelationships.load(snapshot.objectType(),snapshot.objectId(),target);
-            com.servpp.service.runtime.ParticipantRelationshipQueries.complete(target,appDdlCatalog);
+            com.servpp.service.runtime.ParticipantRelationshipQueries.complete(target,appDdlCatalog,tables::get);
             com.servpp.service.runtime.PropertyChanges.clean(target);
             RepositoryParticipantSnapshots.loaded(target, this, snapshot);
         } catch (java.io.IOException e) {
@@ -705,7 +723,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             RepositoryParticipantSnapshots.attachIdentity(value, snapshot.objectType(), snapshot.objectId());
             hydrateQuantum(snapshot, value);
             if (roleRelationships != null) roleRelationships.load(snapshot.objectType(),snapshot.objectId(),value);
-            com.servpp.service.runtime.ParticipantRelationshipQueries.complete(value,appDdlCatalog);
+            com.servpp.service.runtime.ParticipantRelationshipQueries.complete(value,appDdlCatalog,tables::get);
             com.servpp.service.runtime.PropertyChanges.clean(value);
             RepositoryParticipantSnapshots.loaded(value, this, snapshot);
             return value;
@@ -744,7 +762,8 @@ public class JdbcObjectRepository implements ObjectRepository {
             return null;
         }
         Class<?> type = value.getClass();
-        var storage = appDdlCatalog == null ? null : appDdlCatalog.roleStorage().get(type.getSimpleName());
+        TableOps table = tables.get(type.getSimpleName());
+        var storage = table == null ? null : table.role();
         if ("@storageIdentity".equals(propertyName)
                 || storage != null && storage.independent() && storage.primaryKey().equalsIgnoreCase(propertyName)) {
             return RepositoryParticipantSnapshots.objectIdentity(value, type.getSimpleName())

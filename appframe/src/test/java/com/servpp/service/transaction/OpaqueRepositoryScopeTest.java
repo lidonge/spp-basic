@@ -23,7 +23,7 @@ public class OpaqueRepositoryScopeTest {
         var connections=new ArrayList<java.sql.Connection>();
         class Writer implements Service,TransactionalService,RepositoryWriteRuleProvider {
             public String getName(){return "provider.write";}public Object execute(Object... args){return null;}public String getTransactionResourceId(){return "ordinary";}public TransactionMode getTransactionMode(){return TransactionMode.LOCAL;}
-            public List<RepositoryWriteRule> getRepositoryWriteRules(){return List.of();}public void configureRepositoryWrites(java.util.function.Supplier<ObjectRepository> supplier){}
+            public java.util.Set<String> repositoryFootprint(Object[] arguments) { return java.util.Set.of(); }public void configureRepositoryWrites(java.util.function.Supplier<ObjectRepository> supplier){}
             public void executeInRepositoryScope(Runnable work){repository.executeInTransaction(work);}
         }
         var writer=new Writer();

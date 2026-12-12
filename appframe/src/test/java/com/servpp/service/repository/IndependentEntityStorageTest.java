@@ -52,11 +52,11 @@ public class IndependentEntityStorageTest {
             catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
         });
     }
-    private void write(JdbcObjectRepository repository, RepositoryWriteRule.Operation operation, Object value) {
+    private void write(JdbcObjectRepository repository, TestWriteRule.Operation operation, Object value) {
         String type = value.getClass().getSimpleName();
-        String key = operation == RepositoryWriteRule.Operation.INSERT ? "@generatedIdentity" : "@storageIdentity";
-        RepositoryWriteSession.prepare(() -> repository,
-                List.of(new RepositoryWriteRule(operation, 0, type, List.of(key), null)), new Object[]{value}).persist();
+        String key = operation == TestWriteRule.Operation.INSERT ? "@generatedIdentity" : "@storageIdentity";
+        TestWriteSession.prepare(() -> repository,
+                List.of(new TestWriteRule(operation, 0, type, List.of(key), null)), new Object[]{value}).persist();
     }
     @Test public void contactChangesAndReuseDoNotRetargetExistingRole() throws Exception {
         var source = new JdbcDataSource();
@@ -72,22 +72,22 @@ public class IndependentEntityStorageTest {
         var original = new Person(); original.setEmail("same@example.test");
         var holder = new Holder(); holder.setActive(true);
         transaction(source, () -> {
-            write(repository, RepositoryWriteRule.Operation.INSERT, original);
+            write(repository, TestWriteRule.Operation.INSERT, original);
             RoleIdentityContext.attachPerformers(holder, "Holder", original);
-            write(repository, RepositoryWriteRule.Operation.INSERT, holder);
+            write(repository, TestWriteRule.Operation.INSERT, holder);
         });
         String id = RepositoryParticipantSnapshots.objectIdentity(original, "Person").orElseThrow();
         String holderId = RepositoryParticipantSnapshots.objectIdentity(holder, "Holder").orElseThrow();
         var duplicate = new Person(); duplicate.setEmail("same@example.test");
         assertThrows(IllegalStateException.class, () -> transaction(source,
-                () -> write(repository, RepositoryWriteRule.Operation.INSERT, duplicate)));
+                () -> write(repository, TestWriteRule.Operation.INSERT, duplicate)));
         assertEquals(1, repository.findAll("Person", Person.class).size());
         var loaded = repository.require("Person", id, Person.class);
         loaded.setEmail(null);
-        transaction(source, () -> write(repository, RepositoryWriteRule.Operation.UPDATE, loaded));
+        transaction(source, () -> write(repository, TestWriteRule.Operation.UPDATE, loaded));
         assertNull(repository.require("Person", id, Person.class).getEmail());
         var replacement = new Person(); replacement.setEmail("same@example.test");
-        transaction(source, () -> write(repository, RepositoryWriteRule.Operation.INSERT, replacement));
+        transaction(source, () -> write(repository, TestWriteRule.Operation.INSERT, replacement));
         String newId = RepositoryParticipantSnapshots.objectIdentity(replacement, "Person").orElseThrow();
         assertNotEquals(id, newId);
         var reread = repository.require("Holder", holderId, Holder.class);
@@ -98,7 +98,7 @@ public class IndependentEntityStorageTest {
         assertThrows(IllegalStateException.class, () -> transaction(source, () -> {
             var current = repository.require("Person", newId, Person.class);
             current.setEmail("rolled-back@example.test");
-            write(repository, RepositoryWriteRule.Operation.UPDATE, current);
+            write(repository, TestWriteRule.Operation.UPDATE, current);
             throw new IllegalStateException("injected failure");
         }));
         assertEquals("same@example.test", repository.require("Person", newId, Person.class).getEmail());
@@ -107,7 +107,7 @@ public class IndependentEntityStorageTest {
             try (var rows = sql.executeQuery()) { assertTrue(rows.next()); assertNull(rows.getString(1)); }
         }
         var removable = repository.require("Person", newId, Person.class);
-        transaction(source, () -> write(repository, RepositoryWriteRule.Operation.DELETE, removable));
+        transaction(source, () -> write(repository, TestWriteRule.Operation.DELETE, removable));
         assertTrue(repository.find("Person", newId).isEmpty());
         assertTrue(repository.find("Person", id).isPresent());
         assertTrue(repository.find("Holder", holderId).isPresent());

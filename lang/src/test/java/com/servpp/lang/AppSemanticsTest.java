@@ -9208,8 +9208,9 @@ tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); 
         assertEquals("Inventory", write.objectType());
         SppService query = (SppService) domain.getMapsOfClass().get("FindInventory");
         assertEquals("APP_DDL_ROLE_TAKE_PRIMARY_KEY", query.getScopeItem().getRepositoryHydrationRules().get(0).sourceHint());
-        String generated = deductInventory.getService().getPersistenceRuleMethods();
-        assertTrue(generated, generated.contains("\"Inventory\", java.util.List.of(\"@performer:Store.name\", \"@performer:Goods.skuId\")"));
+        String generated = deductInventory.getService().getPersistenceCompletionStatement();
+        assertTrue(generated, generated.contains("RepositoryWrites.performer($sppT, \"Inventory\", \"Store\")"));
+        assertTrue(generated, generated.contains("RepositoryWrites.performer($sppT, \"Inventory\", \"Goods\")"));
     }
 
     @Test

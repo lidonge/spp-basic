@@ -2,9 +2,9 @@ package com.servpp.service.repository;
 
 import java.util.*;
 
-/** Resolve APP flattened column identities without exposing them in SPP. */
-public final class ParticipantStorageKeys {
-    private ParticipantStorageKeys() { }
+/** Test fixture (NGR S3): run-time key path resolution for the catalog-built test tables; the generator resolves them for generated tables. */
+final class TestStorageKeys {
+    private TestStorageKeys() { }
     public static String path(Object value, String key) { return path(value,key,null); }
     public static String path(Object value, String key,com.servpp.service.runtime.AppDdlCatalog catalog) {
         String prefix = value.getClass().getSimpleName() + ".";
