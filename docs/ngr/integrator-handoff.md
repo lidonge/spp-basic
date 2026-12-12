@@ -49,3 +49,14 @@ gone; previous script saved as `~/sppj/ngr-gate.sh.v2`. Each gate run uses its o
 and `<outdir>/m2-qs` (deleted at exit; `NGR_GATE_KEEP_M2=1` keeps them), because concurrent runs sharing one repo
 overwrote each other's appframe.
 
+
+## In flight (integrator v3, 2026-12-12 night)
+
+* s3-predicates merge candidate `0a743499` (ngr/s3-predicates 97906044 on c9bb5933; one conflict in RepositoryTableGenerator,
+  resolved by keeping `RepositoryQueries.generate` and dropping the removed repo-tables.list block). appframe/src/main
+  78,975 lines (c9bb5933: 79,075, -100); reflection-pattern hits 181 in 56 files (unchanged). NOT pushed to ngr/main until the
+  epyc gate passes. Bundle on epyc `/ssd/sppj/work/ngr1.bundle`, checkout `~/sppj/work/ngr-gate-main` at 0a743499, queued as
+  `heavy.sh -- ngr-gate.sh ... /ssd/sppj/work/ngr-int/out-pred` (log `/ssd/sppj/work/ngr-int/gate-pred.log`); all 20 heavy slots were
+  held by other jobs, so it was still waiting for a slot. Gate outputs go under /ssd (root disk rule 12-12).
+* ngr/s3-writes and ngr/s2 (matching spp-distributed commit) not yet delivered (no s3-writes branch on origin; s2 head 75a07c39 is only a main merge).
+* Final S7 deletion + S6 TCC/remote classes: no owner found in plan (no-generic-runtime-plan.md says S7 deletion is last, S6 TCC trim approved as compile-time diagnostics); needs lead assignment.
