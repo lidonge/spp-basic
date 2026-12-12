@@ -1,4 +1,4 @@
-# Collection bindings (APP)
+# Collection and row bindings (APP)
 
 Each S++ collection declaration, for example `BookQueue[] bids ordered by price unique;`, has a default implementation
 (`com.servpp.calc.RingList`, an ordered FIFO ring). APP may bind a collection to another implementation class. The
@@ -23,9 +23,9 @@ bind MarketAccount.fresh : ring;        // the default ring, spelled as before
 | --- | --- | --- |
 | `MonotonicFifoRing` | order key only grows; every insert is an append; a lower key fails with `SPP_COLLECTION_NOT_MONOTONIC` | `capacity` (hint) |
 | `SteppedOrderedMap` | unique decimal key; keys on the grid `low + n*step` are addressed directly, any other key goes to a sorted fallback; correct for any keys | `step`, `low`, `slots` (hints) |
-| `LongColumnStore` | fixed-capacity columns of `long` fields; fails closed with `COLUMN_STORE_FULL` | constructor |
+| `LongColumnStore` | fixed-capacity 64-bit fields with reusable row positions | `columns`, `capacity` for hosted rows (below) |
 
-Each has property tests against the default ring (`appframe` `SppLibCollectionsTest`).
+`SppLibCollectionsTest` checks the collection implementations against the default ring and the column store against a row model.
 
 ## Hosted lane: the static book from bindings
 
@@ -58,8 +58,6 @@ The record of a queue element has 8 words. Fields map to words by type, the same
 Decimals use their 64-bit storage (`decimal ... as long(P,S)`). The rule never refers to a field or business name; `layoutCold`
 is the only per-field hint and is an opaque parameter.
 
-Columnar rows (`hosted.rows.*`) have no binding yet.
-
 ### Entry order (cross-caller round order)
 
 The order in which entries from different callers are applied in one round is not configured anywhere. It is the
@@ -67,3 +65,30 @@ S++ declaration of the bound FIFO: `QueueItem[] items ordered by acceptNo`. The 
 to the request input of the same name (generated unit method `laneAcceptNumber()`), and the host sorts a round by
 that number, then by ticket. There is no accept-time key and no `hosted.lanes.*` field-name key. Lanes are a
 static-book feature; a ring book takes the ordinary path.
+
+## Hosted row bindings
+
+```app
+decimal Position.balance as long(19,10);
+bind Position rows implementation "spp.lib.LongColumnStore" { columns: "balance"; capacity: "4096"; };
+```
+
+Omit the binding to store words directly on each row object. With the binding above,
+the hosted unit creates one store for `Position` and keeps a position on each row.
+`columns` lists distinct, unqualified fields of that type, separated by commas.
+Each field must be a scalar quantum decimal with explicit 64-bit storage. The
+static ladder slot type has its own storage and cannot also bind its rows.
+
+`capacity` counts live positions per type and accepts a positive Java `int`.
+The row holds a `char` position up to capacity 65536 and an `int` above that.
+A full store fails with `PUSH_ROW_COLUMNS_FULL`. Unreachable rows release their
+positions through the hosted cleaner. A reused position starts with every word absent.
+
+Install the provider alongside the row-store API on the host. The class must implement `spp.lib.LongRowStore`, have a public
+`(int capacity)` constructor, and be admitted by the host's bytecode policy.
+The generator emits that constructor and a column handle for each selected field.
+The host uses those handles for atomic transfers, rollback, snapshot and restore.
+
+Existing APP files must replace `hosted.rows.layout`, `hosted.rows.columns` and
+`hosted.rows.capacity` with one binding per type. For the former object layout,
+remove the settings and omit the binding.

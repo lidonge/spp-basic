@@ -194,6 +194,24 @@ public class SppLibCollectionsTest {
         }
     }
 
+    @Test public void boundRowsResetEveryWordToTheAbsentValueOnReuse() {
+        LongRowStore store = new LongColumnStore(1);
+        long absent = Long.MIN_VALUE;
+        long[] balance = store.addColumn(absent);
+        long[] reserved = store.addColumn(absent);
+        int first = store.tryAllocate(absent);
+        assertEquals(0, first);
+        balance[first] = 42;
+        reserved[first] = 11;
+        assertEquals(-1, store.tryAllocate(absent));
+        assertEquals(42, balance[first]);
+        store.release(first);
+        assertEquals(0, store.size());
+        assertEquals(first, store.tryAllocate(absent));
+        assertEquals(absent, balance[first]);
+        assertEquals(absent, reserved[first]);
+    }
+
     @Test public void columnStoreMatchesAMapOfRows() {
         for (long seed = 1; seed <= 20; seed++) {
             var random = new Random(seed);

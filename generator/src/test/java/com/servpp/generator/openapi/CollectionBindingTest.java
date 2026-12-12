@@ -116,6 +116,60 @@ public class CollectionBindingTest {
         }
     }
 
+    private static final String ROWS =
+            "bind Position rows implementation \"spp.lib.LongColumnStore\" { columns: \"balance\"; capacity: \"65536\"; };";
+
+    @Test public void rowBindingInstantiatesTheSelectedStore() throws Exception {
+        Path source = tuned(false);
+        Path app = source.resolve("opexv11.app");
+        String initial = Files.readString(app);
+        assertFalse(hosted(source, temporary.newFolder().toPath()).contains("HostedPushColumns.Table T$"));
+        for (String implementation : List.of("spp.lib.LongColumnStore", "example.OtherRowStore")) {
+            Files.writeString(app, initial + ROWS.replace("spp.lib.LongColumnStore", implementation));
+            String unit = hosted(source, temporary.newFolder().toPath());
+            assertTrue(unit.contains("HostedPushColumns.table(\"Position\", new " + implementation + "(65536))"));
+            assertTrue(unit.contains("char column$"));
+        }
+    }
+
+    @Test public void rowBindingsKeepFieldsAndCapacityLocalToEachType() throws Exception {
+        Path source = tuned(false);
+        Path app = source.resolve("opexv11.app");
+        String items = ROWS.replace("Position", "QueueItem").replace("balance", "qty,claim").replace("65536", "65537");
+        Files.writeString(app, Files.readString(app) + ROWS + items);
+        String unit = hosted(source, temporary.newFolder().toPath());
+        assertTrue(unit.contains("char column$ = (char) T$.allocate(this)"));
+        assertTrue(unit.contains("int column$ = (int) T$.allocate(this)"));
+        for (String field : List.of("balance", "qty", "claim"))
+            assertTrue(unit.contains("T$.column(\"" + field + "\")"));
+    }
+
+    @Test public void invalidRowBindingsAndRemovedKeysAreRejected() throws Exception {
+        Path source = tuned(false);
+        Path app = source.resolve("opexv11.app");
+        String initial = Files.readString(app);
+        String[][] invalid = {
+                {ROWS + ROWS, "Duplicate row binding"},
+                {ROWS.replace("65536", "0"), "positive int capacity"},
+                {ROWS.replace("balance", "balance,balance"), "distinct"},
+                {ROWS.replace("balance", "account"), "scalar 64-bit quantum field"},
+                {ROWS.replace("balance", "missing"), "scalar 64-bit quantum field"},
+                {ROWS.replace("Position", "Missing"), "unknown participant"},
+                {ROWS.replace("columns:", "unknownParam:"), "columns and capacity"},
+                {ROWS.replace("spp.lib.LongColumnStore", "Bad()"), "qualified implementation"},
+                {"hosted.rows.layout = object;", "has been removed"},
+                {ROWS + "hosted.rows.columns = Position.balance;", "has been removed"},
+                {"hosted.rows.capacity = Position : 50;", "has been removed"}
+        };
+        for (String[] example : invalid) {
+            Files.writeString(app, initial + example[0]);
+            var failure = assertThrows(Exception.class, () -> hosted(source, temporary.newFolder().toPath()));
+            var messages = new StringBuilder();
+            for (Throwable error = failure; error != null; error = error.getCause()) messages.append(error).append('\n');
+            assertTrue(example[0] + "\n" + messages, messages.toString().contains(example[1]));
+        }
+    }
+
     @Test public void acceptNumberComesFromTheItemOrderKeyAndNoLaneKeysExist() throws Exception {
         Path source = tuned(true);
         String unit = hosted(source, temporary.newFolder().toPath());

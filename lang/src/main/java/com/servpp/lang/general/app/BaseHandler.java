@@ -87,9 +87,17 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
             var params = new java.util.LinkedHashMap<String, String>();
             for (int i = 0; i < ctx.paramNames.size(); i++)
                 if (params.put(ctx.paramNames.get(i).getText(), normalizeConfigValue(ctx.paramValues.get(i).getText())) != null)
-                    logSppError(ctx, "Duplicate collection parameter " + ctx.paramNames.get(i).getText());
+                    logSppError(ctx, "Duplicate implementation parameter " + ctx.paramNames.get(i).getText());
             var binding = new com.servpp.lang.models.app.RuleBlock.CollectionBinding(
                     normalizeConfigValue(ctx.implementationClass.getText()), params);
+            if (ctx.rowType != null) {
+                try {
+                    getCurrentRuleBlock().bindRows(ctx.rowType.getText(), binding);
+                } catch (IllegalArgumentException error) {
+                    logSppError(ctx, error.getMessage());
+                }
+                return;
+            }
             for (var field : ctx.fields)
                 if (getCurrentRuleBlock().getRingArrays().contains(field.getText())
                         || getCurrentRuleBlock().getCollectionBindings().putIfAbsent(field.getText(), binding) != null)
