@@ -758,8 +758,14 @@ final class TsScenarios {
                     .append("(trx, $player);\n").append(indent).append("}\n");
             return true;
         }
-        ts.append(indent).append("  const $found = await repository_").append(owner).append(".find").append(type)
-                .append("(").append(executor).append(", $player").append(transactional ? ", true" : "").append(");\n");
+        String lookup = "await repository_" + owner + ".find" + type + "(" + executor + ", $player"
+                + (transactional ? ", true" : "") + ")";
+        if (roles.providerFakes() && !owner.equals(domain.getName()))
+            ts.append(indent).append("  const $found = applyProviderFake(").append(quote(domain.getName())).append(", ")
+                    .append(quote(owner + ".find" + type)).append(", true, [{ name: ").append(quote(argument.getParticipantWireName()))
+                    .append(", type: ").append(quote(type)).append(", value: $player, read: model_").append(owner)
+                    .append(".read").append(type).append(" }]) || ").append(lookup).append(";\n");
+        else ts.append(indent).append("  const $found = ").append(lookup).append(";\n");
         if (identities.contains(argument.getName()))
             ts.append(indent).append("  ").append(identityFlag(argument.getName())).append(" = $found;\n");
         ts.append(indent).append("  if ($found) {\n");
