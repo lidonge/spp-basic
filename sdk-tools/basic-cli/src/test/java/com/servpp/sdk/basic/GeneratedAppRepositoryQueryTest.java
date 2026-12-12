@@ -77,7 +77,10 @@ public class GeneratedAppRepositoryQueryTest {
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
 
         var dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()}, getClass().getClassLoader())) {
+        var previousLoader = Thread.currentThread().getContextClassLoader();
+        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()},
+                getClass().getClassLoader())) {
+            Thread.currentThread().setContextClassLoader(loader);
             var raw = (Service) loader.loadClass("com.servpp.generated.records.service.SimplePage").getConstructor().newInstance();
             var cursorClass = loader.loadClass("com.servpp.generated.records.model.Cursor");
             var cursor = cursorClass.getConstructor().newInstance();
@@ -147,11 +150,12 @@ public class GeneratedAppRepositoryQueryTest {
             assertEquals(3, matches.size());
             assertEquals("second", label.invoke(matches.getFirst()));
             assertEquals("fourth", label.invoke(matches.getLast()));
+        } finally {
+            Thread.currentThread().setContextClassLoader(previousLoader);
         }
     }
 
     private static Service service(ClassLoader loader, String name) throws ReflectiveOperationException {
-        return (Service) loader.loadClass("com.servpp.generated.records.service.Simple" + name)
-                .getConstructor().newInstance();
+        return com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("com.servpp.generated.records.service.Simple" + name), com.servpp.service.server.DefaultServiceContainer.getInstance());
     }
 }

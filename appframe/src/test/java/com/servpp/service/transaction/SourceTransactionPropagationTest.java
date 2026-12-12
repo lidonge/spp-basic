@@ -114,7 +114,7 @@ public class SourceTransactionPropagationTest {
     @Test public void pureSagaPlanCommitsPreparedLocalNodesTogether() throws Exception {
         var connections = new ArrayList<java.sql.Connection>();
         var store = new com.servpp.service.repository.JdbcObjectSnapshotStore(dataSource, value -> "{}");
-        var repository = new com.servpp.service.repository.JdbcObjectRepository(store,
+        var repository = new com.servpp.service.repository.TestRepository(store,
                 new com.fasterxml.jackson.databind.ObjectMapper());
         DefaultTransactionManager.getInstance().setQuantumAccessAdapter(new QuantumAccessAdapter() {
             public void executeInAccessScope(Runnable action) { fail("Ordinary Saga writes must use their repository, not the quantum resource"); }
@@ -239,7 +239,7 @@ public class SourceTransactionPropagationTest {
             com.servpp.service.repository.RepositoryWriteRuleProvider {
         private final com.servpp.service.repository.JdbcObjectRepository repository;
         LocalNode(javax.sql.DataSource source) {
-            repository = new com.servpp.service.repository.JdbcObjectRepository(
+            repository = new com.servpp.service.repository.TestRepository(
                     new com.servpp.service.repository.JdbcObjectSnapshotStore(source, value -> "{}"),
                     new com.fasterxml.jackson.databind.ObjectMapper());
         }

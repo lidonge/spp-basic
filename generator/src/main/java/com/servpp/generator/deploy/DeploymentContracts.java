@@ -1,4 +1,4 @@
-package com.servpp.service.runtime;
+package com.servpp.generator.deploy;
 
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 
-/** Validates generated deployment contracts after resolving runtime resource overrides. */
+/** Validates the APP deployment contract at generation time: a violated contract is a compile error, not a start-up failure. */
 public final class DeploymentContracts {
     private DeploymentContracts() { }
 
@@ -129,19 +129,19 @@ public final class DeploymentContracts {
         String prefix = root + "config.";
         for (String key : physical.stringPropertyNames())
             if (key.startsWith(prefix)) config.put(key.substring(prefix.length()),
-                    PhysicalRuntimeCatalog.resolveConfigValue(physical.getProperty(key)));
+                    physical.getProperty(key));
         String identity = capability.get().coordinatorIdentity(config);
         return identity == null ? "" : identity;
     }
 
-    static boolean usesCrossDomainQuantumTransfer(Map<String, Properties> domains) {
+    public static boolean usesCrossDomainQuantumTransfer(Map<String, Properties> domains) {
         return domains.entrySet().stream().anyMatch(domain -> Boolean.parseBoolean(
                 domain.getValue().getProperty("domain." + domain.getKey() + ".crossDomainQuantumTransfer")));
     }
 
     private static String identity(Properties values, String prefix) {
         String url = value(values, prefix + "datasourceUrl", "");
-        if (url.isBlank() || url.contains("${")) throw new IllegalStateException("APP_DATASOURCE_IDENTITY_REQUIRED");
+        if (url.isBlank()) throw new IllegalStateException("APP_DATASOURCE_IDENTITY_REQUIRED");
         String user=value(values,prefix+"username",value(values,prefix+"user",""));
         String password=value(values,prefix+"password","");
         String credentials;
@@ -153,7 +153,8 @@ public final class DeploymentContracts {
                 + value(values, prefix + "driverClassName", "")+"|"+credentials;
     }
     private static String value(Properties values, String key, String defaultValue) {
-        return PhysicalRuntimeCatalog.resolveConfigValue(values.getProperty(key, defaultValue));
+        // Placeholders such as ${jdbc.url} are run-time PHY values: two domains agree when they name the same value text.
+        return values.getProperty(key, defaultValue);
     }
     private static Set<String> list(Properties values, String key) {
         Set<String> result = new LinkedHashSet<>();

@@ -1,8 +1,7 @@
 package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
@@ -59,8 +58,8 @@ public class OrderingComparisonGenerationTest {
             var source = new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver",
                     "jdbc:h2:mem:ordering;DB_CLOSE_DELAY=-1", null, null);
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "rankings");
+            var runtime = GeneratedApp.boot(source, mapper);
+            runtime.install("rankings");
             var requestType = Class.forName("generated.ordering.model.RunRequest");
             var row = new HashMap<String, Object>();
             row.put("code", "A");
@@ -68,7 +67,7 @@ public class OrderingComparisonGenerationTest {
             row.put("missing", null);
             row.put("scenarioOrder", false);
             var request = mapper.convertValue(Map.of("row", row), requestType);
-            runtime.executeGeneratedService("ordering.run", request);
+            runtime.execute("ordering.run", request);
             var result = mapper.valueToTree(request).path("row");
             assertTrue(result.toString(), result.path("ordered").asBoolean());
             assertEquals(args[0].equals("binary"), result.path("serviceOrder").asBoolean());

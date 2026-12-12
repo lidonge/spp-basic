@@ -41,7 +41,7 @@ public class QuantumParticipantSnapshotTest {
                 "jdbc:h2:mem:external_quantum_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null);
         var ledger = new JdbcQuantumJournalStore(source);
         var store = new JdbcObjectSnapshotStore(source, ParticipantSnapshotJson::encode);
-        var repository = new JdbcObjectRepository(store, new ObjectMapper())
+        var repository = new TestRepository(store, new ObjectMapper())
                 .useAppDdlCatalog(AppDdlCatalog.fromProperties(mapping));
         repository.useQuantumFacts(ledger, List.of("Account.balance"));
         try (var connection = source.getConnection(); var statement = connection.createStatement()) {

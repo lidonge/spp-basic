@@ -12,9 +12,7 @@ import com.example.cv1.provider.model.TillOpening;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.BusinessChecks;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
-import com.servpp.service.server.DefaultServiceContainer;
+import com.servpp.service.test.GeneratedApp;
 import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -24,13 +22,12 @@ public class ComposeTest {
     public static void main(String[] args) throws Exception {
         String url = "jdbc:h2:mem:cv1";
         var source = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        var services = DefaultServiceContainer.getInstance();
-        services.clear();
+        GeneratedApp.reset();
         try (var db = DriverManager.getConnection(url)) {
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source,
-                    new ObjectMapper().findAndRegisterModules(), ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "compose");
-            runtime.executeGeneratedService("provider.openTill", new OpenTillRequest()
+            var runtime = GeneratedApp.boot(source,
+                    new ObjectMapper().findAndRegisterModules());
+            runtime.install("compose");
+            runtime.execute("provider.openTill", new OpenTillRequest()
                     .tillOpening(new TillOpening().receiptNumber("R"))
                     .custodyTill(new CustodyTill().cash(new BigDecimal("20"))));
 
@@ -63,16 +60,16 @@ public class ComposeTest {
                 }
             }
         } finally {
-            services.clear();
+            GeneratedApp.reset();
         }
     }
 
-    private static void confirm(LocalGeneratedServiceRuntime runtime) {
+    private static void confirm(GeneratedApp runtime) {
         confirm(runtime, "10", "10");
     }
 
-    private static void confirm(LocalGeneratedServiceRuntime runtime, String amount, String funding) {
-        runtime.executeGeneratedService("client.confirm", request(amount, funding));
+    private static void confirm(GeneratedApp runtime, String amount, String funding) {
+        runtime.execute("client.confirm", request(amount, funding));
     }
 
     private static ConfirmRequest request(String amount, String funding) {
@@ -82,24 +79,24 @@ public class ComposeTest {
                 .intake(new Intake().cash(new BigDecimal(funding))).accepted(new Accepted());
     }
 
-    private static void verifyMissingPerformer(LocalGeneratedServiceRuntime runtime, Connection db) throws Exception {
+    private static void verifyMissingPerformer(GeneratedApp runtime, Connection db) throws Exception {
         var mapper = new ObjectMapper();
         // The additional serial entry points use the same participants as confirm.
         com.fasterxml.jackson.databind.JsonNode json = mapper.valueToTree(request("10", "10"));
         var absentRequest = mapper.treeToValue(json, Class.forName("com.example.cv1.client.model.ConfirmAbsentRequest"));
         var absent = assertThrows(RuntimeException.class,
-                () -> runtime.executeGeneratedService("client.confirmAbsent", absentRequest));
+                () -> runtime.execute("client.confirmAbsent", absentRequest));
         assertTrue(absent.toString(), absent.getMessage().contains("QUANTUM_PLAY_POSITION_NOT_FOUND"));
         assertDatabase(db, false);
 
         var skippedRequest = mapper.treeToValue(json, Class.forName("com.example.cv1.client.model.ConfirmSkippedRequest"));
-        runtime.executeGeneratedService("client.confirmSkipped", skippedRequest);
+        runtime.execute("client.confirmSkipped", skippedRequest);
         assertEquals("PARTICIPANT_NOT_IDENTIFIED", BusinessChecks.scenarioResult().code());
         assertDatabase(db, false);
 
         var noMovementRequest = mapper.treeToValue(json, Class.forName("com.example.cv1.client.model.ConfirmNoMovementRequest"));
         var noMovement = assertThrows(RuntimeException.class,
-                () -> runtime.executeGeneratedService("client.confirmNoMovement", noMovementRequest));
+                () -> runtime.execute("client.confirmNoMovement", noMovementRequest));
         assertEquals("QUANTUM_TRANSFER_NOT_APPLIED", noMovement.getMessage());
         assertDatabase(db, false);
     }

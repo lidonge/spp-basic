@@ -3168,7 +3168,7 @@ public class JdbcObjectSnapshotStoreTest {
         dataSource.setURL(repositoryUrl);
         ObjectMapper objectMapper = new ObjectMapper();
         JdbcObjectSnapshotStore snapshotStore = new JdbcObjectSnapshotStore(dataSource, value -> writeJson(value));
-        JdbcObjectRepository repository = new JdbcObjectRepository(snapshotStore, objectMapper);
+        JdbcObjectRepository repository = new TestRepository(snapshotStore, objectMapper);
         LocalGeneratedServiceRuntime runtime = new LocalGeneratedServiceRuntime(
                 LocalPhysicalRuntime.jdbc(dataSource),
                 new GeneratedServiceRuntime(snapshotStore, repository, type -> null));
@@ -4611,265 +4611,6 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals("entity", hydrated.name);
     }
 
-    @Test
-    public void physicalJdbcObjectRepositoryCreatesAppDdlTablesWhenEnabled() throws Exception {
-        String repositoryUrl = "jdbc:h2:mem:runtime-app-ddl-object-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1";
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("repositories=objectStore\n"
-                        + "repository.objectStore.adapter=jdbcObjectRepository\n"
-                        + "repository.objectStore.config.datasourceUrl=" + repositoryUrl + "\n"
-                        + "repository.objectStore.config.driverClassName=org.h2.Driver\n"
-                        + "repository.objectStore.config.table=spp_business_object\n"
-                        + "repository.objectStore.config.appDdlTables=true\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        runtime.loadAppDdlCatalog(new ByteArrayInputStream(
-                ("tables=PRODUCT,GOODS,INVENTORY,ORDER_HEADER\n"
-                        + "table.PRODUCT.category=entities\n"
-                        + "table.PRODUCT.businessType=Product\n"
-                        + "table.PRODUCT.columns=productId,name\n"
-                        + "table.PRODUCT.primaryKeys=productId\n"
-                        + "table.PRODUCT.indexes=name\n"
-                        + "table.PRODUCT.column.productId.type=VARCHAR\n"
-                        + "table.PRODUCT.column.productId.precision=64\n"
-                        + "table.PRODUCT.column.productId.scale=0\n"
-                        + "table.PRODUCT.column.productId.nullable=false\n"
-                        + "table.PRODUCT.column.name.type=VARCHAR\n"
-                        + "table.PRODUCT.column.name.precision=255\n"
-                        + "table.PRODUCT.column.name.scale=0\n"
-                        + "table.PRODUCT.column.name.nullable=true\n"
-                        + "table.GOODS.category=roles\n"
-                        + "table.GOODS.businessType=Goods\n"
-                        + "table.GOODS.columns=skuId,product_productid,salePrice\n"
-                        + "table.GOODS.primaryKeys=skuId\n"
-                        + "table.GOODS.indexNames=goodsByProduct\n"
-                        + "table.GOODS.index.goodsByProduct.paths=Goods.product.productId\n"
-                        + "table.GOODS.column.skuId.type=VARCHAR\n"
-                        + "table.GOODS.column.skuId.precision=64\n"
-                        + "table.GOODS.column.skuId.scale=0\n"
-                        + "table.GOODS.column.skuId.nullable=false\n"
-                        + "table.GOODS.column.product_productid.type=VARCHAR\n"
-                        + "table.GOODS.column.product_productid.precision=64\n"
-                        + "table.GOODS.column.product_productid.scale=0\n"
-                        + "table.GOODS.column.product_productid.nullable=false\n"
-                        + "table.GOODS.column.salePrice.type=DOUBLE\n"
-                        + "table.GOODS.column.salePrice.precision=0\n"
-                        + "table.GOODS.column.salePrice.scale=0\n"
-                        + "table.GOODS.column.salePrice.nullable=true\n"
-                        + "table.INVENTORY.category=roles\n"
-                        + "table.INVENTORY.businessType=Inventory\n"
-                        + "table.INVENTORY.columns=store_name,goods_skuid,availableQty,safeQty,lockedQty\n"
-                        + "table.INVENTORY.primaryKeys=store_name,goods_skuid\n"
-                        + "table.INVENTORY.indexNames=inventoryByGoods,inventoryByStoreGoods\n"
-                        + "table.INVENTORY.index.inventoryByGoods.paths=Inventory.goods.skuId\n"
-                        + "table.INVENTORY.index.inventoryByStoreGoods.paths=Inventory.store.name,Inventory.goods.skuId\n"
-                        + "table.INVENTORY.column.store_name.type=VARCHAR\n"
-                        + "table.INVENTORY.column.store_name.precision=64\n"
-                        + "table.INVENTORY.column.store_name.scale=0\n"
-                        + "table.INVENTORY.column.store_name.nullable=false\n"
-                        + "table.INVENTORY.column.goods_skuid.type=VARCHAR\n"
-                        + "table.INVENTORY.column.goods_skuid.precision=64\n"
-                        + "table.INVENTORY.column.goods_skuid.scale=0\n"
-                        + "table.INVENTORY.column.goods_skuid.nullable=false\n"
-                        + "table.INVENTORY.column.availableQty.type=INTEGER\n"
-                        + "table.INVENTORY.column.availableQty.precision=0\n"
-                        + "table.INVENTORY.column.availableQty.scale=0\n"
-                        + "table.INVENTORY.column.availableQty.nullable=true\n"
-                        + "table.INVENTORY.column.safeQty.type=INTEGER\n"
-                        + "table.INVENTORY.column.safeQty.precision=0\n"
-                        + "table.INVENTORY.column.safeQty.scale=0\n"
-                        + "table.INVENTORY.column.safeQty.nullable=true\n"
-                        + "table.INVENTORY.column.lockedQty.type=INTEGER\n"
-                        + "table.INVENTORY.column.lockedQty.precision=0\n"
-                        + "table.INVENTORY.column.lockedQty.scale=0\n"
-                        + "table.INVENTORY.column.lockedQty.nullable=true\n"
-                        + "table.INVENTORY.column.lockedQty.objectBacked=false\n"
-                        + "table.ORDER_HEADER.category=contracts\n"
-                        + "table.ORDER_HEADER.businessType=OrderHeader\n"
-                        + "table.ORDER_HEADER.columns=orderId,orderNo,status\n"
-                        + "table.ORDER_HEADER.primaryKeys=orderId\n"
-                        + "table.ORDER_HEADER.indexNames=orderByOrderNo\n"
-                        + "table.ORDER_HEADER.index.orderByOrderNo.paths=orderNo\n"
-                        + "table.ORDER_HEADER.column.orderId.type=VARCHAR\n"
-                        + "table.ORDER_HEADER.column.orderId.precision=64\n"
-                        + "table.ORDER_HEADER.column.orderId.scale=0\n"
-                        + "table.ORDER_HEADER.column.orderId.nullable=false\n"
-                        + "table.ORDER_HEADER.column.orderId.objectBacked=false\n"
-                        + "table.ORDER_HEADER.column.orderNo.type=VARCHAR\n"
-                        + "table.ORDER_HEADER.column.orderNo.precision=64\n"
-                        + "table.ORDER_HEADER.column.orderNo.scale=0\n"
-                        + "table.ORDER_HEADER.column.orderNo.nullable=false\n"
-                        + "table.ORDER_HEADER.column.orderNo.objectBacked=false\n"
-                        + "table.ORDER_HEADER.column.status.type=VARCHAR\n"
-                        + "table.ORDER_HEADER.column.status.precision=32\n"
-                        + "table.ORDER_HEADER.column.status.scale=0\n"
-                        + "table.ORDER_HEADER.column.status.nullable=true\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices(List.of(new ReserveSnapshotService()));
-
-        assertTrue(catalog.repositoryAdapterValidationErrors().toString(),
-                catalog.repositoryAdapterValidationErrors().isEmpty());
-        assertTrue(tableExists(repositoryUrl, "PRODUCT"));
-        assertTrue(tableExists(repositoryUrl, "GOODS"));
-        assertTrue(tableExists(repositoryUrl, "INVENTORY"));
-        assertTrue(tableExists(repositoryUrl, "ORDER_HEADER"));
-        assertTrue(tableExists(repositoryUrl, "spp_business_object"));
-        assertTrue(columnExists(repositoryUrl, "PRODUCT", "productId"));
-        assertTrue(columnExists(repositoryUrl, "GOODS", "product_productid"));
-        assertTrue(columnExists(repositoryUrl, "INVENTORY", "goods_skuid"));
-        assertTrue(columnExists(repositoryUrl, "INVENTORY", "lockedQty"));
-        assertTrue(columnExists(repositoryUrl, "ORDER_HEADER", "orderId"));
-        assertTrue(indexExists(repositoryUrl, "GOODS", "GOODS_GOODSBYPRODUCT"));
-        assertTrue(indexExists(repositoryUrl, "INVENTORY", "INVENTORY_INVENTORYBYGOODS"));
-        assertTrue(indexExists(repositoryUrl, "INVENTORY", "INVENTORY_INVENTORYBYSTOREGOODS"));
-        assertTrue(indexExists(repositoryUrl, "ORDER_HEADER", "ORDER_HEADER_ORDERBYORDERNO"));
-        assertTrue(indexExists(repositoryUrl, "PRODUCT", "PRODUCT_IDX_NAME"));
-
-        JdbcObjectRepository repository = (JdbcObjectRepository) runtime.getRepository();
-        assertTrue(repository.isAppDdlCatalogEnabled());
-
-        AppDdlProduct product = new AppDdlProduct();
-        product.productId = "P-100";
-        product.name = "Demo Product";
-        repository.save("Product", product.productId, product);
-
-        AppDdlGoods goods = new AppDdlGoods();
-        goods.skuId = "SKU-100";
-        goods.product = product;
-        goods.salePrice = 19.5D;
-        repository.save("Goods", goods.skuId, goods);
-
-        AppDdlGoods secondGoods = new AppDdlGoods();
-        secondGoods.skuId = "SKU-200";
-        secondGoods.product = product;
-        secondGoods.salePrice = 29.5D;
-        repository.save("Goods", secondGoods.skuId, secondGoods);
-
-        AppDdlInventory inventory = new AppDdlInventory();
-        inventory.store = new AppDdlStore();
-        inventory.store.name = "Main Store";
-        inventory.goods = goods;
-        inventory.availableQty = 20;
-        inventory.safeQty = 3;
-        repository.save("Inventory", goods.skuId, inventory);
-
-        AppDdlOrderHeader order = new AppDdlOrderHeader();
-        order.orderNo = "SO-100";
-        order.status = "Created";
-        repository.save("OrderHeader", "ORDER-100", order);
-
-        assertEquals("Demo Product",
-                queryString(repositoryUrl, "select name from PRODUCT where productId = 'P-100'"));
-        assertEquals("P-100",
-                queryString(repositoryUrl, "select product_productid from GOODS where skuId = 'SKU-100'"));
-        assertEquals("Main Store",
-                queryString(repositoryUrl, "select store_name from INVENTORY where goods_skuid = 'SKU-100'"));
-        assertEquals("ORDER-100",
-                queryString(repositoryUrl, "select orderId from ORDER_HEADER where orderNo = 'SO-100'"));
-        repository.adjustAppDdlPlatformColumn("Inventory", inventory, "lockedQty", BigDecimal.valueOf(2));
-        assertEquals(2,
-                queryInt(repositoryUrl, "select lockedQty from INVENTORY where goods_skuid = 'SKU-100'"));
-        assertEquals(2, ((Number) repository.readAppDdlPlatformColumn("Inventory", inventory, "lockedQty")
-                .orElseThrow()).intValue());
-        repository.save("Inventory", goods.skuId, inventory);
-        assertEquals(2,
-                queryInt(repositoryUrl, "select lockedQty from INVENTORY where goods_skuid = 'SKU-100'"));
-        assertEquals(2, ((Number) repository.readAppDdlPlatformColumn("Inventory", inventory, "lockedQty")
-                .orElseThrow()).intValue());
-
-        List<AppDdlGoods> listedGoods = repository.findAll("Goods", AppDdlGoods.class);
-        assertEquals(2, listedGoods.size());
-        assertEquals("SKU-100", listedGoods.get(0).skuId);
-        assertEquals("SKU-200", listedGoods.get(1).skuId);
-
-        List<AppDdlGoods> listedGoodsByProduct =
-                repository.findBy("Goods", "product.productId", "P-100", AppDdlGoods.class);
-        assertEquals(2, listedGoodsByProduct.size());
-        assertEquals("SKU-100", listedGoodsByProduct.get(0).skuId);
-        assertEquals("SKU-200", listedGoodsByProduct.get(1).skuId);
-
-        List<AppDdlGoods> listedGoodsBySku =
-                repository.findBy("Goods", "skuId", "SKU-100", AppDdlGoods.class);
-        assertEquals(1, listedGoodsBySku.size());
-        assertEquals("SKU-100", listedGoodsBySku.get(0).skuId);
-
-        List<AppDdlInventory> listedInventoryByStoreGoods = repository.findBy("Inventory",
-                List.of("store.name", "goods.skuId"), List.of("Main Store", "SKU-100"), AppDdlInventory.class);
-        assertEquals(1, listedInventoryByStoreGoods.size());
-        assertEquals("Main Store", listedInventoryByStoreGoods.get(0).store.name);
-        assertEquals("SKU-100", listedInventoryByStoreGoods.get(0).goods.skuId);
-        assertEquals(Integer.valueOf(3), listedInventoryByStoreGoods.get(0).safeQty);
-
-        executeUpdate(repositoryUrl, "update PRODUCT set name = 'Typed Product' where productId = 'P-100'");
-        AppDdlProduct foundProductWithSnapshot = repository.find("Product", "P-100", AppDdlProduct.class)
-                .orElseThrow();
-        assertEquals("P-100", foundProductWithSnapshot.productId);
-        assertEquals("Typed Product", foundProductWithSnapshot.name);
-
-        runtime.getSnapshotStore().clear();
-
-        AppDdlProduct foundProduct = repository.find("Product", "P-100", AppDdlProduct.class).orElseThrow();
-        assertEquals("P-100", foundProduct.productId);
-        assertEquals("Typed Product", foundProduct.name);
-
-        AppDdlOrderHeader foundOrder = repository.require("OrderHeader", "ORDER-100", AppDdlOrderHeader.class);
-        assertEquals("SO-100", foundOrder.orderNo);
-        assertEquals("Created", foundOrder.status);
-        assertEquals("ORDER-100",
-                queryString(repositoryUrl, "select orderId from ORDER_HEADER where orderNo = 'SO-100'"));
-
-        AppDdlProduct hydratedProduct = new AppDdlProduct();
-        repository.hydrate("Product", "P-100", hydratedProduct);
-        assertEquals("P-100", hydratedProduct.productId);
-        assertEquals("Typed Product", hydratedProduct.name);
-
-        AppDdlGoods hydratedGoods = new AppDdlGoods();
-        repository.hydrate("Goods", "SKU-100", hydratedGoods);
-        assertEquals("SKU-100", hydratedGoods.skuId);
-        assertEquals("P-100", hydratedGoods.product.productId);
-        assertEquals(19.5D, hydratedGoods.salePrice, 0.001D);
-
-        AppDdlInventory hydratedInventory = new AppDdlInventory();
-        hydratedInventory.goods = new AppDdlGoods();
-        hydratedInventory.goods.skuId = "SKU-100";
-        repository.hydrate("Inventory", "SKU-100", hydratedInventory);
-        assertEquals("Main Store", hydratedInventory.store.name);
-        assertEquals("SKU-100", hydratedInventory.goods.skuId);
-        assertEquals(3, hydratedInventory.safeQty.intValue());
-
-        AppDdlInventory branchInventory = new AppDdlInventory();
-        branchInventory.store = new AppDdlStore();
-        branchInventory.store.name = "Branch Store";
-        branchInventory.goods = goods;
-        branchInventory.availableQty = 9;
-        branchInventory.safeQty = 1;
-        repository.save("Inventory", CompositeObjectId.encode(List.of("Branch Store", goods.skuId)),
-                branchInventory);
-
-        AppDdlInventory ambiguousInventory = new AppDdlInventory();
-        ambiguousInventory.goods = new AppDdlGoods();
-        ambiguousInventory.goods.skuId = "SKU-100";
-        IllegalStateException ambiguous = assertThrows(IllegalStateException.class,
-                () -> repository.hydrate("Inventory", "SKU-100", ambiguousInventory));
-        assertTrue(ambiguous.getMessage(), ambiguous.getMessage()
-                .contains("APP DDL table INVENTORY has multiple rows for [goods_skuid]."));
-
-        AppDdlInventory hydratedByCompositeId = new AppDdlInventory();
-        repository.hydrate("Inventory",
-                CompositeObjectId.encode(List.of("Main Store", "SKU-100")),
-                hydratedByCompositeId);
-        assertEquals("Main Store", hydratedByCompositeId.store.name);
-        assertEquals("SKU-100", hydratedByCompositeId.goods.skuId);
-        assertEquals(3, hydratedByCompositeId.safeQty.intValue());
-
-        AppDdlOrderHeader hydratedOrder = new AppDdlOrderHeader();
-        repository.hydrate("OrderHeader", "ORDER-100", hydratedOrder);
-        assertEquals("SO-100", hydratedOrder.orderNo);
-        assertEquals("Created", hydratedOrder.status);
-    }
 
     @Test
     public void physicalJdbcObjectRepositoryKeepsRolePerformersInAppDdlPlatformColumns() throws Exception {
@@ -4883,7 +4624,7 @@ public class JdbcObjectSnapshotStoreTest {
         ObjectMapper objectMapper = new ObjectMapper();
         JdbcObjectSnapshotStore snapshotStore = new JdbcObjectSnapshotStore(dataSource,
                 value -> writeJson(value));
-        JdbcObjectRepository repository = new JdbcObjectRepository(snapshotStore, objectMapper)
+        JdbcObjectRepository repository = new TestRepository(snapshotStore, objectMapper)
                 .useAppDdlCatalog(catalog);
 
         AppDdlRoleOnlyGoods goods = new AppDdlRoleOnlyGoods();
@@ -4960,7 +4701,7 @@ public class JdbcObjectSnapshotStoreTest {
         ObjectMapper objectMapper = new ObjectMapper();
         JdbcObjectSnapshotStore snapshotStore = new JdbcObjectSnapshotStore(dataSource,
                 value -> writeJson(value));
-        JdbcObjectRepository repository = new JdbcObjectRepository(snapshotStore, objectMapper)
+        JdbcObjectRepository repository = new TestRepository(snapshotStore, objectMapper)
                 .useAppDdlCatalog(catalog);
         JdbcTccReservationStore reservationStore = new JdbcTccReservationStore(dataSource);
         GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(snapshotStore, repository, type -> null)
@@ -5036,7 +4777,7 @@ public class JdbcObjectSnapshotStoreTest {
         ObjectMapper objectMapper = new ObjectMapper();
         JdbcObjectSnapshotStore snapshotStore = new JdbcObjectSnapshotStore(dataSource,
                 value -> writeJson(value));
-        JdbcObjectRepository repository = new JdbcObjectRepository(snapshotStore, objectMapper)
+        JdbcObjectRepository repository = new TestRepository(snapshotStore, objectMapper)
                 .useAppDdlCatalog(catalog);
         JdbcTccReservationStore reservationStore = new JdbcTccReservationStore(dataSource);
 
@@ -5098,7 +4839,7 @@ public class JdbcObjectSnapshotStoreTest {
         ObjectMapper objectMapper = new ObjectMapper();
         JdbcObjectSnapshotStore snapshotStore = new JdbcObjectSnapshotStore(dataSource,
                 value -> writeJson(value));
-        JdbcObjectRepository repository = new JdbcObjectRepository(snapshotStore, objectMapper)
+        JdbcObjectRepository repository = new TestRepository(snapshotStore, objectMapper)
                 .useAppDdlCatalog(catalog);
         GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(snapshotStore, repository, type -> null)
                 .resolveRepositoryRoleIdentities((roleType, arguments) -> {
@@ -6767,68 +6508,6 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals("repository-Alice", response.name());
     }
 
-    @Test
-    public void physicalCatalogObjectRepositoryRemoteAdapterReadsAppDdlTables() {
-        String repositoryUrl = "jdbc:h2:mem:remote-app-ddl-object-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1";
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("repositories=objectStore\n"
-                        + "repository.objectStore.adapter=jdbcObjectRepository\n"
-                        + "repository.objectStore.config.datasourceUrl=" + repositoryUrl + "\n"
-                        + "repository.objectStore.config.driverClassName=org.h2.Driver\n"
-                        + "repository.objectStore.config.table=spp_business_object\n"
-                        + "repository.objectStore.config.appDdlTables=true\n"
-                        + "remoteServices=remoteMutableSnapshotQuery\n"
-                        + "remote.remoteMutableSnapshotQuery.adapter=objectRepositoryRemote\n"
-                        + "remote.remoteMutableSnapshotQuery.config.repository=objectStore\n"
-                        + "remote.remoteMutableSnapshotQuery.config.objectType=SnapshotObject\n"
-                        + "remote.remoteMutableSnapshotQuery.config.objectIdPath=id\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        runtime.loadAppDdlCatalog(new ByteArrayInputStream(
-                ("tables=SNAPSHOT_OBJECT\n"
-                        + "table.SNAPSHOT_OBJECT.category=entities\n"
-                        + "table.SNAPSHOT_OBJECT.businessType=SnapshotObject\n"
-                        + "table.SNAPSHOT_OBJECT.columns=id,name\n"
-                        + "table.SNAPSHOT_OBJECT.primaryKeys=id\n"
-                        + "table.SNAPSHOT_OBJECT.column.id.type=VARCHAR\n"
-                        + "table.SNAPSHOT_OBJECT.column.id.precision=64\n"
-                        + "table.SNAPSHOT_OBJECT.column.id.scale=0\n"
-                        + "table.SNAPSHOT_OBJECT.column.id.nullable=false\n"
-                        + "table.SNAPSHOT_OBJECT.column.name.type=VARCHAR\n"
-                        + "table.SNAPSHOT_OBJECT.column.name.precision=80\n"
-                        + "table.SNAPSHOT_OBJECT.column.name.scale=0\n"
-                        + "table.SNAPSHOT_OBJECT.column.name.nullable=true\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(("remoteMutableSnapshotQuery="
-                        + RemoteMutableSnapshotQueryService.class.getName() + "\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-
-        MutableSnapshotObject stored = new MutableSnapshotObject();
-        stored.id = "C-REMOTE-DDL";
-        stored.name = "typed-Alice";
-        runtime.getRepository().save("SnapshotObject", stored.id, stored);
-        runtime.getSnapshotStore().clear();
-
-        GeneratedServiceCatalog catalog = runtime.catalogGeneratedServices();
-
-        assertTrue(catalog.repositoryAdapterValidationErrors().toString(),
-                catalog.repositoryAdapterValidationErrors().isEmpty());
-        assertTrue(catalog.remoteServiceValidationErrors().toString(),
-                catalog.remoteServiceValidationErrors().isEmpty());
-        runtime.requireValidGeneratedServiceDeployment();
-
-        RemoteMutableSnapshotQuery query = (RemoteMutableSnapshotQuery) DefaultServiceContainer.getInstance()
-                .getService("remoteMutableSnapshotQuery");
-        MutableSnapshotObject request = new MutableSnapshotObject();
-        request.id = "C-REMOTE-DDL";
-        request.name = "ignored";
-        MutableSnapshotObject response = query.queryRemote(request);
-
-        assertEquals("C-REMOTE-DDL", response.id);
-        assertEquals("typed-Alice", response.name);
-    }
 
     @Test
     public void physicalCatalogObjectRepositoryRemoteAdapterExecutesCollectionRemoteService() {

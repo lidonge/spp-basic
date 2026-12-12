@@ -11,10 +11,8 @@ public class BankDepositIdempotencyTest {
     }
     private JsonNode remote(BankDepositTestSupport demo, String service, Map<String,?> input, String caller, String serial) throws Exception {
         Object request = demo.request(service,input);
-        demo.runtime.install();
-        com.servpp.service.runtime.BusinessChecks.restoreScenarioResult(null);
-        com.servpp.service.runtime.RemoteServiceIngress.execute(
-                com.servpp.service.server.DefaultServiceContainer.getInstance().getService("bankdeposit",service),request,caller,serial);
+                com.servpp.service.runtime.BusinessChecks.restoreScenarioResult(null);
+        demo.runtime.ingress("bankdeposit." + service,request,caller,serial);
         var checked = com.servpp.service.runtime.BusinessChecks.scenarioResult();
         if (!checked.passed()) throw new IllegalStateException(checked.code());
         return demo.mapper.valueToTree(request);

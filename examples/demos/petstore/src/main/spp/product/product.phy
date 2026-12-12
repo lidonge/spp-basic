@@ -1,6 +1,7 @@
 domain product;
 
 phy {
+    config testHooks = "on";
     config executionTrace = "${spp.petstore.trace:off}";
 
     numeric {

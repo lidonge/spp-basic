@@ -41,7 +41,7 @@ public class ScenarioCompensationSemanticsTest {
         var errors = domain.validateAppDeclarations();
         assertTrue(errors.toString(), errors.isEmpty());
         var node = (SppService) domain.getSppClass("Node");
-        assertTrue(node.getCompensationServiceNamesMethod().contains("recover"));
+        assertEquals(List.of("recover"), node.getScopeItem().getCompensationServiceNames());
         assertEquals(List.of("node"), ((SppService) domain.getSppClass("Workflow")).getSagaTransactionCallServiceNames());
     }
     @Test public void recoveryCannotDelegateToAnotherScenario() throws Exception {

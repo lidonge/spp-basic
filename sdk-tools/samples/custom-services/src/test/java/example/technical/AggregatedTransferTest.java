@@ -4,9 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.repository.CompositeObjectId;
 import com.servpp.service.runtime.BusinessChecks;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
-import com.servpp.service.server.DefaultServiceContainer;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.transaction.DeclaredTransactionContext;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import com.servpp.service.transaction.TransactionMode;
@@ -30,13 +28,12 @@ public class AggregatedTransferTest {
         String property = "spp.basic-ledger.datasource-url";
         String previous = System.getProperty(property, url);
         var source = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        var container = DefaultServiceContainer.getInstance();
-        container.clear();
+        GeneratedApp.reset();
         try {
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source,
-                    new ObjectMapper().findAndRegisterModules(), ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "basicLedger");
-            var journal = runtime.getQuantumJournalStore();
+            var runtime = GeneratedApp.boot(source,
+                    new ObjectMapper().findAndRegisterModules());
+            runtime.install("basicLedger");
+            var journal = runtime.journal();
             seed(journal, "Position.outstanding", key("A"), "2");
             seed(journal, "Position.outstanding", key("B"), "0");
             seed(journal, "Hold.reserved", "H1", "4");
@@ -50,7 +47,7 @@ public class AggregatedTransferTest {
                     hold("H2", "A", 2),
                     hold("H3", "B", 1),
                     hold("SKIP", "B", 0))));
-            runtime.executeGeneratedService("positions.distributeHolds", request);
+            runtime.execute("positions.distributeHolds", request);
             expect(journal, "Position.outstanding", key("A"), "4");
             expect(journal, "Position.outstanding", key("B"), "4");
             expect(journal, "Hold.reserved", "H1", "1");
@@ -67,7 +64,7 @@ public class AggregatedTransferTest {
                     .reduce(BigDecimal.ZERO, BigDecimal::add).signum());
 
             request.setHolds(new ArrayList<>(List.of(hold("SKIP", "B", 0))));
-            runtime.executeGeneratedService("positions.distributeHolds", request);
+            runtime.execute("positions.distributeHolds", request);
             expect(journal, "Position.outstanding", key("A"), "4");
             expect(journal, "Hold.reserved", "SKIP", "4");
 
@@ -75,12 +72,12 @@ public class AggregatedTransferTest {
             funding.setPosition(position("A"));
             funding.setHoldPayout(new example.generated.positions.model.HoldPayout().minimumAvailable(BigDecimal.ZERO));
             funding.setHolds(new ArrayList<>(List.of(hold("H1", "B", 2), hold("H2", "A", 1))));
-            runtime.executeGeneratedService("positions.fundExistingHolds", funding);
+            runtime.execute("positions.fundExistingHolds", funding);
             expect(journal, "Position.outstanding", key("A"), "1");
             expect(journal, "Hold.reserved", "H1", "3");
             expect(journal, "Hold.reserved", "H2", "3");
         } finally {
-            container.clear();
+            GeneratedApp.reset();
             if (previous == null) System.clearProperty(property);
             else System.setProperty(property, previous);
         }
@@ -91,35 +88,34 @@ public class AggregatedTransferTest {
         String property = "spp.basic-ledger.datasource-url";
         String previous = System.getProperty(property, url);
         var source = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        var container = DefaultServiceContainer.getInstance();
-        container.clear();
+        GeneratedApp.reset();
         try {
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source,
-                    new ObjectMapper().findAndRegisterModules(), ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "basicLedger");
-            var repository = runtime.getRepository();
+            var runtime = GeneratedApp.boot(source,
+                    new ObjectMapper().findAndRegisterModules());
+            runtime.install("basicLedger");
+            var repository = runtime.repository();
             DeclaredTransactionContext.execute(TransactionMode.LOCAL, () -> repository.executeInTransaction(
                     () -> repository.insert("Position", key("A"), position("A").outstanding(BigDecimal.TEN))));
-            var journal = runtime.getQuantumJournalStore();
+            var journal = runtime.journal();
 
             var accepted = funding(4);
-            runtime.executeGeneratedService("positions.fundNewHold", accepted);
+            runtime.execute("positions.fundNewHold", accepted);
             var row = accepted.getHolds().getFirst();
             assertTrue(row.getCode().startsWith("HOLD-"));
             expect(journal, "Position.outstanding", key("A"), "6");
             expect(journal, "Hold.reserved", row.getCode(), "4");
-            var snapshots = runtime.getSnapshotStore();
+            var snapshots = runtime.snapshots();
             var saved = snapshots.find("Hold", row.getCode()).orElseThrow();
             var stored = new ObjectMapper().readTree(saved.payloadJson());
             assertEquals(0, stored.path("amount").decimalValue().compareTo(new BigDecimal("4")));
 
-            runtime.executeGeneratedService("positions.fundNewHold", funding(7));
+            runtime.execute("positions.fundNewHold", funding(7));
             assertEquals("QUANTUM_BOUND_REJECTED", BusinessChecks.scenarioResult().code());
             expect(journal, "Position.outstanding", key("A"), "6");
             assertEquals(1, snapshots.findCurrentByType("Hold").size());
             assertEquals(1, journal.findCurrentValues().stream().filter(value -> value.attributeId().equals("Hold.reserved")).count());
         } finally {
-            container.clear();
+            GeneratedApp.reset();
             if (previous == null) System.clearProperty(property);
             else System.setProperty(property, previous);
         }

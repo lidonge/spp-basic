@@ -10,9 +10,7 @@ import com.servpp.service.runtime.GeneratedServiceKindProvider;
 import com.servpp.service.runtime.ScopeMetadataProvider;
 import com.servpp.service.transaction.TransactionMode;
 {{objectSnapshotImports}}
-{{compensationImports}}
 {{quantumConservationImports}}
-{{tccParticipantImports}}
 {{calculationMetadataImports}}
 {{responseHeaderImports}}
 {{#requestSuffix}}import {{basePackage}}.{{domainName}}.model.{{name}}{{requestSuffix}};{{/requestSuffix}}
@@ -23,9 +21,9 @@ import {{basePackage}}.{{domainName}}.model.{{type.name}};{{/type.type}}
 {{#defaultPersistenceClass}}import {{basePackage}}.{{domainName}}.mapper.{{defaultPersistenceClass.name}}Mapper;{{/defaultPersistenceClass}}
 {{#defaultPersistenceClass}}import org.springframework.beans.factory.annotation.Autowired;{{/defaultPersistenceClass}}
 
-public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{tccLifecycleInterface}}{{compensationInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}{{hostedPushInterface}}, com.servpp.service.trace.TraceSite.Provider {
+public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}{{hostedPushInterface}}, com.servpp.service.trace.TraceSite.Provider {
 {{traceMetadataJava}}
-{{scheduleMethods}}
+{{technicalFrameMembers}}{{scheduleMethods}}
 {{hostedPushBindingMethod}}
 {{playCodeTables}}
     {{#requestSuffix}}//private {{name}}{{requestSuffix}} arg;{{/requestSuffix}}
@@ -36,36 +34,37 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
     @Autowired
     private {{defaultPersistenceClass.name}}Mapper mapper{{defaultPersistenceClass.name}};{{/defaultPersistenceClass}}
 
+    private static final String $SPP_NAME = "{{deploymentServiceName}}";
+    private static final String $SPP_RESOURCE = "{{transactionResourceIdLiteral}}";
+    private static final TransactionMode $SPP_MODE = TransactionMode.{{transactionModeName}};
+
+{{calculationCalleesJava}}
     @Override
     public String getName() {
-        return "{{deploymentServiceName}}";
+        return $SPP_NAME;
     }
 
     @Override
     public String getTransactionResourceId() {
-        return "{{transactionResourceIdLiteral}}";
+        return $SPP_RESOURCE;
     }
 
     @Override
     public TransactionMode getTransactionMode() {
-        return TransactionMode.{{transactionModeName}};
+        return $SPP_MODE;
     }
 
 {{quantumConservationParticipantMethod}}
 {{quantumServiceMetadataMethod}}
-{{tccTransactionParticipantMethod}}
-{{tccLifecycleRuleMethods}}
-{{tccReservationRuleMethods}}
 {{generatedServiceKindMethods}}
 {{scopeMetadataMethods}}
 {{calculationAssignmentsMethod}}
 {{objectSnapshotRulesMethod}}
-{{compensationServiceNamesMethod}}
 {{persistenceRuleMethods}}
 {{localDelegateMetadataMethod}}
     @Override
 	public void {{funcName}}({{parameterSignatureJava}}){
-        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
+{{technicalAtomicBodyEntry}}{{testProbeEntry}}        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
         try (var $sppTrace = com.servpp.service.trace.ExecutionTrace.enter(sppTraceSite(),
                 new Object[]{ {{parameterNamesJava}} })) {
         try {
@@ -92,12 +91,12 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
             throw $sppFailure;
         }
         }
-	}
+{{testProbeExit}}	}
 
 {{straightCalculateMethod}}
     @Override
     public Object execute(Object... params) {
-        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
+{{technicalAtomicExecuteEntry}}        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
         {{#requestSuffix}}{{name}}{{requestSuffix}} arg = ({{name}}{{requestSuffix}}) params[params.length - 1];
         GeneratedRoleIdentityContextBinder.attach(arg);
 {{#entryExecution}}

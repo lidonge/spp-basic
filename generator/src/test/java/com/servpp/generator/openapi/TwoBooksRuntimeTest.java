@@ -157,8 +157,7 @@ public class TwoBooksRuntimeTest {
                     "FeeBase", feeBase, "FeeQuote", feeQuote, "Report", report);
             for (String name : List.of("recordBuy", "reconcile", "verifyFull"))
                 DefaultServiceContainer.getInstance().registerService(name, service(name));
-            var scenario = (com.servpp.service.Service) Class.forName("generated.books.service.SimpleFillOrKill")
-                    .getDeclaredConstructor().newInstance();
+            var scenario = com.servpp.service.server.DefaultServiceContainer.construct(Class.forName("generated.books.service.SimpleFillOrKill"), com.servpp.service.server.DefaultServiceContainer.getInstance());
             DefaultServiceContainer.getInstance().registerService("fillOrKill", scenario);
             GeneratedServiceEntry.executeHttp("fillOrKill", request);
             assertEquals(1, members(market, "Asks").size());
@@ -236,7 +235,7 @@ public class TwoBooksRuntimeTest {
         }
 
         private static Object construct(String type) {
-            try { return Class.forName(type).getDeclaredConstructor().newInstance(); }
+            try { Class<?> c = Class.forName(type); return c.getName().contains(".service.Simple") ? com.servpp.service.server.DefaultServiceContainer.construct(c, com.servpp.service.server.DefaultServiceContainer.getInstance()) : c.getDeclaredConstructor().newInstance(); }
             catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
         }
 

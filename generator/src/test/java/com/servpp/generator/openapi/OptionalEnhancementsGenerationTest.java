@@ -2,8 +2,6 @@ package com.servpp.generator.openapi;
 
 import com.servpp.generator.GeneratorUtil;
 import com.servpp.lang.models.SppDomain;
-import com.servpp.service.technical.ServiceInterceptors;
-import com.servpp.service.technical.TechnicalInvocation;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.net.URLClassLoader;
@@ -73,8 +71,10 @@ public class OptionalEnhancementsGenerationTest {
                 assertFalse(file.toString(), Files.readString(file).contains("com.servpp.service.technical.InvocationTraceService"));
             }
         }
-        assertThrows(IllegalStateException.class, () -> ServiceInterceptors.create(getClass().getClassLoader(),
-                List.of(new ServiceInterceptors.Binding(TechnicalInvocation.Phase.BEFORE, "custom", "example.RequiredAudit", Map.of()))));
+        // A custom binding is constructed directly by the generated service, so an absent class fails the generated build.
+        String scenario = Files.readString(generated.root().resolve("java/generated/demo/service/SimplePreview.java"));
+        assertTrue(scenario.contains("new example.RequiredAudit()"));
+        assertFalse(scenario.contains("InvocationTraceService"));
     }
 
     @Test public void requestAndSchedulingFallbacksAreExplicitAndCustomAdaptersAreNotDiscarded() throws Exception {

@@ -66,7 +66,7 @@ public class CrossDomainLocalTransactionTest {
     }
 
     private ITransactionGroup scenario(boolean failInB) {
-        var repository = new JdbcObjectRepository(new JdbcObjectSnapshotStore(dataSource, value -> "{}"), new com.fasterxml.jackson.databind.ObjectMapper());
+        var repository = new TestRepository(new JdbcObjectSnapshotStore(dataSource, value -> "{}"), new com.fasterxml.jackson.databind.ObjectMapper());
         // Both domains' atomics sit on the same JDBC resource; the scenario boundary opens one repository scope for them.
         var a = new Atomic(repository) { void run(boolean fail) { sql("update a_account set balance = balance - 100 where id = 1"); } };
         var leg = new Atomic(repository) { void run(boolean fail) { sql("insert into quantum_leg values(1)"); } };

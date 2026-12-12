@@ -80,8 +80,38 @@ public class InterfaceDispatcherTest {
     private ScenarioExecutor.Outcome outcome = new ScenarioExecutor.Outcome(true, "");
     private InterfaceDispatcher dispatcher;
 
+    /** Test fixture: builds the typed catalog the generated {@code <Domain>Interface} would construct from a compact listing. */
+    private static InterfaceCatalog catalog(String text) throws Exception {
+        var properties = new java.util.Properties();
+        properties.load(new java.io.StringReader(text));
+        var operations = new ArrayList<InterfaceCatalog.Operation>();
+        for (int i = 0; i < Integer.parseInt(properties.getProperty("operation.count", "0")); i++) {
+            String prefix = "operation." + i + ".";
+            var inputs = new ArrayList<InterfaceCatalog.Input>();
+            for (int n = 0; properties.containsKey(prefix + "in." + n); n++) {
+                String[] entry = properties.getProperty(prefix + "in." + n).split("=", 2);
+                String[] target = entry[0].split("\\.", 2), source = entry[1].split("\\.", 2);
+                inputs.add(new InterfaceCatalog.Input(target[0], target[1], source[0], source[1]));
+            }
+            var outputs = new ArrayList<InterfaceCatalog.Output>();
+            for (int n = 0; properties.containsKey(prefix + "out." + n); n++) {
+                String[] entry = properties.getProperty(prefix + "out." + n).split("=", 2), source = entry[1].split("\\.", 2);
+                outputs.add(new InterfaceCatalog.Output(entry[0], source[0], source[1]));
+            }
+            operations.add(new InterfaceCatalog.Operation(properties.getProperty(prefix + "service"), properties.getProperty(prefix + "request"),
+                    properties.getProperty(prefix + "method", "PUT"), properties.getProperty(prefix + "path"), inputs, outputs));
+        }
+        var statuses = new java.util.LinkedHashMap<String, Integer>();
+        Integer fallback = null;
+        for (String name : properties.stringPropertyNames()) if (name.startsWith("status.")) {
+            int status = Integer.parseInt(properties.getProperty(name).trim());
+            if (name.equals("status.fallback")) fallback = status; else statuses.put(name.substring(7), status);
+        }
+        return new InterfaceCatalog(operations, statuses, fallback);
+    }
+
     @Before public void open() throws Exception {
-        var catalog = InterfaceCatalog.load(new ByteArrayInputStream(CATALOG.getBytes(StandardCharsets.UTF_8)));
+        var catalog = catalog(CATALOG);
         ScenarioExecutor executor = (service, request) -> {
             var r = (Request) request;
             calls.add(service);

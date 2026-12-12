@@ -27,7 +27,7 @@ public class QuantumOpeningRecoveryTest {
             try { return mapper.writeValueAsString(value); }
             catch (Exception failure) { throw new IllegalStateException(failure); }
         });
-        var repository = new JdbcObjectRepository(store, mapper);
+        var repository = new TestRepository(store, mapper);
         repository.useQuantumFacts(ledger, List.of("Account.balance"));
         return repository;
     }

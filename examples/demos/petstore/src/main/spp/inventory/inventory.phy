@@ -1,6 +1,7 @@
 domain inventory;
 
 phy {
+    config testHooks = "on";
     environment develop {
         repository shopRecords {
             adapter jdbcObjectRepository;

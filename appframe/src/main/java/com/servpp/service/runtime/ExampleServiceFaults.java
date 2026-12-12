@@ -1,12 +1,5 @@
 package com.servpp.service.runtime;
 
-import com.servpp.service.AtomicService;
-import com.servpp.service.DelegatingService;
-import com.servpp.service.Service;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
-import java.util.LinkedHashSet;
-import java.util.Set;
 
 /** Technical service faults, enabled only by the declarative example runtime. */
 public final class ExampleServiceFaults {
@@ -42,45 +35,19 @@ public final class ExampleServiceFaults {
         return new Scope(plan, previous);
     }
 
-    public static Service decorate(Service delegate) {
-        if (!(delegate instanceof AtomicService)) return delegate;
-        Set<Class<?>> interfaces = new LinkedHashSet<>();
-        for (Class<?> type = delegate.getClass(); type != null; type = type.getSuperclass()) collect(type, interfaces);
-        interfaces.add(DelegatingService.class);
-        String name = delegate.getName();
-        return (Service) Proxy.newProxyInstance(delegate.getClass().getClassLoader(), interfaces.toArray(Class[]::new),
-                (proxy, method, arguments) -> {
-                    if (method.getDeclaringClass() == Object.class) {
-                        return switch (method.getName()) {
-                            case "toString" -> delegate.toString();
-                            case "hashCode" -> System.identityHashCode(proxy);
-                            case "equals" -> proxy == arguments[0];
-                            default -> throw new IllegalStateException("Unknown Object method");
-                        };
-                    }
-                    if (method.getName().equals("getDelegateService") && method.getParameterCount() == 0) return delegate;
-                    boolean invocation = method.getName().equals(name.substring(name.lastIndexOf('.') + 1)) || method.getName().equals("execute");
-                    if (invocation) {
-                        ExampleServiceBarrier.before(name);
-                        trigger(name, "before");
-                    }
-                    Object result;
-                    try { result = method.invoke(delegate, arguments); }
-                    catch (InvocationTargetException failure) { throw failure.getCause(); }
-                    if (invocation) {
-                        ExampleJdbcFaults.arm(name);
-                        trigger(name, "after");
-                        arm(name);
-                    }
-                    return result;
-                });
+    /** Emitted at the entry of every atomic service of a domain generated with PHY {@code testHooks}. */
+    public static void enter(String name) {
+        ExampleServiceBarrier.before(name);
+        trigger(name, "before");
     }
 
-    private static void collect(Class<?> type, Set<Class<?>> interfaces) {
-        for (Class<?> item : type.getInterfaces()) {
-            if (interfaces.add(item)) collect(item, interfaces);
-        }
+    /** Emitted after the normal completion of such a service. */
+    public static void exit(String name) {
+        ExampleJdbcFaults.arm(name);
+        trigger(name, "after");
+        arm(name);
     }
+
     private static void trigger(String service, String timing) {
         Plan plan = CURRENT.get();
         if (plan == null) return;

@@ -37,7 +37,7 @@ public class LockedRepositoryQueryTest {
     }
     @Test public void lockedDirectAndEnvelopeQueriesRequireDeclaredEnlistedBoundary() {
         for (boolean jdbc : List.of(false, true)) {
-            ObjectRepository repository = jdbc ? new JdbcObjectRepository(store, mapper) : new JsonObjectSnapshotRepository(store, mapper);
+            ObjectRepository repository = jdbc ? new TestRepository(store, mapper) : new JsonObjectSnapshotRepository(store, mapper);
             var rule = new RepositoryHydratingServiceProxy.HydrationRule("querySnapshot", 0, "SnapshotObject", "id", "snapshotObject").asOptional().forUpdate();
             Service query = RepositoryHydratingServiceProxy.decorate(new OptionalRepositoryQueryTest.EnvelopeQuery(), repository, List.of(rule));
             MutableSnapshotObject input = key("a");
@@ -84,7 +84,7 @@ public class LockedRepositoryQueryTest {
     @Test public void hydrationReadsInATransactionTakeNoLockAndAConcurrentChangeIsStillRejectedAtTheWrite() throws Exception {
         MutableSnapshotObject original = key("a"); original.name = "original";
         store.save("SnapshotObject", "a", original);
-        var repository = new JdbcObjectRepository(store, mapper);
+        var repository = new TestRepository(store, mapper);
         var rule = new RepositoryHydratingServiceProxy.HydrationRule("querySnapshot", 0, "SnapshotObject", "id", "snapshotObject")
                 .transactionRead(true);
         Service query = RepositoryHydratingServiceProxy.decorate(new OptionalRepositoryQueryTest.EnvelopeQuery(), repository, List.of(rule));

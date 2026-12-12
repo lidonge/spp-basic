@@ -170,7 +170,7 @@ public final class TxEmit {
         }
         StringBuilder java = new StringBuilder();
         if (!self.technicalBindings.isEmpty())
-            java.append("        executeWithTechnicalInterceptors(new Object[]{").append(self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "))).append("}, () -> {\n");
+            java.append("        $sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO, new Object[]{").append(self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "))).append("}, () -> {\n");
         if (self instanceof SppScenario scene && scene.isUsesSystemResult()) {
             String type = self.serviceBody.getLocalVar("ResultInfo").getType().getPackageName() + ".ResultInfo";
             java.append("        final ").append(type).append(" ResultInfo = new ").append(type).append("();\n").append("        com.servpp.service.transaction.ScenarioResults.initialize(ResultInfo);\n");
@@ -393,9 +393,9 @@ public final class TxEmit {
             String paths = blankKeys.stream().map(key -> "\"" + key.target().substring(participant.length() + 1) + "\"").collect(Collectors.joining(", "));
             value = "com.servpp.service.repository.BlankReadKeys.execute(" + participant + ", java.util.Set.of(" + paths + "), () -> " + value + ")";
         }
-        String site = self.getDomainName() + "." + self.getFuncName() + ":" + call.getInvocationOrdinal();
         var keys = call.getBoundReadKeys();
-        var invocation = new StringBuilder("com.servpp.service.runtime.DomainServiceRouter.atCallSite(\"").append(site).append("\", () -> { ");
+        // Every call is local (Community): the call is a plain block, no call-site routing (NGR S7).
+        var invocation = new StringBuilder("{ ");
         var position = self.sourceOf(call);
         if (position != null)
             invocation.append("com.servpp.service.trace.ExecutionTrace.at(\"").append(position.id()).append("\", () -> { ");
@@ -426,7 +426,7 @@ public final class TxEmit {
         TxEmit.appendReadKeys(self, invocation, keys, true);
         if (position != null)
             invocation.append("}); ");
-        return invocation.append("})").toString();
+        return invocation.append("}").toString();
     }
 
     public static void appendReadKeys(SppService self, StringBuilder java, List<SppServiceCall.BoundReadKey> keys, boolean restore) {

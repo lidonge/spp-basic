@@ -391,7 +391,7 @@ public class BusinessCalculationGenerationTest {
             var container = com.servpp.service.server.DefaultServiceContainer.getInstance();
             var previous = container.registerService("decide", (com.servpp.service.Service) service.getConstructor().newInstance());
             try {
-                var scenario = (com.servpp.service.Service) loader.loadClass("example.rules.service.SimpleExercise").getConstructor().newInstance();
+                var scenario = com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("example.rules.service.SimpleExercise"), com.servpp.service.server.DefaultServiceContainer.getInstance());
                 var request = loader.loadClass("example.rules.model.ExerciseRequest").getConstructor(valuesClass).newInstance(v);
                 com.servpp.service.runtime.RemoteServiceIngress.execute(scenario, request, "fixture", "exercise");
             } finally { ServiceRegistryFixture.restore("decide", previous); }
