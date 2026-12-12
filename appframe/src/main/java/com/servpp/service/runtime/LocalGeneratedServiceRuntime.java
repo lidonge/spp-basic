@@ -5,11 +5,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Type;
-import java.math.BigDecimal;
 import java.net.URI;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -24,9 +20,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import javax.sql.DataSource;
 
@@ -37,23 +31,17 @@ import com.servpp.service.Service;
 import com.servpp.service.idempotency.BusinessIdempotencyManager;
 import com.servpp.service.idempotency.JdbcBusinessIdempotencyStore;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.repository.CompositeObjectId;
 import com.servpp.service.repository.CurrentObjectContext;
 import com.servpp.service.repository.GeneratedServiceRuntime;
 import com.servpp.service.repository.JdbcObjectRepository;
 import com.servpp.service.repository.JdbcObjectSnapshotStore;
 import com.servpp.service.repository.JsonObjectSnapshotRepository;
-import com.servpp.service.repository.ObjectSnapshot;
-import com.servpp.service.repository.ObjectSnapshotParticipant;
 import com.servpp.service.repository.ObjectSnapshotRule;
 import com.servpp.service.repository.ObjectSnapshotRuleProvider;
 import com.servpp.service.repository.ObjectRepository;
 import com.servpp.service.repository.RepositoryHydrationRuleProvider;
-import com.servpp.service.repository.RepositoryHydratingServiceProxy.HydrationRule;
 import com.servpp.service.repository.RepositoryHydratingServiceProxy.RoleIdentity;
 import com.servpp.service.server.DefaultServiceContainer;
-import com.servpp.service.transaction.DefaultTransactionManager;
-import com.servpp.service.transaction.BusinessTraceContext;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import com.servpp.service.transaction.JdbcSagaLogStore;
 import com.servpp.service.transaction.QuantumAttributeValue;
@@ -61,10 +49,6 @@ import com.servpp.service.transaction.QuantumJournalEntry;
 import com.servpp.service.transaction.SettlementQuantumAccessAdapter;
 import com.servpp.service.quantum.settlement.ProvisionResponse;
 import com.servpp.service.quantum.settlement.QuantumDefinition;
-import com.servpp.service.transaction.SagaLogEntry;
-import com.servpp.service.transaction.SagaLogRecorder;
-import com.servpp.service.transaction.SagaTransactionGroupManager;
-import com.servpp.service.transaction.TransactionContext;
 import com.servpp.service.transaction.TransactionMode;
 import com.servpp.service.transaction.ChainedTransactionParticipant;
 import com.servpp.service.transaction.TransactionParticipantProxy;
@@ -88,10 +72,6 @@ public class LocalGeneratedServiceRuntime {
     private List<RoleParticipantPlan> generatedRoleParticipantPlans = List.of();
     private boolean roleParticipantCatalogLoaded;
     private PhysicalRuntimeCatalog physicalRuntimeCatalog = PhysicalRuntimeCatalog.empty();
-    private List<String> generatedAppSemanticMigrationWarnings = List.of();
-    private List<AppSemanticMigrationPlan> generatedAppSemanticMigrationPlans = List.of();
-    private GeneratedAppSemanticMigrationSummary generatedAppSemanticMigrationSummary =
-            new GeneratedAppSemanticMigrationSummary(0, 0, 0, List.of(), List.of(), List.of());
     private PhysicalBackendRegistry physicalBackendRegistry;
 
 
@@ -429,13 +409,6 @@ public class LocalGeneratedServiceRuntime {
     }
 
 
-    private static boolean backendQuantumDatasourceCoordinated(String adapterName,
-                                                               String transactionBridge,
-                                                               String quantumSupported) {
-        return "seata".equals(adapterName)
-                && !isBlankStatic(transactionBridge)
-                && "true".equalsIgnoreCase((quantumSupported == null ? "" : quantumSupported).trim());
-    }
 
 
 
@@ -557,109 +530,10 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private List<String> parseAppSemanticMigrationWarnings(Properties properties) {
-        int warningCount = parseInt(properties.getProperty("warning.count", "0"), "warning.count");
-        List<String> warnings = new ArrayList<>();
-        for (int index = 0; index < warningCount; index++) {
-            String warning = properties.getProperty("warning." + index);
-            if (warning != null && !warning.isBlank()) {
-                warnings.add(warning);
-            }
-        }
-        return List.copyOf(warnings);
-    }
 
-    private List<AppSemanticMigrationPlan> parseGeneratedAppSemanticMigrationPlans(Properties properties) {
-        int planCount = parseInt(properties.getProperty("plan.count", "0"), "plan.count");
-        List<AppSemanticMigrationPlan> plans = new ArrayList<>();
-        for (int index = 0; index < planCount; index++) {
-            String prefix = "plan." + index + ".";
-            String migrationType = catalogProperty(properties, prefix + "migrationType");
-            if (migrationType == null || migrationType.isBlank()) {
-                continue;
-            }
-            AppSemanticMigrationPlan plan = new AppSemanticMigrationPlan(
-                    migrationType,
-                    catalogProperty(properties, prefix + "targetKind"),
-                    catalogProperty(properties, prefix + "targetName"),
-                    catalogProperty(properties, prefix + "tableName"),
-                    catalogProperty(properties, prefix + "serviceName"),
-                    catalogProperty(properties, prefix + "objectType"),
-                    catalogProperty(properties, prefix + "adapterName"),
-                    catalogProperty(properties, prefix + "adapterRole"),
-                    parseBooleanProperty(properties, prefix + "referenceImplementation"),
-                    parseBooleanProperty(properties, prefix + "externalImplementation"),
-                    catalogProperty(properties, prefix + "snapshotBoundary"),
-                    catalogProperty(properties, prefix + "recoveryRole"),
-                    false,
-                    false,
-                    false,
-                    false,
-                    catalogProperty(properties, prefix + "objectKeySource"),
-                    catalogProperty(properties, prefix + "objectKeyAppDdlIndexName"),
-                    parseBooleanProperty(properties, prefix + "objectKeyAppDdlDerived"),
-                    parseBooleanProperty(properties, prefix + "objectKeyEscapeHatch"),
-                    configuredPathList(properties.getProperty(prefix + "appDdlObjectKeyPaths")),
-                    configuredPathList(properties.getProperty(prefix + "objectKeyColumns")),
-                    parseBooleanProperty(properties, prefix + "appDdlObjectKeyPushdown"),
-                    configuredPathList(properties.getProperty(prefix + "externalObjectKeyRoots")),
-                    configuredPathList(properties.getProperty(prefix + "paths")),
-                    configuredPathList(properties.getProperty(prefix + "participantCategories")),
-                    catalogProperty(properties, prefix + "identityKind"),
-                    catalogProperty(properties, prefix + "recommendation"));
-            validateGeneratedAppSemanticMigrationAction(properties, prefix, plan);
-            plans.add(plan);
-        }
-        return List.copyOf(plans);
-    }
 
-    private void validateGeneratedAppSemanticMigrationAction(Properties properties, String prefix,
-                                                            AppSemanticMigrationPlan plan) {
-        String generatedAction = catalogProperty(properties, prefix + "migrationAction");
-        if (generatedAction == null || generatedAction.isBlank()) {
-            return;
-        }
-        String runtimeAction = plan.migrationAction();
-        if (!Objects.equals(generatedAction, runtimeAction)) {
-            throw new IllegalStateException("Generated APP semantic migration catalog " + prefix
-                    + "migrationAction must match runtime action " + runtimeAction
-                    + ", but was " + generatedAction + ".");
-        }
-    }
 
-    private GeneratedAppSemanticMigrationSummary parseGeneratedAppSemanticMigrationSummary(Properties properties) {
-        int repositoryQueryPlanCount = parseInt(
-                properties.getProperty("summary.repositoryQueryPlanCount", "0"),
-                "summary.repositoryQueryPlanCount");
-        int repositoryReplacementReadyCount = parseInt(
-                properties.getProperty("summary.repositoryReplacementReadyCount", "0"),
-                "summary.repositoryReplacementReadyCount");
-        int missingRepositoryReplacementReadyCount = parseInt(
-                properties.getProperty("summary.missingRepositoryReplacementReadyCount",
-                        String.valueOf(repositoryQueryPlanCount - repositoryReplacementReadyCount)),
-                "summary.missingRepositoryReplacementReadyCount");
-        validateGeneratedRepositoryReplacementSummary(repositoryQueryPlanCount, repositoryReplacementReadyCount,
-                missingRepositoryReplacementReadyCount);
-        return new GeneratedAppSemanticMigrationSummary(
-                repositoryQueryPlanCount,
-                repositoryReplacementReadyCount,
-                missingRepositoryReplacementReadyCount,
-                configuredPathList(properties.getProperty("summary.repositoryReplacementSources")),
-                configuredPathList(properties.getProperty("summary.repositoryReplacementReadyServiceNames")),
-                configuredPathList(properties.getProperty("summary.missingRepositoryReplacementReadyServiceNames")));
-    }
 
-    private void validateGeneratedRepositoryReplacementSummary(int repositoryQueryPlanCount,
-                                                              int repositoryReplacementReadyCount,
-                                                              int missingRepositoryReplacementReadyCount) {
-        int summaryTotal = repositoryReplacementReadyCount + missingRepositoryReplacementReadyCount;
-        if (summaryTotal != repositoryQueryPlanCount) {
-            throw new IllegalStateException("Generated APP semantic migration catalog repository replacement"
-                    + " summary counts must satisfy ready + missing = total, but ready="
-                    + repositoryReplacementReadyCount + ", missing=" + missingRepositoryReplacementReadyCount
-                    + ", total=" + repositoryQueryPlanCount + ".");
-        }
-    }
 
     private List<RoleParticipantPlan> parseGeneratedRoleParticipantPlans(Properties properties) {
         int planCount = parseInt(properties.getProperty("roleParticipant.count", "0"),
@@ -906,37 +780,7 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private List<String> businessObjectSnapshotClosureReadyReasons(boolean objectKeyAppDdlDerived,
-                                                                   boolean appDdlObjectKeyPushdown,
-                                                                   boolean objectKeyEscapeHatch) {
-        List<String> reasons = new ArrayList<>();
-        if (objectKeyAppDdlDerived) {
-            reasons.add("objectKeyAppDdlDerived");
-        }
-        if (appDdlObjectKeyPushdown) {
-            reasons.add("keyPushdown");
-        }
-        if (!objectKeyEscapeHatch) {
-            reasons.add("objectKeyEscapeHatchClear");
-        }
-        return List.copyOf(reasons);
-    }
 
-    private List<String> businessObjectSnapshotClosureMissingReasons(boolean objectKeyAppDdlDerived,
-                                                                     boolean appDdlObjectKeyPushdown,
-                                                                     boolean objectKeyEscapeHatch) {
-        List<String> reasons = new ArrayList<>();
-        if (!objectKeyAppDdlDerived) {
-            reasons.add("objectKeyAppDdlDerived");
-        }
-        if (!appDdlObjectKeyPushdown) {
-            reasons.add("keyPushdown");
-        }
-        if (objectKeyEscapeHatch) {
-            reasons.add("objectKeyEscapeHatchClear");
-        }
-        return List.copyOf(reasons);
-    }
 
 
 
@@ -1167,9 +1011,6 @@ public class LocalGeneratedServiceRuntime {
         }
     }
 
-    public PhysicalRuntimeCatalog getPhysicalRuntimeCatalog() {
-        return physicalRuntimeCatalog;
-    }
 
     public AppDdlCatalog loadAppDdlCatalog(String resourceName) {
         appDdlCatalog = AppDdlCatalog.fromResource(resourceName);
@@ -1183,9 +1024,6 @@ public class LocalGeneratedServiceRuntime {
         return appDdlCatalog;
     }
 
-    public AppDdlCatalog getAppDdlCatalog() {
-        return appDdlCatalog;
-    }
 
     private void loadDefaultAppDdlCatalogIfPresent() {
         if (!appDdlCatalog.tables().isEmpty()) {
@@ -1236,9 +1074,6 @@ public class LocalGeneratedServiceRuntime {
         }
     }
 
-    public List<RoleParticipantPlan> getGeneratedRoleParticipantPlans() {
-        return List.copyOf(generatedRoleParticipantPlans);
-    }
 
     public Optional<RoleParticipantPlan> roleParticipantPlan(String roleType) {
         return roleParticipantPlans(roleType).stream().findFirst();
@@ -1583,57 +1418,13 @@ public class LocalGeneratedServiceRuntime {
         return null;
     }
 
-    public List<String> loadAppSemanticMigrationWarnings(String resourceName) {
-        ClassLoader classLoader = Thread.currentThread().getContextClassLoader();
-        InputStream stream = classLoader == null
-                ? LocalGeneratedServiceRuntime.class.getResourceAsStream(addLeadingSlash(resourceName))
-                : classLoader.getResourceAsStream(stripLeadingSlash(resourceName));
-        if (stream == null) {
-            throw new IllegalStateException("Cannot find generated APP semantic migration catalog " + resourceName);
-        }
-        return loadAppSemanticMigrationWarnings(stream);
-    }
 
-    public List<String> loadAppSemanticMigrationWarnings(InputStream stream) {
-        Properties properties = new Properties();
-        try (InputStream input = stream) {
-            properties.load(input);
-        } catch (IOException e) {
-            throw new IllegalStateException("Cannot load generated APP semantic migration catalog", e);
-        }
-        generatedAppSemanticMigrationWarnings = parseAppSemanticMigrationWarnings(properties);
-        generatedAppSemanticMigrationPlans = parseGeneratedAppSemanticMigrationPlans(properties);
-        generatedAppSemanticMigrationSummary = parseGeneratedAppSemanticMigrationSummary(properties);
-        return generatedAppSemanticMigrationWarnings;
-    }
 
-    public List<String> getGeneratedAppSemanticMigrationWarnings() {
-        return List.copyOf(generatedAppSemanticMigrationWarnings);
-    }
 
-    public List<AppSemanticMigrationPlan> getGeneratedAppSemanticMigrationPlans() {
-        return List.copyOf(generatedAppSemanticMigrationPlans);
-    }
 
-    public GeneratedAppSemanticMigrationSummary getGeneratedAppSemanticMigrationSummary() {
-        return generatedAppSemanticMigrationSummary;
-    }
 
-    public PhysicalBackendRegistry getPhysicalBackendRegistry() {
-        return physicalBackendRegistry;
-    }
 
-    public List<String> validatePhysicalBackendAssignments() {
-        List<GeneratedServiceMetadata> metadata = describeGeneratedServices();
-        return validatePhysicalBackendAssignments(physicalBackendRegistry.resolve(metadata));
-    }
 
-    public void requireValidPhysicalBackendAssignments() {
-        List<String> errors = validatePhysicalBackendAssignments();
-        if (!errors.isEmpty()) {
-            throw new IllegalStateException("Invalid physical backend assignments: " + String.join("; ", errors));
-        }
-    }
 
 
 
@@ -1646,36 +1437,7 @@ public class LocalGeneratedServiceRuntime {
     }
 
 
-    private List<String> validatePhysicalBackendAssignments(List<PhysicalBackendAssignment> assignments) {
-        List<String> errors = new ArrayList<>(physicalBackendRegistry.validate(assignments));
-        validateRegisteredPhysicalBackendAdapterAmbiguity(assignments, errors);
-        return List.copyOf(errors);
-    }
 
-    private void validateRegisteredPhysicalBackendAdapterAmbiguity(List<PhysicalBackendAssignment> assignments,
-                                                                   List<String> errors) {
-        Set<String> adapterNames = new LinkedHashSet<>();
-        for (PhysicalRuntimeCatalog.PhysicalBackend backend : physicalRuntimeCatalog.backends()) {
-            adapterNames.add(backend.adapterName());
-        }
-        for (PhysicalBackendAssignment assignment : assignments) {
-            if (assignment.adapterName() != null && !assignment.adapterName().isBlank()) {
-                adapterNames.add(assignment.adapterName());
-            }
-        }
-        for (String adapterName : adapterNames) {
-            List<String> matchingAdapters = new ArrayList<>();
-            for (PhysicalBackendAdapter adapter : physicalBackendAdapters) {
-                if (adapter.supportsBackend(adapterName)) {
-                    matchingAdapters.add(adapter.implementationType());
-                }
-            }
-            if (matchingAdapters.size() > 1) {
-                errors.add("Physical backend adapter " + adapterName
-                        + " has multiple registered adapters: " + String.join(", ", matchingAdapters) + ".");
-            }
-        }
-    }
 
 
 
@@ -1787,70 +1549,8 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private Class<?> resolveGeneratedModelClassByName(String typeName) {
-        if (typeName == null || typeName.isBlank()) {
-            return null;
-        }
-        LinkedHashSet<String> packageNames = new LinkedHashSet<>();
-        for (Service service : registeredGeneratedServices) {
-            if (service == null || service.getClass().getPackageName() == null) {
-                continue;
-            }
-            String packageName = service.getClass().getPackageName();
-            packageNames.add(packageName);
-            if (packageName.endsWith(".service")) {
-                packageNames.add(packageName.substring(0, packageName.length() - ".service".length())
-                        + ".model");
-            }
-        }
-        for (String packageName : packageNames) {
-            try {
-                return Class.forName(packageName + "." + typeName, false,
-                        Thread.currentThread().getContextClassLoader());
-            } catch (ClassNotFoundException ignored) {
-                // Try the next generated package candidate.
-            }
-        }
-        return null;
-    }
 
-    private Class<?> resolveGeneratedModelClassByName(GeneratedServiceMetadata service, String typeName) {
-        if (typeName == null || typeName.isBlank()) {
-            return null;
-        }
-        if (service != null && service.serviceClassName() != null && !service.serviceClassName().isBlank()) {
-            String serviceClassName = service.serviceClassName();
-            int lastDot = serviceClassName.lastIndexOf('.');
-            if (lastDot > 0) {
-                String packageName = serviceClassName.substring(0, lastDot);
-                Class<?> resolved = resolveGeneratedModelClassInPackage(packageName, typeName);
-                if (resolved != null) {
-                    return resolved;
-                }
-                if (packageName.endsWith(".service")) {
-                    resolved = resolveGeneratedModelClassInPackage(
-                            packageName.substring(0, packageName.length() - ".service".length()) + ".model",
-                            typeName);
-                    if (resolved != null) {
-                        return resolved;
-                    }
-                }
-            }
-        }
-        return resolveGeneratedModelClassByName(typeName);
-    }
 
-    private Class<?> resolveGeneratedModelClassInPackage(String packageName, String typeName) {
-        if (packageName == null || packageName.isBlank() || typeName == null || typeName.isBlank()) {
-            return null;
-        }
-        try {
-            return Class.forName(packageName + "." + typeName, false,
-                    Thread.currentThread().getContextClassLoader());
-        } catch (ClassNotFoundException ignored) {
-            return null;
-        }
-    }
 
 
 
@@ -2064,32 +1764,7 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private List<String> validateQuantumServiceStoreCoverage(List<GeneratedServiceMetadata> metadata) {
-        List<String> errors = new ArrayList<>();
-        validateQuantumServiceStoreCoverage(metadata, errors);
-        return List.copyOf(errors);
-    }
 
-    private void validateQuantumServiceStoreCoverage(List<GeneratedServiceMetadata> metadata,
-                                                     List<String> errors) {
-        Set<String> runtimeAttributes = new LinkedHashSet<>();
-        for (PhysicalRuntimeCatalog.QuantumStore store : physicalRuntimeCatalog.quantumStores()) {
-            runtimeAttributes.addAll(store.attributeIds());
-        }
-        for (GeneratedServiceMetadata service : metadata) {
-            if (service.transactionMode() != TransactionMode.QUANTUM) {
-                continue;
-            }
-            for (String attributeId : service.quantumAttributeIds()) {
-                if (!runtimeAttributes.contains(attributeId)) {
-                    errors.add("Quantum service " + service.serviceName()
-                            + " resource " + service.transactionResourceId()
-                            + " attribute " + attributeId
-                            + " is not assigned to any runtime quantum store.");
-                }
-            }
-        }
-    }
 
 
 
@@ -2542,29 +2217,7 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private static String quantumAccessRecoveryOwner(List<String> implementationStrategies) {
-        if (implementationStrategies == null || implementationStrategies.isEmpty()) {
-            return "";
-        }
-        return implementationStrategies.stream()
-                .map(LocalGeneratedServiceRuntime::quantumAccessRecoveryOwner)
-                .filter(value -> value != null && !value.isBlank())
-                .distinct()
-                .collect(Collectors.joining("+"));
-    }
 
-    private static String quantumAccessRecoveryOwner(String implementationStrategy) {
-        if ("QUANTUM_SERVICE".equals(implementationStrategy)) {
-            return "QUANTUM_SERVICE";
-        }
-        if ("TCC_OBJECT_STORE".equals(implementationStrategy)) {
-            return "OBJECT_STORE";
-        }
-        if ("GLOBAL_QUANTUM_STORE".equals(implementationStrategy)) {
-            return "FRAMEWORK";
-        }
-        return blankAsDash(implementationStrategy);
-    }
 
     private String idempotencyModeForService(GeneratedServiceMetadata service, List<PhysicalQuantumPlan> quantumPlans) {
         if (service == null || service.transactionMode() != TransactionMode.QUANTUM) {
@@ -2688,32 +2341,8 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private static String derivedBusinessFactContract(DerivedCalculationPlan calculation,
-                                                      String targetOwnerType,
-                                                      String targetOwnerCategory,
-                                                      List<String> factKinds) {
-        return derivedBusinessFactIndexKey(calculation.serviceName()) + ":"
-                + derivedBusinessFactIndexKey(calculation.targetPath())
-                + ":" + derivedBusinessFactIndexKey(targetOwnerType)
-                + ":" + derivedBusinessFactIndexKey(targetOwnerCategory)
-                + ":" + (safeList(factKinds).isEmpty() ? "NO_FACT_KIND" : String.join("+", factKinds))
-                + ":" + derivedBusinessFactIndexKey(calculation.readiness());
-    }
 
-    private static String derivedBusinessFactContract(DerivedBusinessFactPlan plan, String readiness) {
-        return derivedBusinessFactIndexKey(plan.serviceName()) + ":"
-                + derivedBusinessFactIndexKey(plan.targetPath())
-                + ":" + derivedBusinessFactIndexKey(plan.targetOwnerType())
-                + ":" + derivedBusinessFactIndexKey(plan.targetOwnerCategory())
-                + ":" + (safeList(plan.businessFactKinds()).isEmpty()
-                        ? "NO_FACT_KIND"
-                        : String.join("+", plan.businessFactKinds()))
-                + ":" + derivedBusinessFactIndexKey(readiness);
-    }
 
-    private static String derivedBusinessFactIndexKey(String value) {
-        return value == null || value.isBlank() ? "UNASSIGNED" : value;
-    }
 
 
 
@@ -2723,9 +2352,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private static <T> List<T> safeList(List<T> values) {
-        return values == null ? List.of() : List.copyOf(values);
-    }
 
 
 
@@ -2736,36 +2362,15 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String appDdlTablePlatformMissingActions(String missingKind) {
-        if (missingKind == null || missingKind.isBlank()) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "platformPrimaryKey" -> "promoteAppDdlPrimaryKeyToPlatformColumn";
-            case "platformIndex" -> "promoteAppDdlIndexToPlatformColumn";
-            case "platformColumn" -> "declareAppDdlPlatformColumn";
-            default -> "resolveAppDdlPlatformBinding";
-        };
-    }
 
 
 
 
-    private static String blankAsDash(String value) {
-        return value == null || value.isBlank() ? "-" : value;
-    }
 
 
 
 
 
-    private static boolean backendQuantumDatasourceCoordinated(PhysicalBackendPlan plan) {
-        return plan != null
-                && "seata".equals(plan.adapterName())
-                && plan.seataQuantumSupported()
-                && !isBlankStatic(plan.transactionServiceGroup())
-                && !isBlankStatic(plan.transactionBridgeName());
-    }
 
 
 
@@ -2779,33 +2384,9 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String physicalBackendMissingActions(String missingKind) {
-        if (isBlankStatic(missingKind) || "-".equals(missingKind)) {
-            return "-";
-        }
-        if ("assignmentResolution".equals(missingKind) || "unresolved".equals(missingKind)) {
-            return "bindServiceToPhysicalBackend";
-        }
-        if ("adapterAvailability".equals(missingKind) || "adapterUnavailable".equals(missingKind)) {
-            return "registerPhysicalBackendAdapter";
-        }
-        if ("transactionSupport".equals(missingKind) || "unsupportedTransaction".equals(missingKind)) {
-            return "enableBackendTransactionSupport";
-        }
-        if (missingKind.startsWith("localJdbc")) {
-            return "configure" + Character.toUpperCase(missingKind.charAt(0)) + missingKind.substring(1);
-        }
-        if (missingKind.startsWith("seata")) {
-            return "configure" + Character.toUpperCase(missingKind.charAt(0)) + missingKind.substring(1);
-        }
-        return "resolve" + Character.toUpperCase(missingKind.charAt(0)) + missingKind.substring(1);
-    }
 
 
 
-    private static boolean isBlankStatic(String value) {
-        return value == null || value.isBlank();
-    }
 
 
 
@@ -2819,23 +2400,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String remoteServiceMissingActions(String missingKind) {
-        if (isBlankStatic(missingKind)) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "physicalRemote" -> "declarePhysicalRemoteAdapter";
-            case "referenceRemote" -> "bindObjectRepositoryRemoteAdapter";
-            case "referenceObjectKey" -> "declareReferenceRemoteObjectKey";
-            case "referenceRepositoryBinding" -> "bindReferenceRemoteObjectRepository";
-            case "referenceRepositoryAppDdl" -> "enableReferenceRemoteAppDdlRepository";
-            case "referenceRepositoryStorage" -> "configureReferenceRemoteStorageTable";
-            case "referenceRepositoryDatasource" -> "configureReferenceRemoteDatasource";
-            case "referenceRepositoryDriver" -> "configureReferenceRemoteDriver";
-            case "realExternalRemote" -> "replaceReferenceRemoteAdapter+bindExternalDomainAdapter";
-            default -> "resolveRemoteServicePhysicalBinding";
-        };
-    }
 
 
 
@@ -2846,16 +2410,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String snapshotMissingActions(String missingKind) {
-        if (isBlankStatic(missingKind)) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "businessObjectAppDdlKeyPushdown",
-                    "recoveryEvidenceAppDdlKeyPushdown" -> "pushSnapshotKeyToAppDdl";
-            default -> "resolveSnapshotBinding";
-        };
-    }
 
 
 
@@ -2864,34 +2418,8 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private static List<String> businessObjectSnapshotClosureReadyReasons(ObjectSnapshotPlan plan) {
-        List<String> reasons = new ArrayList<>();
-        if (plan.objectKeyAppDdlDerived()) {
-            reasons.add("objectKeyAppDdlDerived");
-        }
-        if (plan.appDdlObjectKeyPushdown()) {
-            reasons.add("keyPushdown");
-        }
-        if (!plan.objectKeyEscapeHatch()) {
-            reasons.add("objectKeyEscapeHatchClear");
-        }
-        return reasons;
-    }
 
 
-    private static List<String> businessObjectSnapshotClosureMissingReasons(ObjectSnapshotPlan plan) {
-        List<String> reasons = new ArrayList<>();
-        if (!plan.objectKeyAppDdlDerived()) {
-            reasons.add("objectKeyAppDdlDerived");
-        }
-        if (!plan.appDdlObjectKeyPushdown()) {
-            reasons.add("keyPushdown");
-        }
-        if (plan.objectKeyEscapeHatch()) {
-            reasons.add("objectKeyEscapeHatchClear");
-        }
-        return reasons;
-    }
 
 
 
@@ -2900,21 +2428,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String transactionRetentionMissingActions(String missingKind) {
-        if (missingKind == null || missingKind.isBlank()) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "serviceRetentionMillis" -> "configureTransactionRetentionMillisByService";
-            case "resourceRetentionMillis" -> "configureTransactionRetentionMillisByResource";
-            case "resourceArchiveRetentionMillis" -> "configureTransactionArchiveRetentionMillisByResource";
-            case "execution" -> "createTransactionRetentionExecutionPlan";
-            case "archiveExecution" -> "createTransactionArchiveRetentionExecutionPlan";
-            case "retentionPhysicalConfig" -> "configureTransactionSnapshotRetentionRepository";
-            case "scheduledExecution" -> "bindTransactionRetentionAutomationPlan";
-            default -> "resolveTransactionSnapshotRetentionBinding";
-        };
-    }
 
 
 
@@ -2930,19 +2443,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String tccReservationMissingBindingActions(String missingKind) {
-        if (missingKind == null || missingKind.isBlank()) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "sourcePhysicalQuantumStore" -> "bindReservationSourceQuantumStore";
-            case "targetAppDdlRepository" -> "bindReservationTargetAppDdlRepository";
-            case "targetAppDdlPlatformColumn" -> "promoteReservationTargetToAppDdlPlatformColumn";
-            case "quantumToAppDdlPlatformColumnReservation" ->
-                    "closeQuantumToAppDdlPlatformColumnReservation";
-            default -> "resolveTccReservationPhysicalBinding";
-        };
-    }
 
 
 
@@ -2950,18 +2450,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String repositoryQueryMissingActions(String missingKind) {
-        if (isBlankStatic(missingKind)) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "appDdlIndexCoverage" -> "declareRepositoryQueryAppDdlIndex";
-            case "appDdlForeignKeyQuery" -> "deriveRepositoryForeignKeyQueryFromAppDdl";
-            case "replacementReady" -> "deriveRepositoryFromAppDdl+pushRepositoryColumnsToAppDdl+clearRepositoryEscapeHatch";
-            case "appDdlRepositoryQueryClosure" -> "closeRepositoryQueryAppDdlSemantics";
-            default -> "resolveRepositoryQuerySemanticBinding";
-        };
-    }
 
 
 
@@ -2987,16 +2475,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String objectRepositoryMissingActions(String missingKind) {
-        if (missingKind == null || missingKind.isBlank()) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "appDdlRepository" -> "bindObjectRepositoryToAppDdl";
-            case "appDdlColumnPushdown" -> "pushObjectRepositoryKeyColumnsToAppDdl";
-            default -> "resolveObjectRepositoryPhysicalBinding";
-        };
-    }
 
 
 
@@ -3008,29 +2486,8 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String recoveryWorkItemMissingActions(String missingKind) {
-        if (isBlankStatic(missingKind)) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "supportedDecisions" -> "declareSupportedRecoveryDecisions";
-            case "manualRecoveryEndpoint" -> "exposeManualRecoveryEndpoint";
-            case "schedulerConfiguration" -> "configureRecoveryScheduler";
-            default -> "resolveRecoveryWorkItemBinding";
-        };
-    }
 
 
-    static String recoveryDeploymentMissingActions(String missingKind) {
-        if (isBlankStatic(missingKind)) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "TCC" -> "enableTccRecoveryDeployment";
-            case "REMOTE_COMPENSATION" -> "enableRemoteCompensationRecoveryDeployment";
-            default -> "resolveRecoveryDeploymentBinding";
-        };
-    }
 
 
 
@@ -3060,18 +2517,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String currentContextMissingActions(String missingKind) {
-        if (isBlankStatic(missingKind)) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "resolvedFromSagaParameter" -> "bindCurrentContextToSingleSagaParameter";
-            case "ambiguousSagaParameter" -> "disambiguateCurrentContextSagaParameter";
-            case "appDdlDerived" -> "deriveCurrentContextKeyFromAppDdl";
-            case "appDdlObjectKeyPushdown" -> "pushCurrentContextObjectKeyToAppDdl";
-            default -> "resolveCurrentSnapshotContextBinding";
-        };
-    }
 
 
 
@@ -3090,22 +2535,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String sagaTransactionCallMissingActions(String missingKind) {
-        if (isBlankStatic(missingKind)) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "registeredTarget" -> "registerSagaTargetService";
-            case "localAtomicUpdateTarget" -> "makeTargetLocalAtomicUpdate";
-            case "argumentSnapshot" -> "declareSnapshotArgumentRecovery";
-            case "argumentRecoveryEvidence" -> "persistArgumentRecoveryEvidence";
-            case "rollbackRecoveryEvidence" -> "persistRollbackRecoveryEvidence";
-            case "recoveryEvidenceClosure" -> "closeSagaRecoveryEvidence";
-            case "currentOnlyRecoveryEvidence", "currentSnapshotCannotReplaceArgumentRecovery" ->
-                    "declareSnapshotArgumentRecovery";
-            default -> "resolveSagaTransactionCallBinding";
-        };
-    }
 
 
 
@@ -3114,76 +2543,12 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private boolean remainingAppSemanticMigrationAction(AppSemanticMigrationPlan plan) {
-        return remainingAppSemanticMigrationAction(plan, generatedRoleParticipantPlans);
-    }
 
-    private boolean remainingAppSemanticMigrationAction(AppSemanticMigrationPlan plan,
-                                                       List<RoleParticipantPlan> roleParticipantPlans) {
-        return remainingAppSemanticMigrationAction(plan, roleParticipantPlans, Set.of());
-    }
 
-    private boolean remainingAppSemanticMigrationAction(AppSemanticMigrationPlan plan,
-                                                       List<RoleParticipantPlan> roleParticipantPlans,
-                                                       Set<String> roleOnlyReadyServiceParticipantPaths) {
-        if (plan == null) {
-            return false;
-        }
-        if ("APP_DDL_PLATFORM_PRIMARY_KEY".equals(plan.migrationType())
-                && appDdlPlatformPrimaryKeyClosedIdentity(plan.identityKind())) {
-            return false;
-        }
-        if ("APP_DDL_PLATFORM_PRIMARY_KEY".equals(plan.migrationType())
-                && appDdlPlatformPrimaryKeyResolvedByRoleIdentity(plan, roleParticipantPlans)) {
-            return false;
-        }
-        if ("SERVICE_NON_ROLE_PARTICIPANT".equals(plan.migrationType())
-                && serviceParticipantPathsRoleOnlyReady(plan, roleOnlyReadyServiceParticipantPaths)) {
-            return false;
-        }
-        return "OBJECT_BACKED_PRIMARY_KEY".equals(plan.migrationType())
-                || "APP_DDL_PLATFORM_PRIMARY_KEY".equals(plan.migrationType())
-                || "OBJECT_BACKED_INDEX".equals(plan.migrationType())
-                || "SPP_TECHNICAL_FIELD_PLATFORM_COLUMN".equals(plan.migrationType())
-                || "REPOSITORY_ESCAPE_HATCH".equals(plan.migrationType())
-                || "SNAPSHOT_ESCAPE_HATCH".equals(plan.migrationType())
-                || "REMOTE_REFERENCE_ADAPTER".equals(plan.migrationType())
-                || "SERVICE_NON_ROLE_PARTICIPANT".equals(plan.migrationType())
-                || "QUANTUM_SERVICE_INTERNAL_PROTOCOL".equals(plan.migrationType());
-    }
 
-    private Set<String> roleOnlyReadyServiceParticipantPaths(
-            List<ServiceParticipantRoleOnlyMigrationActionPlan> plans) {
-        if (plans == null || plans.isEmpty()) {
-            return Set.of();
-        }
-        return plans.stream()
-                .filter(ServiceParticipantRoleOnlyMigrationActionPlan::roleOnlyReady)
-                .map(ServiceParticipantRoleOnlyMigrationActionPlan::path)
-                .filter(value -> value != null && !value.isBlank())
-                .collect(Collectors.toUnmodifiableSet());
-    }
 
-    private boolean serviceParticipantPathsRoleOnlyReady(
-            AppSemanticMigrationPlan plan, Set<String> roleOnlyReadyServiceParticipantPaths) {
-        if (plan == null || plan.paths() == null || plan.paths().isEmpty()
-                || roleOnlyReadyServiceParticipantPaths == null || roleOnlyReadyServiceParticipantPaths.isEmpty()) {
-            return false;
-        }
-        return roleOnlyReadyServiceParticipantPaths.containsAll(plan.paths());
-    }
 
-    private static boolean appDdlPlatformPrimaryKeyResolvedByRoleIdentity(
-            AppSemanticMigrationPlan plan, List<RoleParticipantPlan> roleParticipantPlans) {
-        String identityKind = appDdlPlatformPrimaryKeyIdentityKind(plan, roleParticipantPlans);
-        return appDdlPlatformPrimaryKeyClosedIdentityStatic(identityKind);
-    }
 
-    private static boolean appDdlPlatformPrimaryKeyClosedIdentityStatic(String identityKind) {
-        return "ROLE_PERFORMER_IDENTITY".equals(identityKind)
-                || "COMPOSITION_IDENTITY".equals(identityKind)
-                || "BUSINESS_FIELD_IDENTITY".equals(identityKind);
-    }
 
 
 
@@ -3306,97 +2671,15 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private String serviceParticipantRoleOnlyError(ServiceParticipantMigrationEntry entry,
-                                                   ServiceParticipantRoleOnlyMigrationActionPlan actionPlan) {
-        if (entry == null || entry.serviceName() == null || entry.serviceName().isBlank()) {
-            return "";
-        }
-        String base = "Service/scenario " + entry.serviceName()
-                + " participant " + valueOrDash(entry.path())
-                + " (" + valueOrDash(entry.participantType()) + ") must be a Role participant";
-        if (actionPlan == null) {
-            return base;
-        }
-        return base
-                + "; action=" + valueOrDash(actionPlan.migrationAction())
-                + "; roleOnlyReady=" + actionPlan.roleOnlyReady()
-                + "; targetRoles=" + valueOrDash(String.join("+", actionPlan.targetRoleTypes()))
-                + "; targetRoleParams=" + valueOrDash(String.join("+", actionPlan.targetRoleParameterNames()))
-                + "; candidateRoles=" + valueOrDash(String.join("+", actionPlan.candidateRoleTypes()))
-                + "; reasons=" + serviceParticipantRoleOnlyMigrationActionReadinessReasons(actionPlan);
-    }
 
-    private String serviceParticipantRoleOnlyError(ServiceParticipantRoleOnlyMigrationActionPlan actionPlan) {
-        if (actionPlan == null || actionPlan.serviceName() == null || actionPlan.serviceName().isBlank()) {
-            return "";
-        }
-        String base = "Service/scenario " + actionPlan.serviceName()
-                + " participant " + valueOrDash(actionPlan.path())
-                + " (" + valueOrDash(actionPlan.participantType()) + ") must be a Role participant";
-        return base
-                + "; action=" + valueOrDash(actionPlan.migrationAction())
-                + "; roleOnlyReady=" + actionPlan.roleOnlyReady()
-                + "; targetRoles=" + valueOrDash(String.join("+", actionPlan.targetRoleTypes()))
-                + "; targetRoleParams=" + valueOrDash(String.join("+", actionPlan.targetRoleParameterNames()))
-                + "; candidateRoles=" + valueOrDash(String.join("+", actionPlan.candidateRoleTypes()))
-                + "; reasons=" + serviceParticipantRoleOnlyMigrationActionReadinessReasons(actionPlan);
-    }
 
-    private String serviceParticipantRoleOnlyMigrationAction(ServiceParticipantMigrationEntry entry) {
-        if (entry == null) {
-            return "";
-        }
-        String category = entry.category();
-        if ("contracts".equals(category)) {
-            return "CONTRACT_CONTEXT_TO_ROLE_SIGNED_SCENARIO";
-        }
-        if ("entities".equals(category)) {
-            return "ENTITY_TO_ROLE_PERFORMER_OR_REPOSITORY_QUERY";
-        }
-        if ("roles".equals(category)) {
-            return "KEEP_ROLE_PARTICIPANT";
-        }
-        if ("references".equals(category)) {
-            return "REFERENCE_TO_REMOTE_ROLE_ADAPTER";
-        }
-        return "REFERENCE_TO_REMOTE_ROLE_ADAPTER";
-    }
 
 
 
 
 
 
-
-
-    private String serviceParticipantRoleOnlyMigrationActionBinding(ServiceParticipantMigrationEntry entry) {
-        if (entry == null || entry.path() == null || entry.path().isBlank()) {
-            return "";
-        }
-        return valueOrDash(entry.serviceName())
-                + ":" + valueOrDash(entry.participantType())
-                + ":category=" + valueOrDash(entry.category())
-                + ":action=" + serviceParticipantRoleOnlyMigrationAction(entry)
-                + ":path=" + entry.path();
-    }
 
-    private String serviceParticipantRoleOnlyMigrationActionBinding(
-            ServiceParticipantRoleOnlyMigrationActionPlan plan) {
-        if (plan == null || plan.path() == null || plan.path().isBlank()) {
-            return "";
-        }
-        return valueOrDash(plan.serviceName())
-                + ":" + valueOrDash(plan.participantType())
-                + ":category=" + valueOrDash(plan.participantCategory())
-                + ":action=" + valueOrDash(plan.migrationAction())
-                + ":path=" + plan.path()
-                + ":roleParticipantPresent=" + plan.roleParticipantPresent()
-                + ":targetRolePresent=" + plan.targetRolePresent()
-                + ":targetRoles=" + valueOrDash(String.join("+", plan.targetRoleTypes()))
-                + ":targetRoleParams=" + valueOrDash(String.join("+", plan.targetRoleParameterNames()))
-                + ":roleOnlyReady=" + plan.roleOnlyReady()
-                + ":candidateRoles=" + valueOrDash(String.join("+", plan.candidateRoleTypes()));
-    }
 
 
 
@@ -3423,51 +2706,9 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private String serviceParticipantRoleOnlyMigrationActionReadinessReasons(
-            ServiceParticipantRoleOnlyMigrationActionPlan plan) {
-        if (plan == null) {
-            return "-";
-        }
-        if (plan.readinessReasonSummary() != null && !plan.readinessReasonSummary().isBlank()) {
-            return plan.readinessReasonSummary();
-        }
-        return String.join("+", serviceParticipantRoleOnlyMigrationActionReadinessReasonList(
-                plan.roleOnlyReady(), plan.roleParticipantPresent(), plan.targetRolePresent(),
-                plan.migrationAction()));
-    }
 
-    private List<String> serviceParticipantRoleOnlyMigrationActionReadinessReasonList(
-            boolean roleOnlyReady, boolean roleParticipantPresent, boolean targetRolePresent,
-            String migrationAction) {
-        List<String> reasons = new ArrayList<>();
-        if (roleOnlyReady) {
-            reasons.add("ROLE_PARTICIPANT_PRESENT");
-            reasons.add("TARGET_ROLE_PRESENT");
-            reasons.add("NON_ROLE_PARTICIPANT_REMOVABLE");
-        } else {
-            if (!roleParticipantPresent) {
-                reasons.add("MISSING_ROLE_PARTICIPANT");
-            }
-            if (!targetRolePresent) {
-                reasons.add("MISSING_TARGET_ROLE");
-            }
-            if ("REFERENCE_TO_REMOTE_ROLE_ADAPTER".equals(migrationAction)) {
-                reasons.add("REMOTE_ROLE_ADAPTER_REQUIRED");
-            }
-            if (reasons.isEmpty()) {
-                reasons.add("MIGRATION_ACTION_NOT_READY");
-            }
-        }
-        return List.copyOf(reasons);
-    }
 
 
-    private record ServiceParticipantMigrationEntry(String serviceName,
-                                                    String path,
-                                                    String participantType,
-                                                    String category,
-                                                    String categorySource) {
-    }
 
 
 
@@ -3490,63 +2731,12 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private String scenarioContractSigningContractKey(ScenarioContractContextPlan plan) {
-        if (plan == null) {
-            return "NO_SCENARIO_CONTRACT_CONTEXT";
-        }
-        if (plan.signingContract() != null && !plan.signingContract().isBlank()) {
-            return plan.signingContract();
-        }
-        return scenarioContractSigningContractKey(plan.contractType(),
-                scenarioContractSignerRoleSetKey(plan.signerRoleTypes()),
-                plan.readiness());
-    }
 
-    private String scenarioContractExecutionContractKey(ScenarioContractContextPlan plan) {
-        if (plan == null) {
-            return "NO_SCENARIO_CONTRACT_CONTEXT";
-        }
-        if (plan.executionContract() != null && !plan.executionContract().isBlank()) {
-            return plan.executionContract();
-        }
-        return scenarioContractExecutionContractKey(plan.contractParameterKey(), plan.contractType(),
-                scenarioContractSignerRoleSetKey(plan.signerRoleTypes()),
-                plan.readiness());
-    }
 
-    private String scenarioContractSigningContractKey(String contractType,
-                                                      String signerRoleSet,
-                                                      String readiness) {
-        return valueOrUnassigned(contractType)
-                + "<-" + valueOrUnassigned(signerRoleSet)
-                + ":" + valueOrUnassigned(readiness);
-    }
 
-    private String scenarioContractExecutionContractKey(String contractParameterKey,
-                                                       String contractType,
-                                                       String signerRoleSet,
-                                                       String readiness) {
-        return valueOrUnassigned(contractParameterKey)
-                + ":" + valueOrUnassigned(contractType)
-                + "<-" + valueOrUnassigned(signerRoleSet)
-                + ":" + valueOrUnassigned(readiness);
-    }
 
 
-    private String scenarioContractSignerRoleSetKey(List<String> signerRoleTypes) {
-        if (signerRoleTypes == null || signerRoleTypes.isEmpty()) {
-            return "NO_SIGNER_ROLE";
-        }
-        List<String> roles = signerRoleTypes.stream()
-                .filter(role -> role != null && !role.isBlank())
-                .distinct()
-                .toList();
-        return roles.isEmpty() ? "NO_SIGNER_ROLE" : String.join("+", roles);
-    }
 
-    private String valueOrUnassigned(String value) {
-        return value == null || value.isBlank() ? "UNASSIGNED" : value;
-    }
 
 
 
@@ -3624,17 +2814,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String compensationEvidenceMissingActions(String missingKind) {
-        if (isBlankStatic(missingKind)) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "targetRecoveryEvidence" -> "declareCompensationArgumentRecoveryEvidence";
-            case "appDdlDerivedEvidence" -> "deriveCompensationEvidenceFromAppDdl";
-            case "appDdlObjectKeyPushdown" -> "pushCompensationEvidenceObjectKeyToAppDdl";
-            default -> "resolveCompensationEvidenceBinding";
-        };
-    }
 
 
 
@@ -3642,23 +2821,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String repositoryAdapterMissingActions(String missingKind) {
-        if (missingKind == null || missingKind.isBlank()) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "jdbcObjectRepository" -> "configureJdbcObjectRepositoryAdapter";
-            case "jsonSnapshotStore" -> "configureJsonSnapshotRepositoryAdapter";
-            case "referenceStore" -> "configureReferenceRepositoryAdapter";
-            case "appDdlRepository" -> "enableRepositoryAppDdlTables";
-            case "storageTable" -> "configureRepositoryStorageTable";
-            case "transactionHistoryTable" -> "configureRepositoryTransactionHistoryTable";
-            case "transactionArchiveTable" -> "configureRepositoryTransactionArchiveTable";
-            case "datasource" -> "configureRepositoryDatasource";
-            case "driver" -> "configureRepositoryDriver";
-            default -> "resolveRepositoryAdapterPhysicalBinding";
-        };
-    }
 
 
 
@@ -3676,45 +2838,9 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private static String quantumAccessExecutionOwner(PhysicalQuantumPlan plan) {
-        if (plan == null) {
-            return "-";
-        }
-        return quantumAccessExecutionOwner(plan.implementationStrategy());
-    }
 
-    private static String quantumAccessExecutionOwner(String implementationStrategy) {
-        if ("QUANTUM_SERVICE".equals(implementationStrategy)) {
-            return "QUANTUM_SERVICE";
-        }
-        if ("TCC_OBJECT_STORE".equals(implementationStrategy)) {
-            return "OBJECT_STORE";
-        }
-        if ("GLOBAL_QUANTUM_STORE".equals(implementationStrategy)) {
-            return "FRAMEWORK";
-        }
-        return blankAsDash(implementationStrategy);
-    }
 
-    private static String quantumAccessBackendBindingRole(PhysicalQuantumPlan plan) {
-        if (plan == null) {
-            return "-";
-        }
-        return quantumAccessBackendBindingRole(plan.implementationStrategy());
-    }
 
-    private static String quantumAccessBackendBindingRole(String implementationStrategy) {
-        if ("QUANTUM_SERVICE".equals(implementationStrategy)) {
-            return "SERVICE_CALL_BRIDGE";
-        }
-        if ("TCC_OBJECT_STORE".equals(implementationStrategy)) {
-            return "OBJECT_STORE_TCC_COORDINATOR";
-        }
-        if ("GLOBAL_QUANTUM_STORE".equals(implementationStrategy)) {
-            return "TRANSACTION_COORDINATOR";
-        }
-        return blankAsDash(implementationStrategy);
-    }
 
 
 
@@ -3739,22 +2865,8 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String quantumStoreMissingActions(String missingKind) {
-        if (missingKind == null || missingKind.isBlank()) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "attributeBacked" -> "bindQuantumAttributesToPhysicalStore";
-            case "jdbcQuantum" -> "configureJdbcQuantumStoreAdapter";
-            case "datasource" -> "configureQuantumStoreDatasource";
-            case "driver" -> "configureQuantumStoreDriver";
-            case "journalStore" -> "configureQuantumJournalStore";
-            case "journalTable" -> "configureQuantumJournalTable";
-            case "valueTable" -> "configureQuantumValueTable";
-            case "backendBinding" -> "bindQuantumStoreToPhysicalBackend";
-            default -> "resolveQuantumStorePhysicalBinding";
-        };
-    }
+
+
 
 
 
@@ -3824,24 +2936,6 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    static String idempotencyMissingActions(String missingKind) {
-        if (missingKind == null || missingKind.isBlank()) {
-            return "";
-        }
-        return switch (missingKind) {
-            case "key" -> "declareIdempotencyKeyInAppHeader";
-            case "physicalBinding" -> "bindIdempotentServiceToPhysicalBackend";
-            case "adapterUnavailable" -> "registerIdempotencyPhysicalAdapter";
-            case "unsupportedTransaction" -> "enableAdapterTransactionSupport";
-            case "storeName" -> "configureIdempotencyStoreName";
-            case "tableName" -> "configureIdempotencyTableName";
-            case "datasource" -> "configureIdempotencyDatasource";
-            case "driver" -> "configureIdempotencyDriver";
-            case "serviceInternalIdempotency" -> "completeServiceInternalIdempotencyContract";
-            case "runtimeStore" -> "configureFrameworkIdempotencyRuntimeStore";
-            default -> "resolveIdempotencyRuntimeBinding";
-        };
-    }
 
 
 
@@ -4020,24 +3114,8 @@ public class LocalGeneratedServiceRuntime {
         return BusinessIdempotencyManager.idempotencyKey(serviceName, request);
     }
 
-    public boolean hasIdempotentResponse(String serviceName, Object request) {
-        return idempotencyKey(serviceName, request)
-                .map(key -> getIdempotencyStore().contains(key))
-                .orElse(false);
-    }
 
-    public TransactionContext getLastTransactionContext() {
-        install();
-        return DefaultTransactionManager.getLastContext();
-    }
 
-    public List<QuantumJournalEntry> findLastQuantumJournalEntries() {
-        TransactionContext context = getLastTransactionContext();
-        if (context == null) {
-            return List.of();
-        }
-        return getQuantumJournalStore().findByTransactionId(context.getId());
-    }
 
     public List<QuantumJournalEntry> findQuantumJournalEntries() {
         install();
@@ -4049,20 +3127,6 @@ public class LocalGeneratedServiceRuntime {
         return getQuantumJournalStore().findCurrentValues();
     }
 
-    public void seedCurrentQuantumValue(String groupId, String attributeId, BigDecimal currentValue) {
-        install();
-        getQuantumJournalStore().seedCurrentValue(groupId, attributeId, currentValue);
-    }
-
-    public void seedCurrentQuantumValue(String groupId, String attributeId, String objectId, BigDecimal currentValue) {
-        install();
-        getQuantumJournalStore().seedCurrentValue(groupId, attributeId, objectId, currentValue);
-    }
-
-    public List<SagaLogEntry> findSagaLogs() {
-        install();
-        return getSagaLogStore().findAll();
-    }
 
 
 
@@ -4089,104 +3153,28 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    public List<ObjectSnapshot> findObjectSnapshots() {
-        install();
-        return getSnapshotStore().findAll();
-    }
 
-    public List<ObjectSnapshot> findObjectSnapshots(String objectType) {
-        install();
-        return getSnapshotStore().findByType(objectType);
-    }
 
-    public List<ObjectSnapshot> findTransactionSnapshots() {
-        return findObjectSnapshots("TransactionSnapshot");
-    }
 
-    public List<ObjectSnapshot> findTransactionSnapshots(String resourceId, String phase) {
-        install();
-        return getSnapshotStore().findTransactionHistory(null, resourceId, phase);
-    }
 
-    public List<ObjectSnapshot> findArchivedTransactionSnapshots() {
-        install();
-        return getSnapshotStore().findArchivedTransactionHistory();
-    }
 
-    public List<ObjectSnapshot> findArchivedTransactionSnapshots(String resourceId, String phase) {
-        install();
-        return getSnapshotStore().findArchivedTransactionHistory(null, resourceId, phase);
-    }
 
-    public List<ObjectSnapshot> findArchivedTransactionSnapshots(String traceId, String resourceId, String phase) {
-        install();
-        return getSnapshotStore().findArchivedTransactionHistory(traceId, resourceId, phase);
-    }
 
-    public List<ObjectSnapshot> findArchivedTransactionSnapshotsByTrace(String traceId) {
-        return findArchivedTransactionSnapshots(traceId, null, null);
-    }
 
-    public List<ObjectSnapshot> findArchivedTransactionSnapshotsByResource(String resourceId) {
-        return findArchivedTransactionSnapshots(resourceId, null);
-    }
 
-    public List<ObjectSnapshot> findArchivedTransactionSnapshotsByPhase(String phase) {
-        return findArchivedTransactionSnapshots(null, phase);
-    }
 
-    public List<ObjectSnapshot> findTransactionSnapshotsByResource(String resourceId) {
-        return findTransactionSnapshots(resourceId, null);
-    }
 
-    public List<ObjectSnapshot> findTransactionSnapshotsByPhase(String phase) {
-        return findTransactionSnapshots(null, phase);
-    }
 
-    public Optional<ObjectSnapshot> findTransactionSnapshot(String traceId) {
-        install();
-        return getSnapshotStore().find("TransactionSnapshot", traceId);
-    }
 
-    public int pruneTransactionSnapshotsBefore(Instant cutoff) {
-        install();
-        return getSnapshotStore().pruneTransactionHistoryBefore(cutoff);
-    }
 
-    public int archiveTransactionSnapshotsBefore(Instant cutoff) {
-        install();
-        return getSnapshotStore().archiveTransactionHistoryBefore(cutoff);
-    }
 
-    public int archiveTransactionSnapshotsBefore(String resourceId, Instant cutoff) {
-        install();
-        return getSnapshotStore().archiveTransactionHistoryBefore(resourceId, cutoff);
-    }
 
-    public int pruneArchivedTransactionSnapshotsBefore(Instant cutoff) {
-        install();
-        return getSnapshotStore().pruneArchivedTransactionHistoryBefore(cutoff);
-    }
 
-    public int pruneArchivedTransactionSnapshotsBefore(String resourceId, Instant cutoff) {
-        install();
-        return getSnapshotStore().pruneArchivedTransactionHistoryBefore(resourceId, cutoff);
-    }
 
-    public int retainLatestTransactionSnapshots(String traceId, int keepLatest) {
-        install();
-        return getSnapshotStore().retainLatestTransactionHistory(traceId, keepLatest);
-    }
 
-    public void clearObjectSnapshots() {
-        install();
-        getSnapshotStore().clear();
-    }
 
-    public void saveObjectSnapshot(String objectType, String objectId, Object object) {
-        install();
-        getRepository().save(objectType, objectId, object);
-    }
+
+
 
     public List<ProvisionResponse> provisionQuantumObject(
             String objectId, Map<String, ?> initialValues) {

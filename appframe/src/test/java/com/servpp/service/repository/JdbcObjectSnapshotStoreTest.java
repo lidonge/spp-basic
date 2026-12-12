@@ -1,15 +1,12 @@
 package com.servpp.service.repository;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.lang.reflect.Method;
-import java.net.InetSocketAddress;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -25,9 +22,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sun.net.httpserver.HttpServer;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.Test;
 
@@ -37,26 +32,18 @@ import com.servpp.service.QuantumService;
 import com.servpp.service.Scenario;
 import com.servpp.service.Service;
 import com.servpp.service.idempotency.BusinessIdempotencyManager;
-import com.servpp.service.idempotency.JdbcBusinessIdempotencyStore;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.jdbc.JdbcTransactionScope;
 import com.servpp.service.repository.RepositoryHydratingServiceProxy.HydrationRule;
 import com.servpp.service.runtime.AppDdlCatalog;
-import com.servpp.service.runtime.AppSemanticMigrationPlan;
 import com.servpp.service.runtime.GeneratedServiceKind;
 import com.servpp.service.runtime.GeneratedServiceKindProvider;
-import com.servpp.service.runtime.LocalJdbcPhysicalBackendAdapter;
 import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
-import com.servpp.service.runtime.LocalPhysicalRuntime;
-import com.servpp.service.runtime.ObjectSnapshotPlan;
 import com.servpp.service.runtime.PhysicalBackendAdapter;
 import com.servpp.service.runtime.PhysicalBackendAssignment;
 import com.servpp.service.runtime.PhysicalBackendPlan;
-import com.servpp.service.runtime.PhysicalQuantumPlan;
 import com.servpp.service.runtime.PhysicalRuntimeCatalog;
 import com.servpp.service.runtime.QuantumServiceMetadataProvider;
-import com.servpp.service.runtime.RoleIdentityContext;
-import com.servpp.service.runtime.RoleParticipantPlan;
 import com.servpp.service.runtime.SagaTransactionCallProvider;
 import com.servpp.service.runtime.ScopeMetadataProvider;
 import com.servpp.service.server.DefaultServiceContainer;
@@ -64,9 +51,6 @@ import com.servpp.service.scenario.IExecutor;
 import com.servpp.service.transaction.ArgumentAwareTransactionParticipant;
 import com.servpp.service.transaction.BusinessTraceContext;
 import com.servpp.service.transaction.DefaultTransactionManager;
-import com.servpp.service.transaction.InMemorySagaLogStore;
-import com.servpp.service.transaction.JdbcSagaLogStore;
-import com.servpp.service.transaction.SagaLogManager;
 import com.servpp.service.transaction.TransactionContext;
 import com.servpp.service.transaction.TransactionMode;
 import com.servpp.service.transaction.TransactionParticipant;
@@ -130,28 +114,6 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals("json:reserveCredit", history.get(0).payloadJson());
         assertEquals("REQ-1", history.get(1).objectId());
         assertEquals("json:markOrderPaid", history.get(1).payloadJson());
-    }
-
-    @Test
-    public void localRuntimeFiltersTransactionSnapshotsByResourceAndPhase() {
-        LocalGeneratedServiceRuntime runtime = LocalGeneratedServiceRuntime.jsonSnapshots(
-                h2DataSource(), new ObjectMapper(), type -> null);
-
-        runtime.saveObjectSnapshot("TransactionSnapshot", "REQ-1", Map.of(
-                "traceId", "REQ-1",
-                "resourceId", "salesOrder",
-                "phase", "COMMIT"));
-        runtime.saveObjectSnapshot("TransactionSnapshot", "REQ-2", Map.of(
-                "traceId", "REQ-2",
-                "resourceId", "creditAccounting",
-                "phase", "AFTER"));
-        runtime.saveObjectSnapshot("SalesOrder", "SO-1", Map.of("orderNo", "SO-1"));
-
-        assertEquals(2, runtime.findTransactionSnapshots().size());
-        assertEquals("REQ-1", runtime.findTransactionSnapshotsByResource("salesOrder").get(0).objectId());
-        assertEquals("REQ-2", runtime.findTransactionSnapshotsByPhase("AFTER").get(0).objectId());
-        assertEquals("REQ-1", runtime.findTransactionSnapshots("salesOrder", "COMMIT").get(0).objectId());
-        assertEquals(0, runtime.findTransactionSnapshots("salesOrder", "AFTER").size());
     }
 
     @Test
@@ -294,52 +256,6 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals("json:emitEvent", req1History.get(1).payloadJson());
         assertEquals(1, store.findTransactionHistory("REQ-2", null, null).size());
         assertEquals("json:emitEvent", store.find("TransactionSnapshot", "REQ-1").orElseThrow().payloadJson());
-    }
-
-    @Test
-    public void localRuntimeCanApplyTransactionSnapshotRetention() {
-        LocalGeneratedServiceRuntime runtime = LocalGeneratedServiceRuntime.jsonSnapshots(
-                h2DataSource(), new ObjectMapper(), type -> null);
-
-        runtime.saveObjectSnapshot("TransactionSnapshot", "REQ-1", Map.of("traceId", "REQ-1", "phase", "AFTER"));
-        runtime.saveObjectSnapshot("TransactionSnapshot", "REQ-1", Map.of("traceId", "REQ-1", "phase", "COMMIT"));
-        runtime.saveObjectSnapshot("TransactionSnapshot", "REQ-2", Map.of("traceId", "REQ-2", "phase", "AFTER"));
-
-        assertEquals(1, runtime.retainLatestTransactionSnapshots("REQ-1", 1));
-        assertEquals(1, runtime.findTransactionSnapshots(null, "COMMIT").size());
-        assertEquals(0, runtime.pruneTransactionSnapshotsBefore(Instant.EPOCH));
-        assertEquals(2, runtime.findTransactionSnapshots().size());
-        assertTrue(runtime.findTransactionSnapshots().stream()
-                .anyMatch(snapshot -> "REQ-1".equals(snapshot.objectId())));
-    }
-
-    @Test
-    public void localRuntimeCanArchiveTransactionSnapshots() {
-        LocalGeneratedServiceRuntime runtime = LocalGeneratedServiceRuntime.jsonSnapshots(
-                h2DataSource(), new ObjectMapper(), type -> null);
-
-        runtime.saveObjectSnapshot("TransactionSnapshot", "REQ-1", Map.of(
-                "traceId", "REQ-1",
-                "resourceId", "salesOrder",
-                "phase", "COMMIT"));
-        runtime.saveObjectSnapshot("TransactionSnapshot", "REQ-2", Map.of(
-                "traceId", "REQ-2",
-                "resourceId", "reserveCredit",
-                "phase", "AFTER"));
-
-        assertEquals(1, runtime.archiveTransactionSnapshotsBefore("salesOrder", Instant.now().plusSeconds(1)));
-
-        assertEquals(1, runtime.findTransactionSnapshots().size());
-        assertEquals(1, runtime.findArchivedTransactionSnapshots().size());
-        assertEquals(1, runtime.findArchivedTransactionSnapshotsByTrace("REQ-1").size());
-        assertEquals("REQ-1", runtime.findArchivedTransactionSnapshots("salesOrder", "COMMIT")
-                .get(0).objectId());
-        assertEquals(0, runtime.pruneArchivedTransactionSnapshotsBefore(Instant.EPOCH));
-        assertEquals(1, runtime.pruneArchivedTransactionSnapshotsBefore("salesOrder", Instant.now().plusSeconds(1)));
-        assertEquals(0, runtime.findArchivedTransactionSnapshots().size());
-        assertEquals("REQ-2", runtime.findTransactionSnapshotsByPhase("AFTER")
-                .get(0).objectId());
-        assertTrue(runtime.findTransactionSnapshot("REQ-1").isPresent());
     }
 
     @Test
@@ -877,95 +793,6 @@ public class JdbcObjectSnapshotStoreTest {
 
 
     @Test
-    public void generatedAppSemanticMigrationBooleanPropertiesFailFastOnInvalidValues() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadAppSemanticMigrationWarnings(new ByteArrayInputStream(
-                        ("plan.count=1\n"
-                                + "plan.0.migrationType=REMOTE_REFERENCE_ADAPTER\n"
-                                + "plan.0.serviceName=queryCustomer\n"
-                                + "plan.0.referenceImplementation=maybe\n")
-                                .getBytes(StandardCharsets.UTF_8))));
-
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Generated APP semantic migration catalog plan.0.referenceImplementation"
-                        + " must be true or false, but was maybe"));
-    }
-
-    @Test
-    public void generatedAppSemanticMigrationActionMustMatchRuntimeActionWhenPresent() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadAppSemanticMigrationWarnings(new ByteArrayInputStream(
-                ("plan.count=1\n"
-                        + "plan.0.migrationType=LEGACY_ASYNC_MODIFIER\n"
-                        + "plan.0.targetKind=SCOPE_SERVICE\n"
-                        + "plan.0.targetName=releaseInventory\n"
-                        + "plan.0.serviceName=releaseInventory\n"
-                        + "plan.0.paths=asycn\n"
-                        + "plan.0.migrationAction=replaceLegacyAsycnWithAsync\n"
-                        + "plan.0.recommendation=Replace legacy asycn modifier with async.\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-
-        assertEquals("replaceLegacyAsycnWithAsync",
-                runtime.getGeneratedAppSemanticMigrationPlans().get(0).migrationAction());
-    }
-
-    @Test
-    public void generatedAppSemanticMigrationActionMismatchFailsFast() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadAppSemanticMigrationWarnings(new ByteArrayInputStream(
-                        ("plan.count=1\n"
-                                + "plan.0.migrationType=LEGACY_ASYNC_MODIFIER\n"
-                                + "plan.0.targetKind=SCOPE_SERVICE\n"
-                                + "plan.0.targetName=releaseInventory\n"
-                                + "plan.0.serviceName=releaseInventory\n"
-                                + "plan.0.paths=asycn\n"
-                                + "plan.0.migrationAction=wrongAction\n"
-                                + "plan.0.recommendation=Replace legacy asycn modifier with async.\n")
-                                .getBytes(StandardCharsets.UTF_8))));
-
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Generated APP semantic migration catalog plan.0.migrationAction"
-                        + " must match runtime action replaceLegacyAsycnWithAsync, but was wrongAction"));
-    }
-
-    @Test
-    public void generatedAppSemanticMigrationCountsFailFastOnNegativeValues() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadAppSemanticMigrationWarnings(new ByteArrayInputStream(
-                        "warning.count=-1\n".getBytes(StandardCharsets.UTF_8))));
-
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Generated APP semantic migration catalog warning.count must be non-negative, but was -1"));
-    }
-
-    @Test
-    public void generatedRepositoryReplacementSummaryCountsMustBeConsistent() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadAppSemanticMigrationWarnings(new ByteArrayInputStream(
-                        ("summary.repositoryQueryPlanCount=2\n"
-                                + "summary.repositoryReplacementReadyCount=2\n"
-                                + "summary.missingRepositoryReplacementReadyCount=1\n")
-                                .getBytes(StandardCharsets.UTF_8))));
-
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Generated APP semantic migration catalog repository replacement summary counts"
-                        + " must satisfy ready + missing = total, but ready=2, missing=1, total=2"));
-    }
-
-    @Test
     public void generatedRoleParticipantBooleanPropertiesFailFastOnInvalidValues() {
         LocalGeneratedServiceRuntime runtime =
                 LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
@@ -1060,11 +887,11 @@ public class JdbcObjectSnapshotStoreTest {
         });
 
         List<ObjectSnapshot> resourceHistory =
-                runtime.findTransactionSnapshots("snapshotRelease", ObjectSnapshotRule.Timing.COMMIT.name());
+                runtime.getSnapshotStore().findTransactionHistory(null, "snapshotRelease", ObjectSnapshotRule.Timing.COMMIT.name());
         assertEquals(1, resourceHistory.size());
         assertEquals("REQ-TX-RESOURCE", resourceHistory.get(0).objectId());
         assertTrue(resourceHistory.get(0).payloadJson().contains("\"resourceId\":\"snapshotRelease\""));
-        assertEquals(0, runtime.findTransactionSnapshots("transactionSnapshot",
+        assertEquals(0, runtime.getSnapshotStore().findTransactionHistory(null, "transactionSnapshot",
                 ObjectSnapshotRule.Timing.COMMIT.name()).size());
     }
 
@@ -1107,12 +934,12 @@ public class JdbcObjectSnapshotStoreTest {
         HeaderRequest request = new HeaderRequest(new TestHeader("REQ-LOCAL-IDEMPOTENCY", ""));
 
         assertEquals("snapshotScenario:globalSerialNumber:REQ-LOCAL-IDEMPOTENCY",
-                runtime.idempotencyKey("snapshotScenario", request).orElseThrow());
-        assertEquals(false, runtime.hasIdempotentResponse("snapshotScenario", request));
+                com.servpp.service.idempotency.BusinessIdempotencyManager.idempotencyKey("snapshotScenario", request).orElseThrow());
+        assertEquals(false, runtime.getIdempotencyStore().contains("snapshotScenario:globalSerialNumber:REQ-LOCAL-IDEMPOTENCY"));
 
         assertThrows(IllegalStateException.class, () -> runtime.getIdempotencyStore().execute(
                 "snapshotScenario:globalSerialNumber:REQ-LOCAL-IDEMPOTENCY", () -> new TestQueryResponse()));
-        assertEquals(false, runtime.hasIdempotentResponse("snapshotScenario", request));
+        assertEquals(false, runtime.getIdempotencyStore().contains("snapshotScenario:globalSerialNumber:REQ-LOCAL-IDEMPOTENCY"));
     }
 
     @Test
