@@ -14,7 +14,7 @@ public final class CreatedQuantumPositions {
 
     private CreatedQuantumPositions() { }
 
-    static void add(TransactionContext context, Object owner, String attributeId, Consumer<String> record) {
+    public static void add(TransactionContext context, Object owner, String attributeId, Consumer<String> record) {
         var pending = context.getOrCreateAttribute(ATTRIBUTE, CreatedQuantumPositions::new);
         pending.openings.computeIfAbsent(owner, ignored -> new LinkedHashMap<>()).put(attributeId, record);
     }

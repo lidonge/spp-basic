@@ -62,10 +62,10 @@ public class QuantumFirstCreationRaceTest {
                         barrier.await(30, TimeUnit.SECONDS);
                         manager.execute(List.of(
                                 executor(new Mutating("debit", "source", source, -AMOUNT,
-                                        new QuantumConservationParticipant("source")
+                                        new LedgerTestParticipant("source")
                                                 .conserveArgument(0, "transfer", sourceId, "amount")), source),
                                 executor(new Mutating("credit", "target", credit, AMOUNT,
-                                        new QuantumConservationParticipant("target")
+                                        new LedgerTestParticipant("target")
                                                 .conserveArgument(0, "transfer", target, "amount")), credit)));
                         return null;
                     }));

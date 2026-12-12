@@ -135,7 +135,6 @@ public class LocalGeneratedServiceRuntime {
         this.generatedServiceRuntime.useTccReservationStore(physicalRuntime::getTccReservationStore);
         this.generatedServiceRuntime.useTccReservationTtlMillis(physicalRuntime::getTccReservationTtlMillis);
         this.generatedServiceRuntime.resolveRepositoryRoleIdentities(this::resolveRepositoryRoleIdentity);
-        this.generatedServiceRuntime.resolveQuantumObjectIdentities(this::resolveQuantumObjectIdentity);
         this.generatedServiceRuntime.decorateServices(this::decorateRuntimeService);
         this.physicalBackendRegistry = createPhysicalBackendRegistry(physicalRuntimeCatalog);
     }
@@ -6692,108 +6691,6 @@ public class LocalGeneratedServiceRuntime {
                 .map(item -> new RoleIdentity(item.roleType(), item.keyPaths(), item.keyValues(),
                         item.platformColumns(), item.source(), item.complete()));
         return roleIdentity.or(() -> resolveAppDdlObjectIdentity(roleType, arguments));
-    }
-
-    private Optional<String> resolveQuantumObjectIdentity(String objectType, Object[] arguments) {
-        if (arguments != null) for (Object participant : arguments) {
-            if (participant == null || !objectType.equals(simpleNameOf(participant.getClass()))) continue;
-            var loaded = com.servpp.service.repository.RepositoryParticipantSnapshots.objectIdentity(participant, objectType);
-            if (loaded.isPresent()) return loaded;
-        }
-        AppDdlCatalog.Table table = ddlTable(objectType);
-        if (table != null && !table.platformPrimaryKeys().isEmpty() && arguments != null) {
-            for (Object participant : arguments) {
-                if (participant == null || !objectType.equals(simpleNameOf(participant.getClass()))) continue;
-                Map<String, Object> platform = com.servpp.service.repository.RepositoryParticipantSnapshots.platformFacts(participant);
-                List<Object> values = table.platformPrimaryKeys().stream().map(platform::get).toList();
-                if (values.stream().allMatch(this::usableIdentityValue)) return encodedObjectIdentity(values);
-            }
-        }
-        Optional<RoleIdentity> identity = resolveRepositoryRoleIdentity(objectType, arguments);
-        if (identity.isEmpty()) {
-            if (table != null && !table.platformPrimaryKeys().isEmpty()) {
-                throw incompleteQuantumPlatformIdentity(objectType, table, table.platformPrimaryKeys());
-            }
-            return Optional.empty();
-        }
-        RoleIdentity resolvedIdentity = identity.orElseThrow();
-        if (table == null || table.platformPrimaryKeys().isEmpty()) {
-            return encodedObjectIdentity(resolvedIdentity.keyValues());
-        }
-        Map<String, Object> valuesByColumn = new LinkedHashMap<>();
-        if (resolvedIdentity.platformColumns().size() == resolvedIdentity.keyValues().size()) {
-            for (int index = 0; index < resolvedIdentity.platformColumns().size(); index++) {
-                valuesByColumn.put(normalizeColumnPath(resolvedIdentity.platformColumns().get(index)),
-                        resolvedIdentity.keyValues().get(index));
-            }
-        }
-        for (String primaryKeyColumn : table.platformPrimaryKeys()) {
-            String normalizedColumn = normalizeColumnPath(primaryKeyColumn);
-            if (!valuesByColumn.containsKey(normalizedColumn)) {
-                quantumCompositionValue(primaryKeyColumn).ifPresent(value ->
-                        valuesByColumn.put(normalizedColumn, value));
-            }
-        }
-        List<Object> orderedValues = table.platformPrimaryKeys().stream()
-                .map(column -> valuesByColumn.get(normalizeColumnPath(column)))
-                .toList();
-        if (orderedValues.stream().allMatch(this::usableIdentityValue)) {
-            return encodedObjectIdentity(orderedValues);
-        }
-        List<String> missingColumns = table.platformPrimaryKeys().stream()
-                .filter(column -> !usableIdentityValue(valuesByColumn.get(normalizeColumnPath(column))))
-                .toList();
-        throw incompleteQuantumPlatformIdentity(objectType, table, missingColumns);
-    }
-
-    private IllegalStateException incompleteQuantumPlatformIdentity(String objectType, AppDdlCatalog.Table table,
-                                                                    List<String> missingColumns) {
-        return new IllegalStateException("Quantum object identity for " + objectType
-                + " is incomplete: APP DDL table " + table.name()
-                + " requires platform primary key " + table.platformPrimaryKeys()
-                + ", missing " + missingColumns
-                + ". Bind the Role performer identity and current Contract composition before execution.");
-    }
-
-    private Optional<Object> quantumCompositionValue(String compositionColumn) {
-        List<Object> candidates = new ArrayList<>();
-        for (AppDdlCatalog.Table contractTable : appDdlCatalog.tables()) {
-            if (!"contracts".equals(contractTable.category())) {
-                continue;
-            }
-            Object contract = generatedServiceRuntime.findCurrentObject(contractTable.businessType()).orElse(null);
-            if (contract == null) {
-                continue;
-            }
-            for (String primaryKey : contractTable.primaryKeys()) {
-                Optional<String> contractColumn = columnForPath(contractTable, primaryKey);
-                if (contractColumn.isEmpty()
-                        || !normalizeColumnPath(contractColumn.orElseThrow())
-                        .equals(normalizeColumnPath(compositionColumn))) {
-                    continue;
-                }
-                Object value = readPath(contract,
-                        normalizeRepositoryPath(primaryKey, contractTable.businessType()));
-                if (usableIdentityValue(value)) {
-                    candidates.add(value);
-                }
-            }
-        }
-        if (candidates.size() > 1) {
-            throw new IllegalStateException("Quantum composition column " + compositionColumn
-                    + " is ambiguous in the current contract context.");
-        }
-        return candidates.stream().findFirst();
-    }
-
-    private Optional<String> encodedObjectIdentity(List<?> values) {
-        if (values == null || values.isEmpty() || values.stream().anyMatch(value -> !usableIdentityValue(value))) {
-            return Optional.empty();
-        }
-        List<String> encodedValues = values.stream().map(Object::toString).toList();
-        return Optional.of(encodedValues.size() == 1
-                ? encodedValues.get(0)
-                : CompositeObjectId.encode(encodedValues));
     }
 
     private boolean usableIdentityValue(Object value) {

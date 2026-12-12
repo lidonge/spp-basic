@@ -155,10 +155,11 @@ public class CrossDomainQuantumTransferTest {
         assertEquals("LOCAL", service.getTransactionModeName());
         assertTrue(service.getQuantumServiceMetadataMethod().contains("\"Position.outstanding\""));
         assertTrue(service.getQuantumServiceMetadataMethod().contains("\"Reserve.outstanding\""));
-        assertTrue(service.getQuantumConservationParticipantMethod().contains(
-                "PlayEndpoint(\"Position.outstanding\", java.util.Map.ofEntries(), \"accountCode\", \"currency\")"));
-        assertTrue(service.getQuantumConservationParticipantMethod().contains(
-                "PlayEndpoint(\"Reserve.outstanding\", java.util.Map.ofEntries(), \"currency\", \"accountCode\")"));
+        String prologue = service.getQuantumExecutionRequirementStatement();
+        assertTrue(prologue, java.util.regex.Pattern.compile("(?s)\\$QT\\w+_0, \"accountCode\".*\\$QT\\w+_0, \"currency\"").matcher(prologue).find());
+        assertTrue(prologue, java.util.regex.Pattern.compile("(?s)\\$QT\\w+_1, \"currency\".*\\$QT\\w+_1, \"accountCode\"").matcher(prologue).find());
+        assertTrue(prologue, prologue.contains(" = \"Position.outstanding\"; "));
+        assertTrue(prologue, prologue.contains(" = \"Reserve.outstanding\"; "));
     }
 
     @Test public void bindsBothInstancesWhenOnePlayedAttributeIsTheWholeConservationGroup() throws Exception {
@@ -169,9 +170,9 @@ public class CrossDomainQuantumTransferTest {
                 """, "redistribute;");
         compile(project);
         var service = (SppService) project.getDomain("consumer").getSppClass("Redistribute");
-        String participant = service.getQuantumConservationParticipantMethod();
-        assertTrue(participant, participant.contains(".conservePlayedArgument(0,"));
-        assertTrue(participant, participant.contains(".conservePlayedArgument(1,"));
+        String prologue = service.getQuantumExecutionRequirementStatement();
+        assertTrue(prologue, prologue.contains("$qa0_claim = \"Position.outstanding\"; "));
+        assertTrue(prologue, prologue.contains("$qa1_claim = \"Position.outstanding\"; "));
         assertTrue(service.getQuantumServiceMetadataMethod().contains("List.of(\"Position.outstanding\")"));
     }
 

@@ -61,8 +61,9 @@ public class QuantumTakeRoleGenerationTest {
         for (String service : new String[]{"Pay", "RefundPayment"}) {
             var generated = Files.readString(java.resolve("generated/wallets/service/Simple" + service + ".java"));
             assertTrue(generated, generated.contains("return List.of(\"Wallet.funds\");"));
-            assertEquals(2, generated.split("\\.conservePlayedArgument\\(", -1).length - 1);
-            assertTrue(generated, generated.contains("PlayEndpoint(\"Wallet.funds\""));
+            assertEquals(2, generated.split("\\$q\\.exists\\(\"Wallet\", ", -1).length - 1);
+            assertTrue(generated, generated.contains("$qa0_funds = \"Wallet.funds\"; "));
+            assertTrue(generated, generated.contains("$qa1_funds = \"Wallet.funds\"; "));
             assertTrue(generated, generated.contains("\"movement\""));
         }
         var pay = Files.readString(java.resolve("generated/wallets/service/SimplePay.java"));

@@ -323,6 +323,16 @@ public final class LocalDomainServices {
             catch (RuntimeException | Error failure) { trace.failed(failure); throw failure; }
         }
     }
+    private static void fakeCall(Service service, CrossDomainHook.Handler fake, String qualifiedService, Object[] projected, boolean query, Type[] types) {
+        var names = service instanceof ScopeMetadataProvider metadata ? metadata.getServiceParameterNames() : java.util.List.<String>of();
+        var provider = com.servpp.service.trace.TraceSite.provider(service);
+        if (provider == null) { fake.call(qualifiedService, projected, query, types, names); return; }
+        try (var trace = com.servpp.service.trace.ExecutionTrace.enter(provider.sppTraceSite(), projected)) {
+            try { fake.call(qualifiedService, projected, query, types, names); }
+            catch (RuntimeException | Error failure) { trace.failed(failure); throw failure; }
+        }
+    }
+
     public static void invoke(String qualifiedService, Object[] participants, Class<?>[] participantTypes, String[][] facts, String[][] identities, boolean[] existing, boolean query) {
         if (participants.length != facts.length) throw new IllegalArgumentException("LOCAL_SERVICE_PARTICIPANT_MAPPING_REQUIRED");
         boolean remote = DomainServiceRouter.isRemote(qualifiedService);
@@ -352,16 +362,13 @@ public final class LocalDomainServices {
         var blankKeys = BlankReadKeys.capture(participants);
         var fake = CrossDomainHook.handlerFor(qualifiedService);
         Runnable action = () -> BlankReadKeys.project(blankKeys, projected, () -> {
+            if (fake != null && service instanceof com.servpp.service.ngr.QuantumEnvelope envelope) {
+                // NGR S1: a faked straight quantum provider books its positions around the fake, as its own body would.
+                envelope.$quantum(projected, () -> fakeCall(service, fake, qualifiedService, projected, query, types));
+                return;
+            }
             if (fake != null) {
-                var names = service instanceof ScopeMetadataProvider metadata
-                        ? metadata.getServiceParameterNames() : java.util.List.<String>of();
-                var provider = com.servpp.service.trace.TraceSite.provider(service);
-                if (provider == null) {
-                    fake.call(qualifiedService, projected, query, types, names);
-                } else try (var trace = com.servpp.service.trace.ExecutionTrace.enter(provider.sppTraceSite(), projected)) {
-                    try { fake.call(qualifiedService, projected, query, types, names); }
-                    catch (RuntimeException | Error failure) { trace.failed(failure); throw failure; }
-                }
+                fakeCall(service, fake, qualifiedService, projected, query, types);
                 return;
             }
             try (var ignored = GeneratedServiceEntry.hydration(query)) { method.invoke(service, projected); }
