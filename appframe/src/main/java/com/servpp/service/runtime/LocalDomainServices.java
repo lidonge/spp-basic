@@ -300,9 +300,19 @@ public final class LocalDomainServices {
         PropertyChanges.clean(participant);
     }
 
+    private record ProviderKey(Class<?> type, String name, int count) { }
+    private static final java.util.concurrent.ConcurrentHashMap<ProviderKey, java.util.Optional<Method>> PROVIDER_METHODS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The provider method of a service class; the declared methods of a class do not change, so each lookup is made once. */
     private static Method providerMethod(Class<?> type, String name, int count) {
+        return PROVIDER_METHODS.computeIfAbsent(new ProviderKey(type, name, count),
+                key -> java.util.Optional.ofNullable(findProviderMethod(key.type(), key.name(), key.count()))).orElse(null);
+    }
+
+    private static Method findProviderMethod(Class<?> type, String name, int count) {
         for (Class<?> contract : type.getInterfaces()) {
-            Method declared = providerMethod(contract, name, count);
+            Method declared = findProviderMethod(contract, name, count);
             if (declared != null) return declared;
         }
         return java.util.Arrays.stream(type.getDeclaredMethods()).filter(candidate -> candidate.getName().equals(name) && candidate.getParameterCount() == count).findFirst().orElse(null);

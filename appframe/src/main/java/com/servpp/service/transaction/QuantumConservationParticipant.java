@@ -856,10 +856,23 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         }
     }
 
+    /** Resolved property accessors per class and property; only successful lookups are kept. */
+    private record Accessor(Method getter, com.servpp.service.runtime.FastAccess.Getter read, com.servpp.service.runtime.FastAccess.Setter write) { }
+    private static final ClassValue<java.util.concurrent.ConcurrentHashMap<String, Accessor>> ACCESSORS = new ClassValue<>() {
+        @Override protected java.util.concurrent.ConcurrentHashMap<String, Accessor> computeValue(Class<?> type) {
+            return new java.util.concurrent.ConcurrentHashMap<>();
+        }
+    };
+
     private Object readProperty(Object target, String propertyName) throws ReflectiveOperationException {
+        var cache = ACCESSORS.get(target.getClass());
+        Accessor known = cache.get(propertyName);
+        if (known != null) return known.read().get(target);
         try {
             Method getter = target.getClass().getMethod(propertyMethodName("get", propertyName));
-            return getter.invoke(target);
+            Accessor created = new Accessor(getter, com.servpp.service.runtime.FastAccess.getter(getter), null);
+            cache.putIfAbsent(propertyName, created);
+            return created.read().get(target);
         } catch (NoSuchMethodException e) {
             Field field = target.getClass().getField(propertyName);
             return field.get(target);
@@ -867,10 +880,18 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     }
 
     private void writeProperty(Object target, String propertyName, BigDecimal value) throws ReflectiveOperationException {
+        var cache = ACCESSORS.get(target.getClass());
+        Accessor known = cache.get(propertyName);
+        if (known != null && known.write() != null) {
+            known.write().set(target, toPropertyValue(value, known.getter().getReturnType()));
+            return;
+        }
         try {
             Method getter = target.getClass().getMethod(propertyMethodName("get", propertyName));
             Method setter = target.getClass().getMethod(propertyMethodName("set", propertyName), getter.getReturnType());
-            setter.invoke(target, toPropertyValue(value, getter.getReturnType()));
+            Accessor created = new Accessor(getter, com.servpp.service.runtime.FastAccess.getter(getter), com.servpp.service.runtime.FastAccess.setter(setter));
+            cache.put(propertyName, created);
+            created.write().set(target, toPropertyValue(value, getter.getReturnType()));
         } catch (NoSuchMethodException e) {
             Field field = target.getClass().getField(propertyName);
             field.set(target, toPropertyValue(value, field.getType()));

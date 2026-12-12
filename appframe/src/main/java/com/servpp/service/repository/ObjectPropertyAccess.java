@@ -5,7 +5,7 @@ import java.lang.reflect.Method;
 
 /** Property access for validated declarations, including deserialized snapshot facts. */
 public final class ObjectPropertyAccess {
-    private static final com.servpp.service.runtime.ClassMemo<Method> GETTERS = new com.servpp.service.runtime.ClassMemo<>();
+    private static final com.servpp.service.runtime.ClassMemo<com.servpp.service.runtime.FastAccess.Getter> GETTERS = new com.servpp.service.runtime.ClassMemo<>();
     private ObjectPropertyAccess() { }
 
     public static Object read(Object object, String path) {
@@ -25,20 +25,20 @@ public final class ObjectPropertyAccess {
                 .orElseThrow(() -> new IllegalStateException("PERSISTENCE_READ_IDENTITY_REQUIRED"));
         // JSON snapshots use maps; an omitted nullable field has the same meaning as null.
         if (object instanceof java.util.Map<?, ?> facts) return facts.get(name);
-        Method method = GETTERS.get(object.getClass(), name, ignored -> {
+        var method = GETTERS.get(object.getClass(), name, ignored -> {
             String suffix = Character.toUpperCase(name.charAt(0)) + name.substring(1);
             for (String getter : new String[]{"get" + suffix, "is" + suffix, name}) {
                 try {
                     Method found = object.getClass().getMethod(getter);
                     found.setAccessible(true);
-                    return found;
+                    return com.servpp.service.runtime.FastAccess.getter(found);
                 } catch (NoSuchMethodException ignoredMiss) {
                 }
             }
             return null;
         });
         if (method != null) {
-            try { return method.invoke(object); }
+            try { return method.get(object); }
             catch (ReflectiveOperationException e) { throw new IllegalStateException("Cannot read repository property " + name, e); }
         }
         for (Class<?> type = object.getClass(); type != null; type = type.getSuperclass()) {

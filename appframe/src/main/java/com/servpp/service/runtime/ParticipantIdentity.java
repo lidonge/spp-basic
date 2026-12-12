@@ -21,18 +21,21 @@ public final class ParticipantIdentity {
         CURRENT.get().put(participant, identified);
     }
     public static void confirmFacts(Object participant) {
-        walk(participant, "", (path,value) -> confirm(value,true), Collections.newSetFromMap(new IdentityHashMap<>()));
+        walk(participant, null, (path,value) -> confirm(value,true), Collections.newSetFromMap(new IdentityHashMap<>(64)));
     }
     public static Map<String,Boolean> snapshot(Object root) {
+        var scope = CURRENT.get();
+        // nothing confirmed in this scope: the walk could record nothing
+        if (scope.isEmpty()) return Map.of();
         var result = new LinkedHashMap<String,Boolean>();
-        walk(root,"",(path,value) -> { if(CURRENT.get().containsKey(value)) result.put(path,CURRENT.get().get(value)); },
-                Collections.newSetFromMap(new IdentityHashMap<>()));
+        walk(root,null,(path,value) -> { Boolean state = scope.get(value); if(state!=null || scope.containsKey(value)) result.put(Path.text(path),state); },
+                Collections.newSetFromMap(new IdentityHashMap<>(64)));
         return Map.copyOf(result);
     }
     public static void restore(Object root, Map<String,Boolean> snapshot) {
-        if(snapshot==null) return;
-        walk(root,"",(path,value) -> { if(snapshot.containsKey(path)) confirm(value,snapshot.get(path)); },
-                Collections.newSetFromMap(new IdentityHashMap<>()));
+        if(snapshot==null || snapshot.isEmpty()) return;
+        walk(root,null,(path,value) -> { String key = Path.text(path); if(snapshot.containsKey(key)) confirm(value,snapshot.get(key)); },
+                Collections.newSetFromMap(new IdentityHashMap<>(64)));
     }
     /** Parallel tasks share confirmation facts and query baselines, not a physical transaction context. */
     public static Runnable bind(Runnable action) {
@@ -44,23 +47,43 @@ public final class ParticipantIdentity {
         var previous = CURRENT.get(); CURRENT.set(newScope());
         try { LocalDomainServices.executeScope(() -> com.servpp.service.repository.RepositoryParticipantSnapshots.execute(action)); } finally { CURRENT.set(previous); }
     }
-    private static void walk(Object value,String path,BiConsumer<String,Object> visitor,Set<Object> visited) {
+    /** A position in the walked graph; the text is built only when a visitor asks for it. */
+    private static final class Path {
+        private final Path parent; private final String name; private final int index; private String text;
+        private Path(Path parent, String name, int index) { this.parent = parent; this.name = name; this.index = index; }
+        static String text(Path path) { return path == null ? "" : path.text(); }
+        private String text() {
+            String known = text;
+            if (known == null) {
+                String base = parent == null ? "" : parent.text();
+                known = name == null ? base + "[" + index + "]" : base.isEmpty() ? name : base + "." + name;
+                text = known;
+            }
+            return known;
+        }
+    }
+    /** Classes the walk never enters: JDK types, numbers and enums; decided once per class. */
+    private static final ClassValue<Boolean> LEAF = new ClassValue<>() {
+        @Override protected Boolean computeValue(Class<?> type) {
+            return type.getName().startsWith("java.") || Number.class.isAssignableFrom(type) || Enum.class.isAssignableFrom(type)
+                    || WireMappedEnum.class.isAssignableFrom(type);
+        }
+    };
+    private static void walk(Object value,Path path,BiConsumer<Path,Object> visitor,Set<Object> visited) {
         if(value==null || !visited.add(value)) return;
         if(value instanceof Iterable<?> values) {
             visitor.accept(path,value);
-            int index=0; for(Object item:values) walk(item,path+"["+(index++)+"]",visitor,visited); return;
+            int index=0; for(Object item:values) walk(item,new Path(path,null,index++),visitor,visited); return;
         }
         if(value.getClass().isArray()) {
             visitor.accept(path,value);
-            for(int index=0;index<Array.getLength(value);index++) walk(Array.get(value,index),path+"["+index+"]",visitor,visited); return;
+            for(int index=0;index<Array.getLength(value);index++) walk(Array.get(value,index),new Path(path,null,index),visitor,visited); return;
         }
-        if(value.getClass().getName().startsWith("java.") || value instanceof Number || value instanceof Enum<?> || value instanceof WireMappedEnum) return;
+        if(LEAF.get(value.getClass())) return;
         visitor.accept(path,value);
         try {
-            for(var property:BeanProperties.of(value.getClass())) {
-                var getter=property.getReadMethod(); if(getter==null) continue; getter.setAccessible(true);
-                walk(getter.invoke(value),path.isEmpty()?property.getName():path+"."+property.getName(),visitor,visited);
-            }
+            for(var read:BeanReads.of(value.getClass()))
+                walk(read.access().get(value),new Path(path,read.name(),-1),visitor,visited);
         } catch(ReflectiveOperationException | java.beans.IntrospectionException failure) {
             throw new IllegalStateException("PARTICIPANT_CONFIRMATION_FACTS_FAILED",failure);
         }
