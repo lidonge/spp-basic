@@ -25,18 +25,6 @@ public final class JdbcRoleRelationshipStore {
 
     public static String column(String performer) { return "spp_performer_" + performer; }
 
-    public static void ensureTables(Connection connection, AppDdlCatalog catalog) throws SQLException {
-        for (var role : catalog.roleStorage().values()) {
-            if (role.performerTable().isBlank()) continue;
-            try (Statement statement = connection.createStatement()) {
-                statement.execute(SqlDialect.adapt(connection, "create table if not exists " + role.performerTable()
-                        + " (role_type varchar(255) not null, role_id varchar(2048) not null,"
-                        + " performer_type varchar(255) not null, performer_key clob not null,"
-                        + " primary key(role_type, role_id, performer_type))"));
-            }
-        }
-    }
-
     public void save(String type, String identity, Object value) {
         var role = catalog.roleStorage().get(type);
         if (role == null) return;

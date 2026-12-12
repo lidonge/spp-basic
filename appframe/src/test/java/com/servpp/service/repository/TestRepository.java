@@ -76,6 +76,15 @@ public final class TestRepository extends JdbcObjectRepository {
         }
         @Override protected void write(Object model, int column, Object value) { }
         @Override public Object create() { throw new UnsupportedOperationException(); }
+        @Override public String[] ddl(boolean postgres) { return new String[0]; }
+        @Override protected String[] selects() {
+            var order = java.util.Arrays.stream(keys).map(key -> new RepositoryPredicate.Order(key, false)).toList();
+            var conditions = java.util.Arrays.stream(keys).map(key -> "p." + SqlIdentifiers.render(key) + " = ?").toList();
+            return new String[]{
+                    selectSql(table.name(), columns, keys, table.versioned(), role, SNAPSHOT_TABLE, conditions, order, 0, false),
+                    selectSql(table.name(), columns, keys, table.versioned(), role, SNAPSHOT_TABLE, conditions, order, 0, true),
+                    selectSql(table.name(), columns, keys, table.versioned(), role, SNAPSHOT_TABLE, List.of(), order, 0, false)};
+        }
         @Override public Class<?> modelClass() { return Void.class; }
     }
     /** Test performers have no generated table: construct the catalog's Java type (test code). */

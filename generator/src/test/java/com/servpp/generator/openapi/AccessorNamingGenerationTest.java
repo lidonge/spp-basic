@@ -55,7 +55,7 @@ public class AccessorNamingGenerationTest {
             Properties properties = new Properties();
             try (var in = Files.newInputStream(root.resolve("resources/META-INF/spp/app-ddl.properties"))) { properties.load(in); }
             var catalog = AppDdlCatalog.fromProperties(properties);
-            new JdbcAppDdlSchemaManager(ds).ensureTables(catalog);
+            try (var c = ds.getConnection(); var st = c.createStatement()) { for (var t : catalog.tables()) for (String d : com.servpp.generator.RepositoryDdl.statements(t, catalog)) st.execute(d); }
             var repository = new JdbcObjectRepository(new JdbcObjectSnapshotStore(ds, value -> mapper.valueToTree(value).toString()), mapper).useAppDdlCatalog(catalog);
             Object account = type.getConstructor().newInstance();
             type.getMethod("setAccountNumber", String.class).invoke(account, "A");
