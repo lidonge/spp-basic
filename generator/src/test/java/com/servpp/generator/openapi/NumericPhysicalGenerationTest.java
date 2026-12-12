@@ -208,7 +208,7 @@ public class NumericPhysicalGenerationTest {
             var container = com.servpp.service.server.DefaultServiceContainer.getInstance();
             var previous = container.registerService("calculateAmount", (com.servpp.service.Service) implementationClass.getConstructor().newInstance());
             try {
-                var scenario = (com.servpp.service.Service) loader.loadClass("example.commerce.service.SimpleExercise").getConstructor().newInstance();
+                var scenario = com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("example.commerce.service.SimpleExercise"), com.servpp.service.server.DefaultServiceContainer.getInstance());
                 var request = loader.loadClass("example.commerce.model.ExerciseRequest").getConstructor(amountClass).newInstance(amount);
                 com.servpp.service.runtime.RemoteServiceIngress.execute(scenario, request, "fixture", "exercise");
             } finally { ServiceRegistryFixture.restore("calculateAmount", previous); }
