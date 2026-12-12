@@ -3727,70 +3727,16 @@ public final class HostedPushJava {
         return out.append(text.substring(last)).toString();
     }
 
-    // ---- A-241 c1: columnar quantum rows (APP hosted.rows.layout = columnar; owner decision 12-10) ----
-    //
-    // Off (the default, hosted.rows.layout = object), every field is a field of its row object and the output is
-    // unchanged. On, each field the APP lists in hosted.rows.columns (a 64-bit quantum field, `as long(P,S)`) lives in
-    // a preallocated static long[] column of its row type (HostedPushColumns), at the 64-bit storage scale; the row
-    // keeps only its position in the columns (column$: a char when hosted.rows.capacity of the type is at most 65536,
-    // else an int). Every access goes through the column: the CAS paths of the matcher and the entry threads
-    // (wordVolatile/casWord, the typed debit_/credit_), restore and snapshot (field/decimalWord/restoreField/
-    // restoreWord) and the private fallback path. The typed one-pass journal logs a column move as primitives
-    // (column id, position, amount). Capacity is fixed: a row created when every position is taken fails closed with
-    // PUSH_ROW_COLUMNS_FULL; positions of unreachable rows are reused.
-    //
-    // Generation: member(field) of a columnar field is a token \u0003Row_T#slot\u0003; resolveColumns rewrites
-    // `owner.token = expr;` to `Row_T.C_f.set(owner.column$, expr);` and any other `owner.token` to
-    // `Row_T.C_f.plain(owner.column$)` (a bare token is owner `this`).
-
-    private static final java.util.Set<String> ROW_KEYS = java.util.Set.of("hosted.rows.layout", "hosted.rows.columns",
-            "hosted.rows.capacity");
+    // A bound word lives at the row's position in its store. resolveColumns lowers member tokens
+    // to reads and writes. CAS, journal and snapshot paths use the same word and position.
     private final java.util.Set<SppField> columnFields = new java.util.LinkedHashSet<>();
-    private final Map<SppClass, Integer> columnCapacity = new java.util.HashMap<>();
 
     private void rowColumns() {
-        var settings = domain.getRuleBlock().getHostedSettings();
-        for (var key : settings.keySet())
-            if (key.startsWith("hosted.rows.") && !ROW_KEYS.contains(key)) throw unsupported("APP setting " + key);
-        String layout = settings.getOrDefault("hosted.rows.layout", "object");
-        if (layout.equals("object")) {
-            if (settings.containsKey("hosted.rows.columns") || settings.containsKey("hosted.rows.capacity"))
-                throw unsupported("hosted.rows.columns / hosted.rows.capacity need hosted.rows.layout = columnar");
-            return;
-        }
-        if (!layout.equals("columnar")) throw unsupported("hosted.rows.layout = " + layout + " (object or columnar)");
-        String columns = settings.get("hosted.rows.columns"), capacity = settings.get("hosted.rows.capacity");
-        if (columns == null || capacity == null)
-            throw unsupported("hosted.rows.layout = columnar needs hosted.rows.columns and hosted.rows.capacity");
-        for (String name : columns.split(",")) {
-            if (name.isBlank()) continue;
-            String[] path = name.trim().split("\\.");
-            if (path.length != 2) throw unsupported("hosted.rows.columns = Type.field, ...: " + name.trim());
-            var type = domainClass(path[0]);
-            var field = type.getField(path[1]);
-            if (field == null) throw unsupported("hosted.rows.columns: no field " + name.trim());
-            if (!field.isQuantum() || stored(field) == null)
-                throw unsupported("hosted.rows.columns: " + name.trim() + " is not a 64-bit quantum field (decimal ... as long)");
-            if (type == slotType) throw unsupported("hosted.rows.columns: " + name.trim() + " is a static book slot field");
-            columnFields.add(field);
-        }
-        if (columnFields.isEmpty()) throw unsupported("hosted.rows.columns names no field");
-        for (String entry : capacity.split(",")) {
-            if (entry.isBlank()) continue;
-            String[] pair = entry.split(":");
-            if (pair.length != 2) throw unsupported("hosted.rows.capacity = Type : n, ...: " + entry.trim());
-            var type = domainClass(pair[0].trim());
-            long n;
-            try { n = Long.parseLong(pair[1].trim()); } catch (NumberFormatException bad) { n = -1; }
-            if (n < 1 || n > Integer.MAX_VALUE) throw unsupported("hosted.rows.capacity " + entry.trim());
-            columnCapacity.put(type, (int) n);
-        }
-        for (var field : columnFields)
-            if (!columnCapacity.containsKey((SppClass) field.getParent()))
-                throw unsupported("hosted.rows.capacity: no capacity for " + ((SppClass) field.getParent()).getName());
-        for (var type : columnCapacity.keySet())
-            if (columnFields.stream().noneMatch(field -> field.getParent() == type))
-                throw unsupported("hosted.rows.capacity: " + type.getName() + " has no column");
+        domain.getRuleBlock().getRowBindings().forEach((owner, binding) -> {
+            var type = domainClass(owner);
+            if (type == slotType) throw unsupported("Row binding for " + owner + " overlaps the static ladder slot");
+            for (String name : binding.layout().columns()) columnFields.add(type.getField(name));
+        });
     }
 
     // A-241 c1 + item handles: a static book item carries the column positions of its cold references to columnar
@@ -3815,7 +3761,7 @@ public final class HostedPushJava {
         coldArrays = flag(settings, "hosted.book.coldArrays");
         if (!coldArrays) return;
         if (slotType == null || columnFields.isEmpty() || !typedTransfers)
-            throw unsupported("hosted.book.coldArrays = true needs hosted.book.layout = static, hosted.rows.layout = columnar"
+            throw unsupported("layoutColdArrays needs a static ladder, bound rows"
                     + " and hosted.atomic.typedTransfers = true");
         for (var field : slotType.getSppFieldList()) {
             var slot = slotFields.get(field);
@@ -3900,10 +3846,11 @@ public final class HostedPushJava {
     private void columnLayout(StringBuilder out, SppClass type) {
         var columns = type.getSppFieldList().stream().filter(columnFields::contains).toList();
         if (columns.isEmpty()) return;
-        int capacity = columnCapacity.get(type);
+        var binding = domain.getRuleBlock().getRowBindings().get(type.getName());
+        int capacity = binding.layout().capacity();
         String index = capacity <= 65536 ? "char" : "int";
         out.append("private static final com.servpp.hosted.spi.HostedPushColumns.Table T$ = com.servpp.hosted.spi.HostedPushColumns.table(")
-                .append(quote(type.getName())).append(", ").append(capacity).append(");\n");
+                .append(quote(type.getName())).append(", ").append(quote(binding.descriptor())).append(");\n");
         for (var field : columns)
             out.append("static final com.servpp.hosted.spi.HostedPushColumns.Column C_").append(plainMember(field))
                     .append(" = T$.column(").append(quote(field.getName())).append(");\n");
@@ -3929,7 +3876,7 @@ public final class HostedPushJava {
         while (matcher.find(last)) {
             String owner = matcher.group(1) == null ? "this" : matcher.group(1);
             var field = bySlot.get(matcher.group(2) + "#" + matcher.group(3));
-            if (field == null) throw unsupported("hosted.rows: unknown column token " + matcher.group(2) + "#" + matcher.group(3));
+            if (field == null) throw unsupported("row binding: unknown column token " + matcher.group(2) + "#" + matcher.group(3));
             String column = matcher.group(2) + ".C_" + plainMember(field), position = owner + ".column$";
             out.append(text, last, matcher.start());
             int end = matcher.end();
@@ -3955,7 +3902,7 @@ public final class HostedPushJava {
         String resolved = out.toString();
         if (resolved.indexOf('\u0003') >= 0) {
             int at = resolved.indexOf('\u0003');
-            throw unsupported("hosted.rows: unresolved column access near "
+            throw unsupported("row binding: unresolved column access near "
                     + resolved.substring(Math.max(0, at - 80), Math.min(resolved.length(), at + 20)).replace('\u0003', '#'));
         }
         return resolved;
