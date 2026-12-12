@@ -26,7 +26,9 @@ public class RepairCliTest {
         Path file = root.resolve("entry.spp");
         String initial = """
                 domain shop;
+                Entity Product short product { String code; }
                 Role Item short item { String note; }
+                take Product as Item;
                 atomic calculate clear(Item) { /*😀*/ item.note = ""; }
                 Scenario preview(Item) { clear(item); }
                   """;
