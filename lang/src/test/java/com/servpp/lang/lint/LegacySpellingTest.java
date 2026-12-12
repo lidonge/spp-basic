@@ -101,7 +101,8 @@ public class LegacySpellingTest {
         String text = "calculate f(R r) { if (!isGregorianDate(r.when) || hours >= 24) { r.ok = false; } }";
         var out = LegacySpelling.migrate(text, java.util.Map.of());
         org.junit.Assert.assertTrue(out.text(), out.text().contains(
-                "!isDate(r.when / 10000, r.when / 100 % 100, r.when % 100) || hours"));
+                "!(r.when != null && r.when >= 10101 && r.when <= 99991231"
+                        + " && isDate((r.when / 10000).floor, (r.when / 100).floor % 100, r.when % 100)) || hours"));
         org.junit.Assert.assertTrue(LegacySpelling.check(out.text()).isEmpty());
     }
 }
