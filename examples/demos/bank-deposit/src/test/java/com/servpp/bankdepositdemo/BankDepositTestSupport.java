@@ -3,9 +3,7 @@ package com.servpp.bankdepositdemo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
-import com.servpp.service.runtime.ScopeMetadataProvider;
-import com.servpp.service.server.DefaultServiceContainer;
+import com.servpp.service.test.GeneratedApp;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.*;
@@ -13,7 +11,7 @@ import java.util.*;
 /** Test-only input preparation and invocation. All bank rules execute in generated services. */
 final class BankDepositTestSupport implements AutoCloseable {
     final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
-    final LocalGeneratedServiceRuntime runtime;
+    final GeneratedApp runtime;
     final String previousUrl;
     final String previousLedgerUrl;
     BankDepositTestSupport() {
@@ -28,16 +26,14 @@ final class BankDepositTestSupport implements AutoCloseable {
         previousLedgerUrl = System.getProperty("spp.bankdeposit.testing.ledger-url");
         System.setProperty("spp.bankdeposit.testing.ledger-url", ledgerUrl);
         System.setProperty("spp.bankdeposit.datasource-url", url);
-        DefaultServiceContainer.getInstance().clear();
-        runtime = LocalGeneratedServiceRuntime.jsonSnapshots(new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null), mapper, ignored -> null);
-        runtime.enableExampleFaults();
-        com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, "bankDeposit");
+        GeneratedApp.reset();
+        runtime = GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null), mapper);
+        runtime.install("bankDeposit");
     }
     Object request(String service, Map<String, ?> input) throws Exception {
         Class<?> type = Class.forName("com.servpp.bankdeposit.generated.bankdeposit.model." + Character.toUpperCase(service.charAt(0)) + service.substring(1) + "Request");
         Object request = mapper.convertValue(input, type);
-        var metadata = (ScopeMetadataProvider) DefaultServiceContainer.getInstance().getService("bankdeposit", service);
-        for (String name : metadata.getServiceParameterNames()) {
+        for (String name : GeneratedApp.participantNames("bankdeposit", service)) {
             var setter = Arrays.stream(type.getMethods()).filter(m -> m.getName().equalsIgnoreCase("set" + name) && m.getParameterCount() == 1).findFirst().orElseThrow();
             var getter = Arrays.stream(type.getMethods()).filter(m -> m.getName().equalsIgnoreCase("get" + name) && m.getParameterCount() == 0).findFirst().orElseThrow();
             Object participant = getter.invoke(request);
@@ -61,7 +57,7 @@ final class BankDepositTestSupport implements AutoCloseable {
     }
     JsonNode execute(String service, Object request) {
         com.servpp.service.runtime.BusinessChecks.restoreScenarioResult(null);
-        runtime.executeGeneratedService("bankdeposit." + service, request);
+        runtime.execute("bankdeposit." + service, request);
         var checked = com.servpp.service.runtime.BusinessChecks.scenarioResult();
         if (!checked.passed()) throw new IllegalStateException(checked.code());
         return mapper.valueToTree(request);
@@ -85,7 +81,7 @@ final class BankDepositTestSupport implements AutoCloseable {
         return call("readDepositAccount", participants);
     }
     @Override public void close() {
-        DefaultServiceContainer.getInstance().clear();
+        GeneratedApp.reset();
         if (previousUrl == null) System.clearProperty("spp.bankdeposit.datasource-url"); else System.setProperty("spp.bankdeposit.datasource-url", previousUrl);
         if (previousLedgerUrl == null) System.clearProperty("spp.bankdeposit.testing.ledger-url"); else System.setProperty("spp.bankdeposit.testing.ledger-url", previousLedgerUrl);
     }

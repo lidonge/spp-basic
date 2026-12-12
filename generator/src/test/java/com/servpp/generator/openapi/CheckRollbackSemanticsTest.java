@@ -3,8 +3,7 @@ package com.servpp.generator.openapi;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.BusinessChecks;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -82,8 +81,8 @@ public class CheckRollbackSemanticsTest {
         public static void main(String[] args) throws Exception {
             var source = new DriverManagerJdbcDataSource("org.h2.Driver", URL, null, null);
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "ledgers");
+            var runtime = GeneratedApp.boot(source, mapper);
+            runtime.install("ledgers");
             try (var c = source.getConnection(); var s = c.createStatement()) { s.executeUpdate("INSERT INTO MARKERS (markerCode) VALUES ('M1')"); }
             String variant = args[0];
             String scenario = switch (variant) { case "noArgs" -> "recordNoArgs"; case "direct" -> "recordDirect"; case "if" -> "recordIf"; case "nested" -> "recordNested";
@@ -97,7 +96,7 @@ public class CheckRollbackSemanticsTest {
             BusinessChecks.restoreScenarioResult(null);
             boolean threw = false;
             try {
-                runtime.executeGeneratedService("ledger." + scenario,
+                runtime.execute("ledger." + scenario,
                         mapper.convertValue(body, Class.forName("generated.ledger.model." + Character.toUpperCase(scenario.charAt(0)) + scenario.substring(1) + "Request")));
             } catch (RuntimeException failure) { threw = true; }
             boolean rejected = !BusinessChecks.scenarioResult().passed();

@@ -4,9 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.ExampleServiceBarrier;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
-import com.servpp.service.server.DefaultServiceContainer;
+import com.servpp.service.test.GeneratedApp;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -101,22 +99,21 @@ public class BasicPersistenceTest {
     private static final class Fixture implements AutoCloseable {
         final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
         final DriverManagerJdbcDataSource dataSource;
-        final LocalGeneratedServiceRuntime runtime;
+        final GeneratedApp runtime;
         final String previousUrl = System.getProperty("spp.basic-ledger.datasource-url");
         Fixture() {
             String url = "jdbc:h2:mem:basic_ledger_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
             System.setProperty("spp.basic-ledger.datasource-url", url);
             dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-            DefaultServiceContainer.getInstance().clear();
-            runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, mapper, ignored -> null);
-            runtime.enableExampleFaults();
-            GeneratedApplicationDeployment.install(runtime, "basicLedger");
+            GeneratedApp.reset();
+            runtime = GeneratedApp.boot(dataSource, mapper);
+            runtime.install("basicLedger");
         }
         JsonNode call(String service, Map<String,?> input) throws Exception {
             var type = Class.forName("example.generated.ledger.model." + Character.toUpperCase(service.charAt(0))
                     + service.substring(1) + "Request");
             Object request = mapper.convertValue(input, type);
-            runtime.executeGeneratedService("ledger." + service, request);
+            runtime.execute("ledger." + service, request);
             return mapper.valueToTree(request);
         }
         JsonNode read() throws Exception {
@@ -137,7 +134,7 @@ public class BasicPersistenceTest {
             }
         }
         @Override public void close() {
-            DefaultServiceContainer.getInstance().clear();
+            GeneratedApp.reset();
             CallCounter.reset();
             if (previousUrl == null) System.clearProperty("spp.basic-ledger.datasource-url");
             else System.setProperty("spp.basic-ledger.datasource-url", previousUrl);

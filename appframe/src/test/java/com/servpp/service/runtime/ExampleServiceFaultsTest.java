@@ -6,23 +6,25 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ExampleServiceFaultsTest {
+    /** The generated service carries its own probes; nothing wraps it. */
+    private static <T> T probed(T service) { return service; }
     public interface Step extends AtomicService { void step(); }
     public static class Action implements Step {
         int calls;
         RuntimeException failure;
         public String getName() { return "step"; }
-        public void step() { calls++; if (failure != null) throw failure; }
+        public void step() { ExampleServiceFaults.enter(getName()); calls++; if (failure != null) throw failure; ExampleServiceFaults.exit(getName()); }
         public Object execute(Object... values) { step(); return null; }
     }
     public interface Arm extends AtomicService { void arm(); }
     public static class Anchor implements Arm {
         RuntimeException failure;
         public String getName() { return "arm"; }
-        public void arm() { if (failure != null) throw failure; }
+        public void arm() { ExampleServiceFaults.enter(getName()); if (failure != null) throw failure; ExampleServiceFaults.exit(getName()); }
         public Object execute(Object... values) { arm(); return null; }
     }
     @Test public void repeatedFaultRequiresEveryDeclaredOccurrenceAndStopsAfterwards() {
-        Action action = new Action(); Step proxy = (Step) ExampleServiceFaults.decorate(action);
+        Action action = new Action(); Step proxy = (Step) probed(action);
         try (var scope = ExampleServiceFaults.activate("step", "before", 2, null)) {
             assertThrows(IllegalStateException.class, proxy::step);
             assertThrows(IllegalStateException.class, scope::verifyTriggered);
@@ -33,7 +35,7 @@ public class ExampleServiceFaultsTest {
     }
     @Test public void qualifiedServiceNamesStillInterceptTheirUnqualifiedJavaMethod() {
         Action action = new Action() { @Override public String getName() { return "domain.step"; } };
-        Step proxy = (Step) ExampleServiceFaults.decorate(action);
+        Step proxy = (Step) probed(action);
         try (var scope = ExampleServiceFaults.activate("domain.step", "after")) {
             assertEquals("EXAMPLE_SERVICE_FAULT", assertThrows(IllegalStateException.class, proxy::step).getMessage());
             assertEquals(1, action.calls); scope.verifyTriggered();
@@ -41,8 +43,8 @@ public class ExampleServiceFaultsTest {
         }
     }
     @Test public void onlySuccessfulAnchorArmsLaterCallsAndRepeatedAnchorsDoNotResetCount() {
-        Action action = new Action(); Step proxy = (Step) ExampleServiceFaults.decorate(action);
-        Anchor anchor = new Anchor(); Arm arm = (Arm) ExampleServiceFaults.decorate(anchor);
+        Action action = new Action(); Step proxy = (Step) probed(action);
+        Anchor anchor = new Anchor(); Arm arm = (Arm) probed(anchor);
         try (var scope = ExampleServiceFaults.activate("step", "before", 2, "arm")) {
             proxy.step(); assertEquals(1, action.calls);
             anchor.failure = new IllegalArgumentException("anchor failed");
@@ -61,7 +63,7 @@ public class ExampleServiceFaultsTest {
         assertThrows(IllegalArgumentException.class, () -> ExampleServiceFaults.activate(null, null, 2, null));
     }
     @Test public void beforeFaultSkipsBodyAndIsOneShot() {
-        Action action = new Action(); Step proxy = (Step) ExampleServiceFaults.decorate(action);
+        Action action = new Action(); Step proxy = (Step) probed(action);
         try (var scope = ExampleServiceFaults.activate("step", "before")) {
             assertEquals("EXAMPLE_SERVICE_FAULT", assertThrows(IllegalStateException.class, proxy::step).getMessage());
             assertEquals(0, action.calls); scope.verifyTriggered();
@@ -70,7 +72,7 @@ public class ExampleServiceFaultsTest {
         proxy.step(); assertEquals(2, action.calls);
     }
     @Test public void afterFaultRunsBodyAndRawInvocationCountsOnce() {
-        Action action = new Action(); Service proxy = ExampleServiceFaults.decorate(action);
+        Action action = new Action(); Service proxy = probed(action);
         try (var scope = ExampleServiceFaults.activate("step", "after")) {
             assertThrows(IllegalStateException.class, proxy::execute);
             assertEquals(1, action.calls); scope.verifyTriggered();
@@ -78,7 +80,7 @@ public class ExampleServiceFaultsTest {
         }
     }
     @Test public void metadataAndMissingTargetCannotSatisfyFault() {
-        Step proxy = (Step) ExampleServiceFaults.decorate(new Action());
+        Step proxy = (Step) probed(new Action());
         try (var scope = ExampleServiceFaults.activate("step", "after")) {
             assertEquals("step", proxy.getName()); proxy.getTransactionResourceId();
             assertTrue(assertThrows(IllegalStateException.class, scope::verifyTriggered).getMessage().contains("NOT_TRIGGERED"));
@@ -86,14 +88,14 @@ public class ExampleServiceFaultsTest {
     }
     @Test public void afterFaultDoesNotReplaceAnEarlierBodyFailure() {
         Action action = new Action(); action.failure = new IllegalArgumentException("body failed");
-        Step proxy = (Step) ExampleServiceFaults.decorate(action);
+        Step proxy = (Step) probed(action);
         try (var scope = ExampleServiceFaults.activate("step", "after")) {
             assertSame(action.failure, assertThrows(IllegalArgumentException.class, proxy::step));
             assertThrows(IllegalStateException.class, scope::verifyTriggered);
         }
     }
     @Test public void nestedScopeRestoresParentAndDoesNotLeakToAnotherThread() throws Exception {
-        Step proxy = (Step) ExampleServiceFaults.decorate(new Action());
+        Step proxy = (Step) probed(new Action());
         try (var parent = ExampleServiceFaults.activate("step", "before")) {
             Thread other = new Thread(proxy::step); other.start(); other.join();
             assertThrows(IllegalStateException.class, parent::verifyTriggered);

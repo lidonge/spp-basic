@@ -3,8 +3,7 @@ package com.servpp.petdemo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
-import com.servpp.service.server.DefaultServiceContainer;
+import com.servpp.service.test.GeneratedApp;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.List;
@@ -16,17 +15,15 @@ final class PetstoreTestSupport implements AutoCloseable {
     final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     final String jdbcUrl;
     private final String previousUrl;
-    private final LocalGeneratedServiceRuntime runtime;
+    private final GeneratedApp runtime;
 
     PetstoreTestSupport(String jdbcUrl) {
         this.jdbcUrl = jdbcUrl;
         previousUrl = System.getProperty("spp.petstore.datasource-url");
         System.setProperty("spp.petstore.datasource-url", jdbcUrl);
-        DefaultServiceContainer.getInstance().clear();
-        runtime = LocalGeneratedServiceRuntime.jsonSnapshots(
-                new DriverManagerJdbcDataSource("org.h2.Driver", jdbcUrl, null, null), mapper, ignored -> null);
-        runtime.enableExampleFaults();
-        com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, "petstore");
+        GeneratedApp.reset();
+        runtime = GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver", jdbcUrl, null, null), mapper);
+        runtime.install("petstore");
         callProvider("customer", "initializeCustomerDomain", Map.of("subject", Map.of(), "agreement", Map.of()));
         callProvider("product", "initializeProductDomain", Map.of("selection", Map.of(), "products", List.of(), "roots", List.of(), "agreement", Map.of()));
     }
@@ -36,7 +33,7 @@ final class PetstoreTestSupport implements AutoCloseable {
             Class<?> type = Class.forName("com.servpp.petdemo.generated." + domain + ".model." + Character.toUpperCase(service.charAt(0)) + service.substring(1) + "Request");
             Map<String, Object> values = requestParticipants(service, participants);
             values.put("AppHeader", Map.of("globalSerialNumber", UUID.randomUUID().toString()));
-            runtime.executeGeneratedService(domain + "." + service, mapper.convertValue(values, type));
+            runtime.execute(domain + "." + service, mapper.convertValue(values, type));
         } catch (ClassNotFoundException failure) { throw new IllegalStateException(failure); }
     }
 
@@ -60,8 +57,7 @@ final class PetstoreTestSupport implements AutoCloseable {
             Map<String, Object> arguments = requestParticipants(service, participants);
             arguments.putIfAbsent("AppHeader", Map.of("globalSerialNumber", UUID.randomUUID().toString()));
             // Metadata names are the generated request properties.
-            var metadata = (com.servpp.service.runtime.ScopeMetadataProvider) DefaultServiceContainer.getInstance().getService("petshop", service);
-            for (String name : metadata.getServiceParameterNames()) {
+            for (String name : GeneratedApp.participantNames("petshop", service)) {
                 boolean collection = java.util.Arrays.stream(type.getMethods()).anyMatch(method -> method.getName().equalsIgnoreCase("get" + name)
                         && java.util.List.class.isAssignableFrom(method.getReturnType()));
                 arguments.putIfAbsent(name, collection ? List.of() : Map.of());
@@ -77,12 +73,9 @@ final class PetstoreTestSupport implements AutoCloseable {
         String serial = com.servpp.service.idempotency.BusinessIdempotencyManager.businessTraceId(request).orElse("");
         if (com.servpp.service.runtime.InvocationContext.current().mode() == com.servpp.service.runtime.InvocationContext.Mode.REMOTE) {
             com.servpp.service.runtime.TechnicalCallHeaders.apply(request, com.servpp.service.runtime.InvocationContext.current());
-            runtime.executeGeneratedService("petshop." + service, request);
+            runtime.execute("petshop." + service, request);
         } else {
-            runtime.install();
-            com.servpp.service.runtime.RemoteServiceIngress.execute(
-                    com.servpp.service.server.DefaultServiceContainer.getInstance().getService("petshop." + service),
-                    request, "petstore-java-acceptance", serial);
+            runtime.ingress("petshop." + service, request, "petstore-java-acceptance", serial);
         }
         var checked = com.servpp.service.runtime.BusinessChecks.scenarioResult();
         if (!checked.passed()) throw new IllegalStateException(checked.code());
@@ -217,7 +210,7 @@ final class PetstoreTestSupport implements AutoCloseable {
     @Override public void close() {
         // Do not clear persistent stores: the restart probe must retain physical evidence.
         com.servpp.service.transaction.DefaultTransactionManager.clearLastContext();
-        DefaultServiceContainer.getInstance().clear();
+        GeneratedApp.reset();
         if (previousUrl == null) System.clearProperty("spp.petstore.datasource-url");
         else System.setProperty("spp.petstore.datasource-url", previousUrl);
     }

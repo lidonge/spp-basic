@@ -69,7 +69,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 {{localDelegateMetadataMethod}}
     @Override
 	public void {{funcName}}({{parameterSignatureJava}}){
-{{technicalAtomicBodyEntry}}        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
+{{technicalAtomicBodyEntry}}{{testProbeEntry}}        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
         try (var $sppTrace = com.servpp.service.trace.ExecutionTrace.enter(sppTraceSite(),
                 new Object[]{ {{parameterNamesJava}} })) {
         try {
@@ -96,7 +96,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
             throw $sppFailure;
         }
         }
-	}
+{{testProbeExit}}	}
 
 {{straightCalculateMethod}}
     @Override

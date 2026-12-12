@@ -2,8 +2,7 @@ package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.transaction.DeclaredTransactionContext;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import com.servpp.service.transaction.TransactionMode;
@@ -128,11 +127,11 @@ public class QuantumMemberBoundRuntimeTest {
         public static void main(String[] args) throws Exception {
             var dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", JDBC, null, null);
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "dApp");
-            var repository = runtime.getRepository();
+            var runtime = GeneratedApp.boot(dataSource, mapper);
+            runtime.install("dApp");
+            var repository = runtime.repository();
             var slot = Class.forName("generated.d.model.Slot");
-            var store = runtime.getQuantumJournalStore();
+            var store = runtime.journal();
             // reserve: A|X 0, A|Y 3, B|X 0, B|Y 0;  ceiling: B|X 6, B|Y 100, A rows 100
             int[][] reserves = {{0, 3}, {0, 0}};
             int[][] ceilings = {{100, 100}, {6, 100}};
@@ -197,14 +196,14 @@ public class QuantumMemberBoundRuntimeTest {
             assertEquals(0, BigDecimal.valueOf(by).compareTo(observer.findCurrentValue("Slot.pieces", id("B", "Y")).orElseThrow()));
         }
 
-        private static Object call(LocalGeneratedServiceRuntime runtime, ObjectMapper mapper, String service,
+        private static Object call(GeneratedApp runtime, ObjectMapper mapper, String service,
                                    List<Map<String, Object>> rows) throws Exception {
             var body = new java.util.HashMap<String, Object>();
             body.put("slip", Map.of("giver", "A", "taker", "B", "rows", rows));
             body.put("slots", List.of());
             var request = mapper.convertValue(body, Class.forName("generated.d.model."
                     + Character.toUpperCase(service.charAt(0)) + service.substring(1) + "Request"));
-            return runtime.executeGeneratedService("d." + service, request);
+            return runtime.execute("d." + service, request);
         }
     }
 }

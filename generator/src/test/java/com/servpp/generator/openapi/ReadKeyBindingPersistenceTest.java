@@ -2,8 +2,7 @@ package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -89,8 +88,8 @@ public class ReadKeyBindingPersistenceTest {
         public static void main(String[] args) throws Exception {
             var dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", JDBC_URL, null, null);
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "readBinding");
+            var runtime = GeneratedApp.boot(dataSource, mapper);
+            runtime.install("readBinding");
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 assertEquals(2, statement.executeUpdate("""
                         INSERT INTO ITEMS (code, edition, title) VALUES ('A', 3, 'selected'), ('B', 4, 'original')
@@ -140,10 +139,10 @@ public class ReadKeyBindingPersistenceTest {
             }
         }
 
-        private static com.fasterxml.jackson.databind.JsonNode execute(LocalGeneratedServiceRuntime runtime,
+        private static com.fasterxml.jackson.databind.JsonNode execute(GeneratedApp runtime,
                 ObjectMapper mapper, String name, Map<String, ?> input) throws Exception {
             var request = mapper.convertValue(input, Class.forName(MODEL + name + "Request"));
-            runtime.executeGeneratedService("reads." + Character.toLowerCase(name.charAt(0)) + name.substring(1), request);
+            runtime.execute("reads." + Character.toLowerCase(name.charAt(0)) + name.substring(1), request);
             return mapper.valueToTree(request);
         }
     }

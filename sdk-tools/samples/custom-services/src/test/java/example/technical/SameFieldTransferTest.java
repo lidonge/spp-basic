@@ -5,9 +5,7 @@ import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.repository.CompositeObjectId;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.runtime.ExampleJdbcFaults;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
-import com.servpp.service.server.DefaultServiceContainer;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.transaction.DeclaredTransactionContext;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import com.servpp.service.transaction.TransactionMode;
@@ -38,13 +36,12 @@ public class SameFieldTransferTest {
         String property = "spp.basic-ledger.datasource-url";
         String previous = System.setProperty(property, url);
         var source = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        var container = DefaultServiceContainer.getInstance();
-        container.clear();
+        GeneratedApp.reset();
         try {
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "basicLedger");
-            var repository = runtime.getRepository();
+            var runtime = GeneratedApp.boot(source, mapper);
+            runtime.install("basicLedger");
+            var repository = runtime.repository();
             DeclaredTransactionContext.execute(TransactionMode.LOCAL, () -> repository.executeInTransaction(() -> {
                 // LocalWallet is a stored role over Funds: the provider read needs the role row and its performer row.
                 for (String wallet : List.of("A", "B")) {
@@ -54,7 +51,7 @@ public class SameFieldTransferTest {
             }));
             var request = mapper.convertValue(Map.of("origin", Map.of("wallet", "A", "owner", "stale"),
                     "destination", Map.of("wallet", "B", "owner", "stale")), ReadWalletRolesRequest.class);
-            runtime.executeGeneratedService("ledger.readWalletRoles", request);
+            runtime.execute("ledger.readWalletRoles", request);
             assertEquals("A", request.getOrigin().getWallet());
             assertEquals("B", request.getDestination().getWallet());
             // Each role is read through its own key, and facts the caller supplied are replaced.
@@ -63,11 +60,11 @@ public class SameFieldTransferTest {
             // An absent entity row leaves no hydrated fact.
             var absent = mapper.convertValue(Map.of("origin", Map.of("wallet", "A"),
                     "destination", Map.of("wallet", "MISSING", "owner", "stale")), ReadWalletRolesRequest.class);
-            runtime.executeGeneratedService("ledger.readWalletRoles", absent);
+            runtime.execute("ledger.readWalletRoles", absent);
             assertEquals("owner of A", absent.getOrigin().getOwner());
             assertNotEquals("owner of MISSING", absent.getDestination().getOwner());
         } finally {
-            container.clear();
+            GeneratedApp.reset();
             if (previous == null) System.clearProperty(property);
             else System.setProperty(property, previous);
         }
@@ -78,18 +75,16 @@ public class SameFieldTransferTest {
         String property = "spp.basic-ledger.datasource-url";
         String previous = System.setProperty(property, url);
         var source = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        var container = DefaultServiceContainer.getInstance();
-        container.clear();
+        GeneratedApp.reset();
         try {
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, mapper, ignored -> null);
-            runtime.enableExampleFaults();
-            GeneratedApplicationDeployment.install(runtime, "basicLedger");
+            var runtime = GeneratedApp.boot(source, mapper);
+            runtime.install("basicLedger");
             String attribute = played ? "Position.outstanding" : "LocalWallet.amount";
             String a = played ? CompositeObjectId.encode(List.of("A", "UNIT")) : "A";
             String b = played ? CompositeObjectId.encode(List.of("B", "UNIT")) : "B";
             if (played) {
-                var repository = runtime.getRepository();
+                var repository = runtime.repository();
                 DeclaredTransactionContext.execute(TransactionMode.LOCAL, () -> repository.executeInTransaction(() -> {
                     repository.insert("Position", a, new Position().account("A").currency("UNIT").outstanding(BigDecimal.TEN));
                     repository.insert("Position", CompositeObjectId.encode(List.of("C", "UNIT")),
@@ -98,22 +93,22 @@ public class SameFieldTransferTest {
                 }));
             } else {
                 // The two same-domain roles are played by LocalWallet, whose rows must exist like any provider row.
-                var repository = runtime.getRepository();
+                var repository = runtime.repository();
                 DeclaredTransactionContext.execute(TransactionMode.LOCAL, () -> repository.executeInTransaction(() -> {
                     for (String wallet : List.of(a, "C", b))
                         repository.insert("LocalWallet", wallet, new LocalWallet().wallet(wallet));
                 }));
-                runtime.getQuantumJournalStore().seedCurrentValue("$state", attribute, a, BigDecimal.TEN);
-                runtime.getQuantumJournalStore().seedCurrentValue("$state", attribute, "C", BigDecimal.ZERO);
-                runtime.getQuantumJournalStore().seedCurrentValue("$state", attribute, b, BigDecimal.ONE);
+                runtime.journal().seedCurrentValue("$state", attribute, a, BigDecimal.TEN);
+                runtime.journal().seedCurrentValue("$state", attribute, "C", BigDecimal.ZERO);
+                runtime.journal().seedCurrentValue("$state", attribute, b, BigDecimal.ONE);
             }
             var observer = new JdbcQuantumJournalStore(source, "transfer_journal", "transfer_values");
             java.util.function.BiConsumer<String, Integer> move = (destination, amount) -> {
                 var input = Map.of(played ? "played" : "origin", played ? Map.of("accountCode", "A", "currency", "UNIT") : Map.of("wallet", "A"),
                         played ? "position" : "destination", played ? Map.of("accountCode", destination, "unit", "LOCAL_UNIT") : Map.of("wallet", destination),
                         "transfer", Map.of("amount", amount));
-                if (played) runtime.executeGeneratedService("ledger.transferPosition", mapper.convertValue(input, TransferPositionRequest.class));
-                else runtime.executeGeneratedService("ledger.transferWallet", mapper.convertValue(input, TransferWalletRequest.class));
+                if (played) runtime.execute("ledger.transferPosition", mapper.convertValue(input, TransferPositionRequest.class));
+                else runtime.execute("ledger.transferWallet", mapper.convertValue(input, TransferWalletRequest.class));
             };
             move.accept("B", 3);
             assertEquals(0, BigDecimal.valueOf(7).compareTo(observer.findCurrentValue(attribute, a).orElseThrow()));
@@ -140,7 +135,7 @@ public class SameFieldTransferTest {
             assertEquals(committed, observer.findCurrentValues());
             assertEquals(2, observer.findAll().size());
         } finally {
-            container.clear();
+            GeneratedApp.reset();
             if (previous == null) System.clearProperty(property);
             else System.setProperty(property, previous);
         }

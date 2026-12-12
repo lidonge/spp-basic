@@ -6,8 +6,7 @@ import com.servpp.service.trace.ExecutionTrace;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.repository.CompositeObjectId;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.runtime.TechnicalHydration;
 import com.servpp.service.transaction.BusinessTransactionRejection;
 import com.servpp.service.transaction.DeclaredTransactionContext;
@@ -92,7 +91,7 @@ public class OpexLocalRuntimeTest {
             assertNotNull(failure.toString(), cause);
             assertEquals(0, fixture.value("Position.balance", "alice|USDT").compareTo(new BigDecimal("400")));
             var orderType = Fixture.model("BookOrder");
-            assertTrue(TechnicalHydration.run(() -> fixture.runtime.getRepository().findAll("BookOrder", orderType)).isEmpty());
+            assertTrue(TechnicalHydration.run(() -> fixture.runtime.repository().findAll("BookOrder", orderType)).isEmpty());
         }
     }
 
@@ -143,7 +142,7 @@ public class OpexLocalRuntimeTest {
         private final Map<String, String> references = new HashMap<>();
         private final Map<String, BigDecimal> funded = new HashMap<>();
         private final TreeSet<String> accounts = new TreeSet<>();
-        private final LocalGeneratedServiceRuntime runtime;
+        private final GeneratedApp runtime;
         private final String defaultSymbol;
 
         public static void main(String[] args) throws Exception {
@@ -186,8 +185,8 @@ public class OpexLocalRuntimeTest {
                 statement.execute("DROP ALL OBJECTS");
                 statement.execute("CREATE SEQUENCE OPEX_BOOK_SEQ START WITH 1");
             }
-            runtime = LocalGeneratedServiceRuntime.jsonSnapshots(ds, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "opexApp");
+            runtime = GeneratedApp.boot(ds, mapper);
+            runtime.install("opexApp");
 
             defaultSymbol = data.path("pairs").get(0).path("pair").asText();
             var assets = new TreeSet<String>();
@@ -233,12 +232,12 @@ public class OpexLocalRuntimeTest {
             accounts.add(account);
             funded.merge(asset, balance, BigDecimal::add);
             insert("Position", account, Map.of("account", account, "trader", owner, "asset", asset));
-            runtime.getQuantumJournalStore().seedCurrentValue("tradingUnits", "Position.balance", account, balance);
+            runtime.journal().seedCurrentValue("tradingUnits", "Position.balance", account, balance);
         }
 
         private void insert(String type, String key, Map<String, ?> fields) throws Exception {
             var row = mapper.convertValue(fields, model(type));
-            var repository = runtime.getRepository();
+            var repository = runtime.repository();
             DeclaredTransactionContext.execute(TransactionMode.LOCAL,
                     () -> repository.executeInTransaction(() -> repository.insert(type, key, row)));
         }
@@ -280,7 +279,7 @@ public class OpexLocalRuntimeTest {
             BusinessChecks.restoreScenarioResult(null);
             String diagnostic = "";
             try {
-                runtime.executeGeneratedService("opex." + scenario, input);
+                runtime.execute("opex." + scenario, input);
             } catch (Exception failure) {
                 Throwable cause = failure;
                 while (cause != null && !(cause instanceof BusinessTransactionRejection)) cause = cause.getCause();
@@ -313,7 +312,7 @@ public class OpexLocalRuntimeTest {
             }
             var rows = new ArrayList<JsonNode>();
             var orderType = model("BookOrder");
-            for (Object row : TechnicalHydration.run(() -> runtime.getRepository().findAll("BookOrder", orderType))) {
+            for (Object row : TechnicalHydration.run(() -> runtime.repository().findAll("BookOrder", orderType))) {
                 rows.add(mapper.valueToTree(row));
             }
             assertEquals("one pool row per accepted order", references.size(), rows.size());
@@ -367,7 +366,7 @@ public class OpexLocalRuntimeTest {
         }
 
         private BigDecimal value(String attribute, String key) {
-            return runtime.getQuantumJournalStore().findCurrentValue(attribute, key).orElse(ZERO);
+            return runtime.journal().findCurrentValue(attribute, key).orElse(ZERO);
         }
 
         private static Class<?> model(String type) throws ClassNotFoundException { return Class.forName(MODEL + type); }

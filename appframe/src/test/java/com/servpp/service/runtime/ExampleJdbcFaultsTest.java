@@ -14,15 +14,19 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ExampleJdbcFaultsTest {
+    /** The generated service carries its own probes; nothing wraps it. */
+    private static <T> T probed(T service) { return service; }
     public interface Save extends AtomicService { void save(); }
     public static class Action implements Save {
         final DataSource source; int id;
         Action(DataSource source) { this.source = source; }
         public String getName() { return "save"; }
         public void save() {
+            ExampleServiceFaults.enter(getName());
             try (var statement = JdbcTransactionScope.currentConnection(source).orElseThrow().createStatement()) {
                 statement.execute("insert into sample_record values (" + ++id + ")");
             } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
+            ExampleServiceFaults.exit(getName());
         }
         public Object execute(Object... values) { save(); return null; }
     }
@@ -39,7 +43,7 @@ public class ExampleJdbcFaultsTest {
                 try { return m.invoke(connection, a); } catch (InvocationTargetException failure) { throw failure.getCause(); }
             });
         });
-        Save proxy = (Save) ExampleServiceFaults.decorate(new Action(source));
+        Save proxy = (Save) probed(new Action(source));
         try (var fault = ExampleJdbcFaults.activate("save", point)) {
             // An unrelated earlier transaction cannot consume the armed lifecycle fault.
             JdbcTransactionScope.execute(source, connection -> null);

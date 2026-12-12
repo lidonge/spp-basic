@@ -53,7 +53,6 @@ public final class GeneratedExampleRunner {
         if (GeneratedExampleRunner.class.getResource("/META-INF/spp/physical.properties") != null) {
             runtime.loadPhysicalRuntimeCatalog("/META-INF/spp/physical.properties");
         }
-        if (examples.stringPropertyNames().stream().anyMatch(key -> key.endsWith(".fault.service") || key.endsWith(".barrier.service") || key.endsWith(".jdbcFault.service"))) runtime.enableExampleFaults();
         runtime.registerGeneratedServices("/META-INF/spp/services.properties");
         String configuredEvidence = System.getProperty("spp.examples.evidenceDirectory", "");
         Path evidenceDirectory = configuredEvidence.isBlank() ? null : Path.of(configuredEvidence);

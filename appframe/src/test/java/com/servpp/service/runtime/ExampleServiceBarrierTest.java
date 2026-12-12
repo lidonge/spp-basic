@@ -7,15 +7,17 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ExampleServiceBarrierTest {
+    /** The generated service carries its own probes; nothing wraps it. */
+    private static <T> T probed(T service) { return service; }
     public interface Step extends AtomicService { void step(); }
     public static class Action implements Step {
         final AtomicInteger calls = new AtomicInteger();
         public String getName() { return "step"; }
-        public void step() { calls.incrementAndGet(); }
+        public void step() { ExampleServiceFaults.enter(getName()); calls.incrementAndGet(); ExampleServiceFaults.exit(getName()); }
         public Object execute(Object... values) { step(); return null; }
     }
     @Test public void proxyRendezvousRequiresTwoThreadsAndOnlySynchronizesFirstWave() throws Exception {
-        Action action = new Action(); Step proxy = (Step) ExampleServiceFaults.decorate(action);
+        Action action = new Action(); Step proxy = (Step) probed(action);
         var pool = Executors.newFixedThreadPool(2);
         try (var scope = ExampleServiceBarrier.activate("step", 2, 2000)) {
             var first = pool.submit(proxy::step);
@@ -27,7 +29,7 @@ public class ExampleServiceBarrierTest {
         proxy.step(); assertEquals(4, action.calls.get());
     }
     @Test public void missingArrivalTimesOutWithoutExecutingBodyAndDoesNotLeak() {
-        Action action = new Action(); Step proxy = (Step) ExampleServiceFaults.decorate(action);
+        Action action = new Action(); Step proxy = (Step) probed(action);
         try (var scope = ExampleServiceBarrier.activate("step", 2, 50)) {
             assertEquals("EXAMPLE_BARRIER_NOT_REACHED", assertThrows(IllegalStateException.class, proxy::step).getMessage());
             assertThrows(IllegalStateException.class, scope::verifyReached);
@@ -36,7 +38,7 @@ public class ExampleServiceBarrierTest {
         proxy.step(); assertEquals(1, action.calls.get());
     }
     @Test public void metadataAndOtherTargetsCannotSatisfyBarrierAndScopesCannotOverlap() {
-        Step proxy = (Step) ExampleServiceFaults.decorate(new Action());
+        Step proxy = (Step) probed(new Action());
         try (var scope = ExampleServiceBarrier.activate("other", 2, 50)) {
             proxy.getName(); proxy.step();
             assertThrows(IllegalStateException.class, scope::verifyReached);
