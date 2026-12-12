@@ -7,8 +7,8 @@ omitted or set to its default, the generator output is byte-identical to the
 output without the key.
 
 This page lists every A-241 performance key: its effect, its preconditions and
-its semantic guarantee. It reflects Basic `main` f654187 and QService `main`
-007613d3. Key names were checked against `HostedPushJava.java` and `App.g4` on
+its semantic guarantee. It reflects Basic `main` 8acf5691 plus the A-402 binding-hygiene branch, and QService `main`
+85a5891b. Key names were checked against `HostedPushJava.java` and `App.g4` on
 Basic `main`, and against the `spp.push.*` properties of the QService runtime.
 
 ## Status labels
@@ -105,11 +105,11 @@ declaration order. Overflow fields, text and references stay cold. With
 
 | Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
 | --- | --- | --- | --- | --- | --- |
-| `hosted.lanes.capacity` | `0` (off, default) or a positive integer, rounded up to a power of two | Gives each caller thread a static single-producer, single-consumer lane per market: a preallocated ring of 64-byte records and a parallel reference ring. The caller writes a slot and releases the tail. The matcher drains the lane in acceptance order. Entry API: `HostedPushExecutor.enter(Request, Completion)`. `prepareLane()` preallocates outside timed code. | When rounds are manual, capacity must cover a staged batch. A custom `roundOrder` comparator uses the ordinary path. | A full lane spins, then parks and asks for a round. It never drops an order or allocates. Acceptance order and replies are preserved. | Property (main): `-Dspp.push.lanes.capacity` |
+| `hosted.lanes.capacity` | `0` (off, default) or a positive integer, rounded up to a power of two | Gives each caller thread a static single-producer, single-consumer lane per market: a preallocated ring of 64-byte records and a parallel reference ring. The caller writes a slot and releases the tail. The matcher drains the lane in acceptance order. Entry API: `HostedPushExecutor.enter(Request, Completion)`. `prepareLane()` preallocates outside timed code. | When rounds are manual, capacity must cover a staged batch. A custom `roundOrder` comparator uses the ordinary path. | A full lane spins, then parks and asks for a round. It never drops an order or allocates. Acceptance order and replies are preserved. | **Not an APP-file key.** QService runtime key (`QServiceKeys.HOSTED_LANES_CAPACITY`, `-Dspp.push.lanes.capacity`): a deployment sizing number. The Basic generator rejects every `hosted.lanes.*` in APP except `hosted.lanes.fused`. |
 | `hosted.lanes.record` | Eight word specifications, then `;` and reference names. Default: `qty,claim,price,acceptNo,acceptTs,budget,makerRate\|takerRate,side:1\|tif:3;orderId,pay,receive` | Maps the book item to eight words. A plain name is one 64-bit word, `a\|b` is two 32-bit halves, and `x:n\|y:m` is enum codes in bits. With the static book, the lane record *is* the item slot, with the level price in word 2 and lane bits in word 7, bits 8–20. | The level key and the item order key must be record words, and acceptance inputs must equal their record words. Static book: at most 3 other cold fields, and the bound book owner equals the one captured at entry. Checked on the first entry per service. Per order with `-Dspp.push.lanes.check=true`. | An order that does not fit is rolled back and takes the ordinary path. Entry values are unchanged. | Property (main): `-Dspp.push.lanes.record` |
-| `hosted.lanes.round` | `true` (default when lanes are on) or `false` | The round processes typed static-book lane records in place, with no staging or round sort. It merges lanes by (acceptTs, acceptNo, ticket), with ordinary commands as ticket boundaries. Callers note round order as they publish, so the round loop checks each lane in O(1). | Lanes on and a unit with generated lane rounds. Each lane in ticket and acceptance order. No entered or failed command waiting in the round queue. No `roundOrder` comparator. Otherwise the round sort runs. | Same round order, results and reply bytes. | Property (main): `-Dspp.push.lanes.round` |
-| `hosted.calls.typed` | `true` (default) or `false` | Generates `laneEntry` per service: int dispatch, bind rows reused per caller thread (`laneReset`), the entry part on a reused item, and bound participants passed straight to the lane slot. No `Object[]` arguments or carry. | Lanes on. The round part never reads bind rows created at entry. This is checked per service at generation, and an ineligible service gets no typed lane. | `false` is the explicit opt-out: byte-identical to the pre-A-389 generator output. On: same entry results and replies. | APP (main); default ON since A-389; the generator property `-Dspp.hostedPush.typedCalls=true` still forces it on. Runtime `-Dspp.push.calls.typed` is on by default when the unit has typed lanes. |
-| `hosted.entry.cells` (reserved name) | `Type.field, …`. Default empty. | Debits and credits each selected clearing field through per-caller signed cells, which the matcher folds. The field is no longer one write point for every caller. | Only fields that no entry code reads and that no request frame bounds. | Same folded balance and replies under those conditions. Empty: byte-identical output. | Property (main): generator `-Dspp.hostedPush.entryCells` |
+| `hosted.lanes.round` | `true` (default when lanes are on) or `false` | The round processes typed static-book lane records in place, with no staging or round sort. It merges lanes by (acceptTs, acceptNo, ticket), with ordinary commands as ticket boundaries. Callers note round order as they publish, so the round loop checks each lane in O(1). | Lanes on and a unit with generated lane rounds. Each lane in ticket and acceptance order. No entered or failed command waiting in the round queue. No `roundOrder` comparator. Otherwise the round sort runs. | Same round order, results and reply bytes. | **Not an APP-file key.** QService runtime key (`QServiceKeys.HOSTED_LANES_ROUND`, `-Dspp.push.lanes.round`). The Basic generator rejects it in APP. |
+| `hosted.calls.typed` | `true` (default) or `false` | Generates `laneEntry` per service: int dispatch, bind rows reused per caller thread (`laneReset`), the entry part on a reused item, and bound participants passed straight to the lane slot. No `Object[]` arguments or carry. | Lanes on. The round part never reads bind rows created at entry. This is checked per service at generation, and an ineligible service gets no typed lane. | `false` is the explicit opt-out: byte-identical to the pre-A-389 generator output. On: same entry results and replies. | APP (main); default ON since A-389; the former generator property `spp.hostedPush.typedCalls` is removed. Runtime `-Dspp.push.calls.typed` is on by default when the unit has typed lanes. |
+| `hosted.entry.cells` | `Type.field, …`. Default empty. | Debits and credits each selected clearing field through per-caller signed cells, which the matcher folds. The field is no longer one write point for every caller. | Only fields that no entry code reads and that no request frame bounds. | Same folded balance and replies under those conditions. Empty: byte-identical output. | APP (A-402). Replaces the generator property `-Dspp.hostedPush.entryCells`. Each item must be `Type.field`; another `hosted.entry.*` key is an error. A field-level binding was not chosen: it needs new APP grammar, while this is one list of existing field names with no behaviour of its own. |
 
 **Typed lane entry (a generator rule, not a key).** A nullable integer input
 that is copied whole into an integer slot word (OPEX `acceptNo`, `acceptTs`)
@@ -265,6 +265,26 @@ production APP.
 | `hosted.book.staticLevels` | Prototype `low:tick:count` | Level lookup by tick in O(1). | Prices on the tick grid. | — | Dropped (neutral). Superseded by `hosted.book.layout = static`. |
 | `hosted.book.slotScale` | Prototype fixed at 10 | Slot amounts as words at scale 10. | — | — | Dropped. Superseded by `as long(P,S)` and the generated slot layout. |
 | `hosted.book.prefetch` | — | Early read of the pay and receive column lines. | — | — | Dropped. It measured slower. |
+
+## Removed generator properties (A-402)
+
+The generator no longer reads any `spp.hostedPush.*` JVM property. Each former
+property was either a dead experimental switch or became a fixed compiler rule
+or an APP key. With nothing configured, the generated output is byte-identical
+to the output before the removal.
+
+| Former property | Decision |
+| --- | --- |
+| `spp.hostedPush.entryCells` | Now the APP key `hosted.entry.cells`. |
+| `spp.hostedPush.typedCalls` | Removed. The APP key `hosted.calls.typed` (default `true`) decides. |
+| `spp.hostedPush.wideObjects` | Removed. Default off; fixed-point expressions are always lowered to word pairs. The `Int128` object path was an experimental fallback and is deleted. |
+| `spp.hostedPush.inlineMultiply` | Removed. Default off; the experimental inline wide multiply was never selected. Multiplication always uses the `multiplyW` helper. |
+| `spp.hostedPush.viewLoops` | Removed. Default off; array loops always use the position-based loop. |
+| `spp.hostedPush.extractChars`, `spp.hostedPush.noExtract` | Removed. Loop-body extraction is a compiler rule that keeps generated methods below HotSpot's compile and inlining limits (it changes no behaviour); its threshold is the fixed value 1200 characters. |
+
+A guard test (`HostedKeysGuardTest`) fails if compiler code reads an unregistered
+`spp.*` system property or if a `hosted.*` key named in the generator is missing
+from this page.
 
 ## Measured effect
 
