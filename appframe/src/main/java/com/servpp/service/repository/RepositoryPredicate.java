@@ -45,7 +45,7 @@ public record RepositoryPredicate(Condition condition, List<String> paths, List<
         return condition == Condition.EQ || condition == Condition.GE || condition == Condition.LE;
     }
 
-    record Order(String path, boolean descending) {
+    public record Order(String path, boolean descending) {
         int compareValues(Object left, Object right) {
             return descending ? compare(right, left) : compare(left, right);
         }

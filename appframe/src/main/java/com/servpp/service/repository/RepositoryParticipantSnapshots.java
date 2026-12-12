@@ -2,6 +2,7 @@ package com.servpp.service.repository;
 
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import com.servpp.service.runtime.ParticipantCopies;
 
@@ -10,6 +11,36 @@ public final class RepositoryParticipantSnapshots {
     private static final ThreadLocal<Map<Object, Object>> CURRENT = ThreadLocal.withInitial(
             () -> Collections.synchronizedMap(new IdentityHashMap<>()));
     private RepositoryParticipantSnapshots() { }
+
+    private static void put(Object participant, Object baseline) {
+        CURRENT.get().put(participant, baseline);
+        sync(participant);
+    }
+
+    private static void remove(Object participant) {
+        CURRENT.get().remove(participant);
+        sync(participant);
+    }
+
+    /** Keeps the typed identity of a generated model equal to {@link #objectIdentity} of its own type. */
+    private static void sync(Object participant) {
+        if (participant instanceof StorageIdentified model) model.sppStorageIdentity(ownIdentity(participant, CURRENT.get().get(participant)));
+    }
+
+    private static String ownIdentity(Object participant, Object baseline) {
+        if (!(baseline instanceof Baseline data)) return null;
+        String type = participant.getClass().getSimpleName(), found = null;
+        for (Revision revision : data.revisions().values()) {
+            if (!revision.objectType().equals(type)) continue;
+            if (found != null && !found.equals(revision.objectId())) return StorageIdentified.AMBIGUOUS;
+            found = revision.objectId();
+        }
+        return found;
+    }
+
+    private static void syncAll(java.util.Collection<Object> participants) {
+        for (Object participant : participants) sync(participant);
+    }
 
     private record Baseline(Object facts,Map<String,Object> platform, Map<String,Revision> revisions) { }
     public record Revision(ObjectRepository repository, String objectType, String objectId, String token, String origin) {
@@ -40,13 +71,13 @@ public final class RepositoryParticipantSnapshots {
         Map<String,Revision> revisions = new java.util.HashMap<>();
         for (WireRevision revision : wire.revisions()) revisions.put(revision.objectType() + ":" + revision.objectId(),
                 new Revision(null, revision.objectType(), revision.objectId(), revision.token(), revision.origin()));
-        CURRENT.get().put(participant, new Baseline(facts, Map.copyOf(wire.platform()), Map.copyOf(revisions)));
+        put(participant, new Baseline(facts, Map.copyOf(wire.platform()), Map.copyOf(revisions)));
     }
     public static void loaded(Object participant, ObjectRepository repository, ObjectSnapshot snapshot) {
         loaded(participant, repository, snapshot, Map.of());
     }
     static void loaded(Object participant, ObjectRepository repository, ObjectSnapshot snapshot, Map<String,Object> platform) {
-        CURRENT.get().put(participant, new Baseline(ParticipantCopies.copy(participant), Map.copyOf(platform),
+        put(participant, new Baseline(ParticipantCopies.copy(participant), Map.copyOf(platform),
                 mergeRevisions(participant, new Revision(repository, snapshot.objectType(), snapshot.objectId(), snapshot.revision()))));
     }
     public static void transfer(Object source, Object target) {
@@ -68,7 +99,7 @@ public final class RepositoryParticipantSnapshots {
                 if (!source.getClass().getSimpleName().equals(target.getClass().getSimpleName())) platform = previous.platform();
             }
             revisions.putAll(data.revisions());
-            CURRENT.get().put(target, new Baseline(data.facts() == null ? null : projectFacts.apply(data.facts()), platform, Map.copyOf(revisions)));
+            put(target, new Baseline(data.facts() == null ? null : projectFacts.apply(data.facts()), platform, Map.copyOf(revisions)));
         }
     }
 
@@ -91,7 +122,7 @@ public final class RepositoryParticipantSnapshots {
         return revision.token();
     }
     public static void advanced(Object participant, ObjectRepository repository, String type, String id, String token) {
-        CURRENT.get().put(participant, new Baseline(ParticipantCopies.copy(participant), Map.of(),
+        put(participant, new Baseline(ParticipantCopies.copy(participant), Map.of(),
                 mergeRevisions(participant, new Revision(repository, type, id, token))));
     }
     private static Map<String,Revision> mergeRevisions(Object participant, Revision revision) {
@@ -102,7 +133,7 @@ public final class RepositoryParticipantSnapshots {
         return Map.copyOf(result);
     }
     public static void remember(Object participant,ObjectRepository repository,String objectType,String objectId) {
-        if(participant!=null) CURRENT.get().put(participant,new Baseline(ParticipantCopies.copy(participant),repository.platformFacts(objectType,objectId),
+        if(participant!=null) put(participant,new Baseline(ParticipantCopies.copy(participant),repository.platformFacts(objectType,objectId),
                 CURRENT.get().get(participant) instanceof Baseline data ? data.revisions() : Map.of()));
     }
     public static Map<String, Object> platformFacts(Object participant) {
@@ -127,7 +158,7 @@ public final class RepositoryParticipantSnapshots {
                 var own=data.revisions().values().stream().filter(revision->revision.objectType().equals(type)).toList();
                 if(own.size()==1 && own.get(0).repository()==null && own.get(0).token()==null)return;
                 var retained=new java.util.HashMap<>(data.revisions());retained.entrySet().removeIf(entry->entry.getValue().objectType().equals(type));
-                CURRENT.get().put(participant,new Baseline(ParticipantCopies.copy(participant),Map.of(),Map.copyOf(retained)));
+                put(participant,new Baseline(ParticipantCopies.copy(participant),Map.of(),Map.copyOf(retained)));
             }
             attachIdentity(participant,type,java.util.UUID.randomUUID().toString());
         }
@@ -145,18 +176,18 @@ public final class RepositoryParticipantSnapshots {
     public static void attachIdentity(Object participant, String type, String identity) {
         Object previous = CURRENT.get().get(participant);
         Baseline baseline = previous instanceof Baseline data ? data : new Baseline(null,Map.of(),Map.of());
-        CURRENT.get().put(participant,new Baseline(baseline.facts(),baseline.platform(),
+        put(participant,new Baseline(baseline.facts(),baseline.platform(),
                 mergeRevisions(participant,new Revision(null,type,identity,null))));
     }
     /** Explicit source-language assignment replaces the old value, including its private identity. */
     public static void replaceMetadata(Object source, Object target) {
         Object baseline = CURRENT.get().get(source);
-        if (baseline == null) CURRENT.get().remove(target);
-        else CURRENT.get().put(target, baseline);
+        if (baseline == null) remove(target);
+        else put(target, baseline);
     }
     public static void copyMetadata(Object source, Object target) {
         Object baseline = CURRENT.get().get(source);
-        if (baseline != null) CURRENT.get().put(target,baseline);
+        if (baseline != null) put(target,baseline);
     }
     public static Object platform(Object participant,String column) {
         Object baseline=CURRENT.get().get(participant);
@@ -167,7 +198,7 @@ public final class RepositoryParticipantSnapshots {
     public static void remember(Object participant) {
         if (participant != null) {
             Object existing = CURRENT.get().get(participant);
-            CURRENT.get().put(participant, existing instanceof Baseline data
+            put(participant, existing instanceof Baseline data
                     ? new Baseline(ParticipantCopies.copy(participant), data.platform(), data.revisions())
                     : ParticipantCopies.copy(participant));
         }
@@ -186,13 +217,25 @@ public final class RepositoryParticipantSnapshots {
 
     public static void restore(Map<Object, Object> checkpoint) {
         var current = CURRENT.get();
-        synchronized (current) { current.clear(); current.putAll(checkpoint); }
+        synchronized (current) {
+            var touched = new java.util.ArrayList<Object>(current.keySet());
+            current.clear();
+            current.putAll(checkpoint);
+            touched.addAll(checkpoint.keySet());
+            syncAll(touched);
+        }
     }
 
     public static void execute(Runnable action) {
         var previous = CURRENT.get();
-        CURRENT.set(Collections.synchronizedMap(new IdentityHashMap<>()));
-        try { action.run(); } finally { CURRENT.set(previous); }
+        var scoped = Collections.synchronizedMap(new IdentityHashMap<Object, Object>());
+        CURRENT.set(scoped);
+        try { action.run(); } finally {
+            CURRENT.set(previous);
+            List<Object> touched;
+            synchronized (scoped) { touched = new java.util.ArrayList<>(scoped.keySet()); }
+            syncAll(touched);
+        }
     }
 
     public static Runnable bind(Runnable action) {

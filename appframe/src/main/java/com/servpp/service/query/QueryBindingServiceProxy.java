@@ -4,7 +4,6 @@ import com.servpp.service.DelegatingService;
 import com.servpp.service.Service;
 import com.servpp.service.repository.ObjectPropertyAccess;
 import com.servpp.service.repository.ObjectRepository;
-import com.servpp.service.repository.RepositoryHydratingServiceProxy;
 import com.servpp.service.runtime.ParticipantFacts;
 import com.servpp.service.runtime.ParticipantIdentity;
 import com.servpp.service.runtime.ScopeMetadataProvider;
@@ -27,8 +26,21 @@ import java.util.function.Supplier;
 public final class QueryBindingServiceProxy {
     private QueryBindingServiceProxy() { }
 
+    private static java.util.Set<Class<?>> collectInterfaces(Class<?> type) {
+        java.util.Set<Class<?>> interfaces = new java.util.LinkedHashSet<>();
+        for (Class<?> current = type; current != null; current = current.getSuperclass()) addInterfaces(current, interfaces);
+        return interfaces;
+    }
+
+    private static void addInterfaces(Class<?> type, java.util.Set<Class<?>> interfaces) {
+        for (Class<?> item : type.getInterfaces()) {
+            interfaces.add(item);
+            addInterfaces(item, interfaces);
+        }
+    }
+
     public static Service decorate(Service delegate, Supplier<ObjectRepository> repository, List<QueryBinding> bindings) {
-        var interfaces = RepositoryHydratingServiceProxy.collectInterfaces(delegate.getClass());
+        var interfaces = collectInterfaces(delegate.getClass());
         interfaces.add(Service.class);
         interfaces.add(DelegatingService.class);
         List<String> names = delegate instanceof ScopeMetadataProvider metadata ? metadata.getServiceParameterNames() : List.of();
@@ -119,7 +131,7 @@ public final class QueryBindingServiceProxy {
             if (writer != null && writer.getGenericParameterTypes()[0] instanceof ParameterizedType p
                     && p.getActualTypeArguments()[0] instanceof Class<?> element) return element;
             List<Method> methods = new ArrayList<>();
-            for (Class<?> type : RepositoryHydratingServiceProxy.collectInterfaces(delegate.getClass()))
+            for (Class<?> type : collectInterfaces(delegate.getClass()))
                 methods.addAll(java.util.Arrays.asList(type.getMethods()));
             methods.addAll(java.util.Arrays.asList(delegate.getClass().getMethods()));
             for (Method method : methods) {

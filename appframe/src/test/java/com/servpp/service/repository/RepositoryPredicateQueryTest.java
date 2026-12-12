@@ -189,7 +189,7 @@ public class RepositoryPredicateQueryTest {
 
     private static Scan scan(ObjectRepository repository, AtomicInteger calls, HydrationRule.KeyTarget key) {
         var rule = new HydrationRule("scan", "Row", List.of(key), "@participant:2:", null).query(0);
-        return (Scan) RepositoryHydratingServiceProxy.decorate(new Query(), () -> {
+        return (Scan) TestHydratingProxy.decorate(new Query(), () -> {
             calls.incrementAndGet();
             return repository;
         }, List.of(rule));

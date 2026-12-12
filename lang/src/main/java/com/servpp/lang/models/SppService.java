@@ -879,6 +879,8 @@ public class SppService extends SppClass{
         return RepoEmit.getBusinessNumberAssignmentStatement(this);
     }
 
+    public String getRepositoryReadStatement() { return RepoEmit.repositoryReadStatement(this); }
+
     public String getPersistencePreparationStatement() {
         return RepoEmit.getPersistencePreparationStatement(this);
     }

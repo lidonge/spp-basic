@@ -39,7 +39,6 @@ import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.repository.CompositeObjectId;
 import com.servpp.service.repository.CurrentObjectContext;
 import com.servpp.service.repository.GeneratedServiceRuntime;
-import com.servpp.service.repository.JdbcAppDdlSchemaManager;
 import com.servpp.service.repository.JdbcObjectRepository;
 import com.servpp.service.repository.JdbcObjectSnapshotStore;
 import com.servpp.service.repository.JsonObjectSnapshotRepository;
@@ -8680,12 +8679,12 @@ public class LocalGeneratedServiceRuntime {
             }
             DataSource dataSource = physicalDataSource("repository", adapter.repositoryName(), config,
                     physicalRuntimeCatalog.backendFor("repository", adapter.repositoryName()));
-            new JdbcAppDdlSchemaManager(dataSource).ensureTables(appDdlCatalog);
+            // Transitional (S7 removes this runtime): the generated table list; <App>Application wires <Domain>Tables directly.
+            var generated = com.servpp.service.repository.TableRegistry.load(Thread.currentThread().getContextClassLoader());
+            com.servpp.service.repository.TableOps.createTables(dataSource, generated);
             ObjectRepository repository = generatedServiceRuntime.getRepository();
             if (repository instanceof JdbcObjectRepository jdbcObjectRepository) {
                 jdbcObjectRepository.useAppDdlCatalog(appDdlCatalog);
-                var generated = new java.util.ArrayList<com.servpp.service.repository.TableOps>();
-                generated.addAll(com.servpp.service.repository.TableRegistry.load(Thread.currentThread().getContextClassLoader()));
                 jdbcObjectRepository.useTables(generated);
                 jdbcObjectRepository.useNativeUpdateExecutor(com.servpp.service.repository.NativeUpdateExecutor.load(
                         PhysicalRuntimeCatalog.resolveConfigValue(config.getOrDefault("nativeUpdateExecutor","")),

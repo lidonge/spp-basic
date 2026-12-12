@@ -41,14 +41,25 @@ public abstract class TableOps {
     /** Business type to the lower-cased single platform key columns of its table (an independent identity is a platform key). */
     private static final java.util.concurrent.ConcurrentHashMap<String, Set<String>> PLATFORM_KEYS = new java.util.concurrent.ConcurrentHashMap<>();
 
-    public final TableOps attach(DataSource dataSource, NativeUpdateExecutor updates) {
+    /** Stands for the snapshot table name (PHY) in the emitted select of a table without a version column. */
+    public static final String SNAPSHOT_TABLE = "{snapshot}";
+    private static final int BY_KEY = 0, BY_KEY_LOCKED = 1, ALL = 2;
+    private String[] selects;
+
+    public final TableOps attach(DataSource dataSource, NativeUpdateExecutor updates, String snapshotTable) {
         this.dataSource = dataSource;
         this.updates = updates == null ? NativeUpdateExecutor.jdbc() : updates;
+        String[] emitted = selects();
+        selects = new String[emitted.length];
+        for (int i = 0; i < emitted.length; i++) selects[i] = emitted[i].replace(SNAPSHOT_TABLE, snapshotTable);
         var keys = new java.util.HashSet<String>();
         for (String key : platformKeys()) keys.add(key.toLowerCase(Locale.ROOT));
         PLATFORM_KEYS.put(businessType(), keys);
         return this;
     }
+
+    /** The emitted selects of the fixed shapes: by primary key, by primary key for update, all rows (key order). */
+    protected abstract String[] selects();
 
     /** The key columns that are APP-only identities, for a table with a single key (else none). */
     protected abstract String[] platformKeys();
@@ -67,22 +78,6 @@ public abstract class TableOps {
         var keys = PLATFORM_KEYS.get(type);
         if (keys == null || !keys.contains(column.toLowerCase(Locale.ROOT))) return Optional.empty();
         return identity == null ? RepositoryParticipantSnapshots.objectIdentity(participant, type) : Optional.of(identity);
-    }
-
-    private static final com.fasterxml.jackson.databind.ObjectMapper FACTS = new com.fasterxml.jackson.databind.ObjectMapper()
-            .findAndRegisterModules().configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
-
-    /** The facts of a model of another class than this table's own (another domain's view of the business type). */
-    protected static Map<String, Object> factsOf(Object model) {
-        if (model == null) return Map.of();
-        @SuppressWarnings("unchecked") Map<String, Object> facts = FACTS.convertValue(model, Map.class);
-        return facts;
-    }
-
-    /** True when {@code column} of the table of {@code type} is a platform key (its identity, not a fact). */
-    public static boolean isPlatformKey(String type, String column) {
-        var keys = PLATFORM_KEYS.get(type);
-        return keys != null && keys.contains(column.toLowerCase(Locale.ROOT));
     }
 
     private static Object factProperty(Map<?, ?> facts, String name) {
@@ -127,6 +122,19 @@ public abstract class TableOps {
     /** Sets the column's fact on the model; a column without a fact on the model is ignored. */
     protected abstract void write(Object model, int column, Object value);
     public abstract Object create();
+    /** The emitted DDL of the table (create, version column, indexes, performer-link table), portable or for PostgreSQL. */
+    public abstract String[] ddl(boolean postgres);
+
+    /** Runs the emitted DDL of {@code tables} on {@code dataSource} (start-up schema creation, idempotent statements). */
+    public static void createTables(DataSource dataSource, java.util.Collection<? extends TableOps> tables) {
+        if (tables.isEmpty()) return;
+        try (Connection connection = dataSource.getConnection(); var statement = connection.createStatement()) {
+            boolean postgres = SqlDialect.isPostgres(connection);
+            for (TableOps table : tables) for (String ddl : table.ddl(postgres)) statement.execute(ddl);
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot create APP DDL repository tables", e);
+        }
+    }
 
     /** The primary key columns, in key order. */
     public final List<String> keyColumns() { return List.of(keys()); }
@@ -216,6 +224,26 @@ public abstract class TableOps {
             return read(connection -> selectRows(connection, snapshotTable, conditions, parameters,
                     java.util.Arrays.stream(keys()).map(key -> new RepositoryPredicate.Order(key, false)).toList(),
                     0, locked, uniqueRejection));
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Cannot query APP DDL table " + name(), failure);
+        }
+    }
+
+    /** The row of a primary key (the key values in key order), read with the emitted select of that shape. */
+    public final List<Row> rowsByKey(List<?> keyValues, boolean locked) {
+        var parameters = new ArrayList<Object>(keyValues.size());
+        for (int i = 0; i < keyValues.size(); i++) parameters.add(columnValue(keys()[i], RowValues.query(keyValues.get(i))));
+        return select(selects[locked ? BY_KEY_LOCKED : BY_KEY], parameters, 0, null);
+    }
+
+    /** Every row of the table, in key order, with the emitted select. */
+    public final List<Row> allRows() {
+        return select(selects[ALL], List.of(), 0, null);
+    }
+
+    private List<Row> select(String sql, List<Object> predicateValues, int limit, String uniqueRejection) {
+        try {
+            return read(connection -> selectRows(connection, sql, predicateValues, limit, uniqueRejection));
         } catch (SQLException failure) {
             throw new IllegalStateException("Cannot query APP DDL table " + name(), failure);
         }
@@ -337,6 +365,13 @@ public abstract class TableOps {
 
     private List<Row> selectRows(Connection connection, String snapshotTable, List<String> conditions, List<Object> predicateValues,
                                  List<RepositoryPredicate.Order> order, int limit, boolean locked, String uniqueRejection) throws SQLException {
+        String sql = selectSql.computeIfAbsent(new SelectShape(snapshotTable, List.copyOf(conditions), List.copyOf(order), limit, locked),
+                shape -> selectSql(name(), columns(), keys(), versioned(), role(), snapshotTable, conditions, order, limit, locked));
+        return selectRows(connection, sql, predicateValues, limit, uniqueRejection);
+    }
+
+    private List<Row> selectRows(Connection connection, String sql, List<Object> predicateValues, int limit,
+                                 String uniqueRejection) throws SQLException {
         var parameters = new ArrayList<Object>();
         var role = role();
         boolean linked = role != null && !role.performerTable().isBlank();
@@ -346,8 +381,6 @@ public abstract class TableOps {
         }
         if (!versioned()) parameters.add(businessType());
         parameters.addAll(predicateValues);
-        String sql = selectSql.computeIfAbsent(new SelectShape(snapshotTable, List.copyOf(conditions), List.copyOf(order), limit, locked),
-                shape -> selectSql(snapshotTable, conditions, order, limit, locked));
         try (var statement = connection.prepareStatement(sql)) {
             if (uniqueRejection != null) statement.setMaxRows(2);
             else if (limit > 0) statement.setMaxRows(limit);
@@ -373,8 +406,12 @@ public abstract class TableOps {
         }
     }
 
-    private String selectSql(String snapshotTable, List<String> conditions, List<RepositoryPredicate.Order> order, int limit, boolean locked) {
-        var role = role();
+    /**
+     * The select of one query shape of a table. The generator calls it to emit the fixed shapes as constants
+     * ({@link #selects()}); the predicate shapes of repository queries still render here, once per shape.
+     */
+    public static String selectSql(String name, String[] columns, String[] keys, boolean versioned, Role role, String snapshotTable,
+                                   List<String> conditions, List<RepositoryPredicate.Order> order, int limit, boolean locked) {
         var projections = new ArrayList<String>();
         if (role != null && !role.performerTable().isBlank()) {
             for (String slot : role.slots())
@@ -382,22 +419,46 @@ public abstract class TableOps {
                         + " link where link.role_type=? and link.performer_type=? and link.role_id=p."
                         + identifier(role.primaryKey()) + ") as " + identifier("link_" + slot));
         }
-        var keyCasts = java.util.Arrays.stream(keys()).map(key -> "cast(p." + identifier(key) + " as varchar)").toList();
+        var keyCasts = java.util.Arrays.stream(keys).map(key -> "cast(p." + identifier(key) + " as varchar)").toList();
         String match = keyCasts.isEmpty() ? "1 = 0" : keyCasts.size() == 1 ? "s.object_id = " + keyCasts.get(0)
                 : "s.composite_key = " + keyCasts.stream().map(key -> "replace(replace(" + key + ",'%','%25'),'|','%7C')")
                 .collect(java.util.stream.Collectors.joining(" || '|' || "));
         String orderSql = order.isEmpty() ? "" : " order by " + order.stream()
                 .map(column -> "p." + identifier(column.path()) + (column.descending() ? " desc" : ""))
                 .collect(java.util.stream.Collectors.joining(", "));
-        String revision = versioned() ? ", p." + VERSION_COLUMN
+        String revision = versioned ? ", p." + VERSION_COLUMN
                 : ", (select s.revision_token from " + snapshotTable + " s where s.object_type = ? and " + match + ")";
         var projected = new ArrayList<String>();
-        for (String column : columns()) projected.add("p." + identifier(column));
+        for (String column : columns) projected.add("p." + identifier(column));
         return "select " + String.join(", ", projected) + (projections.isEmpty() ? "" : ", " + String.join(", ", projections))
-                + revision + " from " + identifier(name()) + " p"
+                + revision + " from " + identifier(name) + " p"
                 + (conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions))
                 + orderSql + (limit > 0 ? " fetch first " + limit + " rows only" : "")
                 + (locked ? " for update" : "");
+    }
+
+    /** A new instance of another domain's view of this business type, or null when {@code type} is not one. */
+    public abstract Object createView(Class<?> type);
+
+    /** A view of {@code type} filled from one stored row; null when the generator emitted no view of that class. */
+    public Object view(Row row, Class<?> type) {
+        Object view = createView(type);
+        if (view != null) populateView(row, view);
+        return view;
+    }
+
+    /**
+     * Fills another domain's view from one stored row: the facts it shares with the entity (object-backed columns that
+     * hold a value), typed column by column; stored-facts columns decode their JSON. Platform columns stay out.
+     */
+    public final void populateView(Row row, Object target) {
+        for (int i = 0; i < columns().length; i++) {
+            if (!objectBacked()[i]) continue;
+            Object value = row.columns().get(columns()[i]);
+            if (value == null) continue;
+            if (json()[i]) ParticipantSnapshotJson.hydrate(target, columns()[i], (String) value);
+            else write(target, i, value);
+        }
     }
 
     /** Fills a model from one stored row: typed column by column; stored-facts columns decode their JSON. */

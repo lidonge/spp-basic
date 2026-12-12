@@ -21,13 +21,13 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     public JdbcObjectRepository useNativeUpdateExecutor(NativeUpdateExecutor executor) {
         nativeUpdates = Objects.requireNonNull(executor);
-        tables.values().forEach(table -> table.attach(store.getDataSource(), nativeUpdates));
+        tables.values().forEach(table -> table.attach(store.getDataSource(), nativeUpdates, store.getTableName()));
         return this;
     }
 
     /** The generated stored forms of the APP tables this repository serves (one per business type). */
     public JdbcObjectRepository useTables(java.util.Collection<? extends TableOps> stored) {
-        for (TableOps table : stored) tables.put(table.businessType(), table.attach(store.getDataSource(), nativeUpdates));
+        for (TableOps table : stored) tables.put(table.businessType(), table.attach(store.getDataSource(), nativeUpdates, store.getTableName()));
         return this;
     }
 
@@ -601,7 +601,7 @@ public class JdbcObjectRepository implements ObjectRepository {
     /** Stored rows of one type for inspection: snapshot images, and the rows of a version-column table as facts. */
     public List<ObjectSnapshot> storedSnapshots(String objectType) {
         if (mapped(objectType) && ops(objectType).versioned()) {
-            return ops(objectType).rows(store.getTableName(), List.of(), List.of(), false, null).stream()
+            return ops(objectType).allRows().stream()
                     .map(row -> new ObjectSnapshot(objectType, row.id(),
                             objectMapper.valueToTree(physicalFacts(objectType, row)).toString(), null, row.revision())).toList();
         }
@@ -625,8 +625,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         List<String> keys = table.keyColumns().size() == 1 ? List.of(id)
                 : CompositeObjectId.decode(id, table.keyColumns().size());
         if (keys.isEmpty()) return Optional.empty();
-        return table.rows(store.getTableName(), table.keyColumns(), keys, locked, null)
-                .stream().findFirst();
+        return table.rowsByKey(keys, locked).stream().findFirst();
     }
 
     private <T> List<T> physicalValues(String type, List<String> paths, List<?> values, Class<T> model,
@@ -634,8 +633,8 @@ public class JdbcObjectRepository implements ObjectRepository {
         var table = ops(type);
         boolean local = paths.stream().allMatch(path -> table.columnForPath(path).isPresent());
         if (!local && rejection != null) throw new IllegalArgumentException("No mapped column for " + paths);
-        var rows = table.rows(store.getTableName(), local ? paths : List.of(),
-                local ? values : List.of(), locked, rejection);
+        var rows = paths.isEmpty() && !locked && rejection == null ? table.allRows()
+                : table.rows(store.getTableName(), local ? paths : List.of(), local ? values : List.of(), locked, rejection);
         return rows.stream().map(row -> materialize(type, row, model))
                 .filter(value -> local || pathsMatch(completeQueryFacts(type, value, paths), paths, values)).toList();
     }
@@ -645,18 +644,14 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     private <T> T materialize(String type, TableOps.Row row, Class<T> model) {
-        if (model != ops(type).modelClass()) {
-            var facts = physicalFacts(type, row);
-            if (model.isRecord()) {
-                var fields = java.util.Arrays.stream(model.getRecordComponents()).map(java.lang.reflect.RecordComponent::getName)
-                        .collect(java.util.stream.Collectors.toSet());
-                facts.keySet().retainAll(fields);
-            }
-            T value = objectMapper.convertValue(facts, model);
-            finishRead(type, row, value);
-            return value;
+        var table = ops(type);
+        if (model != table.modelClass()) {
+            Object view = table.view(row, model);
+            if (view == null) throw new IllegalStateException("PERSISTENCE_MODEL_NOT_GENERATED: " + model.getName() + " for " + type);
+            finishRead(type, row, view);
+            return model.cast(view);
         }
-        T target = model.cast(ops(type).create());
+        T target = model.cast(table.create());
         populate(type, row, target);
         return target;
     }
@@ -664,29 +659,8 @@ public class JdbcObjectRepository implements ObjectRepository {
     private void populate(String type, TableOps.Row row, Object target) {
         var table = ops(type);
         if (table.modelClass().isInstance(target)) table.populate(row, target);
-        else populateForeign(table, row, target);
+        else table.populateView(row, target);
         finishRead(type, row, target);
-    }
-
-    /** A model of another class than the table's own (another domain's view of the same business type): its facts by name. */
-    private void populateForeign(TableOps table, TableOps.Row row, Object target) {
-        var nested = new java.util.LinkedHashMap<String,Object>();
-        for (var fact : table.physicalFacts(row, objectMapper).entrySet()) {
-            if (fact.getValue() == null) continue;
-            java.util.Map<String,Object> level = nested;
-            String[] segments = fact.getKey().split("_");
-            for (int i = 0; i < segments.length - 1; i++) {
-                Object next = level.computeIfAbsent(segments[i], key -> new java.util.LinkedHashMap<String,Object>());
-                if (!(next instanceof java.util.Map<?,?>)) { level = null; break; }
-                @SuppressWarnings("unchecked") var map = (java.util.Map<String,Object>) next;
-                level = map;
-            }
-            if (level != null) level.put(segments[segments.length - 1], fact.getValue());
-        }
-        try {
-            objectMapper.copy().configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
-                    .readerForUpdating(target).readValue(objectMapper.writeValueAsString(nested));
-        } catch (java.io.IOException failure) { throw new IllegalStateException("PERSISTENCE_FACTS_INVALID", failure); }
     }
 
     private void finishRead(String type, TableOps.Row row, Object target) {

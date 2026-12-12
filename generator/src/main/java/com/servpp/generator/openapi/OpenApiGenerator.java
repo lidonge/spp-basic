@@ -225,6 +225,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             String pojo = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             if (trackingExtension != null) pojo = trackingExtension.decorateJavaSpringTemplate(pojo);
             pojo = com.servpp.lang.emit.native_.RoleEmit.modelAccessTemplate(pojo);
+            pojo = com.servpp.lang.emit.native_.RepoEmit.modelIdentityTemplate(pojo);
             pojo = upperCaseAccessors(pojo);
             pojo = isoDatesWithoutSpring(pojo);
             java.nio.file.Path templates = yamlOutPath.toPath().resolve("JavaSpring");
