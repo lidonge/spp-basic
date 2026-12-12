@@ -113,7 +113,7 @@ public class CommunityDiagnosticsGeneratorTest {
                         adapter localJdbc;
                         config coordinator = "dtm";
                         config dtmServer = "http://dtm.example.test";
-                        config tccBranchStore = "jdbc";
+                        config tccBranchStore = "com.servpp.service.transaction.JdbcTccBranchStore";
                     }
                 }
                 """);
