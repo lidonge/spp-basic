@@ -52,6 +52,12 @@ public class DefaultTransactionManager {
         return execution == null ? null : execution.context();
     }
 
+    /** Interim (until S2 passes the open transaction explicitly): undo the running service registers for a rollback of the current execution. */
+    public void onRollback(java.util.function.Consumer<Throwable> undo) {
+        var list = nestedRollback.get();
+        if (list != null) list.add(undo);
+    }
+
     public static TransactionContext getLastContext() {
         return LAST_CONTEXT.get();
     }
@@ -197,7 +203,8 @@ public class DefaultTransactionManager {
                 || !(active.context().getQuantumJournalStore() instanceof JdbcQuantumJournalStore owner)
                 || owner.getDataSource() != store.getDataSource() || !owner.getValueTable().equals(store.getValueTable()))
             return Optional.empty();
-        return QuantumConservationParticipant.pendingValue(active.context(), attributeId, objectId);
+        return com.servpp.service.ngr.QuantumCall.pendingValue(active.context(), attributeId, objectId)
+;
     }
 
     private void executeInCurrentScope(Collection<IExecutor> executors, boolean parallelUpdates) {
@@ -250,7 +257,7 @@ public class DefaultTransactionManager {
                 strategy(entry).commit(context, entry.participant());
             }
             commitQuantumBoundary(context, executed);
-            QuantumParticipantGraph.finishRings(context, true);
+            com.servpp.service.ngr.QuantumGraph.finishRings(context, true);
             if (parentRollback != null && parentMode != null && parentMode == currentMode && (currentMode == TransactionMode.LOCAL || currentMode == TransactionMode.XA || currentMode == TransactionMode.AT || currentMode == TransactionMode.QUANTUM)) {
                 parentRollback.add(cause -> {
                     rollbackNested(childRollback, cause);
@@ -261,7 +268,7 @@ public class DefaultTransactionManager {
             rollbackNested(childRollback, e);
             try {
                 rollback(context, executed, e);
-                QuantumParticipantGraph.finishRings(context, false);
+                com.servpp.service.ngr.QuantumGraph.finishRings(context, false);
             }
             finally {
                 com.servpp.service.repository.RepositoryParticipantSnapshots.restore(queryBaselines);
@@ -271,7 +278,7 @@ public class DefaultTransactionManager {
         } finally {
             SettledBalances settled = context.getAttribute(SettledBalances.ATTRIBUTE);
             if (settled != null) settled.close();
-            QuantumParticipantGraph.release(context);
+            com.servpp.service.ngr.QuantumGraph.release(context);
             if (parentExecution == null) activeExecution.remove(); else activeExecution.set(parentExecution);
             if (parentRollback == null) nestedRollback.remove(); else nestedRollback.set(parentRollback);
             if (parentMode == null) nestedMode.remove(); else nestedMode.set(parentMode);
@@ -327,14 +334,14 @@ public class DefaultTransactionManager {
             if (entry.executor().getService() instanceof RemoteGeneratedService)
                 throw new IllegalStateException("REMOTE_SERVICE_QUANTUM_BOUNDS_TRANSPORT_UNSUPPORTED");
         }
-        QuantumInvocationBounds.execute(bounds, () -> QuantumTransferExecution.execute(entry.executor().getService(), context, quantumAccessAdapter, () -> {
+        QuantumInvocationBounds.execute(bounds, () -> {
             strategy(entry).beforeExecute(context, entry.participant());
             executed.add(entry);
             com.servpp.service.runtime.ScheduledServices.managedCall(entry.executor().getService(), entry.executor()::execute);
             strategy(entry).afterExecute(context, entry.participant());
             if (entry.executor().getService() instanceof QuantumConstraintProvider constraints)
                 constraints.validateQuantumConstraints(transactionArguments(entry.executor().getService(), entry.executor()));
-        }));
+        });
         if (!(entry.executor().getService() instanceof RemoteGeneratedService)
                 && entry.executor().getService() instanceof com.servpp.service.runtime.ScheduledServices schedules)
             schedules.runScheduledServices(this, transactionArguments(entry.executor().getService(), entry.executor()));

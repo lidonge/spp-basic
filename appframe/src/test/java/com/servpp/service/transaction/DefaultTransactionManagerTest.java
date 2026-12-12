@@ -553,10 +553,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount))),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)))
         ));
 
@@ -580,10 +580,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount))),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)))
         ));
 
@@ -599,15 +599,15 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount))),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)))
         ));
 
         List<QuantumConservationRecord> records =
-                QuantumConservationParticipant.getRecords(DefaultTransactionManager.getLastContext());
+                LedgerTestParticipant.getRecords(DefaultTransactionManager.getLastContext());
         assertEquals(2, records.size());
         assertEquals("transfer", records.get(0).getGroupId());
         assertEquals("source.amount", records.get(0).getAttributeId());
@@ -645,10 +645,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount))),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)))
         ));
 
@@ -671,10 +671,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount))),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)))
         ));
 
@@ -704,10 +704,10 @@ public class DefaultTransactionManagerTest {
         BusinessTraceContext.execute("GSN-QUANTUM-REVERSAL-1", () -> {
             manager.execute(List.of(
                     executor(new QuantumMutatingService("debit", "source", source, -30,
-                            new QuantumConservationParticipant("source")
+                            new LedgerTestParticipant("source")
                                     .conserve("transfer", "source.amount", () -> source.amount))),
                     executor(new QuantumMutatingService("credit", "target", target, 30,
-                            new QuantumConservationParticipant("target")
+                            new LedgerTestParticipant("target")
                                     .conserve("transfer", "target.amount", () -> target.amount)))));
             return null;
         });
@@ -739,10 +739,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount))),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)))
         ));
 
@@ -764,10 +764,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount))),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)))
         ));
 
@@ -797,10 +797,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount))),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)))
         ));
 
@@ -864,10 +864,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount))),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)))
         ));
 
@@ -890,10 +890,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount))),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)))
         ));
 
@@ -933,10 +933,10 @@ public class DefaultTransactionManagerTest {
 
         IllegalStateException error = assertThrows(IllegalStateException.class, () -> manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount)), source),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)), target)
         )));
 
@@ -961,10 +961,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserveArgument(0, "transfer", "source.amount", "amount")), source),
                 executor(new QuantumMutatingService("credit", "target", target, 30,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserveArgument(0, "transfer", "target.amount", "amount")), target)
         ));
 
@@ -972,62 +972,6 @@ public class DefaultTransactionManagerTest {
         assertEquals(50, target.amount);
         assertEquals(70, store.findCurrentValue("source.amount").orElseThrow().intValue());
         assertEquals(50, store.findCurrentValue("target.amount").orElseThrow().intValue());
-    }
-
-    @Test
-    public void jdbcQuantumParticipantUsesRoleIdentityObjectIdForCurrentValues() {
-        DefaultTransactionManager manager = new DefaultTransactionManager();
-        JdbcQuantumJournalStore store = new JdbcQuantumJournalStore(h2DataSource());
-        String mainBookObjectId = CompositeObjectId.encode(List.of("MAIN", "SKU-BOOK-001"));
-        String outletBookObjectId = CompositeObjectId.encode(List.of("OUTLET", "SKU-BOOK-001"));
-        store.seedCurrentValue("inventoryAccounting", "Inventory.availableQty", mainBookObjectId,
-                java.math.BigDecimal.valueOf(20));
-        store.seedCurrentValue("inventoryAccounting", "Inventory.availableQty", outletBookObjectId,
-                java.math.BigDecimal.valueOf(7));
-        store.seedCurrentValue("inventoryAccounting", "SalesItem.orderQty", java.math.BigDecimal.ZERO);
-        manager.setQuantumJournalStore(store);
-        MutableInventory inventory = new MutableInventory(1, 0);
-        MutableBalance salesItem = new MutableBalance(0);
-        RepositoryHydratingServiceProxy.RoleIdentityResolver resolver = (roleType, arguments) -> {
-            if (!"Inventory".equals(roleType)) {
-                return Optional.empty();
-            }
-            return Optional.of(new RepositoryHydratingServiceProxy.RoleIdentity(
-                    "Inventory",
-                    List.of("Store.name", "Goods.skuId"),
-                    List.of("MAIN", "SKU-BOOK-001"),
-                    List.of("store_name", "goods_skuid"),
-                    "PERFORMER",
-                    true));
-        };
-
-        manager.execute(List.of(
-                executor(new QuantumInventoryMutatingService("deductInventory", "inventoryAccounting",
-                        inventory, -2,
-                        new QuantumConservationParticipant("inventoryAccounting")
-                                .resolveRoleIdentities(resolver)
-                                .conserveArgument(0, "inventoryAccounting", "Inventory.availableQty",
-                                        "availableQty")), inventory),
-                executor(new QuantumMutatingService("addSalesItem", "salesItemAccounting", salesItem, 2,
-                        new QuantumConservationParticipant("salesItemAccounting")
-                                .conserveArgument(0, "inventoryAccounting", "SalesItem.orderQty",
-                                        "amount")), salesItem)
-        ));
-
-        assertEquals(18, inventory.availableQty);
-        assertEquals(2, salesItem.amount);
-        assertEquals(18, store.findCurrentValue("Inventory.availableQty", mainBookObjectId)
-                .orElseThrow().intValue());
-        assertEquals(7, store.findCurrentValue("Inventory.availableQty", outletBookObjectId)
-                .orElseThrow().intValue());
-        assertEquals(2, store.findCurrentValue("SalesItem.orderQty").orElseThrow().intValue());
-        List<QuantumJournalEntry> entries = store.findByTransactionId(DefaultTransactionManager.getLastContext()
-                .getId());
-        assertEquals(2, entries.size());
-        assertEquals("Inventory.availableQty", entries.get(0).getAttributeId());
-        assertEquals(mainBookObjectId, entries.get(0).getObjectId());
-        assertEquals("SalesItem.orderQty", entries.get(1).getAttributeId());
-        assertEquals(JdbcQuantumJournalStore.DEFAULT_OBJECT_ID, entries.get(1).getObjectId());
     }
 
     @Test
@@ -1043,10 +987,10 @@ public class DefaultTransactionManagerTest {
 
         manager.execute(List.of(
                 executor(new ScopedQuantumMutatingService("debit", "source", source, -30, dataSource,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserveArgument(0, "transfer", "source.amount", "amount")), source),
                 executor(new ScopedQuantumMutatingService("credit", "target", target, 30, dataSource,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserveArgument(0, "transfer", "target.amount", "amount")), target)
         ));
 
@@ -1074,10 +1018,10 @@ public class DefaultTransactionManagerTest {
 
         IllegalStateException error = assertThrows(IllegalStateException.class, () -> manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount)), source),
                 executor(new QuantumMutatingService("credit", "target", target, 25,
-                        new QuantumConservationParticipant("target")
+                        new LedgerTestParticipant("target")
                                 .conserve("transfer", "target.amount", () -> target.amount)), target)
         )));
 
@@ -1097,7 +1041,7 @@ public class DefaultTransactionManagerTest {
 
         IllegalStateException error = assertThrows(IllegalStateException.class, () -> manager.execute(List.of(
                 executor(new QuantumMutatingService("debit", "source", source, -30,
-                        new QuantumConservationParticipant("source")
+                        new LedgerTestParticipant("source")
                                 .conserve("transfer", "source.amount", () -> source.amount)), source)
         )));
 

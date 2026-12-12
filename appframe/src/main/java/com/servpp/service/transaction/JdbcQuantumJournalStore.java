@@ -156,7 +156,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         return com.servpp.amount.AmountResolver.resolve(transfers, key -> {
             int split = key.indexOf('\u0000');
             String attribute = key.substring(0, split), object = key.substring(split + 1);
-            Optional<BigDecimal> value = QuantumConservationParticipant.pendingValue(context, attribute, object);
+            Optional<BigDecimal> value = com.servpp.service.ngr.QuantumCall.pendingValue(context, attribute, object);
             if (value.isEmpty()) {
                 value = findOrOpenForUpdate(attribute, object, fallback.apply(key));
                 if (value.isEmpty()) absentPositions(context).add(attribute + '\u0000' + normalizeObjectId(object));

@@ -99,55 +99,97 @@ public final class NumericJavaRenderer {
                 String property = target.getValue().substring(target.getValue().lastIndexOf('.') + 1);
                 value = "com.servpp.service.runtime.ArrayRetirement.beforeWrite(" + receiver(target)
                         + ", \"" + property + "\");\n" + value;
+                if (com.servpp.lang.emit.native_.QuantumEmit.graph(service)) {
+                    String cap = Character.toUpperCase(property.charAt(0)) + property.substring(1);
+                    value = "{ final var $sppW = " + receiver(target) + "; final var $sppB = $sppW.get" + cap + "(); "
+                            + "com.servpp.service.ngr.QuantumGraph.undo($sppW, \"" + property + "\", () -> $sppW.set" + cap
+                            + "($sppB)); }\n" + value;
+                }
             }
             return value;
         }
         return statement.getJavaStatement();
     }
 
-    private String transfer(QuantumTransferStatement transfer) {
-        if (checked()) return checkedTransfer(transfer);
+    /** NGR S1: whether the amount of this transfer reads a balance (evaluated against the balances held at lock time). */
+    public boolean needsStoreAmount(QuantumTransferStatement transfer) {
+        return QuantumAmountWire.needsStore(transfer.amount(), amountHost());
+    }
+
+    /** NGR S1: the quantum fields the amount of this transfer reads, or null when it calls a prefab. */
+    public java.util.List<String> quantumOperands(QuantumTransferStatement transfer) {
+        var host = amountHost();
+        java.util.List<Reference> references = new java.util.ArrayList<>();
+        quantumOperands(transfer.amount(), host, references);
+        return references.stream().map(Reference::getValue).toList();
+    }
+
+    private static void quantumOperands(IExpression expression, QuantumAmountWire.Host host, java.util.List<Reference> paths) {
+        if (expression == null) return;
+        if (expression instanceof Reference reference) { if (host.isQuantum(reference)) paths.add(reference); return; }
+        if (expression instanceof CalculationFunction function) { function.getArguments().forEach(a -> quantumOperands(a, host, paths)); return; }
+        if (expression instanceof ConditionalExpression choice) {
+            quantumOperands(choice.getCondition(), host, paths);
+            quantumOperands(choice.getWhenTrue(), host, paths);
+            quantumOperands(choice.getWhenFalse(), host, paths);
+            return;
+        }
+        if (expression instanceof IOperationExpression operation) {
+            quantumOperands(operation.getLeft(), host, paths);
+            quantumOperands(operation.getRight(), host, paths);
+        }
+    }
+
+    /** NGR S1: while rendering an amount that reads balances, the balance of each position as held at lock time. */
+    private java.util.Map<String, String> startValues;
+
+    /** NGR S1: a fixed-amount transfer between two positions whose identities the service body resolved up front. */
+    private String straightTransfer(QuantumTransferStatement transfer) {
         String name = temporary("$sppTransferAmount");
         var target = new CalculationReference();
         target.setValue(name);
         target.field = new SppLocalVar(new SppClass("decimal"), name);
         target.field.setPhysicalJavaType("java.math.BigDecimal");
-        var host = amountHost();
-        String amount;
-        if (!service.usesQuantumParticipantGraph() && QuantumAmountWire.needsStore(transfer.amount(), host)) {
-            // The amount reads a balance: the store that holds the positions evaluates it in its locked step.
-            var lowered = QuantumAmountWire.lower(transfer.amount(), host);
-            amount = "com.servpp.service.transaction.QuantumTransferExecution.amount(\"" + lowered.expression() + "\", "
-                    + endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination())
-                    + ", new Object[] {" + String.join(", ", lowered.operands()) + "}, new Object[] {"
-                    + String.join(", ", lowered.params()) + "})";
-        } else amount = decimal(transfer.amount());
-        String endpoints = endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination());
+        String[] from = com.servpp.lang.emit.native_.QuantumEmit.endpoint(service, referenceName(transfer.source()));
+        String[] to = com.servpp.lang.emit.native_.QuantumEmit.endpoint(service, referenceName(transfer.destination()));
         var position = service.sourceOf(transfer);
         String observation = "", record = "";
         if (position != null) {
             String tracing = "com.servpp.service.trace.ExecutionTrace";
-            String from = decimal(transfer.source()), to = decimal(transfer.destination());
+            String fromValue = decimal(transfer.source()), toValue = decimal(transfer.destination());
             observation = "boolean $sppTraceTransfer = " + tracing + ".enabled();\n"
-                    + "var $sppFromBefore = $sppTraceTransfer ? " + from + " : null;\n"
-                    + "var $sppToBefore = $sppTraceTransfer ? " + to + " : null;\n";
-            String runtime = "com.servpp.service.transaction.QuantumTransferExecution";
+                    + "var $sppFromBefore = $sppTraceTransfer ? " + fromValue + " : null;\n"
+                    + "var $sppToBefore = $sppTraceTransfer ? " + toValue + " : null;\n";
             record = "\nif ($sppTraceTransfer) " + tracing + ".transfer(\"" + position.id() + "\", "
-                    + runtime + ".traceEndpoint(" + endpointArguments(transfer.source()) + "), "
-                    + runtime + ".traceEndpoint(" + endpointArguments(transfer.destination()) + "), " + name
-                    + ", $sppFromBefore, " + from + ", $sppToBefore, " + to + ");";
+                    + from[0] + " + \"[\" + " + from[1] + " + \"]\", " + to[0] + " + \"[\" + " + to[1] + " + \"]\", " + name
+                    + ", $sppFromBefore, " + fromValue + ", $sppToBefore, " + toValue + ");";
         }
-        return "{\n" + openCreatedEndpoint(transfer.source()) + openCreatedEndpoint(transfer.destination())
-                + "java.math.BigDecimal " + name + " = " + amount + ";\n"
+        String amount;
+        if (needsStoreAmount(transfer) && !com.servpp.lang.emit.native_.QuantumEmit.graph(service)) {
+            startValues = new java.util.HashMap<>();
+            java.util.List<Reference> operands = new java.util.ArrayList<>();
+            quantumOperands(transfer.amount(), amountHost(), operands);
+            for (Reference operand : operands)
+                startValues.put(operand.getValue(), com.servpp.lang.emit.native_.QuantumEmit.startValue(service, referenceName(operand)));
+            try { amount = "$q.amount(" + decimal(transfer.amount()) + ")"; } finally { startValues = null; }
+        } else amount = decimal(transfer.amount());
+        boolean aggregate = com.servpp.lang.emit.native_.QuantumEmit.aggregates(service);
+        String opened = com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.source(), referenceName(transfer.source()))
+                + com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.destination(), referenceName(transfer.destination()));
+        return "{\n" + opened + "java.math.BigDecimal " + name + " = " + amount + ";\n"
                 + "com.servpp.service.transaction.QuantumConstraintProvider.check("
                 + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
-                + (service.usesBoundTransferEndpoints() || service.usesQuantumParticipantGraph()
-                        ? "if (" + name + ".signum() != 0 && com.servpp.service.transaction.QuantumTransferExecution.distinct("
-                                + endpoints + ")) {\n"
-                        : "com.servpp.service.transaction.QuantumTransferExecution.requireDistinct(" + endpoints + ");\n")
+                + (aggregate ? "if (" + name + ".signum() != 0 && !com.servpp.service.ngr.QuantumCall.same(" + from[0] + ", " + from[1]
+                        + ", " + to[0] + ", " + to[1] + ")) {\n"
+                        : "com.servpp.service.ngr.QuantumCall.requireDistinct(" + from[0] + ", " + from[1] + ", " + to[0] + ", " + to[1] + ");\n")
                 + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
-                + "\ncom.servpp.service.transaction.QuantumTransferExecution.applied();" + record
-                + (service.usesBoundTransferEndpoints() || service.usesQuantumParticipantGraph() ? "\n}" : "") + "\n}";
+                + (aggregate ? "" : "\n$q.applied();") + record + (aggregate ? "\n}" : "") + "\n}";
+    }
+
+    private String transfer(QuantumTransferStatement transfer) {
+        if (!com.servpp.lang.emit.native_.QuantumEmit.straight(service))
+            throw new IllegalStateException("QUANTUM_UPDATE_SHAPE_UNSUPPORTED: " + service.getFuncName());
+        return checked() ? straightCheckedTransfer(transfer) : straightTransfer(transfer);
     }
 
     /**
@@ -164,7 +206,8 @@ public final class NumericJavaRenderer {
             if (!(statement instanceof QuantumTransferStatement transfer)) return null;
             if (transfer.source().getValue() == null || transfer.source().getValue().equals(transfer.destination().getValue())
                     || QuantumAmountWire.needsStore(transfer.amount(), amountHost())
-                    || !openCreatedEndpoint(transfer.source()).isEmpty() || !openCreatedEndpoint(transfer.destination()).isEmpty())
+                    || service.createdTransferLocal(transfer.source()) != null
+                    || service.createdTransferLocal(transfer.destination()) != null)
                 return null;
             String name = temporary("$sppTransferAmount");
             var target = new CalculationReference();
@@ -180,23 +223,18 @@ public final class NumericJavaRenderer {
         return body.toString();
     }
 
-    private String checkedTransfer(QuantumTransferStatement transfer) {
-        return "{\n" + openCreatedEndpoint(transfer.source()) + openCreatedEndpoint(transfer.destination())
-                + "$sppTransfers.stage($sppBudget, " + decimal(transfer.amount()) + ", "
-                + checkedEndpoint(transfer.source()) + ", " + checkedEndpoint(transfer.destination()) + ");\n}";
+    /** NGR S1: a pushdown transfer staged on the two positions its endpoints select, applied once after the body. */
+    private String straightCheckedTransfer(QuantumTransferStatement transfer) {
+        String source = referenceName(transfer.source()), destination = referenceName(transfer.destination());
+        int[] from = NumericBinding.dimensions(resolve(transfer.source()).getDeclaredNumericSpecification());
+        int[] to = NumericBinding.dimensions(resolve(transfer.destination()).getDeclaredNumericSpecification());
+        return "{\n" + com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.source(), source)
+                + com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.destination(), destination)
+                + "$q.stage($sppBudget, " + decimal(transfer.amount()) + ", "
+                + com.servpp.lang.emit.native_.QuantumEmit.position(service, source) + ", " + from[0] + ", " + from[1] + ", "
+                + com.servpp.lang.emit.native_.QuantumEmit.position(service, destination) + ", " + to[0] + ", " + to[1] + ");\n}";
     }
 
-    private String checkedEndpoint(Reference endpoint) {
-        int[] dimensions = NumericBinding.dimensions(resolve(endpoint).getDeclaredNumericSpecification());
-        return endpointArguments(endpoint) + ", " + dimensions[0] + ", " + dimensions[1];
-    }
-
-    private String openCreatedEndpoint(Reference endpoint) {
-        var local = service.createdTransferLocal(endpoint);
-        if (local == null) return "";
-        return "com.servpp.service.transaction.QuantumTransferExecution.openCreated(" + endpointArguments(endpoint)
-                + ", \"" + local.getType().getName() + "\", \"" + service.transferGroupId() + "\");\n";
-    }
 
     private QuantumAmountWire.Host amountHost() {
         return new QuantumAmountWire.Host() {
@@ -297,10 +335,8 @@ public final class NumericJavaRenderer {
         AssignExpression assignment = new AssignExpression(); AssignOperation operator = new AssignOperation();
         operator.setType(IOperation.Opers_Type.Double); assignment.setOperation(operator);
         assignment.setLeft(target); assignment.setRight(control.condition);
-        if (service.createsTransferPosition(control.local)) {
-            return result + " = com.servpp.service.transaction.QuantumTransferExecution.created("
-                    + expression(control.condition) + ")";
-        }
+        if (service.createsTransferPosition(control.local))
+            return result + " = $q.created(" + expression(control.condition) + ")";
         return localType(control.local) + " " + expression(assignment);
     }
     private String header(java.util.List<IJavaStatement> statements) {
@@ -589,8 +625,10 @@ public final class NumericJavaRenderer {
             String value = "new " + construction.getJavaType() + (construction.isCollection()
                     ? "[] {" + construction.getElements().stream().map(this::expression).collect(java.util.stream.Collectors.joining(", ")) + "}"
                     : "()");
-            if (service.usesQuantumParticipantGraph() && !construction.isCollection())
-                return "com.servpp.service.transaction.QuantumTransferExecution.created(" + value + ")";
+            if (service.usesQuantumParticipantGraph() && !construction.isCollection()) {
+                String created = com.servpp.lang.emit.native_.QuantumEmit.graphCreated(service, construction.getJavaType(), value);
+                if (created != null) return created;
+            }
             return value;
         }
         // OpenAPI models represent business char fields as strings. Primitive parameters stay char.
@@ -908,6 +946,7 @@ public final class NumericJavaRenderer {
             return NUMBERS + ".decimal(" + arraySelection(array) + ")";
         }
         if (expression instanceof Reference reference) {
+            if (startValues != null && startValues.containsKey(reference.getValue())) return "(" + startValues.get(reference.getValue()) + ")";
             String value = reference.getExpr();
             var field = resolve(reference);
             if (field.getNumericAdapter() != null) return adapterDecimal(value, field.getNumericAdapter());

@@ -14170,9 +14170,9 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
                 scope { local { pay; } }
                 """);
         assertTrue(domain.validateQuantumStoreDeclarations().toString(), domain.validateQuantumStoreDeclarations().isEmpty());
-        String generated = ((SppService) domain.getSppClass("Pay")).getQuantumConservationParticipantMethod();
-        assertTrue(generated, generated.contains("\"Payer.balance\", \"balance\")\n                .accountKey(\"code\")"));
-        assertFalse(generated, generated.contains("\"Payee.balance\", \"balance\")\n                .accountKey("));
+        String generated = ((SppService) domain.getSppClass("Pay")).getQuantumExecutionRequirementStatement();
+        assertTrue(generated, generated.contains("$qi0_balance = com.servpp.service.ngr.QuantumCall.keyOr((Payer == null ? null : Payer.getCode())"));
+        assertFalse(generated, generated.contains("Payee.getCode()"));
     }
 
     @Test
@@ -14214,8 +14214,8 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
         assertTrue(domain.validateQuantumConservationDeclarations().toString(), domain.validateQuantumConservationDeclarations().isEmpty());
         var service = (SppService) domain.getSppClass("Settle");
         String generated = service.getQuantumConservationParticipantMethod();
-        assertTrue(generated, generated.contains("conserveArgument(0, \"$state\", \"Account.debt\", \"debt\")"));
-        assertTrue(generated, generated.contains("conserveArgument(0, \"funds\", \"Account.balance\", \"balance\")"));
+        assertTrue(generated, generated.contains("$q.add(\"$state\", \"Account.debt\", "));
+        assertTrue(generated, generated.contains("$q.add(\"funds\", \"Account.balance\", "));
         assertFalse(generated, generated.contains("Account.unused"));
         assertTrue(service.getQuantumServiceMetadataMethod().contains("Account.debt"));
     }
@@ -14244,10 +14244,8 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
         String java = service.getPhysicalJavaStatements().get(0).getJavaStatement();
         assertTrue(java, java.contains(".subtract(($sppTransferAmount0))"));
         assertTrue(java, java.contains(".add(($sppTransferAmount0))"));
-        // The amount reads a balance: it is lowered to the expression the store evaluates, not divided here.
-        assertTrue(java, java.contains("QuantumTransferExecution.amount(\"($q0 / 2)\", CashSource, \"balance\", CashTarget, \"balance\","
-                + " new Object[] {\"q0\", CashSource, \"balance\"}, new Object[] {})"));
-        assertFalse(java, java.contains(".divide("));
+        // The amount reads a balance: it is computed from the balance read when the position was locked.
+        assertTrue(java, java.contains("$q.amount(com.servpp.service.numeric.ExactNumbers.divide(($qb0_balance), new java.math.BigDecimal(\"2\")))"));
     }
 
     @Test
@@ -14268,7 +14266,7 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
         assertTrue(errors.toString(), errors.isEmpty());
         var service = (SppService) domain.getSppClass("Pay");
         String java = service.getPhysicalJavaStatements().getFirst().getJavaStatement();
-        assertTrue(java, java.contains("math_abs(math_ln((math_root($q0, 12))))"));
+        assertTrue(java, java.contains("numericProperty(false, \".root\", ($qb0_balance), new java.math.BigDecimal(\"12\"))"));
     }
 
     @Test
@@ -14291,9 +14289,9 @@ tables entities { table SALESORDER_T(SalesOrder) { primarykey(SalesOrder.orderNo
         domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Payer")).getField("balance"));
         domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Payee")).getField("balance"));
         String java = service.getPhysicalJavaStatements().get(0).getJavaStatement();
-        assertTrue(java, java.contains("QuantumTransferExecution.amount(\"min(roundHalfUp((($q0 * 3) / 10), 2), @p0)\""));
-        assertTrue(java, java.contains("new Object[] {\"q0\", Payer, \"balance\"}"));
-        assertTrue(java, java.contains("new Object[] {\"p0\", "));
+        assertTrue(java, java.contains("$q.amount("));
+        assertTrue(java, java.contains("divideRounded((($qb0_balance)).multiply(new java.math.BigDecimal(\"3\")), new java.math.BigDecimal(\"10\")"));
+        assertTrue(java, java.contains("(com.servpp.service.numeric.ExactNumbers.decimal(Payer.getCap())).add(new java.math.BigDecimal(\"1\"))"));
     }
 
     @Test

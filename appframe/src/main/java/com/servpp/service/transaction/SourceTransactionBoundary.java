@@ -42,7 +42,7 @@ public final class SourceTransactionBoundary {
             throw new IllegalStateException("TRANSACTION_ROLLBACK_ONLY", frame.rollbackCause);
     }
 
-    static void markRollbackOnly(Throwable failure) {
+    public static void markRollbackOnly(Throwable failure) {
         Frame frame = CURRENT.get();
         if (frame != null && frame.rollbackCause == null) frame.rollbackCause = failure;
     }
