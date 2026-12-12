@@ -19,3 +19,15 @@ in `app-performance-keys.md`.
 
 Not compiler switches, and so not listed above: the JDK properties (`java.*`), the user-chosen names of `${name:default}`
 placeholders in PHY values, and the forwarding of the `spp.lint.*` family to the compiler worker JVM.
+
+## Runtime diagnostic properties (appframe, not compiler)
+
+Read by the local scenario runtime, never by the compiler. They only switch the
+runtime's internal bean access back to the slower reference path; results are
+identical either way.
+
+| Property | Effect |
+| --- | --- |
+| `spp.copy.verify` | `true` runs the fast participant copy and the Jackson copy side by side and fails on any difference. Test use. |
+| `spp.copy.fast.off` | `true` always uses the Jackson copy for participant copies. |
+| `spp.access.reflective` | `true` uses reflection instead of generated accessors for bean getters and setters. |
