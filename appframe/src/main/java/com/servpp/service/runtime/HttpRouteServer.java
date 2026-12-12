@@ -21,7 +21,10 @@ public final class HttpRouteServer implements AutoCloseable {
     @FunctionalInterface public interface HeaderBinding { void bind(Object request, InvocationContext.Header invocation); }
 
     /** One exposed service: its request type, its instance and its generated header binding (null when it has none). */
-    public record Route(Class<?> requestType, Service service, HeaderBinding header) { }
+    public record Route(Class<?> requestType, Service service, HeaderBinding header,
+                        com.servpp.service.interfaces.ReplyPresenter presenter) {
+        public Route(Class<?> requestType, Service service, HeaderBinding header) { this(requestType, service, header, null); }
+    }
 
     private final HttpServer server;
     private final ObjectMapper mapper;
@@ -74,8 +77,8 @@ public final class HttpRouteServer implements AutoCloseable {
             Map<String, Object> response = new LinkedHashMap<>();
             BusinessChecks.Result checked = BusinessChecks.scenarioResult();
             Object participants = request;
-            if (checked.passed() && com.servpp.service.interfaces.ReplyPresentation.hasFormats(request.getClass(), name))
-                participants = com.servpp.service.interfaces.ReplyPresentation.apply(request, name, requestedLocale);
+            if (checked.passed() && route.presenter() != null)
+                participants = route.presenter().apply(com.servpp.service.interfaces.ReplyRendering.facts(request), requestedLocale);
             response.put("participants", participants); response.put("result", result);
             response.put("replayed", com.servpp.service.idempotency.BusinessIdempotencyManager.wasReplay());
             if (!checked.passed()) response.put("error", checked.code());

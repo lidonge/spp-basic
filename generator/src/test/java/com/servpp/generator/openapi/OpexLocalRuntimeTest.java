@@ -188,6 +188,12 @@ public class OpexLocalRuntimeTest {
             }
             runtime = LocalGeneratedServiceRuntime.jsonSnapshots(ds, mapper, ignored -> null);
             GeneratedApplicationDeployment.install(runtime, "opexApp");
+            // Prefab functions are emitted constants of the domain; the compiled application class installs them (S8 facade does it for tests).
+            try {
+                for (String name : java.nio.file.Files.readAllLines(java.nio.file.Path.of(
+                        Fixture.class.getResource("/META-INF/spp/catalogs.txt").toURI())))
+                    ((com.servpp.service.interfaces.GeneratedCatalog) Class.forName(name).getConstructor().newInstance()).install();
+            } catch (Exception missing) { throw new IllegalStateException(missing); }
 
             defaultSymbol = data.path("pairs").get(0).path("pair").asText();
             var assets = new TreeSet<String>();

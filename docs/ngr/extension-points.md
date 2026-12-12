@@ -123,7 +123,7 @@ S7 — say which in your PR.
 * Per-request helpers: `numeric/*`, `SppText`, `SppDates`, `BusinessChecks` (result recording only),
   `TransactionOutcomes`/`ScenarioCommitEvidence` (evidence recording), `trace/*` data collection,
   `BusinessTransactionRejection` and the other rejection exception types.
-* OSS adapters: `server/GeneratedWebServer` (JDK HttpServer), JDK HttpClient adapters, Seata/DTM clients.
+* OSS adapters: `runtime/HttpRouteServer` (JDK HttpServer over emitted typed routes; `GeneratedWebServer` is deleted), JDK HttpClient adapters, Seata/DTM clients.
 
 Everything else in `appframe/src/main` is generic layer to delete (baseline 82,859 lines; target ~7,000).
 
@@ -146,3 +146,21 @@ GENAPP, OPEX; Spring Boot H2 + TypeScript parity unchanged; `git diff -- '*.spp'
   and serves routes via `HttpRouteServer` (appframe, replaces `GeneratedWebServer`, which reflects over requests and
   reads the catalog and is therefore deleted, not retained; section 4 above is amended accordingly).
   Start-up currently stops at `DefaultTransactionManager` (`PERSISTENCE_REPOSITORY_REQUIRED`) until S1-S3 land.
+
+## 7. S7 compile-time deployment and catalogs (S7a, 12-12)
+
+* `generator/.../deploy/DeploymentCompiler` + `DeploymentContracts` (moved out of appframe) check the APP deployment contract
+  at generation time (same diagnostic codes, now a `MojoFailureException`), detect shared-resource conflicts between the
+  domains of an application, pick per-domain or unified quantum stores and unify quantum definitions. The result is the
+  nested `Deployment` constants class inside `<App>Application` (environment, transaction mode/resource, quantum system and
+  resource, entry domain, domains, per-domain store names/attributes, unified `QuantumDefinition`s).
+* Typed catalogs per domain, emitted into `<base>.<domain>.catalog`: `<Domain>Replies` (reply formats, translations,
+  presentation patterns, one method per scenario; replaces `constants.properties` + `ReplyPresentation` catalog reads),
+  `<Domain>Interface` (typed `InterfaceCatalog` constant + `register()`; replaces `interface.properties`),
+  `<Domain>Prefabs` (`install()`; replaces `prefabs.properties`). String business constants with APP translations are
+  emitted at the use site as a switch over `InternationalizedConstants.locale()` (no `stringValue`, no bundle).
+* `HttpRouteServer.Route` carries the generated `ReplyPresenter`. `ReplyPresentation` is now only a registry that
+  `<Domain>Interface.register()` fills; hosts that do not use `<App>Application` (the S8 test facade) must call
+  `<Domain>Interface.register()` and `<Domain>Prefabs.install()` of the domains they run.
+* `calcs/*.calc`, `pools/*.pool`, `push-groups.json`, `prefabs/*.prefab` remain deploy payloads for QService tooling;
+  no runtime code reads them.

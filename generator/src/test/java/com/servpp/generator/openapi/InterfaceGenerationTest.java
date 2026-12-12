@@ -49,17 +49,13 @@ public class InterfaceGenerationTest {
         assertNotNull(paths.get("/bank/Open").get("post"));
         assertNotNull("an undeclared method keeps today's PUT", paths.get("/bank/{no}/Close").get("put"));
 
-        var catalog = new Properties();
-        try (var in = Files.newInputStream(javaDir.getParent().resolve("resources/META-INF/spp/interface.properties"))) {
-            catalog.load(in);
-        }
-        assertEquals("3", catalog.getProperty("operation.count"));
-        assertEquals("PUT", catalog.getProperty("operation.2.method"));
-        assertEquals("GET", catalog.getProperty("operation.0.method"));
-        assertEquals("/bank/{no}/Retrieve", catalog.getProperty("operation.0.path"));
-        assertEquals("account.number=path.no", catalog.getProperty("operation.0.in.0"));
-        assertEquals("Holder.Name=account.holder", catalog.getProperty("operation.0.out.1"));
-        assertEquals("404", catalog.getProperty("status.NOT_FOUND"));
-        assertEquals("400", catalog.getProperty("status.fallback"));
+        String catalog = Files.readString(javaDir.resolve("com/servpp/openapi/bank/catalog/BankInterface.java"));
+        assertTrue(catalog, catalog.contains("new InterfaceCatalog.Operation(\"retrieve\""));
+        assertTrue(catalog, catalog.contains("\"GET\", \"/bank/{no}/Retrieve\""));
+        assertTrue(catalog, catalog.contains("new InterfaceCatalog.Input(\"account\", \"number\", \"path\", \"no\")"));
+        assertTrue(catalog, catalog.contains("new InterfaceCatalog.Output(\"Holder.Name\", \"account\", \"holder\")"));
+        assertTrue(catalog, catalog.contains("\"PUT\", \"/bank/{no}/Close\""));
+        assertTrue(catalog, catalog.contains("java.util.Map.entry(\"NOT_FOUND\", 404)"));
+        assertTrue(catalog, catalog.endsWith("}\n") && catalog.contains(", 400);"));
     }
 }

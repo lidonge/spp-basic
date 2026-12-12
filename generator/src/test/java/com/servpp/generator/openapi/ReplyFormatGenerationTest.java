@@ -50,15 +50,12 @@ public class ReplyFormatGenerationTest {
         return source;
     }
 
-    private Properties generate(Path source) throws Exception {
+    /** The generated typed reply renderer of the bank domain (the compiler's replacement for constants.properties). */
+    private String generate(Path source) throws Exception {
         Path output = temporary.newFolder().toPath();
         GeneratorUtil.execute(source.toFile(), output.resolve("yaml").toFile(),
                 output.resolve("java").toFile(), "com.servpp.reply");
-        var catalog = new Properties();
-        try (var input = Files.newInputStream(output.resolve("resources/META-INF/spp/constants.properties"))) {
-            catalog.load(input);
-        }
-        return catalog;
+        return Files.readString(output.resolve("java/com/servpp/reply/bank/catalog/BankReplies.java"));
     }
 
     @Test public void templateAndEnumLabelsComeFromDeclarationsAndNonDefaultBundles() throws Exception {
@@ -70,20 +67,19 @@ public class ReplyFormatGenerationTest {
                 """);
         Files.writeString(source.resolve("resources/en-US.properties"), "LOAN=Obsolete {number} {status}\n");
         var findings = new java.util.ArrayList<com.servpp.lang.lint.RepairDiagnostic>();
-        Properties catalog;
+        String catalog;
         try (var diagnostics = com.servpp.lang.lint.CompilerDiagnostics.observe(findings::add)) {
             catalog = generate(source);
         }
         assertTrue(findings.stream().anyMatch(diagnostic -> diagnostic.code().equals("APP_I18N_DUPLICATE_DEFAULT")
                 && diagnostic.severity().equals("warning")));
-        assertEquals("Loan {number}: {status}", catalog.getProperty("default.LOAN"));
-        assertEquals("Issued", catalog.getProperty("default.LoanStatus.ISSUED"));
-        assertEquals("贷款 {number}：{status}", catalog.getProperty("locale.zh-CN.LOAN"));
-        assertFalse(catalog.containsKey("locale.en-US.LOAN"));
-        assertEquals("receipt.text", catalog.getProperty("reply.issue.0.target"));
-        assertEquals("LoanStatus", catalog.getProperty("reply.issue.0.arg.status.enum"));
-        assertEquals("#,##0.00", catalog.getProperty("presentation.zh-CN.number"));
-        assertEquals("yyyyMMdd", catalog.getProperty("presentation.zh-CN.date"));
+        assertTrue(catalog, catalog.contains("case \"LOAN\" -> switch (locale) { case \"zh-CN\" -> \"贷款 {number}：{status}\"; default -> \"Loan {number}: {status}\"; };"));
+        assertTrue(catalog, catalog.contains("default -> \"Issued\""));
+        assertFalse("the default locale has no table of its own", catalog.contains("case \"en-US\""));
+        assertTrue(catalog, catalog.contains("ReplyRendering.set(rendered, \"receipt.text\""));
+        assertTrue(catalog, catalog.contains("\"status\", display(locale, facts, \"receipt.status\", \"LoanStatus\", false)"));
+        assertTrue(catalog, catalog.contains("case \"zh-CN\" -> \"#,##0.00\";"));
+        assertTrue(catalog, catalog.contains("case \"zh-CN\" -> \"yyyyMMdd\";"));
     }
 
     @Test public void rejectsIncompleteLocaleAndWrongPlaceholderSet() throws Exception {

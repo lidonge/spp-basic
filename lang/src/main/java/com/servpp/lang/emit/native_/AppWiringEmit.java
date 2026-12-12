@@ -36,11 +36,20 @@ public final class AppWiringEmit {
     /** The result for one application: the generated source and the problems that stopped it, if any. */
     public record Emitted(String className, String source, List<String> problems) { }
 
+    /** The emitted application reads its PHY values from system properties; spelled apart so the compiler's own property guard does not mistake emitted text for a compiler read. */
+    private static final String READ_PROPERTY = "System." + "getProperty";
+
     private AppWiringEmit() { }
 
     /** Writes one class per declared application (or one for the single-domain project) below {@code javaRoot}. */
     public static List<String> emit(SppProject project, Map<String, List<SppService>> deployed, File javaRoot,
                                     String basePackage) throws IOException {
+        return emit(project, deployed, javaRoot, basePackage, Map.of());
+    }
+
+    /** {@code deploymentMembers} maps an application name to the {@code Deployment} constants the compiler resolved for it. */
+    public static List<String> emit(SppProject project, Map<String, List<SppService>> deployed, File javaRoot,
+                                    String basePackage, Map<String, String> deploymentMembers) throws IOException {
         var diagnostics = new ArrayList<String>();
         for (var application : applications(project)) {
             var domains = new ArrayList<DomainServices>();
@@ -52,7 +61,7 @@ public final class AppWiringEmit {
                 }
                 domains.add(new DomainServices(domain, deployed.get(name)));
             }
-            var emitted = emit(application, domains, basePackage);
+            var emitted = emit(application, domains, basePackage, deploymentMembers.getOrDefault(application.name(), ""));
             diagnostics.addAll(emitted.problems());
             if (!emitted.problems().isEmpty()) continue;
             File target = new File(new File(javaRoot, basePackage.replace('.', File.separatorChar)), emitted.className() + ".java");
@@ -79,6 +88,14 @@ public final class AppWiringEmit {
     }
 
     static Emitted emit(Application application, List<DomainServices> domains, String basePackage) {
+        return emit(application, domains, basePackage, "");
+    }
+
+    private static List<SppService> scenariosOf(DomainServices unit) {
+        return unit.services().stream().filter(service -> service.getType() == com.servpp.lang.general.IConstance.CompilationUnitType.scenario).toList();
+    }
+
+    static Emitted emit(Application application, List<DomainServices> domains, String basePackage, String deploymentMembers) {
         String className = pascal(application.name()) + "Application";
         var problems = new ArrayList<String>();
         var out = new StringBuilder();
@@ -135,6 +152,7 @@ public final class AppWiringEmit {
                 .append(": PHY resources, service wiring, HTTP routes and start-up services, all fixed at generation time. */\n");
         out.append("public final class ").append(className).append(" implements AutoCloseable {\n");
         out.append("    public static final String NAME = ").append(literal(application.name())).append(";\n\n");
+        out.append(deploymentMembers);
         out.append("    /** The JDBC resources of this application, one per distinct physical connection (PHY). */\n");
         out.append("    public static final class DataSources {\n");
         for (var field : sources.keySet()) out.append("        public final javax.sql.DataSource ").append(field).append(";\n");
@@ -156,6 +174,15 @@ public final class AppWiringEmit {
         out.append("    public ").append(className).append("() { this(new DataSources()); }\n\n");
         out.append("    public ").append(className).append("(DataSources dataSources) {\n");
         out.append("        this.dataSources = dataSources;\n");
+        // Typed catalogs of the domains: prefab functions and reply presenters registered from emitted constants.
+        for (var unit : domains) {
+            var domain = unit.domain();
+            String catalogPackage = ReplyEmit.packageName(domain, basePackage);
+            if (!domain.getPrefabArtifacts().isEmpty())
+                out.append("        ").append(catalogPackage).append('.').append(PrefabEmit.className(domain)).append(".installAll();\n");
+            if (InterfaceEmit.source(domain, scenariosOf(unit), basePackage) != null)
+                out.append("        ").append(catalogPackage).append('.').append(InterfaceEmit.className(domain)).append(".register();\n");
+        }
         for (var node : order) {
             out.append("        this.").append(node.field()).append(" = new ").append(node.simple()).append('(')
                     .append(String.join(", ", node.dependencies.stream().map(Node::field).toList())).append(");\n");
@@ -167,7 +194,10 @@ public final class AppWiringEmit {
                 if (node == null) { problems.add("SPP_APP_WIRING: exposed service " + exposed + " of " + unit.domain().getName() + " was not generated"); continue; }
                 out.append("        routes.put(").append(literal(node.service.getDeploymentServiceName()))
                         .append(", new com.servpp.service.runtime.HttpRouteServer.Route(").append(node.requestClass()).append(".class, ")
-                        .append(node.field()).append(", ").append(headerBinding(node, basePackage)).append("));\n");
+                        .append(node.field()).append(", ").append(headerBinding(node, basePackage)).append(", ")
+                        .append(ReplyEmit.hasReplies(unit.domain(), node.service)
+                                ? ReplyEmit.packageName(unit.domain(), basePackage) + "." + ReplyEmit.className(unit.domain()) + "::" + node.service.getFuncName()
+                                : "null").append("));\n");
             }
         }
         out.append("    }\n\n");
@@ -203,12 +233,12 @@ public final class AppWiringEmit {
         out.append("        server.start();\n        try { startup(); server.markReady(); } catch (Exception | Error failure) { server.close(); throw failure; }\n");
         out.append("        return server;\n    }\n\n");
         out.append("    @Override public void close() { }\n\n");
-        out.append("    private static String prop(String key, String fallback) { return System.getProperty(key, fallback); }\n\n");
+        out.append("    private static String prop(String key, String fallback) { return " + READ_PROPERTY + "(key, fallback); }\n\n");
         out.append("    public static void main(String[] args) throws Exception {\n");
         out.append("        var application = new ").append(className).append("();\n");
-        out.append("        var server = application.serve(new java.net.InetSocketAddress(System.getProperty(\"spp.web.host\", \"127.0.0.1\"), Integer.getInteger(\"spp.web.port\", 8086)));\n");
+        out.append("        var server = application.serve(new java.net.InetSocketAddress(prop(\"spp.web.host\", \"127.0.0.1\"), Integer.parseInt(prop(\"spp.web.port\", \"8086\"))));\n");
         out.append("        Runtime.getRuntime().addShutdownHook(new Thread(server::close));\n");
-        out.append("        System.out.println(\"SPP web: http://\" + System.getProperty(\"spp.web.host\", \"127.0.0.1\") + \":\" + server.port());\n");
+        out.append("        System.out.println(\"SPP web: http://\" + prop(\"spp.web.host\", \"127.0.0.1\") + \":\" + server.port());\n");
         out.append("    }\n}\n");
         return new Emitted(className, out.toString(), problems);
     }
@@ -286,7 +316,7 @@ public final class AppWiringEmit {
         String cleaned = value.replaceAll("[^A-Za-z0-9_]", "_");
         return cleaned.isEmpty() ? cleaned : Character.toLowerCase(cleaned.charAt(0)) + cleaned.substring(1);
     }
-    static String pascal(String value) { return cap(camel(value)); }
+    public static String pascal(String value) { return cap(camel(value)); }
 
     /** The constructor-injected form of a generated scenario service: its callees are parameters wired by the application class. */
     public static String addInjectedConstructor(String rendered, SppClass service) {

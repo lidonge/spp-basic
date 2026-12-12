@@ -123,9 +123,29 @@ public class GeneratorUtil {
             }
 
         }
+        writeCatalogInstallers(javaOutputDirectory, basePackage, deployedServices.keySet());
+        var deploymentMembers = new java.util.LinkedHashMap<String, String>();
+        try {
+            // Deployment logic is compile-time: contract violations are generation errors, results become constants.
+            java.nio.file.Path catalogRoot = new File(javaOutputDirectory.getParentFile(), "resources/META-INF/spp").toPath();
+            for (var resolved : com.servpp.generator.deploy.DeploymentCompiler.resolve(catalogRoot)) {
+                deploymentMembers.put(resolved.name(), resolved.members());
+                for (var domain : resolved.physicalByDomain().entrySet()) {
+                    File target = catalogRoot.resolve("applications/" + resolved.name() + "/" + domain.getKey() + ".physical.properties").toFile();
+                    java.nio.file.Files.createDirectories(target.getParentFile().toPath());
+                    try (var output = new java.io.FileOutputStream(target)) {
+                        storeStable(domain.getValue(), output, "Resolved PHY catalog of " + domain.getKey() + " in application " + resolved.name());
+                    }
+                }
+            }
+        } catch (IllegalStateException violation) {
+            throw new MojoFailureException("S++ application deployment validation failed:\n" + violation.getMessage());
+        } catch (IOException failure) {
+            throw new MojoExecutionException("Failed to resolve the S++ application deployment.", failure);
+        }
         try {
             for (String problem : com.servpp.lang.emit.native_.AppWiringEmit.emit(
-                    project, deployedServices, javaOutputDirectory, basePackage))
+                    project, deployedServices, javaOutputDirectory, basePackage, deploymentMembers))
                 new org.apache.maven.plugin.logging.SystemStreamLog().warn(problem);
         } catch (IOException failure) {
             throw new MojoExecutionException("Failed to generate the S++ application classes.", failure);
@@ -140,6 +160,22 @@ public class GeneratorUtil {
                         + " failed to write deployment artefacts.", failure);
             }
         }
+    }
+
+    /** Lists the generated typed catalogs so a host that does not use the application class can install them (interim spptest host only; the generated application class installs them itself). */
+    private static void writeCatalogInstallers(File javaRoot, String basePackage, java.util.Set<String> domains) throws MojoExecutionException {
+        var classes = new java.util.TreeSet<String>();
+        for (String domain : domains) {
+            File directory = new File(new File(javaRoot, basePackage.replace('.', File.separatorChar)), domain + File.separator + "catalog");
+            String[] names = directory.list((dir, name) -> name.endsWith("Interface.java") || name.endsWith("Prefabs.java"));
+            if (names != null) for (String name : names) classes.add(basePackage + "." + domain + ".catalog." + name.substring(0, name.length() - 5));
+        }
+        File file = new File(javaRoot.getParentFile(), "resources/META-INF/spp/catalogs.txt");
+        try {
+            if (classes.isEmpty()) { java.nio.file.Files.deleteIfExists(file.toPath()); return; }
+            java.nio.file.Files.createDirectories(file.getParentFile().toPath());
+            java.nio.file.Files.write(file.toPath(), classes, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (IOException failure) { throw new MojoExecutionException("Cannot write the generated catalog list", failure); }
     }
 
     /** Resolve and validate the shared front end without emitting the runtime backend. */
@@ -557,8 +593,8 @@ public class GeneratorUtil {
         }
         openApiGenerator.createJavaSpringMustache(yamlOutPath);
         openApiGenerator.createServicesProperties(javaGenRoot);
-        openApiGenerator.createConstantProperties(sppDomain, javaGenRoot);
-        openApiGenerator.createPrefabArtifacts(sppDomain, javaGenRoot);
+        openApiGenerator.createCatalogClasses(sppDomain, javaGenRoot, basePackage);
+        openApiGenerator.createPrefabArtifacts(sppDomain, javaGenRoot, basePackage);
         openApiGenerator.createCalculateArtifacts(sppDomain, javaGenRoot);
         openApiGenerator.createPushGroupProjection(sppDomain, javaGenRoot);
         openApiGenerator.createPhysicalRuntimeProperties(sppDomain, javaGenRoot,

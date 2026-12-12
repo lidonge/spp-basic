@@ -44,7 +44,7 @@ public abstract class BaseHandler implements
                 logSppError(ctx, "A sign is only allowed before a numeric constant literal.");
             else if (ctx.constantSign.getText().equals("-")) literalText = "-" + literalText;
         }
-        var constant = new com.servpp.lang.models.SppConstant(type, name, getSppDomain().getName(), literalText);
+        var constant = new com.servpp.lang.models.SppConstant(type, name, getSppDomain(), literalText);
         if (getSppDomain().getConstants().putIfAbsent(name, constant) != null)
             logSppError(ctx, "Duplicate business constant " + name);
     }

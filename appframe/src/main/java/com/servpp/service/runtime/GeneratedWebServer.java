@@ -72,8 +72,8 @@ public final class GeneratedWebServer implements AutoCloseable {
             Map<String, Object> response = new LinkedHashMap<>();
             BusinessChecks.Result checked = BusinessChecks.scenarioResult();
             Object participants = request;
-            if (checked.passed() && com.servpp.service.interfaces.ReplyPresentation.hasFormats(request.getClass(), name))
-                participants = com.servpp.service.interfaces.ReplyPresentation.apply(request, name, requestedLocale);
+            if (checked.passed()) participants = com.servpp.service.interfaces.ReplyPresentation.apply(request.getClass(), name,
+                    requestedLocale, com.servpp.service.interfaces.ReplyRendering.facts(request));
             response.put("participants", participants); response.put("result", result);
             response.put("replayed", com.servpp.service.idempotency.BusinessIdempotencyManager.wasReplay());
             if (!checked.passed()) response.put("error", checked.code());
@@ -165,9 +165,6 @@ public final class GeneratedWebServer implements AutoCloseable {
         if (GeneratedApplicationDeployment.isPresent()) {
             catalog = GeneratedApplicationDeployment.install(runtime, System.getProperty("spp.application"));
         } else {
-            try (var input = GeneratedWebServer.class.getResourceAsStream("/META-INF/spp/constants.properties")) {
-                if (input != null) { Properties constants = new Properties(); constants.load(input); InternationalizedConstants.configure(constants.getProperty("domain"), constants); }
-            }
             runtime.loadPhysicalRuntimeCatalog("/META-INF/spp/physical.properties");
             runtime.registerGeneratedServices("/META-INF/spp/services.properties");
             catalog = new Properties();
