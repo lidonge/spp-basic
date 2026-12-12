@@ -75,6 +75,23 @@ public class CollectionBindingTest {
         assertFalse(Files.exists(output.resolve("java/generated/opexv11/collection")));
     }
 
+    @Test public void unboundHostedKeysAndGeneralRingCanBeConfiguredIndependently() throws Exception {
+        Path source = fixture(false);
+        Path app = source.resolve("opexv11.app");
+        String original = Files.readString(app);
+        String unbound = original.replace("bind BookQueue.items : ring;\n", "");
+        Files.writeString(app, unbound);
+        String generated = hosted(source, temporary.newFolder().toPath());
+        assertTrue(generated.contains("HostedPushNumbers.integerWord(local_item.field_acceptNo), 0, false, false)"));
+        Files.writeString(app, unbound + "\nhosted.collection.wordKeys = false;\n");
+        generated = hosted(source, temporary.newFolder().toPath());
+        assertFalse(generated.contains("HostedPushNumbers.integerWord(local_item.field_acceptNo), 0, false, false)"));
+        Files.writeString(app, unbound + "\nbind BookQueue.items implementation \"spp.lib.GeneralRing\" { reuseSlots: \"false\"; };\n");
+        generated = hosted(source, temporary.newFolder().toPath());
+        String level = generated.substring(generated.indexOf("class Row_BookQueue"), generated.indexOf("class Row_QueueItem"));
+        assertFalse(level.substring(level.indexOf("boolean reuseCollectionSlots")).split("}", 2)[0].contains("return true;"));
+    }
+
     @Test public void bindingTheSameFieldTwiceIsRejected() throws Exception {
         Path source = fixture(false);
         Path app = source.resolve("opexv11.app");

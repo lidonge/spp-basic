@@ -1,8 +1,8 @@
 # Collection and row bindings (APP)
 
-Each S++ collection declaration, for example `BookQueue[] bids ordered by price unique;`, has a default implementation
-(`com.servpp.calc.RingList`, an ordered FIFO ring). APP may bind a collection to another implementation class. The
-business `.spp` is unchanged; results must be identical for valid input.
+APP selects the implementation for an S++ collection declaration such as `BookQueue[] bids ordered by price unique;`.
+Ordinary generated Java copies an unbound list on update. The `: ring` binding selects `com.servpp.calc.RingList`.
+The hosted push engine maintains its unbound collections on the command's rollback journal.
 
 ```app
 bind MarketAccount.bids implementation "spp.lib.SteppedOrderedMap" { step: "0.01"; low: "50.00"; slots: "10000"; };
@@ -15,7 +15,7 @@ bind MarketAccount.fresh : ring;        // the default ring, spelled as before
 - For every bound collection the compiler generates `<package>.<domain>.collection.<Owner><Field>Collection`, an interface
   that extends `SppCollection<Element>` (ordered iteration, `findByKey`, `insertOrdered`, `removeIdentity`, `best`/`worst`,
   `checkpoint`, `copy`) and carries the binding. A hand-written class may implement it.
-- Unbound collections generate nothing new: output is byte-identical to before.
+- Only fields with an explicit implementation class receive a generated collection interface.
 
 ## System library (`spp.lib`, module calc-engine)
 
@@ -26,6 +26,16 @@ bind MarketAccount.fresh : ring;        // the default ring, spelled as before
 | `LongColumnStore` | fixed-capacity 64-bit fields with reusable row positions (a `LongRowStore`) | `columns`, `capacity` for hosted rows (below) |
 
 `SppLibCollectionsTest` checks the collection implementations against the default ring and the column store against a row model.
+
+## General membership storage
+
+Unbound collections in generated hosted rows reuse detached membership slots after commit. APP can explicitly select the same policy with `bind Type.field implementation "spp.lib.GeneralRing";` or disable reuse with `{ reuseSlots: "false"; }` on that binding. The library accepts arbitrary insertion order. After commit, the hosted array also trims retired trailing slots when no cursor has observed their positions. A cursor which still needs a member's final position keeps that slot. Rollback restores the original members and order. The ordinary Java implementation of this binding also supports identity lookup and ordered insertion.
+
+Hosted unique-key collections build a primitive lookup index on their first exact lookup when all stored keys use the same word scale. The order of iteration still comes from the ring. A restored or mixed object-key collection uses its normal ordered lookup. Set `layoutKeyIndex: "false";` on the GeneralRing APP binding to disable the index.
+
+## Hosted numeric order keys
+
+`hosted.collection.wordKeys = true;` is the default for unbound hosted collections. The generated append passes an integer key, or a compact decimal with matching storage and declared scales, to the host as a scaled long. Null keys follow the ordinary object-key path. Quantum keys keep their declared read semantics. Set `hosted.collection.wordKeys = false;` to use object keys for unbound collections. Explicit ring and implementation bindings retain their own key encoding.
 
 ## Hosted lane: the static book from bindings
 

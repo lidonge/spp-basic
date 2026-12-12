@@ -10,9 +10,10 @@ import java.util.NoSuchElementException;
 import java.util.Objects;
 
 /** A single-writer circular sequence. Iterators read the current tail on each advance. */
-public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCollection<E> {
-    private static final class Slot<E> {
-        final E value;
+public class RingList<E> extends AbstractList<E> implements spp.lib.SppCollection<E> {
+    private static final class Slot<E> extends spp.lib.MembershipPool.Slot<Slot<E>> {
+        E value;
+        boolean observed;
         long position;
         boolean retired;
 
@@ -29,6 +30,26 @@ public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCol
     private Checkpoint checkpoint;
     private final IdentityHashMap<E, Slot<E>> members = new IdentityHashMap<>();
     private int duplicateSlots;
+    private spp.lib.MembershipPool<Slot<E>> spares;
+
+    /** Selects reusable membership slots for the APP library implementation. */
+    protected final void reuseSlots(boolean enabled) {
+        spares = enabled ? new spp.lib.MembershipPool<>() : null;
+    }
+
+    private void recycle(Slot<E> slot) {
+        if (spares != null && !slot.observed) {
+            slot.value = null;
+            spares.release(slot);
+        }
+    }
+
+    private void discardHead(long from) {
+        for (long position = from; position < head; position++) {
+            recycle(slot(position));
+            slots[index(position)] = null;
+        }
+    }
 
     public RingList() { }
 
@@ -43,7 +64,10 @@ public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCol
     @Override public RingList<E> copy() { return new RingList<>(this); }
 
     @Override public E findByKey(Object key, java.util.function.Function<E, ?> keyOf) {
-        for (E member : this) if (compareKeys(keyOf.apply(member), key) == 0) return member;
+        for (long cursor = head; cursor < tail; cursor++) {
+            var slot = slot(cursor);
+            if (!slot.retired && compareKeys(keyOf.apply(slot.value), key) == 0) return slot.value;
+        }
         return null;
     }
 
@@ -61,8 +85,10 @@ public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCol
             Object elementKey = key.apply(element);
             if (!isEmpty() && compareKeys(key.apply(getLast()), elementKey) >= 0) {
                 int candidate = 0;
-                for (E member : this) {
-                    int order = compareKeys(key.apply(member), elementKey);
+                for (long cursor = head; cursor < tail; cursor++) {
+                    var slot = slot(cursor);
+                    if (slot.retired) continue;
+                    int order = compareKeys(key.apply(slot.value), elementKey);
                     if (order == 0 && unique) throw new IllegalStateException("PARTICIPANT_ARRAY_DUPLICATE_KEY");
                     if (order > 0) { index = candidate; break; }
                     candidate++;
@@ -107,6 +133,10 @@ public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCol
                         if (slot.position < savedTail && !appended.contains(slot)) members.put(slot.value, slot);
                 }
             }
+            if (spares != null) {
+                if (commit) discardHead(savedHead);
+                else for (Slot<E> slot : appended) recycle(slot);
+            }
             checkpoint = null;
             compactIfNeeded();
         }
@@ -132,7 +162,12 @@ public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCol
         long retainedHead = checkpoint == null ? head : checkpoint.savedHead;
         if (tail - retainedHead == slots.length) grow(retainedHead);
         for (long cursor = tail; cursor > position; cursor--) put(cursor, slot(cursor - 1));
-        var slot = new Slot<>(element, position);
+        var slot = spares == null ? null : spares.acquire();
+        if (slot == null) slot = new Slot<>(element, position);
+        else {
+            slot.value = element;
+            slot.retired = false;
+        }
         put(position, slot);
         if (members.putIfAbsent(element, slot) != null) duplicateSlots++;
         if (checkpoint != null) {
@@ -180,6 +215,8 @@ public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCol
     @Override public E remove(int index) { return removeSlot(slotAt(index)); }
 
     private E removeSlot(Slot<E> slot) {
+        E removed = slot.value;
+        long oldHead = head;
         if (checkpoint != null) checkpoint.retired.add(slot);
         if (slot.position == head) {
             head++;
@@ -190,8 +227,11 @@ public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCol
         size--;
         if (duplicateSlots == 0) members.remove(slot.value);
         else rebuildMembership();
-        if (checkpoint == null) compactIfNeeded();
-        return slot.value;
+        if (checkpoint == null) {
+            if (spares != null) discardHead(oldHead);
+            compactIfNeeded();
+        }
+        return removed;
     }
 
     private void rebuildMembership() {
@@ -242,6 +282,7 @@ public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCol
             @Override public E next() {
                 if (!hasNext()) throw new NoSuchElementException();
                 previous = slot(cursor);
+                if (spares != null && !reverse) previous.observed = true;
                 cursor += reverse ? -1 : 1;
                 return previous.value;
             }
@@ -284,6 +325,7 @@ public final class RingList<E> extends AbstractList<E> implements spp.lib.SppCol
         for (long read = head; read < end; read++) {
             var slot = slot(read);
             if (!slot.retired) put(write++, slot);
+            else recycle(slot);
         }
         tail = write;
         for (long cursor = tail; cursor < end; cursor++) slots[index(cursor)] = null;

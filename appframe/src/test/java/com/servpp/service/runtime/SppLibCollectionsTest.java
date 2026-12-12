@@ -78,6 +78,56 @@ public class SppLibCollectionsTest {
         return CollectionBinding.of(text.toString()).create();
     }
 
+    @Test public void wordIndexPreservesEveryKeyAfterGrowthAndDeletion() {
+        var index = new spp.lib.LongKeyIndex<String>();
+        var reference = new HashMap<Long, String>();
+        var random = new Random(42811);
+        long[] keys = random.longs(400).toArray();
+        keys[0] = 0;
+        keys[1] = Long.MIN_VALUE;
+        keys[2] = Long.MAX_VALUE;
+        for (int round = 0; round < 20000; round++) {
+            long key = keys[random.nextInt(keys.length)];
+            if (random.nextBoolean()) {
+                String value = Integer.toString(round);
+                reference.put(key, value);
+                index.put(key, value);
+            } else {
+                reference.remove(key);
+                index.remove(key);
+            }
+            if (round % 80 == 0) for (long check : keys) assertSame(reference.get(check), index.get(check));
+        }
+    }
+
+    @Test public void generalRingAcceptsArbitraryKeysWithEitherStoragePolicy() {
+        for (boolean reuse : new boolean[]{false, true})
+            for (boolean unique : new boolean[]{false, true})
+                run("general ring", 2000, new Random(832), new RingList<>(),
+                        create("spp.lib.GeneralRing", "reuseSlots", Boolean.toString(reuse)),
+                        unique, SppLibCollectionsTest::anyKey, false);
+    }
+
+    @Test public void generalRingKeepsAnOpenCursorAcrossRetirementAndReuse() {
+        var ring = new spp.lib.GeneralRing<String>();
+        ring.addAll(List.of("a", "b", "c"));
+        var cursor = ring.iterator();
+        assertEquals("a", cursor.next());
+        var transaction = ring.checkpoint();
+        ring.removeFirst();
+        ring.removeFirst();
+        transaction.finish(true);
+        ring.addAll(List.of("d", "e"));
+        assertEquals("c", cursor.next());
+        transaction = ring.checkpoint();
+        assertEquals("c", ring.removeFirst());
+        ring.add(0, "f");
+        transaction.finish(false);
+        assertEquals(List.of("c", "d", "e"), ring);
+        assertEquals("d", cursor.next());
+        assertEquals("e", cursor.next());
+    }
+
     @Test public void fifoRingMatchesTheDefaultRingForMonotonicKeys() {
         for (boolean unique : new boolean[]{false, true})
             for (long seed = 1; seed <= 20; seed++)

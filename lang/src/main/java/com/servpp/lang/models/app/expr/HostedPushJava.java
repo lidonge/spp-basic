@@ -53,9 +53,11 @@ public final class HostedPushJava {
     private final Map<SppLocalVar, WideLocal> wideLocals = new java.util.IdentityHashMap<>();
     private Set<SppLocalVar> assignedLocals = Set.of();
     private int temporary;
+    private final boolean defaultWordKeys;
 
     private HostedPushJava(SppDomain domain) {
         this.domain = domain;
+        defaultWordKeys = flag(domain.getRuleBlock().getHostedSettings(), "hosted.collection.wordKeys", true);
         this.decimalDefault = domain.getRuleBlock().getDecimalDefault();
         for (var unit : domain.getMapsOfClass().values()) {
             if (unit instanceof SppService service && service.hasBusinessImplementation())
@@ -721,10 +723,12 @@ public final class HostedPushJava {
                 if (iterator == null && source.startsWith("HostedPushRow.elements(")
                         && source.endsWith(")") && source.indexOf('(', 23) < 0) {
                     String array = "$array" + temporary++, position = "$at" + temporary++;
+                    boolean commandCursor = control.condition instanceof CalculationReference reference
+                            && reference.field instanceof SppField field && generalCollectionOption(field, false).equals("true");
                     out.append("{ var ").append(array).append(" = ").append(source, "HostedPushRow.elements(".length(), source.length() - 1)
                             .append("; if (").append(array).append(" != null) for (var ").append(position).append(" = ").append(array)
-                            .append(".first(); ").append(position).append(" != null; ").append(position).append(" = ").append(array)
-                            .append(".following(").append(position).append(")) {\n")
+                            .append(commandCursor ? ".firstInCommand(); " : ".first(); ").append(position).append(" != null; ").append(position).append(" = ").append(array)
+                            .append(commandCursor ? ".followingInCommand(" : ".following(").append(position).append(")) {\n")
                             .append(javaType(control.local.getType())).append(" ").append(name).append(" = ").append(array)
                             .append(".value(").append(position).append(");\n");
                 } else if (iterator == null) {
@@ -1065,18 +1069,24 @@ public final class HostedPushJava {
         var keyField = key == null ? null : field((SppClass) field.getType(), key);
         String order = key == null ? "null" : wide(keyField) ? boxedWide(value, keyField)
                 : readField(value, keyField);
-        if (keyField != null && integer(keyField) && domain.usesRingArray(field)) {
-            String keyMember = value + "." + member(keyField);
-            String arguments = array.owner + ", " + array.arrayField() + ", " + value + ", ";
-            return "if (" + keyMember + " == null) { call.append(" + arguments + "null, " + field.isArrayUnique()
-                    + ", true); } else { call.appendWord(" + arguments + "HostedPushNumbers.integerWord(" + keyMember
-                    + "), 0, " + field.isArrayUnique() + ", true); }";
+        boolean ring = domain.usesRingArray(field);
+        boolean wordKey = keyField != null && (ring || defaultWordKeys && !keyField.isQuantum());
+        String arguments = array.owner + ", " + array.arrayField() + ", " + value + ", ";
+        String flags = ", " + field.isArrayUnique() + ", " + ring + ");";
+        if (wordKey && integer(keyField)) {
+            String member = value + "." + member(keyField);
+            return "if (" + member + " == null) { call.append(" + arguments + "null" + flags
+                    + " } else { call.appendWord(" + arguments + "HostedPushNumbers.integerWord(" + member + "), 0" + flags + " }";
         }
-        if (keyField != null && compact(keyField) && domain.usesRingArray(field))
-            return "call.appendWord(" + array.owner + ", " + array.arrayField() + ", " + value + ", HostedPushNumbers.requiredWord("
-                    + value + "." + member(keyField) + "), " + scale(keyField) + ", " + field.isArrayUnique() + ", true);";
-        return "call.append(" + array.owner + ", " + array.arrayField() + ", " + value + ", " + order
-                + ", " + field.isArrayUnique() + ", " + domain.usesRingArray(field) + ");";
+        if (wordKey && compact(keyField) && (ring || scale(keyField) == declaredScale(keyField))) {
+            String member = value + "." + member(keyField);
+            String append = "call.appendWord(" + arguments + "HostedPushNumbers.requiredWord(" + member + "), "
+                    + scale(keyField) + flags;
+            if (ring) return append;
+            return "if (" + member + " == HostedPushNumbers.ABSENT) { call.append(" + arguments + "null" + flags
+                    + " } else { " + append + " }";
+        }
+        return "call.append(" + arguments + order + flags;
     }
 
     private void replace(StringBuilder out, Address array, String values) {
@@ -3333,6 +3343,10 @@ public final class HostedPushJava {
         metadata(out, fields, "int", "precision", "0", field -> Integer.toString(precision(field)));
         metadata(out, fields, "int", "scale", "0", field -> Integer.toString(scale(field)));
         metadata(out, fields, "boolean", "quantum", "false", field -> Boolean.toString(field.isQuantum()));
+        if (fields.stream().anyMatch(f -> f.getArrayDimension() == 1)) {
+            metadata(out, fields, "boolean", "reuseCollectionSlots", "false", f -> generalCollectionOption(f, false));
+            metadata(out, fields, "boolean", "indexCollectionKeys", "false", f -> generalCollectionOption(f, true));
+        }
         metadata(out, fields, "int", "arrayOrderSlot", "-1", field -> field.getArrayOrderKey() == null ? "-1"
                 : Integer.toString(slot(field((SppClass) field.getType(), field.getArrayOrderKey()))));
         out.append("}\n");
@@ -3377,6 +3391,14 @@ public final class HostedPushJava {
         out.append("private void write_").append(member).append("(HostedPushInvocation call, PushDecimal.Int128 value) { ")
                 .append("write_").append(member).append("(call, value == null ? HostedPushNumbers.ABSENT_HIGH : value.high(), ")
                 .append("value == null ? 0 : value.low()); }\n");
+    }
+
+    private String generalCollectionOption(SppField field, boolean keyIndex) {
+        if (field.getArrayDimension() != 1 || keyIndex && (!field.isArrayUnique() || field.getArrayOrderKey() == null)) return "false";
+        var binding = domain.boundCollection(field);
+        if (binding == null) return Boolean.toString(!domain.usesRingArray(field));
+        return Boolean.toString(spp.lib.GeneralRing.class.getName().equals(binding.implementation())
+                && (keyIndex ? spp.lib.GeneralRing.keyIndex(binding.params()) : spp.lib.GeneralRing.reuseMemberships(binding.params())));
     }
 
     private static void metadata(StringBuilder out, List<SppField> fields, String type, String name,
@@ -4361,6 +4383,10 @@ public final class HostedPushJava {
         metadata(out, fields, "int", "precision", "0", field -> Integer.toString(precision(field)));
         metadata(out, fields, "int", "scale", "0", field -> Integer.toString(scale(field)));
         metadata(out, fields, "boolean", "quantum", "false", field -> Boolean.toString(field.isQuantum()));
+        if (fields.stream().anyMatch(f -> f.getArrayDimension() == 1)) {
+            metadata(out, fields, "boolean", "reuseCollectionSlots", "false", f -> generalCollectionOption(f, false));
+            metadata(out, fields, "boolean", "indexCollectionKeys", "false", f -> generalCollectionOption(f, true));
+        }
         metadata(out, fields, "int", "arrayOrderSlot", "-1", field -> field.getArrayOrderKey() == null ? "-1"
                 : Integer.toString(slot(field((SppClass) field.getType(), field.getArrayOrderKey()))));
         out.append("}\n");
