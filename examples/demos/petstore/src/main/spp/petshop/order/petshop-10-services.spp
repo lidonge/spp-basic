@@ -20,9 +20,7 @@ atomic calculate prepareOrderInventory(ShopOrder, StockLine[]) {
             }
         }
         if (!exists) {
-            StockLine stock = new StockLine();
-            stock.goods = line.goods;
-            stockLines += stock;
+            stockLines += {goods: line.goods};
         }
     }
 }

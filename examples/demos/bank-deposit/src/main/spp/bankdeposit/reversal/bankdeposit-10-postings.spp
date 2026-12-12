@@ -33,7 +33,7 @@ atomic check checkOriginalDepositPostings(CashDepositAgreement, DepositPostingLi
             }
         }
         require(matching == 1, RejectionCode.INVALID_ORIGINAL_DEPOSIT_POSTINGS);
-        if (line.slot == 1 || line.slot == 2 || line.slot == 7) {
+        if (line.slot in {1, 2, 7}) {
             require(line.side == "Debit", RejectionCode.INVALID_ORIGINAL_DEPOSIT_POSTINGS);
         } else {
             require(line.side == "Credit", RejectionCode.INVALID_ORIGINAL_DEPOSIT_POSTINGS);
