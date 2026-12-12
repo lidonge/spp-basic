@@ -1,7 +1,5 @@
 package com.servpp.service.repository;
 
-import com.servpp.service.jdbc.JdbcTransactionScope;
-
 import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -22,8 +20,8 @@ import java.util.Set;
 /**
  * The stored form of one APP table. The generator emits one final subclass per table (NGR, docs/ngr/extension-points.md
  * S3): its constants (names, key columns, SQL fragments) and its typed accessors (one switch case per column, no
- * reflection). Everything else here is the per-request data handling of a row: statements run on the connection of the
- * open transaction, values go through {@link RowValues}.
+ * reflection). Everything else here is the per-request data handling of a row: every statement runs on the connection
+ * the caller passes (the open transaction's, or a plain read connection), values go through {@link RowValues}.
  */
 public abstract class TableOps {
     /** One stored row: identity, physical revision (version column or snapshot token) and the column values by name. */
@@ -35,7 +33,6 @@ public abstract class TableOps {
     public record Owner(String type, String primaryKey) { }
 
     protected static final String VERSION_COLUMN = "spp_version";
-    private DataSource dataSource;
     private NativeUpdateExecutor updates = NativeUpdateExecutor.jdbc();
 
     /** Business type to the lower-cased single platform key columns of its table (an independent identity is a platform key). */
@@ -46,8 +43,7 @@ public abstract class TableOps {
     private static final int BY_KEY = 0, BY_KEY_LOCKED = 1, ALL = 2;
     private String[] selects;
 
-    public final TableOps attach(DataSource dataSource, NativeUpdateExecutor updates, String snapshotTable) {
-        this.dataSource = dataSource;
+    public final TableOps attach(NativeUpdateExecutor updates, String snapshotTable) {
         this.updates = updates == null ? NativeUpdateExecutor.jdbc() : updates;
         String[] emitted = selects();
         selects = new String[emitted.length];
@@ -154,14 +150,6 @@ public abstract class TableOps {
 
     // ----- row reads
 
-    private <T> T read(JdbcTransactionScope.JdbcWork<T> work) throws SQLException {
-        var enlisted = JdbcTransactionScope.currentConnection(dataSource);
-        if (enlisted.isPresent()) return work.execute(enlisted.get());
-        try (Connection connection = dataSource.getConnection()) {
-            return work.execute(connection);
-        }
-    }
-
     public final Optional<String> columnForPath(String keyPath) {
         return columnFor(keyPath, businessType(), owners(), columns(), normalizedColumns());
     }
@@ -220,7 +208,7 @@ public abstract class TableOps {
         return "p." + identifier(columnForPath(path).orElseThrow());
     }
 
-    public final List<Row> rows(String snapshotTable, List<String> paths, List<?> values, boolean locked, String uniqueRejection) {
+    public final List<Row> rows(Connection connection, String snapshotTable, List<String> paths, List<?> values, boolean locked, String uniqueRejection) {
         var conditions = new StringBuilder();
         var parameters = new ArrayList<Object>();
         for (int i = 0; i < paths.size(); i++) {
@@ -233,24 +221,24 @@ public abstract class TableOps {
             }
         }
         String sql = (selectHead() + conditions + orderBy() + (locked ? " for update" : "")).replace(SNAPSHOT_TABLE, snapshotTable);
-        return select(sql, parameters, 0, uniqueRejection);
+        return select(connection, sql, parameters, 0, uniqueRejection);
     }
 
     /** The row of a primary key (the key values in key order), read with the emitted select of that shape. */
-    public final List<Row> rowsByKey(List<?> keyValues, boolean locked) {
+    public final List<Row> rowsByKey(Connection connection, List<?> keyValues, boolean locked) {
         var parameters = new ArrayList<Object>(keyValues.size());
         for (int i = 0; i < keyValues.size(); i++) parameters.add(columnValue(keys()[i], RowValues.query(keyValues.get(i))));
-        return select(selects[locked ? BY_KEY_LOCKED : BY_KEY], parameters, 0, null);
+        return select(connection, selects[locked ? BY_KEY_LOCKED : BY_KEY], parameters, 0, null);
     }
 
     /** Every row of the table, in key order, with the emitted select. */
-    public final List<Row> allRows() {
-        return select(selects[ALL], List.of(), 0, null);
+    public final List<Row> allRows(Connection connection) {
+        return select(connection, selects[ALL], List.of(), 0, null);
     }
 
-    private List<Row> select(String sql, List<Object> predicateValues, int limit, String uniqueRejection) {
+    private List<Row> select(Connection connection, String sql, List<Object> predicateValues, int limit, String uniqueRejection) {
         try {
-            return read(connection -> selectRows(connection, sql, predicateValues, limit, uniqueRejection));
+            return selectRows(connection, sql, predicateValues, limit, uniqueRejection);
         } catch (SQLException failure) {
             throw new IllegalStateException("Cannot query APP DDL table " + name(), failure);
         }
@@ -259,33 +247,31 @@ public abstract class TableOps {
     private record Candidate(Row row, Object[] terms) { }
 
     /** Runs a generated query with the terms its service binder produced. */
-    public final List<Row> rowsWhere(String snapshotTable, TableQuery query, Object[] bound) {
+    public final List<Row> rowsWhere(Connection connection, String snapshotTable, TableQuery query, Object[] bound) {
         String[] sql = query.sql(snapshotTable);
         var batches = query.batches(bound);
         int limit = query.limit();
         try {
-            return read(connection -> {
-                if (batches.size() == 1 && (!query.locked() || limit == 0)) {
-                    var terms = batches.getFirst();
-                    return selectRows(connection, query.sql(query.locked() ? sql[1] : sql[0], terms), query.parameters(terms), limit, null);
-                }
-                // A split or limited locked read selects candidates first. Recheck each row under its lock.
-                var candidates = new LinkedHashMap<String, Candidate>();
-                for (var terms : batches)
-                    for (var row : selectRows(connection, query.sql(sql[0], terms), query.parameters(terms), limit, null))
-                        candidates.putIfAbsent(row.id(), new Candidate(row, terms));
-                var selected = candidates.values().stream().sorted(Comparator.comparing(Candidate::row, query::compareRows));
-                var limited = (limit > 0 ? selected.limit(limit) : selected).toList();
-                if (!query.locked()) return limited.stream().map(Candidate::row).toList();
-                var result = new ArrayList<Row>();
-                for (var candidate : limited) {
-                    var parameters = query.parameters(candidate.terms());
-                    for (String key : keys()) parameters.add(candidate.row().columns().get(key));
-                    result.addAll(selectRows(connection, query.sql(sql[2], candidate.terms()), parameters, 0, null));
-                }
-                result.sort(query::compareRows);
-                return List.copyOf(result);
-            });
+            if (batches.size() == 1 && (!query.locked() || limit == 0)) {
+                var terms = batches.getFirst();
+                return selectRows(connection, query.sql(query.locked() ? sql[1] : sql[0], terms), query.parameters(terms), limit, null);
+            }
+            // A split or limited locked read selects candidates first. Recheck each row under its lock.
+            var candidates = new LinkedHashMap<String, Candidate>();
+            for (var terms : batches)
+                for (var row : selectRows(connection, query.sql(sql[0], terms), query.parameters(terms), limit, null))
+                    candidates.putIfAbsent(row.id(), new Candidate(row, terms));
+            var selected = candidates.values().stream().sorted(Comparator.comparing(Candidate::row, query::compareRows));
+            var limited = (limit > 0 ? selected.limit(limit) : selected).toList();
+            if (!query.locked()) return limited.stream().map(Candidate::row).toList();
+            var result = new ArrayList<Row>();
+            for (var candidate : limited) {
+                var parameters = query.parameters(candidate.terms());
+                for (String key : keys()) parameters.add(candidate.row().columns().get(key));
+                result.addAll(selectRows(connection, query.sql(sql[2], candidate.terms()), parameters, 0, null));
+            }
+            result.sort(query::compareRows);
+            return List.copyOf(result);
         } catch (SQLException failure) {
             throw new IllegalStateException("Cannot query APP DDL table " + name(), failure);
         }
@@ -416,33 +402,31 @@ public abstract class TableOps {
         return new KeyPredicate(List.copyOf(columns), List.copyOf(values));
     }
 
-    public final Optional<Object> readPlatformColumn(Object value, String columnName) {
+    public final Optional<Object> readPlatformColumn(Connection connection, Object value, String columnName) {
         if (value == null || columnName == null) return Optional.empty();
-        return readPlatformColumn(keyPredicateFromValue(value), columnName);
+        return readPlatformColumn(connection, keyPredicateFromValue(value), columnName);
     }
 
-    public final Optional<Object> readPlatformColumnByObjectId(String objectId, String columnName) {
+    public final Optional<Object> readPlatformColumnByObjectId(Connection connection, String objectId, String columnName) {
         if (objectId == null || columnName == null) return Optional.empty();
-        return readPlatformColumn(keyPredicate(objectId, null), columnName);
+        return readPlatformColumn(connection, keyPredicate(objectId, null), columnName);
     }
 
-    private Optional<Object> readPlatformColumn(KeyPredicate keyPredicate, String columnName) {
+    private Optional<Object> readPlatformColumn(Connection connection, KeyPredicate keyPredicate, String columnName) {
         int column = index(columnName);
         if (column < 0 || objectBacked()[column] || keyPredicate.values().size() != keys().length) return Optional.empty();
         String sql = "select " + identifier(columnName) + " from " + identifier(name()) + " where " + whereSql(keyPredicate.columns());
         try {
-            return read(connection -> {
-                try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                    RowValues.bind(statement, keyPredicate.values(), 1);
-                    try (ResultSet resultSet = statement.executeQuery()) {
-                        if (!resultSet.next()) return Optional.empty();
-                        Object result = resultSet.getObject(1);
-                        if (resultSet.next()) throw new IllegalStateException("APP DDL table " + name()
-                                + " has multiple rows for " + keyPredicate.columns() + ".");
-                        return Optional.ofNullable(result);
-                    }
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                RowValues.bind(statement, keyPredicate.values(), 1);
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    if (!resultSet.next()) return Optional.empty();
+                    Object result = resultSet.getObject(1);
+                    if (resultSet.next()) throw new IllegalStateException("APP DDL table " + name()
+                            + " has multiple rows for " + keyPredicate.columns() + ".");
+                    return Optional.ofNullable(result);
                 }
-            });
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot read APP DDL platform column " + name() + "." + columnName, e);
         }
@@ -540,7 +524,7 @@ public abstract class TableOps {
         }
     }
 
-    public final long updateChanged(String objectId, Object value, Set<String> paths, Long expectedVersion) {
+    public final long updateChanged(Connection connection, String objectId, Object value, Set<String> paths, Long expectedVersion) {
         boolean versioned = versioned() && expectedVersion != null;
         var assignments = new ArrayList<NativeUpdate.Value>();
         for (int i = 0; i < columns().length; i++) {
@@ -555,8 +539,6 @@ public abstract class TableOps {
         var identities = new ArrayList<NativeUpdate.Value>();
         for (int index = 0; index < keyValues.size(); index++) identities.add(new NativeUpdate.Value(keys()[index], keyValues.get(index)));
         var update = new NativeUpdate(name(), assignments, identities, paths, versioned ? expectedVersion : null);
-        Connection connection = JdbcTransactionScope.currentConnection(dataSource)
-                .orElseThrow(() -> new IllegalStateException("PERSISTENCE_REPOSITORY_NOT_ENLISTED"));
         try {
             if (updates.execute(connection, update) != 1) {
                 if (versioned) throw new IllegalStateException(rowExists(connection, keyValues) ? "PERSISTENCE_VERSION_CONFLICT" : "PERSISTENCE_NOT_FOUND");
@@ -578,29 +560,27 @@ public abstract class TableOps {
      * where key [and spp_version = ?]}. A null property keeps the stored value. Returns false when the row is absent and
      * no version was expected (the caller inserts, at version 0); a version that no longer matches is a conflict.
      */
-    public final boolean updateVersioned(String objectId, Object value, Long expectedVersion) {
+    public final boolean updateVersioned(Connection connection, String objectId, Object value, Long expectedVersion) {
         try {
-            return JdbcTransactionScope.execute(dataSource, connection -> {
-                List<Object> keyValues = primaryKeyValues(objectId, value);
-                if (keyValues.isEmpty()) return true;
-                String sql = versionedUpdateSql(expectedVersion != null);
-                if (sql == null) return false;
-                List<Object> values = new ArrayList<>();
-                for (int i = 0; i < columns().length; i++) {
-                    if (java.util.Arrays.asList(keys()).contains(columns()[i])) continue;
-                    Object fact = read(value, i);
-                    values.add(json()[i] ? ParticipantSnapshotJson.encode(fact) : RowValues.jdbc(fact));
-                }
-                values.addAll(keyValues);
-                if (expectedVersion != null) values.add(expectedVersion);
-                try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                    RowValues.bind(statement, values, 1);
-                    if (statement.executeUpdate() == 1) return true;
-                }
-                if (expectedVersion != null) throw new IllegalStateException(rowExists(connection, keyValues)
-                        ? "PERSISTENCE_VERSION_CONFLICT" : "PERSISTENCE_NOT_FOUND");
-                return false;
-            });
+            List<Object> keyValues = primaryKeyValues(objectId, value);
+            if (keyValues.isEmpty()) return true;
+            String sql = versionedUpdateSql(expectedVersion != null);
+            if (sql == null) return false;
+            List<Object> values = new ArrayList<>();
+            for (int i = 0; i < columns().length; i++) {
+                if (java.util.Arrays.asList(keys()).contains(columns()[i])) continue;
+                Object fact = read(value, i);
+                values.add(json()[i] ? ParticipantSnapshotJson.encode(fact) : RowValues.jdbc(fact));
+            }
+            values.addAll(keyValues);
+            if (expectedVersion != null) values.add(expectedVersion);
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                RowValues.bind(statement, values, 1);
+                if (statement.executeUpdate() == 1) return true;
+            }
+            if (expectedVersion != null) throw new IllegalStateException(rowExists(connection, keyValues)
+                    ? "PERSISTENCE_VERSION_CONFLICT" : "PERSISTENCE_NOT_FOUND");
+            return false;
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot save APP DDL table " + name(), e);
         }
@@ -619,11 +599,9 @@ public abstract class TableOps {
                 + " where " + wherePrimaryKeys() + (checked ? " and " + VERSION_COLUMN + " = ?" : "");
     }
 
-    public final void delete(String objectId, Object original) {
+    public final void delete(Connection connection, String objectId, Object original) {
         List<Object> keyValues = primaryKeyValues(objectId, original);
         if (keyValues.size() != keys().length || keyValues.isEmpty()) throw new IllegalStateException("PERSISTENCE_DELETE_NATIVE_KEY_MISSING");
-        Connection connection = JdbcTransactionScope.currentConnection(dataSource)
-                .orElseThrow(() -> new IllegalStateException("PERSISTENCE_REPOSITORY_NOT_ENLISTED"));
         try (PreparedStatement statement = connection.prepareStatement("delete from " + identifier(name()) + " where " + wherePrimaryKeys())) {
             RowValues.bind(statement, keyValues, 1);
             if (statement.executeUpdate() != 1) throw new IllegalStateException("PERSISTENCE_DELETE_NATIVE_NOT_FOUND");
@@ -632,89 +610,84 @@ public abstract class TableOps {
         }
     }
 
-    public final boolean insert(String objectId, Object value, boolean ifAbsent) {
+    public final boolean insert(Connection connection, String objectId, Object value, boolean ifAbsent) {
         try {
-            return JdbcTransactionScope.execute(dataSource, connection -> {
-                var point = ifAbsent ? connection.setSavepoint() : null;
-                try {
-                    save(objectId, value, false, null);
-                    return true;
-                } catch (IllegalStateException failure) {
-                    if (!(failure.getCause() instanceof SQLException sql) || !"23505".equals(sql.getSQLState())) throw failure;
-                    if (!ifAbsent) throw new IllegalStateException("PERSISTENCE_ALREADY_EXISTS", sql);
-                    connection.rollback(point);
-                    return false;
-                } finally {
-                    if (point != null) connection.releaseSavepoint(point);
-                }
-            });
+            var point = ifAbsent ? connection.setSavepoint() : null;
+            try {
+                save(connection, objectId, value, false, null);
+                return true;
+            } catch (IllegalStateException failure) {
+                if (!(failure.getCause() instanceof SQLException sql) || !"23505".equals(sql.getSQLState())) throw failure;
+                if (!ifAbsent) throw new IllegalStateException("PERSISTENCE_ALREADY_EXISTS", sql);
+                connection.rollback(point);
+                return false;
+            } finally {
+                if (point != null) connection.releaseSavepoint(point);
+            }
         } catch (SQLException failure) { throw new IllegalStateException("PERSISTENCE_INSERT_FAILED", failure); }
     }
 
     /** Rewrites a row the caller has just read under its row lock; the locked columns stand in for the existing-values select. */
-    public final void saveLocked(String objectId, Object value, Map<String, Object> lockedColumns) {
-        save(objectId, value, true, lockedColumns);
+    public final void saveLocked(Connection connection, String objectId, Object value, Map<String, Object> lockedColumns) {
+        save(connection, objectId, value, true, lockedColumns);
     }
 
-    public final void save(String objectId, Object value) { save(objectId, value, true, null); }
+    public final void save(Connection connection, String objectId, Object value) { save(connection, objectId, value, true, null); }
 
     private boolean hasClob() {
         for (String type : types()) if ("CLOB".equalsIgnoreCase(type)) return true;
         return false;
     }
 
-    private void save(String objectId, Object value, boolean replace, Map<String, Object> lockedColumns) {
+    private void save(Connection connection, String objectId, Object value, boolean replace, Map<String, Object> lockedColumns) {
         try {
-            JdbcTransactionScope.execute(dataSource, connection -> {
-                List<Object> primaryKeyValues = new ArrayList<>();
-                List<String> decoded = decodeObjectId(objectId);
-                for (int i = 0; i < keys().length; i++) {
-                    Object keyValue = readPrimaryKeyValue(i, decoded, objectId, value);
-                    if (keyValue == null) return null;
-                    primaryKeyValues.add(RowValues.jdbc(keyValue));
+            List<Object> primaryKeyValues = new ArrayList<>();
+            List<String> decoded = decodeObjectId(objectId);
+            for (int i = 0; i < keys().length; i++) {
+                Object keyValue = readPrimaryKeyValue(i, decoded, objectId, value);
+                if (keyValue == null) return;
+                primaryKeyValues.add(RowValues.jdbc(keyValue));
+            }
+            int count = columns().length;
+            List<Object> existing = !replace ? Collections.nCopies(count, null)
+                    : lockedColumns != null && !primaryKeyValues.isEmpty() && !hasClob()
+                    ? lockedValues(lockedColumns) : existingValues(connection, primaryKeyValues);
+            List<Object> columnValues = new ArrayList<>();
+            for (int i = 0; i < count; i++) {
+                if (json()[i]) {
+                    // A snapshot replaces the whole value, including an explicit null.
+                    columnValues.add(ParticipantSnapshotJson.encode(read(value, i)));
+                    continue;
                 }
-                int count = columns().length;
-                List<Object> existing = !replace ? Collections.nCopies(count, null)
-                        : lockedColumns != null && !primaryKeyValues.isEmpty() && !hasClob()
-                        ? lockedValues(lockedColumns) : existingValues(connection, primaryKeyValues);
-                List<Object> columnValues = new ArrayList<>();
-                for (int i = 0; i < count; i++) {
-                    if (json()[i]) {
-                        // A snapshot replaces the whole value, including an explicit null.
-                        columnValues.add(ParticipantSnapshotJson.encode(read(value, i)));
-                        continue;
+                int keyIndex = java.util.Arrays.asList(keys()).indexOf(columns()[i]);
+                Object columnValue = keyIndex >= 0 && keyIndex < primaryKeyValues.size() ? primaryKeyValues.get(keyIndex)
+                        : objectBacked()[i] ? objectBackedValue(value, i, existing.get(i))
+                        : platformColumnValue(value, i, existing.get(i));
+                columnValues.add(RowValues.jdbc(columnValue));
+            }
+            if (replace) {
+                // Rewrite the row in place; insert only when it does not exist.
+                String update = updateSql();
+                if (update != null) {
+                    try (PreparedStatement statement = connection.prepareStatement(update)) {
+                        List<Object> values = new ArrayList<>();
+                        for (int i = 0; i < count; i++)
+                            if (!java.util.Arrays.asList(keys()).contains(columns()[i])) values.add(columnValues.get(i));
+                        values.addAll(primaryKeyValues);
+                        RowValues.bind(statement, values, 1);
+                        if (statement.executeUpdate() == 1) return;
                     }
-                    int keyIndex = java.util.Arrays.asList(keys()).indexOf(columns()[i]);
-                    Object columnValue = keyIndex >= 0 && keyIndex < primaryKeyValues.size() ? primaryKeyValues.get(keyIndex)
-                            : objectBacked()[i] ? objectBackedValue(value, i, existing.get(i))
-                            : platformColumnValue(value, i, existing.get(i));
-                    columnValues.add(RowValues.jdbc(columnValue));
-                }
-                if (replace) {
-                    // Rewrite the row in place; insert only when it does not exist.
-                    String update = updateSql();
-                    if (update != null) {
-                        try (PreparedStatement statement = connection.prepareStatement(update)) {
-                            List<Object> values = new ArrayList<>();
-                            for (int i = 0; i < count; i++)
-                                if (!java.util.Arrays.asList(keys()).contains(columns()[i])) values.add(columnValues.get(i));
-                            values.addAll(primaryKeyValues);
-                            RowValues.bind(statement, values, 1);
-                            if (statement.executeUpdate() == 1) return null;
-                        }
-                    } else {
-                        try (PreparedStatement delete = connection.prepareStatement("delete from " + identifier(name()) + " where " + wherePrimaryKeys())) {
-                            RowValues.bind(delete, primaryKeyValues, 1);
-                            delete.executeUpdate();
-                        }
+                } else {
+                    try (PreparedStatement delete = connection.prepareStatement("delete from " + identifier(name()) + " where " + wherePrimaryKeys())) {
+                        RowValues.bind(delete, primaryKeyValues, 1);
+                        delete.executeUpdate();
                     }
                 }
-                try (PreparedStatement insert = connection.prepareStatement(insertSql())) {
-                    RowValues.bind(insert, columnValues, 1);
-                    insert.executeUpdate();
-                }
-                return null;
-            });
+            }
+            try (PreparedStatement insert = connection.prepareStatement(insertSql())) {
+                RowValues.bind(insert, columnValues, 1);
+                insert.executeUpdate();
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot save APP DDL table " + name(), e);
         }
@@ -775,71 +748,62 @@ public abstract class TableOps {
 
     // ----- platform columns
 
-    public final void adjustPlatformColumn(String objectId, Object value, String columnName, BigDecimal delta) {
+    public final void adjustPlatformColumn(Connection connection, String objectId, Object value, String columnName, BigDecimal delta) {
         if (!(value != null || objectId != null && !objectId.isBlank()) || columnName == null || delta == null
                 || BigDecimal.ZERO.compareTo(delta) == 0) return;
         int column = index(columnName);
         if (column < 0 || objectBacked()[column]) return;
-        if (value != null) insert(objectId, value, true);
+        if (value != null) insert(connection, objectId, value, true);
         try {
-            JdbcTransactionScope.execute(dataSource, connection -> {
-                List<Object> keyValues = primaryKeyValues(objectId, value);
-                if (keyValues.isEmpty()) return null;
-                String sql = "update " + identifier(name()) + " set " + identifier(columnName) + " = coalesce("
-                        + identifier(columnName) + ", 0) + ? where " + wherePrimaryKeys();
-                try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                    statement.setBigDecimal(1, delta);
-                    RowValues.bind(statement, keyValues, 2);
-                    statement.executeUpdate();
-                }
-                return null;
-            });
+            List<Object> keyValues = primaryKeyValues(objectId, value);
+            if (keyValues.isEmpty()) return;
+            String sql = "update " + identifier(name()) + " set " + identifier(columnName) + " = coalesce("
+                    + identifier(columnName) + ", 0) + ? where " + wherePrimaryKeys();
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setBigDecimal(1, delta);
+                RowValues.bind(statement, keyValues, 2);
+                statement.executeUpdate();
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot adjust APP DDL platform column " + name() + "." + columnName, e);
         }
     }
 
-    public final void writePlatformColumn(String objectId, Object value, String columnName, Object columnValue) {
+    public final void writePlatformColumn(Connection connection, String objectId, Object value, String columnName, Object columnValue) {
         if (!(value != null || objectId != null && !objectId.isBlank()) || columnName == null) return;
         int column = index(columnName);
         if (column < 0 || objectBacked()[column]) return;
-        if (value != null) insert(objectId, value, true);
+        if (value != null) insert(connection, objectId, value, true);
         try {
-            JdbcTransactionScope.execute(dataSource, connection -> {
-                List<Object> keyValues = primaryKeyValues(objectId, value);
-                if (keyValues.isEmpty()) return null;
-                String sql = "update " + identifier(name()) + " set " + identifier(columnName) + " = ? where " + wherePrimaryKeys();
-                try (PreparedStatement statement = connection.prepareStatement(sql)) {
-                    statement.setObject(1, RowValues.jdbc(columnValue));
-                    RowValues.bind(statement, keyValues, 2);
-                    statement.executeUpdate();
-                }
-                return null;
-            });
+            List<Object> keyValues = primaryKeyValues(objectId, value);
+            if (keyValues.isEmpty()) return;
+            String sql = "update " + identifier(name()) + " set " + identifier(columnName) + " = ? where " + wherePrimaryKeys();
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setObject(1, RowValues.jdbc(columnValue));
+                RowValues.bind(statement, keyValues, 2);
+                statement.executeUpdate();
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot write APP DDL platform column " + name() + "." + columnName, e);
         }
     }
 
-    public final void compareVersion(String objectId, Object value, String columnName, Object expectedVersion) {
+    public final void compareVersion(Connection connection, String objectId, Object value, String columnName, Object expectedVersion) {
         int column = index(columnName);
         if (column < 0 || objectBacked()[column]) throw new IllegalStateException("PLATFORM_VERSION_COLUMN_REQUIRED");
         if (!(expectedVersion instanceof Number)) throw new IllegalStateException("PERSISTENCE_VERSION_REQUIRED");
         long expected = new BigDecimal(expectedVersion.toString()).longValueExact();
         long next = Math.addExact(expected, 1L);
         try {
-            JdbcTransactionScope.execute(dataSource, connection -> {
-                var keyValues = primaryKeyValues(objectId, value);
-                String sql = "update " + identifier(name()) + " set " + identifier(columnName) + " = ? where "
-                        + wherePrimaryKeys() + " and " + identifier(columnName) + " = ?";
-                try (var statement = connection.prepareStatement(sql)) {
-                    statement.setLong(1, next);
-                    RowValues.bind(statement, keyValues, 2);
-                    statement.setLong(keyValues.size() + 2, expected);
-                    if (statement.executeUpdate() != 1) throw new IllegalStateException("PERSISTENCE_VERSION_CONFLICT");
-                }
-                return null;
-            });
+            var keyValues = primaryKeyValues(objectId, value);
+            String sql = "update " + identifier(name()) + " set " + identifier(columnName) + " = ? where "
+                    + wherePrimaryKeys() + " and " + identifier(columnName) + " = ?";
+            try (var statement = connection.prepareStatement(sql)) {
+                statement.setLong(1, next);
+                RowValues.bind(statement, keyValues, 2);
+                statement.setLong(keyValues.size() + 2, expected);
+                if (statement.executeUpdate() != 1) throw new IllegalStateException("PERSISTENCE_VERSION_CONFLICT");
+            }
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot compare APP platform version " + name() + "." + columnName, e);
         }
