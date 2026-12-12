@@ -2,8 +2,7 @@ package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -62,8 +61,8 @@ public class BlankPersistenceTest {
         public static void main(String[] args) throws Exception {
             var source = new DriverManagerJdbcDataSource("org.h2.Driver", URL, null, null);
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "receipts");
+            var runtime = GeneratedApp.boot(source, mapper);
+            runtime.install("receipts");
             var requestType = Class.forName("generated.blanks.model.RecordRequest");
             try (var connection = source.getConnection();
                  var query = connection.prepareStatement("SELECT note, accepted FROM RECEIPTS WHERE receiptNumber = ?")) {
@@ -73,7 +72,7 @@ public class BlankPersistenceTest {
                 }
                 var readRequest = mapper.convertValue(Map.of("label", Map.of("category", "stale")),
                         Class.forName("generated.blanks.model.ReadLabelRequest"));
-                runtime.executeGeneratedService("blanks.readLabel", readRequest);
+                runtime.execute("blanks.readLabel", readRequest);
                 var label = mapper.valueToTree(readRequest).path("label");
                 String expected = switch (args[0]) { case "null" -> null; case "spaces" -> "padded"; default -> "empty"; };
                 assertEquals(expected, label.path("description").asText(null));
@@ -84,7 +83,7 @@ public class BlankPersistenceTest {
                     data.put("receiptNumber", id);
                     data.put("note", inputs[i]);
                     var request = mapper.convertValue(Map.of("receipt", data), requestType);
-                    runtime.executeGeneratedService("blanks.record", request);
+                    runtime.execute("blanks.record", request);
                     query.setString(1, id);
                     try (var row = query.executeQuery()) {
                         assertTrue("Missing " + id, row.next());

@@ -1,6 +1,7 @@
 domain petshop;
 
 phy {
+    config testHooks = "on";
     config executionTrace = "${spp.petstore.entry-trace:off}";
 
     numeric {

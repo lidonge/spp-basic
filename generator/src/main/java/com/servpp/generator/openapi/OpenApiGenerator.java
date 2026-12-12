@@ -361,6 +361,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         return definition.substring(0, closingBrace) + deserializer + definition.substring(closingBrace);
     }
 
+    /** The services this domain generated a Simple class for (APP-scoped deployment services only). */
+    public List<SppService> deploymentServices() { return List.copyOf(services); }
+
     public void createServicesProperties(File genRoot) throws IOException {
         File resources = new File(genRoot.getParent(), "resources");
         ensureDirectory(resources);
@@ -389,7 +392,6 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             web.setProperty(kind + ".count", Integer.toString(n));
         }
         try (var out = new FileOutputStream(catalogFile(resources, "web.properties"))) { com.servpp.generator.GeneratorUtil.storeStable(web, out, "Generated APP web deployment"); }
-        createInterfaceProperties(resources);
         java.util.Properties examples = new java.util.Properties();
         int index = 0;
         for (String exampleName : exampleServiceNames) {
@@ -439,28 +441,17 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
 
     /**
      * The verified prefab artifacts of the domain: {@code prefabs/<name>.prefab} (the canonical text, the file
-     * {@code spp-basic prefab deploy} posts to QService) and {@code prefabs.properties} (the index a LOCAL runtime
-     * registers at startup). Nothing is written for a domain without prefabs.
+     * {@code spp-basic prefab deploy} posts to QService) and the typed {@code <Domain>Prefabs} class that registers them
+     * (no catalog file is read at run time). Nothing is written for a domain without prefabs.
      */
-    public void createPrefabArtifacts(SppDomain domain, File genRoot) throws IOException {
+    public void createPrefabArtifacts(SppDomain domain, File genRoot, String basePackage) throws IOException {
         var artifacts = domain.getPrefabArtifacts();
         if (artifacts.isEmpty()) return;
         File resources = new File(genRoot.getParent(), "resources");
-        var index = new java.util.Properties();
-        index.setProperty("domain", domain.getName());
-        index.setProperty("prefab.count", Integer.toString(artifacts.size()));
-        int position = 0;
-        for (var artifact : artifacts) {
-            String prefix = "prefab." + position++ + ".";
-            index.setProperty(prefix + "name", artifact.name());
-            index.setProperty(prefix + "hash", artifact.hash());
-            index.setProperty(prefix + "text", artifact.canonicalText());
+        for (var artifact : artifacts)
             java.nio.file.Files.writeString(catalogFile(resources, "prefabs/" + artifact.name() + ".prefab").toPath(),
                     artifact.canonicalText(), java.nio.charset.StandardCharsets.UTF_8);
-        }
-        try (var output = new FileOutputStream(catalogFile(resources, "prefabs.properties"))) {
-            com.servpp.generator.GeneratorUtil.storeStable(index, output, "Generated SPP prefab artifacts for " + domain.getName());
-        }
+        writeCatalogClass(genRoot, domain, "Prefabs", com.servpp.lang.emit.native_.PrefabEmit.source(domain, basePackage));
     }
 
     public void createCalculateArtifacts(SppDomain domain, File genRoot) throws IOException {
@@ -501,46 +492,19 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         }
     }
 
-    public void createConstantProperties(SppDomain domain, File genRoot) throws IOException {
-        var properties = new java.util.Properties();
-        properties.setProperty("domain", domain.getName());
-        var rules = domain.getRuleBlock();
-        if (rules.getDefaultLocale() != null) {
-            properties.setProperty("defaultLocale", rules.getDefaultLocale());
-            properties.setProperty("supportedLocales", String.join(",", rules.getSupportedLocales()));
-        }
-        for (var locale : rules.getConstantTranslations().entrySet()) {
-            if (locale.getKey().equals(rules.getDefaultLocale())) continue;
-            for (var translation : locale.getValue().entrySet())
-                properties.setProperty("locale." + locale.getKey() + "." + translation.getKey(), com.servpp.lang.models.app.ReplyFormats.text(translation.getValue()));
-        }
-        var replies = rules.getReplyFormats();
-        replies.defaults(domain).forEach((key, text) -> properties.setProperty("default." + key, text));
-        replies.presentation().forEach((locale, settings) -> settings.forEach((kind, pattern) ->
-                properties.setProperty("presentation." + locale + "." + kind, pattern)));
-        for (SppService scenario : scenarios) {
-            int index = 0;
-            for (var binding : replies.bindings(domain, scenario)) {
-                String prefix = "reply." + scenario.getFuncName() + "." + index++ + ".";
-                properties.setProperty(prefix + "target", binding.target());
-                if (binding.key() != null) properties.setProperty(prefix + "key", binding.key());
-                if (binding.source() != null) replyFact(properties, prefix + "source.", binding.source());
-                binding.arguments().forEach((name, fact) -> replyFact(properties, prefix + "arg." + name + ".", fact));
-            }
-        }
-        try (var output = new FileOutputStream(catalogFile(new File(genRoot.getParent(), "resources"), "constants.properties"))) {
-            com.servpp.generator.GeneratorUtil.storeStable(properties, output, "Generated APP/PHY constant localization for " + domain.getName());
-        }
+    /** Writes the typed reply rendering and interface catalog classes of the domain (replace constants/interface catalogs). */
+    public void createCatalogClasses(SppDomain domain, File genRoot, String basePackage) throws IOException {
+        writeCatalogClass(genRoot, domain, "Replies", com.servpp.lang.emit.native_.ReplyEmit.source(domain, scenarios, basePackage));
+        writeCatalogClass(genRoot, domain, "Interface", com.servpp.lang.emit.native_.InterfaceEmit.source(domain, scenarios, basePackage));
     }
 
-    private static void replyFact(java.util.Properties properties, String prefix,
-                                  com.servpp.lang.models.app.ReplyFormats.Fact fact) {
-        properties.setProperty(prefix + "path", fact.path());
-        if (fact.date()) properties.setProperty(prefix + "type", "date");
-        if (fact.label() == null) return;
-        properties.setProperty(prefix + "enum", fact.label().getName());
-        for (var item : fact.label().getItems()) for (String wire : item.getWireValues())
-            properties.putIfAbsent("enum." + fact.label().getName() + "." + wire, item.getName());
+    private static void writeCatalogClass(File genRoot, SppDomain domain, String kind, String source) throws IOException {
+        if (source == null) return;
+        String packageName = source.substring("package ".length(), source.indexOf(';'));
+        String className = com.servpp.lang.emit.native_.AppWiringEmit.pascal(domain.getName()) + kind;
+        File target = new File(new File(genRoot, packageName.replace('.', File.separatorChar)), className + ".java");
+        java.nio.file.Files.createDirectories(target.getParentFile().toPath());
+        java.nio.file.Files.writeString(target.toPath(), source, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     public void createPhysicalRuntimeProperties(SppDomain sppDomain, File genRoot) throws IOException {
@@ -553,6 +517,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         List<String> validationErrors = new ArrayList<>();
         validationErrors.addAll(sppDomain.validatePhysicalRuntimeDeclarations());
         validationErrors.addAll(sppDomain.validatePhysicalRuntimeCatalogGeneration());
+        validationErrors.addAll(com.servpp.lang.emit.native_.DistEmit.communityDiagnostics(sppDomain));
         if (!validationErrors.isEmpty()) {
             throw new IllegalStateException("S++ physical runtime catalog validation failed:\n"
                     + String.join("\n", validationErrors));
@@ -599,7 +564,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             out.println("physicalSourceFiles=" + String.join(",", sourceFiles));
             for (Map.Entry<String, String> entry : sppDomain.getRuleBlock().getPhysicalConfiguration().entrySet()) {
                 // Each generated service owns its trace level, independently of shared physical resources.
-                if ("executionTrace".equals(entry.getKey())) continue;
+                if ("executionTrace".equals(entry.getKey()) || "testHooks".equals(entry.getKey())) continue;
                 String configured = "requestIdempotencyAdapter".equals(entry.getKey())
                         ? optionalEnhancements.requestAdapter(entry.getValue()) : entry.getValue();
                 out.println("config." + entry.getKey() + "=" + escapePhysicalPropertyValue(configured));
@@ -705,7 +670,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         return List.copyOf(warnings);
     }
 
-    public void createAppDdlProperties(DDLGenerator ddlGenerator, File genRoot) throws IOException {
+    public File createAppDdlProperties(DDLGenerator ddlGenerator, File genRoot) throws IOException {
         File resources = new File(genRoot.getParent(), "resources");
         ensureDirectory(resources);
         File ddlFile = catalogFile(resources, "app-ddl.properties");
@@ -805,6 +770,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 }
             }
         }
+        return ddlFile;
     }
 
     private List<String> appTableBusinessCredentialFields(AppTable appTable) {
@@ -1358,35 +1324,6 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         java.util.TreeSet<Integer> statuses = new java.util.TreeSet<>(rejectionStatuses.values());
         if (rejectionFallback != null) statuses.add(rejectionFallback);
         return statuses.stream().map(String::valueOf).toList();
-    }
-
-    /** Declared interface bindings (APP annotations), written beside the other catalogs for the runtime dispatcher. */
-    private void createInterfaceProperties(File resources) throws IOException {
-        java.util.Properties properties = new java.util.Properties();
-        int index = 0;
-        for (SppService service : scenarios) {
-            var declared = com.servpp.lang.models.app.InterfaceDeclarations.operation(service);
-            if (declared == null) continue;
-            String prefix = "operation." + index++ + ".";
-            properties.setProperty(prefix + "service", service.getDeploymentServiceName());
-            properties.setProperty(prefix + "request", service.getBasePackage() + "." + service.getDomainName()
-                    + ".model." + service.getName() + service.getRequestSuffix());
-            properties.setProperty(prefix + "method", declared.method() == null ? "PUT" : declared.method());
-            if (declared.path() != null) properties.setProperty(prefix + "path", "/" + service.getDomainName() + "/" + declared.path());
-            int n = 0;
-            for (var entry : declared.request())
-                properties.setProperty(prefix + "in." + n++, entry.participant() + "." + entry.field() + "=" + entry.kind() + "." + entry.name());
-            n = 0;
-            for (var entry : declared.response())
-                properties.setProperty(prefix + "out." + n++, entry.wireName() + "=" + entry.participant() + "." + entry.field());
-        }
-        if (index == 0 && rejectionStatuses.isEmpty() && rejectionFallback == null) return;
-        properties.setProperty("operation.count", Integer.toString(index));
-        rejectionStatuses.forEach((code, status) -> properties.setProperty("status." + code, status.toString()));
-        if (rejectionFallback != null) properties.setProperty("status.fallback", rejectionFallback.toString());
-        try (var out = new FileOutputStream(catalogFile(resources, "interface.properties"))) {
-            com.servpp.generator.GeneratorUtil.storeStable(properties, out, "Generated APP interface declarations");
-        }
     }
 
     private void createAParameter(OpenAPI openAPI, String sparam) {

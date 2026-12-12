@@ -23,10 +23,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import com.servpp.lang.models.*;
 import com.servpp.lang.models.SppService.*;
+import com.servpp.lang.models.app.TechnicalServices;
 
 /**
  * NGR seam (docs/ngr/extension-points.md). S5: b*p interception (bound technical services), trace, idempotency, scope metadata, response headers.
- * Owned by one slice; SppService/SppDomain keep only one-line hook getters delegating here.
+ * Interception is generated, not assembled: each APP-bound technical service is constructed directly in the service
+ * class, the three hook lists are constants, and a service without a binding gets none of this code.
  */
 public final class InterceptEmit {
     private InterceptEmit() { }
@@ -40,13 +42,7 @@ public final class InterceptEmit {
         return "private final com.servpp.service.trace.TraceSite $sppTraceSite = new com.servpp.service.trace.TraceSite(" + "\"" + self.getDomainName() + "." + self.getFuncName() + "\", GeneratedServiceKind." + InterceptEmit.getGeneratedServiceKindLiteral(self) + ", \"" + position + "\", " + InterceptEmit.getServiceParameterNamesLiteral(self) + ", " + (self.getRequestSuffix() != null && !self.getRequestSuffix().isEmpty()) + ", Simple" + self.getName() + ".class);\n" + "@Override public com.servpp.service.trace.TraceSite sppTraceSite() { return $sppTraceSite; }\n" + "@Override public String sppTraceLevel() { return \"" + SppSourcePosition.escapeJava(level) + "\"; }\n";
     }
 
-    public static String getTechnicalInterceptorMethods(SppService self) {
-        if (self.technicalBindings.isEmpty())
-            return "";
-        return "    @Override\n    public com.servpp.service.technical.ServiceInterceptors getTechnicalInterceptors() {\n" + "        return com.servpp.service.technical.ServiceInterceptors.create(getClass().getClassLoader(), java.util.List.of(" + self.technicalBindings.stream().map(com.servpp.lang.models.app.TechnicalServices::javaBinding).collect(Collectors.joining(",\n            ")) + "));\n    }\n";
-    }
-
-    public static String getIdempotencyInvocationCondition(SppService self) {
+     public static String getIdempotencyInvocationCondition(SppService self) {
         List<String> origins = new ArrayList<>();
         if (self.systemIdempotencyEnabled && self.updateEntry)
             origins.add("invocation.origin() == InvocationContext.Origin.SERVICE");
@@ -75,7 +71,7 @@ public final class InterceptEmit {
     }
 
     public static String getGeneratedServiceKindMethods(SppService self) {
-        return "    @Override\n" + "    public GeneratedServiceKind getGeneratedServiceKind() {\n" + "        return GeneratedServiceKind." + InterceptEmit.getGeneratedServiceKindLiteral(self) + ";\n" + "    }\n\n" + InterceptEmit.getTechnicalInterceptorMethods(self);
+        return "    private static final GeneratedServiceKind $SPP_KIND = GeneratedServiceKind." + InterceptEmit.getGeneratedServiceKindLiteral(self) + ";\n\n" + "    @Override\n" + "    public GeneratedServiceKind getGeneratedServiceKind() {\n" + "        return $SPP_KIND;\n" + "    }\n\n";
     }
 
     public static String getScopeInputHeaderNameLiteral(SppService self) {
@@ -177,5 +173,56 @@ public final class InterceptEmit {
             }
         }
         return false;
+    }
+
+    public static String frameMembers(SppService service) {
+        var bindings = service.getTechnicalBindings();
+        if (bindings.isEmpty()) return "";
+        var names = new ArrayList<String>();
+        var fields = new StringBuilder();
+        for (var binding : bindings) {
+            if (names.contains(binding.name())) continue;
+            names.add(binding.name());
+            String config = binding.implementation().configuration().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
+                    .map(entry -> "java.util.Map.entry(" + TechnicalServices.quote(entry.getKey()) + ", " + TechnicalServices.quote(entry.getValue()) + ")")
+                    .collect(Collectors.joining(", "));
+            fields.append("    private static final com.servpp.service.technical.TechnicalService $sppTechnical_").append(names.size() - 1)
+                    .append(" = com.servpp.service.technical.TechnicalFrame.configured(new ")
+                    .append(binding.implementation().className()).append("(), java.util.Map.ofEntries(").append(config).append("));\n");
+        }
+        fields.append("    private static final com.servpp.service.technical.TechnicalFrame $sppTechnical = new com.servpp.service.technical.TechnicalFrame(")
+                .append(phase(bindings, names, "before")).append(", ").append(phase(bindings, names, "after")).append(", ")
+                .append(phase(bindings, names, "failure")).append(");\n");
+        return fields.toString();
+    }
+
+    private static String phase(List<TechnicalServices.Binding> bindings, List<String> names, String phase) {
+        return "new com.servpp.service.technical.TechnicalService[]{" + bindings.stream()
+                .filter(binding -> binding.phase().equalsIgnoreCase(phase)).map(binding -> "$sppTechnical_" + names.indexOf(binding.name()))
+                .collect(Collectors.joining(", ")) + "}";
+    }
+
+    public static String scenarioOpen(SppService service) {
+        return service.getTechnicalBindings().isEmpty() ? "{" : "$sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO, params, () -> {";
+    }
+    public static String scenarioClose(SppService service) { return service.getTechnicalBindings().isEmpty() ? "" : ")"; }
+
+    /** Atomic entry: closes a generated wrapper that runs the frame and opens the private method holding the body. */
+    public static String atomicBodyEntry(SppService service) {
+        String names = service.getParameterNamesJava(), func = service.getFuncName();
+        String signature = service.getParameterSignatureJava();
+        if (service.getTechnicalBindings().isEmpty()) {
+            if (!"ATOMIC_UPDATE".equals(service.getGeneratedServiceKindLiteral())) return "";
+            return "        com.servpp.service.technical.UpdateFieldPlans.invoke(() -> { $sppBody_" + func + "(" + names
+                    + "); return null; });\n    }\n\n    private void $sppBody_" + func + "(" + signature + ") {\n";
+        }
+        return "        $sppTechnical.invoke(getName(), GeneratedServiceKind." + service.getGeneratedServiceKindLiteral() + ", new Object[]{" + names
+                + "}, () -> { $sppBody_" + func + "(" + names + "); return null; });\n    }\n\n"
+                + "    private void $sppBody_" + func + "(" + signature + ") {\n";
+    }
+    public static String atomicExecuteEntry(SppService service) {
+        if (service.getTechnicalBindings().isEmpty()) return "";
+        return "        return $sppTechnical.invoke(getName(), GeneratedServiceKind." + service.getGeneratedServiceKindLiteral()
+                + ", params, () -> $sppExecute(params));\n    }\n\n    private Object $sppExecute(Object... params) {\n";
     }
 }

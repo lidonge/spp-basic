@@ -135,7 +135,7 @@ public final class StraightTx implements AutoCloseable {
             var invocation = java.lang.reflect.Proxy.getInvocationHandler(current);
             String handler = invocation.getClass().getSimpleName();
             if (DEBUG) System.err.println("straight: wrapper " + handler + " around " + wrapper.getDelegateService().getClass().getSimpleName());
-            if (!TRANSPARENT_WRAPPERS.contains(handler) && !com.servpp.service.technical.ServiceInterceptors.forwardsOnly(invocation)) return null;
+            if (!TRANSPARENT_WRAPPERS.contains(handler)) return null;
             current = wrapper.getDelegateService();
         }
         return current;

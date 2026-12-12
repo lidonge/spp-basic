@@ -43,7 +43,7 @@ public class RepositoryDeleteDdlTest {
                 +"table.STORED_RECORD.column.id.type=VARCHAR\ntable.STORED_RECORD.column.id.objectBacked=true\n"
                 +"table.STORED_RECORD.column.region.type=VARCHAR\ntable.STORED_RECORD.column.region.objectBacked=true\n"
                 +"table.STORED_RECORD.column.amount.type=BIGINT\ntable.STORED_RECORD.column.amount.objectBacked=true\n";
-            repository=new JdbcObjectRepository(store,mapper).useAppDdlCatalog(AppDdlCatalog.fromProperties(
+            repository=new TestRepository(store,mapper).useAppDdlCatalog(AppDdlCatalog.fromProperties(
                     new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8))));
         }
         void transaction(Runnable action) {

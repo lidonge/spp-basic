@@ -36,8 +36,6 @@ public class GeneratedServiceRuntime {
     private JdbcObjectSnapshotStore snapshotStore;
     private ObjectRepository objectRepository;
     private final Function<String, Object> currentObjectResolver;
-    private boolean exampleFaultsEnabled;
-    public void enableExampleFaults() { exampleFaultsEnabled = true; }
 
     private Function<Service, Service> serviceDecorator = Function.identity();
     private RepositoryHydratingServiceProxy.RoleIdentityResolver roleIdentityResolver =
@@ -201,38 +199,34 @@ public class GeneratedServiceRuntime {
                 atomicServices.add(definition);
             }
         }
+        // Transitional (NGR S7): callees are constructor parameters, so a service is built after the services it calls.
+        var byName = new java.util.LinkedHashMap<String, ServiceDefinition>();
+        for (var definition : atomicServices) byName.put(definition.serviceName(), definition);
+        for (var definition : scenarioServices) byName.put(definition.serviceName(), definition);
+        List<ServiceDefinition> ordered = new ArrayList<>();
+        var visiting = new java.util.LinkedHashSet<String>();
+        var visited = new java.util.HashSet<String>();
+        for (var definition : atomicServices) orderByConstructor(definition, byName, visiting, visited, ordered);
+        for (var definition : scenarioServices) orderByConstructor(definition, byName, visiting, visited, ordered);
         List<Service> registered = new ArrayList<>();
-        for (ServiceDefinition definition : atomicServices) {
-            registered.add(register(services, instantiate(definition)));
-        }
-        for (ServiceDefinition definition : orderedScenarios(scenarioServices)) {
+        for (ServiceDefinition definition : ordered) {
             registered.add(register(services, instantiate(definition)));
         }
         return registered;
     }
 
-    private List<ServiceDefinition> orderedScenarios(List<ServiceDefinition> definitions) {
-        var byName = new java.util.LinkedHashMap<String, ServiceDefinition>();
-        for (var definition : definitions) byName.put(definition.serviceName(), definition);
-        List<ServiceDefinition> ordered = new ArrayList<>();
-        var visiting = new java.util.LinkedHashSet<String>();
-        var visited = new java.util.HashSet<String>();
-        for (var definition : definitions) orderScenario(definition, byName, visiting, visited, ordered);
-        return ordered;
-    }
-
-    private void orderScenario(ServiceDefinition definition, java.util.Map<String, ServiceDefinition> definitions,
-                               java.util.Set<String> visiting, java.util.Set<String> visited,
-                               List<ServiceDefinition> ordered) {
+    private void orderByConstructor(ServiceDefinition definition, java.util.Map<String, ServiceDefinition> definitions,
+                                    java.util.Set<String> visiting, java.util.Set<String> visited,
+                                    List<ServiceDefinition> ordered) {
         String name = definition.serviceName();
         if (visited.contains(name)) return;
-        if (!visiting.add(name)) throw new IllegalStateException("Cyclic generated scenario dependencies: " + visiting + " -> " + name);
-        for (Class<?> type = definition.type(); type != null; type = type.getSuperclass()) {
-            for (Field field : type.getDeclaredFields()) {
-                if (!java.lang.reflect.Modifier.isStatic(field.getModifiers()) && Scenario.class.isAssignableFrom(field.getType())) {
-                    var dependency = definitions.get(field.getName());
-                    if (dependency != null) orderScenario(dependency, definitions, visiting, visited, ordered);
-                }
+        if (!visiting.add(name)) throw new IllegalStateException("Cyclic generated service dependencies: " + visiting + " -> " + name);
+        for (var constructor : definition.type().getConstructors()) {
+            for (Class<?> parameter : constructor.getParameterTypes()) {
+                String callee = DefaultServiceContainer.calleeName(parameter);
+                var dependency = definitions.get(callee);
+                if (dependency == null) dependency = definitions.get(callee.substring(callee.indexOf('.') + 1));
+                if (dependency != null) orderByConstructor(dependency, definitions, visiting, visited, ordered);
             }
         }
         visiting.remove(name); visited.add(name); ordered.add(definition);
@@ -248,8 +242,7 @@ public class GeneratedServiceRuntime {
         decorated = decorateObjectSnapshots(decorated);
         decorated = decorateTccReservations(decorated);
         decorated = serviceDecorator.apply(decorated);
-        decorated = exampleFaultsEnabled ? com.servpp.service.runtime.ExampleServiceFaults.decorate(decorated) : decorated;
-        return com.servpp.service.technical.ServiceInterceptors.decorate(decorated);
+        return decorated;
     }
 
     private Service decorateRepositoryHydration(Service service) {
@@ -534,7 +527,7 @@ public class GeneratedServiceRuntime {
 
     private Service instantiate(ServiceDefinition definition) {
         try {
-            Object service = definition.type().getDeclaredConstructor().newInstance();
+            Object service = DefaultServiceContainer.construct(definition.type(), DefaultServiceContainer.getInstance());
             if (!(service instanceof Service)) {
                 throw new IllegalStateException(definition.type().getName() + " is not a Service");
             }

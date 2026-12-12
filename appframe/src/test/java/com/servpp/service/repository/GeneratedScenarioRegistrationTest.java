@@ -21,13 +21,14 @@ public class GeneratedScenarioRegistrationTest {
         public Object execute(Object... arguments) { return "child-called"; }
     }
     public static class Parent extends Base {
-        protected Child child;
-        public Parent() { child = (Child) DefaultServiceContainer.getInstance().getService("child"); }
+        private final Child child;
+        public Parent(Child child) { this.child = child; }
         public String getName() { return "parent"; }
         public Object execute(Object... arguments) { return child.execute(arguments); }
     }
     public static class Cycle extends Base {
-        protected Cycle cycle;
+        private final Cycle cycle;
+        public Cycle(Cycle cycle) { this.cycle = cycle; }
         public String getName() { return "cycle"; }
         public Object execute(Object... arguments) { return null; }
     }
@@ -46,6 +47,6 @@ public class GeneratedScenarioRegistrationTest {
     @Test public void cyclicScenariosAreRejectedBeforeInstantiation() {
         String catalog = "cycle=" + Cycle.class.getName() + "\n";
         var error = assertThrows(IllegalStateException.class, () -> runtime().registerFromProperties(DefaultServiceContainer.getInstance(), new ByteArrayInputStream(catalog.getBytes(StandardCharsets.UTF_8))));
-        assertTrue(error.getMessage(), error.getMessage().contains("Cyclic generated scenario dependencies"));
+        assertTrue(error.getMessage(), error.getMessage().contains("Cyclic generated service dependencies"));
     }
 }

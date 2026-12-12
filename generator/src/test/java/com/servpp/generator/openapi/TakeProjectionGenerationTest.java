@@ -4,8 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.lang.SppCompiler;
 import com.servpp.lang.models.SppProject;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -150,15 +149,15 @@ public class TakeProjectionGenerationTest {
         public static void main(String[] args) throws Exception {
             var dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", JDBC_URL, null, null);
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "takeProjection");
+            var runtime = GeneratedApp.boot(dataSource, mapper);
+            runtime.install("takeProjection");
             try (var connection = dataSource.getConnection(); var sql = connection.createStatement()) {
                 assertEquals(1, sql.executeUpdate("INSERT INTO ACCOUNTS (accountNumber,businessVersion,balance,direction,office) VALUES ('A',7,10,'C','HQ')"));
                 var account = Map.of("accountNumber", "A");
                 var save = mapper.convertValue(Map.of("account", account, "image", Map.of(), "page", Map.of(),
                                 "change", Map.of("nextVersion", 8), "posting", Map.of("direction", "D")),
                         Class.forName("generated.takes.model.SaveRequest"));
-                runtime.executeGeneratedService("takes.save", save);
+                runtime.execute("takes.save", save);
                 assertTrue(com.servpp.service.runtime.BusinessChecks.scenarioResult().passed());
                 var line = mapper.valueToTree(save).path("page").path("lines").path(0);
                 assertEquals("A", line.path("accountNumber").asText());
@@ -170,7 +169,7 @@ public class TakeProjectionGenerationTest {
 
                 var restore = mapper.convertValue(Map.of("account", account, "image", Map.of("accountNumber", "A", "businessVersion", 7), "page", Map.of()),
                         Class.forName("generated.takes.model.RestoreRequest"));
-                runtime.executeGeneratedService("takes.restore", restore);
+                runtime.execute("takes.restore", restore);
                 assertTrue(com.servpp.service.runtime.BusinessChecks.scenarioResult().passed());
                 assertRow(sql, "ACCOUNTS", 7, 10);
                 try (var rows = sql.executeQuery("SELECT direction FROM ACCOUNTS")) {
@@ -183,7 +182,7 @@ public class TakeProjectionGenerationTest {
 
                 var restamp = mapper.convertValue(Map.of("account", account, "change", Map.of("nextVersion", 9),
                                 "posting", Map.of("direction", "C")), Class.forName("generated.takes.model.RestampRequest"));
-                runtime.executeGeneratedService("takes.restamp", restamp);
+                runtime.execute("takes.restamp", restamp);
                 assertTrue(com.servpp.service.runtime.BusinessChecks.scenarioResult().passed());
                 assertRow(sql, "ACCOUNTS", 9, 10);
                 try (var rows = sql.executeQuery("SELECT direction,office FROM ACCOUNTS")) {
@@ -194,7 +193,7 @@ public class TakeProjectionGenerationTest {
 
                 var view = mapper.convertValue(Map.of("accountView", account, "posting", Map.of("direction", "D")),
                         Class.forName("generated.takes.model.StampViewRequest"));
-                runtime.executeGeneratedService("takes.stampView", view);
+                runtime.execute("takes.stampView", view);
                 assertTrue(com.servpp.service.runtime.BusinessChecks.scenarioResult().passed());
                 var viewFacts = mapper.valueToTree(view).path("accountView");
                 assertEquals("A", viewFacts.path("accountNumber").asText());

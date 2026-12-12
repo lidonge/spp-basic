@@ -2,8 +2,7 @@ package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.transaction.DeclaredTransactionContext;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import com.servpp.service.transaction.TransactionMode;
@@ -123,9 +122,9 @@ public class RoleQuantumRuntimeTest {
         public static void main(String[] args) throws Exception {
             var dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", JDBC, null, null);
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "dApp");
-            var repository = runtime.getRepository();
+            var runtime = GeneratedApp.boot(dataSource, mapper);
+            runtime.install("dApp");
+            var repository = runtime.repository();
             var wallet = Class.forName("generated.d.model.Wallet");
             DeclaredTransactionContext.execute(TransactionMode.LOCAL, () -> repository.executeInTransaction(() -> {
                 try {
@@ -136,7 +135,7 @@ public class RoleQuantumRuntimeTest {
                     }
                 } catch (ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
             }));
-            var store = runtime.getQuantumJournalStore();
+            var store = runtime.journal();
             store.seedCurrentValue("$state", "Wallet.funds", "H", BigDecimal.TEN);
             store.seedCurrentValue("$state", "Wallet.funds", "P", BigDecimal.valueOf(100));
             var observer = new JdbcQuantumJournalStore(dataSource, "d_journal", "d_value");
@@ -154,10 +153,10 @@ public class RoleQuantumRuntimeTest {
             }
         }
 
-        private static void execute(LocalGeneratedServiceRuntime runtime, ObjectMapper mapper, String first, String name) throws Exception {
+        private static void execute(GeneratedApp runtime, ObjectMapper mapper, String first, String name) throws Exception {
             var request = mapper.convertValue(Map.of(first, Map.of("account", "H"), "pool", Map.of("account", "P"),
                     "cover", Map.of("amount", 4)), Class.forName("generated.d.model." + name + "Request"));
-            runtime.executeGeneratedService("d." + Character.toLowerCase(name.charAt(0)) + name.substring(1), request);
+            runtime.execute("d." + Character.toLowerCase(name.charAt(0)) + name.substring(1), request);
         }
     }
 }

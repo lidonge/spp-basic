@@ -11,12 +11,10 @@ import com.servpp.service.scenario.ITransactionGroup;
 import com.servpp.service.runtime.GeneratedServiceKind;
 import com.servpp.service.runtime.GeneratedServiceKindProvider;
 import com.servpp.service.runtime.ScopeMetadataProvider;
-import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.SagaLogManager;
 import com.servpp.service.transaction.SagaExecutionContext;
 import com.servpp.service.transaction.TransactionMode;
 import {{basePackage}}.{{domainName}}.handler.{{name}};
-{{compensationImports}}
 {{sagaTransactionCallImports}}
 {{responseHeaderImports}}
 {{#requestSuffix}}import {{basePackage}}.{{domainName}}.model.{{name}}{{requestSuffix}};{{/requestSuffix}}
@@ -29,44 +27,40 @@ import {{basePackage}}.{{domainName}}.handler.{{name}};
 public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.servpp.service.trace.TraceSite.Provider {
 {{roleAttachMethod}}
 {{traceMetadataJava}}
-    {{#responseSuffix}}private {{name}}{{responseSuffix}} ret;{{/responseSuffix}}
+{{technicalFrameMembers}}    {{#responseSuffix}}private {{name}}{{responseSuffix}} ret;{{/responseSuffix}}
     {{^responseSuffix}}{{#returns.sppLocalVarList}}private {{javaType}}{{toArrayString}} ret;{{/returns.sppLocalVarList}}{{/responseSuffix}}
-    public Simple{{name}}() {
-    	{{#sppFieldList}}
-            {{#type.name}}
-            this.{{name}} = ({{type.name}})DefaultServiceContainer.getInstance().getService("{{domainName}}", "{{name}}");
-            {{/type.name}}
-    	{{/sppFieldList}}
-    }
+{{injectedConstructorJava}}
 
 {{straightScenarioMembers}}
     private void {{funcName}}({{parameterSignatureJava}}){
 {{scenarioBodyJava}}
     }
 
+    private static final String $SPP_NAME = "{{deploymentServiceName}}";
+    private static final TransactionMode $SPP_MODE = TransactionMode.{{transactionModeName}};
+
     @Override
     public String getName() {
-        return "{{deploymentServiceName}}";
+        return $SPP_NAME;
     }
 
     @Override
     public String getTransactionResourceId() {
-        return getName();
+        return $SPP_NAME;
     }
 
     @Override
     public TransactionMode getTransactionMode() {
-        return TransactionMode.{{transactionModeName}};
+        return $SPP_MODE;
     }
 
-{{compensationServiceNamesMethod}}
 {{sagaTransactionCallMethods}}
 {{generatedServiceKindMethods}}
 {{scopeMetadataMethods}}
     @Override
     public Object execute(Object... params) {
         com.servpp.service.runtime.GeneratedServiceEntry.enterScenario(this);
-        return com.servpp.service.trace.ExecutionTrace.scenario(this, params, () -> executeWithTechnicalInterceptors(params, () -> {
+        return com.servpp.service.trace.ExecutionTrace.scenario(this, params, () -> {{technicalScenarioOpen}}
         {{#requestSuffix}}{{name}}{{requestSuffix}} arg = ({{name}}{{requestSuffix}}) params[params.length -1];
 {{roleAttachStatement}}
         return com.servpp.service.runtime.BusinessChecks.executeScenario(() -> {
@@ -102,7 +96,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
             SagaExecutionContext.execute(getName(), () -> { {{funcName}}({{directArgumentCallJava}}); return null; });
             return null;
         }, () -> null);{{/requestSuffix}}
-        }));
+        }{{technicalScenarioClose}});
     }
 
 

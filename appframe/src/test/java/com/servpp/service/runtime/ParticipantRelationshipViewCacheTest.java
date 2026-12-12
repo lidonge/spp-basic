@@ -40,7 +40,7 @@ public class ParticipantRelationshipViewCacheTest {
         p.setProperty("table.ROWS.queryService", "privateRows.findRow");
         var store = new com.servpp.service.repository.JdbcObjectSnapshotStore(source, value -> mapper.valueToTree(value).toString());
         new com.servpp.service.repository.JdbcAppDdlSchemaManager(source).ensureTables(AppDdlCatalog.fromProperties(p));
-        var repository = new com.servpp.service.repository.JdbcObjectRepository(store, mapper).useAppDdlCatalog(AppDdlCatalog.fromProperties(p));
+        var repository = new com.servpp.service.repository.TestRepository(store, mapper).useAppDdlCatalog(AppDdlCatalog.fromProperties(p));
         com.servpp.service.transaction.DeclaredTransactionContext.execute(com.servpp.service.transaction.TransactionMode.LOCAL,
                 () -> repository.executeInTransaction(() -> {
                     repository.insert("Row", "one", Map.of("label", "first"));

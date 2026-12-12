@@ -74,8 +74,8 @@ public class MustacheClassWriter extends ClassWriterConfig {
                 if (deploymentService) {
                     if(sppService.isLocalService()){
                         genClassFile("service", "/service.mustache", sppclass, "Simple" + sppclass.getName());
-                    }else {
-                        genClassFile("service", "/proxyservice.mustache", sppclass, "Simple" + sppclass.getName());
+                    } else {
+                        throw new IOException("Community native target does not generate remote scope on " + sppService.getFuncName() + " (Enterprise feature)");
                     }
                 }
                 genClassFile("handler", "/atomicservice.mustache", sppclass, sppclass.getName());
@@ -86,7 +86,7 @@ public class MustacheClassWriter extends ClassWriterConfig {
                     if (sppService.isLocalService()) {
                         genClassFile("service", "/scenarioservice.mustache", sppclass, "Simple" + sppclass.getName());
                     } else {
-                        genClassFile("service", "/remotescenarioservice.mustache", sppclass, "Simple" + sppclass.getName());
+                        throw new IOException("Community native target does not generate remote scope on " + sppService.getFuncName() + " (Enterprise feature)");
                     }
                 }
             }

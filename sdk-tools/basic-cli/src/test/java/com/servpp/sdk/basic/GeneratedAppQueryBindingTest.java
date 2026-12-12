@@ -206,7 +206,6 @@ public class GeneratedAppQueryBindingTest {
     }
 
     private static Service service(ClassLoader loader, String name) throws ReflectiveOperationException {
-        return (Service) loader.loadClass("com.servpp.generated.stats.service.Simple" + name)
-                .getConstructor().newInstance();
+        return com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("com.servpp.generated.stats.service.Simple" + name), com.servpp.service.server.DefaultServiceContainer.getInstance());
     }
 }

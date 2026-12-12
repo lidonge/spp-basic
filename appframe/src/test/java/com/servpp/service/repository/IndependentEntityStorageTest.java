@@ -68,7 +68,7 @@ public class IndependentEntityStorageTest {
         });
         var catalog = AppDdlCatalog.fromProperties(properties());
         new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
-        var repository = new JdbcObjectRepository(store, mapper).useAppDdlCatalog(catalog);
+        var repository = new TestRepository(store, mapper).useAppDdlCatalog(catalog);
         var original = new Person(); original.setEmail("same@example.test");
         var holder = new Holder(); holder.setActive(true);
         transaction(source, () -> {

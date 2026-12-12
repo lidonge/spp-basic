@@ -45,7 +45,7 @@ public class EntityTablesServiceGenerationTest {
 
         Path models = root.resolve("java/example/shop/model");
         Files.createDirectories(models);
-        Files.writeString(models.resolve("Item.java"), "package example.shop.model; public class Item { }");
+        Files.writeString(models.resolve("Item.java"), "package example.shop.model; public class Item { private String code; public String getCode() { return code; } public void setCode(String code) { this.code = code; } private String name; public String getName() { return name; } public void setName(String name) { this.name = name; } }");
         for (String name : List.of("Get", "Search", "Create", "Update", "Find")) {
             Files.writeString(models.resolve(name + "ItemRequest.java"), """
                     package example.shop.model;

@@ -71,8 +71,8 @@ public final class NumericJavaRenderer {
                 }
                 return value;
             }).toList();
-            String receiver = "((" + type + ") com.servpp.service.server.DefaultServiceContainer.getInstance().getService(\""
-                    + service.getDomainName() + "\", \"" + call.name + "\"))." + call.name;
+            // The callee is a constructor-injected final field of the generated service (NGR S7, AppWiringEmit).
+            String receiver = com.servpp.lang.emit.native_.AppWiringEmit.calculationField(call.name) + "." + call.name;
             return SharedPlayerBinding.invocation(receiver, args, call.callee.getServiceBody().getSppLocalVarList(),
                     call.roleBindings) + ";";
         }

@@ -156,7 +156,6 @@ public class LocalGeneratedServiceRuntime {
         return runtime;
     }
 
-    public void enableExampleFaults() { generatedServiceRuntime.enableExampleFaults(); }
 
     /** The object repository of this runtime, for S++ test fixtures and assertions. */
     public com.servpp.service.repository.ObjectRepository objectRepository() { return generatedServiceRuntime.getRepository(); }
@@ -218,6 +217,17 @@ public class LocalGeneratedServiceRuntime {
         loadDefaultAppDdlCatalogIfPresent();
         loadDefaultRoleParticipantPlansIfPresent();
         return rememberGeneratedService(generatedServiceRuntime.registerFromProperties(services, resourceName, serviceName));
+    }
+
+    /**
+     * Transitional (NGR S7): decorates and registers a service the generated {@code <App>Application} constructed
+     * (its {@code deploy} operator); deleted with this runtime.
+     */
+    public Service deploy(Service service) {
+        install();
+        loadDefaultAppDdlCatalogIfPresent();
+        loadDefaultRoleParticipantPlansIfPresent();
+        return rememberGeneratedService(generatedServiceRuntime.register(DefaultServiceContainer.getInstance(), service));
     }
 
     public Service registerGeneratedService(String resourceName, String serviceName) {
@@ -8777,6 +8787,9 @@ public class LocalGeneratedServiceRuntime {
             ObjectRepository repository = generatedServiceRuntime.getRepository();
             if (repository instanceof JdbcObjectRepository jdbcObjectRepository) {
                 jdbcObjectRepository.useAppDdlCatalog(appDdlCatalog);
+                var generated = new java.util.ArrayList<com.servpp.service.repository.TableOps>();
+                generated.addAll(com.servpp.service.repository.TableRegistry.load(Thread.currentThread().getContextClassLoader()));
+                jdbcObjectRepository.useTables(generated);
                 jdbcObjectRepository.useNativeUpdateExecutor(com.servpp.service.repository.NativeUpdateExecutor.load(
                         PhysicalRuntimeCatalog.resolveConfigValue(config.getOrDefault("nativeUpdateExecutor","")),
                         Thread.currentThread().getContextClassLoader()));

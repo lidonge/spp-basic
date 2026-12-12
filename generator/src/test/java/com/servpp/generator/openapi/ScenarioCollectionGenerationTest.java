@@ -42,11 +42,11 @@ public class ScenarioCollectionGenerationTest {
             com.servpp.service.idempotency.BusinessIdempotencyManager.setStore(null);
             Service previousCount=container.getService("count"), previousRelay=container.getService("relay");
             try {
-            Service count=(Service)loader.loadClass("example.rules.service.SimpleCount").getConstructor().newInstance();
+            Service count=com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("example.rules.service.SimpleCount"),com.servpp.service.server.DefaultServiceContainer.getInstance());
             container.registerService(count.getName(),count);
-            Service relay=(Service)loader.loadClass("example.rules.service.SimpleRelay").getConstructor().newInstance();
+            Service relay=com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("example.rules.service.SimpleRelay"),com.servpp.service.server.DefaultServiceContainer.getInstance());
             container.registerService(relay.getName(),relay);
-            Service nested=(Service)loader.loadClass("example.rules.service.SimpleNested").getConstructor().newInstance();
+            Service nested=com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("example.rules.service.SimpleNested"),com.servpp.service.server.DefaultServiceContainer.getInstance());
             Class<?> holderClass=loader.loadClass("example.rules.model.Holder"), requestClass=loader.loadClass("example.rules.model.NestedRequest");
             Object holder=holderClass.getConstructor().newInstance(), request=requestClass.getConstructor().newInstance();requestClass.getMethod("setHolder",holderClass).invoke(request,holder);
             assertThrows(IllegalStateException.class, () -> nested.execute(request));
@@ -72,8 +72,8 @@ public class ScenarioCollectionGenerationTest {
                 Object failingCount=java.lang.reflect.Proxy.newProxyInstance(loader,new Class<?>[]{loader.loadClass("example.rules.handler.Count")},
                         (proxy,method,arguments)->{if(method.getName().equals("count")){throw original;}return method.invoke(count,arguments);});
                 container.registerService("count",(Service)failingCount);
-                container.registerService("relay",(Service)loader.loadClass("example.rules.service.SimpleRelay").getConstructor().newInstance());
-                Service failingNested=(Service)loader.loadClass("example.rules.service.SimpleNested").getConstructor().newInstance();
+                container.registerService("relay",com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("example.rules.service.SimpleRelay"),com.servpp.service.server.DefaultServiceContainer.getInstance()));
+                Service failingNested=com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("example.rules.service.SimpleNested"),com.servpp.service.server.DefaultServiceContainer.getInstance());
                 RuntimeException actual=assertThrows(RuntimeException.class,()->com.servpp.service.runtime.RemoteServiceIngress.execute(failingNested, request, "test", "failing"));
                 assertSame(original,actual);assertEquals(1,actual.getSuppressed().length);assertSame(logFailure,actual.getSuppressed()[0]);
             } finally { com.servpp.service.transaction.SagaLogManager.setStore(previousLog); }

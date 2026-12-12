@@ -12,17 +12,17 @@ public class BankDepositHttpTest {
     @Test public void appHttpBoundaryProjectsHeadersAndGuardsRepeatedUiRequests() throws Exception {
         try (var demo = new BankDepositTestSupport()) {
             BankDepositTransactionTest.open(demo);
-            Properties catalog = new Properties();
-            try (var input = getClass().getResourceAsStream("/META-INF/spp/domains/bankdeposit/web.properties")) { catalog.load(input); }
+            var application = new com.servpp.bankdeposit.generated.BankDepositApplication(
+                    new com.servpp.bankdeposit.generated.BankDepositApplication.DataSources(), demo.runtime::deploy);
             var previousStore = com.servpp.service.idempotency.BusinessIdempotencyManager.requestStore();
             boolean coordinated = com.servpp.service.idempotency.BusinessIdempotencyManager.isAvailable();
             // This HTTP test verifies APP's five-second business-key window, independently
             // of host speed; business facts still use the generated JDBC deployment.
-            if (coordinated) demo.runtime.getPhysicalRuntime().setRequestStore(
+            if (coordinated) demo.runtime.requestStore(
                     new com.servpp.service.idempotency.InMemoryBusinessIdempotencyStore(
                             java.time.Clock.fixed(java.time.Instant.parse("2026-10-01T00:00:00Z"),java.time.ZoneOffset.UTC)));
-            try (var server = new com.servpp.service.runtime.GeneratedWebServer(catalog,demo.mapper,new InetSocketAddress("127.0.0.1",0))) {
-                server.start(); com.servpp.service.runtime.DomainServiceRouter.markReady();
+            try (var server = new com.servpp.service.runtime.HttpRouteServer(application.routes(),demo.mapper,new InetSocketAddress("127.0.0.1",0))) {
+                server.start(); server.markReady();
                 var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
                 var home = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+server.port()+"/"))
                         .GET().build(),HttpResponse.BodyHandlers.ofString());
@@ -80,7 +80,7 @@ public class BankDepositHttpTest {
                         .timeout(Duration.ofSeconds(5)).POST(HttpRequest.BodyPublishers.ofString("{}")).build(),HttpResponse.BodyHandlers.ofString());
                 assertEquals(404,hidden.statusCode());
             } finally {
-                demo.runtime.getPhysicalRuntime().setRequestStore(null);
+                demo.runtime.requestStore(null);
                 com.servpp.service.idempotency.BusinessIdempotencyManager.setRequestStore(previousStore);
             }
         }

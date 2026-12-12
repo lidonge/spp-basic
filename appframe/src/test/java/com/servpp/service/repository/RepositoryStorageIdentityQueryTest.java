@@ -29,7 +29,7 @@ public class RepositoryStorageIdentityQueryTest {
         var source = new JdbcDataSource();
         source.setURL("jdbc:h2:mem:opaque_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
         var mapper = new ObjectMapper();
-        var repository = new JdbcObjectRepository(new JdbcObjectSnapshotStore(source, value -> {
+        var repository = new TestRepository(new JdbcObjectSnapshotStore(source, value -> {
             try { return mapper.writeValueAsString(value); }
             catch (Exception failure) { throw new IllegalStateException(failure); }
         }), mapper);

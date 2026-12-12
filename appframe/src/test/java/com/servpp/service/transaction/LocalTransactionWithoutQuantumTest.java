@@ -25,7 +25,7 @@ public class LocalTransactionWithoutQuantumTest {
         var source = new JdbcDataSource(); source.setURL(url);
         var bootstrap = new JdbcDataSource(); bootstrap.setURL(url);   // same database, different resource
         try (var c = source.getConnection(); var s = c.createStatement()) { s.execute("create table facts(id int primary key)"); }
-        var repository = new JdbcObjectRepository(new JdbcObjectSnapshotStore(source, value -> "{}"), new com.fasterxml.jackson.databind.ObjectMapper());
+        var repository = new TestRepository(new JdbcObjectSnapshotStore(source, value -> "{}"), new com.fasterxml.jackson.databind.ObjectMapper());
         var manager = DefaultTransactionManager.getInstance();
         var previousAdapter = manager.getQuantumAccessAdapter(); var previousStore = manager.getQuantumJournalStore();
         var journal = new JdbcQuantumJournalStore(bootstrap);

@@ -62,14 +62,14 @@ date and number patterns, and fixture syntax, see the
 ### Generated artifacts
 
 * The OpenAPI document carries the declared method, the query parameters and the rejection statuses.
-* `META-INF/spp/domains/<Domain>/interface.properties` carries the same declarations for the runtime (only written when
+* the generated `<Domain>Interface.CATALOG` (typed Java in the domain's `catalog` package) carries the same declarations for the runtime (only written when
   something is declared).
 
 ### Runtime
 
 `com.servpp.service.interfaces` in `appframe`:
 
-* `InterfaceCatalog.loadDomain(loader, domain)` reads `interface.properties`; `merge` combines the domains of one
+* `InterfaceCatalog.merge` combines the domains of one
   application.
 * `InterfaceDispatcher(catalog, ScenarioExecutor.of(runtime), objectMapper).handle(method, path, query, body)` returns
   status and JSON. Routing is by method and path template; literal paths win over templates. 404 no such path, 405 known

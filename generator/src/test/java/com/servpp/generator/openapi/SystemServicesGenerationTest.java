@@ -69,13 +69,13 @@ public class SystemServicesGenerationTest {
         try (var loader = new URLClassLoader(new java.net.URL[]{classes.toUri().toURL()}, getClass().getClassLoader())) {
             var facts = loader.loadClass("generated.rules.model.Facts").getConstructor().newInstance();
             var setter = facts.getClass().getMethod("setValue", Integer.class);
-            Service check = (Service) loader.loadClass("generated.rules.service.SimpleCheckFacts").getConstructor().newInstance();
+            Service check = com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("generated.rules.service.SimpleCheckFacts"), com.servpp.service.server.DefaultServiceContainer.getInstance());
             Object request = loader.loadClass("generated.rules.model.CheckFactsRequest").getConstructor().newInstance();
             request.getClass().getMethod("setInput", facts.getClass()).invoke(request, facts);
             try {
                 setter.invoke(facts, 1);
                 assertThrows(IllegalStateException.class, () -> check.execute(request));
-                Service update = (Service) loader.loadClass("generated.rules.service.SimpleChangeFacts").getConstructor().newInstance();
+                Service update = com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("generated.rules.service.SimpleChangeFacts"), com.servpp.service.server.DefaultServiceContainer.getInstance());
                 assertEquals(enabled, ((ScopeMetadataProvider) update).isSystemIdempotencyEnabled());
                 assertEquals(otherServices, ((ScopeMetadataProvider) update).isSystemPartialUpdateEnabled());
                 var container = com.servpp.service.server.DefaultServiceContainer.getInstance();
@@ -84,7 +84,7 @@ public class SystemServicesGenerationTest {
                 try {
                     container.registerService("checkFacts", check); container.registerService("changeFacts", update);
                     com.servpp.service.idempotency.BusinessIdempotencyManager.setStore(null);
-                    var preview = (Service) loader.loadClass("generated.rules.service.SimplePreview").getConstructor().newInstance();
+                    var preview = com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("generated.rules.service.SimplePreview"), com.servpp.service.server.DefaultServiceContainer.getInstance());
                     var previewRequest = loader.loadClass("generated.rules.model.PreviewRequest").getConstructor().newInstance();
                     previewRequest.getClass().getMethod("setInput", facts.getClass()).invoke(previewRequest, facts);
                     com.servpp.service.idempotency.BusinessIdempotencyManager.resetReplay();
@@ -97,7 +97,7 @@ public class SystemServicesGenerationTest {
                         assertTrue(BusinessChecks.scenarioResult().passed());
                         assertFalse(com.servpp.service.idempotency.BusinessIdempotencyManager.wasReplay());
                     }
-                    var flow = (Service) loader.loadClass("generated.rules.service.SimpleChangeFlow").getConstructor().newInstance();
+                    var flow = com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("generated.rules.service.SimpleChangeFlow"), com.servpp.service.server.DefaultServiceContainer.getInstance());
                     var flowRequest = loader.loadClass("generated.rules.model.ChangeFlowRequest").getConstructor().newInstance();
                     flowRequest.getClass().getMethod("setInput", facts.getClass()).invoke(flowRequest, facts);
                     assertNotNull(com.servpp.service.runtime.RemoteServiceIngress.execute(flow, flowRequest, "caller", "serial"));

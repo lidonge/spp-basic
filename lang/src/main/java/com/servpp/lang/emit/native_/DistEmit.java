@@ -27,109 +27,16 @@ import com.servpp.lang.models.SppService.*;
 /**
  * NGR seam (docs/ngr/extension-points.md). S6: saga, compensation, remote compensation, TCC, remote/backend emission.
  * Owned by one slice; SppService/SppDomain keep only one-line hook getters delegating here.
+ *
+ * Owner decision 12-12: the Community native target is single-process. Distributed features (TCC, APP compensation
+ * rules, remote or asynchronous scopes) are rejected at generation time, like the Spring Boot and TypeScript targets;
+ * Enterprise regenerates them later.
  */
 public final class DistEmit {
     private DistEmit() { }
 
-    public static String getTccParticipantImports(SppService self) {
-        return self.isTccService() && self.getQuantumServiceAttributes().isEmpty() ? "import com.servpp.service.transaction.DefaultTccTransactionParticipant;\n" + "import com.servpp.service.transaction.TransactionParticipant;\n" + DistEmit.getTccLifecycleRuleProviderImport(self) + DistEmit.getTccReservationRuleProviderImport(self) : "";
-    }
-
-    public static String getTccLifecycleRuleProviderImport(SppService self) {
-        return self.hasTccLifecycleServices() ? "import com.servpp.service.transaction.TccLifecycleRuleProvider;\n" : "";
-    }
-
-    public static String getTccReservationRuleProviderImport(SppService self) {
-        return self.hasTccReservationRules() ? "import com.servpp.service.transaction.TccReservationRule;\n" + "import com.servpp.service.transaction.TccReservationRuleProvider;\n" + "import java.util.List;\n" : "";
-    }
-
-    public static String getTccTransactionParticipantMethod(SppService self) {
-        if (!self.isTccService() || !self.getQuantumServiceAttributes().isEmpty()) {
-            return "";
-        }
-        StringBuilder method = new StringBuilder();
-        method.append("    @Override\n");
-        method.append("    public TransactionParticipant getTransactionParticipant() {\n");
-        method.append("        return new DefaultTccTransactionParticipant(getTransactionResourceId(), getName())");
-        if (self.scopeItem != null && self.scopeItem.hasTccLifecycleServices()) {
-            method.append("\n").append("                .confirmWithService(\"").append(self.scopeItem.getTccConfirmServiceName()).append("\")\n").append("                .cancelWithService(\"").append(self.scopeItem.getTccCancelServiceName()).append("\")");
-        }
-        method.append(";\n");
-        method.append("    }\n\n");
-        return method.toString();
-    }
-
-    public static String getTccLifecycleInterface(SppService self) {
-        StringBuilder interfaces = new StringBuilder();
-        if (self.hasTccLifecycleServices()) {
-            interfaces.append(", TccLifecycleRuleProvider");
-        }
-        if (self.hasTccReservationRules()) {
-            interfaces.append(", TccReservationRuleProvider");
-        }
-        return interfaces.toString();
-    }
-
-    public static String getTccLifecycleRuleMethods(SppService self) {
-        if (!self.hasTccLifecycleServices()) {
-            return "";
-        }
-        return "    @Override\n" + "    public String getTccConfirmServiceName() {\n" + "        return \"" + self.scopeItem.getTccConfirmServiceName() + "\";\n" + "    }\n\n" + "    @Override\n" + "    public String getTccCancelServiceName() {\n" + "        return \"" + self.scopeItem.getTccCancelServiceName() + "\";\n" + "    }\n\n";
-    }
-
-    public static String getTccReservationRuleMethods(SppService self) {
-        if (!self.hasTccReservationRules()) {
-            return "";
-        }
-        StringBuilder method = new StringBuilder();
-        method.append("    @Override\n");
-        method.append("    public List<TccReservationRule> getTccReservationRules() {\n");
-        method.append("        return List.of(\n");
-        List<com.servpp.lang.models.app.TccReservationRule> rules = self.scopeItem.getTccReservationRules();
-        for (int i = 0; i < rules.size(); i++) {
-            com.servpp.lang.models.app.TccReservationRule rule = rules.get(i);
-            method.append("                new TccReservationRule(\"").append(rule.sourceAttributeId()).append("\", \"").append(rule.reservationAttributeId()).append("\")");
-            if (i < rules.size() - 1) {
-                method.append(",");
-            }
-            method.append("\n");
-        }
-        method.append("        );\n");
-        method.append("    }\n\n");
-        return method.toString();
-    }
-
-    public static String getCompensationImports(SppService self) {
-        if (!self.hasCompensationServices()) {
-            return "";
-        }
-        return ((self.hasObjectSnapshotRules() || self.hasRepositoryHydrationRules()) ? "" : "import java.util.List;\n") + "import com.servpp.service.transaction.CompensationRuleProvider;\n";
-    }
-
-    public static String getCompensationInterface(SppService self) {
-        return self.hasCompensationServices() ? ", CompensationRuleProvider" : "";
-    }
-
-    public static String getCompensationScenarioInterface(SppService self) {
-        return self.hasCompensationServices() ? " implements CompensationRuleProvider" : "";
-    }
-
-    public static String getRemoteCompensationImports(SppService self) {
-        if (!self.hasRemoteCompensationServices()) {
-            return "";
-        }
-        return "import com.servpp.service.runtime.RemoteCompensationRuleProvider;\n" + "import java.util.List;\n";
-    }
-
-    public static String getRemoteCompensationInterface(SppService self) {
-        return self.hasRemoteCompensationServices() ? ", RemoteCompensationRuleProvider" : "";
-    }
-
     public static String getScenarioServiceInterfaces(SppService self) {
         List<String> interfaces = new ArrayList<>();
-        if (self.hasCompensationServices()) {
-            interfaces.add("CompensationRuleProvider");
-        }
         if (self.hasSagaTransactionCallServices()) {
             interfaces.add("SagaTransactionCallProvider");
         }
@@ -138,51 +45,11 @@ public final class DistEmit {
         return " implements " + String.join(", ", interfaces);
     }
 
-    public static String getCompensationServiceNamesMethod(SppService self) {
-        if (!self.hasCompensationServices()) {
-            return "";
-        }
-        StringBuilder method = new StringBuilder();
-        method.append("    @Override\n");
-        method.append("    public List<String> getCompensationServiceNames() {\n");
-        method.append("        return List.of(");
-        List<String> serviceNames = self.scopeItem.getCompensationServiceNames();
-        for (int i = 0; i < serviceNames.size(); i++) {
-            if (i > 0) {
-                method.append(", ");
-            }
-            method.append("\"").append(serviceNames.get(i)).append("\"");
-        }
-        method.append(");\n");
-        method.append("    }\n\n");
-        return method.toString();
-    }
-
-    public static String getRemoteCompensationServiceNamesMethod(SppService self) {
-        if (!self.hasRemoteCompensationServices()) {
-            return "";
-        }
-        StringBuilder method = new StringBuilder();
-        method.append("    @Override\n");
-        method.append("    public List<String> getRemoteCompensationServiceNames() {\n");
-        method.append("        return List.of(");
-        List<String> serviceNames = self.scopeItem.getRemoteCompensationServiceNames();
-        for (int i = 0; i < serviceNames.size(); i++) {
-            if (i > 0) {
-                method.append(", ");
-            }
-            method.append("\"").append(serviceNames.get(i)).append("\"");
-        }
-        method.append(");\n");
-        method.append("    }\n\n");
-        return method.toString();
-    }
-
     public static String getSagaTransactionCallImports(SppService self) {
         if (!self.hasSagaTransactionCallServices()) {
             return "";
         }
-        return (self.hasCompensationServices() ? "" : "import java.util.List;\n") + "import com.servpp.service.runtime.SagaTransactionCallProvider;\n";
+        return "import java.util.List;\n" + "import com.servpp.service.runtime.SagaTransactionCallProvider;\n";
     }
 
     public static String getSagaTransactionCallMethods(SppService self) {
@@ -223,5 +90,25 @@ public final class DistEmit {
                 DistEmit.collectSagaTransactionCallServiceNames(self, executeBlock.getExecuteCallList(), insideTransaction, names, delegates);
             }
         }
+    }
+
+    /** Generation-time diagnostics for constructs the Community native target does not generate. */
+    public static List<String> communityDiagnostics(SppDomain domain) {
+        List<String> errors = new ArrayList<>();
+        for (SppCompilationUnit unit : domain.getMapsOfClass().values()) {
+            if (!(unit instanceof SppService service) || service.getScopeItem() == null) continue;
+            ScopeItem scope = service.getScopeItem();
+            String at = " on " + service.getFuncName();
+            if (!scope.isLocal())
+                errors.add("Community native target does not generate remote scope" + at + " (Enterprise feature)");
+            if (scope.isAsync())
+                errors.add("Community native target does not generate async scope" + at + " (Enterprise feature)");
+            if (scope.hasCompensationServices() || scope.hasRemoteCompensationServices())
+                errors.add("Community native target does not generate APP compensation rules" + at + " (Enterprise feature)");
+            if (scope.hasTccLifecycleServices() || scope.hasTccReservationRules()
+                    || scope.getTransactionType() == IConstance.TransactionType.tcc)
+                errors.add("Community native target does not generate TCC" + at + " (Enterprise feature)");
+        }
+        return errors;
     }
 }

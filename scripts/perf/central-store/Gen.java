@@ -91,7 +91,7 @@ public class Gen implements Bench.Workload {
             var req = new SettleBillPaymentRequest();
             var acc = new BillPaymentAccount(); acc.setPositionId(account);
             var l = new BillPaymentLeg(); l.setPositionId(leg);
-            var plan = new BillPaymentPlan(); plan.setOutcome(BillOutcome.AttemptPayment); plan.setAmount(1L); plan.setTransactionId(seq);
+            var plan = new BillPaymentPlan(); plan.setOutcome(BillOutcome.ATTEMPT_PAYMENT); plan.setAmount(1L); plan.setTransactionId(seq);
             req.setBillPaymentAccount(acc); req.setBillPaymentLeg(l); req.setBillPaymentPlan(plan);
             runtime.executeGeneratedService("carddemo.settleBillPayment", req);
         } else {
@@ -104,7 +104,7 @@ public class Gen implements Bench.Workload {
             var l = new PostingLegs(); l.setPositionId(leg);
             req.setPostingFacts(f); req.setPostingPlan(new PostingPlan()); req.setPostingLegs(l);
             runtime.executeGeneratedService("carddemo.postCardTransaction", req);
-            if (req.getPostingPlan().getOutcome() != PostingOutcome.Posted)
+            if (req.getPostingPlan().getOutcome() != PostingOutcome.POSTED)
                 throw new IllegalStateException("not posted: " + req.getPostingPlan().getOutcome());
         }
     }

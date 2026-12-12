@@ -79,7 +79,7 @@ public class IndependentRoleStorageTest {
     }
     private void verifyLayout(boolean separate) throws Exception {
         var catalog = catalog(separate,true); new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
-        var repository = new JdbcObjectRepository(store,mapper).useAppDdlCatalog(catalog);
+        var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
         Line first = line("B1"), second = line("B1");
         write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",first);
         write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",second);
@@ -115,7 +115,7 @@ public class IndependentRoleStorageTest {
                 new AppDdlCatalog.Performer("Buyer","Buyer_second",Buyer.class.getName(),"secondBuyer",List.of("number")));
         var catalog = new AppDdlCatalog(initial.tables(),Map.of("Line",new AppDdlCatalog.RoleStorage(role.table(),role.type(),role.primaryKey(),true,role.performerTable(),slots)));
         new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
-        var repository = new JdbcObjectRepository(store,mapper).useAppDdlCatalog(catalog);
+        var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
         Line line = line("B1"); line.setSecondBuyer(new Buyer("B2"));
         write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",line);
         var loaded = repository.require("Line",RepositoryParticipantSnapshots.objectIdentity(line,"Line").orElseThrow(),Line.class);
@@ -123,7 +123,7 @@ public class IndependentRoleStorageTest {
     }
     @Test public void roleAndRelationshipsRollbackTogether() throws Exception {
         var catalog = catalog(true,false); new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
-        var repository = new JdbcObjectRepository(store,mapper).useAppDdlCatalog(catalog);
+        var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
         Line line = line("B1");
         assertThrows(IllegalStateException.class,() -> transaction(() -> {
             RepositoryWriteSession.prepare(() -> repository,List.of(new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT,0,"Line",List.of("@generatedIdentity"),null)),new Object[]{line}).persist();
@@ -143,7 +143,7 @@ public class IndependentRoleStorageTest {
         for (boolean separate : new boolean[]{false,true}) {
             var catalog = withVariants(separate,List.of(List.of("Buyer"),List.of("Extra")));
             new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
-            var repository = new JdbcObjectRepository(store,mapper).useAppDdlCatalog(catalog);
+            var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
             Line line = line("B1"); write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",line);
             String identity = RepositoryParticipantSnapshots.objectIdentity(line,"Line").orElseThrow();
             var loaded = repository.require("Line",identity,Line.class);
@@ -167,7 +167,7 @@ public class IndependentRoleStorageTest {
     @Test public void jointPlayersMustAllHaveIdentityBeforeRoleIsStored() throws Exception {
         var catalog = withVariants(true,List.of(List.of("Buyer","Extra")));
         new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
-        var repository = new JdbcObjectRepository(store,mapper).useAppDdlCatalog(catalog);
+        var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
         Line incomplete = line("B1");
         assertThrows(IllegalStateException.class,() -> write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",incomplete));
         assertTrue(repository.findAll("Line",Line.class).isEmpty());
@@ -178,7 +178,7 @@ public class IndependentRoleStorageTest {
     }
     @Test public void nestedSnapshotAndCopiesKeepTechnicalIdentityOutsideBusinessFields() throws Exception {
         var catalog = catalog(true,false); new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
-        var repository = new JdbcObjectRepository(store,mapper).useAppDdlCatalog(catalog);
+        var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
         Line line = line("B1"); write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",line);
         Cart cart = new Cart(); cart.getLines().add(line);
         transaction(() -> repository.insert("Cart","C1",cart));

@@ -36,12 +36,11 @@ public class BankDepositCalculationTest {
         try (var demo = new BankDepositTestSupport()) {
             var request = demo.request("calculateDepositPlan", Map.of("depositRequest", Map.of("amount", 25)));
             String atomic = "bankdeposit.calculateDepositPlan";
-            com.servpp.service.runtime.AtomicServiceTesting.invokeAtomic(demo.runtime, atomic, request);
+            demo.runtime.invokeAtomic(atomic, request);
             BankDepositTransactionTest.amount("25", demo.mapper.valueToTree(request).path("depositPlan").path("newInterestBase"));
             assertTrue(assertThrows(IllegalStateException.class,
-                    () -> demo.runtime.executeGeneratedService(atomic, request)).getMessage().contains("P0-b"));
-            assertThrows(IllegalArgumentException.class, () -> com.servpp.service.runtime.AtomicServiceTesting
-                    .invokeAtomic(demo.runtime, "bankdeposit.previewDeposit", request));
+                    () -> demo.runtime.execute(atomic, request)).getMessage().contains("P0-b"));
+            assertThrows(IllegalArgumentException.class, () -> demo.runtime.invokeAtomic("bankdeposit.previewDeposit", request));
         }
     }
 

@@ -74,36 +74,6 @@ public class ExtensionQuantumStoreSelectionTest {
     }
 
     @Test
-    public void extensionCoordinatedStoresStayPerDomainUnderTheirOwnNames() {
-        java.util.Properties applications = new java.util.Properties();
-        applications.setProperty("app.quantumSystem", "TEST_SYSTEM");
-        applications.setProperty("app.quantumResource", "ledger");
-        var domains = new java.util.LinkedHashMap<String, java.util.Properties>();
-        domains.put("orders", properties("quantumStores=ledger\nquantumStore.ledger.adapter=testSettlement\n"
-                + "quantumStore.ledger.attributes=Order.qty\nquantumStore.ledger.config.coordinator=hub\n"
-                + "backends=records\nbackend.records.quantumStore=ledger\n"));
-        domains.put("stock", properties("quantumStores=ledger\nquantumStore.ledger.adapter=testSettlement\n"
-                + "quantumStore.ledger.attributes=Stock.qty\nquantumStore.ledger.config.coordinator=hub\n"));
-        domains.put("web", properties("backends=pages\n"));
-        assertTrue(GeneratedApplicationDeployment.extensionCoordinated(applications, "app.", domains));
-
-        var renamed = GeneratedApplicationDeployment.perDomainStore(domains.get("orders"), "ledger", "orders");
-        assertEquals("ledger_orders", renamed.getProperty("quantumStores"));
-        assertEquals("testSettlement", renamed.getProperty("quantumStore.ledger_orders.adapter"));
-        assertEquals("Order.qty", renamed.getProperty("quantumStore.ledger_orders.attributes"));
-        assertEquals("hub", renamed.getProperty("quantumStore.ledger_orders.config.coordinator"));
-        assertEquals("ledger_orders", renamed.getProperty("backend.records.quantumStore"));
-        assertTrue(renamed.stringPropertyNames().stream().noneMatch(key -> key.startsWith("quantumStore.ledger.")));
-
-        // A journal store in any quantum-owning domain, or another quantum system, keeps the unified LOCAL store.
-        domains.put("stock", properties("quantumStores=ledger\nquantumStore.ledger.adapter=jdbcQuantum\n"));
-        assertFalse(GeneratedApplicationDeployment.extensionCoordinated(applications, "app.", domains));
-        domains.remove("stock");
-        applications.setProperty("app.quantumSystem", "OTHER");
-        assertFalse(GeneratedApplicationDeployment.extensionCoordinated(applications, "app.", domains));
-    }
-
-    @Test
     public void storesOfOneExtensionAdapterReadFactsThroughItsFactory() throws Exception {
         var runtime = load("quantumStores=orders,stock\n"
                 + "quantumStore.orders.adapter=testSettlement\n"

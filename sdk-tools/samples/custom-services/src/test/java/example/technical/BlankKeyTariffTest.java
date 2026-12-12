@@ -2,9 +2,7 @@ package example.technical;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
-import com.servpp.service.server.DefaultServiceContainer;
+import com.servpp.service.test.GeneratedApp;
 import example.generated.ledger.model.*;
 import java.math.BigDecimal;
 import java.util.UUID;
@@ -18,20 +16,19 @@ public class BlankKeyTariffTest {
         String property = "spp.basic-ledger.datasource-url";
         String url = "jdbc:h2:mem:tariff_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
         var source = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, new ObjectMapper().findAndRegisterModules(), ignored -> null);
-        var container = DefaultServiceContainer.getInstance();
+        var runtime = GeneratedApp.boot(source, new ObjectMapper().findAndRegisterModules());
         String previous = System.setProperty(property, url);
-        container.clear();
+        GeneratedApp.reset();
         try {
-            GeneratedApplicationDeployment.install(runtime, "basicLedger");
+            runtime.install("basicLedger");
             try (var connection = source.getConnection(); var seed = connection.createStatement()) {
                 seed.executeUpdate("INSERT INTO TARIFFS(tier, region, factor) VALUES ('', '01', 1.5), ('02', '01', 2.5)");
                 seed.executeUpdate("INSERT INTO SURCHARGES(tier, factor) VALUES ('', 1.5), ('02', 2.5)");
             }
-            runtime.executeGeneratedService("ledger." + service, request);
+            runtime.execute("ledger." + service, request);
             return answer.apply(request);
         } finally {
-            container.clear();
+            GeneratedApp.reset();
             if (previous == null) System.clearProperty(property);
             else System.setProperty(property, previous);
         }

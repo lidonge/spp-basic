@@ -17,7 +17,7 @@ public class OpaqueRepositoryScopeTest {
     private void verify(boolean failure,boolean delegated)throws Exception {
         var source=new JdbcDataSource();source.setURL("jdbc:h2:mem:opaque_"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
         try(var c=source.getConnection();var s=c.createStatement()){s.execute("create table facts(id int primary key)");}
-        var repository=new JdbcObjectRepository(new JdbcObjectSnapshotStore(source,value->"{}"),new com.fasterxml.jackson.databind.ObjectMapper());
+        var repository=new TestRepository(new JdbcObjectSnapshotStore(source,value->"{}"),new com.fasterxml.jackson.databind.ObjectMapper());
         var manager=DefaultTransactionManager.getInstance();var previous=manager.getQuantumAccessAdapter();
         manager.setQuantumAccessAdapter(new QuantumAccessAdapter(){public void executeInAccessScope(Runnable work){work.run();}public void commit(TransactionContext context,QuantumEntanglementBoundary boundary){}});
         var connections=new ArrayList<java.sql.Connection>();

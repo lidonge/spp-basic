@@ -73,7 +73,7 @@ public class DefaultServiceContainer implements IServiceContainer {
 
     private Service instantiate(String className) throws ReflectiveOperationException {
         try {
-            return (Service) Class.forName(className).getDeclaredConstructor().newInstance();
+            return construct(Class.forName(className), this);
         } catch (InvocationTargetException e) {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException runtimeException) {
@@ -85,6 +85,34 @@ public class DefaultServiceContainer implements IServiceContainer {
             throw e;
         }
     }
+
+    /**
+     * Transitional (NGR S7): builds a generated service through its constructor, passing the callees already
+     * registered in {@code services} (generated scenario services take their callees as constructor parameters; the
+     * generated {@code <App>Application} wires them directly). Deleted with this container.
+     */
+    public static Service construct(Class<?> type, DefaultServiceContainer services) throws ReflectiveOperationException {
+        var constructors = type.getConstructors();
+        if (constructors.length != 1) throw new IllegalStateException("Generated service " + type.getName() + " must have one public constructor");
+        var constructor = constructors[0];
+        Object[] callees = new Object[constructor.getParameterCount()];
+        for (int i = 0; i < callees.length; i++) {
+            String name = calleeName(constructor.getParameterTypes()[i]);
+            int dot = name.indexOf('.');
+            callees[i] = dot < 0 ? services.getService(name) : services.getService(name.substring(0, dot), name.substring(dot + 1));
+        }
+        return (Service) constructor.newInstance(callees);
+    }
+
+    /** {@code <domain>.<service>} of a generated handler type {@code ...<domain>.handler.<Service>}. */
+    public static String calleeName(Class<?> handler) {
+        String pkg = handler.getPackageName(), simple = handler.getSimpleName();
+        String name = Character.toLowerCase(simple.charAt(0)) + simple.substring(1);
+        if (!pkg.endsWith(".handler")) return name;
+        String domainPackage = pkg.substring(0, pkg.length() - ".handler".length());
+        return domainPackage.substring(domainPackage.lastIndexOf('.') + 1) + "." + name;
+    }
+
 
     @Override
     public Service getService(String name) {

@@ -120,7 +120,7 @@ public class RepositoryWriteSessionTest {
             properties.setProperty("table.inventory.column." + column + ".objectBacked", "false");
         }
         properties.setProperty("table.inventory.column.available.type", "INTEGER");
-        var nativeRepository = new JdbcObjectRepository(new JdbcObjectSnapshotStore(dataSource, value -> {
+        var nativeRepository = new TestRepository(new JdbcObjectSnapshotStore(dataSource, value -> {
             try { return mapper.writeValueAsString(value); }
             catch (Exception failure) { throw new IllegalStateException(failure); }
         }), mapper)

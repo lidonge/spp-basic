@@ -34,7 +34,7 @@ public class DatabaseInitializationTest {
             try { return mapper.writeValueAsString(value); }
             catch (Exception failure) { throw new IllegalStateException(failure); }
         });
-        var repository = new JdbcObjectRepository(store, mapper);
+        var repository = new TestRepository(store, mapper);
         var ledger = new JdbcQuantumJournalStore(source(), "journal", "values_table", "text");
         repository.useQuantumFacts(ledger, List.of("Account.balance"));
         var account = new Account(); account.name = "original"; account.balance = BigDecimal.TEN;

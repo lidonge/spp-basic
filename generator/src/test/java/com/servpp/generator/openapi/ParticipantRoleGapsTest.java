@@ -2,8 +2,7 @@ package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
@@ -117,8 +116,8 @@ public class ParticipantRoleGapsTest {
         public static void main(String[] args) throws Exception {
             var dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", JDBC, null, null);
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "catalogApp");
+            var runtime = GeneratedApp.boot(dataSource, mapper);
+            runtime.install("catalogApp");
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 assertEquals(1, statement.executeUpdate("INSERT INTO STOCK (sku, label, quantity) VALUES ('A', 'alpha', 7)"));
                 execute(runtime, mapper, "Revise", Map.of("change", Map.of(), "incoming", Map.of(), "selection", Map.of("requestedSku", "A")));
@@ -157,10 +156,10 @@ public class ParticipantRoleGapsTest {
             }
         }
 
-        private static com.fasterxml.jackson.databind.JsonNode execute(LocalGeneratedServiceRuntime runtime,
+        private static com.fasterxml.jackson.databind.JsonNode execute(GeneratedApp runtime,
                 ObjectMapper mapper, String name, Map<String, ?> input) throws Exception {
             var request = mapper.convertValue(input, Class.forName("generated.catalog.model." + name + "Request"));
-            runtime.executeGeneratedService("catalog." + Character.toLowerCase(name.charAt(0)) + name.substring(1), request);
+            runtime.execute("catalog." + Character.toLowerCase(name.charAt(0)) + name.substring(1), request);
             return mapper.valueToTree(request);
         }
     }

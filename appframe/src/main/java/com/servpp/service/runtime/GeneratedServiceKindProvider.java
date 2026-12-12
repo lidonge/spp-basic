@@ -1,5 +1,5 @@
 package com.servpp.service.runtime;
 
-public interface GeneratedServiceKindProvider extends com.servpp.service.technical.TechnicalInterceptionProvider {
+public interface GeneratedServiceKindProvider {
     GeneratedServiceKind getGeneratedServiceKind();
 }
