@@ -101,7 +101,7 @@ Replacement map for the participant protocol:
 | `getTransactionParticipant()` + `QuantumConservationParticipant.conservePlayedArgument(...)` | S1: `static final` plan constants + inline code in `$body` |
 | `beforeExecute` / `setArguments` / snapshot copies | S3/S4: typed copy of the touched fields, restore registered with `tx.onRollback` |
 | `getRecords` → `JdbcQuantumJournalStore` | S1: emitted `INSERT` into the journal table (store layout stays, spp.lib) |
-| `DefaultTransactionManager` / `SourceTransactionPlan` / `ITransactionGroup` / `IExecutor` | S2: emitted `try (LocalTx ...)` blocks |
+| `DefaultTransactionManager` / `SourceTransactionPlan` / `ITransactionGroup` / `IExecutor` | S2 (landed): emitted `ScenarioTx.run($sppPlanN, ...)` / `ScenarioStages.run(...)` blocks with generation-time `static final` plans; follow-up: `try (LocalTx ...)` (see open list) |
 | `ServiceInterceptors.create` + `TransactionParticipantProxy` | S5: direct calls in the entry method |
 | `RepositoryHydratingServiceProxy` / `JdbcAppDdlObject*` | S3: typed DAO per APP table |
 | `GeneratedRoleIdentityContextBinder` / `MaterializedRolePerformers` / `FastAccess` | S4: direct mapper and accessor calls |
@@ -157,7 +157,11 @@ snapshot payload" check (needs APP queryService reference-only mode).
 - [x] ngr/s3-final 55adfb77: snapshot privacy assertion, no `repo-tables.list` / `TableRegistry.load()`.
 - [ ] ngr/s3-predicates: generated query SQL + typed binders.
 - [ ] ngr/s3-writes: typed write methods per table.
-- [ ] S2 (S1 owner a4fad21b, with a matching spp-distributed commit for the IExecutor/DefaultTransactionManager users).
+- [x] S2 702f24d8: scenario blocks emitted as `ScenarioTx.run($sppPlanN, ...)` / `ScenarioStages.run`.
+- [ ] S2 follow-up (LocalTx switch, scheduled after S2+S3): emitted blocks still use the callback form
+      `ScenarioTx.run(plan, quantum, scopes, objects, tx -> { tx.call(...); })`; switch to `try (LocalTx tx = ...)` with
+      callees' `$body(LocalTx, ...)` and S1/S3 reading `tx.connection()`. Custom (cross-process) saga coordinators are
+      rejected at run time in Community (`SAGA_COORDINATOR_UNSUPPORTED`); staged in-process plans are emitted.
 - [ ] Final S7 deletion together with S6's 54 TCC/remote classes.
 - [x] S3-1 coverage gap (12 tests), restored by S3 stage 2.
 - [x] A-414 downstream: spp-credit-card main e36cf088 (cardadapters in spp/pro/src), spp-distributed b1ae6d5

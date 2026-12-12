@@ -66,7 +66,7 @@ public interface IAnnotateHandler extends IApplicationHandler, IRecursionProcess
         }
         if (ctx.applicationDeployment() != null || ctx.rolePlay() != null || ctx.localServiceBinding() != null
                 || ctx.internationalization() != null || ctx.requestPolicy() != null || ctx.transactionPolicy() != null
-                || ctx.propertyTrackingPolicy() != null || ctx.scenarioPathPolicy() != null
+                || ctx.propertyTrackingPolicy() != null
                 || ctx.blankPolicy() != null || ctx.stringCollation() != null
                 || ctx.technicalServices() != null || ctx.serviceInterception() != null || ctx.systemServices() != null
                 || ctx.serialRule() != null) {

@@ -130,7 +130,6 @@ annotatableRule
     | blankPolicy
     | stringCollation
     | propertyTrackingPolicy
-    | scenarioPathPolicy
     | systemServices
     | technicalServices
     | serviceInterception
@@ -219,11 +218,6 @@ stringCollation
 
 propertyTrackingPolicy
     : {getCurrentToken().getText().equals("propertyTracking")}? Identifier ':' BooleanLiteral ';'
-    ;
-
-/** Kill switch of the generated straight-line scenario path: {@code scenarioPath: generic;} keeps the generic runtime path. */
-scenarioPathPolicy
-    : {getCurrentToken().getText().equals("scenarioPath")}? Identifier ':' value=Identifier ';'
     ;
 
 ordinaryUpdateScheduling : 'ordinaryUpdates' ':' Identifier ';';

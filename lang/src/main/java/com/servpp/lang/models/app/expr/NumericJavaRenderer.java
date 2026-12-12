@@ -192,37 +192,6 @@ public final class NumericJavaRenderer {
         return checked() ? straightCheckedTransfer(transfer) : straightTransfer(transfer);
     }
 
-    /**
-     * The body of a quantum update for the direct scenario path (APP {@code scenarioPath: direct}): the same amount,
-     * amount check and movements as {@link #statement}, on positions the generated caller has already locked and
-     * synchronised, so without the per-call transfer bookkeeping of the generic participant. Null when the body is
-     * not a sequence of fixed-amount transfers between existing positions.
-     */
-    public String directQuantumBody(java.util.List<IJavaStatement> statements) {
-        if (statements == null || statements.isEmpty() || checked() || service.usesQuantumParticipantGraph()
-                || service.usesBoundTransferEndpoints()) return null;
-        var body = new StringBuilder();
-        for (var statement : statements) {
-            if (!(statement instanceof QuantumTransferStatement transfer)) return null;
-            if (transfer.source().getValue() == null || transfer.source().getValue().equals(transfer.destination().getValue())
-                    || QuantumAmountWire.needsStore(transfer.amount(), amountHost())
-                    || service.createdTransferLocal(transfer.source()) != null
-                    || service.createdTransferLocal(transfer.destination()) != null)
-                return null;
-            String name = temporary("$sppTransferAmount");
-            var target = new CalculationReference();
-            target.setValue(name);
-            target.field = new SppLocalVar(new SppClass("decimal"), name);
-            target.field.setPhysicalJavaType("java.math.BigDecimal");
-            String rendered = "{\njava.math.BigDecimal " + name + " = " + decimal(transfer.amount()) + ";\n"
-                    + "com.servpp.service.transaction.QuantumConstraintProvider.check("
-                    + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
-                    + String.join("\n", transfer.movements(target).stream().map(this::statement).toList()) + "\n}";
-            body.append(SppSourcePosition.wrap(service.sourceOf(transfer), rendered)).append('\n');
-        }
-        return body.toString();
-    }
-
     /** NGR S1: a pushdown transfer staged on the two positions its endpoints select, applied once after the body. */
     private String straightCheckedTransfer(QuantumTransferStatement transfer) {
         String source = referenceName(transfer.source()), destination = referenceName(transfer.destination());

@@ -14,7 +14,6 @@ in `app-performance-keys.md`.
 | `spp.rule.` | Prefix: `spp.rule.<rule>=warning` turns a named migration rule error into a warning. |
 | `spp.lint.` | Prefix: `spp.lint.<key>` sets a numeric lint threshold of the review lint. |
 | `spp.lint.strict` | `true` makes lint findings errors. |
-| `spp.straight.debug` | Prints the straight-line scenario path decisions of the compiler. Diagnostic only; output is unchanged. |
 | `spp.migrate.allLiterals` | `spp-migrate` tool: rewrite every literal, not only the ambiguous ones. |
 
 Not compiler switches, and so not listed above: the JDK properties (`java.*`), the user-chosen names of `${name:default}`

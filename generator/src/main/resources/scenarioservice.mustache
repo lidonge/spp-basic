@@ -4,10 +4,6 @@ package {{basePackage}}.{{domainName}}.service;
 import com.servpp.service.runtime.InvocationContext;
 {{/idempotencyExecution}}
 import com.servpp.service.Service;
-import com.servpp.service.scenario.IExecutor;
-import com.servpp.service.scenario.IParallelExecuteGroup;
-import com.servpp.service.scenario.ISerialExecuteGroup;
-import com.servpp.service.scenario.ITransactionGroup;
 import com.servpp.service.runtime.GeneratedServiceKind;
 import com.servpp.service.runtime.GeneratedServiceKindProvider;
 import com.servpp.service.runtime.ScopeMetadataProvider;
@@ -31,10 +27,10 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
     {{^responseSuffix}}{{#returns.sppLocalVarList}}private {{javaType}}{{toArrayString}} ret;{{/returns.sppLocalVarList}}{{/responseSuffix}}
 {{injectedConstructorJava}}
 
-{{straightScenarioMembers}}
     private void {{funcName}}({{parameterSignatureJava}}){
 {{scenarioBodyJava}}
     }
+{{transactionPlanMembers}}
 
     private static final String $SPP_NAME = "{{deploymentServiceName}}";
     private static final TransactionMode $SPP_MODE = TransactionMode.{{transactionModeName}};

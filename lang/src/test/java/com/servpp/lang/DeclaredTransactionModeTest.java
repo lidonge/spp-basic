@@ -14,7 +14,8 @@ public class DeclaredTransactionModeTest {
             SppDomain domain = compile("atomic update write(Values v); Scenario save(Values v) { transaction { write(v); } }");
             bind(domain, "domain rules; scope { local { " + mode + " resource(store) write; save; } }");
             assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
-            String generated = ((SppService) domain.getSppClass("Save")).getScenarioBodyJava();
+            var save = (SppService) domain.getSppClass("Save");
+            String generated = save.getScenarioBodyJava() + save.getTransactionPlanMembers();
             assertTrue(generated, generated.contains("TransactionMode." + mode.toUpperCase(java.util.Locale.ROOT)));
             assertTrue(generated, generated.contains("TransactionPropagation.REQUIRED"));
         }
@@ -34,7 +35,8 @@ public class DeclaredTransactionModeTest {
         SppDomain domain = compile("atomic update write(Values v); Scenario save(Values v) { transaction REQUIRED { write(v); transaction NESTED { write(v); } transaction REQUIRES_NEW { write(v); } } }");
         bind(domain, "domain rules; scope { local { quantum resource(store) write; save; } }");
         assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
-        String java = ((SppService) domain.getSppClass("Save")).getScenarioBodyJava();
+        var save = (SppService) domain.getSppClass("Save");
+        String java = save.getScenarioBodyJava() + save.getTransactionPlanMembers();
         for (String propagation : new String[]{"REQUIRED", "NESTED", "REQUIRES_NEW"})
             assertTrue(java, java.contains("TransactionPropagation." + propagation));
     }
@@ -63,8 +65,8 @@ public class DeclaredTransactionModeTest {
         bind(domain,"domain rules; scope { local { at resource(store) first; second; separate; save; } }");
         assertTrue(domain.validateDeclaredTransactionGroups().toString(),domain.validateDeclaredTransactionGroups().isEmpty());
         String generated=((SppService)domain.getSppClass("Save")).getScenarioBodyJava();
-        assertTrue(generated,generated.contains("getRepositoryScopeServices() { return java.util.List.of(first,second); }"));
-        assertFalse(generated,generated.contains("java.util.List.of(first,second,separate)"));
+        assertTrue(generated,generated.contains("new Service[]{first, second}"));
+        assertFalse(generated,generated.contains("first, second, separate"));
     }
 
     private void bind(SppDomain domain, String source) throws Exception {

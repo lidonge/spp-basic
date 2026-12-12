@@ -82,14 +82,6 @@ final class QuantumRepositoryFacts {
 
     void recoverOpenings() { if (openingTasks != null) openingTasks.recover(); }
 
-    /**
-     * The ledger the direct scenario path reads quantum facts from on its own connection: only when it shares the data
-     * source of the rows (no deferred opening tasks), and only for exactly the quantum properties {@code type} declares.
-     */
-    QuantumFactLedger directLedger(String type, Set<String> properties) {
-        return openingTasks == null && attributes.getOrDefault(type, Set.of()).equals(properties) ? ledger : null;
-    }
-
     void hydrate(String type, String id, Object value) {
         hydrate(type, id, value, false);
     }

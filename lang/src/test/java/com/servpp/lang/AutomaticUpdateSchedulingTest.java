@@ -28,14 +28,15 @@ public class AutomaticUpdateSchedulingTest {
         assertTrue(project.getDomain("demo").getRuleBlock().isParallelOrdinaryUpdates());
         var service = (SppService)project.getDomain("demo").getSppClass("Save");
         String java = service.getScenarioBodyJava();
-        assertTrue(java,java.contains("parallelOrdinaryUpdates() { return true; }"));
-        assertTrue(java,java.contains("isPreparedOrdinaryUpdate() { return true; }"));
+        assertTrue(java,java.contains(".parallel("));
+        assertTrue(java,service.getTransactionPlanMembers().contains("TransactionMode.LOCAL, true, true,")
+                || service.getTransactionPlanMembers().contains(", true, true,"));
     }
     @Test public void existingPolicyKeepsSerialDefault() throws Exception {
         var project = parse("");
         assertFalse(project.getDomain("demo").getRuleBlock().isParallelOrdinaryUpdates());
         String java = ((SppService)project.getDomain("demo").getSppClass("Save")).getScenarioBodyJava();
-        assertFalse(java.contains("parallelOrdinaryUpdates()"));
+        assertFalse(java.contains(".parallel("));
     }
     @Test public void environmentSelectionOverridesDomainDefault() throws Exception {
         var project = parse("ordinaryUpdates: PARALLEL;");

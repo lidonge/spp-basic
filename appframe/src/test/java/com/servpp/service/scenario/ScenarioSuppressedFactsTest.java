@@ -2,6 +2,7 @@ package com.servpp.service.scenario;
 
 import org.junit.Test;
 import java.util.List;
+import com.servpp.service.transaction.ScenarioFailures;
 import static org.junit.Assert.*;
 
 public class ScenarioSuppressedFactsTest {

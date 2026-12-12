@@ -23,7 +23,7 @@ public class TransactionStorageV1Test {
         var domain = compile("atomic update save(Values v); quantum update change(Values v) { v.amount += 1; } Scenario commit(Values v) { transaction { save(v); change(v); } }",
                 "at resource(records) save; quantum resource(ledger, Values.amount) change; commit;");
         assertTrue(domain.validateDeclaredTransactionGroups().toString(),domain.validateDeclaredTransactionGroups().isEmpty());
-        assertTrue(((SppService)domain.getSppClass("Commit")).getScenarioBodyJava().contains("usesSourceTransactionPlan"));
+        assertTrue(((SppService)domain.getSppClass("Commit")).getScenarioBodyJava().contains("ScenarioStages.run("));
         assertTrue(domain.unusedParticipantWarnings().stream().anyMatch(message -> message.contains("quantum commits first")));
     }
     private static final String MIXED_APP = "at resource(records) save; quantum resource(ledger, Values.amount) change; commit;";
