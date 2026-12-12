@@ -445,10 +445,13 @@ final class TsExpressions {
             return targetPath + " = appendFact(" + targetPath + ", " + value(right) + ");";
         }
         if (compound && field.getArrayDimension() == 1) {
-            if (!"+".equals(operator) || !numericType(field.getType().getName())
+            boolean numericElement = numericType(field.getType().getName());
+            boolean plainElement = field.getType() instanceof SppEnum
+                    || Set.of("String", "char", "boolean", "Boolean", "Date").contains(field.getType().getName());
+            if (!"+".equals(operator) || !numericElement && !plainElement
                     || field instanceof SppField member && (member.isArrayUnique() || member.getArrayOrderKey() != null))
                 throw unsupported("scalar collection update in " + service.getFuncName());
-            String item = convert(field, assignedDecimal(field, right));
+            String item = numericElement ? convert(field, assignedDecimal(field, right)) : value(right);
             return targetPath + ".push(" + item + ");";
         }
         String result = unparenthesized(right) instanceof BlankLiteral

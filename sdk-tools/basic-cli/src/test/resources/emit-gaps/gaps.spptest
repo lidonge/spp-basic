@@ -1,0 +1,32 @@
+domain gaps;
+application gapsDemo;
+test "Date and text properties, comparisons, enum values and scalar appends" scenario runSamples {
+    request {
+        sample = { code = "a"; starts = "2024-01-31"; text = "hello"; digits = "12.5"; tier = SECOND; amount = 10.00; limit = 10.00; premium = 100.00 };
+        tally = { rowId = 7 }
+    }
+    expect accepted;
+    expect reply.sample.yearOf == 2024;
+    expect reply.sample.monthOf == 1;
+    expect reply.sample.dayOf == 31;
+    expect reply.sample.weekday == 3;
+    expect reply.sample.yearDay == 31;
+    expect reply.sample.monthDays == 60;
+    expect reply.sample.leap == true;
+    expect reply.sample.monthFirst == "2024-01-01";
+    expect reply.sample.monthLast == "2024-01-31";
+    expect reply.sample.yearFirst == "2024-01-01";
+    expect reply.sample.yearLast == "2024-12-31";
+    expect reply.sample.textLength == 5;
+    expect reply.sample.textDigital == true;
+    expect reply.sample.lowAmount == true;
+    expect reply.sample.highAmount == false;
+    expect reply.sample.discounted == true;
+    expect reply.sample.premium == 76.00;
+    expect reply.tally.reasonCount == 1;
+    expect reply.tally.idCount == 2;
+}
+test "A null date rejects" scenario runSamples {
+    request { sample = { code = "b"; text = "x"; digits = "x"; tier = NONE; amount = 11.00; limit = 10.00; premium = 1.00 }; tally = { rowId = 1 } }
+    expect rejected SPP_DATE_NULL;
+}

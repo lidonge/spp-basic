@@ -1085,7 +1085,7 @@ final class SpringDomainEmitter {
         };
     }
 
-    private static String javaType(SppParameter value) throws CompilationException {
+    static String javaType(SppParameter value) throws CompilationException {
         if (value.getNumericAdapter() != null) throw unsupported("custom numeric value " + value.getName());
         String scalar = switch (value.getType().getName()) {
             case "Date" -> "LocalDate";

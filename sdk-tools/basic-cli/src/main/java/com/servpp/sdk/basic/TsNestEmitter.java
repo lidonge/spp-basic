@@ -285,8 +285,7 @@ final class TsNestEmitter {
                                         .contains(binding.getKind().name())
                                 && !((distributed || "LOCAL".equals(deployment)) && "quantum".equals(binding.getKind().name())
                                 && rules.getAppQuantumStoreAdapters().stream().anyMatch(store ->
-                                        store.getName().equals(adapter.getQuantumStoreName())
-                                                && (binding.isAllTargets() || store.getName().equals(binding.getTargetName())))))))
+                                        store.getName().equals(adapter.getQuantumStoreName()))))))
             throw unsupported("PHY storage other than one local JDBC repository");
         for (var unit : domain.getMapsOfClass().values()) {
             if (!unit.isReal()) continue;
