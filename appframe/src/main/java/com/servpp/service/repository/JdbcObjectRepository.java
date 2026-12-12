@@ -597,7 +597,17 @@ public class JdbcObjectRepository implements ObjectRepository {
     /** True when {@code type} is a version-column table and its row exists (read under lock when asked). */
     public boolean versionedRowExists(String type, String id, boolean lock) {
         if (!mapped(type) || !appDdlCatalog.tableForBusinessType(type).orElseThrow().versioned()) return false;
-        return physicalRow(type, id, lock).isPresent();
+        var table = appDdlCatalog.tableForBusinessType(type).orElseThrow();
+        List<String> keys = table.primaryKeys().size() == 1 ? List.of(id)
+                : CompositeObjectId.decode(id, table.primaryKeys().size());
+        if (keys.isEmpty()) return false;
+        return appDdlObjectTableReader.exists(table, table.primaryKeys(), keys, lock);
+    }
+
+    /** Which of {@code ids} exist as rows of a version-column table, in one statement; null when that cannot be asked at once. */
+    public java.util.Set<String> versionedRowsExist(String type, List<String> ids, boolean lock) {
+        if (!mapped(type) || !appDdlCatalog.tableForBusinessType(type).orElseThrow().versioned()) return null;
+        return appDdlObjectTableReader.existingKeys(appDdlCatalog.tableForBusinessType(type).orElseThrow(), ids, lock);
     }
 
     /** Stored rows of one type for inspection: snapshot images, and the rows of a version-column table as facts. */

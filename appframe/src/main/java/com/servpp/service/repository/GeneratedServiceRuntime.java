@@ -278,10 +278,11 @@ public class GeneratedServiceRuntime {
         List<ObjectSnapshotRule> snapshotRules = service instanceof ObjectSnapshotRuleProvider provider
                 ? provider.getObjectSnapshotRules()
                 : List.of();
+        // built once per decorated service, not once per participant
+        QuantumConservationParticipant.ObjectIdentityResolver snapshotCompatibilityResolver =
+                quantumObjectIdentityResolver(snapshotRules);
         return TransactionParticipantProxy.decorate(service, participant -> {
             if (participant instanceof QuantumConservationParticipant quantumParticipant) {
-                QuantumConservationParticipant.ObjectIdentityResolver snapshotCompatibilityResolver =
-                        quantumObjectIdentityResolver(snapshotRules);
                 return quantumParticipant
                         .resolveRoleIdentities(roleIdentityResolver)
                         .resolveMappedPerformers((type, id) -> {
@@ -291,6 +292,11 @@ public class GeneratedServiceRuntime {
                             return lock ? getSnapshotStore().findForUpdate(type, id).isPresent()
                                     : getSnapshotStore().find(type, id).isPresent();
                         })
+                        .resolveMappedPerformersTogether((type, ids) ->
+                                getRepository() instanceof JdbcObjectRepository jdbc
+                                        ? jdbc.versionedRowsExist(type, ids,
+                                                DefaultTransactionManager.getInstance().getQuantumAccessAdapter().locksRepositoryRows())
+                                        : null)
                         .resolveObjectIdentities((objectType, arguments) ->
                                 quantumObjectIdentityResolver.resolve(objectType, arguments)
                                         .or(() -> snapshotCompatibilityResolver.resolve(objectType, arguments)));

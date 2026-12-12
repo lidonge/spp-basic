@@ -280,6 +280,70 @@ public class JdbcAppDdlObjectTableReader {
         }
     }
 
+    private final java.util.concurrent.ConcurrentHashMap<String, String> existsSql = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Whether a row of a version-column table matches the key values; read under lock when asked. It asks the same
+     * question as {@link #rows} but fetches no columns: a caller that only needs the row's existence builds no row.
+     */
+    boolean exists(AppDdlCatalog.Table table, List<String> paths, List<?> values, boolean locked) {
+        var parameters = new ArrayList<Object>(paths.size());
+        var shape = new StringBuilder(table.name()).append(locked ? "\u0000L" : "\u0000U");
+        for (int i = 0; i < paths.size(); i++) {
+            shape.append('\u0000').append(paths.get(i));
+            parameters.add(columnValue(table, paths.get(i), queryValue(values.get(i))));
+        }
+        String sql = existsSql.computeIfAbsent(shape.toString(), key -> {
+            var conditions = new ArrayList<String>();
+            for (String path : paths) conditions.add(predicateColumn(table, path) + " = ?");
+            return "select 1 from " + safeIdentifier(table.name(), "APP DDL table") + " p where "
+                    + String.join(" and ", conditions) + (locked ? " for update" : "");
+        });
+        try {
+            return read(connection -> {
+                try (var statement = connection.prepareStatement(sql)) {
+                    bind(statement, parameters);
+                    try (var rows = statement.executeQuery()) { return rows.next(); }
+                }
+            });
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Cannot query APP DDL table " + table.name(), failure);
+        }
+    }
+
+    private final java.util.concurrent.ConcurrentHashMap<String, String> existingKeysSql = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Which of several keys of a single-column text key exist, in one statement (locked in key order when asked);
+     * null when the table's key is not a text column, which the caller answers one key at a time.
+     */
+    java.util.Set<String> existingKeys(AppDdlCatalog.Table table, List<String> ids, boolean locked) {
+        if (table.primaryKeys().size() != 1) return null;
+        String key = table.primaryKeys().get(0);
+        var keyColumn = table.columns().stream().filter(column -> column.name().equals(key)).findFirst().orElse(null);
+        if (keyColumn == null || keyColumn.type() == null) return null;
+        String type = keyColumn.type().toUpperCase(java.util.Locale.ROOT);
+        if (!(type.startsWith("VARCHAR") || type.startsWith("CHAR"))) return null;
+        var sorted = ids.stream().distinct().sorted().toList();
+        String sql = existingKeysSql.computeIfAbsent(table.name() + "\u0000" + sorted.size() + (locked ? "L" : "U"), shape -> {
+            String column = "p." + safeIdentifier(key, "primary key");
+            return "select " + column + " from " + safeIdentifier(table.name(), "APP DDL table") + " p where " + column + " in ("
+                    + String.join(", ", Collections.nCopies(sorted.size(), "?")) + ") order by " + column + (locked ? " for update" : "");
+        });
+        try {
+            return read(connection -> {
+                try (var statement = connection.prepareStatement(sql)) {
+                    bind(statement, new ArrayList<Object>(sorted));
+                    var found = new java.util.HashSet<String>();
+                    try (var rows = statement.executeQuery()) { while (rows.next()) found.add(rows.getString(1)); }
+                    return found;
+                }
+            });
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Cannot query APP DDL table " + table.name(), failure);
+        }
+    }
+
     List<PhysicalRow> rowsWhere(AppDdlCatalog.Table table, String snapshotTable,
                                 List<RepositoryPredicate> predicates, int limit, boolean locked) {
         if (predicates.stream().anyMatch(predicate -> predicate.values().isEmpty())) return List.of();

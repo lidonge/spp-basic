@@ -29,6 +29,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
     private final Map<QuantumAttribute, String> bookedObjectIds = new LinkedHashMap<>();
     private final java.util.Set<QuantumAttribute> unsetAtStart = new java.util.LinkedHashSet<>();
     private java.util.function.BiPredicate<String, String> mappedPerformerExists;
+    private java.util.function.BiFunction<String, List<String>, java.util.Set<String>> mappedPerformersExist;
     private boolean aggregateTransfers;
     private QuantumParticipantGraph graph;
     private TransactionContext graphContext;
@@ -212,6 +213,38 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         return this;
     }
 
+    /** Answers the existence of several performers of one type at once (null: ask one at a time). */
+    public QuantumConservationParticipant resolveMappedPerformersTogether(
+            java.util.function.BiFunction<String, List<String>, java.util.Set<String>> existTogether) {
+        this.mappedPerformersExist = existTogether;
+        return this;
+    }
+
+    /** Several positions to test: one existence statement per performer type, locking in key order. */
+    private void prefetchPerformers(Map<PerformerKey, Boolean> performers) {
+        if (mappedPerformersExist == null || mappedPerformerExists == null) return;
+        java.util.TreeSet<PerformerKey> keys = new java.util.TreeSet<>(java.util.Comparator
+                .comparing(PerformerKey::objectType).thenComparing(PerformerKey::objectId));
+        for (PlayedAttribute played : playedAttributes.values()) {
+            if (played.logical().collectionMember() != null && played.endpoints().size() == 1) continue;
+            for (var endpoint : played.endpoints()) {
+                String id = mappedObjectId(participant(played.logical()), endpoint);
+                if (id == null) continue;
+                var key = new PerformerKey(objectType(endpoint.attributeId()), id);
+                if (!performers.containsKey(key)) keys.add(key);
+            }
+        }
+        if (keys.size() < 2) return;
+        Map<String, List<String>> byType = new java.util.TreeMap<>();
+        for (PerformerKey key : keys) byType.computeIfAbsent(key.objectType(), type -> new ArrayList<>()).add(key.objectId());
+        for (var entry : byType.entrySet()) {
+            if (entry.getValue().size() < 2) continue;
+            var found = mappedPerformersExist.apply(entry.getKey(), entry.getValue());
+            if (found == null) continue;
+            for (String id : entry.getValue()) performers.put(new PerformerKey(entry.getKey(), id), found.contains(id));
+        }
+    }
+
     @Override
     public void setArguments(Object[] arguments) {
         super.setArguments(arguments);
@@ -261,6 +294,7 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         Map<PerformerKey, Boolean> performers = new LinkedHashMap<>();
         lockPerformers(performers);
         expandCollectionAttributes(performers);
+        prefetchPerformers(performers);
         playedAttributes.forEach((index, played) -> selectPerformer(index, played, performers));
         QuantumTransferExecution.bind(this);
         syncCurrentValuesFromStore(context);
@@ -704,13 +738,28 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         if (!DefaultTransactionManager.getInstance().getQuantumAccessAdapter().locksRepositoryRows()) {
             return;
         }
-        for (int position : lockOrder()) {
+        var order = lockOrder();
+        // Several positions to read and lock: one statement per attribute instead of one per position.
+        java.util.Map<String, BigDecimal> locked = java.util.Map.of();
+        var toLock = new ArrayList<String[]>();
+        for (int position : order) {
+            QuantumAttribute attribute = attributes.get(position);
+            if (!attribute.isArgumentProperty() || participant(attribute) == null) continue;
+            String identity = objectId(attribute);
+            if (pendingValue(context, attribute.attributeId(), identity).isEmpty())
+                toLock.add(new String[]{attribute.attributeId(), identity});
+        }
+        if (toLock.size() > 1) locked = store.lockCurrentValues(toLock);
+        for (int position : order) {
             QuantumAttribute attribute = attributes.get(position);
             if (!attribute.isArgumentProperty() || participant(attribute) == null) continue;
             String identity = objectId(attribute);
             Optional<BigDecimal> currentValue = pendingValue(context, attribute.attributeId(), identity);
-            if (currentValue.isEmpty()) currentValue = store.findOrOpenForUpdate(attribute.attributeId(), identity,
-                    heldValue(attribute));
+            if (currentValue.isEmpty()) {
+                var held = locked.get(attribute.attributeId() + '\u0000' + JdbcQuantumJournalStore.normalizeObjectId(identity));
+                currentValue = held != null ? Optional.of(held)
+                        : store.findOrOpenForUpdate(attribute.attributeId(), identity, heldValue(attribute));
+            }
             if (bookedObjectIds.containsKey(attribute)) {
                 writeNumberProperty(participant(attribute), actualProperty(attribute.argumentIndex(), attribute.propertyName()),
                         currentValue.orElse(BigDecimal.ZERO));

@@ -118,10 +118,27 @@ public final class MaterializedRolePerformers {
         }
         return method;
     }
-    public static void bind(List<Definition> definitions,Object[] roots) {
+    /** The definitions of one service, with the role set and the per-type reachability verdicts resolved once instead of on every call. */
+    public static final class Plan {
+        private final List<Definition> definitions;
+        private final List<Class<?>> roles;
+        private final Map<Type,Boolean> reach=new java.util.concurrent.ConcurrentHashMap<>();
+        private Plan(List<Definition> definitions) {
+            this.definitions=List.copyOf(definitions);
+            this.roles=this.definitions.stream().map(Definition::role).distinct().collect(java.util.stream.Collectors.toUnmodifiableList());
+        }
+        boolean reaches(Type type) {
+            var known=reach.get(type);
+            if(known==null) { known=MaterializedRolePerformers.reaches(type,roles,new HashSet<>()); reach.put(type,known); }
+            return known;
+        }
+    }
+    /** Built once per generated service (a static constant), then passed to {@link #bind(Plan, Object[])}. */
+    public static Plan plan(List<Definition> definitions) { return new Plan(definitions); }
+    public static void bind(List<Definition> definitions,Object[] roots) { bind(plan(definitions),roots); }
+    public static void bind(Plan plan,Object[] roots) {
         Set<Object> visited=Collections.newSetFromMap(new IdentityHashMap<>());
-        List<Class<?>> roles=definitions.stream().map(Definition::role).distinct().collect(java.util.stream.Collectors.toUnmodifiableList());
-        for(Object root:roots) walk(definitions,roles,root,visited);
+        for(Object root:roots) walk(plan,root,visited);
     }
     private static final ClassValue<Boolean> LEAF = new ClassValue<>() {
         @Override protected Boolean computeValue(Class<?> type) {
@@ -129,7 +146,7 @@ public final class MaterializedRolePerformers {
                     || WireMappedEnum.class.isAssignableFrom(type);
         }
     };
-    private static void walk(List<Definition> definitions,List<Class<?>> roles,Object value,Set<Object> visited) {
+    private static void walk(Plan plan,Object value,Set<Object> visited) {
         if(value==null) return;
         if(value instanceof Iterable<?> items) {
             if(!visited.add(value)) return;
@@ -137,38 +154,32 @@ public final class MaterializedRolePerformers {
             for(Object item:items) {
                 if(item==null) continue;
                 // consecutive elements of one class share the verdict: a collection of facts that hold no role costs no graph walk per element
-                if(item.getClass()!=lastClass) { lastClass=item.getClass(); lastReaches=reaches(lastClass,roles); }
-                if(lastReaches) walk(definitions,roles,item,visited);
+                if(item.getClass()!=lastClass) { lastClass=item.getClass(); lastReaches=plan.reaches(lastClass); }
+                if(lastReaches) walk(plan,item,visited);
             }
             return;
         }
         if(value.getClass().isArray()) {
-            if(!visited.add(value) || !reaches(value.getClass().getComponentType(),roles)) return;
-            for(int i=0;i<Array.getLength(value);i++) walk(definitions,roles,Array.get(value,i),visited);
+            if(!visited.add(value) || !plan.reaches(value.getClass().getComponentType())) return;
+            for(int i=0;i<Array.getLength(value);i++) walk(plan,Array.get(value,i),visited);
             return;
         }
         if(LEAF.get(value.getClass())) return;
         if(!visited.add(value)) return;
         try {
-            for(Definition definition:definitions) {
+            for(Definition definition:plan.definitions) {
                 if(!definition.role().isInstance(value)) continue;
                 if (isActive(definition,value) && !isBlankUnidentified(value)) materialize(definition,value);
             }
             for(var read:BeanReads.of(value.getClass())) {
                 // a property whose declared type cannot lead to a role (a table of plain facts) is not read, let alone walked
-                if(reaches(read.getter().getGenericReturnType(),roles)) walk(definitions,roles,read.access().get(value),visited);
+                if(plan.reaches(read.getter().getGenericReturnType())) walk(plan,read.access().get(value),visited);
             }
         } catch(ReflectiveOperationException | java.beans.IntrospectionException failure) {
             throw new IllegalStateException("ROLE_ENTITY_MAPPING_FAILED",failure);
         }
     }
 
-    private static final Map<List<Class<?>>,Map<Type,Boolean>> REACH=new java.util.concurrent.ConcurrentHashMap<>();
-    /** Whether a value declared as {@code type} can be, or hold anywhere below it, an instance of one of the role types. Memoized per role set. */
-    private static boolean reaches(Type type,List<Class<?>> roles) {
-        return REACH.computeIfAbsent(roles,k->new java.util.concurrent.ConcurrentHashMap<>())
-                .computeIfAbsent(type,t->reaches(t,roles,new HashSet<>()));
-    }
     /** Conservative by declared types: Object, interfaces, raw and unbound types may hold anything and count as reaching. */
     private static boolean reaches(Type type,List<Class<?>> roles,Set<Class<?>> seen) {
         if(type instanceof Class<?> c) {

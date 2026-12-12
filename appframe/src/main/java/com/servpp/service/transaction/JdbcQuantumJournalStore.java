@@ -357,6 +357,48 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         return findCurrentValue(connection, attributeId, objectId, true);
     }
 
+    private final java.util.concurrent.ConcurrentHashMap<Integer, String> lockManySql = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Reads and locks the existing positions among {@code positions} (pairs of attribute id and object id) with one
+     * statement per attribute instead of one per position; absent positions are simply missing from the result, and
+     * the caller opens them as {@link #findOrOpenForUpdate} does. Rows are locked in object id order.
+     *
+     * @return current value by {@code attributeId + '\u0000' + normalized object id}
+     */
+    public java.util.Map<String, BigDecimal> lockCurrentValues(List<String[]> positions) {
+        java.util.Map<String, List<String>> byAttribute = new java.util.LinkedHashMap<>();
+        for (String[] position : positions)
+            byAttribute.computeIfAbsent(position[0], key -> new ArrayList<>()).add(normalizeObjectId(position[1]));
+        try {
+            Optional<Connection> current = JdbcTransactionScope.currentConnection(dataSource);
+            if (current.isPresent()) return lockMany(current.get(), byAttribute);
+            return JdbcTransactionScope.execute(dataSource, connection -> lockMany(connection, byAttribute));
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot lock quantum attribute values", e);
+        }
+    }
+
+    private java.util.Map<String, BigDecimal> lockMany(Connection connection, java.util.Map<String, List<String>> byAttribute)
+            throws SQLException {
+        java.util.Map<String, BigDecimal> found = new java.util.HashMap<>();
+        for (var entry : byAttribute.entrySet()) {
+            List<String> ids = entry.getValue().stream().distinct().sorted().toList();
+            String sql = lockManySql.computeIfAbsent(ids.size(), count -> "select object_id, current_value from " + valueTable
+                    + " where attribute_id = ? and object_id in (" + String.join(", ", java.util.Collections.nCopies(count, "?"))
+                    + ") order by object_id for update");
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setString(1, entry.getKey());
+                for (int i = 0; i < ids.size(); i++) statement.setString(i + 2, ids.get(i));
+                try (ResultSet resultSet = statement.executeQuery()) {
+                    while (resultSet.next())
+                        found.put(entry.getKey() + '\u0000' + resultSet.getString(1), resultSet.getBigDecimal(2));
+                }
+            }
+        }
+        return found;
+    }
+
     public void executeInTransaction(Runnable action) {
         try {
             JdbcTransactionScope.execute(dataSource, connection -> {
@@ -852,7 +894,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         return dataSource;
     }
 
-    private static String normalizeObjectId(String objectId) {
+    static String normalizeObjectId(String objectId) {
         return objectId == null || objectId.isBlank() ? DEFAULT_OBJECT_ID : objectId.trim();
     }
 

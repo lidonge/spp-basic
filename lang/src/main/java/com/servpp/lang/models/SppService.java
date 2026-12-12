@@ -142,7 +142,13 @@ public class SppService extends SppClass{
                 + ", \"" + position + "\", " + getServiceParameterNamesLiteral() + ", "
                 + (getRequestSuffix() != null && !getRequestSuffix().isEmpty()) + ", Simple" + getName() + ".class);\n"
                 + "@Override public com.servpp.service.trace.TraceSite sppTraceSite() { return $sppTraceSite; }\n"
-                + "@Override public String sppTraceLevel() { return \"" + SppSourcePosition.escapeJava(level) + "\"; }\n";
+                + "@Override public String sppTraceLevel() { return \"" + SppSourcePosition.escapeJava(level) + "\"; }\n"
+                + rolePlanField();
+    }
+    private String rolePlanField() {
+        if (isCheckService() || roleBindings.isEmpty()) return "";
+        return "private static final com.servpp.service.runtime.MaterializedRolePerformers.Plan $sppRolePlan = com.servpp.service.runtime.MaterializedRolePerformers.plan(java.util.List.of("
+                + roleBindings.stream().map(this::roleDefinition).collect(Collectors.joining(", ")) + "));\n";
     }
 
     public SppSourcePosition sourceOf(Object statement) {
@@ -3346,9 +3352,8 @@ public class SppService extends SppClass{
     public String getRoleBindingCompletionStatement() {
         if (isCheckService() || roleBindings.isEmpty()) return "";
         String model = getBasePackage()+"."+getDomainName()+".model.";
-        var definitions = roleBindings.stream().map(this::roleDefinition).collect(Collectors.joining(", "));
         var roots = serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "));
-        return "        com.servpp.service.runtime.MaterializedRolePerformers.bind(java.util.List.of("+definitions+"), new Object[]{"+roots+"});";
+        return "        com.servpp.service.runtime.MaterializedRolePerformers.bind($sppRolePlan, new Object[]{"+roots+"});";
     }
     public String getBusinessNumberAssignmentStatement() {
         if (scopeItem == null) return "";
