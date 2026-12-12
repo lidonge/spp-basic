@@ -68,6 +68,7 @@ public class GeneratedRepositoryTablesTest {
 
     private static final String APP = """
             domain vault;
+            %3$s
             tables entities {
                 table PRODUCT(Product) { primarykey(Product.productId); index byName(Product.name); }
             }
@@ -107,7 +108,8 @@ public class GeneratedRepositoryTablesTest {
     private JdbcObjectRepository generate(boolean snapshotConcurrency) throws Exception {
         var input = temporary.newFolder().toPath();
         Files.writeString(input.resolve("vault.spp"), SPP);
-        Files.writeString(input.resolve("vault.app"), APP.formatted(platformKey, snapshotConcurrency ? "concurrency: snapshot;" : ""));
+        Files.writeString(input.resolve("vault.app"), APP.formatted(platformKey, snapshotConcurrency ? "concurrency: snapshot;" : "",
+                snapshotConcurrency ? "transactions { mode: LOCAL; resource: vaultResource; }" : ""));
         var output = temporary.newFolder().toPath().resolve("out");
         Main.run(new String[]{"generate", "--source", input.toString(), "--output", output.toString()});
         var classes = temporary.newFolder().toPath();
@@ -256,6 +258,8 @@ public class GeneratedRepositoryTablesTest {
         var stored = json.readTree(repository.getStore().find("Extension", CompositeObjectId.encode(List.of(id, "1"))).orElseThrow().payloadJson());
         assertEquals(stored.toString(), id, stored.path("trial").path("buyer").path("$sppStorageIdentity").path("id").asText());
         assertFalse(stored.toString(), stored.toString().contains("@storageIdentity"));
+        // a reference to a contract with a query service keeps its key only: no fact of the private performer
+        assertFalse(stored.toString(), stored.toString().contains("same@example.test"));
         // the private identity is metadata, never a business fact of the snapshot
         assertFalse(stored.toString(), stored.path("trial").path("buyer").has(platformKey));
     }
