@@ -1,43 +1,41 @@
 package com.servpp.service.transaction;
 
-import java.lang.reflect.InvocationTargetException;
+import java.util.Arrays;
+import java.util.List;
 
-/** Supplies failure facts; recovery and rethrow decisions remain in the source scene. */
+/**
+ * Failure facts of a scenario catch; recovery and rethrow decisions remain in the source scene. The generator writes
+ * the declared facts fields with typed setters (NGR S7): {@code code} always, {@code message}, {@code kind},
+ * {@code transactionOutcome} and {@code suppressedCodes} when the failure model declares them.
+ */
 public final class ScenarioFailures {
     private ScenarioFailures() { }
-    public static <T> T describe(Throwable failure,T facts) {
+
+    /** The failure code: the message, or the exception's simple name when there is none. */
+    public static String code(Throwable failure) {
+        return codeOf(failure);
+    }
+
+    public static String kind(Throwable failure) {
+        return failure.getClass().getName();
+    }
+
+    public static String transactionOutcome(Throwable failure) {
+        return TransactionOutcomes.outcome(failure).name();
+    }
+
+    public static List<String> suppressedCodes(Throwable failure) {
+        return Arrays.stream(failure.getSuppressed()).map(ScenarioFailures::codeOf).toList();
+    }
+
+    /** The catch target must hold a participant to describe the failure into. */
+    public static <T> T required(T facts) {
         if (facts == null) throw new IllegalStateException("SCENARIO_FAILURE_PARTICIPANT_REQUIRED");
-        String message=failure.getMessage();
-        if(message==null || message.isBlank()) { message=failure.getClass().getSimpleName(); }
-        write(facts,"Code",message,true);
-        write(facts,"Message",message,false);
-        write(facts,"Kind",failure.getClass().getName(),false);
-        write(facts,"TransactionOutcome",com.servpp.service.transaction.TransactionOutcomes.outcome(failure).name(),false);
-        writeSuppressedCodes(facts, failure);
         return facts;
     }
-    private static void writeSuppressedCodes(Object facts, Throwable failure) {
-        java.util.List<String> codes = java.util.Arrays.stream(failure.getSuppressed()).map(error -> {
-            String message = error.getMessage();
-            return message == null || message.isBlank() ? error.getClass().getSimpleName() : message;
-        }).toList();
-        try {
-            try { facts.getClass().getMethod("setSuppressedCodes", java.util.List.class).invoke(facts, codes); }
-            catch (NoSuchMethodException missingList) {
-                facts.getClass().getMethod("setSuppressedCodes", String[].class).invoke(facts, (Object) codes.toArray(String[]::new));
-            }
-        } catch (NoSuchMethodException absentOptionalField) {
-            // Existing failure roles need only code; this metadata is opt-in.
-        } catch (IllegalAccessException | InvocationTargetException bindingFailure) {
-            throw new IllegalStateException("SCENARIO_FAILURE_FACTS_BINDING_FAILED", bindingFailure);
-        }
-    }
-    private static void write(Object facts,String name,String value,boolean required) {
-        try { facts.getClass().getMethod("set"+name,String.class).invoke(facts,value); }
-        catch(NoSuchMethodException missing) {
-            if(required) { throw new IllegalStateException("SCENARIO_FAILURE_FACTS_REQUIRE_CODE",missing); }
-        } catch(IllegalAccessException | InvocationTargetException failure) {
-            throw new IllegalStateException("SCENARIO_FAILURE_FACTS_BINDING_FAILED",failure);
-        }
+
+    private static String codeOf(Throwable failure) {
+        String message = failure.getMessage();
+        return message == null || message.isBlank() ? failure.getClass().getSimpleName() : message;
     }
 }

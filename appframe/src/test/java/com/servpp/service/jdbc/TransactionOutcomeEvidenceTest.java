@@ -52,7 +52,7 @@ public class TransactionOutcomeEvidenceTest {
     }
     @Test public void postCommitCleanupFailureKeepsCommittedEvidenceThroughWrapping()throws Exception{
         var f=new Fixture();f.closeFail=true;var e=assertThrows(SQLException.class,()->JdbcTransactionScope.execute(f.source,c->{insert(c);return null;}));
-        assertEquals(COMMITTED,TransactionOutcomes.outcome(e));assertEquals(1,f.rows());var facts=ScenarioFailures.describe(new IllegalStateException("WRAPPED",e),new Facts());assertEquals("WRAPPED",facts.code);assertEquals("COMMITTED",facts.transactionOutcome);
+        assertEquals(COMMITTED,TransactionOutcomes.outcome(e));assertEquals(1,f.rows());var wrapped=new IllegalStateException("WRAPPED",e);assertEquals("WRAPPED",ScenarioFailures.code(wrapped));assertEquals("COMMITTED",ScenarioFailures.transactionOutcome(wrapped));
     }
     @Test public void runtimeCleanupFailureIsSuppressedAfterKnownRollback()throws Exception{
         var f=new Fixture();f.resetFail=true;var original=new IllegalStateException("BODY_FAILED");var e=assertThrows(IllegalStateException.class,()->JdbcTransactionScope.execute(f.source,c->{insert(c);throw original;}));
@@ -99,5 +99,4 @@ public class TransactionOutcomeEvidenceTest {
         assertSame(b, a.getCause());
     }
     private static final class EqualFailure extends RuntimeException{public boolean equals(Object o){return o instanceof EqualFailure;}public int hashCode(){return 0;}}
-    public static final class Facts{String code,transactionOutcome;public void setCode(String v){code=v;}public void setTransactionOutcome(String v){transactionOutcome=v;}}
 }

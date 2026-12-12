@@ -512,6 +512,22 @@ public final class TxEmit {
         return name;
     }
 
+    /** Writes the declared failure facts with typed setters (NGR S7: no reflective setter lookup at run time). */
+    static void appendFailureFacts(SppService self, StringBuilder java, TryBlock block, String failure, int indent) {
+        String facts = TxEmit.failureVariable(self, "$sppFacts");
+        String helper = "com.servpp.service.transaction.ScenarioFailures.";
+        TxEmit.indent(self, java, indent).append("var ").append(facts).append(" = ").append(helper).append("required(")
+                .append(NameUtil.getNameCall(block.getFailureTarget())).append(");\n");
+        var model = (com.servpp.lang.models.SppClass) block.getFailureModel();
+        String[][] fields = {{"code", "code"}, {"message", "code"}, {"kind", "kind"},
+                {"transactionOutcome", "transactionOutcome"}, {"suppressedCodes", "suppressedCodes"}};
+        for (String[] field : fields) {
+            if (model.getField(field[0]) == null) continue;
+            TxEmit.indent(self, java, indent).append(facts).append(".set").append(Character.toUpperCase(field[0].charAt(0)))
+                    .append(field[0].substring(1)).append("(").append(helper).append(field[1]).append("(").append(failure).append("));\n");
+        }
+    }
+
     public static void appendTry(SppService self, StringBuilder java, TryBlock block, int indent) {
         String original = TxEmit.failureVariable(self, "$sppCaught"), secondary = TxEmit.failureVariable(self, "$sppHandlerFailure");
         TxEmit.indent(self, java, indent).append("try {\n");
@@ -520,7 +536,7 @@ public final class TxEmit {
         }
         TxEmit.indent(self, java, indent).append("} catch (RuntimeException | Error ").append(original).append(") {\n");
         TxEmit.indent(self, java, indent + 4).append("try {\n");
-        TxEmit.indent(self, java, indent + 8).append("com.servpp.service.transaction.ScenarioFailures.describe(").append(original).append(", ").append(NameUtil.getNameCall(block.getFailureTarget())).append(");\n");
+        TxEmit.appendFailureFacts(self, java, block, original, indent + 8);
         self.caughtScenarioFailures.put(block.getFailureTarget(), original);
         try {
             for (var member : block.getCatchStatements()) {
