@@ -539,6 +539,12 @@ final class SpringProjectEmitter {
         return emitters.get(name);
     }
 
+    Set<String> sqlIdentifiers() {
+        var names = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        emitters.values().forEach(emitter -> emitter.collectIdentifiers(names));
+        return names;
+    }
+
     SpringDomainEmitter.Table fixtureTable(String name) {
         var tables = emitters.values().stream().map(domain -> domain.fixtureTable(name)).filter(java.util.Objects::nonNull).toList();
         return tables.size() == 1 ? tables.getFirst() : null;

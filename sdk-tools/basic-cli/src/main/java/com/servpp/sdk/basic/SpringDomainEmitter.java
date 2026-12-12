@@ -2189,6 +2189,9 @@ final class SpringDomainEmitter {
         String invocation = service + ".getObject()."
                 + identifier(provider.getFuncName()) + "(" + String.join(", ", parameters) + ");";
         if (hasProviderFakes() && !quantum) {
+            // No fake and no locally deployed provider bean: fail loudly instead of resolving nothing.
+            invocation = invocation.replace(service + ".getObject().", service + ".getIfAvailable(() -> { throw new IllegalStateException(\"Unfaked cross-domain call "
+                    + target + " from " + domain.getName() + ": no fake and no locally deployed provider\"); }).");
             line(java, 3, "var $override = $providerOverrides.getIfAvailable();");
             line(java, 3, "if ($override == null || !$override.invoke(" + quote(domain.getName()) + ", " + quote(target)
                     + ", $work.identities(), " + (kind == query) + ", java.util.List.of(" + String.join(", ", fakeArguments) + "))) {");
@@ -2304,7 +2307,7 @@ final class SpringDomainEmitter {
         line(java, 1, "}");
     }
 
-    private record BoundQuery(int argument, String member, SppLocalVar target, String namespace, String mapper) { }
+    private record BoundQuery(int argument, String member, SppLocalVar target, String namespace, java.util.function.Function<Set<String>, String> mapper) { }
 
     private List<BoundQuery> boundQueries(SppService service) throws CompilationException {
         String name = service.getFuncName();
@@ -2340,7 +2343,8 @@ final class SpringDomainEmitter {
         for (var queries : boundQueries.values()) {
             for (var query : queries) {
                 String file = query.namespace().substring(query.namespace().lastIndexOf('.') + 1);
-                project.resource(project.mapperDirectory(domain.getName()) + "custom/" + file + ".xml", query.mapper());
+                project.resource(project.mapperDirectory(domain.getName()) + "custom/" + file + ".xml",
+                        query.mapper().apply(project.sqlIdentifiers()));
             }
         }
         var java = new StringBuilder();
@@ -4335,6 +4339,14 @@ final class SpringDomainEmitter {
 
     Table fixtureTable(String name) {
         return tables.get(name);
+    }
+
+    /** Bare names of this domain's generated tables and columns. */
+    void collectIdentifiers(Set<String> out) {
+        for (var table : tables.values()) {
+            out.add(table.name().replace("\"", ""));
+            for (var column : table.columns()) out.add(column.name().replace("\"", ""));
+        }
     }
 
     SppService unitService(String name) {

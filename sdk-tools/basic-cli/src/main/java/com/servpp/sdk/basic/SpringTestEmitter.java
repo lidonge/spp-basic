@@ -323,6 +323,9 @@ final class SpringTestEmitter {
             if (keyed) seedRow(java, table, facts, List.of(), fake, true);
             if (keyed && !project.isLocalProvider(parts[0], parts[1])) return;
         }
+        if (target != null && !domain.getName().equals(parts[0]) && target.unitService(parts[1]) != null
+                && target.unitService(parts[1]).isDeclaredQuantumService() && !project.isLocalProvider(parts[0], parts[1]))
+            return; // the unified quantum store performs the transfer itself on the seeded rows; there is no provider call to replace
         if (target == null || domain.getName().equals(parts[0]) || target.unitService(parts[1]) == null
                 || !project.isLocalProvider(parts[0], parts[1]))
             throw limitation(fake, "unknown cross-domain fake " + qualified);
@@ -336,9 +339,11 @@ final class SpringTestEmitter {
     private int emitUnit(StringBuilder java, TestContext test, int count) throws IOException, CompilationException {
         String name = localName(test.qualified());
         var service = emitter.unitService(name);
-        if (service == null || service.hasLocalServiceBinding() || service.isDeclaredQuantumService()
+        boolean quantumUnit = service != null && service.isDeclaredQuantumService() && !service.hasLocalServiceBinding()
+                && emitter.unitOwner(service) != null && project.hasTransfers();
+        if (service == null || !quantumUnit && (service.hasLocalServiceBinding() || service.isDeclaredQuantumService()
                 || !Set.of(ServiceType.check, ServiceType.calculate).contains(service.getServiceType())
-                && !(service.isImplicitParticipantCrud() && service.getServiceType() == ServiceType.update))
+                && !(service.isImplicitParticipantCrud() && service.getServiceType() == ServiceType.update)))
             throw limitation(test, "unit dispatch for " + name);
         var formals = service.getServiceBody().getSppLocalVarList();
         for (var formal : formals) {
@@ -409,6 +414,23 @@ final class SpringTestEmitter {
                     + ".class);");
             args.add(variable);
         }
+        boolean quantumUnit = service.isDeclaredQuantumService();
+        if (quantumUnit) {
+            // A quantum update runs against stored rows: seed each stored participant, giving every quantum fact that the
+            // test does not state ample room so the bounds do not decide the transfer under test.
+            for (var parameter : parameters) {
+                var table = project.fixtureTable(parameter.getName());
+                if (table == null) table = tables.get(parameter.getName());
+                if (table == null || table.keys().isEmpty()) continue;
+                var facts = json.createObjectNode();
+                if (bodies.get(parameter.getName()) instanceof com.fasterxml.jackson.databind.node.ObjectNode given) facts.setAll(given);
+                for (var column : table.columns())
+                    if (column.field().isQuantum() && !facts.has(column.property())) facts.put(column.property(), 1_000_000_000L);
+                seedRow(javaCase, table, facts, List.of(), test, true);
+            }
+            line(javaCase, 2, "long journalStart = db.queryForObject(" + quote("SELECT COALESCE(MAX(\"ID\"), 0) FROM "
+                    + SpringProjectEmitter.JOURNAL) + ", Long.class);");
+        }
         boolean needsWork = emitter.unitNeedsWork(service);
         if (needsWork) line(javaCase, 2, "var work = new " + project.basePackage() + ".UnitOfWork();");
         String arguments = String.join(", ", args);
@@ -420,7 +442,10 @@ final class SpringTestEmitter {
         String invoke = unit + "." + service.getFuncName() + "("
                 + (arguments.isEmpty() && !prefix.isEmpty() ? prefix.substring(0, prefix.length() - 2) : prefix + arguments)
                 + ")";
-        if (service.isImplicitParticipantCrud()) {
+        if (quantumUnit) {
+            invoke = "new org.springframework.transaction.support.TransactionTemplate(tx).executeWithoutResult(status -> " + unit + "."
+                    + service.getFuncName() + "(" + arguments + ", null, null, null, null))";
+        } else if (service.isImplicitParticipantCrud()) {
             invoke = "new org.springframework.transaction.support.TransactionTemplate(tx).executeWithoutResult(status -> " + unit + "."
                     + service.getFuncName() + "(work, true, "
                     + arguments + "))";
@@ -438,6 +463,7 @@ final class SpringTestEmitter {
                         line(javaCase, 2, "assertEquals(" + quote(rejected.ID().getText()) + ", rejected.getMessage());");
                 }
                 case CompareContext comparison when comparison.reference().key() != null -> compare(javaCase, comparison, false);
+                case TransferContext transfer when quantumUnit -> emitTransferAssertion(javaCase, transfer);
                 default -> throw limitation(step, "unit test statement " + step.getStart().getText());
             }
         }
