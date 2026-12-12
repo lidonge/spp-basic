@@ -532,11 +532,10 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     @Override
-    public <T> List<T> findWhere(String objectType, List<RepositoryPredicate> predicates, int limit,
-                                 boolean locked, Class<T> type) {
-        if (!mapped(objectType)) return ObjectRepository.super.findWhere(objectType, predicates, limit, locked, type);
-        if (locked) verifyWriteTransaction();
-        return ops(objectType).rowsWhere(store.getTableName(), predicates, limit, locked)
+    public <T> List<T> findWhere(String objectType, TableQuery query, Object[] bound, Class<T> type) {
+        var table = ops(objectType);
+        if (query.locked()) verifyWriteTransaction();
+        return table.rowsWhere(store.getTableName(), query, bound)
                 .stream().map(row -> materialize(objectType, row, type)).toList();
     }
 

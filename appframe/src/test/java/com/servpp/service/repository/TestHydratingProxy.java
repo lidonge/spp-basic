@@ -427,7 +427,7 @@ public final class TestHydratingProxy {
             }
             com.servpp.service.runtime.ParticipantIdentity.confirm(target, row != null);
             if (row != null) applyParticipant(rule, target, row, null);
-            else if (predicates.isPresent()) repositorySupplier.get().prepareUnidentifiedParticipant(rule.objectType(), target);
+            else if (predicates != null) repositorySupplier.get().prepareUnidentifiedParticipant(rule.objectType(), target);
         }
 
         private static void hydrateQueryCollection(List<?> collection, List<?> rows) {
@@ -708,105 +708,12 @@ public final class TestHydratingProxy {
             return projectRows(rule, rows, valueType);
         }
 
-        private List<?> queryRows(HydrationRule rule, Optional<List<RepositoryPredicate>> bound, Class<?> valueType) {
-            if (bound.isEmpty()) {
-                ExecutionTrace.query(rule.objectType(), List.of(), 0);
-                return List.of();
-            }
-            var predicates = bound.orElseThrow();
-            var rows = repositorySupplier.get().findWhere(rule.objectType(), predicates, rule.limit(),
-                    rule.readLocked(), rule.readType(valueType));
-            if (ExecutionTrace.enabled()) {
-                var keys = predicates.stream().flatMap(predicate -> predicate.values().stream()).toList();
-                ExecutionTrace.query(rule.objectType(), keys, rows.size());
-            }
-            return projectRows(rule, rows, valueType);
+        /** Query-form reads are generated code (their SQL is emitted per rule); this fixture runs the keyed reads only. */
+        private List<?> queryRows(HydrationRule rule, Object bound, Class<?> valueType) {
+            throw new UnsupportedOperationException("QUERY_FORM_READS_ARE_GENERATED: " + rule.methodName());
         }
 
-        private static Optional<List<RepositoryPredicate>> queryPredicates(HydrationRule rule, Object[] args) {
-            List<RepositoryPredicate> result = new ArrayList<>();
-            List<String> tuplePaths = new ArrayList<>();
-            List<Object> tupleValues = new ArrayList<>();
-            RepositoryPredicate.Condition tupleCondition = null;
-            for (var target : rule.keyTargets()) {
-                var condition = target.condition();
-                String column = target.repositoryObjectIdPath();
-                if (condition == RepositoryPredicate.Condition.IN) {
-                    var values = membershipValues(queryArgument(args, target), target.blankKey());
-                    if (values.isEmpty()) return Optional.empty();
-                    result.add(new RepositoryPredicate(condition, List.of(column), values));
-                    continue;
-                }
-                Object value;
-                var rewrite = rule.keyRewrites().get(column);
-                if (rewrite == null) {
-                    value = boundQueryValue(args, target);
-                } else {
-                    try {
-                        value = rewrite.resolve(path -> {
-                            var original = rule.keyTargets().stream()
-                                    .filter(key -> path.equals(key.repositoryObjectIdPath())).findFirst().orElseThrow();
-                            Object resolved = boundQueryValue(args, original);
-                            if (resolved == null) throw new MissingQueryValue();
-                            return (String) resolved;
-                        });
-                    } catch (MissingQueryValue missing) {
-                        return Optional.empty();
-                    }
-                    if (value instanceof String text && text.isBlank()) return Optional.empty();
-                }
-                if (value == null) return Optional.empty();
-                if (target.tuple()) {
-                    tuplePaths.add(column);
-                    tupleValues.add(value);
-                    tupleCondition = condition;
-                } else {
-                    result.add(new RepositoryPredicate(condition, List.of(column), List.of(value), rule.descending() && condition.range()));
-                }
-            }
-            if (tupleCondition != null) result.add(new RepositoryPredicate(tupleCondition, tuplePaths, tupleValues, rule.descending()));
-            return Optional.of(result);
-        }
-
-        private static final class MissingQueryValue extends RuntimeException { }
-
-        private static Object boundQueryValue(Object[] args, HydrationRule.KeyTarget target) {
-            if (target.constantTerm()) return target.constant();
-            Object source = querySource(args, target);
-            if (source == null) return null;
-            String path = target.objectIdPath();
-            Object value = "@value".equals(path) ? source : readPath(source, path);
-            return queryValue(value, target.blankKey(), BlankReadKeys.contains(source, path));
-        }
-
-        private static Object queryArgument(Object[] args, HydrationRule.KeyTarget target) {
-            Object source = querySource(args, target);
-            return source == null || "@value".equals(target.objectIdPath()) ? source : readPath(source, target.objectIdPath());
-        }
-
-        private static Object querySource(Object[] args, HydrationRule.KeyTarget target) {
-            int index = target.argumentIndex();
-            return args == null || index < 0 || index >= args.length ? null : args[index];
-        }
-
-        private static List<Object> membershipValues(Object source, BlankKey blankKey) {
-            if (source == null) return List.of();
-            var values = new java.util.LinkedHashSet<Object>();
-            if (source instanceof Iterable<?> collection) {
-                for (Object value : collection) values.add(queryValue(value, blankKey, false));
-            } else if (source.getClass().isArray()) {
-                for (int i = 0; i < Array.getLength(source); i++) values.add(queryValue(Array.get(source, i), blankKey, false));
-            } else {
-                throw new IllegalArgumentException("QUERY_IN_ARGUMENT");
-            }
-            values.remove(null);
-            return List.copyOf(values);
-        }
-
-        private static Object queryValue(Object value, BlankKey blankKey, boolean explicitBlank) {
-            if (blankKey != null && blankKey.matches(value)) return blankKey.canonical();
-            return value instanceof CharSequence text && text.toString().isBlank() && !explicitBlank ? null : value;
-        }
+        private static Object queryPredicates(HydrationRule rule, Object[] args) { return null; }
 
         private List<?> projectRows(HydrationRule rule, List<?> rows, Class<?> valueType) {
             if (rule.resultProjection() == null) return rows;

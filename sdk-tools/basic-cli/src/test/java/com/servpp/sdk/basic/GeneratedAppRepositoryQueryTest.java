@@ -3,7 +3,7 @@ package com.servpp.sdk.basic;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Service;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.repository.RepositoryPredicate.Condition;
+import com.servpp.service.repository.RepositoryHydratingServiceProxy.HydrationRule.Condition;
 import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
 import com.servpp.service.server.DefaultServiceContainer;
 
@@ -34,6 +34,8 @@ public class GeneratedAppRepositoryQueryTest {
                 Role Selection short selection { String[] groups; }
                 atomic query membership(String[] groups, Entry[]);
                 atomic query bestBids(Cursor, Entry[]);
+                atomic query tuplePage(Cursor, Entry[]);
+                readonly Scenario readTuple(Cursor, Entry[]) { tuplePage; }
                 readonly Scenario readBids(Cursor, Entry[]) { bestBids; }
                 readonly Scenario readPage(Cursor, Entry[]) { page; }
                 readonly Scenario readMembership(Selection, Entry[]) { membership(selection.groups, rows); }
@@ -51,6 +53,7 @@ public class GeneratedAppRepositoryQueryTest {
                         first 2 using records page;
                     repository rows where (groupCode == start.groupCode and price >= start.sequence)
                         first 2 descending using records bestBids;
+                    repository rows where ((groupCode, sequence) > (start.groupCode, start.sequence)) first 3 using records tuplePage;
                     repository rows where (groupCode in groups) first 3 using records membership;
                 } }
                 """);
@@ -113,6 +116,8 @@ public class GeneratedAppRepositoryQueryTest {
             generated.register(services, service(loader, "ReadBids"));
             generated.register(services, service(loader, "ReadPage"));
             generated.register(services, service(loader, "Membership"));
+            generated.register(services, service(loader, "TuplePage"));
+            generated.register(services, service(loader, "ReadTuple"));
             generated.register(services, service(loader, "ReadMembership"));
 
             var pageType = loader.loadClass("com.servpp.generated.records.model.ReadPageRequest");
@@ -134,6 +139,15 @@ public class GeneratedAppRepositoryQueryTest {
             assertEquals(2, bidRows.size());
             assertEquals("second", label.invoke(bidRows.getFirst()));
             assertEquals("fourth", label.invoke(bidRows.getLast()));
+            var tupleType = loader.loadClass("com.servpp.generated.records.model.ReadTupleRequest");
+            var tupleRequest = tupleType.getConstructor().newInstance();
+            tupleType.getMethod("setStart", cursorClass).invoke(tupleRequest, cursor);
+            tupleType.getMethod("setRows", List.class).invoke(tupleRequest, new ArrayList<>());
+            runtime.executeGeneratedService("readTuple", tupleRequest);
+            var tupleRows = (List<?>) tupleType.getMethod("getRows").invoke(tupleRequest);
+            assertEquals(List.of("second", "third", "fourth"), tupleRows.stream().map(row -> {
+                try { return label.invoke(row); } catch (ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
+            }).toList());
             cursorClass.getMethod("setGroupCode", String.class).invoke(cursor, "  ");
             runtime.executeGeneratedService("readPage", request);
             assertTrue(rows.isEmpty());

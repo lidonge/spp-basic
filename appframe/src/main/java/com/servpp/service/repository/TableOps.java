@@ -58,6 +58,12 @@ public abstract class TableOps {
         return this;
     }
 
+    /** The emitted select of the table up to its where clause (the snapshot table stands as {@link #SNAPSHOT_TABLE}). */
+    protected abstract String selectHead();
+
+    /** The emitted order-by clause of the key columns (empty for a table without keys). */
+    protected abstract String orderBy();
+
     /** The emitted selects of the fixed shapes: by primary key, by primary key for update, all rows (key order). */
     protected abstract String[] selects();
 
@@ -157,21 +163,26 @@ public abstract class TableOps {
     }
 
     public final Optional<String> columnForPath(String keyPath) {
+        return columnFor(keyPath, businessType(), owners(), columns(), normalizedColumns());
+    }
+
+    /** The column a key path of a table names (the generator resolves query paths with it too). */
+    public static Optional<String> columnFor(String keyPath, String businessType, Owner[] owners, String[] columns, String[] normalizedColumns) {
         if (keyPath.equals("@storageIdentity") || keyPath.endsWith(".@storageIdentity")) {
             String prefix = keyPath.substring(0, keyPath.length() - "@storageIdentity".length()).replace('.', '_');
             var matches = new java.util.LinkedHashSet<String>();
-            for (var owner : owners()) {
-                if (prefix.isEmpty() && !owner.type().equals(businessType())) continue;
+            for (var owner : owners) {
+                if (prefix.isEmpty() && !owner.type().equals(businessType)) continue;
                 String candidate = normalized(prefix + owner.primaryKey());
-                for (int i = 0; i < columns().length; i++)
-                    if (normalizedColumns()[i].equals(candidate)) matches.add(columns()[i]);
+                for (int i = 0; i < columns.length; i++)
+                    if (normalizedColumns[i].equals(candidate)) matches.add(columns[i]);
             }
             if (matches.size() == 1) return Optional.of(matches.iterator().next());
             if (matches.size() > 1) throw new IllegalStateException("PERSISTENCE_QUERY_IDENTITY_COLUMN_AMBIGUOUS");
         }
         String normalizedPath = normalized(keyPath);
-        for (int i = 0; i < columns().length; i++)
-            if (normalizedColumns()[i].equals(normalizedPath)) return Optional.of(columns()[i]);
+        for (int i = 0; i < columns.length; i++)
+            if (normalizedColumns[i].equals(normalizedPath)) return Optional.of(columns[i]);
         return Optional.empty();
     }
 
@@ -210,23 +221,19 @@ public abstract class TableOps {
     }
 
     public final List<Row> rows(String snapshotTable, List<String> paths, List<?> values, boolean locked, String uniqueRejection) {
-        var conditions = new ArrayList<String>();
+        var conditions = new StringBuilder();
         var parameters = new ArrayList<Object>();
         for (int i = 0; i < paths.size(); i++) {
             String column = predicateColumn(paths.get(i));
-            if (values.get(i) == ObjectRepository.NullPredicate.IS_NULL) conditions.add(column + " is null");
+            conditions.append(i == 0 ? " where " : " and ");
+            if (values.get(i) == ObjectRepository.NullPredicate.IS_NULL) conditions.append(column).append(" is null");
             else {
-                conditions.add(column + " = ?");
+                conditions.append(column).append(" = ?");
                 parameters.add(columnValue(paths.get(i), RowValues.query(values.get(i))));
             }
         }
-        try {
-            return read(connection -> selectRows(connection, snapshotTable, conditions, parameters,
-                    java.util.Arrays.stream(keys()).map(key -> new RepositoryPredicate.Order(key, false)).toList(),
-                    0, locked, uniqueRejection));
-        } catch (SQLException failure) {
-            throw new IllegalStateException("Cannot query APP DDL table " + name(), failure);
-        }
+        String sql = (selectHead() + conditions + orderBy() + (locked ? " for update" : "")).replace(SNAPSHOT_TABLE, snapshotTable);
+        return select(sql, parameters, 0, uniqueRejection);
     }
 
     /** The row of a primary key (the key values in key order), read with the emitted select of that shape. */
@@ -249,125 +256,39 @@ public abstract class TableOps {
         }
     }
 
-    private static final int MAX_IN_VALUES = 1000;
-    private record Candidate(Row row, List<RepositoryPredicate> predicates) { }
+    private record Candidate(Row row, Object[] terms) { }
 
-    public final List<Row> rowsWhere(String snapshotTable, List<RepositoryPredicate> predicates, int limit, boolean locked) {
-        if (predicates.stream().anyMatch(predicate -> predicate.values().isEmpty())) return List.of();
-        var orderByColumn = new LinkedHashMap<String, RepositoryPredicate.Order>();
-        for (var term : RepositoryPredicate.rangeOrder(predicates)) {
-            String column = columnForPath(term.path()).orElseThrow();
-            orderByColumn.put(column, new RepositoryPredicate.Order(column, term.descending()));
-        }
-        for (String key : keys()) orderByColumn.putIfAbsent(key, new RepositoryPredicate.Order(key, false));
-        var order = List.copyOf(orderByColumn.values());
-        var batches = predicateBatches(predicates);
+    /** Runs a generated query with the terms its service binder produced. */
+    public final List<Row> rowsWhere(String snapshotTable, TableQuery query, Object[] bound) {
+        String[] sql = query.sql(snapshotTable);
+        var batches = query.batches(bound);
+        int limit = query.limit();
         try {
             return read(connection -> {
-                if (batches.size() == 1 && (!locked || limit == 0))
-                    return selectWhere(connection, snapshotTable, batches.getFirst(), order, limit, locked, null);
+                if (batches.size() == 1 && (!query.locked() || limit == 0)) {
+                    var terms = batches.getFirst();
+                    return selectRows(connection, query.sql(query.locked() ? sql[1] : sql[0], terms), query.parameters(terms), limit, null);
+                }
                 // A split or limited locked read selects candidates first. Recheck each row under its lock.
                 var candidates = new LinkedHashMap<String, Candidate>();
-                var comparator = rowOrder(order);
-                for (var batch : batches) {
-                    var selected = selectWhere(connection, snapshotTable, batch, order, limit, false, null);
-                    for (var row : selected) candidates.putIfAbsent(row.id(), new Candidate(row, batch));
-                }
-                var selected = candidates.values().stream().sorted(Comparator.comparing(Candidate::row, comparator));
+                for (var terms : batches)
+                    for (var row : selectRows(connection, query.sql(sql[0], terms), query.parameters(terms), limit, null))
+                        candidates.putIfAbsent(row.id(), new Candidate(row, terms));
+                var selected = candidates.values().stream().sorted(Comparator.comparing(Candidate::row, query::compareRows));
                 var limited = (limit > 0 ? selected.limit(limit) : selected).toList();
-                if (!locked) return limited.stream().map(Candidate::row).toList();
+                if (!query.locked()) return limited.stream().map(Candidate::row).toList();
                 var result = new ArrayList<Row>();
-                for (var candidate : limited)
-                    result.addAll(selectWhere(connection, snapshotTable, candidate.predicates(), order, 0, true, candidate.row()));
-                result.sort(comparator);
+                for (var candidate : limited) {
+                    var parameters = query.parameters(candidate.terms());
+                    for (String key : keys()) parameters.add(candidate.row().columns().get(key));
+                    result.addAll(selectRows(connection, query.sql(sql[2], candidate.terms()), parameters, 0, null));
+                }
+                result.sort(query::compareRows);
                 return List.copyOf(result);
             });
         } catch (SQLException failure) {
             throw new IllegalStateException("Cannot query APP DDL table " + name(), failure);
         }
-    }
-
-    private static List<List<RepositoryPredicate>> predicateBatches(List<RepositoryPredicate> predicates) {
-        for (int index = 0; index < predicates.size(); index++) {
-            var predicate = predicates.get(index);
-            if (predicate.condition() != RepositoryPredicate.Condition.IN || predicate.values().size() <= MAX_IN_VALUES) continue;
-            var batches = new ArrayList<List<RepositoryPredicate>>();
-            for (int start = 0; start < predicate.values().size();) {
-                int end = start + Math.min(MAX_IN_VALUES, predicate.values().size() - start);
-                var batch = new ArrayList<>(predicates);
-                batch.set(index, new RepositoryPredicate(predicate.condition(), predicate.paths(),
-                        predicate.values().subList(start, end)));
-                batches.add(batch);
-                start = end;
-            }
-            return batches;
-        }
-        return List.of(predicates);
-    }
-
-    private static Comparator<Row> rowOrder(List<RepositoryPredicate.Order> columns) {
-        return (left, right) -> {
-            for (var column : columns) {
-                int comparison = column.compareValues(left.columns().get(column.path()), right.columns().get(column.path()));
-                if (comparison != 0) return comparison;
-            }
-            return 0;
-        };
-    }
-
-    private List<Row> selectWhere(Connection connection, String snapshotTable, List<RepositoryPredicate> predicates,
-                                  List<RepositoryPredicate.Order> order, int limit, boolean locked, Row candidate) throws SQLException {
-        var conditions = new ArrayList<String>();
-        var parameters = new ArrayList<Object>();
-        for (var predicate : predicates) {
-            var columns = predicate.paths().stream().map(this::predicateColumn).toList();
-            var values = predicate.values().stream().map(RowValues::query).toList();
-            String first = columns.getFirst();
-            switch (predicate.condition()) {
-                case EQ -> {
-                    conditions.add(first + " = ?");
-                    parameters.add(values.getFirst());
-                }
-                case IN -> {
-                    conditions.add(first + " in (" + String.join(", ", Collections.nCopies(values.size(), "?")) + ")");
-                    parameters.addAll(values);
-                }
-                case GT, GE, LT, LE -> conditions.add(rangeSql(columns, values, predicate.condition(), 0, parameters));
-            }
-        }
-        if (candidate != null) {
-            for (String key : keys()) {
-                conditions.add("p." + identifier(key) + " = ?");
-                parameters.add(candidate.columns().get(key));
-            }
-        }
-        return selectRows(connection, snapshotTable, conditions, parameters, order, limit, locked, null);
-    }
-
-    private static String rangeSql(List<String> columns, List<?> values, RepositoryPredicate.Condition condition,
-                                   int index, List<Object> parameters) {
-        String column = columns.get(index);
-        Object value = values.get(index);
-        String strict = condition == RepositoryPredicate.Condition.GT || condition == RepositoryPredicate.Condition.GE ? ">" : "<";
-        parameters.add(value);
-        if (index == columns.size() - 1) {
-            String inclusive = condition == RepositoryPredicate.Condition.GE || condition == RepositoryPredicate.Condition.LE ? "=" : "";
-            return column + " " + strict + inclusive + " ?";
-        }
-        parameters.add(value);
-        return "(" + column + " " + strict + " ? or (" + column + " = ? and "
-                + rangeSql(columns, values, condition, index + 1, parameters) + "))";
-    }
-
-    private record SelectShape(String snapshotTable, List<String> conditions, List<RepositoryPredicate.Order> order,
-                               int limit, boolean locked) { }
-    private final java.util.concurrent.ConcurrentHashMap<SelectShape, String> selectSql = new java.util.concurrent.ConcurrentHashMap<>();
-
-    private List<Row> selectRows(Connection connection, String snapshotTable, List<String> conditions, List<Object> predicateValues,
-                                 List<RepositoryPredicate.Order> order, int limit, boolean locked, String uniqueRejection) throws SQLException {
-        String sql = selectSql.computeIfAbsent(new SelectShape(snapshotTable, List.copyOf(conditions), List.copyOf(order), limit, locked),
-                shape -> selectSql(name(), columns(), keys(), versioned(), role(), snapshotTable, conditions, order, limit, locked));
-        return selectRows(connection, sql, predicateValues, limit, uniqueRejection);
     }
 
     private List<Row> selectRows(Connection connection, String sql, List<Object> predicateValues, int limit,
@@ -404,37 +325,6 @@ public abstract class TableOps {
             }
             return result;
         }
-    }
-
-    /**
-     * The select of one query shape of a table. The generator calls it to emit the fixed shapes as constants
-     * ({@link #selects()}); the predicate shapes of repository queries still render here, once per shape.
-     */
-    public static String selectSql(String name, String[] columns, String[] keys, boolean versioned, Role role, String snapshotTable,
-                                   List<String> conditions, List<RepositoryPredicate.Order> order, int limit, boolean locked) {
-        var projections = new ArrayList<String>();
-        if (role != null && !role.performerTable().isBlank()) {
-            for (String slot : role.slots())
-                projections.add("(select link.performer_key from " + identifier(role.performerTable())
-                        + " link where link.role_type=? and link.performer_type=? and link.role_id=p."
-                        + identifier(role.primaryKey()) + ") as " + identifier("link_" + slot));
-        }
-        var keyCasts = java.util.Arrays.stream(keys).map(key -> "cast(p." + identifier(key) + " as varchar)").toList();
-        String match = keyCasts.isEmpty() ? "1 = 0" : keyCasts.size() == 1 ? "s.object_id = " + keyCasts.get(0)
-                : "s.composite_key = " + keyCasts.stream().map(key -> "replace(replace(" + key + ",'%','%25'),'|','%7C')")
-                .collect(java.util.stream.Collectors.joining(" || '|' || "));
-        String orderSql = order.isEmpty() ? "" : " order by " + order.stream()
-                .map(column -> "p." + identifier(column.path()) + (column.descending() ? " desc" : ""))
-                .collect(java.util.stream.Collectors.joining(", "));
-        String revision = versioned ? ", p." + VERSION_COLUMN
-                : ", (select s.revision_token from " + snapshotTable + " s where s.object_type = ? and " + match + ")";
-        var projected = new ArrayList<String>();
-        for (String column : columns) projected.add("p." + identifier(column));
-        return "select " + String.join(", ", projected) + (projections.isEmpty() ? "" : ", " + String.join(", ", projections))
-                + revision + " from " + identifier(name) + " p"
-                + (conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions))
-                + orderSql + (limit > 0 ? " fetch first " + limit + " rows only" : "")
-                + (locked ? " for update" : "");
     }
 
     /** A new instance of another domain's view of this business type, or null when {@code type} is not one. */

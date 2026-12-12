@@ -1,6 +1,6 @@
 package com.servpp.service.runtime;
 
-import com.servpp.service.repository.RepositoryPredicate.Condition;
+import com.servpp.service.repository.RepositoryHydratingServiceProxy.HydrationRule.Condition;
 
 public record RepositoryQueryKeyPlan(int argumentIndex,
                                      String argumentTypeName,
