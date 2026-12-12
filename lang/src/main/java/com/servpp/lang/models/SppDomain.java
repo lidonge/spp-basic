@@ -555,12 +555,29 @@ public class SppDomain {
                 : getRuleBlock().getCollectionBindings().get(field.getParent().getName() + "." + field.getName());
     }
 
-    private static final String LADDER_IMPLEMENTATION = "spp.lib.SteppedOrderedMap";
-    private static final String QUEUE_IMPLEMENTATION = "spp.lib.MonotonicFifoRing";
+    /** Examples for messages only: the compiler selects the hot book by capability, never by class name. */
+    private static final String LADDER_EXAMPLE = "spp.lib.SteppedOrderedMap";
+    private static final String QUEUE_EXAMPLE = "spp.lib.MonotonicFifoRing";
 
     /**
-     * The hosted lane stores a collection bound to the ordered-ladder library class, whose elements each hold a collection
-     * bound to the FIFO ring class, as per-level rings of record words (the static book). The geometry comes from the
+     * True when the bound class is on the compiler classpath and implements the hot-book capability marker
+     * ({@link spp.lib.HotBookCapability}). A class the compiler cannot load simply has no hot-book capability.
+     */
+    private static boolean hasCapability(String implementation, Class<? extends spp.lib.HotBookCapability> capability) {
+        for (var loader : new ClassLoader[] {Thread.currentThread().getContextClassLoader(), SppDomain.class.getClassLoader()}) {
+            if (loader == null) continue;
+            try {
+                return capability.isAssignableFrom(Class.forName(implementation, false, loader));
+            } catch (ClassNotFoundException | LinkageError absent) {
+                // try the next loader
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The hosted lane stores a collection bound to a class with the {@code HotBookCapability.Ladder} capability, whose elements
+     * each hold a collection bound to a class with the {@code HotBookCapability.Queue} capability, as per-level rings of record words (the static book). The geometry comes from the
      * binding parameters: step, low and slots of the ladder, capacity of the ring, and layout.* hints on the ring binding
      * (layoutCold, layoutColdArrays, ...), which become the generator's internal hosted.book.* settings. An explicit hosted.book.*
      * key in APP is an error: the bindings are the only way to describe the book.
@@ -573,8 +590,8 @@ public class SppDomain {
             for (var key : settings.keySet())
                 if (key.startsWith("hosted.book.")) {
                     errors.add("APP setting " + key + " is no longer a key: the hosted book comes from collection bindings "
-                            + "(bind X.f implementation \"" + LADDER_IMPLEMENTATION + "\" with step, low, slots and bind Y.g implementation \""
-                            + QUEUE_IMPLEMENTATION + "\" with capacity and layoutXxx hints); see docs/reference/app-collection-bindings.md");
+                            + "(bind X.f implementation \"" + LADDER_EXAMPLE + "\" with step, low, slots and bind Y.g implementation \""
+                            + QUEUE_EXAMPLE + "\" with capacity and layoutXxx hints); see docs/reference/app-collection-bindings.md");
                     return;
                 }
         }
@@ -582,7 +599,7 @@ public class SppDomain {
         if (bindings.isEmpty()) return;
         java.util.Map<String, String> ladder = null;
         for (var entry : bindings.entrySet()) {
-            if (!entry.getValue().implementation().equals(LADDER_IMPLEMENTATION)) continue;
+            if (!hasCapability(entry.getValue().implementation(), spp.lib.HotBookCapability.Ladder.class)) continue;
             var params = entry.getValue().params();
             if (ladder != null && !ladder.equals(params))
                 errors.add("Bound ladders must share step, low and slots: " + entry.getKey());
@@ -592,7 +609,7 @@ public class SppDomain {
         String items = null;
         java.util.Map<String, String> queue = null;
         for (var entry : bindings.entrySet())
-            if (entry.getValue().implementation().equals(QUEUE_IMPLEMENTATION)) { items = entry.getKey(); queue = entry.getValue().params(); }
+            if (hasCapability(entry.getValue().implementation(), spp.lib.HotBookCapability.Queue.class)) { items = entry.getKey(); queue = entry.getValue().params(); }
         if (items == null) return;
         hostedBookDerived = true;
         try {

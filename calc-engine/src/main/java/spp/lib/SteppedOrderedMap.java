@@ -15,7 +15,7 @@ import java.util.function.Function;
  * fallback map. The result is correct for any keys: {@code step}, {@code low} and {@code slots} are performance hints.
  * Parameters: {@code step} (default 1), {@code low} (default 0), {@code slots} (default 1024).
  */
-public final class SteppedOrderedMap<E> extends AbstractJournaledCollection<E> {
+public final class SteppedOrderedMap<E> extends AbstractJournaledCollection<E> implements HotBookCapability.Ladder {
     private BigDecimal step = BigDecimal.ONE;
     private BigDecimal low = BigDecimal.ZERO;
     private Object[] direct = new Object[1024];

@@ -29,8 +29,10 @@ bind MarketAccount.fresh : ring;        // the default ring, spelled as before
 
 ## Hosted lane: the static book from bindings
 
-For the hosted push lane, a collection bound to `spp.lib.SteppedOrderedMap` (the ladder) whose elements hold a collection
-bound to `spp.lib.MonotonicFifoRing` (the queue) is stored as per-level rings of record words. The storage is the general
+For the hosted push lane, a collection bound to a class with the capability `spp.lib.HotBookCapability.Ladder` (the ladder;
+`spp.lib.SteppedOrderedMap` has it) whose elements hold a collection bound to a class with `spp.lib.HotBookCapability.Queue`
+(the queue; `spp.lib.MonotonicFifoRing` has it) is stored as per-level rings of record words. The compiler selects by capability, never by class name, so a third-party class that
+implements the marker (and is on the compiler classpath) gets the same path; a class the compiler cannot load has no hot-book capability. The storage is the general
 library: `spp.lib.RecordLadder` (a grid-indexed directory of levels with a live-level bitmap and band growth) holding one
 `spp.lib.RecordRing` per level (a FIFO of 8-word records with an object reference, an auxiliary long and optional cold
 values per record, growth, and exact undo primitives). Neither class knows what the words mean; both are property-tested
