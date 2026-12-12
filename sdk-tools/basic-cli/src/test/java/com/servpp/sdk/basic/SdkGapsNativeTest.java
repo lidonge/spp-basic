@@ -78,11 +78,13 @@ public class SdkGapsNativeTest {
         assertTrue(failure.getMessage(), failure.getMessage().contains("does not support APP role provider play Peer"));
     }
 
-    @Test public void typeScriptRefusesAPlayedRoleAndSoItsUpdate() throws Exception {
-        var failure = assertThrows(com.servpp.sdk.CompilationException.class, () -> Main.run(new String[]{"build", "--target",
-                "ts-nest", "--source", playSource().toString(), "--out",
-                temporary.getRoot().toPath().resolve("ts-play").toString(), "--package", "ex.gaps", "--environment", "testing"}));
-        assertTrue(failure.getMessage(), failure.getMessage().contains("ts-nest does not support role lookup"));
+    /** A played role shows part of its player's row: TypeScript reads the whole row and writes back only the mapped facts. */
+    @Test public void typeScriptWritesAPlayedRoleBackThroughTheStoredRow() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("ts-play");
+        Main.run(new String[]{"build", "--target", "ts-nest", "--source", playSource().toString(), "--out",
+                output.toString(), "--package", "ex.gaps", "--environment", "testing"});
+        String service = Files.readString(output.resolve("src/service.ts"));
+        assertTrue(service, service.contains("const $player = model_gaph.read") && service.contains(".update"));
     }
 
     @Test public void springReadsAnUnsetNumericAsZero() throws Exception {
