@@ -16,9 +16,7 @@ atomic calculate prepareInventorySelection(Goods[], StockLine[]) {
     stockLines = new StockLine[] {
     };
     for (Goods product : goodss) {
-        StockLine stock = new StockLine();
-        stock.goods = product;
-        stockLines += stock;
+        stockLines += {goods: product};
     }
 }
 

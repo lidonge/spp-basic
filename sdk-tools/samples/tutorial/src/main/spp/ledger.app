@@ -7,3 +7,7 @@ scope {
 examples {
     run preview;
 }
+
+web {
+    expose preview;
+}
