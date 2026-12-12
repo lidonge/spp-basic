@@ -66,9 +66,9 @@ public final class QuantumGraph {
         rings.clear();
     }
 
+    /** The graph of the call stays current until the next graph call or the end of the transaction (retirement runs after booking). */
     void bind() { CURRENT.set(this); }
 
-    void unbind() { if (CURRENT.get() == this) CURRENT.remove(); }
 
     /** Runs the emitted visitors over the arguments. */
     void scan(boolean again) {

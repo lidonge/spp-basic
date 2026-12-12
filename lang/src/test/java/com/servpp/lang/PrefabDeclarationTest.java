@@ -73,7 +73,7 @@ public class PrefabDeclarationTest {
         domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Account")).getField("balance"));
         domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Bank")).getField("balance"));
         String java = service.getPhysicalJavaStatements().get(0).getJavaStatement();
-        assertTrue(java, java.contains("QuantumTransferExecution.amount(\"" + artifact.reference() + "($q0, @p0, @p1)\""));
+        assertTrue(java, java.contains("$q.amount(com.servpp.service.transaction.QuantumPrefabs.evaluate(\"feeByTier\", \"" + artifact.hash() + "\", ($qb0_balance), "));
     }
 
     @Test
@@ -88,7 +88,7 @@ public class PrefabDeclarationTest {
         domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Account")).getField("balance"));
         domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Bank")).getField("balance"));
         String java = service.getPhysicalJavaStatements().get(0).getJavaStatement();
-        assertTrue(java, java.contains("QuantumTransferExecution.amount(\"feeByTier#"));
+        assertTrue(java, java.contains("$q.amount(com.servpp.service.transaction.QuantumPrefabs.evaluate(\"feeByTier\", "));
     }
 
     @Test

@@ -391,7 +391,6 @@ public final class QuantumCall {
 
     /** Books every position in lock order. */
     public void bookPositions() {
-        if (graph != null) graph.unbind();
         if (aggregate) { bookAggregate(); return; }
         for (Position p : positions)
             book(p.group, p.alone ? CompositeObjectId.encode(List.of(p.group, p.objectId)) : p.group, p.attributeId, p.objectId,
