@@ -466,6 +466,29 @@ final class TsScenarios {
             }
             String line = inside + (collection ? "  " : "");
             if ("insert".equals(verb)) emitBusinessNumbers(ts, line, provider, table, argument);
+            if ("update".equals(verb) && binding.getParticipantFacts().get(0) != null) {
+                // The provider view carries only the facts the caller shows: the stored row keeps all the others.
+                String type = model.getName();
+                ts.append(line).append("{\n").append(line).append("  const $stored = model_").append(owner).append(".read")
+                        .append(type).append("({});\n");
+                for (var key : table.keys())
+                    ts.append(line).append("  $stored.").append(key.property()).append(" = ").append(argument).append(".")
+                            .append(key.property()).append(";\n");
+                ts.append(line).append("  if (!await repository_").append(owner).append(".find").append(type)
+                        .append("(").append(executor).append(", $stored, true)) throw new Rejection('PERSISTENCE_MISSING_TARGET');\n");
+                for (var fact : binding.getParticipantFacts().get(0)) {
+                    var column = table.column(fact);
+                    if (column == null || column.field().isQuantum()) continue;
+                    ts.append(line).append("  $stored.").append(fact).append(" = ").append(argument).append(".")
+                            .append(fact).append(";\n");
+                }
+                ts.append(line).append("  await repository_").append(owner).append(".update").append(type).append("(")
+                        .append(executor).append(", $stored);\n").append(line).append("}\n");
+                if (collection) ts.append(inside).append("}\n");
+                if (roles.providerFakes()) ts.append(mergeIndent).append("}\n");
+                ts.append(merged).append(indent).append("}\n");
+                return;
+            }
             ts.append(line).append("await repository_").append(owner).append(".").append(verb).append(model.getName())
                     .append("(").append(executor).append(", ").append(argument)
                     .append(verb.equals("find") && transactional ? ", true" : "").append(");\n");
