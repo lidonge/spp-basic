@@ -94,6 +94,7 @@ public class GeneratedAppRepositoryQueryTest {
             try (var physical = Files.newInputStream(resources.resolve("physical.properties"))) {
                 runtime.loadPhysicalRuntimeCatalog(physical);
             }
+            runtime.useTables((com.servpp.service.repository.TableRegistry) loader.loadClass("com.servpp.generated.records.repo.RecordsTables").getConstructor().newInstance());
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.executeUpdate("insert into ENTRIES (groupCode, sequence, price, label) values "
                         + "('A', 4, 9, 'fourth'), ('B', 2, 10, 'other group'), ('A', 2, 9, 'second'), ('A', 3, 7, 'third')");

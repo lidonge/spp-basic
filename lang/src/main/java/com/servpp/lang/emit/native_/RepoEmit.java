@@ -487,10 +487,14 @@ public final class RepoEmit {
     /** The generated class of the stored form of an APP table (generator and runtime agree on this name). */
     public static String tableClassName(String businessType) { return businessType + "Table"; }
 
+    /** The simple name of a domain's generated table list; generated atomic services name it so hosts need no classpath list. */
+    public static String tablesSimpleName(String domain) {
+        return (domain.isEmpty() ? domain : Character.toUpperCase(domain.charAt(0)) + domain.substring(1)) + "Tables";
+    }
+
     /** The generated list of a domain's APP tables, {@code <basePackage>.<domain>.repo.<Domain>Tables} (written for every domain). */
     public static String tablesClassName(String domain, String basePackage) {
-        String simple = domain.isEmpty() ? domain : Character.toUpperCase(domain.charAt(0)) + domain.substring(1);
-        return basePackage + "." + domain + ".repo." + simple + "Tables";
+        return basePackage + "." + domain + ".repo." + tablesSimpleName(domain);
     }
 
     /**
