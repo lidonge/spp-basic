@@ -117,6 +117,7 @@ the word is the same.
 | Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
 | --- | --- | --- | --- | --- | --- |
 | `hosted.matcher.idle` | `spinThenPark` (default) or `spin` | `spin`: the market thread polls its task queue continuously and never parks (one busy core per active market). `spinThenPark`: spins 20000 times, then parks. The report thread always uses `spinThenPark`. | - | Scheduling only; same results. | APP (main). **No measured gain** single-thread (A-241 n1: +/-41 ns/order, within noise); leave off. |
+| `hosted.collection.wordKeys` | `true` (default) or `false` | `true`: unbound hosted collections pass integer or compact-decimal order keys to the host as scaled longs, enabling the primitive key index. `false`: object keys. Explicit ring and implementation bindings keep their own key encoding. | Typed hosted storage; compact decimal keys need matching storage and declared scales. | Same ordering and results; null keys take the object-key path. | APP. See app-collection-bindings.md. |
 
 ## Rollback and lane records (A-241 hot2)
 
