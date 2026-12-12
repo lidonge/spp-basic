@@ -2800,59 +2800,12 @@ public class SppService extends SppClass{
                 + "    }\n\n";
     }
 
-    /**
-     * Interception is generated, not assembled: each APP-bound technical service is constructed directly in this
-     * class, the three hook lists are constants, and a service without a binding gets none of this code.
-     */
-    public String getTechnicalFrameMembers() {
-        if (technicalBindings.isEmpty()) return "";
-        var names = new ArrayList<String>();
-        var fields = new StringBuilder();
-        for (var binding : technicalBindings) {
-            if (names.contains(binding.name())) continue;
-            names.add(binding.name());
-            String config = binding.implementation().configuration().entrySet().stream().sorted(Map.Entry.comparingByKey())
-                    .map(entry -> "java.util.Map.entry(" + com.servpp.lang.models.app.TechnicalServices.quote(entry.getKey()) + ", "
-                            + com.servpp.lang.models.app.TechnicalServices.quote(entry.getValue()) + ")")
-                    .collect(Collectors.joining(", "));
-            fields.append("    private static final com.servpp.service.technical.TechnicalService $sppTechnical_").append(names.size() - 1)
-                    .append(" = com.servpp.service.technical.TechnicalFrame.configured(new ")
-                    .append(binding.implementation().className()).append("(), java.util.Map.ofEntries(").append(config).append("));\n");
-        }
-        fields.append("    private static final com.servpp.service.technical.TechnicalFrame $sppTechnical = new com.servpp.service.technical.TechnicalFrame(")
-                .append(technicalPhase(names, "before")).append(", ").append(technicalPhase(names, "after")).append(", ")
-                .append(technicalPhase(names, "failure")).append(");\n");
-        return fields.toString();
-    }
-
-    private String technicalPhase(List<String> names, String phase) {
-        return "new com.servpp.service.technical.TechnicalService[]{" + technicalBindings.stream()
-                .filter(binding -> binding.phase().equalsIgnoreCase(phase)).map(binding -> "$sppTechnical_" + names.indexOf(binding.name()))
-                .collect(Collectors.joining(", ")) + "}";
-    }
-
-    public String getTechnicalScenarioOpen() {
-        return technicalBindings.isEmpty() ? "{" : "$sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO, params, () -> {";
-    }
-    public String getTechnicalScenarioClose() { return technicalBindings.isEmpty() ? "" : ")"; }
-
-    /** Atomic entry: closes a generated wrapper that runs the frame and opens the private method holding the body. */
-    public String getTechnicalAtomicBodyEntry() {
-        String names = getParameterNamesJava();
-        if (technicalBindings.isEmpty()) {
-            if (!updateFieldFence || !"ATOMIC_UPDATE".equals(getGeneratedServiceKindLiteral())) return "";
-            return "        com.servpp.service.technical.UpdateFieldPlans.invoke(() -> { $sppBody_" + getFuncName() + "(" + names
-                    + "); return null; });\n    }\n\n    private void $sppBody_" + getFuncName() + "(" + getParameterSignatureJava() + ") {\n";
-        }
-        return "        $sppTechnical.invoke(getName(), GeneratedServiceKind." + getGeneratedServiceKindLiteral() + ", new Object[]{" + names
-                + "}, () -> { $sppBody_" + getFuncName() + "(" + names + "); return null; });\n    }\n\n"
-                + "    private void $sppBody_" + getFuncName() + "(" + getParameterSignatureJava() + ") {\n";
-    }
-    public String getTechnicalAtomicExecuteEntry() {
-        if (technicalBindings.isEmpty()) return "";
-        return "        return $sppTechnical.invoke(getName(), GeneratedServiceKind." + getGeneratedServiceKindLiteral()
-                + ", params, () -> $sppExecute(params));\n    }\n\n    private Object $sppExecute(Object... params) {\n";
-    }
+    public String getTechnicalFrameMembers() { return com.servpp.lang.emit.native_.InterceptEmit.frameMembers(this); }
+    public String getTechnicalScenarioOpen() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioOpen(this); }
+    public String getTechnicalScenarioClose() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioClose(this); }
+    public String getTechnicalAtomicBodyEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicBodyEntry(this); }
+    public String getTechnicalAtomicExecuteEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicExecuteEntry(this); }
+    public boolean isUpdateFieldFence() { return updateFieldFence; }
 
     public String getTccReservationRuleMethods() {
         if (!hasTccReservationRules()) {
