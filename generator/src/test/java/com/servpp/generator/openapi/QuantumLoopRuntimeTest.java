@@ -2,8 +2,7 @@ package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.transaction.DeclaredTransactionContext;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import com.servpp.service.transaction.TransactionMode;
@@ -242,11 +241,11 @@ public class QuantumLoopRuntimeTest {
         public static void main(String[] args) throws Exception {
             var dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", JDBC, null, null);
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "dApp");
-            var repository = runtime.getRepository();
+            var runtime = GeneratedApp.boot(dataSource, mapper);
+            runtime.install("dApp");
+            var repository = runtime.repository();
             var slot = Class.forName("generated.d.model.Slot");
-            var store = runtime.getQuantumJournalStore();
+            var store = runtime.journal();
             DeclaredTransactionContext.execute(TransactionMode.LOCAL, () -> repository.executeInTransaction(() -> {
                 try {
                     for (String owner : new String[]{"A", "B"}) for (String kind : new String[]{"X", "Y"}) {
@@ -361,7 +360,7 @@ public class QuantumLoopRuntimeTest {
             assertEquals(0, BigDecimal.valueOf(by).compareTo(observer.findCurrentValue("Slot.pieces", id("B", "Y")).orElseThrow()));
         }
 
-        private static Object call(LocalGeneratedServiceRuntime runtime, ObjectMapper mapper, String service, String giver, String taker,
+        private static Object call(GeneratedApp runtime, ObjectMapper mapper, String service, String giver, String taker,
                                  List<Map<String, Object>> rows, String... collections) throws Exception {
             var body = new java.util.HashMap<String, Object>();
             body.put("slip", Map.of("giver", giver, "taker", taker, "rows", rows));
@@ -369,7 +368,7 @@ public class QuantumLoopRuntimeTest {
             else body.put(collections[0], List.of());
             var request = mapper.convertValue(body, Class.forName("generated.d.model."
                     + Character.toUpperCase(service.charAt(0)) + service.substring(1) + "Request"));
-            return runtime.executeGeneratedService("d." + service, request);
+            return runtime.execute("d." + service, request);
         }
     }
 }

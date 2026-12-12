@@ -2,9 +2,7 @@ package example.technical;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
-import com.servpp.service.server.DefaultServiceContainer;
+import com.servpp.service.test.GeneratedApp;
 import example.generated.ledger.model.*;
 import java.math.BigDecimal;
 import java.sql.SQLException;
@@ -23,16 +21,16 @@ import static org.junit.Assert.*;
 public class BlankableKeyPartTest {
     private static final String PROPERTY = "spp.basic-ledger.datasource-url";
     private DriverManagerJdbcDataSource source;
-    private LocalGeneratedServiceRuntime runtime;
+    private GeneratedApp runtime;
     private String previous;
 
     @Before public void install() throws Exception {
         String url = "jdbc:h2:mem:blankable_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
         source = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, new ObjectMapper().findAndRegisterModules(), ignored -> null);
+        runtime = GeneratedApp.boot(source, new ObjectMapper().findAndRegisterModules());
         previous = System.setProperty(PROPERTY, url);
-        DefaultServiceContainer.getInstance().clear();
-        GeneratedApplicationDeployment.install(runtime, "basicLedger");
+        GeneratedApp.reset();
+        runtime.install("basicLedger");
         sql("INSERT INTO QUOTES(quoteType, currency, rate) VALUES ('', '01', 1.5), ('02', '01', 2.5)",
             "INSERT INTO FEES(tier, amount) VALUES ('', 1.5), ('02', 2.5)",
             "INSERT INTO LEVIES(tier, region, factor) VALUES ('', '01', 1.5), ('02', '01', 2.5)",
@@ -40,7 +38,7 @@ public class BlankableKeyPartTest {
     }
 
     @After public void clean() {
-        DefaultServiceContainer.getInstance().clear();
+        GeneratedApp.reset();
         if (previous == null) System.clearProperty(PROPERTY);
         else System.setProperty(PROPERTY, previous);
     }
@@ -69,11 +67,11 @@ public class BlankableKeyPartTest {
         var question = new QuoteQuestion().quoteType(type).currency("01");
         return switch (how) {
             case "entity" -> { var r = new QuoteByEntityRequest().quoteQuestion(question).quote(new Quote()).quoteAnswer(new QuoteAnswer());
-                runtime.executeGeneratedService("ledger.quoteByEntity", r); yield r.getQuoteAnswer().getRate(); }
+                runtime.execute("ledger.quoteByEntity", r); yield r.getQuoteAnswer().getRate(); }
             case "role" -> { var r = new QuoteByRoleRequest().quoteQuestion(question).slot(new QuoteSlot()).quoteAnswer(new QuoteAnswer());
-                runtime.executeGeneratedService("ledger.quoteByRole", r); yield r.getQuoteAnswer().getRate(); }
+                runtime.execute("ledger.quoteByRole", r); yield r.getQuoteAnswer().getRate(); }
             default -> { var r = new QuoteByMultiTakeRoleRequest().quoteQuestion(question).choice(new QuoteChoice()).quoteAnswer(new QuoteAnswer());
-                runtime.executeGeneratedService("ledger.quoteByMultiTakeRole", r); yield r.getQuoteAnswer().getRate(); }
+                runtime.execute("ledger.quoteByMultiTakeRole", r); yield r.getQuoteAnswer().getRate(); }
         };
     }
 
@@ -104,7 +102,7 @@ public class BlankableKeyPartTest {
         for (String blank : new String[] {"", null, "  "}) {
             var r = new QuoteByBindingRequest().quoteQuestion(new QuoteQuestion().quoteType(blank).currency("01"))
                     .quote(new Quote()).quoteAnswer(new QuoteAnswer());
-            runtime.executeGeneratedService("ledger.quoteByBinding", r);
+            runtime.execute("ledger.quoteByBinding", r);
             assertRate("1.5", r.getQuoteAnswer().getRate());
         }
     }
@@ -112,7 +110,7 @@ public class BlankableKeyPartTest {
     @Test public void blankIndexFieldIsAKeyValueOfANonPrimaryLookup() throws Exception {
         for (String blank : new String[] {"", null, "  ", "WEB"}) {
             var r = new TicketByChannelRequest().ticketQuestion(new TicketQuestion().channel(blank)).ticket(new Ticket()).ticketAnswer(new TicketAnswer());
-            runtime.executeGeneratedService("ledger.ticketByChannel", r);
+            runtime.execute("ledger.ticketByChannel", r);
             assertEquals(0, new BigDecimal("WEB".equals(blank) ? "4.5" : "3.5").compareTo(r.getTicketAnswer().getAmount()));
         }
     }
@@ -120,14 +118,14 @@ public class BlankableKeyPartTest {
     @Test public void singlePartKeyReadsBlank() throws Exception {
         for (String blank : new String[] {"", null, "  ", "02"}) {
             var r = new FeeByEntityRequest().feeQuestion(new FeeQuestion().tier(blank)).fee(new Fee()).feeAnswer(new FeeAnswer());
-            runtime.executeGeneratedService("ledger.feeByEntity", r);
+            runtime.execute("ledger.feeByEntity", r);
             assertEquals(0, new BigDecimal("02".equals(blank) ? "2.5" : "1.5").compareTo(r.getFeeAnswer().getAmount()));
         }
     }
 
     @Test public void explicitBlankBindingStillOverrides() throws Exception {
         var r = new QuoteByExplicitBlankRequest().currencyKey(new CurrencyKey().currency("01")).quote(new Quote()).quoteAnswer(new QuoteAnswer());
-        runtime.executeGeneratedService("ledger.quoteByExplicitBlank", r);
+        runtime.execute("ledger.quoteByExplicitBlank", r);
         assertRate("1.5", r.getQuoteAnswer().getRate());
     }
 
@@ -136,17 +134,17 @@ public class BlankableKeyPartTest {
     @Test public void undeclaredPartKeepsBlankAsMissingKey() throws Exception {
         for (String blank : new String[] {"", null}) {
             var r = new LevyByEntityRequest().levyQuestion(new LevyQuestion().tier(blank).region("01")).levy(new Levy()).levyAnswer(new LevyAnswer());
-            runtime.executeGeneratedService("ledger.levyByEntity", r);
+            runtime.execute("ledger.levyByEntity", r);
             assertNull("a blank undeclared part issues no query", r.getLevyAnswer().getFactor());
         }
         var r = new LevyByEntityRequest().levyQuestion(new LevyQuestion().tier("02").region("01")).levy(new Levy()).levyAnswer(new LevyAnswer());
-        runtime.executeGeneratedService("ledger.levyByEntity", r);
+        runtime.execute("ledger.levyByEntity", r);
         assertEquals(0, new BigDecimal("2.5").compareTo(r.getLevyAnswer().getFactor()));
     }
 
     @Test public void undeclaredPartRejectsBlankOnWrite() {
         var r = new StoreLevyRequest().levyInput(new LevyInput().tier("").region("09").factor(new BigDecimal("3"))).levy(new Levy());
-        var failure = assertThrows(IllegalStateException.class, () -> runtime.executeGeneratedService("ledger.storeLevy", r));
+        var failure = assertThrows(IllegalStateException.class, () -> runtime.execute("ledger.storeLevy", r));
         assertTrue(String.valueOf(failure.getMessage()), String.valueOf(failure.getMessage()).contains("PERSISTENCE_MISSING_KEY"));
     }
 
@@ -157,7 +155,7 @@ public class BlankableKeyPartTest {
             sql("DELETE FROM QUOTES WHERE currency = '07'");
             var r = new StoreQuoteByEntityRequest().quoteInput(new QuoteInput().quoteType(blank).currency("07").rate(new BigDecimal("4.5")))
                     .quote(new Quote());
-            runtime.executeGeneratedService("ledger.storeQuoteByEntity", r);
+            runtime.execute("ledger.storeQuoteByEntity", r);
             assertEquals(List.of("|07|4.50000"), rows("SELECT quoteType, currency, rate FROM QUOTES WHERE currency = '07'"));
         }
     }
@@ -165,14 +163,14 @@ public class BlankableKeyPartTest {
     @Test public void roleWritesBlankPartCanonically() throws Exception {
         var r = new StoreQuoteByRoleRequest().quoteInput(new QuoteInput().quoteType("").currency("08").rate(new BigDecimal("5.5")))
                 .slot(new QuoteSlot());
-        runtime.executeGeneratedService("ledger.storeQuoteByRole", r);
+        runtime.execute("ledger.storeQuoteByRole", r);
         assertEquals(List.of("|08|5.50000"), rows("SELECT quoteType, currency, rate FROM QUOTES WHERE currency = '08'"));
     }
 
     @Test public void blankKeyRowIsFoundThenUpdated() throws Exception {
         var r = new ReviseQuoteByEntityRequest().quoteInput(new QuoteInput().quoteType(null).currency("01").rate(new BigDecimal("9.5")))
                 .quote(new Quote());
-        runtime.executeGeneratedService("ledger.reviseQuoteByEntity", r);
+        runtime.execute("ledger.reviseQuoteByEntity", r);
         assertEquals(List.of("|01|9.50000", "02|01|2.50000"),
                 rows("SELECT quoteType, currency, rate FROM QUOTES ORDER BY quoteType"));
     }
@@ -180,16 +178,16 @@ public class BlankableKeyPartTest {
     @Test public void singlePartKeyWritesBlank() throws Exception {
         sql("DELETE FROM FEES");
         var r = new StoreFeeRequest().feeInput(new FeeInput().tier(null).amount(new BigDecimal("6.5"))).fee(new Fee());
-        runtime.executeGeneratedService("ledger.storeFee", r);
+        runtime.execute("ledger.storeFee", r);
         assertEquals(List.of("|6.50000"), rows("SELECT tier, amount FROM FEES"));
     }
 
     @Test public void writtenBlankRowIsFoundByEveryBlankSpelling() throws Exception {
         var r = new StoreQuoteByEntityRequest().quoteInput(new QuoteInput().quoteType(null).currency("09").rate(new BigDecimal("7.5")))
                 .quote(new Quote());
-        runtime.executeGeneratedService("ledger.storeQuoteByEntity", r);
+        runtime.execute("ledger.storeQuoteByEntity", r);
         var q = new QuoteByEntityRequest().quoteQuestion(new QuoteQuestion().quoteType("").currency("09")).quote(new Quote()).quoteAnswer(new QuoteAnswer());
-        runtime.executeGeneratedService("ledger.quoteByEntity", q);
+        runtime.execute("ledger.quoteByEntity", q);
         assertRate("7.5", q.getQuoteAnswer().getRate());
     }
 }

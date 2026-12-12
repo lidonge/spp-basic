@@ -2,9 +2,8 @@ package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
 import com.servpp.service.runtime.InvocationContext;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.serial.InMemorySerialEngine;
 import com.servpp.service.serial.SerialEngine;
 import com.servpp.service.serial.SerialRequest;
@@ -245,12 +244,12 @@ public class SerialServiceGenerationTest {
     static final class Fixture {
         final DriverManagerJdbcDataSource source;
         final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
-        final LocalGeneratedServiceRuntime runtime;
+        final GeneratedApp runtime;
         final Class<?> requestType;
         Fixture(String url) throws Exception {
             source = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-            runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, mapper, ignored -> null);
-            GeneratedApplicationDeployment.install(runtime, "ledgers");
+            runtime = GeneratedApp.boot(source, mapper);
+            runtime.install("ledgers");
             requestType = Class.forName("generated.ledger.model.RecordRequest");
         }
         Object record(String id, String branch, boolean rejected) {
@@ -258,7 +257,7 @@ public class SerialServiceGenerationTest {
             var data = new HashMap<String, Object>();
             data.put("voucherCode", id); data.put("branch", branch); data.put("rejected", rejected);
             data.put("businessDate", "2026-11-26");
-            runtime.executeGeneratedService("ledger.record", mapper.convertValue(Map.of("voucher", data), requestType));
+            runtime.execute("ledger.record", mapper.convertValue(Map.of("voucher", data), requestType));
             return null;
         }
         String column(String id, String column) throws Exception {

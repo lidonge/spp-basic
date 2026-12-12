@@ -5,9 +5,7 @@ import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.runtime.ExampleJdbcFaults;
 import com.servpp.service.repository.CompositeObjectId;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
-import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
-import com.servpp.service.server.DefaultServiceContainer;
+import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.transaction.DeclaredTransactionContext;
 import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
@@ -40,14 +38,13 @@ public class CrossDomainQuantumTest {
         String url = "jdbc:h2:mem:cross_domain_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
         System.setProperty(property, url);
         var source = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        var container = DefaultServiceContainer.getInstance();
-        container.clear();
+        GeneratedApp.reset();
         try {
             var mapper = new ObjectMapper().findAndRegisterModules();
-            var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, mapper, ignored -> null);
+            var runtime = GeneratedApp.boot(source, mapper);
             runtime.enableExampleFaults();
-            GeneratedApplicationDeployment.install(runtime, "basicLedger");
-            var repository = runtime.getRepository();
+            runtime.install("basicLedger");
+            var repository = runtime.repository();
             DeclaredTransactionContext.execute(TransactionMode.LOCAL, () -> repository.executeInTransaction(() -> {
                 repository.insert("Position", PROVIDER_KEY,
                         new Position().account("P-1").currency("UNIT").outstanding(new BigDecimal("-2.375")));
@@ -63,7 +60,7 @@ public class CrossDomainQuantumTest {
                 while (tables.next()) assertFalse(tables.getString("TABLE_NAME").contains("PROVIDERPLAYEDROLE")
                         || tables.getString("TABLE_NAME").contains("PROVIDER_PLAYED_ROLE"));
             }
-            var store = runtime.getQuantumJournalStore();
+            var store = runtime.journal();
             store.seedCurrentValue("$state", FUNDS, "F-1", new BigDecimal("5.250"));
             // This datasource opens its own connections for durable-state assertions.
             var observer = new JdbcQuantumJournalStore(
@@ -73,7 +70,7 @@ public class CrossDomainQuantumTest {
             assertEquals("P-1", read.getPlayed().getAccountCode());
             assertEquals("UNIT", read.getPlayed().getCurrency());
             assertEquals(0, new BigDecimal("-2.375").compareTo(read.getPlayed().getClaim()));
-            java.util.function.BiConsumer<String, String> transfer = (account, amount) -> runtime.executeGeneratedService(
+            java.util.function.BiConsumer<String, String> transfer = (account, amount) -> runtime.execute(
                     "ledger.transferFunds", mapper.convertValue(Map.of(
                             "consumerFunds", Map.of("wallet", "F-1"),
                             "played", Map.of("accountCode", account, "currency", "UNIT"),
@@ -84,7 +81,7 @@ public class CrossDomainQuantumTest {
                     "consumerFunds", Map.of("wallet", "F-1"),
                     "transfer", Map.of("amount", new BigDecimal("1.125"))), TransferFundsRequest.class);
             transferReadRole.setPlayed(read.getPlayed());
-            runtime.executeGeneratedService("ledger.transferFunds", transferReadRole);
+            runtime.execute("ledger.transferFunds", transferReadRole);
             var manager = DefaultTransactionManager.getInstance();
             String committed = manager.committedQuantumBoundaryPayload().orElseThrow();
             assertPositions(observer, "4.125", "-1.250");
@@ -133,7 +130,7 @@ public class CrossDomainQuantumTest {
             assertEquals(0, BigDecimal.ZERO.compareTo(absent.getClaim()));
             transferReadRole.setPlayed(absent);
             var deleted = assertThrows(IllegalStateException.class, () ->
-                    runtime.executeGeneratedService("ledger.transferFunds", transferReadRole));
+                    runtime.execute("ledger.transferFunds", transferReadRole));
             assertEquals("QUANTUM_PLAY_POSITION_NOT_FOUND: ProviderPlayedRole.claim", deleted.getMessage());
             assertPositions(observer, "5.250", "-2.375");
             assertEquals(4, observer.findAll().size());
@@ -152,36 +149,36 @@ public class CrossDomainQuantumTest {
                     "position", Map.of("accountCode", "BOTH", "unit", "UNLISTED"),
                     "transfer", Map.of("amount", BigDecimal.ONE)), example.generated.ledger.model.SettlePositionRequest.class);
             var unmapped = assertThrows(IllegalArgumentException.class,
-                    () -> runtime.executeGeneratedService("ledger.settlePosition", settlement));
+                    () -> runtime.execute("ledger.settlePosition", settlement));
             assertTrue(unmapped.getMessage(), unmapped.getMessage().contains("No provider code for UNLISTED"));
             settlement.getPosition().setUnit(example.generated.ledger.model.SettlementUnit.LOCAL_UNIT);
-            runtime.executeGeneratedService("ledger.settlePosition", settlement);
+            runtime.execute("ledger.settlePosition", settlement);
             assertEquals(0, new BigDecimal("-2.000").compareTo(observer.findCurrentValue(CLAIM,
                     CompositeObjectId.encode(List.of("BOTH", "UNIT"))).orElseThrow()));
         } finally {
-            container.clear();
+            GeneratedApp.reset();
             if (previous == null) System.clearProperty(property);
             else System.setProperty(property, previous);
         }
     }
 
-    private ReadClaimByRequest readClaimBy(LocalGeneratedServiceRuntime runtime, ObjectMapper mapper) {
+    private ReadClaimByRequest readClaimBy(GeneratedApp runtime, ObjectMapper mapper) {
         var request = mapper.convertValue(Map.of("played", Map.of(
                 "accountCode", "wrong", "currency", "wrong", "claim", new BigDecimal("99"))), ReadClaimByRequest.class);
-        runtime.executeGeneratedService("ledger.readClaimBy", request);
+        runtime.execute("ledger.readClaimBy", request);
         return request;
     }
 
-    private void assertAbsentClaim(LocalGeneratedServiceRuntime runtime, ObjectMapper mapper, String account) {
+    private void assertAbsentClaim(GeneratedApp runtime, ObjectMapper mapper, String account) {
         var request = readClaim(runtime, mapper, account);
         assertEquals(0, BigDecimal.ZERO.compareTo(request.getPlayed().getClaim()));
         assertEquals(account, request.getPlayed().getAccountCode());
     }
 
-    private ReadClaimRequest readClaim(LocalGeneratedServiceRuntime runtime, ObjectMapper mapper, String account) {
+    private ReadClaimRequest readClaim(GeneratedApp runtime, ObjectMapper mapper, String account) {
         var request = mapper.convertValue(Map.of("played", Map.of(
                 "accountCode", account, "currency", "UNIT", "claim", new BigDecimal("99"))), ReadClaimRequest.class);
-        runtime.executeGeneratedService("ledger.readClaim", request);
+        runtime.execute("ledger.readClaim", request);
         return request;
     }
 
