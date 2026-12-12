@@ -109,6 +109,10 @@ scope {
 examples {
     run preview;
 }
+
+web {
+    expose preview;
+}
 ```
 
 The local scope binds the example to local execution and supplies the default

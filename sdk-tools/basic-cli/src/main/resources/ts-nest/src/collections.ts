@@ -1,4 +1,5 @@
 import { add, decimal, DecimalValue, type Decimal } from "./decimal";
+import { Rejection } from "./problem";
 
 type Items<T> = readonly T[] | null | undefined;
 type Test<T> = ((item: T) => boolean) | null;

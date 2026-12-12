@@ -178,7 +178,7 @@ final class TsRepository {
             String modelName = table.model().getName();
             String file = "storage/" + modelName;
             var body = new StringBuilder("""
-                    import { sql, type Kysely } from 'kysely';
+                    import { sql, type Kysely, type Selectable } from 'kysely';
                     import { randomUUID } from 'node:crypto';
                     import { decimal } from '../decimal';
                     import { writeDateColumn } from '../dates';
@@ -240,7 +240,7 @@ final class TsRepository {
         ts.append("  confirmIdentity(value, true);\n")
                 .append("  return true;\n}\n\n")
                 .append("export function hydrate").append(model).append("(value: model.").append(model)
-                .append(", row: Database[").append(table.name()).append("]) {\n");
+                .append(", row: Selectable<Database[").append(table.name()).append("]>) {\n");
         hydrateFacts(ts, "value", table.model(), "", table);
         if (linked) ts.append("  rememberStorageIdentity(value, row[").append(table.key().name()).append("]);\n");
         ts.append("}\n\n");
