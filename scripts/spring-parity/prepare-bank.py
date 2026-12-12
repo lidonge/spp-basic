@@ -56,6 +56,8 @@ for source in sorted(sources.glob('*Test.java')):
         text = text.replace('demo.runtime.executeGeneratedService(atomic, request)', 'demo.execute(atomic, request)')
         text = text.replace('com.servpp.service.runtime.AtomicServiceTesting\n                    .invokeAtomic(demo.runtime, "bankdeposit.previewDeposit", request)',
                             'demo.atomic("bankdeposit.previewDeposit", request)')
+        # NGR S8: the native test calls the GeneratedApp facade (demo.runtime.invokeAtomic / execute).
+        text = text.replace('demo.runtime.invokeAtomic(', 'demo.atomic(').replace('demo.runtime.execute(atomic, request)', 'demo.execute(atomic, request)')
     (destination / source.name).write_text(adapt(name, text))
 
 faults = (scripts / 'SpringFaults.java').read_text().replace('package com.servpp.petdemo;', f'package {package.replace("/", ".")};')
