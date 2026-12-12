@@ -112,12 +112,12 @@ public class CommunityDiagnosticsGeneratorTest {
                 scope{
                     local{
                         queryProduct;
-                        at resource(products) compensate(releaseProduct) reserveProduct;
-                        releaseProduct;
+                        at resource(reservations) snapshot(product.productCode) compensate(releaseProduct) reserveProduct;
+                        at resource(releases) snapshot(product.productCode) releaseProduct;
                     }
                 }
                 """);
-        // the language validator rejects an incomplete rule first; a complete one is rejected by DistEmit.communityDiagnostics
-        assertTrue(message, message.contains("ompensat"));
+        assertTrue(message, message.contains(
+                "Community native target does not generate APP compensation rules on reserveProduct (Enterprise feature)"));
     }
 }
