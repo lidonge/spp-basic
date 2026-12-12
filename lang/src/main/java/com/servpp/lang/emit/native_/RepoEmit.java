@@ -55,7 +55,7 @@ public final class RepoEmit {
             interfaces.append(", ObjectSnapshotRuleProvider");
         }
         if (self.hasRepositoryHydrationRules()) {
-            interfaces.append(", RepositoryHydrationRuleProvider");
+            interfaces.append(", RepositoryHydrationRuleProvider, com.servpp.service.repository.RepositoryReadsAware");
         }
         return interfaces.toString();
     }
@@ -191,9 +191,10 @@ public final class RepoEmit {
             method.append("    }\n\n");
         }
         if (self.hasRepositoryHydrationRules()) {
+            method.append(repositoryReadMembers(self));
             method.append("    @Override\n");
-            method.append("    public List<HydrationRule> getRepositoryHydrationRules() {\n");
-            method.append("        return List.of(\n");
+            method.append("    public List<HydrationRule> getRepositoryHydrationRules() {\n        return $SPP_HYDRATION_RULES;\n    }\n\n");
+            method.append("    private static final List<HydrationRule> $SPP_HYDRATION_RULES = List.of(\n");
             List<com.servpp.lang.models.app.RepositoryHydrationRule> rules = self.scopeItem.getRepositoryHydrationRules();
             for (int i = 0; i < rules.size(); i++) {
                 com.servpp.lang.models.app.RepositoryHydrationRule rule = rules.get(i);
@@ -218,10 +219,122 @@ public final class RepoEmit {
                 }
                 method.append("\n");
             }
-            method.append("        );\n");
-            method.append("    }\n\n");
+            method.append("        );\n\n");
+            method.append(repositoryReadPlans(self));
         }
         return method.toString();
+    }
+
+    // ----- NGR S3: emitted repository reads (the hydration the generic proxy used to run around the service)
+
+    /** The reads of the service body: field, configuration and the repository the direct scenario path reads. */
+    static String repositoryReadMembers(SppService self) {
+        return "    private com.servpp.service.repository.RepositoryReads $sppReads;\n"
+                + "    @Override public void configureRepositoryReads(com.servpp.service.repository.RepositoryReads reads) { this.$sppReads = reads; }\n"
+                + "    @Override public com.servpp.service.repository.RepositoryReads repositoryReads() { return $sppReads; }\n\n";
+    }
+
+    /** The first statement of the service body: the participant reads of the S++ scope, in declaration order. */
+    public static String repositoryReadStatement(SppService self) {
+        if (!self.hasRepositoryHydrationRules()) return "";
+        String arguments = self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", "));
+        return "        if ($sppReads == null) throw new IllegalStateException(\"PERSISTENCE_REPOSITORY_REQUIRED\");\n"
+                + "        $sppReads.hydrate($SPP_READS, new Object[]{" + arguments + "});";
+    }
+
+    static String repositoryReadPlans(SppService self) {
+        var rules = self.scopeItem.getRepositoryHydrationRules();
+        var j = new StringBuilder("    private static final List<com.servpp.service.repository.RepositoryReads.Plan> $SPP_READS = List.of(\n");
+        for (int i = 0; i < rules.size(); i++) {
+            var rule = rules.get(i);
+            String[] target = repositoryParticipantTarget(self, rule).substring("@participant:".length()).split(":", 2);
+            int root = Integer.parseInt(target[0]);
+            var parameters = self.serviceBody.getSppLocalVarList();
+            var readers = new java.util.StringJoiner(", ", "java.util.Arrays.asList(", ")");
+            for (var key : rule.keyTargets()) readers.add("(java.util.function.Function<Object, Object>) " + keyReader(self, rule, key));
+            var rootParameter = parameters.get(root);
+            String element = rootParameter.getArrayDimension() > 0 && rootParameter.getType() instanceof SppClass cls ? modelType(cls) + ".class" : "null";
+            String member = target.length < 2 || target[1].isEmpty() ? "null" : memberAccess(self, rootParameter, target[1]);
+            j.append("            new com.servpp.service.repository.RepositoryReads.Plan($SPP_HYDRATION_RULES.get(").append(i).append("), ")
+                    .append(readers).append(", ").append(element).append(", ").append(member).append(")")
+                    .append(i < rules.size() - 1 ? ",\n" : "\n");
+        }
+        return j.append("    );\n\n").toString();
+    }
+
+    private static String modelType(SppClass cls) {
+        return cls.getBasePackage() + "." + cls.getDomainName() + ".model." + cls.getName();
+    }
+
+    private static String accessor(SppField field) {
+        return Character.toUpperCase(field.getName().charAt(0)) + field.getName().substring(1);
+    }
+
+    /** The source class a key target reads from: the parameter's model (its element for a collection). */
+    private static SppClass sourceClass(SppService self, com.servpp.lang.models.app.RepositoryHydrationRule.KeyTarget key) {
+        var parameters = self.serviceBody.getSppLocalVarList();
+        if (key.argumentIndex() >= 0 && key.argumentIndex() < parameters.size()
+                && parameters.get(key.argumentIndex()).getType() instanceof SppClass cls && !cls.getSppFieldList().isEmpty()) return cls;
+        if (self.declaringDomain != null && self.declaringDomain.getSppClass(key.getObjectType()) instanceof SppClass cls) return cls;
+        return null;
+    }
+
+    /** The typed reader of one key target: a null-safe getter chain from the argument to the key value. */
+    static String keyReader(SppService self, com.servpp.lang.models.app.RepositoryHydrationRule rule,
+                            com.servpp.lang.models.app.RepositoryHydrationRule.KeyTarget key) {
+        String path = key.getObjectIdPath();
+        if (key.isConstant() || path == null || path.equals("@value") || path.equals("@singleton") || path.equals("@storageIdentity")) return "null";
+        SppClass current = sourceClass(self, key);
+        if (current == null)
+            throw new IllegalStateException("SPP_REPOSITORY_READ: no model for key " + path + " of " + self.getFuncName());
+        var code = new StringBuilder("(a -> { Object v = (" + modelType(current) + ") a; ");
+        String[] segments = path.split("\\.");
+        for (int i = 0; i < segments.length; i++) {
+            String segment = segments[i];
+            code.append("if (v == null) return null; ");
+            if (segment.equals("@storageIdentity")) {
+                if (i != segments.length - 1)
+                    throw new IllegalStateException("SPP_REPOSITORY_READ: storage identity inside key path " + path + " of " + self.getFuncName());
+                code.append("v = com.servpp.service.repository.RepositoryParticipantSnapshots.objectIdentity(v, v.getClass().getSimpleName()).orElse(null); ");
+                break;
+            }
+            SppField field = current == null ? null : current.getField(segment);
+            if (field == null)
+                throw new IllegalStateException("SPP_REPOSITORY_READ: key path " + path + " has no property " + segment + " (" + self.getFuncName() + ")");
+            code.append("v = ((").append(modelType(current)).append(") v).get").append(accessor(field)).append("(); ");
+            current = field.getType() instanceof SppClass next && !next.getSppFieldList().isEmpty() && field.getArrayDimension() == 0 ? next : null;
+        }
+        return code.append("return v; })").toString();
+    }
+
+    /** Typed access to a member target {@code a.b} of the root participant: the owner chain, the getter and the fluent writer. */
+    static String memberAccess(SppService self, SppLocalVar root, String member) {
+        if (!(root.getType() instanceof SppClass rootClass) || root.getArrayDimension() != 0)
+            throw new IllegalStateException("SPP_REPOSITORY_READ: member target " + member + " needs a participant (" + self.getFuncName() + ")");
+        String[] segments = member.split("\\.");
+        SppClass owner = rootClass;
+        var ownerCode = new StringBuilder("r -> { Object v = r; ");
+        for (int i = 0; i < segments.length - 1; i++) {
+            SppField field = owner.getField(segments[i]);
+            if (field == null || !(field.getType() instanceof SppClass next) || field.getArrayDimension() != 0)
+                throw new IllegalStateException("SPP_REPOSITORY_READ: member path " + member + " (" + self.getFuncName() + ")");
+            ownerCode.append("if (v == null) return null; v = ((").append(modelType(owner)).append(") v).get").append(accessor(field)).append("(); ");
+            owner = next;
+        }
+        ownerCode.append("return v; }");
+        SppField property = owner.getField(segments[segments.length - 1]);
+        if (property == null)
+            throw new IllegalStateException("SPP_REPOSITORY_READ: member path " + member + " (" + self.getFuncName() + ")");
+        String ownerType = modelType(owner);
+        boolean collection = property.getArrayDimension() > 0;
+        String element = property.getType() instanceof SppClass cls && !cls.getSppFieldList().isEmpty() ? modelType(cls) : null;
+        String valueType = collection ? "java.util.List<" + element + ">" : element;
+        if (valueType == null)
+            throw new IllegalStateException("SPP_REPOSITORY_READ: member target " + member + " is not a participant (" + self.getFuncName() + ")");
+        return "new com.servpp.service.repository.RepositoryReads.Member(" + ownerCode
+                + ", o -> ((" + ownerType + ") o).get" + accessor(property) + "()"
+                + ", (o, v) -> ((" + ownerType + ") o)." + property.getName() + "((" + valueType + ") v)"
+                + ", " + collection + ", true, " + (collection ? element + ".class" : "null") + ", null)";
     }
 
     public static String repositoryParticipantTarget(SppService self, com.servpp.lang.models.app.RepositoryHydrationRule rule) {

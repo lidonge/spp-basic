@@ -90,7 +90,10 @@ public class GeneratedAppQueryBindingTest {
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
 
         var dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
-        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()}, getClass().getClassLoader())) {
+        var previousLoader = Thread.currentThread().getContextClassLoader();
+        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()},
+                getClass().getClassLoader())) {
+            Thread.currentThread().setContextClassLoader(loader);
             var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
             var resources = output.resolve("src/main/resources/META-INF/spp");
             try (var catalog = Files.newInputStream(resources.resolve("app-ddl.properties"))) {
@@ -137,6 +140,8 @@ public class GeneratedAppQueryBindingTest {
             totalType.getMethod("setStat", statClass).invoke(total, stat);
             runtime.executeGeneratedService("readTotal", total);
             assertEquals("A:12:2", stats(List.of(stat)).getFirst());
+        } finally {
+            Thread.currentThread().setContextClassLoader(previousLoader);
         }
     }
 
@@ -176,7 +181,10 @@ public class GeneratedAppQueryBindingTest {
         }
         assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null, arguments.toArray(String[]::new)));
         var dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", "jdbc:h2:mem:fixed_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null);
-        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL()}, getClass().getClassLoader())) {
+        var previousLoader = Thread.currentThread().getContextClassLoader();
+        try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()},
+                getClass().getClassLoader())) {
+            Thread.currentThread().setContextClassLoader(loader);
             var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
             var generated = runtime.getGeneratedServiceRuntime();
             var services = DefaultServiceContainer.getInstance();

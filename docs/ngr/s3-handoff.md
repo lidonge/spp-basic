@@ -5,13 +5,13 @@ Branch `ngr/s3`. Stage 1 is accepted: generated `<Entity>Table extends TableOps`
 ## Build rules
 Epyc clone `~/sppj/work/ngr-s3`, private maven repo `~/sppj/work/m2-s3` (`-Dmaven.repo.local`). Scripts `~/sppj/work/s3-scripts/{sync,gate}.sh` (the gate script runs `clean`; without it stale generated sources hide generator changes).
 
-## Stage 2 open items, in coordinator order
-1. Remove `META-INF/spp/repo-tables.list` (written in `RepositoryTableGenerator.generate`) and `TableRegistry.load()` (read in `LocalGeneratedServiceRuntime.applyCatalogAppDdlSchemas`, `useTables(...)`). `<App>Application` (S7, AppWiringEmit) must `new <Domain>Tables().tables()` and call `JdbcObjectRepository.useTables(...)`. Needs the S7 owner.
-2. `TableOps.rows/rowsWhere/selectSql` assemble SQL per call (cached by shape). Emit one constant per query shape from the generated rules instead.
-3. `JdbcAppDdlSchemaManager.ensureTables(catalog)` creates tables from the catalog. Emit DDL constants into the generated table classes.
-4. `JdbcObjectRepository.populateForeign` and `TableOps.factsOf` use Jackson for models of another class than the table's model (another domain's view of the same business type). Replace with S4's SppModel `convert()`.
-5. Generated code asks `TableOps.isPlatformKey(type, column)` at run time for owners in another domain's catalog (`RepositoryTableGenerator.keyTest`). Decide it at generation time (needs the merged catalog across domains).
-6. `RepositoryHydratingServiceProxy`, `RepositoryWriteSession`, the rule providers (`getRepositoryHydrationRules`, `RepositoryWriteRule`) and `RepositoryParticipantSnapshots` still drive hydration and writes by metadata and reflection. Emit hydration and write-session code into the services against the C0 `TxEmit`/`LocalTx` contract, then delete them.
+## Stage 2 state
+1. Transitional, per S7b: the old runtime still loads `META-INF/spp/repo-tables.list` via `TableRegistry.load()` and dies with it. `RepoEmit.applicationRepositoryStatements(domains, basePackage, dataSourceExpr, repoExpr)` is the hook S7 emits into `<App>Application` (creates every domain's tables, `useTables`). Tell S7b when the `JdbcObjectRepository` constructor changes.
+2. Done for fixed shapes: each table emits `SELECTS` (by key, by key for update, all rows) rendered at generation time. Predicate query shapes still render once per shape at run time (cached) - possible follow-up.
+3. Done: `RepositoryDdl` renders `DDL`/`DDL_POSTGRES` per table; `TableOps.createTables` runs them. `JdbcAppDdlSchemaManager` moved to appframe tests (fixture).
+4. Done: tables emit typed readers/writers for every other domain's class with the same name (`createView`, `rv<k>_<i>`/`wv<k>_<i>`); Jackson `factsOf`/`populateForeign` removed. `TableOps.factOf(Map)` keeps the Map-fact path.
+5. Done: `foreignPlatformKey` decides at generation time; `isPlatformKey` removed.
+6. Reads done: services emit `$SPP_HYDRATION_RULES` and `$SPP_READS` plans (typed key readers, typed member writers) and call `RepositoryReads.hydrate` first in the body (`{{repositoryReadStatement}}`). `RepositoryHydratingServiceProxy` is now only a holder of rule records plus `directRepository`; the proxy machinery lives in the test fixture `TestHydratingProxy`. Writes: `RepositoryWriteSession` stays rule-driven; S4 owns removing its reflection (ModelFacts).
 
 ## Not yet run
 dm-run.sh (credit card, CardDemo, GENAPP), OPEX `run.sh all` and `run-combined.sh` (2783 = 2728 exact + 55 classified), Spring/TS parity, PostgreSQL.

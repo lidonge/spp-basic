@@ -68,6 +68,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
         try (var $sppTrace = com.servpp.service.trace.ExecutionTrace.enter(sppTraceSite(),
                 new Object[]{ {{parameterNamesJava}} })) {
         try {
+{{repositoryReadStatement}}
 {{quantumExecutionRequirementStatement}}
 {{hostedPushInvocationStatement}}
 {{arrayRetirementScopeStart}}

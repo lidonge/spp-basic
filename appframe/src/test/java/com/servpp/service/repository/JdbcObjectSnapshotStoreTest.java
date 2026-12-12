@@ -420,7 +420,7 @@ public class JdbcObjectSnapshotStoreTest {
         JsonObjectSnapshotRepository repository = new JsonObjectSnapshotRepository(store, objectMapper);
         repository.save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
         TestQueryService delegate = new TestQueryService();
-        Service service = RepositoryHydratingServiceProxy.decorate(delegate, repository,
+        Service service = TestHydratingProxy.decorate(delegate, repository,
                 List.of(new HydrationRule("querySnapshot", 0,
                         "SnapshotObject", "id", "snapshotObject")));
         assertSame(delegate, ((DelegatingService) service).getDelegateService());
@@ -447,7 +447,7 @@ public class JdbcObjectSnapshotStoreTest {
         JsonObjectSnapshotRepository repository = new JsonObjectSnapshotRepository(store, objectMapper);
         repository.save("SnapshotObject", "C-NESTED", new SnapshotObject("C-NESTED", "Nested Alice"));
         TestQueryService delegate = new TestQueryService();
-        Service service = RepositoryHydratingServiceProxy.decorate(delegate, repository,
+        Service service = TestHydratingProxy.decorate(delegate, repository,
                 List.of(new HydrationRule("querySnapshot", 0,
                         "SnapshotObject", "customer.id", "snapshotObject")));
 
@@ -478,7 +478,7 @@ public class JdbcObjectSnapshotStoreTest {
         stored.name = "SKU-100";
         repository.save("SnapshotObject", objectId, stored);
         TestQueryService delegate = new TestQueryService();
-        Service service = RepositoryHydratingServiceProxy.decorate(delegate, repository,
+        Service service = TestHydratingProxy.decorate(delegate, repository,
                 List.of(new HydrationRule("querySnapshot", List.of(
                         new HydrationRule.KeyTarget(0, "SnapshotObject", "id"),
                         new HydrationRule.KeyTarget(0, "SnapshotObject", "name")),
@@ -506,7 +506,7 @@ public class JdbcObjectSnapshotStoreTest {
         CollectionQueryObjectRepository repository =
                 new CollectionQueryObjectRepository(List.of(firstGoods, secondGoods));
         GoodsCollectionQueryService delegate = new GoodsCollectionQueryService();
-        Service service = RepositoryHydratingServiceProxy.decorate(delegate, repository,
+        Service service = TestHydratingProxy.decorate(delegate, repository,
                 List.of(new HydrationRule("queryGoods", 0,
                         "AppDdlGoods", "product.productId", "goods")));
 
@@ -532,7 +532,7 @@ public class JdbcObjectSnapshotStoreTest {
         CollectionQueryObjectRepository repository =
                 new CollectionQueryObjectRepository(List.of(firstGoods, secondGoods));
         ProductGoodsCollectionQueryService delegate = new ProductGoodsCollectionQueryService();
-        Service service = RepositoryHydratingServiceProxy.decorate(delegate, repository,
+        Service service = TestHydratingProxy.decorate(delegate, repository,
                 List.of(new HydrationRule("queryGoods", "AppDdlGoods", List.of(
                         new HydrationRule.KeyTarget(0, "AppDdlProduct", "productId", "product.productId")),
                         "goods", null)));
@@ -571,7 +571,7 @@ public class JdbcObjectSnapshotStoreTest {
         InventoryCollectionQueryObjectRepository repository =
                 new InventoryCollectionQueryObjectRepository(List.of(matching, otherSku));
         InventoryCollectionQueryService delegate = new InventoryCollectionQueryService();
-        Service service = RepositoryHydratingServiceProxy.decorate(delegate, repository,
+        Service service = TestHydratingProxy.decorate(delegate, repository,
                 List.of(new HydrationRule("queryInventory", List.of(
                         new HydrationRule.KeyTarget(0, "AppDdlInventory", "store.name"),
                         new HydrationRule.KeyTarget(0, "AppDdlInventory", "goods.skuId")),
@@ -608,7 +608,7 @@ public class JdbcObjectSnapshotStoreTest {
         InventoryCollectionQueryObjectRepository repository =
                 new InventoryCollectionQueryObjectRepository(List.of(matching, otherSku));
         StoreGoodsInventoryCollectionQueryService delegate = new StoreGoodsInventoryCollectionQueryService();
-        Service service = RepositoryHydratingServiceProxy.decorate(delegate, () -> repository,
+        Service service = TestHydratingProxy.decorate(delegate, () -> repository,
                 List.of(new HydrationRule("queryInventory", "AppDdlInventory", List.of(
                         new HydrationRule.KeyTarget(0, "AppDdlStore", "store.name"),
                         new HydrationRule.KeyTarget(1, "AppDdlGoods", "goods.skuId")),
@@ -642,7 +642,7 @@ public class JdbcObjectSnapshotStoreTest {
         repository.save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
         repository.save("SnapshotObject", "WRONG", new SnapshotObject("WRONG", "Wrong"));
         TestQueryService delegate = new TestQueryService();
-        Service service = RepositoryHydratingServiceProxy.decorate(delegate, () -> repository,
+        Service service = TestHydratingProxy.decorate(delegate, () -> repository,
                 List.of(new HydrationRule("querySnapshot", 0, "SnapshotObject", "id",
                         "snapshotObject", null, true, "APP_DDL_PRIMARY_KEY")),
                 (roleType, arguments) -> "SnapshotObject".equals(roleType)
@@ -671,7 +671,7 @@ public class JdbcObjectSnapshotStoreTest {
         stored.safeQty = 3;
         repository.save("AppDdlInventory", CompositeObjectId.encode(List.of("MAIN", "SKU-100")), stored);
         InventoryCollectionQueryService delegate = new InventoryCollectionQueryService();
-        Service service = RepositoryHydratingServiceProxy.decorate(delegate, () -> repository,
+        Service service = TestHydratingProxy.decorate(delegate, () -> repository,
                 List.of(new HydrationRule("queryInventory", "AppDdlInventory", List.of(
                         new HydrationRule.KeyTarget(0, "AppDdlInventory", "store.name"),
                         new HydrationRule.KeyTarget(0, "AppDdlInventory", "goods.skuId")),
@@ -707,7 +707,7 @@ public class JdbcObjectSnapshotStoreTest {
         JsonObjectSnapshotRepository repository = new JsonObjectSnapshotRepository(store, objectMapper);
         repository.save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
         TestQueryService delegate = new NullResponseQueryService();
-        Service service = RepositoryHydratingServiceProxy.decorate(delegate, repository,
+        Service service = TestHydratingProxy.decorate(delegate, repository,
                 List.of(new HydrationRule("querySnapshot", 0,
                         "SnapshotObject", "id", "snapshotObject")));
 
@@ -731,7 +731,7 @@ public class JdbcObjectSnapshotStoreTest {
             }
         });
         JsonObjectSnapshotRepository repository = new JsonObjectSnapshotRepository(store, objectMapper);
-        Service service = RepositoryHydratingServiceProxy.decorate(new TestQueryService(),
+        Service service = TestHydratingProxy.decorate(new TestQueryService(),
                 repository, List.of(new HydrationRule("querySnapshot", 0,
                         "SnapshotObject", "id", "snapshotObject")));
 
@@ -756,7 +756,7 @@ public class JdbcObjectSnapshotStoreTest {
         });
         JsonObjectSnapshotRepository repository = new JsonObjectSnapshotRepository(store, objectMapper);
         repository.save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
-        Service service = RepositoryHydratingServiceProxy.decorate(new IncompatibleResponseQueryService(),
+        Service service = TestHydratingProxy.decorate(new IncompatibleResponseQueryService(),
                 repository, List.of(new HydrationRule("querySnapshot", 0,
                         "SnapshotObject", "id", "snapshotObject")));
 
@@ -784,7 +784,7 @@ public class JdbcObjectSnapshotStoreTest {
         repository.save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
         GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(store, repository, type -> null);
 
-        Service service = runtime.decorate(new SnapshotQueryService());
+        Service service = runtime.decorate(new ReadingSnapshotQueryService());
         MutableSnapshotObject query = new MutableSnapshotObject();
         query.id = "C-1";
 
@@ -805,10 +805,10 @@ public class JdbcObjectSnapshotStoreTest {
     public void generatedRuntimeCanHydrateQueriesThroughGenericObjectRepository() {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
         InMemoryObjectRepository repository = new InMemoryObjectRepository();
-        repository.save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
+        repository.save("SnapshotObject", "C-1", stored("C-1", "Alice"));
         GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(store, repository, type -> null);
 
-        Service service = runtime.decorate(new SnapshotQueryService());
+        Service service = runtime.decorate(new ReadingSnapshotQueryService());
         MutableSnapshotObject query = new MutableSnapshotObject();
         query.id = "C-1";
 
@@ -824,7 +824,7 @@ public class JdbcObjectSnapshotStoreTest {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
         InMemoryObjectRepository repository = new InMemoryObjectRepository();
         GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(store, repository, type -> null);
-        Service service = runtime.decorate(new SnapshotQueryService());
+        Service service = runtime.decorate(new ReadingSnapshotQueryService());
 
         JdbcObjectSnapshotStore installedStore = new JdbcObjectSnapshotStore(h2DataSource(),
                 value -> writeJson(value), "spp_object_snapshot_runtime");
@@ -2416,7 +2416,7 @@ public class JdbcObjectSnapshotStoreTest {
                 GeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
         runtime.getObjectRepository().save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
 
-        Service service = runtime.decorate(new SnapshotQueryService());
+        Service service = runtime.decorate(new ReadingSnapshotQueryService());
         MutableSnapshotObject query = new MutableSnapshotObject();
         query.id = "C-1";
         TestQueryResponse response = ((TestQuery) service).querySnapshot(query);
@@ -2490,7 +2490,7 @@ public class JdbcObjectSnapshotStoreTest {
         LocalGeneratedServiceRuntime runtime =
                 LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
         runtime.getObjectRepository().save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
-        String properties = "querySnapshot=" + SnapshotQueryService.class.getName() + "\n";
+        String properties = "querySnapshot=" + ReadingSnapshotQueryService.class.getName() + "\n";
 
         List<Service> services = runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
                 new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
@@ -6937,7 +6937,7 @@ public class JdbcObjectSnapshotStoreTest {
         LocalGeneratedServiceRuntime runtime =
                 LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
         runtime.getObjectRepository().save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
-        String properties = "querySnapshot=" + SnapshotQueryService.class.getName() + "\n"
+        String properties = "querySnapshot=" + ReadingSnapshotQueryService.class.getName() + "\n"
                 + "snapshotScenario=" + ScenarioDependingOnQuery.class.getName() + "\n";
         runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
                 new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
@@ -7075,7 +7075,7 @@ public class JdbcObjectSnapshotStoreTest {
         JsonObjectSnapshotRepository repository = new JsonObjectSnapshotRepository(store, objectMapper);
         repository.save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
         GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(store, repository, type -> null);
-        String properties = "querySnapshot=" + SnapshotQueryService.class.getName() + "\n";
+        String properties = "querySnapshot=" + ReadingSnapshotQueryService.class.getName() + "\n";
 
         List<Service> registered = runtime.registerFromProperties(DefaultServiceContainer.getInstance(),
                 new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
@@ -7893,6 +7893,31 @@ public class JdbcObjectSnapshotStoreTest {
         @Override
         public boolean requiresPhysicalBackendBinding() {
             return true;
+        }
+    }
+
+    private static MutableSnapshotObject stored(String id, String name) {
+        var value = new MutableSnapshotObject();
+        value.id = id;
+        value.name = name;
+        return value;
+    }
+
+    /** Reads its participant in its own body, as a generated service does (emitted plan, typed key reader). */
+    public static class ReadingSnapshotQueryService extends SnapshotQueryService implements RepositoryReadsAware {
+        private static final HydrationRule READ = new HydrationRule("querySnapshot", 0, "SnapshotObject", "id", "@participant:0:", null, true, "APP_DDL_PRIMARY_KEY");
+        private static final List<RepositoryReads.Plan> READS = List.of(new RepositoryReads.Plan(READ,
+                List.of(a -> a == null ? null : ((MutableSnapshotObject) a).id), null, null));
+        private RepositoryReads reads;
+
+        @Override public void configureRepositoryReads(RepositoryReads reads) { this.reads = reads; }
+        @Override public RepositoryReads repositoryReads() { return reads; }
+        @Override public List<HydrationRule> getRepositoryHydrationRules() { return List.of(READ); }
+
+        @Override
+        public TestQueryResponse querySnapshot(MutableSnapshotObject value) {
+            reads.hydrate(READS, new Object[] { value });
+            return super.querySnapshot(value);
         }
     }
 

@@ -24,6 +24,9 @@ public final class TestRepository extends JdbcObjectRepository {
         return this;
     }
 
+    private static final ObjectMapper FACTS = new ObjectMapper().findAndRegisterModules()
+            .configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
+
     private static final class CatalogTable extends TableOps {
         private final AppDdlCatalog.Table table;
         private final String[] columns, types, normalized, keys, platformKeys;
@@ -72,11 +75,34 @@ public final class TestRepository extends JdbcObjectRepository {
                 var identity = RepositoryParticipantSnapshots.objectIdentity(model, table.businessType());
                 if (identity.isPresent()) return identity.get();
             }
-            return factOf(factsOf(model), columns[column]);
+            if (model == null) return null;
+            return factOf(FACTS.convertValue(model, Map.class), columns[column]);
         }
-        @Override protected void write(Object model, int column, Object value) { }
+        @Override protected void write(Object model, int column, Object value) {
+            var nested = new java.util.LinkedHashMap<String, Object>();
+            java.util.Map<String, Object> level = nested;
+            String[] segments = columns[column].split("_");
+            for (int i = 0; i < segments.length - 1; i++) {
+                var next = new java.util.LinkedHashMap<String, Object>();
+                level.put(segments[i], next);
+                level = next;
+            }
+            level.put(segments[segments.length - 1], value);
+            try {
+                FACTS.copy().configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                        .readerForUpdating(model).readValue(FACTS.writeValueAsString(nested));
+            } catch (java.io.IOException failure) { throw new IllegalStateException("PERSISTENCE_FACTS_INVALID", failure); }
+        }
         @Override public Object create() { throw new UnsupportedOperationException(); }
         @Override public String[] ddl(boolean postgres) { return new String[0]; }
+        @Override public Object view(TableOps.Row row, Class<?> type) {
+            return FACTS.copy().configure(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
+                    .convertValue(physicalFacts(row, FACTS), type);
+        }
+        @Override public Object createView(Class<?> type) {
+            try { var c = type.getDeclaredConstructor(); c.setAccessible(true); return c.newInstance(); }
+            catch (ReflectiveOperationException failure) { return null; }
+        }
         @Override protected String[] selects() {
             var order = java.util.Arrays.stream(keys).map(key -> new RepositoryPredicate.Order(key, false)).toList();
             var conditions = java.util.Arrays.stream(keys).map(key -> "p." + SqlIdentifiers.render(key) + " = ?").toList();

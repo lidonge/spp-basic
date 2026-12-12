@@ -39,7 +39,7 @@ public class LockedRepositoryQueryTest {
         for (boolean jdbc : List.of(false, true)) {
             ObjectRepository repository = jdbc ? new TestRepository(store, mapper) : new JsonObjectSnapshotRepository(store, mapper);
             var rule = new RepositoryHydratingServiceProxy.HydrationRule("querySnapshot", 0, "SnapshotObject", "id", "snapshotObject").asOptional().forUpdate();
-            Service query = RepositoryHydratingServiceProxy.decorate(new OptionalRepositoryQueryTest.EnvelopeQuery(), repository, List.of(rule));
+            Service query = TestHydratingProxy.decorate(new OptionalRepositoryQueryTest.EnvelopeQuery(), repository, List.of(rule));
             MutableSnapshotObject input = key("a");
             assertEquals("PERSISTENCE_REQUIRES_DECLARED_TRANSACTION", assertThrows(IllegalStateException.class,
                     () -> ((TestQuery) query).querySnapshot(input)).getCause().getMessage());
@@ -87,7 +87,7 @@ public class LockedRepositoryQueryTest {
         var repository = new TestRepository(store, mapper);
         var rule = new RepositoryHydratingServiceProxy.HydrationRule("querySnapshot", 0, "SnapshotObject", "id", "snapshotObject")
                 .transactionRead(true);
-        Service query = RepositoryHydratingServiceProxy.decorate(new OptionalRepositoryQueryTest.EnvelopeQuery(), repository, List.of(rule));
+        Service query = TestHydratingProxy.decorate(new OptionalRepositoryQueryTest.EnvelopeQuery(), repository, List.of(rule));
         MutableSnapshotObject input = key("a");
         RepositoryParticipantSnapshots.execute(() -> transaction(() -> com.servpp.service.repository.TransactionQueryReads.execute(
                 new Object[]{input}, new boolean[]{true}, () -> {
