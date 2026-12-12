@@ -56,6 +56,7 @@ public final class RepositoryTableGenerator {
         j.append(classNames.stream().map(name -> "new " + name + "()").collect(Collectors.joining(", ")));
         j.append(");\n    }\n}\n");
         Files.writeString(new File(dir, registry + ".java").toPath(), j.toString(), StandardCharsets.UTF_8);
+        RepositoryQueries.generate(domain, catalog, dir, pkg);
     }
 
     static String capitalize(String name) {
@@ -339,18 +340,17 @@ public final class RepositoryTableGenerator {
             j.append("    @Override protected String[] platformKeys() { return new String[]").append(array(table.primaryKeys().size() == 1 ? table.platformPrimaryKeys() : List.of())).append("; }\n");
             j.append("    @Override protected TableOps.Role role() { return ROLE; }\n");
             j.append("    @Override protected TableOps.Owner[] owners() { return OWNERS; }\n");
-            String[] cols = columns.stream().map(AppDdlCatalog.Column::name).toArray(String[]::new);
-            String[] keyCols = table.primaryKeys().toArray(String[]::new);
-            com.servpp.service.repository.TableOps.Role roleFacts = role == null ? null : new com.servpp.service.repository.TableOps.Role(
-                    role.type(), role.primaryKey(), role.independent(), role.performerTable(),
-                    role.performers().stream().map(AppDdlCatalog.Performer::slot).toList());
-            var keyOrder = java.util.Arrays.stream(keyCols).map(key -> new com.servpp.service.repository.RepositoryPredicate.Order(key, false)).toList();
-            var keyConditions = java.util.Arrays.stream(keyCols).map(key -> "p." + com.servpp.service.repository.SqlIdentifiers.render(key) + " = ?").toList();
-            String snapshot = com.servpp.service.repository.TableOps.SNAPSHOT_TABLE;
+            var keyConditions = table.primaryKeys().stream().map(key -> "p." + RepositoryQueries.identifier(key) + " = ?").toList();
+            var keyOrder = RepositoryQueries.keyOrder(table);
             var selects = List.of(
-                    com.servpp.service.repository.TableOps.selectSql(table.name(), cols, keyCols, table.versioned(), roleFacts, snapshot, keyConditions, keyOrder, 0, false),
-                    com.servpp.service.repository.TableOps.selectSql(table.name(), cols, keyCols, table.versioned(), roleFacts, snapshot, keyConditions, keyOrder, 0, true),
-                    com.servpp.service.repository.TableOps.selectSql(table.name(), cols, keyCols, table.versioned(), roleFacts, snapshot, List.of(), keyOrder, 0, false));
+                    RepositoryQueries.select(table, catalog, keyConditions, keyOrder, 0, false),
+                    RepositoryQueries.select(table, catalog, keyConditions, keyOrder, 0, true),
+                    RepositoryQueries.select(table, catalog, List.of(), keyOrder, 0, false));
+            j.append("    private static final String HEAD = ").append(str(RepositoryQueries.select(table, catalog, List.of(), new LinkedHashMap<>(), 0, false))).append(";\n");
+            j.append("    private static final String ORDER_BY = ").append(str(keyOrder.isEmpty() ? "" : " order by " + keyOrder.keySet().stream()
+                    .map(key -> "p." + RepositoryQueries.identifier(key)).collect(Collectors.joining(", ")))).append(";\n");
+            j.append("    @Override protected String selectHead() { return HEAD; }\n");
+            j.append("    @Override protected String orderBy() { return ORDER_BY; }\n");
             j.append("    private static final String[] SELECTS = ").append(array(selects)).append(";\n");
             j.append("    @Override protected String[] selects() { return SELECTS; }\n");
             var ddl = RepositoryDdl.statements(table, catalog);

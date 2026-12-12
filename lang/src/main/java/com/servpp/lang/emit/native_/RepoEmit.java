@@ -244,7 +244,9 @@ public final class RepoEmit {
 
     static String repositoryReadPlans(SppService self) {
         var rules = self.scopeItem.getRepositoryHydrationRules();
-        var j = new StringBuilder("    private static final List<com.servpp.service.repository.RepositoryReads.Plan> $SPP_READS = List.of(\n");
+        var j = new StringBuilder();
+        for (int i = 0; i < rules.size(); i++) if (rules.get(i).queryForm()) j.append(queryBinder(self, rules.get(i), i));
+        j.append("    private static final List<com.servpp.service.repository.RepositoryReads.Plan> $SPP_READS = List.of(\n");
         for (int i = 0; i < rules.size(); i++) {
             var rule = rules.get(i);
             String[] target = repositoryParticipantTarget(self, rule).substring("@participant:".length()).split(":", 2);
@@ -256,8 +258,9 @@ public final class RepoEmit {
             String element = rootParameter.getArrayDimension() > 0 && rootParameter.getType() instanceof SppClass cls ? modelType(cls) + ".class" : "null";
             String member = target.length < 2 || target[1].isEmpty() ? "null" : memberAccess(self, rootParameter, target[1]);
             j.append("            new com.servpp.service.repository.RepositoryReads.Plan($SPP_HYDRATION_RULES.get(").append(i).append("), ")
-                    .append(readers).append(", ").append(element).append(", ").append(member).append(")")
-                    .append(i < rules.size() - 1 ? ",\n" : "\n");
+                    .append(readers).append(", ").append(element).append(", ").append(member);
+            if (rule.queryForm()) j.append(", ").append(queryConstant(self, i)).append(", args -> $bind").append(i).append("(args)");
+            j.append(")").append(i < rules.size() - 1 ? ",\n" : "\n");
         }
         return j.append("    );\n\n").toString();
     }
@@ -335,6 +338,105 @@ public final class RepoEmit {
                 + ", o -> ((" + ownerType + ") o).get" + accessor(property) + "()"
                 + ", (o, v) -> ((" + ownerType + ") o)." + property.getName() + "((" + valueType + ") v)"
                 + ", " + collection + ", true, " + (collection ? element + ".class" : "null") + ", null)";
+    }
+
+    // ----- NGR S3: query rules. The SQL is a constant of the domain's generated queries class (RepositoryTableGenerator);
+    // the binder below is the typed code that reads the call's arguments into the terms of that SQL.
+
+    public static String queriesClassName(String domainName) {
+        return domainName == null || domainName.isEmpty() ? "Queries" : Character.toUpperCase(domainName.charAt(0)) + domainName.substring(1) + "Queries";
+    }
+
+    public static String queryConstantName(int service, int rule) {
+        return "Q" + service + "_" + rule;
+    }
+
+    /** The generated constant of query rule {@code rule} of {@code self}. */
+    static String queryConstant(SppService self, int rule) {
+        int service = self.declaringDomain.servicesWithRepositoryRules().indexOf(self);
+        if (service < 0) throw new IllegalStateException("SPP_REPOSITORY_QUERY: service " + self.getFuncName() + " is not a service of its domain");
+        return self.getBasePackage() + "." + self.getDomainName() + ".repo." + queriesClassName(self.getDomainName()) + "." + queryConstantName(service, rule);
+    }
+
+    private static String keyPathExpression(SppService self, com.servpp.lang.models.app.RepositoryHydrationRule rule,
+                                            com.servpp.lang.models.app.RepositoryHydrationRule.KeyTarget key, String source) {
+        if ("@storageIdentity".equals(key.getObjectIdPath())) return "com.servpp.service.repository.QueryBinding.identity(" + source + ")";
+        String reader = keyReader(self, rule, key);
+        if (reader.equals("null"))
+            return "((java.util.function.Function<Object, Object>) o -> { throw new IllegalStateException(\"REPOSITORY_KEY_READER_REQUIRED: " + key.getObjectIdPath() + "\"); }).apply(" + source + ")";
+        return "((java.util.function.Function<Object, Object>) " + reader + ").apply(" + source + ")";
+    }
+
+    /** The static methods that bind the call's arguments to the terms of one query rule: null means the query is not run. */
+    static String queryBinder(SppService self, com.servpp.lang.models.app.RepositoryHydrationRule rule, int index) {
+        var targets = rule.keyTargets();
+        var j = new StringBuilder();
+        String binding = "com.servpp.service.repository.QueryBinding";
+        var blank = new String[targets.size()];
+        for (int i = 0; i < targets.size(); i++) {
+            var target = targets.get(i);
+            String literal = blankKeyLiteral(self, com.servpp.lang.models.app.RepositoryHydrationRule.objectType(target.repositoryObjectPath()), target.getRepositoryObjectIdPath());
+            blank[i] = literal == null ? "null" : "$q" + index + "b" + i;
+            if (literal != null) j.append("    private static final com.servpp.service.repository.BlankKey ").append(blank[i]).append(" = ").append(literal).append(";\n");
+        }
+        for (int i = 0; i < targets.size(); i++) {
+            var target = targets.get(i);
+            if (target.op() == com.servpp.lang.models.app.RepositoryHydrationRule.Op.IN) continue;
+            j.append("    private static Object $q").append(index).append("v").append(i).append("(Object[] args) {\n");
+            if (target.isConstant()) j.append("        return ").append(target.constant()).append(";\n");
+            else {
+                j.append("        Object src = ").append(binding).append(".source(args, ").append(target.argumentIndex()).append(");\n");
+                j.append("        if (src == null) return null;\n");
+                String value = "@value".equals(target.getObjectIdPath()) ? "src" : keyPathExpression(self, rule, target, "src");
+                j.append("        return ").append(binding).append(".value(").append(value).append(", ").append(blank[i]).append(", ")
+                        .append(binding).append(".explicitBlank(src, \"").append(target.getObjectIdPath()).append("\"));\n");
+            }
+            j.append("    }\n");
+        }
+        j.append("    private static Object[] $bind").append(index).append("(Object[] args) {\n");
+        var terms = new java.util.ArrayList<String>();
+        var tuple = new java.util.ArrayList<String>();
+        for (int i = 0; i < targets.size(); i++) {
+            var target = targets.get(i);
+            String name = "v" + i;
+            if (target.op() == com.servpp.lang.models.app.RepositoryHydrationRule.Op.IN) {
+                j.append("        Object s").append(i).append(" = ").append(binding).append(".source(args, ").append(target.argumentIndex()).append(");\n");
+                String value = "@value".equals(target.getObjectIdPath()) ? "s" + i
+                        : "s" + i + " == null ? null : " + keyPathExpression(self, rule, target, "s" + i);
+                j.append("        java.util.List<Object> ").append(name).append(" = ").append(binding).append(".membership(").append(value).append(", ").append(blank[i]).append(");\n");
+                j.append("        if (").append(name).append(".isEmpty()) return null;\n");
+            } else {
+                var rewrite = rule.keyRewrites().get(target.getRepositoryObjectIdPath());
+                if (rewrite == null) {
+                    j.append("        Object ").append(name).append(" = $q").append(index).append("v").append(i).append("(args);\n");
+                    j.append("        if (").append(name).append(" == null) return null;\n");
+                } else {
+                    var text = new StringBuilder();
+                    for (var term : rewrite) {
+                        if (text.length() > 0) text.append(" + ");
+                        if (term.literal()) text.append(repositoryKeyJavaLiteral(self, term.text()));
+                        else {
+                            int source = -1;
+                            for (int k = 0; k < targets.size(); k++)
+                                if (term.text().equals(targets.get(k).getRepositoryObjectIdPath())) source = k;
+                            if (source < 0 || targets.get(source).op() == com.servpp.lang.models.app.RepositoryHydrationRule.Op.IN)
+                                throw new IllegalStateException("SPP_REPOSITORY_QUERY: unknown repository key " + term.text() + " (" + self.getFuncName() + ")");
+                            String part = "r" + i + "_" + source;
+                            j.append("        Object ").append(part).append(" = $q").append(index).append("v").append(source).append("(args);\n");
+                            j.append("        if (").append(part).append(" == null) return null;\n");
+                            text.append("(String) ").append(part);
+                        }
+                    }
+                    j.append("        String ").append(name).append(" = ").append(text.length() == 0 ? "\"\"" : text).append(";\n");
+                    j.append("        if (").append(name).append(".isBlank()) return null;\n");
+                }
+                if (target.tuple()) { tuple.add(name); continue; }
+            }
+            terms.add(name);
+        }
+        terms.addAll(tuple);
+        j.append("        return new Object[]{").append(String.join(", ", terms)).append("};\n    }\n\n");
+        return j.toString();
     }
 
     public static String repositoryParticipantTarget(SppService self, com.servpp.lang.models.app.RepositoryHydrationRule rule) {

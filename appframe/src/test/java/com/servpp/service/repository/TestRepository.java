@@ -19,10 +19,17 @@ public final class TestRepository extends JdbcObjectRepository {
         if (catalog != null) {
             var tables = new ArrayList<TableOps>();
             for (var table : catalog.tables()) tables.add(new CatalogTable(table, catalog.roleStorage().get(table.businessType()), catalog));
+            byType.clear();
+            for (var table : tables) byType.put(table.businessType(), table);
             useTables(tables);
         }
         return this;
     }
+
+    private final java.util.Map<String, TableOps> byType = new java.util.HashMap<>();
+
+    /** The stand-in table of a business type (test code reaches its emitted constants). */
+    TableOps table(String type) { return byType.get(type); }
 
     private static final ObjectMapper FACTS = new ObjectMapper().findAndRegisterModules()
             .configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
@@ -103,13 +110,41 @@ public final class TestRepository extends JdbcObjectRepository {
             try { var c = type.getDeclaredConstructor(); c.setAccessible(true); return c.newInstance(); }
             catch (ReflectiveOperationException failure) { return null; }
         }
+        @Override protected String selectHead() { return selectSql(List.of(), List.of(), 0, false); }
+        @Override protected String orderBy() { return keys.length == 0 ? "" : " order by " + String.join(", ", java.util.Arrays.stream(keys).map(key -> "p." + SqlIdentifiers.render(key)).toList()); }
         @Override protected String[] selects() {
-            var order = java.util.Arrays.stream(keys).map(key -> new RepositoryPredicate.Order(key, false)).toList();
             var conditions = java.util.Arrays.stream(keys).map(key -> "p." + SqlIdentifiers.render(key) + " = ?").toList();
+            var order = List.of(keys);
             return new String[]{
-                    selectSql(table.name(), columns, keys, table.versioned(), role, SNAPSHOT_TABLE, conditions, order, 0, false),
-                    selectSql(table.name(), columns, keys, table.versioned(), role, SNAPSHOT_TABLE, conditions, order, 0, true),
-                    selectSql(table.name(), columns, keys, table.versioned(), role, SNAPSHOT_TABLE, List.of(), order, 0, false)};
+                    selectSql(conditions, order, 0, false),
+                    selectSql(conditions, order, 0, true),
+                    selectSql(List.of(), order, 0, false)};
+        }
+
+        /** The select of one query shape (test copy of the generator's renderer). */
+        private String selectSql(List<String> conditions, List<String> order, int limit, boolean locked) {
+            var projections = new ArrayList<String>();
+            if (role != null && !role.performerTable().isBlank()) {
+                for (String slot : role.slots())
+                    projections.add("(select link.performer_key from " + SqlIdentifiers.render(role.performerTable())
+                            + " link where link.role_type=? and link.performer_type=? and link.role_id=p."
+                            + SqlIdentifiers.render(role.primaryKey()) + ") as " + SqlIdentifiers.render("link_" + slot));
+                }
+            var keyCasts = java.util.Arrays.stream(keys).map(key -> "cast(p." + SqlIdentifiers.render(key) + " as varchar)").toList();
+            String match = keyCasts.isEmpty() ? "1 = 0" : keyCasts.size() == 1 ? "s.object_id = " + keyCasts.get(0)
+                    : "s.composite_key = " + keyCasts.stream().map(key -> "replace(replace(" + key + ",'%','%25'),'|','%7C')")
+                    .collect(java.util.stream.Collectors.joining(" || '|' || "));
+            String orderSql = order.isEmpty() ? "" : " order by " + order.stream().map(column -> "p." + SqlIdentifiers.render(column))
+                    .collect(java.util.stream.Collectors.joining(", "));
+            String revision = table.versioned() ? ", p." + VERSION_COLUMN
+                    : ", (select s.revision_token from " + SNAPSHOT_TABLE + " s where s.object_type = ? and " + match + ")";
+            var projected = new ArrayList<String>();
+            for (String column : columns) projected.add("p." + SqlIdentifiers.render(column));
+            return "select " + String.join(", ", projected) + (projections.isEmpty() ? "" : ", " + String.join(", ", projections))
+                    + revision + " from " + SqlIdentifiers.render(table.name()) + " p"
+                    + (conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions))
+                    + orderSql + (limit > 0 ? " fetch first " + limit + " rows only" : "")
+                    + (locked ? " for update" : "");
         }
         @Override public Class<?> modelClass() { return Void.class; }
     }

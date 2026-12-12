@@ -49,6 +49,13 @@ public final class RepositoryHydratingServiceProxy {
                     sourceHint, optional, readLocked, ordinaryRead, keyRewrites, resultProjection, limit, queryForm, false);
         }
 
+        /** Condition of one key target: equality (default), a range bound or a value-set membership. */
+        public enum Condition {
+            EQ, IN, GT, GE, LT, LE;
+
+            public boolean range() { return this != EQ && this != IN; }
+        }
+
         public HydrationRule query(int rowLimit) {
             return query(rowLimit, false);
         }
@@ -182,15 +189,15 @@ public final class RepositoryHydratingServiceProxy {
          */
         public record KeyTarget(int argumentIndex, String objectType, String objectIdPath,
                                 String repositoryObjectIdPath, BlankKey blankKey,
-                                RepositoryPredicate.Condition condition, boolean tuple,
+                                HydrationRule.Condition condition, boolean tuple,
                                 boolean constantTerm, Object constant) {
             public KeyTarget {
-                if (condition == null) condition = RepositoryPredicate.Condition.EQ;
+                if (condition == null) condition = HydrationRule.Condition.EQ;
             }
 
             public KeyTarget(int argumentIndex, String objectType, String objectIdPath,
                              String repositoryObjectIdPath, BlankKey blankKey,
-                             RepositoryPredicate.Condition condition, boolean tuple) {
+                             HydrationRule.Condition condition, boolean tuple) {
                 this(argumentIndex, objectType, objectIdPath, repositoryObjectIdPath, blankKey, condition, tuple, false, null);
             }
 
@@ -203,12 +210,12 @@ public final class RepositoryHydratingServiceProxy {
             public KeyTarget(int argumentIndex, String objectType, String objectIdPath,
                              String repositoryObjectIdPath, BlankKey blankKey) {
                 this(argumentIndex, objectType, objectIdPath, repositoryObjectIdPath, blankKey,
-                        RepositoryPredicate.Condition.EQ, false);
+                        HydrationRule.Condition.EQ, false);
             }
 
             public KeyTarget condition(String name, boolean tupleMember) {
                 return new KeyTarget(argumentIndex, objectType, objectIdPath, repositoryObjectIdPath, blankKey,
-                        RepositoryPredicate.Condition.valueOf(name), tupleMember, constantTerm, constant);
+                        HydrationRule.Condition.valueOf(name), tupleMember, constantTerm, constant);
             }
 
             public KeyTarget(int argumentIndex, String objectType, String objectIdPath,

@@ -6135,7 +6135,7 @@ public class LocalGeneratedServiceRuntime {
         if (table == null) return new RepositoryPlanSource("APP_REPOSITORY_QUERY", null, List.of());
         if (columns.isEmpty()) return new RepositoryPlanSource("APP_DDL_UNFILTERED", null, List.of());
         int equalities = (int) rule.keyTargets().stream()
-                .filter(key -> key.condition() == com.servpp.service.repository.RepositoryPredicate.Condition.EQ)
+                .filter(key -> key.condition() == com.servpp.service.repository.RepositoryHydratingServiceProxy.HydrationRule.Condition.EQ)
                 .count();
         if (queryIndexPrefix(columns, table.primaryKeys(), equalities))
             return new RepositoryPlanSource("APP_DDL_PRIMARY_KEY", null, table.primaryKeys());

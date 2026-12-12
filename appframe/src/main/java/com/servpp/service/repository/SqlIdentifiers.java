@@ -13,7 +13,7 @@ import java.util.Set;
 public final class SqlIdentifiers {
     private SqlIdentifiers() { }
 
-    static boolean simple(String identifier) {
+    public static boolean simple(String identifier) {
         if (identifier == null || identifier.isEmpty()) return false;
         for (int i = 0; i < identifier.length(); i++) {
             char c = identifier.charAt(i);

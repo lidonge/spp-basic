@@ -5148,7 +5148,7 @@ public class SppDomain {
         return rules;
     }
 
-    private List<SppService> servicesWithRepositoryRules() {
+    public List<SppService> servicesWithRepositoryRules() {
         List<SppService> services = new ArrayList<>();
         for (SppCompilationUnit unit : mapsOfClass.values()) {
             if (!(unit instanceof SppService service) || service.getScopeItem() == null) {
