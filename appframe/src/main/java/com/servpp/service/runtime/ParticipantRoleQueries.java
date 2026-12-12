@@ -61,17 +61,14 @@ public final class ParticipantRoleQueries {
                 () -> LocalDomainServices.invoke(step.provider(),new Object[]{performer},new Class<?>[]{step.performer()},
                         new String[][]{step.facts()},new String[][]{new String[0]},new boolean[]{false},true));
         if (!ParticipantIdentity.isIdentified(performer)) { ParticipantIdentity.confirm(participant,false); return; }
-        try {
-            var captured = new java.util.LinkedHashMap<String,Object>();
-            for (String property : step.definition().snapshotFacts())
-                captured.put(property, com.servpp.service.repository.ObjectPropertyAccess.read(participant, property));
-            step.definition().mapper().getClass().getMethod("entityToRole",Map.class,step.definition().role())
-                    .invoke(step.definition().mapper(),entities,participant);
-            for (var property : BeanProperties.of(participant.getClass()))
-                if (captured.containsKey(property.getName()))
-                    property.getWriteMethod().invoke(participant,captured.get(property.getName()));
-            PropertyChanges.clean(participant);
-            RepositoryParticipantSnapshots.transfer(performer,participant);
-        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) { throw new IllegalStateException("ROLE_QUERY_MAPPING_FAILED",failure); }
+        var captured = new java.util.LinkedHashMap<String,Object>();
+        for (String property : step.definition().snapshotFacts())
+            captured.put(property, com.servpp.service.repository.ObjectPropertyAccess.read(participant, property));
+        @SuppressWarnings("unchecked") var mapper = (com.servpp.service.ngr.RoleMapping<Object>) step.definition().mapper();
+        mapper.entityToRole(entities,participant);
+        for (String property : com.servpp.service.ngr.ModelFacts.properties(participant))
+            if (captured.containsKey(property)) com.servpp.service.ngr.ModelFacts.set(participant,property,captured.get(property));
+        PropertyChanges.clean(participant);
+        RepositoryParticipantSnapshots.transfer(performer,participant);
     }
 }

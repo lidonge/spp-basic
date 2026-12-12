@@ -199,38 +199,21 @@ public final class LocalDomainServices {
                 baseline -> projectRoleFacts(baseline, target.getClass(), reverse));
     }
 
-    static Object roleView(Object participant, Class<?> type) {
+    static Object roleView(Object participant, Class<?> type, java.util.function.Supplier<?> factory) {
         var views = PROJECTIONS.get().computeIfAbsent(participant, ignored -> new java.util.concurrent.ConcurrentHashMap<>());
-        return views.computeIfAbsent("roleView:" + type.getName(), ignored -> {
-            try { return type.getConstructor().newInstance(); }
-            catch (ReflectiveOperationException failure) { throw new IllegalStateException("ROLE_VIEW_CONSTRUCTION_FAILED", failure); }
-        });
+        return views.computeIfAbsent("roleView:" + type.getName(), ignored -> factory.get());
     }
-    static Object roleProjection(Object participant, Class<?> type) {
+    static Object roleProjection(Object participant, Class<?> type, java.util.function.Supplier<?> factory) {
         if (type.isInstance(participant)) return participant;
-        Object view = roleView(participant, type);
-        try {
-            String[] facts = java.util.Arrays.stream(BeanProperties.of(type))
-                    .filter(property -> property.getReadMethod() != null && property.getWriteMethod() != null)
-                    .map(java.beans.PropertyDescriptor::getName).toArray(String[]::new);
-            copyFacts(view, participant, type, facts, new String[0], false, false);
-            RoleIdentityContext.performers(participant, type.getSimpleName()).ifPresent(actors ->
-                    RoleIdentityContext.attachPerformers(view, type.getSimpleName(), actors.toArray()));
-            return view;
-        } catch (java.beans.IntrospectionException failure) {
-            throw new IllegalStateException("ROLE_PROJECTION_FAILED", failure);
-        }
+        Object view = roleView(participant, type, factory);
+        copyFacts(view, participant, type, com.servpp.service.ngr.ModelFacts.properties(view).clone(), new String[0], false, false);
+        RoleIdentityContext.performers(participant, type.getSimpleName()).ifPresent(actors ->
+                RoleIdentityContext.attachPerformers(view, type.getSimpleName(), actors.toArray()));
+        return view;
     }
     static void mergeRoleProjection(Object target, Object source, boolean query) {
         if (target == source) return;
-        try {
-            String[] facts = java.util.Arrays.stream(BeanProperties.of(target.getClass()))
-                    .filter(property -> property.getReadMethod() != null && property.getWriteMethod() != null)
-                    .map(java.beans.PropertyDescriptor::getName).toArray(String[]::new);
-            copyFacts(target, source, target.getClass(), facts, new String[0], false, query);
-        } catch (java.beans.IntrospectionException failure) {
-            throw new IllegalStateException("ROLE_PROJECTION_FAILED", failure);
-        }
+        copyFacts(target, source, target.getClass(), com.servpp.service.ngr.ModelFacts.properties(target).clone(), new String[0], false, query);
     }
     static Object queryPlay(Object participant, ParticipantRoleQueries.Play play) {
         var blankPaths = new java.util.HashSet<String>();
@@ -460,16 +443,14 @@ public final class LocalDomainServices {
             if (query) ParticipantIdentity.confirm(target, ParticipantIdentity.isIdentified(source));
             return;
         }
-        try {
-            for (var property : BeanProperties.of(target.getClass())) {
-                if (!java.util.Arrays.asList(facts).contains(property.getName()) || property.getWriteMethod() == null) continue;
-                Object incoming = read(source, property.getName());
-                var propertyType = MAPPER.getTypeFactory().constructType(
-                        property.getWriteMethod().getGenericParameterTypes()[0]);
-                Object converted = incoming instanceof WireMappedEnum && propertyType.getRawClass().isInstance(incoming)
-                        ? incoming : MAPPER.convertValue(incoming, propertyType);
+        if (target instanceof com.servpp.service.ngr.SppModel into) {
+            for (String property : into.sppProperties()) {
+                if (!java.util.Arrays.asList(facts).contains(property)) continue;
+                Object incoming = read(source, property);
+                Object converted = incoming instanceof WireMappedEnum && into.sppType(property).isInstance(incoming)
+                        ? incoming : into.sppConvert(property, incoming, MAPPER);
                 projectMetadata(incoming, converted);
-                Object current = property.getReadMethod() == null ? null : property.getReadMethod().invoke(target);
+                Object current = into.sppGet(property);
                 if (current != null && converted != null && current.getClass().equals(converted.getClass())
                         && !current.getClass().getName().startsWith("java.") && !(current instanceof Enum<?>) && !(current instanceof WireMappedEnum)) {
                     ParticipantFacts.hydrate(current, converted);
@@ -477,23 +458,16 @@ public final class LocalDomainServices {
                     converted = current;
                 }
                 Object projectedValue = converted;
-                PropertyChanges.mapped(source,property.getName(),target,property.getName(), () -> {
-                    try { property.getWriteMethod().invoke(target, projectedValue); }
-                    catch (ReflectiveOperationException failure) { throw new IllegalStateException("LOCAL_PARTICIPANT_FACT_HYDRATION_FAILED", failure); }
-                });
-                com.servpp.service.transaction.QuantumParticipantResults.link(source,target,property.getName(), value -> {
-                    try { property.getWriteMethod().invoke(target,MAPPER.convertValue(value,propertyType)); }
-                    catch (ReflectiveOperationException failure) { throw new IllegalStateException("QUANTUM_REFILL_FAILED",failure); }
-                });
+                PropertyChanges.mapped(source,property,target,property, () -> into.sppSet(property, projectedValue));
+                com.servpp.service.transaction.QuantumParticipantResults.link(source,target,property,
+                        value -> into.sppSet(property, into.sppConvert(property, value, MAPPER)));
             }
-            if (query) {
-                ParticipantIdentity.confirm(target, ParticipantIdentity.isIdentified(source));
-            }
-            com.servpp.service.repository.RepositoryParticipantSnapshots.transfer(source, target);
-            transferPerformers(source, target);
-        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
-            throw new IllegalStateException("LOCAL_PARTICIPANT_FACT_HYDRATION_FAILED", failure);
         }
+        if (query) {
+            ParticipantIdentity.confirm(target, ParticipantIdentity.isIdentified(source));
+        }
+        com.servpp.service.repository.RepositoryParticipantSnapshots.transfer(source, target);
+        transferPerformers(source, target);
     }
     /** JSON projects declared facts; private storage identity and confirmation travel out of band. */
     private static void projectMetadata(Object source, Object target) {
@@ -506,19 +480,10 @@ public final class LocalDomainServices {
         if (source instanceof List<?> inputs && target instanceof List<?> outputs) {
             for (int index = 0; index < Math.min(inputs.size(), outputs.size()); index++)
                 projectMetadata(inputs.get(index), outputs.get(index), visited);
-        } else if (!source.getClass().getName().startsWith("java.") && !(source instanceof Enum<?>) && !(source instanceof WireMappedEnum)) {
-            try {
-                var inputs = new java.util.HashMap<String,Method>();
-                for (var property : BeanProperties.of(source.getClass()))
-                    if (property.getReadMethod() != null) inputs.put(property.getName(), property.getReadMethod());
-                for (var property : BeanProperties.of(target.getClass())) {
-                    Method input = inputs.get(property.getName());
-                    if (input != null && property.getReadMethod() != null)
-                        projectMetadata(input.invoke(source), property.getReadMethod().invoke(target), visited);
-                }
-            } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
-                throw new IllegalStateException("LOCAL_PARTICIPANT_METADATA_PROJECTION_FAILED", failure);
-            }
+        } else if (source instanceof com.servpp.service.ngr.SppModel from && target instanceof com.servpp.service.ngr.SppModel into) {
+            for (String property : into.sppProperties())
+                if (com.servpp.service.ngr.ModelFacts.has(from, property))
+                    projectMetadata(from.sppGet(property), into.sppGet(property), visited);
         } else return;
         PropertyChanges.project(source,target);
         if (source.getClass().getSimpleName().equals(target.getClass().getSimpleName()))
@@ -535,13 +500,8 @@ public final class LocalDomainServices {
     }
     private static Object read(Object bean, String propertyName) {
         if (bean instanceof Map<?, ?> facts) return facts.get(propertyName);
-        try {
-            for (var property : BeanProperties.of(bean.getClass()))
-                if (property.getName().equals(propertyName) && property.getReadMethod() != null)
-                    return property.getReadMethod().invoke(bean);
-        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
-            throw new IllegalStateException("LOCAL_PARTICIPANT_FACT_READ_FAILED", failure);
-        }
-        throw new IllegalArgumentException("LOCAL_PARTICIPANT_FACT_MISSING: " + propertyName);
+        if (!com.servpp.service.ngr.ModelFacts.has(bean, propertyName))
+            throw new IllegalArgumentException("LOCAL_PARTICIPANT_FACT_MISSING: " + propertyName);
+        return ((com.servpp.service.ngr.SppModel) bean).sppGet(propertyName);
     }
 }

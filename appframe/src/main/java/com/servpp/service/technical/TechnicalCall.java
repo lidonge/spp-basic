@@ -100,14 +100,6 @@ public final class TechnicalCall {
             output.add(new Participant(value,baseline));
             return; // Nested facts belong to this participant's mapped update paths.
         }
-        try {
-            for (var property : com.servpp.service.runtime.BeanProperties.of(value.getClass())) {
-                var getter = property.getReadMethod();
-                if (getter == null) continue;
-                getter.setAccessible(true); collect(getter.invoke(value),output,visited);
-            }
-        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
-            throw new IllegalStateException("TECHNICAL_PARTICIPANT_ACCESS_FAILED",failure);
-        }
+        com.servpp.service.ngr.ModelFacts.each(value, (property, fact) -> collect(fact,output,visited));
     }
 }

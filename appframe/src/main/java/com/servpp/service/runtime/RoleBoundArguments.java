@@ -4,13 +4,12 @@ import com.servpp.service.repository.ObjectPropertyAccess;
 import com.servpp.service.repository.RepositoryParticipantSnapshots;
 import com.servpp.service.repository.TransactionQueryReads;
 import com.servpp.service.transaction.QuantumInvocationBounds;
-import java.lang.reflect.InvocationTargetException;
 import java.util.*;
 
 /** Generated take adapters bridge domain parameter roles while retaining entry instances. */
 public final class RoleBoundArguments {
-    public record Adapter(Class<?> viewType, Object mapper, String performer, String[] facts, String[] identities, boolean existing, boolean performerView) {
-        public Adapter(Class<?> viewType, Object mapper, String performer, String[] facts, String[] identities, boolean existing) {
+    public record Adapter(Class<?> viewType, com.servpp.service.ngr.RoleMapping<?> mapper, String performer, String[] facts, String[] identities, boolean existing, boolean performerView) {
+        public Adapter(Class<?> viewType, com.servpp.service.ngr.RoleMapping<?> mapper, String performer, String[] facts, String[] identities, boolean existing) {
             this(viewType, mapper, performer, facts, identities, existing, false);
         }
     }
@@ -39,16 +38,14 @@ public final class RoleBoundArguments {
         return view(participant, adapter);
     }
     private static Object identityView(Object participant, Adapter adapter) {
-        try {
-            Object value = adapter.viewType().getConstructor().newInstance();
-            mapping(adapter, true, value, participant);
-            return value;
-        } catch (ReflectiveOperationException failure) { throw new IllegalStateException("ROLE_IDENTITY_MAPPING_FAILED",failure); }
+        Object value = adapter.mapper().newRole();
+        mapping(adapter, true, value, participant);
+        return value;
     }
     private static Object view(Object participant, Adapter adapter) {
         if (participant == null) throw new IllegalStateException("ROLE_PARTICIPANT_REQUIRED");
         if (adapter.performerView()) return RolePerformerArguments.performer(participant, adapter);
-        Object view = LocalDomainServices.roleView(participant, adapter.viewType());
+        Object view = LocalDomainServices.roleView(participant, adapter.viewType(), adapter.mapper()::newRole);
         mapping(adapter, true, view, participant);
         RepositoryParticipantSnapshots.transfer(participant, view);
         return view;
@@ -73,8 +70,7 @@ public final class RoleBoundArguments {
                 Object original = byKey.get(key(value, adapter.identities()));
                 if (original == null) {
                     if (adapter.existing()) continue;
-                    try { original = participantType.getConstructor().newInstance(); }
-                    catch (ReflectiveOperationException failure) { throw new IllegalStateException("ROLE_PARTICIPANT_CONSTRUCTION_FAILED",failure); }
+                    original = adapter.mapper().newPerformer(participantType);
                 }
                 merge(original,value,participantType,adapter,query);
                 hydrated.add(original);
@@ -89,14 +85,11 @@ public final class RoleBoundArguments {
         if (query) ParticipantIdentity.confirm(target, ParticipantIdentity.isIdentified(source));
     }
     private static List<Object> key(Object view, String[] paths) { return Arrays.stream(paths).map(path -> ObjectPropertyAccess.read(view,path)).toList(); }
+    @SuppressWarnings("unchecked")
     private static void mapping(Adapter adapter, boolean toRole, Object role, Object participant) {
         Map<String,Object> performers = new LinkedHashMap<>(); performers.put(adapter.performer(),participant);
-        try {
-            if (toRole) adapter.mapper().getClass().getMethod("entityToRole",Map.class,adapter.viewType()).invoke(adapter.mapper(),performers,role);
-            else adapter.mapper().getClass().getMethod("roleToEntity",adapter.viewType(),Map.class).invoke(adapter.mapper(),role,performers);
-        } catch (InvocationTargetException failure) {
-            if (failure.getCause() instanceof RuntimeException cause) throw cause;
-            throw new IllegalStateException("ROLE_PARAMETER_MAPPING_FAILED",failure.getCause());
-        } catch (ReflectiveOperationException failure) { throw new IllegalStateException("ROLE_PARAMETER_MAPPING_FAILED",failure); }
+        var mapper = (com.servpp.service.ngr.RoleMapping<Object>) adapter.mapper();
+        if (toRole) mapper.entityToRole(performers,role);
+        else mapper.roleToEntity(role,performers);
     }
 }
