@@ -106,8 +106,8 @@ public class PersistenceGenerationTest {
             Service previousLoad = container.registerService("loadStored", load);
             Service previousStore = container.registerService("store", (Service)service);
             Service previousErase = container.registerService("erase", (Service)erase);
-            Service saveRecord = (Service)loader.loadClass("example.rules.service.SimpleSaveRecord").getConstructor().newInstance();
-            Service eraseRecord = (Service)loader.loadClass("example.rules.service.SimpleEraseRecord").getConstructor().newInstance();
+            Service saveRecord = com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("example.rules.service.SimpleSaveRecord"), com.servpp.service.server.DefaultServiceContainer.getInstance());
+            Service eraseRecord = com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("example.rules.service.SimpleEraseRecord"), com.servpp.service.server.DefaultServiceContainer.getInstance());
             var previousSnapshots=RepositoryParticipantSnapshots.checkpoint();
             try {
                 Object request=loader.loadClass("example.rules.model.SaveRecordRequest").getConstructor(model).newInstance(participant);
