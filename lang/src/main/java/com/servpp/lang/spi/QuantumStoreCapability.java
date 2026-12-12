@@ -34,6 +34,9 @@ public interface QuantumStoreCapability {
      */
     default String coordinatorIdentity(Map<String, String> configuration) { return null; }
 
+    /** Optional APP-selected group write strategy implemented by this adapter. */
+    default boolean supportsWriteStrategy(String strategy) { return false; }
+
     /** Static checks of one domain's store when the environment selects {@link #quantumSystem()}. */
     default List<String> validateQuantumSystem(SppDomain domain, AppQuantumStoreAdapter store) { return List.of(); }
 

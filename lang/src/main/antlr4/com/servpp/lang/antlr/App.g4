@@ -906,7 +906,8 @@ phyI18nResources : 'i18n' '{' 'resources' ':' StringLiteral ';' ('defaultLocale'
 transactionMode : Identifier | StringLiteral | 'at' | 'saga';
 deployDomain : 'deploy' Identifier ';';
 deploymentEnvironment : 'environment' Identifier '{' (deployDomain | transactionPolicy | deploymentQuantum)+ '}';
-deploymentQuantum : 'quantum' '{' 'system' ':' Identifier ';' 'resource' ':' Identifier ';' '}';
+deploymentQuantum : 'quantum' '{' 'system' ':' Identifier ';' 'resource' ':' Identifier ';'
+    ({getCurrentToken().getText().equals("writeStrategy")}? Identifier ':' strategy=Identifier ';')? '}';
 phyEnvironment
     : 'environment' Identifier phyInherits? '{' phyItem* '}'
     | 'environment' Identifier phyInherits ';'

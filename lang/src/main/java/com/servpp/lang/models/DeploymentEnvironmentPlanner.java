@@ -752,6 +752,13 @@ public final class DeploymentEnvironmentPlanner {
             var config = store.getConfiguration();
             var capability = com.servpp.lang.spi.QuantumStoreCapability.find(store.getAdapterName())
                     .filter(found -> environment.getQuantumSystem().equals(found.quantumSystem()));
+            var strategy = environment.getWriteStrategy();
+            if (strategy != null) {
+                if (capability.filter(adapter -> adapter.supportsWriteStrategy(strategy)).isEmpty())
+                    errors.add("Quantum adapter " + store.getAdapterName() + " does not support writeStrategy " + strategy);
+                else if (config.putIfAbsent("writeStrategy", strategy) != null && !strategy.equals(config.get("writeStrategy")))
+                    errors.add("Conflicting writeStrategy for quantum store " + store.getName());
+            }
             if (capability.isPresent()) {
                 // A closed-module store (for example TCC on DTM): per-domain stores sharing one coordinator identity.
                 errors.addAll(capability.get().validateQuantumSystem(domain, store));

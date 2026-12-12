@@ -53,7 +53,7 @@ public final class SourceTransactionPlan {
             return;
         }
         var planned = parallelUpdates ? UpdateScheduling.order(calls) : calls;
-        captureStageBounds(planned);
+        if (preparationEnd(planned) < 0) captureStageBounds(planned);
         SourceTransactionBoundary.execute(boundary.getPropagation(),TransactionMode.SAGA, () -> {
             // Startup preparation has missing-only retry semantics, not business compensation.
             if (DatabaseInitializationContext.isActive()) executeSaga(planned, parallelUpdates);
@@ -138,6 +138,55 @@ public final class SourceTransactionPlan {
         return call.getService() instanceof TransactionalService service ? service.getTransactionMode() : TransactionMode.AT;
     }
     private static List<Stage> stages(List<IExecutor> calls) {
+        var result = new ArrayList<Stage>();
+        int start = 0;
+        for (int i = 0; i < calls.size(); i++) {
+            var call = calls.get(i);
+            if (quantum(call) || calculation(call) || call.isPreparedOrdinaryUpdate()) continue;
+            appendPreparedStages(calls.subList(start, i), result);
+            result.add(new Stage(mode(call), List.of(call)));
+            start = i + 1;
+        }
+        appendPreparedStages(calls.subList(start, calls.size()), result);
+        return result;
+    }
+
+    private static void appendPreparedStages(List<IExecutor> calls, List<Stage> stages) {
+        int end = preparationEnd(calls);
+        if (end < 0) {
+            stages.addAll(ordinaryStages(calls));
+            return;
+        }
+        // Keep calculations and transfers in program order inside one settlement.
+        // Evaluate bounds at the call, after any calculation supplying its endpoints.
+        var settlement = new ArrayList<IExecutor>();
+        var remaining = new ArrayList<IExecutor>();
+        for (int i = 0; i < calls.size(); i++) {
+            IExecutor call = calls.get(i);
+            if (i <= end && (quantum(call) || calculation(call))) settlement.add(call);
+            else remaining.add(call);
+        }
+        stages.add(new Stage(TransactionMode.QUANTUM, settlement));
+        stages.addAll(ordinaryStages(remaining));
+    }
+
+    private static boolean calculation(IExecutor call) {
+        return call.getService() instanceof GeneratedServiceKindProvider kind
+                && kind.getGeneratedServiceKind() == GeneratedServiceKind.ATOMIC_CALCULATE;
+    }
+
+    private static int preparationEnd(List<IExecutor> calls) {
+        boolean preparation = false;
+        int last = -1;
+        for (int i = 0; i < calls.size(); i++) {
+            var call = calls.get(i);
+            if (calculation(call)) preparation = true;
+            else if (quantum(call) && preparation) last = i;
+        }
+        return last;
+    }
+
+    private static List<Stage> ordinaryStages(List<IExecutor> calls) {
         List<Stage> result = new ArrayList<>();
         List<IExecutor> ready = new ArrayList<>();
         for (IExecutor call : calls) {

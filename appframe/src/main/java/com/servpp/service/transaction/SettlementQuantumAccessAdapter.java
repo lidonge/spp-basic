@@ -128,7 +128,11 @@ public class SettlementQuantumAccessAdapter implements QuantumAccessAdapter {
      */
     public void provisionIfAbsent(String attributeId, String objectId, BigDecimal initialValue) {
         // A quantum that already moved no longer matches its provisioning fact: opening it again would be refused.
-        if (supportsCommittedReads() && readCommitted(attributeId, objectId).isPresent()) return;
+        if (supportsCommittedReads()) {
+            requireNamespace();
+            var key = new LogicalQuantumKey(namespace, requireText(attributeId, "attributeId"), requireText(objectId, "objectId"));
+            if (service.isProvisioned(key)) return;
+        }
         provisionObject(objectId, Map.of(attributeId, initialValue));
     }
 
