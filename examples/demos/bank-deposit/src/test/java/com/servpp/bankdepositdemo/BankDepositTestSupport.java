@@ -29,7 +29,7 @@ final class BankDepositTestSupport implements AutoCloseable {
         GeneratedApp.reset();
         runtime = GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null), mapper);
         runtime.enableExampleFaults();
-        com.servpp.service.runtime.runtime.install("bankDeposit");
+        runtime.install("bankDeposit");
     }
     Object request(String service, Map<String, ?> input) throws Exception {
         Class<?> type = Class.forName("com.servpp.bankdeposit.generated.bankdeposit.model." + Character.toUpperCase(service.charAt(0)) + service.substring(1) + "Request");

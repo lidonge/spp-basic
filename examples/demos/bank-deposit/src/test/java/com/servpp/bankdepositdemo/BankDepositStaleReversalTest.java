@@ -28,7 +28,7 @@ public class BankDepositStaleReversalTest {
                     catch (java.lang.reflect.InvocationTargetException failure) { throw failure.getCause(); }
                 });
             services.registerService("bankdeposit.prepareCashReversalPostings", gated);
-            demo.runtime.registerGeneratedService("/META-INF/spp/domains/bankdeposit/services.properties", "bankdeposit.reverseCash");
+            demo.runtime.registerService("/META-INF/spp/domains/bankdeposit/services.properties", "bankdeposit.reverseCash");
             var worker=Executors.newSingleThreadExecutor();
             try {
                 var attempt=worker.submit(()->demo.execute("reverseCash",request));

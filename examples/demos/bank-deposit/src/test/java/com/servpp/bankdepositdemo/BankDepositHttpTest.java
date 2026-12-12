@@ -18,7 +18,7 @@ public class BankDepositHttpTest {
             boolean coordinated = com.servpp.service.idempotency.BusinessIdempotencyManager.isAvailable();
             // This HTTP test verifies APP's five-second business-key window, independently
             // of host speed; business facts still use the generated JDBC deployment.
-            if (coordinated) demo.runtime.getPhysicalRuntime().setRequestStore(
+            if (coordinated) demo.runtime.requestStore(
                     new com.servpp.service.idempotency.InMemoryBusinessIdempotencyStore(
                             java.time.Clock.fixed(java.time.Instant.parse("2026-10-01T00:00:00Z"),java.time.ZoneOffset.UTC)));
             try (var server = new com.servpp.service.runtime.GeneratedWebServer(catalog,demo.mapper,new InetSocketAddress("127.0.0.1",0))) {
@@ -80,7 +80,7 @@ public class BankDepositHttpTest {
                         .timeout(Duration.ofSeconds(5)).POST(HttpRequest.BodyPublishers.ofString("{}")).build(),HttpResponse.BodyHandlers.ofString());
                 assertEquals(404,hidden.statusCode());
             } finally {
-                demo.runtime.getPhysicalRuntime().setRequestStore(null);
+                demo.runtime.requestStore(null);
                 com.servpp.service.idempotency.BusinessIdempotencyManager.setRequestStore(previousStore);
             }
         }

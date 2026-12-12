@@ -61,4 +61,19 @@ public final class GeneratedApp {
                 com.servpp.service.server.DefaultServiceContainer.getInstance().getService(qualifiedService),
                 request, caller, serial);
     }
+
+    /** Replace the request-idempotency store of the deployment (null selects the JDBC default). */
+    public void requestStore(com.servpp.service.idempotency.RequestIdempotencyStore store) {
+        runtime.getPhysicalRuntime().setRequestStore(store);
+    }
+
+    /** Register one more service of a generated catalogue. */
+    public void registerService(String catalogueResource, String qualifiedService) {
+        runtime.registerGeneratedService(catalogueResource, qualifiedService);
+    }
+
+    /** Run a locally generated atomic service directly (calculation tests). */
+    public Object invokeAtomic(String qualifiedService, Object request) {
+        return com.servpp.service.runtime.AtomicServiceTesting.invokeAtomic(runtime, qualifiedService, request);
+    }
 }
