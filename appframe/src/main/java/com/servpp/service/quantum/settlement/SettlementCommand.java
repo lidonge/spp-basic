@@ -14,16 +14,24 @@ import java.util.Set;
  */
 public record SettlementCommand(SettlementKey key, Optional<String> originalRequestKey,
                                 String resourceName, AtomicGroupShape shape,
-                                List<QuantumMutation> mutations, OptionalLong requestTimeMicros) {
+                                List<QuantumMutation> mutations, List<AmountTransfer> transfers,
+                                OptionalLong requestTimeMicros) {
     public enum AtomicGroupShape { NONE, ONE_TO_MANY, MANY_TO_ONE, NETTED }
 
     /** A command of fixed legs only. */
     public SettlementCommand(SettlementKey key, Optional<String> originalRequestKey, String resourceName,
                              AtomicGroupShape shape, List<QuantumMutation> mutations) {
-        this(key, originalRequestKey, resourceName, shape, mutations, OptionalLong.empty());
+        this(key, originalRequestKey, resourceName, shape, mutations, List.of(), OptionalLong.empty());
+    }
+
+    /** A command without a request time. */
+    public SettlementCommand(SettlementKey key, Optional<String> originalRequestKey, String resourceName,
+                             AtomicGroupShape shape, List<QuantumMutation> mutations, List<AmountTransfer> transfers) {
+        this(key, originalRequestKey, resourceName, shape, mutations, transfers, OptionalLong.empty());
     }
 
     public SettlementCommand {
+        transfers = transfers == null ? List.of() : List.copyOf(transfers);
         requestTimeMicros = requestTimeMicros == null ? OptionalLong.empty() : requestTimeMicros;
         key = Values.required(key, "key");
         originalRequestKey = Values.required(originalRequestKey, "originalRequestKey");
@@ -48,14 +56,24 @@ public record SettlementCommand(SettlementKey key, Optional<String> originalRequ
             }
             net = net.add(mutation.deltaValue());
         }
+        Set<LogicalQuantumKey> referenced = new HashSet<>();
+        for (AmountTransfer transfer : transfers) {
+            if (originalRequestKey.isPresent()) throw new IllegalArgumentException("a reversal carries the applied deltas, not transfers");
+            referenced.add(transfer.from());
+            referenced.add(transfer.to());
+            referenced.addAll(transfer.operands().values());
+        }
+        for (LogicalQuantumKey named : referenced)
+            if (!seen.contains(named)) throw new IllegalArgumentException("a transfer names a position without a mutation: " + named);
         for (QuantumMutation mutation : mutations)
-            if (mutation.deltaValue().signum() == 0)
+            if (mutation.deltaValue().signum() == 0 && !referenced.contains(mutation.key()))
                 throw new IllegalArgumentException("delta must not be zero; zero-net quantities drop out");
         if (net.signum() != 0) {
             throw new IllegalArgumentException("mutations are not conserved: " + net.stripTrailingZeros().toPlainString());
         }
         AtomicGroupShape derived = deriveShape(mutations);
-        if (shape != derived) {
+        // With transfers the netted shape is only known after evaluation, so the declared one is a placeholder.
+        if (transfers.isEmpty() && shape != derived) {
             throw new IllegalArgumentException("shape " + shape + " does not match netted shape " + derived);
         }
     }

@@ -69,5 +69,7 @@ public interface QuantumSettlementService {
 
     enum Capability { ONE_PHASE, TWO_PHASE, INVOCATION_BOUNDS, PROVISIONING, SHARED_LOCAL_TRANSACTION, COMMITTED_READ,
         /** The settle reply carries the post-settlement balance of every position the command touched. */
-        SETTLE_RETURNS_BALANCES }
+        SETTLE_RETURNS_BALANCES,
+        /** A command may carry amount transfers whose expression the store evaluates in its locked step. */
+        SERVER_SIDE_AMOUNT }
 }
