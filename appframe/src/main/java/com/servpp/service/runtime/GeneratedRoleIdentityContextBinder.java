@@ -427,7 +427,7 @@ public final class GeneratedRoleIdentityContextBinder {
     }
 
     public record RoleBindingPlan(String roleType, List<String> performerTypes) {
-        RoleBindingPlan {
+        public RoleBindingPlan {
             performerTypes = performerTypes == null ? List.of() : performerTypes.stream()
                     .filter(value -> value != null && !value.isBlank())
                     .toList();
