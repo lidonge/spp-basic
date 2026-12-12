@@ -71,6 +71,9 @@ public final class AppWiringEmit {
         return diagnostics;
     }
 
+    /** The simple name of the generated bootstrap (and main class) of an APP application. */
+    public static String className(String applicationName) { return pascal(applicationName) + "Application"; }
+
     record Application(String name, SppDomain entry, List<String> domains) { }
 
     static List<Application> applications(SppProject project) {
@@ -96,7 +99,7 @@ public final class AppWiringEmit {
     }
 
     static Emitted emit(Application application, List<DomainServices> domains, String basePackage, String deploymentMembers) {
-        String className = pascal(application.name()) + "Application";
+        String className = className(application.name());
         var problems = new ArrayList<String>();
         var out = new StringBuilder();
         var rules = application.entry().getRuleBlock();
@@ -239,6 +242,9 @@ public final class AppWiringEmit {
         out.append("    /** Starts the HTTP adapter over the generated routes, runs start-up and opens the readiness gate. */\n");
         out.append("    public com.servpp.service.runtime.HttpRouteServer serve(java.net.InetSocketAddress address) throws Exception {\n");
         out.append("        var server = new com.servpp.service.runtime.HttpRouteServer(routes, new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules(), address);\n");
+        var extensions = new LinkedHashSet<String>();
+        for (var unit : domains) extensions.addAll(unit.domain().getRuleBlock().getWebExtensionClasses());
+        for (String extension : extensions) out.append("        server.register(new ").append(extension).append("());\n");
         out.append("        server.start();\n        try { startup(); server.markReady(); } catch (Exception | Error failure) { server.close(); throw failure; }\n");
         out.append("        return server;\n    }\n\n");
         out.append("    @Override public void close() { }\n\n");

@@ -273,6 +273,9 @@ public class RuleBlock {
     private final List<String> webStartupNames = new ArrayList<>();
     public List<String> getWebServiceNames() { return webServiceNames; }
     public List<String> getWebStartupNames() { return webStartupNames; }
+    /** APP {@code web { extension "class"; }}: endpoint classes ({@code WebServerExtension}) the generated application registers, in declaration order. */
+    private final List<String> webExtensionClasses = new ArrayList<>();
+    public List<String> getWebExtensionClasses() { return webExtensionClasses; }
     private final List<String> exampleServiceNames = new ArrayList<>();
 
     public List<String> getExampleServiceNames() { return exampleServiceNames; }
