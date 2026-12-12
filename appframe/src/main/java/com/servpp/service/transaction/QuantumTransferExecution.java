@@ -26,10 +26,12 @@ public final class QuantumTransferExecution {
     /** True inside a quantum settlement boundary; false on the generated direct path, whose provider settles itself. */
     public static boolean settling() {
         Invocation invocation = CURRENT.get();
-        return invocation != null && invocation.conservation != null;
+        return invocation != null && invocation.conservation != null || com.servpp.service.ngr.QuantumCall.enveloping() != null;
     }
 
     public static void requireDistinct(Object source, String sourceField, Object destination, String destinationField) {
+        var envelope = com.servpp.service.ngr.QuantumCall.enveloping();
+        if (envelope != null && CURRENT.get() == null) { envelope.requireDistinct(source, sourceField, destination, destinationField); return; }
         if (!distinct(source, sourceField, destination, destinationField))
             throw rejection("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
     }
@@ -157,7 +159,7 @@ public final class QuantumTransferExecution {
 
     public static boolean isCreated(Object owner) {
         Invocation invocation = CURRENT.get();
-        return invocation != null && invocation.created.contains(owner);
+        return invocation != null && invocation.created.contains(owner) || com.servpp.service.ngr.QuantumCall.isCreated(owner);
     }
 
     public static void openCreated(Object owner, String property, String type, String group) {
@@ -224,6 +226,8 @@ public final class QuantumTransferExecution {
     }
 
     public static void applied() {
+        var envelope = com.servpp.service.ngr.QuantumCall.enveloping();
+        if (envelope != null && CURRENT.get() == null) { envelope.applied(); return; }
         Invocation invocation = CURRENT.get();
         if (invocation == null) throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
         invocation.applied = true;

@@ -46,7 +46,10 @@ public class QuantumEntanglementBoundary {
 
     public void addRecord(QuantumConservationRecord record) {
         records.add(record);
+        if (NGRID) System.out.println("NGRID " + record.getGroupId() + " " + record.getAttributeId() + "[" + record.getObjectId() + "] "
+                + record.getBeforeValue() + " " + record.getDeltaValue() + " " + record.getAfterValue());
     }
+    private static final boolean NGRID = System.getenv("SPP_NGR_IDLOG") != null; // NGR S1 dev only, removed before merge
 
     private final List<AmountTransferSpec> amountTransfers = new ArrayList<>();
 

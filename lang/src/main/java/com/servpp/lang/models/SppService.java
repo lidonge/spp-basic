@@ -821,7 +821,8 @@ public class SppService extends SppClass{
 
     public String getQuantumServiceMetadataInterface() {
         return (!quantumParticipantGraph && getQuantumServiceAttributes().isEmpty() ? "" : ", QuantumServiceMetadataProvider")
-                + (hasQuantumConstraints() ? ", com.servpp.service.transaction.QuantumConstraintProvider" : "");
+                + (hasQuantumConstraints() ? ", com.servpp.service.transaction.QuantumConstraintProvider" : "")
+                + com.servpp.lang.emit.native_.QuantumEmit.envelopeInterface(this);
     }
 
     private boolean hasQuantumConstraints() {

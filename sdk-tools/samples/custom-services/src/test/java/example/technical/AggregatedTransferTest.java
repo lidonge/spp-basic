@@ -59,7 +59,7 @@ public class AggregatedTransferTest {
             expect(journal, "Hold.reserved", "SKIP", "4");
             assertEquals(0, request.getPosition().getOutstanding().compareTo(new BigDecimal("4")));
             assertEquals(0, request.getHolds().get(1).getReceive().getOutstanding().compareTo(new BigDecimal("4")));
-            var records = com.servpp.service.transaction.QuantumConservationParticipant.getRecords(
+            var records = com.servpp.service.ngr.QuantumCall.records(
                     com.servpp.service.transaction.DefaultTransactionManager.getLastContext());
             assertEquals(5, records.size());
             assertEquals(1, records.stream().map(record -> record.getGroupId()).distinct().count());

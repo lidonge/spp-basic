@@ -15,7 +15,7 @@ import java.util.Set;
  */
 final class QuantumAmountWire {
     /** What the renderer knows about the AST that the wire form needs. */
-    interface Host {
+    public interface Host {
         boolean isQuantum(Reference reference);
         boolean hasNumericAdapter(Reference reference);
         boolean numeric(IExpression expression);
@@ -47,7 +47,7 @@ final class QuantumAmountWire {
     private QuantumAmountWire(Host host) { this.host = host; }
 
     /** True when the amount calls a prefab: such an amount is always evaluated by the store, never in the body. */
-    static boolean callsPrefab(IExpression expression, Host host) {
+    public static boolean callsPrefab(IExpression expression, Host host) {
         if (expression == null) return false;
         if (expression instanceof CalculationFunction function)
             return host.prefabReference(function.getName()) != null
