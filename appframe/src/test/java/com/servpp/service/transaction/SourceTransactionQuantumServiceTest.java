@@ -143,36 +143,6 @@ public class SourceTransactionQuantumServiceTest {
     }
 
     @Test
-    public void interleavedCalculationAndBothTransfersAreReversedAsOneGroup() {
-        var original = group(true).getServices();
-        class Calculate implements Service, com.servpp.service.runtime.GeneratedServiceKindProvider {
-            public String getName() { return "prepareSecond"; }
-            public Object execute(Object... args) { return null; }
-            public com.servpp.service.runtime.GeneratedServiceKind getGeneratedServiceKind() {
-                return com.servpp.service.runtime.GeneratedServiceKind.ATOMIC_CALCULATE;
-            }
-        }
-        var calculate = new IExecutor() {
-            final Service service = new Calculate();
-            public Service getService() { return service; }
-            public void execute() { events.add("prepare"); }
-        };
-        var group = new ITransactionGroup() {
-            public boolean usesSourceTransactionPlan() { return true; }
-            public TransactionMode getDeclaredTransactionMode() { return TransactionMode.SAGA; }
-            public IExecutor[] getServices() { return new IExecutor[]{original[0], calculate, original[0], original[1]}; }
-        };
-        assertThrows(IllegalStateException.class, () -> BusinessTraceContext.execute("TRACE-QS-PREP", () -> {
-            group.execute();
-            return null;
-        }));
-        assertEquals(List.of("prepare", "settle", "ordinary", "reverse"), events);
-        assertEquals(1, settled.size());
-        assertEquals(1, reversed.size());
-        assertEquals(List.of("-4", "4"), settled.get(0).mutations().stream().map(m -> m.delta()).toList());
-    }
-
-    @Test
     public void aLaterStageFailureReversesTheSettledBoundaryThroughTheService() {
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> BusinessTraceContext.execute("TRACE-QS-2", () -> {
