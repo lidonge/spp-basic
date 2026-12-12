@@ -12,6 +12,7 @@ npm start
 
 The server listens on port 8080 by default. Set `PORT` to override it.
 Run `npm test` with a database account that can create isolated schemas.
+When tests are generated, `vitest.config.ts` raises the vitest test and hook timeout to 30 seconds; creating a schema can exceed the 5 second default on a loaded database.
 Run `npm run format` to format the generated sources and tests.
 
 APP resource endpoints are public. The participant envelope for
