@@ -14,8 +14,12 @@ public final class JdbcRoleRelationshipStore {
     private final DataSource source;
     private final AppDdlCatalog catalog;
     private final ObjectMapper mapper;
+    private final java.util.function.Function<AppDdlCatalog.Performer, Object> performers;
 
-    public JdbcRoleRelationshipStore(DataSource source, AppDdlCatalog catalog, ObjectMapper mapper) {
+    /** {@code performers} creates an empty performer of a business type (the generated table's {@code create()}). */
+    public JdbcRoleRelationshipStore(DataSource source, AppDdlCatalog catalog, ObjectMapper mapper,
+                                     java.util.function.Function<AppDdlCatalog.Performer, Object> performers) {
+        this.performers = performers;
         this.source = source; this.catalog = catalog; this.mapper = mapper;
     }
 
@@ -130,16 +134,17 @@ public final class JdbcRoleRelationshipStore {
             Map<String,Object> facts = mapper.readerFor(new TypeReference<Map<String,Object>>() { })
                     .with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(json);
             String identity = (String)facts.remove("$identity");
-            Class<?> type = Class.forName(performer.javaType(),true,Thread.currentThread().getContextClassLoader());
             Object actor = performer.member().isBlank() ? null : ObjectPropertyAccess.read(target,performer.member());
-            if (actor == null) actor = type.getConstructor().newInstance();
+            if (actor == null) actor = performer.member().isBlank() ? performers.apply(performer)
+                    : com.servpp.service.ngr.ModelFacts.newNested(target, performer.member());
+            if (actor == null) throw new IllegalStateException("ROLE_PERFORMER_TYPE_UNKNOWN: " + performer.type());
             mapper.readerForUpdating(actor).readValue(mapper.writeValueAsString(facts));
             if (identity != null) RepositoryParticipantSnapshots.attachIdentity(actor,performer.type(),identity);
             if (!performer.member().isBlank()) {
                 com.servpp.service.ngr.ModelFacts.writeDeclared(target, performer.member(), actor);
             }
             return actor;
-        } catch (ReflectiveOperationException | java.io.IOException failure) {
+        } catch (java.io.IOException failure) {
             throw new IllegalStateException("ROLE_RELATIONSHIP_HYDRATION_FAILED",failure);
         }
     }

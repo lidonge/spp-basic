@@ -31,6 +31,12 @@ public class JdbcObjectRepository implements ObjectRepository {
         return this;
     }
 
+    /** An empty performer of a stored role relationship: the generated table's typed {@code create()}. */
+    protected Object newPerformer(AppDdlCatalog.Performer performer) {
+        TableOps table = tables.get(performer.type());
+        return table == null ? null : table.create();
+    }
+
     private TableOps ops(String type) {
         TableOps table = tables.get(type);
         if (table == null) throw new IllegalStateException("PERSISTENCE_TABLE_NOT_GENERATED: " + type);
@@ -85,7 +91,7 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     public JdbcObjectRepository useAppDdlCatalog(AppDdlCatalog catalog) {
         appDdlCatalog = catalog;
-        roleRelationships = catalog == null ? null : new JdbcRoleRelationshipStore(store.getDataSource(),catalog,objectMapper);
+        roleRelationships = catalog == null ? null : new JdbcRoleRelationshipStore(store.getDataSource(),catalog,objectMapper,this::newPerformer);
         return this;
     }
 
