@@ -20,10 +20,8 @@
  *     private final SimpleMoveWallet moveWallet = new SimpleMoveWallet(dataSource, quantumJournal, callCounter);
  *     private final SimpleTransferWallet transferWallet = new SimpleTransferWallet(dataSource, moveWallet, callCounter);
  *
- *     public void start(com.servpp.service.server.GeneratedWebServer server) {
- *         Schema.apply(dataSource);                           // emitted schema.sql, run once
- *         server.post("/ledger/transferWallet", TransferWalletRequest::decode, transferWallet::execute);
- *     }
+ *     // Typed routes served by com.servpp.service.runtime.HttpRouteServer (request class literal, instance, header binding).
+ *     routes.put("transferWallet", new HttpRouteServer.Route(TransferWalletRequest.class, transferWallet, null));
  * }
  * }</pre>
  * Generated services hold the {@code DataSource} and their callees as final fields and open boundaries with
