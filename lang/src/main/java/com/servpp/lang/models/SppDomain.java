@@ -1165,22 +1165,14 @@ public class SppDomain {
                 if (!group.isSourcePlan() && modes.size() > 1) errors.add("Scenario " + scenario.getFuncName()
                         + " transaction has incompatible APP modes " + modes + ".");
                 if (group.isSourcePlan() && modes.size() > 1 && !staticUpdatePlan(group.getTransactionCallList()))
-                    errors.add("Scenario " + scenario.getFuncName() + " mixed transaction v1 supports prepared updates and post-settlement calculations; move query/check before the boundary.");
+                    errors.add("Scenario " + scenario.getFuncName() + " mixed transaction v1 supports prepared updates and calculations; move query/check before the boundary.");
                 if (group.isSourcePlan() && containsIndependentBoundary(group.getTransactionCallList())
                         && (!modes.isEmpty() && !modes.equals(java.util.Set.of("AT")) && !modes.equals(java.util.Set.of("LOCAL"))))
                     errors.add("Scenario " + scenario.getFuncName() + " transaction v1 supports nested REQUIRES_NEW only in a homogeneous AT parent; mixed/quantum parents are unsupported.");
                 if (group.isSourcePlan() && modes.size() > 1) {
                     var flattened = new ArrayList<SppServiceCall>();
                     flattenPreparedCalls(group.getTransactionCallList(), flattened);
-                    boolean calculationSeen = false;
-                    for (var call : flattened) {
-                        var callee = call.getCallee();
-                        if (callee == null) continue;
-                        if (callee.getServiceType() == IConstance.ServiceType.calculate) calculationSeen = true;
-                        if (calculationSeen && "QUANTUM".equals(callee.getTransactionModeName())
-                                && callee.getServiceType() == IConstance.ServiceType.update)
-                            errors.add("Scenario " + scenario.getFuncName() + " quantum input preparation must be outside the transaction; mixed boundary calculations must follow all quantum calls.");
-                    }
+                    scenario.validateQuantumPreparation(flattened, errors);
                     var plannedModes = new java.util.ArrayList<>(modes);
                     plannedModes.remove("QUANTUM");
                     for (var call : flattened) {

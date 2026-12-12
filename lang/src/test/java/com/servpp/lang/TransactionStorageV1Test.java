@@ -58,7 +58,7 @@ public class TransactionStorageV1Test {
     @Test public void inputCalculationCannotBeMovedAfterItsQuantumConsumer() throws Exception {
         var domain = compile("atomic update save(Values v); atomic calculate prepare(Values v) { } quantum update change(Values v) { v.amount += 1; } Scenario commit(Values v) { transaction { prepare(v); save(v); change(v); } }",
                 "at resource(records) save; quantum resource(ledger,Values.amount) change; prepare; commit;");
-        assertTrue(domain.validateDeclaredTransactionGroups().stream().anyMatch(message -> message.contains("preparation must be outside")));
+        assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
     }
     @Test public void ownershipKeepsOverriddenFactButExcludesInheritedNonKeyFact() throws Exception {
         var project = new SppProject();

@@ -17,6 +17,8 @@ public final class DeploymentEnvironment {
     private String transactionResource;
     private String quantumSystem;
     private String quantumResource;
+    private String writeStrategy;
+    public String getWriteStrategy() { return writeStrategy; }
     public DeploymentEnvironment(String name) { this.name = name; }
     public String getName() { return name; }
     public List<String> getDomains() { return domains; }
@@ -29,7 +31,10 @@ public final class DeploymentEnvironment {
     public String getQuantumSystem() { return quantumSystem; }
     public String getQuantumResource() { return quantumResource; }
     public void quantum(String system, String resource) {
+        quantum(system, resource, null);
+    }
+    public void quantum(String system, String resource, String strategy) {
         if (quantumSystem != null) throw new IllegalArgumentException("Duplicate environment quantum policy: " + name);
-        quantumSystem = system; quantumResource = resource;
+        quantumSystem = system; quantumResource = resource; writeStrategy = strategy;
     }
 }

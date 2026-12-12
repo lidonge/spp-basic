@@ -455,7 +455,8 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     }
     @Override public void exitDeploymentEnvironment(AppParser.DeploymentEnvironmentContext ctx) { currentEnvironment = null; }
     @Override public void enterDeploymentQuantum(AppParser.DeploymentQuantumContext ctx) {
-        try { currentEnvironment.quantum(ctx.Identifier(0).getText(), ctx.Identifier(1).getText()); }
+        try { currentEnvironment.quantum(ctx.Identifier(0).getText(), ctx.Identifier(1).getText(),
+                ctx.strategy == null ? null : ctx.strategy.getText()); }
         catch (IllegalArgumentException failure) { logSppError(ctx, failure.getMessage()); }
     }
     @Override public void exitDeploymentQuantum(AppParser.DeploymentQuantumContext ctx) { }
