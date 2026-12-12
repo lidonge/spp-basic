@@ -35,6 +35,11 @@ final class TsNestEmitter {
         return this;
     }
 
+    TsNestEmitter withSource(Path source) {
+        TsMappedQueries.source = source;
+        return this;
+    }
+
     boolean namespaced() {
         return !domainPath.isEmpty();
     }

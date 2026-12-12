@@ -372,9 +372,9 @@ final class TsExpressions {
             return negate + "matchesBlank(" + value(operand) + ", " + TsBlank.flags(policy) + ")";
         }
         if (numeric(left) && numeric(right)) {
-            // An unset numeric fact is zero against a numeric constant, as in the Java target.
-            if (unparenthesized(left) instanceof Literal a && !"null".equals(a.getValue())
-                    || unparenthesized(right) instanceof Literal b && !"null".equals(b.getValue()))
+            // An unset numeric fact compares as zero unless it is tested against null, as in the Java target.
+            if (!(unparenthesized(left) instanceof Literal a && "null".equals(a.getValue()))
+                    && !(unparenthesized(right) instanceof Literal b && "null".equals(b.getValue())))
                 return negate + "(" + decimal(left) + ".cmp(" + decimal(right) + ") === 0)";
             return negate + "decimalEquals(" + value(left) + ", " + value(right) + ")";
         }

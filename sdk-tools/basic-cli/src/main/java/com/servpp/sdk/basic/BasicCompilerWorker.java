@@ -49,7 +49,7 @@ public final class BasicCompilerWorker {
                             throw new CompilationException("INVALID_SOURCE", "Choose an existing .spptest directory.");
                         tests = SourceSnapshot.capture(testSource.toRealPath(), staging.resolve(".spp-tests"));
                     }
-                    if (ts) new TsNestEmitter(staging).withEnvironment(environment).emit(parsed.getSppDomainMap(), tests, project);
+                    if (ts) new TsNestEmitter(staging).withEnvironment(environment).withSource(snapshot).emit(parsed.getSppDomainMap(), tests, project);
                     else {
                         new SpringProjectEmitter(staging, basePackage, request.path("groupId").asText())
                                 .withSource(snapshot).withEnvironment(environment).emit(parsed, tests, project);

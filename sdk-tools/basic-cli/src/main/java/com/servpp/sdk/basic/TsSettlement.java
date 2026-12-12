@@ -90,8 +90,16 @@ final class TsSettlement {
     private void lower(TransferPlan transfers, CallPlan call, String lockIndent, String stageIndent,
                        List<IJavaStatement> statements, Map<String, Position> positions,
                        Map<String, Member> members) throws CompilationException {
+        members = new HashMap<>(members);
         for (var statement : statements) {
-            if (statement instanceof QuantumTransferStatement transfer) {
+            if (statement instanceof CalculationControl pick && pick.kind == CalculationControl.Kind.PICK
+                    && pick.local.getType() instanceof SppClass picked) {
+                // A balance holder picked out of a collection by key: locked like a participant.
+                TsScenarios.lowerPick(transfers.locks, lockIndent, call.atomic(), call.expressions(), pick);
+                members.put(pick.local.getName(), new Member("$local_" + SpringDomainEmitter.localName(pick.local.getName()) + "!",
+                        picked, pick.condition instanceof Reference collection && call.aliases().get(collection.getValue()) != null
+                        ? call.aliases().get(collection.getValue()) : pick.local.getName()));
+            } else if (statement instanceof QuantumTransferStatement transfer) {
                 var source = position(transfers, call, lockIndent, transfer.source(), positions, members);
                 var destination = position(transfers, call, lockIndent, transfer.destination(), positions, members);
                 if (source.scale() != destination.scale())

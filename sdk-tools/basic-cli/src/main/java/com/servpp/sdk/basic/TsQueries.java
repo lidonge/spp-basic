@@ -17,6 +17,8 @@ final class TsQueries {
     private final TsRoles roles;
     private final Map<SppService, Map<RepositoryHydrationRule, Query>> queries = new LinkedHashMap<>();
     private int nextQuery;
+    private final Map<SppService, List<TsMappedQueries.Mapped>> mapped = new LinkedHashMap<>();
+    private final int[] mappedCounter = {0};
 
     private record Argument(SpringDomainEmitter.Column column, SppLocalVar formal, String property, Op op, boolean tuple) { }
     private record Query(SppService service, String name, SpringDomainEmitter.Table table, List<Argument> inputs,
@@ -32,7 +34,7 @@ final class TsQueries {
         var scope = service.getScopeItem();
         return service.getServiceType() == com.servpp.lang.general.IConstance.ServiceType.query
                 && !service.hasBusinessImplementation() && !service.isImplicitParticipantCrud()
-                && scope != null && !scope.getRepositoryHydrationRules().isEmpty();
+                && scope != null && (!scope.getRepositoryHydrationRules().isEmpty() || scope.hasQueryBindings());
     }
 
     private Query plan(SppService service, RepositoryHydrationRule rule) throws CompilationException {
@@ -114,6 +116,17 @@ final class TsQueries {
             args.add(actual.getName().contains(".") && actual.getType() instanceof SppClass model
                     && model.getType() != null ? path + "!" : path);
         }
+        if (scope.hasQueryBindings()) {
+            var bound = mapped.get(service);
+            if (bound == null) mapped.put(service, bound = TsMappedQueries.plan(service, mappedCounter));
+            for (var query : bound) {
+                String target = call.getSppParameterList().get(query.argument()).getName();
+                ts.append(indent);
+                if (identities.contains(target)) ts.append(TsScenarios.identityFlag(target)).append(" = ");
+                ts.append("await queries.").append(query.name()).append("(").append(String.join(", ", args)).append(");\n");
+            }
+            return;
+        }
         var plans = queries.computeIfAbsent(service, ignored -> new LinkedHashMap<>());
         for (var rule : scope.getRepositoryHydrationRules()) {
             var query = plans.get(rule);
@@ -151,6 +164,8 @@ final class TsQueries {
 
                 """);
         for (var plans : queries.values()) for (var query : plans.values()) emitQuery(ts, query);
+        for (var bound : mapped.values()) for (var query : bound) ts.append(TsMappedQueries.function(query));
+        if (!mapped.isEmpty()) ts.insert(0, "import { CompiledQuery } from 'kysely';\nimport { readDateColumn } from './dates';\n");
         if (queries.values().stream().flatMap(plans -> plans.values().stream()).anyMatch(Query::hydrate))
             ts.insert(0, "import * as roles from './roles';\n");
         return ts.toString();

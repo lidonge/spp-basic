@@ -1158,7 +1158,7 @@ final class TsScenarios {
         ts.append(indent).append("}\n");
     }
 
-    private static void lowerPick(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
+    static void lowerPick(StringBuilder ts, String indent, SppService rule, TsExpressions expressions,
                                   CalculationControl control) throws CompilationException {
         if (control.pickKeys.isEmpty()) throw unsupported("unbound collection pick in " + rule.getFuncName());
         String selected = "$local_" + SpringDomainEmitter.localName(control.local.getName());
