@@ -153,6 +153,17 @@ public class BusinessCalculationSemanticsTest {
         assertFalse(compile("domain rules; Role C { Date d; } atomic calculate s(C c) { c.d = Date(true); }").validateAppDeclarations().isEmpty());
     }
 
+    @Test public void dateConstantsPassDeploymentValidation() throws Exception {
+        for (String literal : new String[] {"Date(\"2026-01-31\")"}) {
+            Path file = Files.createTempFile("spp-dateconst", ".spp");
+            Files.writeString(file, "domain rules;\nconst Date X = " + literal + ";\nconst int N = 1;\nRole C { Date d; }\natomic calculate s(C c) { c.d = X; }\n");
+            SppProject project = new SppProject(); new SppCompiler(file.toFile(), project).compile();
+            project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
+            var errors = DomainDeploymentValidator.validate(project);
+            assertTrue(literal + ": " + errors, errors.stream().noneMatch(e -> e.contains("incompatible literal")));
+        }
+    }
+
     @Test public void enumsCarryValuesThatReadAsCompileTimeTables() throws Exception {
         var domain = compile("""
                 domain rules;
