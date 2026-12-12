@@ -11,6 +11,7 @@ import com.servpp.sdk.CompilationException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -138,6 +139,18 @@ final class SpringProjectEmitter {
         }
     }
 
+    /** Partial coverage mode: a test case with an unsupported construct is left out and listed instead of failing the build. */
+    private final boolean skipUnsupportedTests = Boolean.getBoolean("spp.spring.skipUnsupportedTests") || "true".equals(System.getenv("SPP_SPRING_SKIP_UNSUPPORTED_TESTS"));
+    private final List<String> skippedTests = new java.util.ArrayList<>();
+
+    boolean skipUnsupportedTests() {
+        return skipUnsupportedTests;
+    }
+
+    void skippedTest(String location, String reason) {
+        skippedTests.add(location + ": " + reason);
+    }
+
     void reportUnsupported(String location, CompilationException failure) throws CompilationException {
         if (diagnostics == null || !Set.of("SPRING_TARGET_UNSUPPORTED", "SPRING_TARGET_ENTERPRISE_REQUIRED")
                 .contains(failure.code())) throw failure;
@@ -188,6 +201,13 @@ final class SpringProjectEmitter {
         int scenarios = 0;
         for (var domain : domains.values())
             emitters.put(domain.getName(), new SpringDomainEmitter(this, domain, basePackage));
+        for (var domain : domains.values()) {
+            try {
+                emitters.get(domain.getName()).prepareTables(physicalTables);
+            } catch (CompilationException limitation) {
+                throw new CompilationException(limitation.code(), domain.getName() + ": " + limitation.getMessage());
+            }
+        }
         for (var domain : domains.values()) {
             var emitter = emitters.get(domain.getName());
             try {
@@ -251,6 +271,7 @@ final class SpringProjectEmitter {
             if (invocationTrace) testHelper(basePackage, "InvocationTrace");
         }
         report.put("testCount", emitTests(tests, emitters));
+        if (!skippedTests.isEmpty()) report.put("skippedTests", skippedTests);
         if (!requestPolicies.isEmpty()) {
             var json = new com.fasterxml.jackson.databind.ObjectMapper();
             resource("spp-request-policies.json", json.writerWithDefaultPrettyPrinter().writeValueAsString(requestPolicies));
@@ -333,13 +354,14 @@ final class SpringProjectEmitter {
                 import org.springframework.boot.SpringApplication;
                 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-                @SpringBootApplication
+                @SpringBootApplication%s
                 public class Application {
                     public static void main(String[] args) {
                         SpringApplication.run(Application.class, args);
                     }
                 }
-                """);
+                """.formatted(domainClassNames.containsValue(2) || domainClassNames.values().stream().anyMatch(count -> count > 1)
+                ? "(nameGenerator = org.springframework.context.annotation.FullyQualifiedAnnotationBeanNameGenerator.class)" : ""));
         resource("application.properties", """
                 spring.datasource.generate-unique-name=true
                 spring.sql.init.mode=embedded
@@ -496,8 +518,31 @@ final class SpringProjectEmitter {
         return providerFakes;
     }
 
+    /** The table of an entity owned by a domain of this process, or null. */
+    SpringDomainEmitter.Table ownerTable(com.servpp.lang.models.SppClass entity) {
+        for (var emitter : emitters.values()) {
+            var table = emitter.fixtureTable(entity.getName());
+            if (table != null && table.model() == entity) return table;
+        }
+        return null;
+    }
+
+    String ownerPackage(com.servpp.lang.models.SppClass entity) {
+        for (var emitter : emitters.values()) {
+            var table = emitter.fixtureTable(entity.getName());
+            if (table != null && table.model() == entity) return emitter.packageName();
+        }
+        return null;
+    }
+
     SpringDomainEmitter providerDomain(String name) {
         return emitters.get(name);
+    }
+
+    Set<String> sqlIdentifiers() {
+        var names = new java.util.TreeSet<String>(String.CASE_INSENSITIVE_ORDER);
+        emitters.values().forEach(emitter -> emitter.collectIdentifiers(names));
+        return names;
     }
 
     SpringDomainEmitter.Table fixtureTable(String name) {
@@ -820,7 +865,11 @@ final class SpringProjectEmitter {
         }
     }
 
+    /** Simple names of domain classes; two domains declaring one name need qualified bean names. */
+    private final Map<String, Integer> domainClassNames = new HashMap<>();
+
     void javaFile(String pkg, String name, String body) throws IOException {
+        if (!pkg.equals(basePackage)) domainClassNames.merge(name, 1, Integer::sum);
         write(javaPath("main", pkg, name), "package " + pkg + ";\n\n" + body);
     }
 

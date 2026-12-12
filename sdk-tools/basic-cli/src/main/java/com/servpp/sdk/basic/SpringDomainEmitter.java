@@ -50,6 +50,8 @@ final class SpringDomainEmitter {
     private final Set<String> tracedUnits = new HashSet<>();
     private final Set<String> statefulUnits = new HashSet<>();
     private final Map<SppService, String> atomicBodies = new IdentityHashMap<>();
+    /** A provider query takes its lock from the caller at run time. */
+    private String lockExpression;
     private final Map<SppScenario, Boolean> revisionTracking = new IdentityHashMap<>();
     private final Set<SppService> loweringRules = Collections.newSetFromMap(new IdentityHashMap<>());
     private SpringDomainEmitter production;
@@ -72,7 +74,12 @@ final class SpringDomainEmitter {
         return scenarios.size();
     }
 
-    void emit(StringBuilder schema, Set<String> physicalTables) throws IOException, CompilationException {
+    private boolean tablesPrepared;
+
+    /** Build this domain's tables first, so other domains of the same process can bind to them by role play. */
+    void prepareTables(Set<String> physicalTables) throws CompilationException {
+        if (tablesPrepared) return;
+        tablesPrepared = true;
         validateDomain();
         for (var appTable : new TreeMap<>(domain.getRuleBlock().getAllTables()).values()) {
             project.lower(domain.getName() + " table " + appTable.getName(), () -> {
@@ -83,6 +90,27 @@ final class SpringDomainEmitter {
                     throw unsupported("multiple tables for " + table.model().getName());
             });
         }
+    }
+
+    /** The table of a role player; a player owned by another domain of the same process uses that domain's mapper. */
+    private Table tableFor(SppClass player) {
+        var own = tables.get(player.getName());
+        if (own != null && own.model() == player) return own;
+        var foreign = project.ownerTable(player);
+        if (foreign != null) foreignMappers.put(foreign.variable(), project.ownerPackage(player) + "." + foreign.mapper());
+        return foreign == null ? own : foreign;
+    }
+
+    private final Map<String, String> foreignMappers = new LinkedHashMap<>();
+    String packageName() { return pkg; }
+
+    boolean isWebService(String name) {
+        return domain.getRuleBlock().getWebServiceNames().contains(name);
+    }
+
+    void emit(StringBuilder schema, Set<String> physicalTables) throws IOException, CompilationException {
+        prepareTables(physicalTables);
+        validatePlays();
 
         for (var unit : new TreeMap<>(domain.getMapsOfClass()).values()) {
             if (unit instanceof SppService service && needsExplicitPersistence(service))
@@ -200,6 +228,8 @@ final class SpringDomainEmitter {
                     emitCrudProvider(body, provider);
                 else if (isRepositoryQuery(provider) && !provider.hasLocalServiceBinding())
                     emitRepositoryProvider(body, provider);
+                else if (needsExplicitPersistence(provider) && !provider.hasLocalServiceBinding())
+                    emitExplicitPersistenceProvider(body, provider);
                 else throw unsupported("APP local provider " + provider.getFuncName() + " with "
                         + provider.getServiceType() + " binding");
                 if (isUnitService(provider)) unitOwners.put(provider.getFuncName(), owner);
@@ -350,6 +380,7 @@ final class SpringDomainEmitter {
                 + project.basePackage() + ".ProviderOverrides>");
         dependencies.putAll(localServices);
         for (var table : tables.values()) dependencies.put(table.variable(), table.mapper());
+        foreignMappers.forEach(dependencies::putIfAbsent);
         storage.keySet().forEach(name -> dependencies.put("$" + lower(name), name));
         settlements.keySet().forEach(name -> dependencies.put("$" + lower(name), name));
         scenarioStages.keySet().forEach(name -> dependencies.put("$" + lower(name), name));
@@ -428,9 +459,9 @@ final class SpringDomainEmitter {
         return "$atomic_" + name;
     }
 
-    private void validateDomain() throws CompilationException {
+    /** Plays can only be judged once every domain of the process has built its tables. */
+    private void validatePlays() throws CompilationException {
         var rules = domain.getRuleBlock();
-        reportIf(!rules.getForms().isEmpty(), "APP record forms");
         for (var play : rules.getRolePlays()) {
             boolean hydrated = domain.getMapsOfClass().values().stream().filter(SppService.class::isInstance)
                     .map(SppService.class::cast).flatMap(service -> service.getRoleHydrations().stream())
@@ -438,9 +469,22 @@ final class SpringDomainEmitter {
                             && (play.providerDomain() + "." + play.providerType()).equals(
                                     ParticipantRoleBindings.identity(domain, step.performer()))
                             && play.fields().equals(performerFields(step.mapper(), step.performer())));
-            reportIf(!hydrated || !play.codeTables().isEmpty(),
+            reportIf(!(hydrated || ownedPlay(play)) || !play.codeTables().isEmpty(),
                     "APP role provider play " + play.role() + " by " + play.providerDomain() + "." + play.providerType());
         }
+    }
+
+    /** A role whose quantum facts are played by a provider table of this process. */
+    private boolean ownedPlay(com.servpp.lang.models.app.RolePlay play) {
+        if (!(domain.getSppClass(play.role()) instanceof SppClass)) return false;
+        var owner = domain.getProject().getDomain(play.providerDomain());
+        if (owner == null || !(owner.getSppClass(play.providerType()) instanceof SppClass player)) return false;
+        return project.ownerTable(player) != null;
+    }
+
+    private void validateDomain() throws CompilationException {
+        var rules = domain.getRuleBlock();
+        reportIf(!rules.getForms().isEmpty(), "APP record forms");
         reportIf(!project.distributedClaimed() && !rules.getDomainRoutes().isEmpty(), "APP remote domain routes");
         reportIf(!rules.getSchedules().isEmpty() || !rules.getPushdowns().isEmpty() || !rules.getPushGroups().isEmpty(),
                 "APP schedules, push groups, or pushdown");
@@ -1538,7 +1582,7 @@ final class SpringDomainEmitter {
         String name = scenario.getFuncName();
         boolean writable = transaction && !scenario.isReadonly();
         project.lower(domain.getName() + "." + name, () -> {
-            if ((!writable || branch) && statements.stream().anyMatch(SpringDomainEmitter::isQuantumStatement))
+            if (!writable && statements.stream().anyMatch(SpringDomainEmitter::isQuantumStatement))
                 throw unsupported("quantum settlement without an unconditional source transaction on " + name);
         });
         for (var statement : statements) {
@@ -2061,9 +2105,8 @@ final class SpringDomainEmitter {
         if (!quantum) parameters.add("$work");
         boolean crud = provider.isImplicitParticipantCrud();
         boolean repository = isRepositoryQuery(provider);
-        if (repository && !writable.equals("false"))
-            throw unsupported(limitation + " with a locked collection repository query");
-        if (crud || repository) {
+        boolean explicit = needsExplicitPersistence(provider) && !provider.hasLocalServiceBinding();
+        if (crud || repository || explicit) {
             parameters.add(writable);
         } else if (!quantum && !Set.of(calculate, check).contains(provider.getServiceType())) {
             throw unsupported(limitation + " with a non-scalar CRUD or business provider");
@@ -2119,6 +2162,8 @@ final class SpringDomainEmitter {
                             + "::new, ($returned, $original) -> {");
                     emitProviderCopy(merge, 4, "$returned", "$original", destination, source, outputs);
                     if (kind == query) emitConfirmation(merge, 4, "$returned", "$original");
+                    // A later write through this participant finds the row the provider read (its baseline).
+                    if (kind == query) line(merge, 4, "$work.view($original, " + providerType + ".class, () -> $returned);");
                     line(merge, 3, "});");
                 }
                 if (kind == query) emitConfirmation(merge, 3, view, argument);
@@ -2144,6 +2189,9 @@ final class SpringDomainEmitter {
         String invocation = service + ".getObject()."
                 + identifier(provider.getFuncName()) + "(" + String.join(", ", parameters) + ");";
         if (hasProviderFakes() && !quantum) {
+            // No fake and no locally deployed provider bean: fail loudly instead of resolving nothing.
+            invocation = invocation.replace(service + ".getObject().", service + ".getIfAvailable(() -> { throw new IllegalStateException(\"Unfaked cross-domain call "
+                    + target + " from " + domain.getName() + ": no fake and no locally deployed provider\"); }).");
             line(java, 3, "var $override = $providerOverrides.getIfAvailable();");
             line(java, 3, "if ($override == null || !$override.invoke(" + quote(domain.getName()) + ", " + quote(target)
                     + ", $work.identities(), " + (kind == query) + ", java.util.List.of(" + String.join(", ", fakeArguments) + "))) {");
@@ -2224,6 +2272,21 @@ final class SpringDomainEmitter {
         line(java, 1, "}");
     }
 
+    private void emitExplicitPersistenceProvider(StringBuilder java, SppService provider) throws CompilationException {
+        var parameters = provider.getServiceBody().getSppLocalVarList();
+        var call = new SppServiceCall();
+        call.setCallee(provider);
+        for (var parameter : parameters) call.addParameter(parameter);
+        java.append('\n');
+        line(java, 1, "@Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)");
+        line(java, 1, "public void " + identifier(provider.getFuncName())
+                + "(UnitOfWork $work, boolean $writable, " + signature(parameters) + ") {");
+        var body = new StringBuilder();
+        explicitPersistenceBody(body, provider, call, Boolean.TRUE);
+        emitTrace(java, provider, body);
+        line(java, 1, "}");
+    }
+
     private void emitRepositoryProvider(StringBuilder java, SppService provider) throws CompilationException {
         var parameters = provider.getServiceBody().getSppLocalVarList();
         var call = new SppServiceCall();
@@ -2233,14 +2296,18 @@ final class SpringDomainEmitter {
         line(java, 1, "public void " + identifier(provider.getFuncName())
                 + "(UnitOfWork $work, boolean $writable, "
                 + signature(parameters) + ") {");
-        rejectPersistenceIf(java, 2, "$writable", "LOCKED_REPOSITORY_QUERY_UNSUPPORTED");
         var body = new StringBuilder();
-        emitRepositoryQueryCall(body, call, false, provider);
+        lockExpression = "$writable";
+        try {
+            emitRepositoryQueryCall(body, call, false, provider);
+        } finally {
+            lockExpression = null;
+        }
         emitTrace(java, provider, body);
         line(java, 1, "}");
     }
 
-    private record BoundQuery(int argument, String member, SppLocalVar target, String namespace, String mapper) { }
+    private record BoundQuery(int argument, String member, SppLocalVar target, String namespace, java.util.function.Function<Set<String>, String> mapper) { }
 
     private List<BoundQuery> boundQueries(SppService service) throws CompilationException {
         String name = service.getFuncName();
@@ -2276,7 +2343,8 @@ final class SpringDomainEmitter {
         for (var queries : boundQueries.values()) {
             for (var query : queries) {
                 String file = query.namespace().substring(query.namespace().lastIndexOf('.') + 1);
-                project.resource(project.mapperDirectory(domain.getName()) + "custom/" + file + ".xml", query.mapper());
+                project.resource(project.mapperDirectory(domain.getName()) + "custom/" + file + ".xml",
+                        query.mapper().apply(project.sqlIdentifiers()));
             }
         }
         var java = new StringBuilder();
@@ -2416,7 +2484,7 @@ final class SpringDomainEmitter {
             missing.add(missingKey);
             args.add(argument);
         }
-        args.add(Boolean.toString(lock));
+        args.add(lockExpression != null ? lockExpression : Boolean.toString(lock));
         String select = query.table().variable() + "." + query.method() + "(" + String.join(", ", args) + ")";
         line(java, 4, "var $rows = " + String.join(" || ", missing) + " ? java.util.List.<" + type + ">of() : " + select + ";");
         rejectPersistenceIf(java, 4, "$rows.size() > 1", "REPOSITORY_SCALAR_QUERY_AMBIGUOUS");
@@ -2477,7 +2545,7 @@ final class SpringDomainEmitter {
             else line(java, 3, "if (" + missing + ") " + argument + " = null;");
             args.add(argument);
         }
-        args.add(Boolean.toString(lock));
+        args.add(lockExpression != null ? lockExpression : Boolean.toString(lock));
         String rootPath = actuals.get(query.result()).getName();
         var adapter = adapters.get(query.result());
         boolean nested = !query.resultMember().isEmpty();
@@ -2940,6 +3008,10 @@ final class SpringDomainEmitter {
             }
             return;
         }
+        if (table == null && callee.isPlayedRoleUpdate()) {
+            emitPlayedRoleUpdate(java, callee, writable, model, argument);
+            return;
+        }
         if (table == null) {
             emitLocalRoleFind(java, call, writable, model, argument);
             return;
@@ -2997,12 +3069,24 @@ final class SpringDomainEmitter {
     private void emitExplicitPersistence(StringBuilder java, SppScenario scenario, SppServiceCall call, boolean writable)
             throws CompilationException {
         var callee = call.getCallee();
-        var writes = persistenceWrites.get(callee);
-        if (writes == null)
-            throw unsupported("unresolved explicit APP persistence on " + callee.getFuncName());
         if (!writable)
             throw unsupported("explicit APP persistence without a writable transaction on " + callee.getFuncName());
         var body = new StringBuilder();
+        explicitPersistenceBody(body, scenario, call, revisionTracking.get(scenario));
+        // Each call with a role adapter may supply a different actual participant type.
+        String method = identifier(callee.getFuncName());
+        if (!call.getSharedPlayerBindings().isEmpty())
+            method += "From" + call.getSppParameterList().stream().map(actual -> upper(actual.getType().getName()))
+                    .collect(Collectors.joining());
+        emitScenarioSupport(java, scenario, body, "Writes", method);
+    }
+
+    private void explicitPersistenceBody(StringBuilder body, SppService scenario, SppServiceCall call, Boolean revisions)
+            throws CompilationException {
+        var callee = call.getCallee();
+        var writes = persistenceWrites.get(callee);
+        if (writes == null)
+            throw unsupported("unresolved explicit APP persistence on " + callee.getFuncName());
         for (var write : writes) {
             var actual = call.getSppParameterList().get(write.argument());
             String argument = participantArgument(scenario, actual.getName());
@@ -3025,7 +3109,7 @@ final class SpringDomainEmitter {
             if (Set.of("upsert", "insertIfAbsent").contains(write.operation())) {
                 emitAlternateInsert(row, write, target);
             } else {
-                emitCrudRow(row, callee, "true", write.table(), target, revisionTracking.get(scenario), write.operation());
+                emitCrudRow(row, callee, "true", write.table(), target, revisions, write.operation());
             }
             if (!target.equals(source)) {
                 if ("delete".equals(write.operation())) {
@@ -3054,12 +3138,6 @@ final class SpringDomainEmitter {
                 line(body, 2, "}");
             } else body.append(row);
         }
-        // Each call with a role adapter may supply a different actual participant type.
-        String method = identifier(callee.getFuncName());
-        if (!call.getSharedPlayerBindings().isEmpty())
-            method += "From" + call.getSppParameterList().stream().map(actual -> upper(actual.getType().getName()))
-                    .collect(Collectors.joining());
-        emitScenarioSupport(java, scenario, body, "Writes", method);
     }
 
     private String emitPersistenceProjection(StringBuilder java, SppService service, PersistenceWrite write,
@@ -3368,11 +3446,16 @@ final class SpringDomainEmitter {
                                    String argument) throws CompilationException {
         var callee = call.getCallee();
         var scope = callee.getScopeItem();
+        if (callee.getServiceType() == query && scope != null && scope.getRepositoryHydrationRules().isEmpty()
+                && callee.isQueryFromPerformers()) {
+            emitPerformerRoleFind(java, callee, writable, role, argument);
+            return;
+        }
         if (callee.getServiceType() != query || scope == null || scope.getRepositoryHydrationRules().size() != 1)
             throw unsupported("CRUD without a local scalar table on " + callee.getFuncName());
         var rule = scope.getRepositoryHydrationRules().getFirst();
         var player = SharedPlayerBinding.player(domain, role);
-        var table = tables.get(player.getName());
+        var table = tableFor(player);
         var mapping = SharedPlayerBinding.resolve(domain, player, role);
         if (player == role || table == null || table.model() != player || table.keys().size() != 1
                 || mapping == null || mapping.projection() != null
@@ -3384,6 +3467,52 @@ final class SpringDomainEmitter {
             throw unsupported("non-scalar or explicitly projected role lookup on " + callee.getFuncName());
         String row = emitFind(java, table, argument, canonicalKey(table, table.key(), getter(argument, table.key())), writable,
                 mapping.fields());
+        if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", " + row + ");");
+    }
+
+    /** The built-in update of a played role: write the role's mapped facts back to the player's row. */
+    private void emitPlayedRoleUpdate(StringBuilder java, SppService callee, String writable, SppClass role,
+                                      String argument) throws CompilationException {
+        var player = SharedPlayerBinding.player(domain, role);
+        var table = tableFor(player);
+        var mapping = SharedPlayerBinding.resolve(domain, player, role);
+        if (!writable.equals("true") || player == role || table == null || table.model() != player || table.keys().size() != 1
+                || mapping == null || mapping.projection() != null || table.performer() != null || table.relationships() != null)
+            throw unsupported("update of a played role without a writable single-key player row on " + callee.getFuncName());
+        String playerKey = table.key().property();
+        var keys = mapping.fields().entrySet().stream().filter(entry -> entry.getValue().equals(playerKey))
+                .map(Map.Entry::getKey).toList();
+        if (keys.size() != 1)
+            throw unsupported("update of a played role with an unmapped player key on " + callee.getFuncName());
+        String row = "$row" + queryOrdinal++;
+        line(java, 2, "var " + row + " = " + table.variable() + ".findForUpdate("
+                + canonicalKey(table, table.key(), getter(argument, keys.getFirst())) + ");");
+        rejectPersistenceIf(java, 2, row + " == null", "PERSISTENCE_NOT_FOUND");
+        for (var entry : mapping.fields().entrySet()) {
+            if (entry.getValue().equals(playerKey)) continue;
+            emitSimpleRoleFact(java, 2, argument, row, role.getField(entry.getKey()), player.getField(entry.getValue()),
+                    "update of played role " + role.getName());
+        }
+        if (table.hasRevision()) line(java, 2, row + ".setSppRevision(java.util.UUID.randomUUID().toString());");
+        rejectPersistenceIf(java, 2, table.variable() + ".update(" + row + ") != 1", "PERSISTENCE_NOT_FOUND");
+    }
+
+    /** A role played by a provider of this process (APP play): read the provider's row and copy the mapped facts. */
+    private void emitPerformerRoleFind(StringBuilder java, SppService callee, String writable, SppClass role,
+                                       String argument) throws CompilationException {
+        var player = SharedPlayerBinding.player(domain, role);
+        var table = tableFor(player);
+        var mapping = SharedPlayerBinding.resolve(domain, player, role);
+        if (player == role || table == null || table.model() != player || table.keys().size() != 1
+                || mapping == null || mapping.projection() != null)
+            throw unsupported("APP played role lookup without a single provider key on " + callee.getFuncName());
+        String playerKey = table.key().property();
+        var keys = mapping.fields().entrySet().stream().filter(entry -> entry.getValue().equals(playerKey))
+                .map(Map.Entry::getKey).toList();
+        if (keys.size() != 1)
+            throw unsupported("APP played role lookup with an unmapped provider key on " + callee.getFuncName());
+        String row = emitFind(java, table, argument, canonicalKey(table, table.key(), getter(argument, keys.getFirst())),
+                writable, mapping.fields());
         if (table.hasRevision()) line(java, 2, "$work.remember(" + argument + ", " + row + ");");
     }
 
@@ -3407,16 +3536,37 @@ final class SpringDomainEmitter {
         return row;
     }
 
-    private record Endpoint(Table table, Column column, SppParameter argument, String keyProperty, String balanceProperty) {
+    private record Endpoint(Table table, Column column, SppParameter argument, String keyProperty, String balanceProperty,
+                            String element) {
+        Endpoint(Table table, Column column, SppParameter argument, String keyProperty, String balanceProperty) {
+            this(table, column, argument, keyProperty, balanceProperty, null);
+        }
         String key() throws CompilationException { return getter(receiver(), keyProperty); }
-        String receiver() throws CompilationException { return variable(argument.getName()); }
+        String receiver() throws CompilationException { return element != null ? element : variable(argument.getName()); }
         String mapper() { return table.variable(); }
         String attribute() { return table.model().getName() + "." + column.property(); }
     }
 
+    /** An element picked from a collection participant inside a multi-leg quantum update. */
+    private record PickedElement(String local, SppParameter collection, SppClass type) { }
+
     private Endpoint endpoint(SppServiceCall call, Reference reference) throws CompilationException {
+        return endpoint(call, reference, Map.of());
+    }
+
+    private Endpoint endpoint(SppServiceCall call, Reference reference, Map<String, PickedElement> picks)
+            throws CompilationException {
         var formals = call.getCallee().getServiceBody().getSppLocalVarList();
         String[] path = reference.getValue().split("\\.");
+        if (path.length == 2 && picks.containsKey(path[0])) {
+            var pick = picks.get(path[0]);
+            var table = tableFor(SharedPlayerBinding.player(domain, pick.type()));
+            var column = table == null ? null : table.column(path[1]);
+            if (table != null && table.model() == pick.type() && table.keys().size() == 1 && column != null && quantumColumn(column))
+                return new Endpoint(table, column, pick.collection(), table.key().property(), path[1],
+                        "$pick_" + plainName(path[0]));
+            throw unsupported("quantum endpoint without a fixed-scale decimal column at " + reference.getValue());
+        }
         if (path.length == 2) {
             for (int index = 0; index < formals.size(); index++) {
                 if (!formals.get(index).getName().equals(path[0])) continue;
@@ -3426,7 +3576,7 @@ final class SpringDomainEmitter {
                 String balanceProperty = path[1];
                 if (table == null) {
                     var player = SharedPlayerBinding.player(domain, type);
-                    table = tables.get(player.getName());
+                    table = tableFor(player);
                     if (table == null || table.model() != player || table.keys().size() != 1) break;
                     var binding = SharedPlayerBinding.resolve(domain, player, type);
                     if (binding == null || binding.projection() != null) break;
@@ -3650,13 +3800,17 @@ final class SpringDomainEmitter {
             emitTransfer(java, call, transferBounds(scenario, call, call.getCallee()));
             return;
         }
-        if (statements == null || statements.isEmpty() || !call.getCallee().getServiceBody().getSppLocalVarList()
-                .stream().allMatch(formal -> formal.getArrayDimension() == 0))
+        if (statements == null || statements.isEmpty())
             throw unsupported("non-scalar multi-leg quantum update in " + call.getCallee().getFuncName());
         emitScalarSettlement(java, scenario, call, statements);
     }
 
     private record ScalarPosition(String variable, Endpoint endpoint, int scale) { }
+
+    /** Elements picked while lowering the multi-leg update in progress. */
+    private final Map<String, PickedElement> scalarPicks = new LinkedHashMap<>();
+    private StringBuilder scalarPrelude;
+    private StringBuilder scalarStaging;
 
     private void emitScalarSettlement(StringBuilder java, SppScenario scenario, SppServiceCall call,
                                       List<IJavaStatement> statements) throws CompilationException {
@@ -3673,14 +3827,33 @@ final class SpringDomainEmitter {
         }
         var positions = new LinkedHashMap<String, ScalarPosition>();
         var staging = new StringBuilder();
-        emitScalarStages(staging, 3, call, statements, expressions, positions);
+        var prelude = new StringBuilder();
+        var outerPrelude = scalarPrelude;
+        var outerStaging = scalarStaging;
+        var outerPicks = new LinkedHashMap<>(scalarPicks);
+        scalarPrelude = prelude;
+        scalarStaging = staging;
+        scalarPicks.clear();
+        try {
+            emitScalarStages(staging, 3, call, statements, expressions, positions);
+        } finally {
+            scalarPrelude = outerPrelude;
+            scalarStaging = outerStaging;
+            scalarPicks.clear();
+            scalarPicks.putAll(outerPicks);
+        }
         String type = project.basePackage() + ".SppScalarSettlement";
         line(java, 2, "{");
         line(java, 3, "var $settlement = new " + type + "();");
+        java.append(prelude);
         var scenarioExpressions = new SpringExpressions(scenario, Map.of());
+        var pickBounds = new HashSet<String>();
         for (var position : positions.values()) {
             var endpoint = position.endpoint();
-            var bound = bounds.remove(endpoint.argument().getName() + "." + endpoint.balanceProperty());
+            String boundKey = endpoint.argument().getName() + "." + endpoint.balanceProperty();
+            // Elements picked from one collection share the collection's bound.
+            var bound = endpoint.element() != null ? bounds.get(boundKey) : bounds.remove(boundKey);
+            if (endpoint.element() != null) pickBounds.add(boundKey);
             var minimum = scenarioExpressions.bound(bound == null ? null : bound.minimum);
             var maximum = scenarioExpressions.bound(bound == null ? null : bound.maximum);
             boolean integer = position.scale() == 0 && Set.of("INTEGER", "BIGINT").contains(endpoint.column().type());
@@ -3699,6 +3872,7 @@ final class SpringDomainEmitter {
                         + "(" + endpoint.key() + ", $amount, $bounds.minimum(), $bounds.maximum()),");
             line(java, 4, "$value -> " + setter(endpoint, hydrate).replaceFirst(";$", "") + ");");
         }
+        bounds.keySet().removeAll(pickBounds);
         if (!bounds.isEmpty()) throw unsupported("bound on a fact outside the transfer in " + scenario.getFuncName());
         line(java, 3, "$settlement.lock();");
         java.append(staging);
@@ -3736,6 +3910,21 @@ final class SpringDomainEmitter {
             } else if (statement instanceof CalculationControl control
                     && control.kind == CalculationControl.Kind.BLOCK) {
                 emitScalarStages(java, depth, call, control.body, expressions, positions);
+            } else if (statement instanceof CalculationControl control && control.kind == CalculationControl.Kind.PICK
+                    && scalarPrelude != null && java == scalarStaging
+                    && control.local.getType() instanceof SppClass picked && control.local.getArrayDimension() == 0) {
+                // The pick selects the element a leg moves; it runs before the positions are locked.
+                var formals = call.getCallee().getServiceBody().getSppLocalVarList();
+                var collection = formals.stream().filter(formal -> formal.getName().equals(control.collectionName))
+                        .findFirst().orElse(null);
+                if (collection == null || collection.getArrayDimension() != 1)
+                    throw unsupported("multi-leg pick outside a collection participant in " + call.getCallee().getFuncName());
+                scalarPicks.put(control.local.getName(), new PickedElement(control.local.getName(),
+                        call.getSppParameterList().get(formals.indexOf(collection)), picked));
+                emitCalculationPick(scalarPrelude, 3, call.getCallee(), expressions, control, true);
+                line(scalarPrelude, 3, "final " + javaType(control.local) + " $pick_" + plainName(control.local.getName())
+                        + " = $local_" + plainName(control.local.getName()) + ";");
+                emitScalarStages(java, depth, call, control.body, expressions, positions);
             } else {
                 throw unsupported("multi-leg quantum statement " + statement.getClass().getSimpleName()
                         + " in " + call.getCallee().getFuncName());
@@ -3747,7 +3936,7 @@ final class SpringDomainEmitter {
                                           Map<String, ScalarPosition> positions) throws CompilationException {
         var prior = positions.get(reference.getValue());
         if (prior != null) return prior;
-        var endpoint = endpoint(call, reference);
+        var endpoint = endpoint(call, reference, scalarPicks);
         String sqlType = endpoint.column().type();
         int scale = Set.of("INTEGER", "BIGINT").contains(sqlType) ? 0
                 : Integer.parseInt(sqlType.substring(sqlType.lastIndexOf(',') + 1, sqlType.length() - 1).trim());
@@ -4058,7 +4247,12 @@ final class SpringDomainEmitter {
 
     private void emitCalculationPick(StringBuilder java, int depth, SppService atomic, SpringExpressions expressions,
                                      CalculationControl control) throws CompilationException {
-        if (atomic.isDeclaredQuantumService() || control.pickKeys.isEmpty())
+        emitCalculationPick(java, depth, atomic, expressions, control, false);
+    }
+
+    private void emitCalculationPick(StringBuilder java, int depth, SppService atomic, SpringExpressions expressions,
+                                     CalculationControl control, boolean quantumAllowed) throws CompilationException {
+        if (!quantumAllowed && atomic.isDeclaredQuantumService() || control.pickKeys.isEmpty())
             throw unsupported("quantum or unbound collection pick in " + atomic.getFuncName());
         String selected = "$local_" + plainName(control.local.getName());
         String element = "$local_" + CalculationControl.PICK_ELEMENT;
@@ -4145,6 +4339,14 @@ final class SpringDomainEmitter {
 
     Table fixtureTable(String name) {
         return tables.get(name);
+    }
+
+    /** Bare names of this domain's generated tables and columns. */
+    void collectIdentifiers(Set<String> out) {
+        for (var table : tables.values()) {
+            out.add(table.name().replace("\"", ""));
+            for (var column : table.columns()) out.add(column.name().replace("\"", ""));
+        }
     }
 
     SppService unitService(String name) {

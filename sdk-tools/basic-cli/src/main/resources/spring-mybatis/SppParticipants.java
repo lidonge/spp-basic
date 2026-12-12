@@ -140,6 +140,21 @@ public final class SppParticipants {
         return target;
     }
 
+    /** Copy the mapped facts of a participant into an existing one and fill its calculated facts. */
+    public static <S, T> void projectInto(S source, T target, Map<String, String> fields,
+                                          java.util.function.BiConsumer<S, T> calculated) {
+        projectInto(source, target, fields);
+        if (source != null && target != null) calculated.accept(source, target);
+    }
+
+    /** A projected participant whose calculated facts are filled by the take expressions. */
+    public static <S, T> T projectedWith(S source, T target, Map<String, String> fields,
+                                         java.util.function.BiConsumer<S, T> calculated) {
+        projectInto(source, target, fields);
+        if (source != null) calculated.accept(source, target);
+        return target;
+    }
+
     public static <T> T assign(T target, T source, Set<Object> confirmation) {
         if (source == null && target != null) {
             if (confirmation.contains(target)) confirmation.remove(target);

@@ -34,7 +34,7 @@ public class GeneratedModelDateJsonTest {
         assertTrue(source, source.contains("JsonFormat"));
         // every Spring jar removed from the class path: compile and run the model alone
         String classpath = Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
-                .filter(entry -> !entry.toLowerCase().contains("spring")).collect(Collectors.joining(File.pathSeparator));
+                .filter(entry -> !new File(entry).getName().toLowerCase().contains("spring")).collect(Collectors.joining(File.pathSeparator));
         Path classes = temporary.newFolder().toPath();
         var out = new java.io.ByteArrayOutputStream();
         int compiled = ToolProvider.getSystemJavaCompiler().run(null, out, out, "-classpath", classpath, "-d", classes.toString(), model.toString());

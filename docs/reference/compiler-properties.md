@@ -11,6 +11,7 @@ in `app-performance-keys.md`.
 | Property | Effect |
 | --- | --- |
 | `spp.environment` | Selects the deployment environment of APP `environment` blocks. Default `develop`. Also the CLI option `--environment`. |
+| `spp.spring.skipUnsupportedTests` | Spring target only. When true, test cases the Spring harness cannot express (for example quantum-service unit dispatch) are skipped and listed in the emit report instead of failing the build. Default false. Also env SPP_SPRING_SKIP_UNSUPPORTED_TESTS. |
 | `spp.rule.` | Prefix: `spp.rule.<rule>=warning` turns a named migration rule error into a warning. |
 | `spp.lint.` | Prefix: `spp.lint.<key>` sets a numeric lint threshold of the review lint. |
 | `spp.lint.strict` | `true` makes lint findings errors. |
