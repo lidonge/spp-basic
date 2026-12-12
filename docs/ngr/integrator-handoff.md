@@ -15,8 +15,9 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | 41fee151 | ngr/s6-tests: two S6-deleted generator tests restored with Community fixtures | 0 |
 | e471443e, c61a60b2, 2904cba8 | spring-parity scripts follow the S7b/S8 test shapes | 0 |
 | c21bee14 | S4 roles/reflection (ngr/s4 01d6ea1c) | -1,287 |
+| 4d74bc01, 548072c8 | S1 quantum straight-line (ngr/s1 8a0a9957) + QuantumFundingRuntimeTest (803420f7); epyc gate 20/0/3 | -934 |
 
-Pending order: S3 stage 2 (must restore the 12 S3-1 tests, see section 5 of extension-points.md), S1, S2, final S7
+Pending order: S3 stage 2 (must restore the 12 S3-1 tests, see section 5 of extension-points.md), S2, final S7
 deletion together with S6's TCC/remote classes, then the spp-basic main merge (blocked on the S3-1 coverage gap).
 
 ## How a merge is done
