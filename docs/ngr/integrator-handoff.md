@@ -24,8 +24,10 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | e2a74783 | S2 (ngr/s2 702f24d8): scenario blocks as `ScenarioTx.run($sppPlanN, ...)` / `ScenarioStages.run`, 6 transaction strategies and straight/* deleted | -781 |
 | dc4d53a8 | s3-predicates (97906044): generated query SQL + typed binders; epyc gate (heavy.sh) 20/0/3 on S2 + predicates | -100 |
 | 77bd8f76 | s3-writes (be39d330): typed write methods per table, rule-driven write session deleted; conflicts with S2 resolved (footprint in ScenarioTx.writtenRows); epyc gate (heavy.sh) 20/0/3 | -180 |
+| cb944530 | S6 (ngr/s6 e4917de4): TCC/remote/catalog runtime deleted from Community (231 appframe tests with it; GeneratedServiceCatalog readiness-report messages have no replacement); dist pin 082cc660 (ngr/s6-port); epyc gate 20/0/3 | -48,027 |
+| abcb740d | S7 (ngr/s7 00d9e717): JDBC caching connection, failure facts and idempotency key without reflection; 2 tests restored; epyc gate 20/0/3 | +24 |
 
-Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
+Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: TransactionParticipantProxy, QueryBindingServiceProxy, META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).
 
 ## How a merge is done
@@ -46,7 +48,7 @@ release freeze).
 ## Downstream pins (A-414)
 
 NGR gate runs read `~/sppj/ngr-gate-baseline/inputs-ngr.kv`: spp-credit-card main e36cf088 (PR #5 merged, cardadapters in
-spp/pro/src) and spp-distributed b1ae6d5 (ngr-compat 090ef32 + web-entry 64b06f2 + S1 qservice-client test port; branch ngr/s1-qclient-tests).
+spp/pro/src) and spp-distributed 082cc660 (ngr/s6-port: b1ae6d5 + the Basic classes Enterprise compiles against, moved with the same FQNs).
 Baseline runs keep inputs.kv. The earlier workarounds (qservice-client test deletion, OpexV011HostedPushTest patch) are
 gone; previous script saved as `~/sppj/ngr-gate.sh.v2`. Each gate run uses its own maven repos under `<outdir>/m2`
 and `<outdir>/m2-qs` (deleted at exit; `NGR_GATE_KEEP_M2=1` keeps them), because concurrent runs sharing one repo
@@ -59,5 +61,5 @@ overwrote each other's appframe.
   never bypass heavy.sh or raise its -n. Two epyc checkouts: `~/sppj/work/ngr-gate-main` and the worktree
   `/ssd/sppj/work/ngr-gate-main2`. Never move a checkout while a gate (running or queued) points at it; a queued heavy
   job builds whatever the checkout holds when its slot frees.
-* Next: the final S7 deletion with S6's TCC/remote classes (owner aa77c0d947936f6a1),
-  S2 LocalTx follow-up; spp-basic main merge after the freeze.
+* Next: S2 LocalTx follow-up, then removing the LocalGeneratedServiceRuntime remnants (33 forbidden-pattern hits, 6 false
+  positives); spp-basic main merge after the freeze.
