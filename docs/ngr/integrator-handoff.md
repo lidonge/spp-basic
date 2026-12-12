@@ -19,8 +19,10 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | cc50fd0b, 3e6f8f2d | S4 follow-up (5c7b041f, RoleAttachBindingTest replaces the 19 binder tests) + S1 prefabs (2729c4ea); epyc gate 20/0/3 | -11 |
 | 4ff83d76 | S3 stage 2 (ngr/s3 e0c9d469): emitted DDL/selects, 12 S3-1 tests restored in GeneratedRepositoryTablesTest | -415 |
 | ed9c841d, d4c3c4b3 | S1 prefab tip (53e8de08 + revert ae3246ff): scalar-unset and two-collection duplicate tests only (prefab compilation came with 2729c4ea); server-side amount API kept for spp-distributed | 0 |
+| ebbdaad2 | web-entry (ngr/web-entry 011d62c4): generated per-app main in the catalog, APP `web { extension ... }` typed hook; epyc gate 20/0/3 | +5 |
+| b1cca1b8, f9aa4588 | s3-final (55adfb77: services hand in their tables, repo-tables.list and TableRegistry.load gone, snapshot privacy assertion) + s1-prefab 9e1d6855 (catalogs.txt always written); epyc gate 20/0/3, no workarounds | -8 |
 
-Pending order (checklist in extension-points.md section 5): ngr/web-entry, ngr/s3-final, S2, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
+Pending order (checklist in extension-points.md section 5): s3-predicates, s3-writes, S2, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
 release freeze).
 
 ## How a merge is done
@@ -41,7 +43,9 @@ release freeze).
 ## Downstream pins (A-414)
 
 NGR gate runs read `~/sppj/ngr-gate-baseline/inputs-ngr.kv`: spp-credit-card main e36cf088 (PR #5 merged, cardadapters in
-spp/pro/src) and spp-distributed ngr-compat 090ef32 (ported to the NGR APIs).
+spp/pro/src) and spp-distributed b1ae6d5 (ngr-compat 090ef32 + web-entry 64b06f2 + S1 qservice-client test port; branch ngr/s1-qclient-tests).
 Baseline runs keep inputs.kv. The earlier workarounds (qservice-client test deletion, OpexV011HostedPushTest patch) are
-gone; previous script saved as `~/sppj/ngr-gate.sh.v2`.
+gone; previous script saved as `~/sppj/ngr-gate.sh.v2`. Each gate run uses its own maven repos under `<outdir>/m2`
+and `<outdir>/m2-qs` (deleted at exit; `NGR_GATE_KEEP_M2=1` keeps them), because concurrent runs sharing one repo
+overwrote each other's appframe.
 

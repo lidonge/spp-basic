@@ -153,14 +153,15 @@ snapshot payload" check (needs APP queryService reference-only mode).
 
 **Open before NGR→main** (integrator keeps this list current):
 
-- [ ] ngr/web-entry (S7b): generated per-app `main`, DeployGen ENTRYPOINT, typed extension hook.
-- [ ] ngr/s3-final: the email-privacy (no email in the snapshot payload) test, generated predicate shapes, typed writes,
-      no `repo-tables.list`.
-- [ ] S2 (no agent yet).
+- [x] ngr/web-entry (S7b, 011d62c4 / spp-distributed 64b06f2): generated per-app `main`, DeployGen ENTRYPOINT, typed extension hook.
+- [x] ngr/s3-final 55adfb77: snapshot privacy assertion, no `repo-tables.list` / `TableRegistry.load()`.
+- [ ] ngr/s3-predicates: generated query SQL + typed binders.
+- [ ] ngr/s3-writes: typed write methods per table.
+- [ ] S2 (S1 owner a4fad21b, with a matching spp-distributed commit for the IExecutor/DefaultTransactionManager users).
 - [ ] Final S7 deletion together with S6's 54 TCC/remote classes.
 - [x] S3-1 coverage gap (12 tests), restored by S3 stage 2.
-- [x] A-414 downstream: spp-credit-card main e36cf088 (cardadapters in spp/pro/src), spp-distributed ngr-compat 090ef32;
-      gate workarounds dropped.
+- [x] A-414 downstream: spp-credit-card main e36cf088 (cardadapters in spp/pro/src), spp-distributed b1ae6d5
+      (ngr-compat + web-entry + S1 qservice-client test port); gate workarounds dropped.
 - After the release freeze (Mon 12-14): spp-basic main merge, then point spp-distributed main at ngr-compat.
 
 ## 6. S5 notes (interception)
