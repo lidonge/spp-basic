@@ -3,7 +3,6 @@ package com.servpp.sdk.basic;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Service;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.repository.RepositoryHydratingServiceProxy.HydrationRule.Condition;
 import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
 import com.servpp.service.server.DefaultServiceContainer;
 
@@ -102,14 +101,7 @@ public class GeneratedAppRepositoryQueryTest {
                 statement.executeUpdate("insert into ENTRIES (groupCode, sequence, price, label) values "
                         + "('A', 4, 9, 'fourth'), ('B', 2, 10, 'other group'), ('A', 2, 9, 'second'), ('A', 3, 7, 'third')");
             }
-            var plan = runtime.catalogGeneratedServices(List.of(raw)).repositoryQueryPlans().getFirst();
-            assertEquals(2, plan.limit());
-            assertEquals(List.of(Condition.EQ, Condition.GT), plan.keyPlans().stream().map(key -> key.condition()).toList());
-            assertTrue(plan.appDdlColumnPushdown());
             var bids = service(loader, "BestBids");
-            var bidPlan = runtime.catalogGeneratedServices(List.of(bids)).repositoryQueryPlans().getFirst();
-            assertTrue(bidPlan.descending());
-            assertEquals("byPrice", bidPlan.appDdlIndexName());
             var services = DefaultServiceContainer.getInstance();
             var generated = runtime.getGeneratedServiceRuntime();
             generated.register(services, raw);

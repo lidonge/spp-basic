@@ -66,11 +66,16 @@ public class CommunityDiagnosticsGeneratorTest {
 
 
     private static String rejected(String spp, String app) throws Exception {
+        return rejected(spp, app, null);
+    }
+
+    private static String rejected(String spp, String app, String phy) throws Exception {
         Path sourceDir = Files.createTempDirectory("spp-community-diag");
         Path yamlDir = Files.createTempDirectory("spp-community-diag-yaml");
         Path javaDir = Files.createTempDirectory("spp-community-diag-java");
         Files.writeString(sourceDir.resolve("pricing.spp"), spp);
         Files.writeString(sourceDir.resolve("pricing.app"), app);
+        if (phy != null) Files.writeString(sourceDir.resolve("pricing.phy"), phy);
         try {
             GeneratorUtil.execute(sourceDir.toFile(), yamlDir.toFile(), javaDir.toFile(), "com.servpp.openapi");
         } catch (Exception failure) {
@@ -92,6 +97,29 @@ public class CommunityDiagnosticsGeneratorTest {
             atomic update reserveProduct(Product);
             atomic update releaseProduct(Product);
             """;
+
+    /** NGR S6: the DTM/Seata transaction coordinators and TCC stores are Enterprise; Community rejects them at generation. */
+    @Test
+    public void phyTransactionCoordinatorIsRejectedAtGenerationTime() throws Exception {
+        String message = rejected(SPP, """
+                domain pricing;
+                scope{
+                    local{ queryProduct; reserveProduct; releaseProduct; }
+                }
+                """, """
+                domain pricing;
+                phy{
+                    backend orders{
+                        adapter localJdbc;
+                        config coordinator = "dtm";
+                        config dtmServer = "http://dtm.example.test";
+                        config tccBranchStore = "jdbc";
+                    }
+                }
+                """);
+        assertTrue(message, message.contains("Community native target does not generate transaction coordinator dtm on PHY backend orders"));
+        assertTrue(message, message.contains("Community native target does not generate PHY tccBranchStore on backend orders"));
+    }
 
     @Test
     public void remoteScopeIsRejectedAtGenerationTime() throws Exception {

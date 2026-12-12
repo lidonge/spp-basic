@@ -113,6 +113,9 @@ public final class DistEmit {
         // and reservation stores. The engines and stores run only in Enterprise.
         for (var backend : domain.getRuleBlock().getAppPhysicalBackends()) {
             var config = backend.getConfiguration();
+            if ("seata".equals(backend.getAdapterName()))
+                errors.add("Community native target does not generate PHY adapter seata (Seata AT) on backend " + backend.getName()
+                        + " (Enterprise feature)");
             String coordinator = config.get("coordinator") == null ? "" : String.valueOf(config.get("coordinator")).trim();
             if (!coordinator.isEmpty() && !"native".equalsIgnoreCase(coordinator))
                 errors.add("Community native target does not generate transaction coordinator " + coordinator
@@ -123,6 +126,10 @@ public final class DistEmit {
                     errors.add("Community native target does not generate PHY " + key + " on backend " + backend.getName()
                             + " (Enterprise feature)");
         }
+        for (var store : domain.getRuleBlock().getAppQuantumStoreAdapters())
+            if ("tccObjectStore".equals(store.getAdapterName()))
+                errors.add("Community native target does not generate PHY quantumStore adapter tccObjectStore (TCC) on "
+                        + store.getName() + " (Enterprise feature)");
         return errors;
     }
 }
