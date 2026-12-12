@@ -562,13 +562,24 @@ public class SppDomain {
      * The hosted lane stores a collection bound to the ordered-ladder library class, whose elements each hold a collection
      * bound to the FIFO ring class, as per-level rings of record words (the static book). The geometry comes from the
      * binding parameters: step, low and slots of the ladder, capacity of the ring, and layout.* hints on the ring binding
-     * (layoutCold, layoutColdArrays, ...), which become the matching hosted.book.* settings. An explicit hosted.book.*
-     * key together with such bindings is an error.
+     * (layoutCold, layoutColdArrays, ...), which become the generator's internal hosted.book.* settings. An explicit hosted.book.*
+     * key in APP is an error: the bindings are the only way to describe the book.
      */
+    private boolean hostedBookDerived;
+
     private void deriveHostedBook(List<String> errors) {
+        var settings = getRuleBlock().getHostedSettings();
+        if (!hostedBookDerived) {
+            for (var key : settings.keySet())
+                if (key.startsWith("hosted.book.")) {
+                    errors.add("APP setting " + key + " is no longer a key: the hosted book comes from collection bindings "
+                            + "(bind X.f implementation \"" + LADDER_IMPLEMENTATION + "\" with step, low, slots and bind Y.g implementation \""
+                            + QUEUE_IMPLEMENTATION + "\" with capacity and layoutXxx hints); see docs/reference/app-collection-bindings.md");
+                    return;
+                }
+        }
         var bindings = getRuleBlock().getCollectionBindings();
         if (bindings.isEmpty()) return;
-        var settings = getRuleBlock().getHostedSettings();
         java.util.Map<String, String> ladder = null;
         for (var entry : bindings.entrySet()) {
             if (!entry.getValue().implementation().equals(LADDER_IMPLEMENTATION)) continue;
@@ -583,13 +594,7 @@ public class SppDomain {
         for (var entry : bindings.entrySet())
             if (entry.getValue().implementation().equals(QUEUE_IMPLEMENTATION)) { items = entry.getKey(); queue = entry.getValue().params(); }
         if (items == null) return;
-        for (var key : settings.keySet())
-            if (key.equals("hosted.book.layout") || key.equals("hosted.book.items") || key.equals("hosted.book.band")
-                    || key.equals("hosted.book.tick") || key.equals("hosted.book.ringCapacity") || key.equals("hosted.book.cold")) {
-                errors.add("APP setting " + key + " cannot be combined with collection bindings of " + LADDER_IMPLEMENTATION
-                        + " and " + QUEUE_IMPLEMENTATION);
-                return;
-            }
+        hostedBookDerived = true;
         try {
             var step = new java.math.BigDecimal(ladder.getOrDefault("step", "1"));
             var low = new java.math.BigDecimal(ladder.getOrDefault("low", "0"));

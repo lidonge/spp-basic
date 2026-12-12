@@ -30,18 +30,20 @@ Each has property tests against the default ring (`appframe` `SppLibCollectionsT
 ## Hosted lane: the static book from bindings
 
 For the hosted push lane, a collection bound to `spp.lib.SteppedOrderedMap` (the ladder) whose elements hold a collection
-bound to `spp.lib.MonotonicFifoRing` (the queue) is stored as per-level rings of record words. The geometry comes from the
-bindings, not from `hosted.book.*` keys:
+bound to `spp.lib.MonotonicFifoRing` (the queue) is stored as per-level rings of record words. The storage is the general
+library: `spp.lib.RecordLadder` (a grid-indexed directory of levels with a live-level bitmap and band growth) holding one
+`spp.lib.RecordRing` per level (a FIFO of 8-word records with an object reference, an auxiliary long and optional cold
+values per record, growth, and exact undo primitives). Neither class knows what the words mean; both are property-tested
+against a `TreeMap` of `ArrayDeque` including rollback (`RecordLadderTest`, `RecordRingTest`). The geometry comes from the
+bindings. There are no `hosted.book.*` keys in APP; an explicit one is a compile error.
 
 | Binding parameter | Meaning |
 | --- | --- |
-| ladder `step`, `low`, `slots` | tick and band: `hosted.book.tick = step`, `hosted.book.band = low : low + step * slots` |
-| queue `capacity` | initial slots per ring (`hosted.book.ringCapacity`) |
-| queue `layoutCold`, `layoutColdArrays`, `layoutOrderIndex`, ... | hints for the record layout: `hosted.book.cold` etc. Object-based implementations ignore every `layoutXxx` parameter |
+| ladder `step`, `low`, `slots` | tick and band: the level grid is `low + n * step`, `slots` levels at first; a price outside the band grows it |
+| queue `capacity` | initial slots per ring |
+| queue `layoutCold`, `layoutColdArrays`, `layoutOrderIndex`, `layoutOrderIndexCapacity`, `layoutRingGrowth` | hints for the record layout (fields kept on the stable row, cold column positions, entry-side order index, ring growth mode). Object-based implementations ignore every `layoutXxx` parameter |
 
-The generated unit is byte-identical to the one the `hosted.book.*` keys produced. An explicit `hosted.book.layout`,
-`items`, `band`, `tick`, `ringCapacity` or `cold` key together with such bindings is an error. All bound ladders must share
-`step`, `low` and `slots`.
+All bound ladders must share `step`, `low` and `slots`.
 
 ### Record mapping rule (general, type-based)
 
@@ -56,7 +58,7 @@ The record of a queue element has 8 words. Fields map to words by type, the same
 Decimals use their 64-bit storage (`decimal ... as long(P,S)`). The rule never refers to a field or business name; `layoutCold`
 is the only per-field hint and is an opaque parameter.
 
-The hosted lane still uses the QService ring runtime for this layout. Columnar rows (`hosted.rows.*`) have no binding yet.
+Columnar rows (`hosted.rows.*`) have no binding yet.
 
 ### Entry order (cross-caller round order)
 
