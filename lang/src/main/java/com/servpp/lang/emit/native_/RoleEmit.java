@@ -36,7 +36,8 @@ public final class RoleEmit {
     private RoleEmit() { }
 
     public static String getLocalDelegateMetadataInterface(SppService self) {
-        return self.localServiceBinding == null ? "" : ", com.servpp.service.runtime.LocalServiceDelegateProvider";
+        return (self.localServiceBinding == null ? "" : ", com.servpp.service.runtime.LocalServiceDelegateProvider")
+                + (roleAttachStatement(self).isEmpty() ? "" : ", com.servpp.service.ngr.RoleAttaching");
     }
 
     public static String getLocalDelegateMetadataMethod(SppService self) {
@@ -458,7 +459,9 @@ public final class RoleEmit {
     public static String roleAttachMethod(com.servpp.lang.models.SppService service) {
         String body = new RoleAttach(service).body();
         if (body.isEmpty()) return "";
-        return "    static void $sppAttachRoles(" + service.getName() + service.getRequestSuffix() + " arg) {\n"
+        String request = service.getName() + service.getRequestSuffix();
+        return "    public void sppAttachRoles(Object request) { if (request instanceof " + request + " arg) $sppAttachRoles(arg); }\n"
+                + "    static void $sppAttachRoles(" + request + " arg) {\n"
                 + "        if (arg == null) return;\n" + body + "    }\n";
     }
 
@@ -594,7 +597,7 @@ public final class RoleEmit {
             var reads = new java.util.ArrayList<String>();
             for (int i = 0; i < actors.size(); i++) {
                 String read = "arg." + getter(declared(path + actors.get(i))) + "()";
-                if (index != null) read = "com.servpp.service.runtime.GeneratedRoleIdentityContextBinder.at(" + read + ", " + index + ")";
+                if (index != null) read = "com.servpp.service.ngr.ModelFacts.at(" + read + ", " + index + ")";
                 code.append(pad).append("Object ").append(mask).append("p").append(i).append(" = ").append(read).append(";\n");
                 reads.add("(" + mask + "p" + i + " != null ? " + (1 << i) + " : 0)");
             }

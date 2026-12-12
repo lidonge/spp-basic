@@ -28335,11 +28335,11 @@ public class LocalGeneratedServiceRuntime {
 
     public Object executeGeneratedService(DefaultServiceContainer services, String serviceName, Object request) {
         install();
-        GeneratedRoleIdentityContextBinder.attach(request);
         Service service = services.getService(serviceName);
         if (service == null) {
             throw new IllegalStateException("Generated S++ service is not registered: " + serviceName);
         }
+        if (originalService(service) instanceof com.servpp.service.ngr.RoleAttaching roles) roles.sppAttachRoles(request);
         if (originalService(service) instanceof RemoteGeneratedService) {
             RemoteServiceAdapter adapter = remoteServiceAdapterFor(serviceName)
                     .orElseThrow(() -> new IllegalStateException("Remote service " + serviceName

@@ -1,6 +1,5 @@
 package com.servpp.service.ngr;
 
-import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -80,15 +79,60 @@ public final class ModelFacts {
             map.forEach((key, item) -> result.put(key, copy(item)));
             return (T) result;
         }
-        if (value.getClass().isArray()) {
-            int size = Array.getLength(value);
-            Object result = Array.newInstance(value.getClass().getComponentType(), size);
-            for (int i = 0; i < size; i++) Array.set(result, i, copy(Array.get(value, i)));
-            return (T) result;
-        }
+        if (value.getClass().isArray()) return (T) copyArray(value, ModelFacts::copy);
         if (value instanceof java.util.Date date) return (T) date.clone();
         if (IMMUTABLE.get(value.getClass()) || value.getClass() == Object.class) return value;
         throw new IllegalStateException("MODEL_ACCESS_MISSING: " + value.getClass().getName());
+    }
+
+    /**
+     * A copy of an array of the same component type: object arrays element by element through {@code element},
+     * primitive arrays by value.
+     */
+    public static Object copyArray(Object array, java.util.function.UnaryOperator<Object> element) {
+        if (array instanceof Object[] items) {
+            Object[] result = items.clone();
+            for (int i = 0; i < result.length; i++) result[i] = element.apply(result[i]);
+            return result;
+        }
+        if (array instanceof long[] a) return a.clone();
+        if (array instanceof int[] a) return a.clone();
+        if (array instanceof double[] a) return a.clone();
+        if (array instanceof byte[] a) return a.clone();
+        if (array instanceof char[] a) return a.clone();
+        if (array instanceof boolean[] a) return a.clone();
+        if (array instanceof float[] a) return a.clone();
+        if (array instanceof short[] a) return a.clone();
+        throw new IllegalArgumentException("MODEL_ARRAY_UNKNOWN: " + array.getClass().getName());
+    }
+
+    /** The element at {@code index} of a list, collection or array; a single value stands for index 0 (role sidecars). */
+    public static Object at(Object value, int index) {
+        if (value == null) return null;
+        if (value instanceof List<?> list) return index < list.size() ? list.get(index) : null;
+        if (value instanceof Iterable<?> items) {
+            int current = 0;
+            for (Object item : items) { if (current == index) return item; current++; }
+            return null;
+        }
+        if (value.getClass().isArray()) { var items = arrayItems(value); return index < items.size() ? items.get(index) : null; }
+        return index == 0 ? value : null;
+    }
+
+    /** The elements of an array, primitives boxed, in order. */
+    public static List<Object> arrayItems(Object array) {
+        if (array instanceof Object[] items) return java.util.Arrays.asList(items);
+        List<Object> result = new ArrayList<>();
+        if (array instanceof long[] a) for (long v : a) result.add(v);
+        else if (array instanceof int[] a) for (int v : a) result.add(v);
+        else if (array instanceof double[] a) for (double v : a) result.add(v);
+        else if (array instanceof byte[] a) for (byte v : a) result.add(v);
+        else if (array instanceof char[] a) for (char v : a) result.add(v);
+        else if (array instanceof boolean[] a) for (boolean v : a) result.add(v);
+        else if (array instanceof float[] a) for (float v : a) result.add(v);
+        else if (array instanceof short[] a) for (short v : a) result.add(v);
+        else throw new IllegalArgumentException("MODEL_ARRAY_UNKNOWN: " + (array == null ? "null" : array.getClass().getName()));
+        return result;
     }
 
     /** An exact number narrowed to a numeric property type; an inexact narrowing fails. */

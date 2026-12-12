@@ -1,6 +1,5 @@
 package com.servpp.service.runtime;
 
-import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -77,8 +76,7 @@ public final class ParticipantFacts {
             // An existing participant cannot be replaced by absence; its confirmation changes instead.
             ParticipantIdentity.confirm(existing, false); value = existing;
         } else if (incoming != null && incoming.getClass().isArray()) {
-            int size = Array.getLength(incoming); value = Array.newInstance(incoming.getClass().getComponentType(), size);
-            for (int i=0;i<size;i++) Array.set(value,i,ParticipantCopies.copy(Array.get(incoming,i)));
+            value = com.servpp.service.ngr.ModelFacts.copyArray(incoming, ParticipantCopies::copy);
         } else if (incoming != null && bean(incoming)) {
             value = ParticipantCopies.copy(incoming);
         }
@@ -174,9 +172,7 @@ public final class ParticipantFacts {
         }
         private static List<?> elements(Object value) {
             if (value instanceof Collection<?> collection) { return new java.util.ArrayList<>(collection); }
-            var values = new java.util.ArrayList<Object>();
-            for (int index = 0; index < Array.getLength(value); index++) { values.add(Array.get(value, index)); }
-            return values;
+            return new java.util.ArrayList<>(com.servpp.service.ngr.ModelFacts.arrayItems(value));
         }
         private static Object read(Object target, String property) {
             try { return com.servpp.service.ngr.ModelFacts.get(target, property); }

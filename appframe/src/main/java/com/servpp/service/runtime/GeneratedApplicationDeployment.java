@@ -52,7 +52,6 @@ public final class GeneratedApplicationDeployment {
         runtime.loadAppDdlCatalog(stream(ddl));
         runtime.loadPhysicalRuntimeCatalog(stream(physical));
         runtime.loadRoleParticipantPlans(stream(roles));
-        GeneratedRoleIdentityContextBinder.configure(roles);
         runtime.registerGeneratedServices(com.servpp.service.server.DefaultServiceContainer.getInstance(), stream(services));
         DomainServiceRouter.configure(applications,prefix,domains,allPhysical);
         web.setProperty("entryDomain", applications.getProperty(prefix + "entryDomain"));

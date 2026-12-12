@@ -1,6 +1,5 @@
 package com.servpp.service.runtime;
 
-import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -41,12 +40,7 @@ public final class ParticipantCopies {
             map.forEach((key, item) -> result.put(copy(key, metadata), copy(item, metadata)));
             return (T) result;
         }
-        if (value.getClass().isArray()) {
-            int size = Array.getLength(value);
-            Object result = Array.newInstance(value.getClass().getComponentType(), size);
-            for (int i = 0; i < size; i++) { Array.set(result, i, copy(Array.get(value, i), metadata)); }
-            return (T) result;
-        }
+        if (value.getClass().isArray()) return (T) com.servpp.service.ngr.ModelFacts.copyArray(value, item -> copy(item, metadata));
         T result = com.servpp.service.ngr.ModelFacts.copy(value);
         if (metadata) {
             ParticipantIdentity.restore(result, ParticipantIdentity.snapshot(value));
