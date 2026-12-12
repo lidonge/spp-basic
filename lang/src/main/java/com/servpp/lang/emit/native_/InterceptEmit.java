@@ -51,7 +51,7 @@ public final class InterceptEmit {
         String names = service.getParameterNamesJava(), func = service.getFuncName();
         String signature = service.getParameterSignatureJava();
         if (service.getTechnicalBindings().isEmpty()) {
-            if (!service.isUpdateFieldFence() || !"ATOMIC_UPDATE".equals(service.getGeneratedServiceKindLiteral())) return "";
+            if (!"ATOMIC_UPDATE".equals(service.getGeneratedServiceKindLiteral())) return "";
             return "        com.servpp.service.technical.UpdateFieldPlans.invoke(() -> { $sppBody_" + func + "(" + names
                     + "); return null; });\n    }\n\n    private void $sppBody_" + func + "(" + signature + ") {\n";
         }

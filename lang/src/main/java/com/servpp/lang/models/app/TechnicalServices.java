@@ -49,8 +49,6 @@ public final class TechnicalServices {
             }
             service.setTechnicalBindings(List.copyOf(bindings));
         }
-        boolean intercepted = services.stream().anyMatch(service -> !service.getTechnicalBindings().isEmpty());
-        for (var service : services) service.setUpdateFieldFence(intercepted && service.getTechnicalBindings().isEmpty());
         return errors;
     }
     private boolean matches(Hook hook, SppService service) {

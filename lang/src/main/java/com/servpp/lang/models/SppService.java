@@ -36,9 +36,6 @@ public class SppService extends SppClass{
         systemDuplicateGuardEnabled = duplicateGuard;
     }
     private List<com.servpp.lang.models.app.TechnicalServices.Binding> technicalBindings = List.of();
-    private boolean updateFieldFence;
-    /** True for an unbound update service of a domain that has interceptors: it must not see an outer service's field plan. */
-    public void setUpdateFieldFence(boolean fence) { updateFieldFence = fence; }
     public void setTechnicalBindings(List<com.servpp.lang.models.app.TechnicalServices.Binding> bindings) { technicalBindings = bindings; }
     public List<com.servpp.lang.models.app.TechnicalServices.Binding> getTechnicalBindings() { return technicalBindings; }
     private boolean implicitParticipantCrud;
@@ -2805,7 +2802,6 @@ public class SppService extends SppClass{
     public String getTechnicalScenarioClose() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioClose(this); }
     public String getTechnicalAtomicBodyEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicBodyEntry(this); }
     public String getTechnicalAtomicExecuteEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicExecuteEntry(this); }
-    public boolean isUpdateFieldFence() { return updateFieldFence; }
 
     public String getTccReservationRuleMethods() {
         if (!hasTccReservationRules()) {
@@ -4303,7 +4299,7 @@ public class SppService extends SppClass{
     public void copyFrom(SppCompilationUnit cls) {
         super.copyFrom(cls);
         SppService sppService = (SppService) cls;
-        technicalBindings = sppService.technicalBindings; updateFieldFence = sppService.updateFieldFence;
+        technicalBindings = sppService.technicalBindings;
         serviceBody = sppService.serviceBody;
         returns = sppService.returns;
         serviceType = sppService.serviceType;
