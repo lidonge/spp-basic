@@ -73,7 +73,7 @@ public class PrefabDeclarationTest {
         domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Account")).getField("balance"));
         domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Bank")).getField("balance"));
         String java = service.getPhysicalJavaStatements().get(0).getJavaStatement();
-        assertTrue(java, java.contains("$q.amount(com.servpp.service.transaction.QuantumPrefabs.evaluate(\"feeByTier\", \"" + artifact.hash() + "\", ($qb0_balance), "));
+        assertTrue(java, java.contains("Prefabs.feeByTier(($qb0_balance), "));
     }
 
     @Test
@@ -88,7 +88,7 @@ public class PrefabDeclarationTest {
         domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Account")).getField("balance"));
         domain.applyCalculationNumericBinding(((com.servpp.lang.models.SppClass) domain.getSppClass("Bank")).getField("balance"));
         String java = service.getPhysicalJavaStatements().get(0).getJavaStatement();
-        assertTrue(java, java.contains("$q.amount(com.servpp.service.transaction.QuantumPrefabs.evaluate(\"feeByTier\", "));
+        assertTrue(java, java.contains("Prefabs.feeByTier(new java.math.BigDecimal(\"100\"), "));
     }
 
     @Test
@@ -174,7 +174,7 @@ public class PrefabDeclarationTest {
         assertEquals(List.of(), domain.validateBusinessCalculations());
         var charge = (SppService) domain.getSppClass("Charge");
         assertTrue(charge.getPhysicalJavaStatements().getFirst().getJavaStatement()
-                .contains("QuantumPrefabs.evaluate(\"feeByTier\", \"" + domain.getPrefabArtifacts().getFirst().hash()));
+                .contains(".cashflow.catalog.CashflowPrefabs.feeByTier("));
         for (String invalid : List.of(
                 "decimal(15,2) fee = 0; fee = feeByTier(1, 2, 3);",
                 "if (feeByTier(1, 2, 3) > 0) { Ask.rate = 0; }",

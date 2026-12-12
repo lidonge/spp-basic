@@ -144,27 +144,6 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
     /** The most decimals an amount may carry: the storage scale of the value column, none for text storage. */
     public int amountScale() { return textDecimals ? -1 : 12; }
 
-    /**
-     * Evaluates the amount transfers of a command against the balances its positions hold, read here under the
-     * row lock of the transaction (the positions are locked in sorted order by the entanglement step), with the same
-     * evaluator and rules QService applies. {@code fallback} supplies a balance of a position this store has no row
-     * for yet (a position the entanglement opens).
-     */
-    public com.servpp.amount.AmountResolver.Resolution evaluateAmounts(TransactionContext context,
-            List<com.servpp.amount.AmountResolver.Transfer> transfers,
-            java.util.function.Function<String, BigDecimal> fallback) {
-        return com.servpp.amount.AmountResolver.resolve(transfers, key -> {
-            int split = key.indexOf('\u0000');
-            String attribute = key.substring(0, split), object = key.substring(split + 1);
-            Optional<BigDecimal> value = com.servpp.service.ngr.QuantumCall.pendingValue(context, attribute, object);
-            if (value.isEmpty()) {
-                value = findOrOpenForUpdate(attribute, object, fallback.apply(key));
-                if (value.isEmpty()) absentPositions(context).add(attribute + '\u0000' + normalizeObjectId(object));
-            }
-            return value.orElseGet(() -> fallback.apply(key));
-        }, QuantumPrefabs.local(), amountScale());
-    }
-
     @Override
     public void append(TransactionContext context, QuantumEntanglementBoundary boundary) {
         try {

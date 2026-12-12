@@ -91,6 +91,11 @@ public final class PrefabArtifact {
         return FORMAT + "\n" + name + "\n" + version + "\n" + String.join(",", parameters) + "\n" + body.canonical();
     }
 
+    /** The body as a Java expression over {@link AmountOps}, parameters named by {@code parameter} (a prefab calls no prefab). */
+    public String toJava(java.util.function.Function<String, String> parameter) {
+        return body.toJava(parameter, (reference, arguments) -> null);
+    }
+
     public BigDecimal apply(List<BigDecimal> arguments) {
         if (arguments.size() != parameters.size())
             throw new AmountException(AmountException.EXPRESSION, name + " takes " + parameters.size() + " arguments");

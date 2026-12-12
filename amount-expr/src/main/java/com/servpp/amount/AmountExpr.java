@@ -1,8 +1,6 @@
 package com.servpp.amount;
 
 import java.math.BigDecimal;
-import java.math.MathContext;
-import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -139,12 +137,12 @@ public final class AmountExpr {
         }
         BigDecimal x = (BigDecimal) left, y = (BigDecimal) right;
         return switch (b.op()) {
-            case "+" -> bounded(x.add(y));
-            case "-" -> bounded(x.subtract(y));
-            case "*" -> bounded(x.multiply(y));
-            case "/" -> bounded(divide(x, y));
-            case "%" -> bounded(guard(() -> x.remainder(y)));
-            case "^" -> bounded(guard(() -> DecimalMath.pow(x, y, MAX_PRECISION)));
+            case "+" -> AmountOps.add(x, y);
+            case "-" -> AmountOps.subtract(x, y);
+            case "*" -> AmountOps.multiply(x, y);
+            case "/" -> AmountOps.divide(x, y);
+            case "%" -> AmountOps.remainder(x, y);
+            case "^" -> AmountOps.power(x, y);
             case "<" -> x.compareTo(y) < 0;
             case "<=" -> x.compareTo(y) <= 0;
             case ">" -> x.compareTo(y) > 0;
@@ -156,28 +154,7 @@ public final class AmountExpr {
     }
 
     /** Terminating quotients stay exact; a repeating one is taken at decimal128 precision. */
-    static BigDecimal divide(BigDecimal x, BigDecimal y) {
-        if (y.signum() == 0) throw new AmountException(AmountException.ARITHMETIC, "division by zero");
-        try {
-            return x.divide(y);
-        } catch (ArithmeticException nonTerminating) {
-            return x.divide(y, MathContext.DECIMAL128);
-        }
-    }
-
-    private static BigDecimal guard(java.util.function.Supplier<BigDecimal> operation) {
-        try {
-            return operation.get();
-        } catch (ArithmeticException failure) {
-            throw new AmountException(AmountException.ARITHMETIC, failure.getMessage());
-        }
-    }
-
-    private static BigDecimal bounded(BigDecimal value) {
-        if (value.precision() > MAX_PRECISION || Math.abs((long) value.scale()) > MAX_PRECISION)
-            throw new AmountException(AmountException.ARITHMETIC, "intermediate result exceeds " + MAX_PRECISION + " digits", true);
-        return value;
-    }
+    static BigDecimal divide(BigDecimal x, BigDecimal y) { return AmountOps.quotient(x, y); }
 
     private static Object call(Call c, Env env, int depth) {
         if (c.hash() != null) {
@@ -185,54 +162,83 @@ public final class AmountExpr {
             if (artifact == null) throw new AmountException(AmountException.FUNCTION_UNKNOWN, c.name() + "#" + c.hash());
             List<BigDecimal> arguments = new ArrayList<>();
             for (Node argument : c.args()) arguments.add((BigDecimal) eval(argument, env, depth + 1));
-            return bounded(artifact.apply(arguments));
+            return AmountOps.result(artifact.apply(arguments));
         }
         if (c.name().startsWith("math_")) {
             var args = new BigDecimal[c.args().size()];
             for (int i = 0; i < args.length; i++) args[i] = (BigDecimal) eval(c.args().get(i), env, depth + 1);
-            return bounded(guard(() -> DecimalMath.apply(MAX_PRECISION, "." + c.name().substring(5), args)));
+            return AmountOps.math(c.name().substring(5), args);
         }
-        List<Object> args = new ArrayList<>();
         // A round of a division divides straight to the places; its operands are evaluated here, not the quotient.
         if (c.name().startsWith("round") && c.args().get(0) instanceof Bin division && division.op().equals("/")) {
             BigDecimal a = (BigDecimal) eval(division.l(), env, depth + 1), b = (BigDecimal) eval(division.r(), env, depth + 1);
-            int places = places(eval(c.args().get(1), env, depth + 1));
-            if (b.signum() == 0) throw new AmountException(AmountException.ARITHMETIC, "division by zero");
-            return bounded(guard(() -> a.divide(b, places, mode(c.name()))));
+            return AmountOps.roundQuotient(c.name(), a, b, (BigDecimal) eval(c.args().get(1), env, depth + 1));
         }
+        List<Object> args = new ArrayList<>();
         for (Node argument : c.args()) args.add(eval(argument, env, depth + 1));
         return switch (c.name()) {
-            case "abs" -> ((BigDecimal) args.get(0)).abs();
-            case "min" -> ((BigDecimal) args.get(0)).min((BigDecimal) args.get(1));
-            case "max" -> ((BigDecimal) args.get(0)).max((BigDecimal) args.get(1));
-            case "floor" -> ((BigDecimal) args.get(0)).setScale(0, RoundingMode.FLOOR);
-            case "ceil" -> ((BigDecimal) args.get(0)).setScale(0, RoundingMode.CEILING);
-            default -> {
-                BigDecimal value = (BigDecimal) args.get(0);
-                int places = places(args.get(1));
-                yield bounded(guard(() -> value.setScale(places, mode(c.name()))));
-            }
+            case "abs" -> AmountOps.abs((BigDecimal) args.get(0));
+            case "min" -> AmountOps.min((BigDecimal) args.get(0), (BigDecimal) args.get(1));
+            case "max" -> AmountOps.max((BigDecimal) args.get(0), (BigDecimal) args.get(1));
+            case "floor" -> AmountOps.floor((BigDecimal) args.get(0));
+            case "ceil" -> AmountOps.ceil((BigDecimal) args.get(0));
+            default -> AmountOps.round(c.name(), (BigDecimal) args.get(0), (BigDecimal) args.get(1));
         };
     }
 
-    private static int places(Object value) {
-        try {
-            int places = ((BigDecimal) value).intValueExact();
-            if (places < 0 || places > MAX_PRECISION) throw new ArithmeticException("places " + places);
-            return places;
-        } catch (ArithmeticException bad) {
-            throw new AmountException(AmountException.ARITHMETIC, "rounding places must be an integer from 0 to "
-                    + MAX_PRECISION);
-        }
+    // ---------------------------------------------------------------- compilation to Java
+
+    /**
+     * The expression as one Java expression over {@link AmountOps}, for a compiler that turns a prefab into a typed
+     * method: {@code param} names the Java variable of a {@code @name} decimal, {@code prefab} the Java call of a
+     * {@code name#hash(...)} prefab given its rendered arguments (null when it cannot resolve: the call then rejects
+     * as the evaluator does). Same operations, order and rejections as {@link #evaluate}.
+     */
+    public String toJava(java.util.function.Function<String, String> param,
+                         java.util.function.BiFunction<String, List<String>, String> prefab) {
+        return java(root, param, prefab);
     }
 
-    private static RoundingMode mode(String name) {
-        return switch (name) {
-            case "roundHalfUp" -> RoundingMode.HALF_UP;
-            case "roundHalfEven" -> RoundingMode.HALF_EVEN;
-            case "roundDown" -> RoundingMode.DOWN;
-            case "roundUp" -> RoundingMode.UP;
-            default -> throw invalid("unknown function " + name);
+    private static final String OPS = "com.servpp.amount.AmountOps";
+
+    private static String java(Node node, java.util.function.Function<String, String> param,
+                               java.util.function.BiFunction<String, List<String>, String> prefab) {
+        java.util.function.Function<Node, String> j = n -> java(n, param, prefab);
+        return switch (node) {
+            case Num n -> "new java.math.BigDecimal(\"" + n.value().toString() + "\")";
+            case Operand o -> OPS + ".missingOperand(\"" + o.name() + "\")";
+            case Param p -> OPS + ".param(" + param.apply(p.name()) + ", \"" + p.name() + "\")";
+            case Neg n -> "(" + j.apply(n.x()) + ").negate()";
+            case Not n -> "(!" + j.apply(n.x()) + ")";
+            case Cond c -> "(" + j.apply(c.c()) + " ? " + j.apply(c.a()) + " : " + j.apply(c.b()) + ")";
+            case Bin b -> switch (b.op()) {
+                case "&&", "||" -> "(" + j.apply(b.l()) + " " + b.op() + " " + j.apply(b.r()) + ")";
+                case "+" -> OPS + ".add(" + j.apply(b.l()) + ", " + j.apply(b.r()) + ")";
+                case "-" -> OPS + ".subtract(" + j.apply(b.l()) + ", " + j.apply(b.r()) + ")";
+                case "*" -> OPS + ".multiply(" + j.apply(b.l()) + ", " + j.apply(b.r()) + ")";
+                case "/" -> OPS + ".divide(" + j.apply(b.l()) + ", " + j.apply(b.r()) + ")";
+                case "%" -> OPS + ".remainder(" + j.apply(b.l()) + ", " + j.apply(b.r()) + ")";
+                case "^" -> OPS + ".power(" + j.apply(b.l()) + ", " + j.apply(b.r()) + ")";
+                default -> type(b.l()) == Type.BOOLEAN
+                        ? "(" + j.apply(b.l()) + " " + b.op() + " " + j.apply(b.r()) + ")"
+                        : "((" + j.apply(b.l()) + ").compareTo(" + j.apply(b.r()) + ") " + b.op() + " 0)";
+            };
+            case Call c -> {
+                List<String> args = c.args().stream().map(j).toList();
+                if (c.hash() != null) {
+                    String call = prefab.apply(c.name() + "#" + c.hash(), args);
+                    yield call == null ? OPS + ".unknownFunction(\"" + c.name() + "#" + c.hash() + "\")" : OPS + ".result(" + call + ")";
+                }
+                if (c.name().startsWith("math_"))
+                    yield OPS + ".math(\"" + c.name().substring(5) + "\"" + args.stream().map(a -> ", " + a).collect(java.util.stream.Collectors.joining()) + ")";
+                if (c.name().startsWith("round") && c.args().get(0) instanceof Bin division && division.op().equals("/"))
+                    yield OPS + ".roundQuotient(\"" + c.name() + "\", " + j.apply(division.l()) + ", " + j.apply(division.r()) + ", " + args.get(1) + ")";
+                yield switch (c.name()) {
+                    case "abs", "floor", "ceil" -> OPS + "." + c.name() + "(" + args.get(0) + ")";
+                    case "min", "max" -> OPS + "." + c.name() + "(" + args.get(0) + ", " + args.get(1) + ")";
+                    default -> OPS + ".round(\"" + c.name() + "\", " + args.get(0) + ", " + args.get(1) + ")";
+                };
+            }
         };
     }
 

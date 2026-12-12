@@ -167,7 +167,7 @@ public class GeneratorUtil {
         var classes = new java.util.TreeSet<String>();
         for (String domain : domains) {
             File directory = new File(new File(javaRoot, basePackage.replace('.', File.separatorChar)), domain + File.separator + "catalog");
-            String[] names = directory.list((dir, name) -> name.endsWith("Interface.java") || name.endsWith("Prefabs.java"));
+            String[] names = directory.list((dir, name) -> name.endsWith("Interface.java"));
             if (names != null) for (String name : names) classes.add(basePackage + "." + domain + ".catalog." + name.substring(0, name.length() - 5));
         }
         File file = new File(javaRoot.getParentFile(), "resources/META-INF/spp/catalogs.txt");
