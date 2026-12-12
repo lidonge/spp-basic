@@ -40,7 +40,7 @@ public class RepositoryStorageIdentityQueryTest {
             repository.save("Opaque", "technical-b", second);
             var rule = new RepositoryHydratingServiceProxy.HydrationRule("find", 0, "Opaque",
                     "@storageIdentity", "@participant:0", null, true, "APP_DDL_STORAGE_IDENTITY").asOptional();
-            var query = (Query) RepositoryHydratingServiceProxy.decorate(new QueryService(), repository, List.of(rule));
+            var query = (Query) TestHydratingProxy.decorate(new QueryService(), repository, List.of(rule));
             var unknown = new Opaque(); unknown.name = "same"; unknown.amount = 99;
             query.find(unknown);
             assertFalse(ParticipantIdentity.isIdentified(unknown));

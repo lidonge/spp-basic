@@ -39,7 +39,7 @@ public class RepositoryScalarCriteriaTest {
     }
     private Lookup lookup(JdbcObjectRepository repository) {
         var rule=new RepositoryHydratingServiceProxy.HydrationRule("lookup",0,"Account","email","@participant:0").asOptional();
-        return (Lookup)RepositoryHydratingServiceProxy.decorate(new Query(),repository,List.of(rule));
+        return (Lookup)TestHydratingProxy.decorate(new Query(),repository,List.of(rule));
     }
     @Test public void scalarPredicateCannotAccidentallySelectAnotherRowsPrimaryKey()throws Exception {
         var repository=repository();String privateId=UUID.randomUUID().toString();

@@ -80,16 +80,6 @@ public abstract class TableOps {
         return identity == null ? RepositoryParticipantSnapshots.objectIdentity(participant, type) : Optional.of(identity);
     }
 
-    private static final com.fasterxml.jackson.databind.ObjectMapper FACTS = new com.fasterxml.jackson.databind.ObjectMapper()
-            .findAndRegisterModules().configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
-
-    /** The facts of a model of another class than this table's own (another domain's view of the business type). */
-    protected static Map<String, Object> factsOf(Object model) {
-        if (model == null) return Map.of();
-        @SuppressWarnings("unchecked") Map<String, Object> facts = FACTS.convertValue(model, Map.class);
-        return facts;
-    }
-
     private static Object factProperty(Map<?, ?> facts, String name) {
         var platform = platformRead(facts, name);
         if (platform.isPresent()) return platform.get();
@@ -445,6 +435,30 @@ public abstract class TableOps {
                 + (conditions.isEmpty() ? "" : " where " + String.join(" and ", conditions))
                 + orderSql + (limit > 0 ? " fetch first " + limit + " rows only" : "")
                 + (locked ? " for update" : "");
+    }
+
+    /** A new instance of another domain's view of this business type, or null when {@code type} is not one. */
+    public abstract Object createView(Class<?> type);
+
+    /** A view of {@code type} filled from one stored row; null when the generator emitted no view of that class. */
+    public Object view(Row row, Class<?> type) {
+        Object view = createView(type);
+        if (view != null) populateView(row, view);
+        return view;
+    }
+
+    /**
+     * Fills another domain's view from one stored row: the facts it shares with the entity (object-backed columns that
+     * hold a value), typed column by column; stored-facts columns decode their JSON. Platform columns stay out.
+     */
+    public final void populateView(Row row, Object target) {
+        for (int i = 0; i < columns().length; i++) {
+            if (!objectBacked()[i]) continue;
+            Object value = row.columns().get(columns()[i]);
+            if (value == null) continue;
+            if (json()[i]) ParticipantSnapshotJson.hydrate(target, columns()[i], (String) value);
+            else write(target, i, value);
+        }
     }
 
     /** Fills a model from one stored row: typed column by column; stored-facts columns decode their JSON. */

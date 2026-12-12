@@ -245,15 +245,11 @@ public class GeneratedServiceRuntime {
         return decorated;
     }
 
+    /** A generated service runs its repository reads in its own body; it gets them here. */
     private Service decorateRepositoryHydration(Service service) {
-        if (!(service instanceof RepositoryHydrationRuleProvider provider)) {
-            return service;
-        }
-        List<RepositoryHydratingServiceProxy.HydrationRule> rules = provider.getRepositoryHydrationRules();
-        if (rules == null || rules.isEmpty()) {
-            return service;
-        }
-        return RepositoryHydratingServiceProxy.decorate(service, this::getRepository, rules, roleIdentityResolver);
+        if (service instanceof RepositoryReadsAware reads)
+            reads.configureRepositoryReads(new RepositoryReads(this::getRepository, roleIdentityResolver));
+        return service;
     }
 
     private Service decorateQueryBindings(Service original, Service decorated) {
