@@ -19,4 +19,4 @@ exec java "-Dspp.environment=$spp_environment" -Dspp.application=bankDeposit \
   -Dspp.bankdeposit.datasource-url="${SPP_BANKDEPOSIT_JDBC_URL:-jdbc:h2:file:$demo_dir/target/bankdeposit;DB_CLOSE_DELAY=-1;WRITE_DELAY=0}" \
   -Dspp.bankdeposit.testing.ledger-url="${SPP_BANKDEPOSIT_LEDGER_URL:-jdbc:h2:file:$demo_dir/target/bankdeposit-ledger;DB_CLOSE_DELAY=-1;WRITE_DELAY=0}" \
   -cp "$demo_dir/target/classes:$demo_classpath" \
-  com.servpp.service.runtime.GeneratedWebServer
+  com.servpp.bankdeposit.generated.BankDepositApplication

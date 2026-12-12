@@ -175,11 +175,15 @@ public final class AppWiringEmit {
         }
         out.append("        }\n    }\n\n");
         out.append("    public final DataSources dataSources;\n");
-        for (var node : order) out.append("    private final ").append(node.simple()).append(' ').append(node.field()).append(";\n");
+        for (var node : order) out.append("    private final ").append(node.fieldType()).append(' ').append(node.field()).append(";\n");
         out.append("    private final java.util.Map<String, com.servpp.service.runtime.HttpRouteServer.Route> routes = new java.util.LinkedHashMap<>();\n\n");
 
         out.append("    public ").append(className).append("() { this(new DataSources()); }\n\n");
-        out.append("    public ").append(className).append("(DataSources dataSources) {\n");
+        out.append("    public ").append(className).append("(DataSources dataSources) { this(dataSources, java.util.function.UnaryOperator.identity()); }\n\n");
+        out.append("    /**\n     * Transitional (NGR S7): {@code deploy} receives every constructed service before it is passed to its callers,\n")
+           .append("     * so the generic runtime can still decorate it while slices S1-S5 replace those decorations with emitted code.\n")
+           .append("     * Identity in the final state, when this constructor is removed.\n     */\n");
+        out.append("    public ").append(className).append("(DataSources dataSources, java.util.function.UnaryOperator<com.servpp.service.Service> deploy) {\n");
         out.append("        this.dataSources = dataSources;\n");
         // Typed catalogs of the domains: prefab functions and reply presenters registered from emitted constants.
         for (var unit : domains) {
@@ -191,8 +195,8 @@ public final class AppWiringEmit {
                 out.append("        ").append(catalogPackage).append('.').append(InterfaceEmit.className(domain)).append(".register();\n");
         }
         for (var node : order) {
-            out.append("        this.").append(node.field()).append(" = new ").append(node.simple()).append('(')
-                    .append(String.join(", ", node.dependencies.stream().map(Node::field).toList())).append(");\n");
+            out.append("        this.").append(node.field()).append(" = (").append(node.fieldType()).append(") deploy.apply(new ").append(node.simple()).append('(')
+                    .append(String.join(", ", node.dependencies.stream().map(Node::argument).toList())).append("));\n");
         }
         // 3. Routes of the web-exposed services, typed.
         for (var unit : domains) {
@@ -291,6 +295,12 @@ public final class AppWiringEmit {
         final String domain; final SppService service; final List<Node> dependencies = new ArrayList<>();
         Node(String domain, SppService service) { this.domain = domain; this.service = service; }
         String simple() { return service.getBasePackage() + "." + domain + ".service.Simple" + service.getName(); }
+        String handler() { return service.getBasePackage() + "." + domain + ".handler." + service.getName(); }
+        boolean scenario() { return service instanceof com.servpp.lang.models.SppScenario; }
+        /** Atomic services are held by their handler interface (callers take it); scenarios as the Service they serve. */
+        String fieldType() { return scenario() ? "com.servpp.service.Service" : handler(); }
+        /** This service as a constructor argument of a caller. */
+        String argument() { return scenario() ? "(" + handler() + ") " + field() : field(); }
         String field() { return camel(domain) + "_" + service.getFuncName(); }
         String requestClass() { return service.getBasePackage() + "." + domain + ".model." + service.getName() + service.getRequestSuffix(); }
     }
