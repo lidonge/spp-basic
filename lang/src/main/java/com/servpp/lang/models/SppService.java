@@ -36,6 +36,9 @@ public class SppService extends SppClass{
         systemDuplicateGuardEnabled = duplicateGuard;
     }
     private List<com.servpp.lang.models.app.TechnicalServices.Binding> technicalBindings = List.of();
+    private boolean updateFieldFence;
+    /** True for an unbound update service of a domain that has interceptors: it must not see an outer service's field plan. */
+    public void setUpdateFieldFence(boolean fence) { updateFieldFence = fence; }
     public void setTechnicalBindings(List<com.servpp.lang.models.app.TechnicalServices.Binding> bindings) { technicalBindings = bindings; }
     public List<com.servpp.lang.models.app.TechnicalServices.Binding> getTechnicalBindings() { return technicalBindings; }
     private boolean implicitParticipantCrud;
@@ -919,7 +922,7 @@ public class SppService extends SppClass{
             return "";
         }
         StringBuilder java = new StringBuilder();
-        if (!technicalBindings.isEmpty()) java.append("        executeWithTechnicalInterceptors(new Object[]{")
+        if (!technicalBindings.isEmpty()) java.append("        $sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO, new Object[]{")
                 .append(serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).collect(Collectors.joining(", ")))
                 .append("}, () -> {\n");
         if (this instanceof SppScenario scene && scene.isUsesSystemResult()) {
@@ -2797,12 +2800,58 @@ public class SppService extends SppClass{
                 + "    }\n\n";
     }
 
-    private String getTechnicalInterceptorMethods() {
+    /**
+     * Interception is generated, not assembled: each APP-bound technical service is constructed directly in this
+     * class, the three hook lists are constants, and a service without a binding gets none of this code.
+     */
+    public String getTechnicalFrameMembers() {
         if (technicalBindings.isEmpty()) return "";
-        return "    @Override\n    public com.servpp.service.technical.ServiceInterceptors getTechnicalInterceptors() {\n"
-                + "        return com.servpp.service.technical.ServiceInterceptors.create(getClass().getClassLoader(), java.util.List.of("
-                + technicalBindings.stream().map(com.servpp.lang.models.app.TechnicalServices::javaBinding).collect(Collectors.joining(",\n            "))
-                + "));\n    }\n";
+        var names = new ArrayList<String>();
+        var fields = new StringBuilder();
+        for (var binding : technicalBindings) {
+            if (names.contains(binding.name())) continue;
+            names.add(binding.name());
+            String config = binding.implementation().configuration().entrySet().stream().sorted(Map.Entry.comparingByKey())
+                    .map(entry -> "java.util.Map.entry(" + com.servpp.lang.models.app.TechnicalServices.quote(entry.getKey()) + ", "
+                            + com.servpp.lang.models.app.TechnicalServices.quote(entry.getValue()) + ")")
+                    .collect(Collectors.joining(", "));
+            fields.append("    private static final com.servpp.service.technical.TechnicalService $sppTechnical_").append(names.size() - 1)
+                    .append(" = com.servpp.service.technical.TechnicalFrame.configured(new ")
+                    .append(binding.implementation().className()).append("(), java.util.Map.ofEntries(").append(config).append("));\n");
+        }
+        fields.append("    private static final com.servpp.service.technical.TechnicalFrame $sppTechnical = new com.servpp.service.technical.TechnicalFrame(")
+                .append(technicalPhase(names, "before")).append(", ").append(technicalPhase(names, "after")).append(", ")
+                .append(technicalPhase(names, "failure")).append(");\n");
+        return fields.toString();
+    }
+
+    private String technicalPhase(List<String> names, String phase) {
+        return "new com.servpp.service.technical.TechnicalService[]{" + technicalBindings.stream()
+                .filter(binding -> binding.phase().equalsIgnoreCase(phase)).map(binding -> "$sppTechnical_" + names.indexOf(binding.name()))
+                .collect(Collectors.joining(", ")) + "}";
+    }
+
+    public String getTechnicalScenarioOpen() {
+        return technicalBindings.isEmpty() ? "{" : "$sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO, params, () -> {";
+    }
+    public String getTechnicalScenarioClose() { return technicalBindings.isEmpty() ? "" : ")"; }
+
+    /** Atomic entry: closes a generated wrapper that runs the frame and opens the private method holding the body. */
+    public String getTechnicalAtomicBodyEntry() {
+        String names = getParameterNamesJava();
+        if (technicalBindings.isEmpty()) {
+            if (!updateFieldFence || !"ATOMIC_UPDATE".equals(getGeneratedServiceKindLiteral())) return "";
+            return "        com.servpp.service.technical.UpdateFieldPlans.invoke(() -> { $sppBody_" + getFuncName() + "(" + names
+                    + "); return null; });\n    }\n\n    private void $sppBody_" + getFuncName() + "(" + getParameterSignatureJava() + ") {\n";
+        }
+        return "        $sppTechnical.invoke(getName(), GeneratedServiceKind." + getGeneratedServiceKindLiteral() + ", new Object[]{" + names
+                + "}, () -> { $sppBody_" + getFuncName() + "(" + names + "); return null; });\n    }\n\n"
+                + "    private void $sppBody_" + getFuncName() + "(" + getParameterSignatureJava() + ") {\n";
+    }
+    public String getTechnicalAtomicExecuteEntry() {
+        if (technicalBindings.isEmpty()) return "";
+        return "        return $sppTechnical.invoke(getName(), GeneratedServiceKind." + getGeneratedServiceKindLiteral()
+                + ", params, () -> $sppExecute(params));\n    }\n\n    private Object $sppExecute(Object... params) {\n";
     }
 
     public String getTccReservationRuleMethods() {
@@ -3118,10 +3167,11 @@ public class SppService extends SppClass{
     }
 
     public String getGeneratedServiceKindMethods() {
-        return "    @Override\n"
+        return "    private static final GeneratedServiceKind $SPP_KIND = GeneratedServiceKind." + getGeneratedServiceKindLiteral() + ";\n\n"
+                + "    @Override\n"
                 + "    public GeneratedServiceKind getGeneratedServiceKind() {\n"
-                + "        return GeneratedServiceKind." + getGeneratedServiceKindLiteral() + ";\n"
-                + "    }\n\n" + getTechnicalInterceptorMethods();
+                + "        return $SPP_KIND;\n"
+                + "    }\n\n";
     }
 
     public String getScopeInputHeaderNameLiteral() {
@@ -4300,7 +4350,7 @@ public class SppService extends SppClass{
     public void copyFrom(SppCompilationUnit cls) {
         super.copyFrom(cls);
         SppService sppService = (SppService) cls;
-        technicalBindings = sppService.technicalBindings;
+        technicalBindings = sppService.technicalBindings; updateFieldFence = sppService.updateFieldFence;
         serviceBody = sppService.serviceBody;
         returns = sppService.returns;
         serviceType = sppService.serviceType;

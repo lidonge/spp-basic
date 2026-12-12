@@ -49,6 +49,8 @@ public final class TechnicalServices {
             }
             service.setTechnicalBindings(List.copyOf(bindings));
         }
+        boolean intercepted = services.stream().anyMatch(service -> !service.getTechnicalBindings().isEmpty());
+        for (var service : services) service.setUpdateFieldFence(intercepted && service.getTechnicalBindings().isEmpty());
         return errors;
     }
     private boolean matches(Hook hook, SppService service) {
@@ -73,15 +75,5 @@ public final class TechnicalServices {
         return "com.servpp.service.technical.RecordInterceptors.insert(" + argument + ", " + quote(value.entity()) + ", "
                 + quote(value.field()) + ", new com.servpp.service.technical.RecordInterceptors.Binding("
                 + quote(value.service()) + ", " + quote(value.implementation()) + ", java.util.Map.ofEntries(" + config + ")), this.$sppRepositorySupplier);";
-    }
-    public static String javaBinding(Binding binding) {
-        String config = binding.implementation().configuration().entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .map(entry -> "java.util.Map.entry(" + quote(entry.getKey()) + ", " + quote(entry.getValue()) + ")")
-                .collect(Collectors.joining(", "));
-        return "new com.servpp.service.technical.ServiceInterceptors.Binding("
-                + "com.servpp.service.technical.TechnicalInvocation.Phase." + binding.phase().toUpperCase(Locale.ROOT)
-                + ", " + quote(binding.name()) + ", " + quote(binding.implementation().className())
-                + ", java.util.Map.ofEntries(" + config + "))";
     }
 }
