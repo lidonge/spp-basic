@@ -419,8 +419,7 @@ public final class QuantumEmit {
         SppClass cls = position.ownerClass();
         List<String> alternatives = new ArrayList<>();
         if (cls.getName().equals(type))
-            alternatives.add("com.servpp.service.repository.RepositoryParticipantSnapshots.objectIdentity(" + position.variable()
-                    + ", \"" + type + "\").orElse(null)");
+            alternatives.add(RepoEmit.storageIdentity(position.variable()));
         var domain = s.getDeclaringDomain();
         var table = domain == null ? null : domain.resolveAppTable(type);
         List<String> platform = List.of();

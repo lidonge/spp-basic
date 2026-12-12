@@ -62,6 +62,8 @@ public class GeneratedRepositoryTablesTest {
             Entity Product short product, products { String productId; String name; }
             Role Goods short goods, goodsLines { String skuId; Product product; decimal(10,2) salePrice; }
             Role Inventory short inventory, inventories { String storeName; Goods goods; int availableQty; int safeQty; }
+            Enum AccountKind { FALLBACK:other, PUBLIC:"02","04","06","25","42","62" }
+            Role WireAccount short wireAccount, wireAccounts { String accountNumber; AccountKind accountType; }
             """;
 
     private static final String APP = """
@@ -76,6 +78,7 @@ public class GeneratedRepositoryTablesTest {
                 table FACTS(Fact) { primarykey(Fact.code); index byGroup(Fact.groupName); }
                 table NATIVE_FACTS(NativeFact) { primarykey(NativeFact.code, NativeFact.sequence); index byGroupKey(NativeFact.groupKey); }
                 table GOODS(Goods) { primarykey(Goods.skuId); foreignkey(Goods.product) references Product; index goodsByProduct(Goods.product); }
+                table WIRE_ACCOUNTS(WireAccount) { primarykey(WireAccount.accountNumber); }
                 table INVENTORY(Inventory) { primarykey(Inventory.storeName, Inventory.goods); foreignkey(Inventory.goods) references Goods; index inventoryByGoods(Inventory.goods); }
             }
             tables contracts {
@@ -366,6 +369,34 @@ public class GeneratedRepositoryTablesTest {
         assertEquals("wanted", get(fact, "groupKey"));
         assertEquals(2, ((Number) get(fact, "sequence")).intValue());
         assertTrue(repository.find("NativeFact", first, type).isPresent());
+    }
+
+    // ----- mapped enum codes (was BasicCompilerTest.verifyMappedEnumStorage)
+
+    @Test public void mappedEnumsStoreTheirCanonicalCodeAndReadEveryAlias() throws Exception {
+        var repository = generate(false);
+        var kind = loader.loadClass("com.servpp.generated.vault.model.AccountKind");
+        Object publicMember = kind.getField("PUBLIC").get(null);
+        Object account = newModel("WireAccount");
+        set(account, "accountNumber", "CANONICAL");
+        set(account, "accountType", publicMember);
+        transaction(() -> repository.save("WireAccount", "CANONICAL", account));
+        sql("insert into WIRE_ACCOUNTS (accountNumber, accountType) values ('LEGACY', '62')");
+        Object unknown = json.readValue("\"XY901\"", kind);
+        Object other = newModel("WireAccount");
+        set(other, "accountNumber", "UNKNOWN");
+        set(other, "accountType", unknown);
+        transaction(() -> repository.save("WireAccount", "UNKNOWN", other));
+        var type = model("WireAccount");
+        for (String id : List.of("CANONICAL", "LEGACY"))
+            assertSame(publicMember, get(repository.find("WireAccount", id, type).orElseThrow(), "accountType"));
+        assertEquals(unknown, get(repository.find("WireAccount", "UNKNOWN", type).orElseThrow(), "accountType"));
+        assertEquals(List.of("CANONICAL"), repository.findBy("WireAccount", "accountType", publicMember, type).stream()
+                .map(v -> (String) get(v, "accountNumber")).toList());
+        assertEquals(List.of("UNKNOWN"), repository.findBy("WireAccount", "accountType", unknown, type).stream()
+                .map(v -> (String) get(v, "accountNumber")).toList());
+        assertEquals("02", queryString("select accountType from WIRE_ACCOUNTS where accountNumber = 'CANONICAL'"));
+        assertEquals("XY901", queryString("select accountType from WIRE_ACCOUNTS where accountNumber = 'UNKNOWN'"));
     }
 
     // ----- emitted DDL and physical rows (was JdbcObjectSnapshotStoreTest physical*)
