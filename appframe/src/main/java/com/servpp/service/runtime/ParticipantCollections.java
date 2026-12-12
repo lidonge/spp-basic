@@ -188,6 +188,34 @@ public final class ParticipantCollections {
     public static <A, R> R let(A value, java.util.function.Function<A, R> body) { return body.apply(value); }
     /** As let, for chains that yield a list: a definite List type keeps overloaded callers (reverse, filter) unambiguous. */
     public static <A, R> List<R> letList(A value, java.util.function.Function<A, List<R>> body) { return body.apply(value); }
+    /** Passes 2 locals by value in one call: every argument is evaluated outside the body lambda, so none is captured. */
+    public static <A1, A2, R> R let(A1 v1, A2 v2, Fn2<A1, A2, R> body) { return body.apply(v1, v2); }
+    public static <A1, A2, R> List<R> letList(A1 v1, A2 v2, Fn2<A1, A2, List<R>> body) { return body.apply(v1, v2); }
+    @FunctionalInterface public interface Fn2<A1, A2, R> { R apply(A1 v1, A2 v2); }
+    /** Passes 3 locals by value in one call: every argument is evaluated outside the body lambda, so none is captured. */
+    public static <A1, A2, A3, R> R let(A1 v1, A2 v2, A3 v3, Fn3<A1, A2, A3, R> body) { return body.apply(v1, v2, v3); }
+    public static <A1, A2, A3, R> List<R> letList(A1 v1, A2 v2, A3 v3, Fn3<A1, A2, A3, List<R>> body) { return body.apply(v1, v2, v3); }
+    @FunctionalInterface public interface Fn3<A1, A2, A3, R> { R apply(A1 v1, A2 v2, A3 v3); }
+    /** Passes 4 locals by value in one call: every argument is evaluated outside the body lambda, so none is captured. */
+    public static <A1, A2, A3, A4, R> R let(A1 v1, A2 v2, A3 v3, A4 v4, Fn4<A1, A2, A3, A4, R> body) { return body.apply(v1, v2, v3, v4); }
+    public static <A1, A2, A3, A4, R> List<R> letList(A1 v1, A2 v2, A3 v3, A4 v4, Fn4<A1, A2, A3, A4, List<R>> body) { return body.apply(v1, v2, v3, v4); }
+    @FunctionalInterface public interface Fn4<A1, A2, A3, A4, R> { R apply(A1 v1, A2 v2, A3 v3, A4 v4); }
+    /** Passes 5 locals by value in one call: every argument is evaluated outside the body lambda, so none is captured. */
+    public static <A1, A2, A3, A4, A5, R> R let(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, Fn5<A1, A2, A3, A4, A5, R> body) { return body.apply(v1, v2, v3, v4, v5); }
+    public static <A1, A2, A3, A4, A5, R> List<R> letList(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, Fn5<A1, A2, A3, A4, A5, List<R>> body) { return body.apply(v1, v2, v3, v4, v5); }
+    @FunctionalInterface public interface Fn5<A1, A2, A3, A4, A5, R> { R apply(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5); }
+    /** Passes 6 locals by value in one call: every argument is evaluated outside the body lambda, so none is captured. */
+    public static <A1, A2, A3, A4, A5, A6, R> R let(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, A6 v6, Fn6<A1, A2, A3, A4, A5, A6, R> body) { return body.apply(v1, v2, v3, v4, v5, v6); }
+    public static <A1, A2, A3, A4, A5, A6, R> List<R> letList(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, A6 v6, Fn6<A1, A2, A3, A4, A5, A6, List<R>> body) { return body.apply(v1, v2, v3, v4, v5, v6); }
+    @FunctionalInterface public interface Fn6<A1, A2, A3, A4, A5, A6, R> { R apply(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, A6 v6); }
+    /** Passes 7 locals by value in one call: every argument is evaluated outside the body lambda, so none is captured. */
+    public static <A1, A2, A3, A4, A5, A6, A7, R> R let(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, A6 v6, A7 v7, Fn7<A1, A2, A3, A4, A5, A6, A7, R> body) { return body.apply(v1, v2, v3, v4, v5, v6, v7); }
+    public static <A1, A2, A3, A4, A5, A6, A7, R> List<R> letList(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, A6 v6, A7 v7, Fn7<A1, A2, A3, A4, A5, A6, A7, List<R>> body) { return body.apply(v1, v2, v3, v4, v5, v6, v7); }
+    @FunctionalInterface public interface Fn7<A1, A2, A3, A4, A5, A6, A7, R> { R apply(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, A6 v6, A7 v7); }
+    /** Passes 8 locals by value in one call: every argument is evaluated outside the body lambda, so none is captured. */
+    public static <A1, A2, A3, A4, A5, A6, A7, A8, R> R let(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, A6 v6, A7 v7, A8 v8, Fn8<A1, A2, A3, A4, A5, A6, A7, A8, R> body) { return body.apply(v1, v2, v3, v4, v5, v6, v7, v8); }
+    public static <A1, A2, A3, A4, A5, A6, A7, A8, R> List<R> letList(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, A6 v6, A7 v7, A8 v8, Fn8<A1, A2, A3, A4, A5, A6, A7, A8, List<R>> body) { return body.apply(v1, v2, v3, v4, v5, v6, v7, v8); }
+    @FunctionalInterface public interface Fn8<A1, A2, A3, A4, A5, A6, A7, A8, R> { R apply(A1 v1, A2 v2, A3 v3, A4 v4, A5 v5, A6 v6, A7 v7, A8 v8); }
 
     private static <T> List<T> view(T[] values) { return values == null ? null : Arrays.asList(values); }
 
