@@ -21,14 +21,6 @@ public final class QuantumAmountRejection extends IllegalStateException implemen
         return new QuantumAmountRejection(failure.code(), failure.detail());
     }
 
-    /** From a service failure message that starts with the stable code. */
-    public static QuantumAmountRejection fromMessage(String message) {
-        String code = AmountException.codeOf(message);
-        if (code == null) return new QuantumAmountRejection(AmountException.EXPRESSION, message);
-        int colon = message.indexOf(':');
-        return new QuantumAmountRejection(code, colon < 0 ? "" : message.substring(colon + 1).trim());
-    }
-
     public String code() { return code; }
 
     @Override public String getFailureCode() { return code; }

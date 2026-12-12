@@ -1,5 +1,12 @@
 # Server-side evaluation of a balance-dependent transfer amount
 
+> NGR (12-12): Basic no longer sends amount text to a store. Generated code computes a balance-dependent amount
+> from the balances its positions held when they were locked (`$q.amount`, QuantumEmit), and prefab calls are
+> generated methods (`<Domain>Prefabs`). The `SERVER_SIDE_AMOUNT` capability, `SettlementCommand.transfers` /
+> `AmountTransfer`, the boundary amount transfers and their evaluation in `JournalQuantumSettlement` and
+> `SettlementQuantumAccessAdapter` are deleted. Hosted QService evaluation is to become generated code (task 6a).
+> The design below is kept as history.
+
 Requirement QT-2, builds on [QT-1](quantum-transfer.md). Status: design plus the implementation listed under
 "Status" at the end.
 
