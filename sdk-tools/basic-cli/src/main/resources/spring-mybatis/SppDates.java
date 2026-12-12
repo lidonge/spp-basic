@@ -15,6 +15,24 @@ public final class SppDates {
         return date;
     }
 
+    /** {@code d in [a, b]}: inclusive; an empty range (a after b) holds no date. */
+    public static boolean between(LocalDate date, LocalDate first, LocalDate last) {
+        return required(date).compareTo(required(first)) >= 0 && date.compareTo(required(last)) <= 0;
+    }
+
+    public static int year(LocalDate date) { return required(date).getYear(); }
+    public static int month(LocalDate date) { return required(date).getMonthValue(); }
+    public static int day(LocalDate date) { return required(date).getDayOfMonth(); }
+    /** ISO day of week: Monday 1 to Sunday 7. */
+    public static int dayOfWeek(LocalDate date) { return required(date).getDayOfWeek().getValue(); }
+    public static int dayOfYear(LocalDate date) { return required(date).getDayOfYear(); }
+    public static boolean isLeapYear(LocalDate date) { return required(date).isLeapYear(); }
+    public static int daysInMonth(LocalDate date) { return required(date).lengthOfMonth(); }
+    public static LocalDate monthStart(LocalDate date) { return required(date).withDayOfMonth(1); }
+    public static LocalDate monthEnd(LocalDate date) { return required(date).withDayOfMonth(date.lengthOfMonth()); }
+    public static LocalDate yearStart(LocalDate date) { return required(date).withDayOfYear(1); }
+    public static LocalDate yearEnd(LocalDate date) { return required(date).withDayOfYear(date.lengthOfYear()); }
+
     public static LocalDate shift(LocalDate date, BigDecimal count, Shift shift) {
         if (count == null) throw new BusinessException("SPP_DATE_NULL");
         long number;

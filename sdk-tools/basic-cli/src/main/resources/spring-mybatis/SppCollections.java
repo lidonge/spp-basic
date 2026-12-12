@@ -15,9 +15,19 @@ public final class SppCollections {
     }
 
     public static <T> List<T> append(List<T> values, T item) {
-        if (values == null || item == null) throw new IllegalArgumentException("PARTICIPANT_APPEND_REQUIRES_VALUES");
-        var next = new ArrayList<>(values);
+        if (item == null) throw new IllegalArgumentException("PARTICIPANT_APPEND_REQUIRES_VALUES");
+        var next = values == null ? new ArrayList<T>() : new ArrayList<>(values);
         next.add(item);
+        return next;
+    }
+
+    /** xs += value for a collection of scalars: a new list, the original is untouched. */
+    @SuppressWarnings("unchecked")
+    public static <T> T[] insert(T[] values, T item, Class<T> type) {
+        Objects.requireNonNull(item, "PARTICIPANT_ARRAY_NULL_ELEMENT");
+        int size = values == null ? 0 : values.length;
+        T[] next = values == null ? (T[]) java.lang.reflect.Array.newInstance(type, 1) : Arrays.copyOf(values, size + 1);
+        next[size] = item;
         return next;
     }
 

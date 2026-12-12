@@ -134,6 +134,12 @@ public final class SppParticipants {
         fields.forEach((property, origin) -> to.setPropertyValue(property, from.getPropertyValue(origin)));
     }
 
+    /** A new participant holding the mapped facts of another participant type. */
+    public static <T> T projected(Object source, T target, Map<String, String> fields) {
+        projectInto(source, target, fields);
+        return target;
+    }
+
     public static <T> T assign(T target, T source, Set<Object> confirmation) {
         if (source == null && target != null) {
             if (confirmation.contains(target)) confirmation.remove(target);

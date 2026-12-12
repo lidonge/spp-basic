@@ -1,0 +1,89 @@
+domain gaps;
+Enum Reason { LOW, HIGH, DATE }
+Enum Tier(int discount) { NONE(0), FIRST(20), SECOND(25) }
+Role Tally short tally {
+    Reason[] reasons;
+    long[] ids;
+    long rowId;
+    int reasonCount;
+    int idCount;
+    boolean under;
+    boolean over;
+}
+Contract Sample short sample {
+    String code;
+    Date starts;
+    String text;
+    String digits;
+    String note;
+    Tier tier;
+    decimal(18,2) amount;
+    decimal(18,2) limit;
+    decimal(18,2) premium;
+    int yearOf;
+    int monthOf;
+    int dayOf;
+    int weekday;
+    int yearDay;
+    int monthDays;
+    boolean leap;
+    Date monthFirst;
+    Date monthLast;
+    Date yearFirst;
+    Date yearLast;
+    int textLength;
+    boolean textDigital;
+    boolean lowAmount;
+    boolean highAmount;
+    boolean discounted;
+    int rangeDays;
+}
+atomic calculate derive(Sample) {
+    sample.yearOf = sample.starts.year;
+    sample.monthOf = sample.starts.month;
+    sample.dayOf = sample.starts.day;
+    sample.weekday = sample.starts.dayOfWeek;
+    sample.yearDay = sample.starts.dayOfYear;
+    sample.monthDays = sample.starts.daysInMonth;
+    sample.leap = sample.starts.isLeapYear;
+    sample.monthFirst = sample.starts.monthStart;
+    sample.monthLast = sample.starts.monthEnd;
+    sample.yearFirst = sample.starts.yearStart;
+    sample.yearLast = sample.starts.yearEnd;
+    Date local = sample.starts + 1 month;
+    if (local.isLeapYear && local.month == 2) {
+        sample.monthDays += local.daysInMonth;
+    }
+    sample.textLength = sample.text.length;
+    sample.textDigital = sample.digits.isDigital;
+}
+atomic calculate compare(Sample) {
+    sample.lowAmount = sample.amount <= sample.limit;
+    sample.highAmount = sample.amount > sample.limit;
+    if (sample.tier.discount > 0) {
+        sample.discounted = true;
+        sample.premium -= sample.premium * sample.tier.discount * 0.01;
+    }
+    Tier local = Tier.SECOND;
+    if (local.discount > 20) {
+        sample.premium += 1;
+    }
+}
+atomic calculate gather(Tally) {
+    if (tally.under) { tally.reasons += Reason.LOW; }
+    if (tally.over) { tally.reasons += Reason.HIGH; }
+    tally.ids += tally.rowId;
+    tally.ids += tally.rowId + 1;
+    tally.reasonCount = tally.reasons.length;
+    tally.idCount = tally.ids.length;
+}
+atomic calculate flags(Sample, Tally) {
+    tally.under = sample.lowAmount;
+    tally.over = sample.highAmount;
+}
+readonly Scenario runSamples(Sample, Tally) {
+    derive;
+    compare;
+    flags;
+    gather;
+}

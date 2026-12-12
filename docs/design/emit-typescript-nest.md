@@ -60,6 +60,12 @@ npm run build
 DATABASE_URL=postgres://user:password@localhost:5432/database npm test
 ```
 
+Generator default: when tests are generated the project also gets a
+`vitest.config.ts` that sets `testTimeout` and `hookTimeout` to 30 seconds.
+Each generated test creates an isolated database schema, which can exceed the
+5 second Vitest default on a loaded or fsync-bound database (full CardDemo
+runs saw such timeouts). It is test tooling, not business behaviour.
+
 The prototype accepts one domain with scalar APP tables and a single LOCAL
 transaction in each mutating serial scenario. It lowers checks, calculations,
 keyed CRUD, conditional steps, same-field role lookups, and one fixed-scale

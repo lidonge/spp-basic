@@ -121,6 +121,7 @@ final class TsNestEmitter {
         if (testCount > 0) {
             copy("src/provider-fakes.ts");
             copy("test/database-case.ts");
+            copy("vitest.config.ts");
             write("test/fixture-defaults.ts", TsTestEmitter.fixtureDefaults(ordered));
             write("test/controllers.ts", testControllers.append("export const testControllers = [")
                     .append(String.join(", ", testNames)).append("];\n").toString());
@@ -285,8 +286,7 @@ final class TsNestEmitter {
                                         .contains(binding.getKind().name())
                                 && !((distributed || "LOCAL".equals(deployment)) && "quantum".equals(binding.getKind().name())
                                 && rules.getAppQuantumStoreAdapters().stream().anyMatch(store ->
-                                        store.getName().equals(adapter.getQuantumStoreName())
-                                                && (binding.isAllTargets() || store.getName().equals(binding.getTargetName())))))))
+                                        store.getName().equals(adapter.getQuantumStoreName()))))))
             throw unsupported("PHY storage other than one local JDBC repository");
         for (var unit : domain.getMapsOfClass().values()) {
             if (!unit.isReal()) continue;

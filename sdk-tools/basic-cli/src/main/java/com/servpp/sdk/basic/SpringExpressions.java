@@ -28,6 +28,9 @@ import static com.servpp.sdk.basic.SpringDomainEmitter.variable;
 import static com.servpp.sdk.basic.SpringProjectEmitter.unsupported;
 
 final class SpringExpressions {
+    private static final Set<String> DATE_MEMBERS = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear", "isLeapYear",
+            "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
+    private static final Set<String> TEXT_MEMBERS = Set.of("length", "isDigital");
     private final SppService service;
     private final Map<String, String> aliases;
     private final Set<String> prefabParameters;
@@ -67,6 +70,17 @@ final class SpringExpressions {
             if (!target.getValue().contains(".")) return existing + ".add(" + item + ");";
             return path(target, true) + "(SppCollections.append(" + existing + ", " + item + "));";
         }
+        if ("+".equals(operator) && field.getArrayDimension() == 1 && !field.isParticipantCollection()) {
+            String existing = path(target, false);
+            var right = assignment.getRight();
+            String item = numeric(right) && numeric(field.getType().getName())
+                    ? convertNumber(field, decimal(right)) : value(right);
+            String type = SpringDomainEmitter.javaType(field);
+            type = type.substring(0, type.length() - 2) + ".class";
+            if (target instanceof CalculationReference ref && ref.local && !target.getValue().contains("."))
+                return existing + " = SppCollections.insert(" + existing + ", " + item + ", " + type + ");";
+            return path(target, true) + "(SppCollections.insert(" + existing + ", " + item + ", " + type + "));";
+        }
         if ((operator == null || operator.isEmpty()) && target instanceof CalculationReference reference
                 && !reference.local && !reference.getValue().contains(".") && field.getArrayDimension() == 0) {
             var projection = SppRoleMapper.valueMapping(service.getDeclaringDomain(),
@@ -105,6 +119,19 @@ final class SpringExpressions {
         if (unparenthesized(right) instanceof BlankLiteral) {
             return standaloneBlank(BlankPolicy.writeJava(service.getDeclaringDomain(),
                     field instanceof SppLocalVar target ? target : null, null));
+        }
+        if (field.getArrayDimension() == 0 && field.getType() instanceof SppClass target && target.getType() != null
+                && right.getReturnType() instanceof SppClass source && source != target && source.getType() != null
+                && !(unparenthesized(right) instanceof ParticipantConstruction)) {
+            var projection = SppRoleMapper.valueMapping(service.getDeclaringDomain(), source, target);
+            if (projection == null || !projection.valueExpressions().isEmpty())
+                throw unsupported("take projection " + source.getName() + " to " + target.getName());
+            var fields = projection.valueFields().entrySet().stream()
+                    .map(entry -> "java.util.Map.entry(" + EnumValue.javaLiteral(entry.getKey().getName()) + ", "
+                            + EnumValue.javaLiteral(entry.getValue().getName()) + ")")
+                    .collect(Collectors.joining(", "));
+            return "SppParticipants.projected(" + value(right) + ", new " + identifier(target.getName())
+                    + "(), java.util.Map.ofEntries(" + fields + "))";
         }
         boolean number = field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !isNull(right);
         String result = number ? decimal(right) : value(right);
@@ -195,11 +222,15 @@ final class SpringExpressions {
                 if (item == null) throw unsupported("unresolved enum member " + member.getValue());
                 yield identifier(type.getName()) + "." + identifier(item.getName());
             }
-            case CalculationReference reference when "monthEnd".equals(reference.dateMember) -> {
-                var base = new Reference();
-                base.setValue(reference.getValue().substring(0, reference.getValue().lastIndexOf('.')));
-                yield "SppDates.required(" + path(base, false) + ").with(java.time.temporal.TemporalAdjusters.lastDayOfMonth())";
-            }
+            case CalculationReference reference when reference.dateMember != null || reference.textMember != null ->
+                    path(reference, false);
+            case ArrayExpression member when member.member != null && DATE_MEMBERS.contains(member.member)
+                    && member.condition == null && date(member.source) ->
+                    "SppDates." + member.member + "(" + value(member.source) + ")";
+            case ArrayExpression member when member.member != null && TEXT_MEMBERS.contains(member.member)
+                    && member.condition == null && !(member.source instanceof ArrayExpression)
+                    && member.source.getReturnType() != null && "String".equals(member.source.getReturnType().getName()) ->
+                    "SppText." + member.member + "(" + value(member.source) + ")";
             case Reference reference -> {
                 String referenceValue = path(reference, false);
                 var resolved = field(reference);
@@ -240,6 +271,9 @@ final class SpringExpressions {
             case CalculationFunction function when function.getName().equals("@date") ->
                     "SppDates.of(" + decimal(function.getArguments().get(0)) + ", " + decimal(function.getArguments().get(1))
                             + ", " + decimal(function.getArguments().get(2)) + ")";
+            case CalculationFunction function when function.getName().equals("@in") && function.getArguments().size() == 3 ->
+                    "SppDates.between(" + value(function.getArguments().get(0)) + ", " + value(function.getArguments().get(1))
+                            + ", " + value(function.getArguments().get(2)) + ")";
             case CalculationFunction function when function.getName().equals("@isDate") ->
                     "SppDates.isDate(" + decimal(function.getArguments().get(0)) + ", " + decimal(function.getArguments().get(1))
                             + ", " + decimal(function.getArguments().get(2)) + ")";
@@ -521,6 +555,10 @@ final class SpringExpressions {
         if (collectionSettlement && resolved instanceof com.servpp.lang.models.SppField fact && fact.isQuantum())
             throw unsupported("balance-dependent collection quantum transfer at " + reference.getValue()
                     + " in " + service.getFuncName());
+        if (reference instanceof CalculationReference ref && (ref.dateMember != null || ref.textMember != null)) {
+            if (setter) throw unsupported("assignment to " + reference.getValue());
+            return member(ref);
+        }
         if (reference instanceof CalculationReference ref && ref.field instanceof com.servpp.lang.models.SppConstant constant) {
             if (setter) throw unsupported("constant assignment " + reference.getValue());
             String number = constant.getLiteral();
@@ -548,6 +586,24 @@ final class SpringExpressions {
         return pathAccess(reference, path, setter);
     }
 
+    /** {@code x.year}, {@code s.length}: the property of a scalar Date or String path. */
+    private String member(CalculationReference reference) throws CompilationException {
+        String name = reference.dateMember != null ? reference.dateMember : reference.textMember;
+        String prefix = reference.getValue().substring(0, reference.getValue().length() - name.length() - 1);
+        String receiver = reference.filterReceiver != null
+                ? reference.filterReceiver + ".get" + upper(identifier(prefix)) + "()"
+                : pathAccess(reference, prefix, false);
+        return (reference.dateMember != null ? "SppDates." : "SppText.") + name + "(" + receiver + ")";
+    }
+
+    private boolean date(IExpression expression) throws CompilationException {
+        if (expression instanceof OperationExpression operation && "(".equals(operation.getOperation().getOperator()))
+            return date(operation.getRight());
+        return expression != null && (expression instanceof Reference reference
+                ? "Date".equals(field(reference).getType().getName())
+                : expression.getReturnType() != null && "Date".equals(expression.getReturnType().getName()));
+    }
+
     private String pathAccess(Reference reference, String path, boolean setter) throws CompilationException {
         String[] parts = path.split("\\.");
         if (parts.length == 0 || (setter && parts.length < 2))
@@ -564,6 +620,7 @@ final class SpringExpressions {
     private SppLocalVar field(Reference reference) throws CompilationException {
         if (reference instanceof CalculationReference ref) {
             if (ref.filterReceiver != null && ref.field != null && ref.textMember == null && ref.dateMember == null) return ref.field;
+            if ((ref.textMember != null || ref.dateMember != null) && ref.field != null) return ref.field;
             if (ref.filterReceiver != null || ref.textMember != null || ref.dateMember != null)
                 throw unsupported("local or derived reference " + reference.getValue());
             if (ref.field != null) return ref.field;
@@ -591,6 +648,8 @@ final class SpringExpressions {
         }
         if (expression instanceof ConditionalExpression choice)
             return numeric(choice.getWhenTrue()) && numeric(choice.getWhenFalse());
+        if (expression instanceof CalculationFunction function && function.useQualifiedReference)
+            return numeric(function.substitute());
         if (expression instanceof CalculationFunction function) {
             String name = function.getName();
             return Set.of("abs", ".abs", ".ln", ".sign", ".round", "min", "max", "floor", "ceil", "roundDown", "roundUp",

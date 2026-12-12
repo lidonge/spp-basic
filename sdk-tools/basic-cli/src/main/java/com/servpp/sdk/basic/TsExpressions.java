@@ -445,10 +445,13 @@ final class TsExpressions {
             return targetPath + " = appendFact(" + targetPath + ", " + value(right) + ");";
         }
         if (compound && field.getArrayDimension() == 1) {
-            if (!"+".equals(operator) || !numericType(field.getType().getName())
+            boolean numericElement = numericType(field.getType().getName());
+            boolean plainElement = field.getType() instanceof SppEnum
+                    || Set.of("String", "char", "boolean", "Boolean", "Date").contains(field.getType().getName());
+            if (!"+".equals(operator) || !numericElement && !plainElement
                     || field instanceof SppField member && (member.isArrayUnique() || member.getArrayOrderKey() != null))
                 throw unsupported("scalar collection update in " + service.getFuncName());
-            String item = convert(field, assignedDecimal(field, right));
+            String item = numericElement ? convert(field, assignedDecimal(field, right)) : value(right);
             return targetPath + ".push(" + item + ");";
         }
         String result = unparenthesized(right) instanceof BlankLiteral
@@ -460,7 +463,7 @@ final class TsExpressions {
         String projected = projectedValue(field, right, result);
         if (!projected.equals(result) && !target.getValue().contains(".")
                 && !(target instanceof CalculationReference ref && ref.local) && field.getArrayDimension() == 0)
-            return "Object.assign(" + targetPath + ", " + projected + ");";
+            return "Object.assign(" + targetPath + ", " + projectedValue(field, right, result, true) + ");";
         result = projected;
         if (field.isParticipantCollection() && !(target instanceof CalculationReference ref
                 && ref.local && !target.getValue().contains(".")))
@@ -485,6 +488,12 @@ final class TsExpressions {
     }
 
     private String projectedValue(SppLocalVar field, IExpression value, String expression) throws CompilationException {
+        return projectedValue(field, value, expression, false);
+    }
+
+    /** With partial set, only the mapped facts are produced so assigning into an existing target leaves its other facts alone. */
+    private String projectedValue(SppLocalVar field, IExpression value, String expression, boolean partial)
+            throws CompilationException {
         if (!(field.getType() instanceof SppClass target) || target.getType() == null
                 || !(value.getReturnType() instanceof SppClass source) || source == target) return expression;
         boolean constructedCollection = unparenthesized(value) instanceof ParticipantConstruction constructor
@@ -511,7 +520,8 @@ final class TsExpressions {
                 throw unsupported("converted take projection fact " + entry.getKey());
             properties.add(quote(entry.getKey()) + ": $source." + from.getName());
         }
-        String initializer = "Object.assign(model.read" + target.getName() + "({}), { " + String.join(", ", properties) + " })";
+        String initializer = partial ? "{ " + String.join(", ", properties) + " } as Partial<model." + target.getName() + ">"
+                : "Object.assign(model.read" + target.getName() + "({}), { " + String.join(", ", properties) + " })";
         var project = new StringBuilder("const $target = ").append(initializer).append("; ");
         if (take != null && !take.valueExpressions().isEmpty()) {
             var calculation = new TsExpressions(take.valueExpressionContext(),
