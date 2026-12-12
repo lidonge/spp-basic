@@ -10,9 +10,7 @@ import com.servpp.service.runtime.GeneratedServiceKindProvider;
 import com.servpp.service.runtime.ScopeMetadataProvider;
 import com.servpp.service.transaction.TransactionMode;
 {{objectSnapshotImports}}
-{{compensationImports}}
 {{quantumConservationImports}}
-{{tccParticipantImports}}
 {{calculationMetadataImports}}
 {{responseHeaderImports}}
 {{#requestSuffix}}import {{basePackage}}.{{domainName}}.model.{{name}}{{requestSuffix}};{{/requestSuffix}}
@@ -23,7 +21,7 @@ import {{basePackage}}.{{domainName}}.model.{{type.name}};{{/type.type}}
 {{#defaultPersistenceClass}}import {{basePackage}}.{{domainName}}.mapper.{{defaultPersistenceClass.name}}Mapper;{{/defaultPersistenceClass}}
 {{#defaultPersistenceClass}}import org.springframework.beans.factory.annotation.Autowired;{{/defaultPersistenceClass}}
 
-public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{tccLifecycleInterface}}{{compensationInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}{{hostedPushInterface}}, com.servpp.service.trace.TraceSite.Provider {
+public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}{{hostedPushInterface}}, com.servpp.service.trace.TraceSite.Provider {
 {{traceMetadataJava}}
 {{scheduleMethods}}
 {{hostedPushBindingMethod}}
@@ -53,14 +51,10 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 
 {{quantumConservationParticipantMethod}}
 {{quantumServiceMetadataMethod}}
-{{tccTransactionParticipantMethod}}
-{{tccLifecycleRuleMethods}}
-{{tccReservationRuleMethods}}
 {{generatedServiceKindMethods}}
 {{scopeMetadataMethods}}
 {{calculationAssignmentsMethod}}
 {{objectSnapshotRulesMethod}}
-{{compensationServiceNamesMethod}}
 {{persistenceRuleMethods}}
 {{localDelegateMetadataMethod}}
     @Override

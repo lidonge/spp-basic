@@ -133,3 +133,31 @@ Full `mvn install` (JDK 25); native difftests 0 diff + spptests for Petstore, ba
 GENAPP, OPEX; Spring Boot H2 + TypeScript parity unchanged; `git diff -- '*.spp'` empty; no new
 `Proxy.newProxyInstance|Method.invoke|getDeclaredField|META-INF/spp` in code your slice touched. Report
 `appframe/src/main` LOC change. Merge order: C0 → S5 → S4 → S3 → S1 → S2 → S6 → S8 → S7.
+
+## 6. S6 design: saga log in emitted code (implement when S2's `LocalTx` scenario structure lands)
+
+Owner decision 12-12: the Community native target is single-process. Remote/async scopes, TCC and APP `compensate(...)`
+rules are rejected at generation time (`DistEmit.communityDiagnostics`, generator throws for non-local services);
+Enterprise regenerates them later. What stays is the PHY `saga <resource>` binding, which bank-deposit uses.
+
+Today a SAGA-mode service calls `SagaExecutionContext.execute(getName(), () -> {...})` and `SagaLogManager.appendCurrentTrace(
+name, status, message)`; the runtime decides the log shape. Target, emitted per service whose transaction mode is SAGA
+(constants fixed at generation time, no reflection, no `SagaTransactionCallProvider` metadata):
+
+```
+try (LocalTx tx = LocalTx.begin(dataSource)) {            // S2's boundary
+    SagaLogs.append(tx, "<Service>", "STARTED", ...);     // insert into the saga log table, same tx
+    ...body...
+    SagaLogs.append(tx, "<Service>", "SUCCEEDED", ...);
+    tx.commit();
+} catch (RuntimeException | Error failure) {
+    SagaLogs.appendDetached("<Service>", "FAILED", message(failure));   // own connection, survives rollback
+    throw failure;
+}
+```
+
+* The log row shape and status strings are copied verbatim from `SagaExecutionContext` / `SagaLogManager`
+  (`JdbcSagaLogStore` keeps its table layout, retained K API). Gate: bank-deposit saga-log rows identical (0 diff).
+* The names in `getSagaTransactionCallServiceNames()` (callees inside a transaction block) become the emitted list
+  of per-callee log lines inside the block, in source order.
+* No compensation calls are emitted in Community (rolled-back local transaction plus reverse quantum transfers).
