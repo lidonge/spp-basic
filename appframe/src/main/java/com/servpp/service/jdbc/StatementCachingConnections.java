@@ -1,9 +1,5 @@
 package com.servpp.service.jdbc;
 
-import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -34,16 +30,7 @@ final class StatementCachingConnections {
 
     static Connection wrap(Connection physical, int size) {
         if (size <= 0) return physical;
-        return (Connection) Proxy.newProxyInstance(StatementCachingConnections.class.getClassLoader(),
-                new Class<?>[]{Connection.class}, new ConnectionHandler(physical, size));
-    }
-
-    private static Object call(Object target, Method method, Object[] args) throws Throwable {
-        try {
-            return method.invoke(target, args);
-        } catch (InvocationTargetException failure) {
-            throw failure.getCause();
-        }
+        return new CachingConnection(physical, size);
     }
 
     private static final class Entry {
@@ -57,36 +44,89 @@ final class StatementCachingConnections {
         }
     }
 
-    private static final class ConnectionHandler implements InvocationHandler {
+    /** The pooled physical connection with its statement cache: plain delegation except the cached calls (NGR S7). */
+    private static final class CachingConnection implements Connection {
         private final Connection target;
         private final int size;
         private final LinkedHashMap<String, Entry> cache = new LinkedHashMap<>(16, 0.75f, true);
-        private Connection self;
+        private final Connection self = this;
 
-        ConnectionHandler(Connection target, int size) {
+        CachingConnection(Connection target, int size) {
             this.target = target;
             this.size = size;
         }
 
-        @Override
-        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
-            self = (Connection) proxy;
-            String name = method.getName();
-            if (name.equals("prepareStatement") && args != null && args.length == 1 && args[0] instanceof String sql)
-                return checkout(sql);
-            if (name.equals("close") && (args == null || args.length == 0)) {
-                closeAll();
-                return call(target, method, args);
-            }
-            if (name.equals("abort")) closeAllQuietly();
-            if (name.equals("unwrap") && args != null && args[0] instanceof Class<?> type && type.isInstance(proxy))
-                return proxy;
-            if (name.equals("isWrapperFor") && args != null && args[0] instanceof Class<?> type && type.isInstance(proxy))
-                return true;
-            if (name.equals("equals") && args != null && args.length == 1) return proxy == args[0];
-            if (name.equals("hashCode") && (args == null || args.length == 0)) return System.identityHashCode(proxy);
-            return call(target, method, args);
+        @Override public PreparedStatement prepareStatement(String sql) throws SQLException { return checkout(sql); }
+        @Override public void close() throws SQLException {
+            closeAll();
+            target.close();
         }
+        @Override public void abort(java.util.concurrent.Executor executor) throws SQLException {
+            closeAllQuietly();
+            target.abort(executor);
+        }
+        @Override public <T> T unwrap(Class<T> type) throws SQLException {
+            return type.isInstance(this) ? type.cast(this) : target.unwrap(type);
+        }
+        @Override public boolean isWrapperFor(Class<?> type) throws SQLException {
+            return type.isInstance(this) || target.isWrapperFor(type);
+        }
+        @Override public String toString() { return target.toString(); }
+        @Override public boolean getAutoCommit() throws java.sql.SQLException { return target.getAutoCommit(); }
+        @Override public boolean isClosed() throws java.sql.SQLException { return target.isClosed(); }
+        @Override public boolean isReadOnly() throws java.sql.SQLException { return target.isReadOnly(); }
+        @Override public boolean isValid(int a0) throws java.sql.SQLException { return target.isValid(a0); }
+        @Override public boolean setShardingKeyIfValid(java.sql.ShardingKey a0, int a1) throws java.sql.SQLException { return target.setShardingKeyIfValid(a0, a1); }
+        @Override public boolean setShardingKeyIfValid(java.sql.ShardingKey a0, java.sql.ShardingKey a1, int a2) throws java.sql.SQLException { return target.setShardingKeyIfValid(a0, a1, a2); }
+        @Override public int getHoldability() throws java.sql.SQLException { return target.getHoldability(); }
+        @Override public int getNetworkTimeout() throws java.sql.SQLException { return target.getNetworkTimeout(); }
+        @Override public int getTransactionIsolation() throws java.sql.SQLException { return target.getTransactionIsolation(); }
+        @Override public java.lang.String getCatalog() throws java.sql.SQLException { return target.getCatalog(); }
+        @Override public java.lang.String getClientInfo(java.lang.String a0) throws java.sql.SQLException { return target.getClientInfo(a0); }
+        @Override public java.lang.String getSchema() throws java.sql.SQLException { return target.getSchema(); }
+        @Override public java.lang.String nativeSQL(java.lang.String a0) throws java.sql.SQLException { return target.nativeSQL(a0); }
+        @Override public java.sql.Array createArrayOf(java.lang.String a0, java.lang.Object[] a1) throws java.sql.SQLException { return target.createArrayOf(a0, a1); }
+        @Override public java.sql.Blob createBlob() throws java.sql.SQLException { return target.createBlob(); }
+        @Override public java.sql.CallableStatement prepareCall(java.lang.String a0) throws java.sql.SQLException { return target.prepareCall(a0); }
+        @Override public java.sql.CallableStatement prepareCall(java.lang.String a0, int a1, int a2) throws java.sql.SQLException { return target.prepareCall(a0, a1, a2); }
+        @Override public java.sql.CallableStatement prepareCall(java.lang.String a0, int a1, int a2, int a3) throws java.sql.SQLException { return target.prepareCall(a0, a1, a2, a3); }
+        @Override public java.sql.Clob createClob() throws java.sql.SQLException { return target.createClob(); }
+        @Override public java.sql.DatabaseMetaData getMetaData() throws java.sql.SQLException { return target.getMetaData(); }
+        @Override public java.sql.NClob createNClob() throws java.sql.SQLException { return target.createNClob(); }
+        @Override public java.sql.PreparedStatement prepareStatement(java.lang.String a0, int a1) throws java.sql.SQLException { return target.prepareStatement(a0, a1); }
+        @Override public java.sql.PreparedStatement prepareStatement(java.lang.String a0, int a1, int a2) throws java.sql.SQLException { return target.prepareStatement(a0, a1, a2); }
+        @Override public java.sql.PreparedStatement prepareStatement(java.lang.String a0, int a1, int a2, int a3) throws java.sql.SQLException { return target.prepareStatement(a0, a1, a2, a3); }
+        @Override public java.sql.PreparedStatement prepareStatement(java.lang.String a0, int[] a1) throws java.sql.SQLException { return target.prepareStatement(a0, a1); }
+        @Override public java.sql.PreparedStatement prepareStatement(java.lang.String a0, java.lang.String[] a1) throws java.sql.SQLException { return target.prepareStatement(a0, a1); }
+        @Override public java.sql.SQLWarning getWarnings() throws java.sql.SQLException { return target.getWarnings(); }
+        @Override public java.sql.SQLXML createSQLXML() throws java.sql.SQLException { return target.createSQLXML(); }
+        @Override public java.sql.Savepoint setSavepoint() throws java.sql.SQLException { return target.setSavepoint(); }
+        @Override public java.sql.Savepoint setSavepoint(java.lang.String a0) throws java.sql.SQLException { return target.setSavepoint(a0); }
+        @Override public java.sql.Statement createStatement() throws java.sql.SQLException { return target.createStatement(); }
+        @Override public java.sql.Statement createStatement(int a0, int a1) throws java.sql.SQLException { return target.createStatement(a0, a1); }
+        @Override public java.sql.Statement createStatement(int a0, int a1, int a2) throws java.sql.SQLException { return target.createStatement(a0, a1, a2); }
+        @Override public java.sql.Struct createStruct(java.lang.String a0, java.lang.Object[] a1) throws java.sql.SQLException { return target.createStruct(a0, a1); }
+        @Override public java.util.Map<java.lang.String, java.lang.Class<?>> getTypeMap() throws java.sql.SQLException { return target.getTypeMap(); }
+        @Override public java.util.Properties getClientInfo() throws java.sql.SQLException { return target.getClientInfo(); }
+        @Override public void beginRequest() throws java.sql.SQLException { target.beginRequest(); }
+        @Override public void clearWarnings() throws java.sql.SQLException { target.clearWarnings(); }
+        @Override public void commit() throws java.sql.SQLException { target.commit(); }
+        @Override public void endRequest() throws java.sql.SQLException { target.endRequest(); }
+        @Override public void releaseSavepoint(java.sql.Savepoint a0) throws java.sql.SQLException { target.releaseSavepoint(a0); }
+        @Override public void rollback() throws java.sql.SQLException { target.rollback(); }
+        @Override public void rollback(java.sql.Savepoint a0) throws java.sql.SQLException { target.rollback(a0); }
+        @Override public void setAutoCommit(boolean a0) throws java.sql.SQLException { target.setAutoCommit(a0); }
+        @Override public void setCatalog(java.lang.String a0) throws java.sql.SQLException { target.setCatalog(a0); }
+        @Override public void setClientInfo(java.lang.String a0, java.lang.String a1) throws java.sql.SQLClientInfoException { target.setClientInfo(a0, a1); }
+        @Override public void setClientInfo(java.util.Properties a0) throws java.sql.SQLClientInfoException { target.setClientInfo(a0); }
+        @Override public void setHoldability(int a0) throws java.sql.SQLException { target.setHoldability(a0); }
+        @Override public void setNetworkTimeout(java.util.concurrent.Executor a0, int a1) throws java.sql.SQLException { target.setNetworkTimeout(a0, a1); }
+        @Override public void setReadOnly(boolean a0) throws java.sql.SQLException { target.setReadOnly(a0); }
+        @Override public void setSchema(java.lang.String a0) throws java.sql.SQLException { target.setSchema(a0); }
+        @Override public void setShardingKey(java.sql.ShardingKey a0) throws java.sql.SQLException { target.setShardingKey(a0); }
+        @Override public void setShardingKey(java.sql.ShardingKey a0, java.sql.ShardingKey a1) throws java.sql.SQLException { target.setShardingKey(a0, a1); }
+        @Override public void setTransactionIsolation(int a0) throws java.sql.SQLException { target.setTransactionIsolation(a0); }
+        @Override public void setTypeMap(java.util.Map<java.lang.String, java.lang.Class<?>> a0) throws java.sql.SQLException { target.setTypeMap(a0); }
 
         private PreparedStatement checkout(String sql) throws SQLException {
             Entry entry = cache.get(sql);
@@ -133,13 +173,13 @@ final class StatementCachingConnections {
      * settings that change what a fresh statement would do tracked for release.
      */
     private static final class CachedStatement implements PreparedStatement {
-        private final ConnectionHandler connection;
+        private final CachingConnection connection;
         private final Entry entry;
         private final PreparedStatement target;
         private final List<ResultSet> results = new ArrayList<>(1);
         private boolean closed, configured, batched, limited;
 
-        CachedStatement(ConnectionHandler connection, Entry entry) {
+        CachedStatement(CachingConnection connection, Entry entry) {
             this.connection = connection;
             this.entry = entry;
             this.target = entry.statement;

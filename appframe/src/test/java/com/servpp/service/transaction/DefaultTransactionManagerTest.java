@@ -1008,4 +1008,88 @@ public class DefaultTransactionManagerTest {
             this.lockedQty = lockedQty;
         }
     }
+
+    @Test
+    public void chainedParticipantRunsAfterExecuteHooksAndRollsBackInReverseOrder() {
+        DefaultTransactionManager manager = new DefaultTransactionManager();
+        MutableBalance balance = new MutableBalance(100);
+        List<String> events = new ArrayList<>();
+
+        assertThrows(IllegalStateException.class, () -> manager.execute(List.of(
+                executor(new SnapshotMutatingService("reserve", false, 60), balance),
+                executor(new TestService("persistedReserve", "account", TransactionMode.AT, false,
+                        new ChainedTransactionParticipant("account",
+                                new RecordingParticipant("snapshot") {
+                                    @Override
+                                    public void rollback(TransactionContext context, Throwable cause) {
+                                        events.add("rollbackSnapshot");
+                                    }
+                                },
+                                new AfterExecuteTransactionParticipant("account", args -> {
+                                    events.add("after:" + ((MutableBalance) args[0]).amount);
+                                }) {
+                                    @Override
+                                    public void rollback(TransactionContext context, Throwable cause) {
+                                        events.add("rollbackAfterHook");
+                                    }
+                                })), balance),
+                executor(new TestService("pay", "payment", TransactionMode.AT, true,
+                        new RecordingParticipant("payment")))
+        )));
+
+        assertEquals(List.of("after:40", "rollbackAfterHook", "rollbackSnapshot"), events);
+    }
+
+    @Test
+    public void transactionParticipantProxyKeepsServiceInterfaceAndDecoratesParticipant() {
+        DefaultTransactionManager manager = new DefaultTransactionManager();
+        MutableBalance balance = new MutableBalance(100);
+        List<String> events = new ArrayList<>();
+        BalanceService service = new SimpleBalanceService(events);
+        com.servpp.service.Service proxy = TransactionParticipantProxy.decorate(service,
+                participant -> new ChainedTransactionParticipant(participant.getResourceId(), participant,
+                        new AfterExecuteTransactionParticipant(participant.getResourceId(),
+                                args -> events.add("persist:" + ((MutableBalance) args[0]).amount))));
+
+        assertTrue(proxy instanceof BalanceService);
+        assertTrue(proxy instanceof DelegatingService);
+        assertSame(service, ((DelegatingService) proxy).getDelegateService());
+        assertEquals("manual:100", ((BalanceService) proxy).describe(balance));
+
+        manager.execute(List.of(executor((AtomicService) proxy, balance)));
+
+        assertEquals(90, balance.amount);
+        assertEquals(List.of("execute", "after", "persist:90"), events);
+    }
+
+    private static class SimpleBalanceService implements BalanceService {
+        private final List<String> events;
+
+        private SimpleBalanceService(List<String> events) {
+            this.events = events;
+        }
+
+        @Override
+        public Object execute(Object... role) {
+            ((MutableBalance) role[0]).amount -= 10;
+            events.add("execute");
+            return null;
+        }
+
+        @Override
+        public String getName() {
+            return "balanceService";
+        }
+
+        @Override
+        public TransactionParticipant getTransactionParticipant() {
+            return new AfterExecuteTransactionParticipant(getTransactionResourceId(),
+                    args -> events.add("after"));
+        }
+
+        @Override
+        public String describe(MutableBalance balance) {
+            return "manual:" + balance.amount;
+        }
+    }
 }

@@ -1,7 +1,5 @@
 package com.servpp.service.idempotency;
 
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.Optional;
@@ -112,8 +110,8 @@ public final class BusinessIdempotencyManager {
         if (traceId.isEmpty()) {
             return Optional.empty();
         }
-        Object header = readNoArgMethod(request, "getAppHeader");
-        String globalSerialNumber = stringValue(readNoArgMethod(header, "getGlobalSerialNumber"));
+        Object header = com.servpp.service.ngr.ModelFacts.readOrNull(request, "appHeader");
+        String globalSerialNumber = stringValue(com.servpp.service.ngr.ModelFacts.readOrNull(header, "globalSerialNumber"));
         if (!globalSerialNumber.isBlank()) {
             return Optional.of(serviceName + ":globalSerialNumber:" + globalSerialNumber);
         }
@@ -122,18 +120,6 @@ public final class BusinessIdempotencyManager {
 
     public static Optional<String> businessTraceId(Object request) {
         return com.servpp.service.runtime.ServiceInvocationScope.businessTraceId(request);
-    }
-
-    private static Object readNoArgMethod(Object target, String methodName) {
-        try {
-            Method method = target.getClass().getMethod(methodName);
-            return method.invoke(target);
-        } catch (NoSuchMethodException e) {
-            return null;
-        } catch (IllegalAccessException | InvocationTargetException e) {
-            throw new IllegalStateException("Cannot read idempotency method " + methodName
-                    + " on " + target.getClass().getName(), e);
-        }
     }
 
     private static String stringValue(Object value) {
