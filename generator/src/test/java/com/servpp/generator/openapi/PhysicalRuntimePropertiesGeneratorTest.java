@@ -344,4 +344,144 @@ public class PhysicalRuntimePropertiesGeneratorTest {
         Files.writeString(file.toPath(), source, StandardCharsets.UTF_8);
         return file;
     }
+
+    @Test
+    // S6: remote scope, the phy remote binding and compensation config removed from the fixture (Community has no remote scope).
+    public void physicalRuntimePropertiesRoundTripPhyLayerBindingsAndAdapters() throws Exception {
+        SppDomain domain = compileDomain("""
+                domain commerce;
+
+                Contract SalesOrder short order{
+                    String orderNo;
+                    quantum decimal amount;
+                }
+
+                atomic query queryCustomer(SalesOrder);
+                atomic update openSalesOrder(SalesOrder);
+                Scenario submitOrder(SalesOrder){
+                    transaction{ openSalesOrder(order); }
+                }
+                """, """
+                domain commerce;
+
+                header baseIn{ unique String globalSerialNumber; }
+                header baseOut{ notnull String appId(Default = "commerce"); }
+
+                quantumStore globalQuantum{
+                    attribute SalesOrder.amount;
+                }
+
+                scope{
+                    local (in baseIn, out baseOut){
+                        at resource(salesOrder) snapshot(salesOrder.orderNo) openSalesOrder;
+                        saga submitOrder;
+                        queryCustomer;
+                    }
+                }
+                """, """
+                domain commerce;
+
+                phy{
+                    config strictAppMigration = true;
+                    config strictRoleOnlyBusinessModel = false;
+                    backend creditTx{
+                        adapter seata;
+                        config applicationId = " credit-commerce";
+                        config transactionServiceGroup = "credit-commerce-tx-group";
+                        config transactionBridgeClass = "com.servpp.creditcommerce.SeataBridge";
+                        at salesOrder;
+                        saga submitOrder;
+                    }
+                    repository objectStore{
+                        adapter objectSnapshot;
+                        config table = "spp_object_snapshot";
+                    }
+                    quantumStore globalQuantum{
+                        adapter jdbcQuantum;
+                        config implementationStrategy = "GLOBAL_QUANTUM_STORE";
+                        config accessMode = "GLOBAL_STORE_ADAPTER";
+                        config idempotencyMode = "FRAMEWORK_IDEMPOTENCY";
+                        config reversalMode = "NEGATIVE_DELTA";
+                        config datasourceUrl = "jdbc:h2:mem:spp-commerce-quantum;DB_CLOSE_DELAY=-1";
+                        config driverClassName = "org.h2.Driver";
+                        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore";
+                        config journalTable = "spp_quantum_journal";
+                        config valueTable = "spp_quantum_attribute_value";
+                        config decimalStorage = "text";
+                    }
+                }
+                """);
+        Path genRoot = Files.createTempDirectory("spp-physical-properties")
+                .resolve("generated-sources/java");
+
+        new OpenApiGenerator().createPhysicalRuntimeProperties(domain, genRoot.toFile());
+
+        Path physicalProperties = genRoot.getParent()
+                .resolve("resources/META-INF/spp/physical.properties");
+        String propertiesText = Files.readString(physicalProperties);
+        assertTrue(propertiesText, propertiesText.contains("backends=creditTx"));
+        assertTrue(propertiesText, propertiesText.contains("config.strictAppMigration=true"));
+        assertTrue(propertiesText, propertiesText.contains("config.strictRoleOnlyBusinessModel=false"));
+        assertTrue(propertiesText, propertiesText.contains("backend.creditTx.adapter=seata"));
+        assertTrue(propertiesText, propertiesText.contains(
+                "backend.creditTx.bindings=at:salesOrder,saga:submitOrder"));
+        assertTrue(propertiesText, propertiesText.contains(
+                "backend.creditTx.config.applicationId=\\ credit-commerce"));
+        assertTrue(propertiesText, propertiesText.contains(
+                "backend.creditTx.config.transactionBridgeClass=com.servpp.creditcommerce.SeataBridge"));
+        assertTrue(propertiesText, propertiesText.contains("repositories=objectStore"));
+        assertTrue(propertiesText, propertiesText.contains("repository.objectStore.adapter=objectSnapshot"));
+        assertTrue(propertiesText, propertiesText.contains("quantumStores=globalQuantum"));
+        assertTrue(propertiesText, propertiesText.contains("quantumStore.globalQuantum.config.decimalStorage=text"));
+        assertTrue(propertiesText, propertiesText.contains("quantumStore.globalQuantum.attributes=SalesOrder.amount"));
+        assertTrue(propertiesText, propertiesText.contains("quantumStore.globalQuantum.adapter=jdbcQuantum"));
+        assertTrue(propertiesText, propertiesText.contains(
+                "quantumStore.globalQuantum.config.implementationStrategy=GLOBAL_QUANTUM_STORE"));
+        assertTrue(propertiesText, propertiesText.contains(
+                "quantumStore.globalQuantum.config.accessMode=GLOBAL_STORE_ADAPTER"));
+        assertTrue(propertiesText, propertiesText.contains(
+                "quantumStore.globalQuantum.config.idempotencyMode=FRAMEWORK_IDEMPOTENCY"));
+        assertTrue(propertiesText, propertiesText.contains(
+                "quantumStore.globalQuantum.config.reversalMode=NEGATIVE_DELTA"));
+        assertTrue(propertiesText, propertiesText.contains(
+                "quantumStore.globalQuantum.config.valueTable=spp_quantum_attribute_value"));
+
+        Properties properties = new Properties();
+        try (InputStream input = Files.newInputStream(physicalProperties)) {
+            properties.load(input);
+        }
+        assertEquals("creditTx", properties.getProperty("backends"));
+        assertEquals("true", properties.getProperty("config.strictAppMigration"));
+        assertEquals("false", properties.getProperty("config.strictRoleOnlyBusinessModel"));
+        assertEquals("seata", properties.getProperty("backend.creditTx.adapter"));
+        assertEquals("at:salesOrder,saga:submitOrder",
+                properties.getProperty("backend.creditTx.bindings"));
+        assertEquals(" credit-commerce",
+                properties.getProperty("backend.creditTx.config.applicationId"));
+        assertEquals("credit-commerce-tx-group",
+                properties.getProperty("backend.creditTx.config.transactionServiceGroup"));
+        assertEquals("com.servpp.creditcommerce.SeataBridge",
+                properties.getProperty("backend.creditTx.config.transactionBridgeClass"));
+        assertEquals("objectStore", properties.getProperty("repositories"));
+        assertEquals("objectSnapshot", properties.getProperty("repository.objectStore.adapter"));
+        assertEquals("spp_object_snapshot",
+                properties.getProperty("repository.objectStore.config.table"));
+        assertEquals("globalQuantum", properties.getProperty("quantumStores"));
+        assertEquals("SalesOrder.amount", properties.getProperty("quantumStore.globalQuantum.attributes"));
+        assertEquals("jdbcQuantum", properties.getProperty("quantumStore.globalQuantum.adapter"));
+        assertEquals("GLOBAL_QUANTUM_STORE",
+                properties.getProperty("quantumStore.globalQuantum.config.implementationStrategy"));
+        assertEquals("GLOBAL_STORE_ADAPTER",
+                properties.getProperty("quantumStore.globalQuantum.config.accessMode"));
+        assertEquals("FRAMEWORK_IDEMPOTENCY",
+                properties.getProperty("quantumStore.globalQuantum.config.idempotencyMode"));
+        assertEquals("NEGATIVE_DELTA",
+                properties.getProperty("quantumStore.globalQuantum.config.reversalMode"));
+        assertEquals("jdbc:h2:mem:spp-commerce-quantum;DB_CLOSE_DELAY=-1",
+                properties.getProperty("quantumStore.globalQuantum.config.datasourceUrl"));
+        assertEquals("com.servpp.service.transaction.JdbcQuantumJournalStore",
+                properties.getProperty("quantumStore.globalQuantum.config.journalStore"));
+        assertEquals("spp_quantum_attribute_value",
+                properties.getProperty("quantumStore.globalQuantum.config.valueTable"));
+    }
 }

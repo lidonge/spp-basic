@@ -1511,4 +1511,98 @@ public class GeneratorUtilValidationTest {
         }
         return List.copyOf(prefixes);
     }
+
+    @Test
+    // S6: the remote queryCustomer scope and its objectRepositoryRemote phy binding were removed from the fixture; plan.count recomputed.
+    public void generatorWritesStructuredAppSemanticMigrationPlans() throws Exception {
+        Path sourceDir = Files.createTempDirectory("spp-generator-app-migration-source");
+        Path yamlDir = Files.createTempDirectory("spp-generator-app-migration-yaml");
+        Path genRoot = Files.createTempDirectory("spp-generator-app-migration-gen");
+        Path javaDir = genRoot.resolve("java");
+        Files.writeString(sourceDir.resolve("commerce.spp"), """
+                domain commerce;
+
+                Reference Customer short customer{
+                    String membershipNumber;
+                }
+
+                Entity Product short product{
+                    String productCode;
+                    String name;
+                }
+
+                Role Goods{
+                    String sku;
+                }
+                take Product as Goods;
+
+                atomic query queryCustomer(Customer);
+                atomic query queryProduct(Product);
+                """);
+        Files.writeString(sourceDir.resolve("commerce.app"), """
+                domain commerce;
+
+                tables entities{
+                    table PRODUCT(Product){
+                        primarykey(Product.productCode);
+                    }
+                }
+
+                scope{
+                    local{
+                        queryCustomer;
+                        repository product where (productCode == product.productCode) queryProduct;
+                    }
+                }
+                """);
+        Files.writeString(sourceDir.resolve("commerce.phy"), """
+                domain commerce;
+
+                phy{
+                    repository records { adapter objectSnapshot; config default = true; }
+                }
+                """);
+
+        GeneratorUtil.execute(sourceDir.toFile(), yamlDir.toFile(), javaDir.toFile(),
+                "com.servpp.openapi");
+
+        Properties properties = new Properties();
+        try (InputStream input = Files.newInputStream(
+                genRoot.resolve("resources/META-INF/spp/app-semantic-migration.properties"))) {
+            properties.load(input);
+        }
+        assertEquals("5", properties.getProperty("plan.count"));
+        assertEquals("2", properties.getProperty("summary.repositoryQueryPlanCount"));
+        assertEquals("1", properties.getProperty("summary.repositoryReplacementReadyCount"));
+        assertEquals("1", properties.getProperty("summary.missingRepositoryReplacementReadyCount"));
+        assertEquals("EXPLICIT_REPOSITORY_ARGUMENT,APP_DDL_INFERRED",
+                properties.getProperty("summary.repositoryReplacementSources"));
+        assertEquals("findProduct", properties.getProperty("summary.repositoryReplacementReadyServiceNames"));
+        assertEquals("queryProduct",
+                properties.getProperty("summary.missingRepositoryReplacementReadyServiceNames"));
+        String productPrimaryKeyPlan = appSemanticMigrationPlanPrefix(properties,
+                "OBJECT_BACKED_PRIMARY_KEY", null, "PRODUCT");
+        assertEquals("APP_DDL_TABLE", properties.getProperty(productPrimaryKeyPlan + "targetKind"));
+        assertEquals("Product", properties.getProperty(productPrimaryKeyPlan + "objectType"));
+        assertEquals("productCode", properties.getProperty(productPrimaryKeyPlan + "paths"));
+        String productParticipantPlan = appSemanticMigrationPlanPrefix(properties,
+                "SERVICE_NON_ROLE_PARTICIPANT", "queryProduct", null);
+        assertEquals("SERVICE_PARTICIPANT", properties.getProperty(productParticipantPlan + "targetKind"));
+        assertEquals("queryProduct.product:Product", properties.getProperty(productParticipantPlan + "paths"));
+        assertTrue(properties.getProperty(productParticipantPlan + "recommendation"),
+                properties.getProperty(productParticipantPlan + "recommendation")
+                        .contains("Accept target Role Goods"));
+        String customerParticipantPlan = appSemanticMigrationPlanPrefix(properties,
+                "SERVICE_NON_ROLE_PARTICIPANT", "queryCustomer", null);
+        assertEquals("SERVICE_PARTICIPANT", properties.getProperty(customerParticipantPlan + "targetKind"));
+        assertEquals("queryCustomer.customer:Customer", properties.getProperty(customerParticipantPlan + "paths"));
+        String repositoryEscapePlan = appSemanticMigrationPlanPrefix(properties,
+                "REPOSITORY_ESCAPE_HATCH", "queryProduct", null);
+        assertEquals("Product", properties.getProperty(repositoryEscapePlan + "objectType"));
+        assertEquals("productCode", properties.getProperty(repositoryEscapePlan + "paths"));
+        assertEquals("productCode", properties.getProperty(repositoryEscapePlan + "appDdlObjectKeyPaths"));
+        assertEquals("productCode", properties.getProperty(repositoryEscapePlan + "objectKeyColumns"));
+        assertEquals("true", properties.getProperty(repositoryEscapePlan + "appDdlObjectKeyPushdown"));
+        assertTrue(properties.getProperty("warning.0").contains("PRODUCT primary key paths productCode"));
+    }
 }
