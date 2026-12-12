@@ -398,13 +398,13 @@ public final class NumericJavaRenderer {
         String source = expression(control.condition);
         if (checked()) {
             String collection = temporary("$sppPool");
-            return "var " + collection + " = " + source + ";\n"
+            return "var " + collection + " = " + COLLECTIONS + ".iterable(" + source + ");\n"
                     + "$sppBudget.pool(" + collection + ", com.servpp.service.runtime.ParticipantCollections.length("
                     + collection + "), " + service.getPushdownReadLimit() + ");\n"
                     + "for (var " + element + " : new java.util.ArrayList<>(" + collection + ")) {\n"
                     + localType(control.local) + " " + local + " = " + value + ";\n" + body + "}";
         }
-        if (service.isDeclaredQuantumService()) source = COLLECTIONS + ".iterable(" + source + ")";
+        source = COLLECTIONS + ".iterable(" + source + ")"; // an unset array is empty
         return "for (var " + element + " : " + source + ") {\n"
                 + localType(control.local) + " " + local + " = " + value + ";\n"
                 + body + "}";
@@ -686,7 +686,7 @@ public final class NumericJavaRenderer {
                 }
                 String compound = assignment.getAssocOperation();
                 if (compound != null && !compound.isBlank()) {
-                    value = adapter == null ? arithmetic(compound, decimal(left), value)
+                    value = adapter == null ? arithmetic(compound, compoundBase(left), value)
                             : adapterCall(adapter) + "." + arithmeticMethod(compound) + "(" + adapted(left, adapter) + ", " + value + ")";
                 }
                 String converted = assignmentValue(value, adapter, target);
@@ -900,6 +900,14 @@ public final class NumericJavaRenderer {
         if (expression instanceof IOperationExpression operation)
             return operation.getLeft() != null && containsTextNumber(operation.getLeft()) || operation.getRight() != null && containsTextNumber(operation.getRight());
         return false;
+    }
+
+    /** The current value of the target of x += y: an unset (null) decimal field reads 0, like every other unset number. */
+    private String compoundBase(IExpression left) {
+        if (left instanceof Reference reference && !checked() && resolve(reference) != null
+                && "java.math.BigDecimal".equals(resolve(reference).getJavaType()) && resolve(reference).getNumericAdapter() == null)
+            return NUMBERS + ".decimal(" + reference.getExpr() + ")";
+        return decimal(left);
     }
 
     private String decimal(IExpression expression) {
