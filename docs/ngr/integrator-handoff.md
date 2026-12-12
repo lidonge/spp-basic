@@ -24,7 +24,7 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | e2a74783 | S2 (ngr/s2 702f24d8): scenario blocks as `ScenarioTx.run($sppPlanN, ...)` / `ScenarioStages.run`, 6 transaction strategies and straight/* deleted | -781 |
 | dc4d53a8 | s3-predicates (97906044): generated query SQL + typed binders; epyc gate (heavy.sh) 20/0/3 on S2 + predicates | -100 |
 
-Pending order (checklist in extension-points.md section 5): s3-predicates, s3-writes, S2, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
+Pending order (checklist in extension-points.md section 5): s3-writes, S2 LocalTx follow-up, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
 release freeze).
 
 ## How a merge is done
