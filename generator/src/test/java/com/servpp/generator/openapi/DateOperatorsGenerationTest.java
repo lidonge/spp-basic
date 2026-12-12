@@ -1,9 +1,11 @@
 package com.servpp.generator.openapi;
 
 import com.servpp.lang.*;
+import com.servpp.lang.lint.LegacySpelling;
 import com.servpp.lang.models.*;
 import java.nio.file.*;
 import java.net.URLClassLoader;
+import java.util.Map;
 import javax.tools.ToolProvider;
 import org.junit.Test;
 import static org.junit.Assert.*;
@@ -230,6 +232,53 @@ public class DateOperatorsGenerationTest {
         assertEquals(body + "\n" + out, 0, compiled);
         try (URLClassLoader loader = new URLClassLoader(new java.net.URL[]{root.toUri().toURL()}, getClass().getClassLoader())) {
             assertEquals("2026-12-08|1.50|1|n", loader.loadClass("LocalsFixture").getMethod("run").invoke(null));
+        }
+    }
+
+    @Test public void migratedEncodedDateRetainsGregorianValidation() throws Exception {
+        Path root = Files.createTempDirectory("spp-migrated-date");
+        Path source = root.resolve("rules.spp");
+        var migrated = LegacySpelling.migrate("""
+                domain rules;
+                Role Encoded short encoded { int value; boolean valid; }
+                atomic calculate validate(Encoded) {
+                    encoded.valid = isGregorianDate(encoded.value);
+                }
+                """, Map.of()).text();
+        Files.writeString(source, migrated);
+
+        var project = new SppProject();
+        new SppCompiler(source.toFile(), project).compile();
+        var domain = project.getSppDomainMap().get("rules");
+        assertEquals(java.util.List.of(), domain.validateAppDeclarations());
+        Path fixture = root.resolve("EncodedDateFixture.java");
+        Files.writeString(fixture, """
+                public class EncodedDateFixture {
+                    public static class Encoded {
+                        Integer value;
+                        boolean valid;
+                        public Integer getValue() { return value; }
+                        public void setValid(Boolean valid) { this.valid = valid; }
+                    }
+                    public static boolean check(Integer value) {
+                        Encoded encoded = new Encoded();
+                        encoded.value = value;
+                        %s
+                        return encoded.valid;
+                    }
+                }
+                """.formatted(body(domain, "Validate")));
+        assertEquals(0, ToolProvider.getSystemJavaCompiler().run(null, null, null,
+                "-classpath", System.getProperty("java.class.path"), "-d", root.toString(), fixture.toString()));
+        try (var loader = new URLClassLoader(new java.net.URL[]{root.toUri().toURL()}, getClass().getClassLoader())) {
+            var check = loader.loadClass("EncodedDateFixture").getMethod("check", Integer.class);
+            for (int valid : new int[]{10101, 20000229, 20241231, 99991231}) {
+                assertEquals(Integer.toString(valid), true, check.invoke(null, valid));
+            }
+            for (int invalid : new int[]{0, 101, 19000229, 20240230, 20241301, 100000101}) {
+                assertEquals(Integer.toString(invalid), false, check.invoke(null, invalid));
+            }
+            assertEquals(false, check.invoke(null, (Object) null));
         }
     }
 
