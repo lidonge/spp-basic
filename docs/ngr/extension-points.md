@@ -133,3 +133,16 @@ Full `mvn install` (JDK 25); native difftests 0 diff + spptests for Petstore, ba
 GENAPP, OPEX; Spring Boot H2 + TypeScript parity unchanged; `git diff -- '*.spp'` empty; no new
 `Proxy.newProxyInstance|Method.invoke|getDeclaredField|META-INF/spp` in code your slice touched. Report
 `appframe/src/main` LOC change. Merge order: C0 → S5 → S4 → S3 → S1 → S2 → S6 → S8 → S7.
+
+## 6. S2 handoff (from S7, 12-12)
+
+* `MustacheClassWriter.genClassFile` post-processes the rendered `scenarioservice.mustache` text through
+  `lang/.../emit/native_/AppWiringEmit.addInjectedConstructor`, which adds a constructor-injected overload
+  (`SimpleX(final Callee a, ...)`) next to the container no-arg constructor. Reason: the vendored mustache treats any
+  non-null value (including `false`) as true and the field loop shadows `{{name}}`, so a template-only constructor
+  was not possible. It is a stopgap: when S2 restructures `scenarioservice.mustache` / lands `TxEmit`, emit the
+  constructor there, delete the post-processing hook, and delete the no-arg constructor (it only serves the container).
+* `<App>Application` (S7, `AppWiringEmit.emit`) constructs every service in call-graph order through that constructor
+  and serves routes via `HttpRouteServer` (appframe, replaces `GeneratedWebServer`, which reflects over requests and
+  reads the catalog and is therefore deleted, not retained; section 4 above is amended accordingly).
+  Start-up currently stops at `DefaultTransactionManager` (`PERSISTENCE_REPOSITORY_REQUIRED`) until S1-S3 land.
