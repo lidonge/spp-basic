@@ -124,7 +124,7 @@ public class GeneratorUtil {
 
         }
         try {
-            for (String problem : com.servpp.generator.openapi.application.NativeApplicationEmit.emit(
+            for (String problem : com.servpp.lang.emit.native_.AppWiringEmit.emit(
                     project, deployedServices, javaOutputDirectory, basePackage))
                 new org.apache.maven.plugin.logging.SystemStreamLog().warn(problem);
         } catch (IOException failure) {
