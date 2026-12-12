@@ -1496,12 +1496,13 @@ public class SppDomain {
         // environment's one service, whose stores are validated in the environment plan.
         boolean quantumSettlementService = "UNIFIED_SERVICE".equals(ruleBlock.getDeploymentQuantumSystem())
                 && ruleBlock.getAppQuantumStoreAdapters().stream()
-                    .allMatch(adapter -> "quantumService".equals(adapter.getAdapterName()))
+                    .allMatch(adapter -> isUnifiedSettlementStore(adapter.getAdapterName()))
                 // A closed-module store with a cross-domain system (TCC on DTM) settles the boundary the same way.
                 || !ruleBlock.getAppQuantumStoreAdapters().isEmpty()
                 && ruleBlock.getAppQuantumStoreAdapters().stream().allMatch(adapter -> com.servpp.lang.spi.QuantumStoreCapability
                         .find(adapter.getAdapterName()).filter(capability -> capability.settlementService()
-                                && Objects.equals(capability.quantumSystem(), ruleBlock.getDeploymentQuantumSystem()))
+                                && (Objects.equals(capability.quantumSystem(), ruleBlock.getDeploymentQuantumSystem())
+                                    || (capability.requiresSaga() && ruleBlock.getDeploymentQuantumSystem() == null)))
                         .isPresent());
         for (var unit : mapsOfClass.values()) {
             if (!(unit instanceof SppScenario scene)) continue;
@@ -2630,19 +2631,25 @@ public class SppDomain {
         }
     }
 
+    private static boolean isUnifiedSettlementStore(String adapterName) {
+        return "quantumService".equals(adapterName) || com.servpp.lang.spi.QuantumStoreCapability.find(adapterName)
+                .map(capability -> "UNIFIED_SERVICE".equals(capability.quantumSystem())).orElse(false);
+    }
+
     private void validateQuantumDefinitions(AppQuantumStoreAdapter adapter, List<String> errors) {
         for (String attributeId : adapter.getDuplicateQuantumDefinitionAttributeIds()) {
             errors.add("PHY quantum store adapter " + adapter.getName()
                     + " declares duplicate quantum definition " + attributeId + ".");
         }
-        if (!"quantumService".equals(adapter.getAdapterName())) {
+        if (!isUnifiedSettlementStore(adapter.getAdapterName())) {
             if (!adapter.getQuantumDefinitions().isEmpty()) {
                 errors.add("PHY quantum store adapter " + adapter.getName()
-                        + " declares quantum definitions, but they are only supported by quantumService.");
+                        + " declares quantum definitions, but they are only supported by settlement service adapters.");
             }
             return;
         }
-        Optional<String> protocol = quantumServiceProtocolForStaticValidation(adapter);
+        Optional<String> protocol = "quantumService".equals(adapter.getAdapterName())
+                ? quantumServiceProtocolForStaticValidation(adapter) : Optional.of("LOGICAL_QSERVICE");
         if (protocol.isEmpty()) {
             return;
         }
@@ -2681,7 +2688,7 @@ public class SppDomain {
         for (String attributeId : expectedAttributeIds) {
             if (!definedAttributeIds.contains(attributeId)) {
                 errors.add("PHY quantum store adapter " + adapter.getName()
-                        + " quantumService must define number bounds for APP quantum attribute "
+                        + " " + adapter.getAdapterName() + " must define number bounds for APP quantum attribute "
                         + attributeId + ".");
             }
         }
