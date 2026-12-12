@@ -709,6 +709,12 @@ public class SppService extends SppClass{
         return DistEmit.getTccLifecycleRuleMethods(this);
     }
 
+    public String getTechnicalFrameMembers() { return com.servpp.lang.emit.native_.InterceptEmit.frameMembers(this); }
+    public String getTechnicalScenarioOpen() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioOpen(this); }
+    public String getTechnicalScenarioClose() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioClose(this); }
+    public String getTechnicalAtomicBodyEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicBodyEntry(this); }
+    public String getTechnicalAtomicExecuteEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicExecuteEntry(this); }
+
     public String getTccReservationRuleMethods() {
         return DistEmit.getTccReservationRuleMethods(this);
     }

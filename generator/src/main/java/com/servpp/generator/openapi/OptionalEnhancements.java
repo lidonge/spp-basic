@@ -2,7 +2,6 @@ package com.servpp.generator.openapi;
 
 import com.servpp.lang.models.SppDomain;
 import com.servpp.service.idempotency.BusinessIdempotencyManager;
-import com.servpp.service.technical.SystemTechnicalServiceProvider;
 import com.servpp.service.technical.TechnicalService;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -49,8 +48,7 @@ final class OptionalEnhancements {
                 warnings.add(warning(domain, "requestIdempotencyAdapter", "the optional memory store is ignored; no request store is provisioned"));
             }
         }
-        if (rules.isSystemServiceEnabled("partialUpdate")
-                && !ServiceLoader.load(SystemTechnicalServiceProvider.class, loader).iterator().hasNext()) {
+        if (rules.isSystemServiceEnabled("partialUpdate")) {
             warnings.add(warning(domain, "partialUpdate", "automatic partial updates are unavailable; basic full-fact updates and revision checks remain; explicit custom bindings are unchanged"));
         }
         for (String name : omittedServices(domain)) {

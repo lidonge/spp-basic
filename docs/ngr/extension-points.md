@@ -144,3 +144,12 @@ Full `mvn install` (JDK 25); native difftests 0 diff + spptests for Petstore, ba
 GENAPP, OPEX; Spring Boot H2 + TypeScript parity unchanged; `git diff -- '*.spp'` empty; no new
 `Proxy.newProxyInstance|Method.invoke|getDeclaredField|META-INF/spp` in code your slice touched. Report
 `appframe/src/main` LOC change. Merge order: C0 → S5 → S4 → S3 → S1 → S2 → S6 → S8 → S7.
+
+## 6. S5 notes (interception)
+
+* Interception is emitted by `InterceptEmit`: bound technical services are `new`-ed in the generated class, hooks are constant
+  arrays in a `TechnicalFrame`; unbound services emit nothing, except an unbound ATOMIC_UPDATE service, which keeps the
+  per-invocation `UpdateFieldPlans.invoke` fence (an outer service's field plan never applies to it), in every domain.
+* The `partialUpdate` warning (`SPP_OPTIONAL_ENHANCEMENT_UNAVAILABLE ... partialUpdate`) now shows whenever the system
+  service is enabled: the runtime `SystemTechnicalServiceProvider` ServiceLoader hook is gone, so no provider can attach at runtime.
+* An absent custom technical class is now a compile error of the generated code (was a startup failure).

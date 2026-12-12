@@ -27,7 +27,7 @@ public final class UpdateFieldPlans {
             throw new IllegalStateException("UPDATE_FIELDS_CONFLICT");
     }
 
-    static <T> T invoke(Supplier<T> action) {
+    public static <T> T invoke(Supplier<T> action) {
         var previous = CURRENT.get(); CURRENT.set(new IdentityHashMap<>());
         try { return action.get(); }
         finally { if (previous == null) CURRENT.remove(); else CURRENT.set(previous); }

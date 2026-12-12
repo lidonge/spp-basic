@@ -37,9 +37,10 @@ public class TechnicalServicesTest {
         for (String name : List.of("Compute", "FindBuyer", "Preview")) {
             var service = (SppService)domain.getSppClass(name);
             assertNotNull(name, service); assertEquals(3, service.getTechnicalBindings().size());
-            assertTrue(service.getGeneratedServiceKindMethods().contains("getTechnicalInterceptors"));
+            assertTrue(service.getTechnicalFrameMembers().contains("new com.servpp.service.technical.TechnicalFrame("));
+            assertTrue(service.getTechnicalFrameMembers().contains("new com.servpp.service.technical.InvocationTraceService()"));
         }
-        assertTrue(((SppService)domain.getSppClass("Preview")).getScenarioBodyJava().contains("executeWithTechnicalInterceptors"));
+        assertTrue(((SppService)domain.getSppClass("Preview")).getScenarioBodyJava().contains("$sppTechnical.invoke(getName(), GeneratedServiceKind.SCENARIO"));
     }
     @Test public void sceneAndExplicitMatchingDoNotIncludeOtherServices() throws Exception {
         var domain = compile("technical services { trace; } intercept scenarios { before: trace; } intercept compute { after: trace; }",
@@ -74,7 +75,12 @@ public class TechnicalServicesTest {
     }
     @Test public void unconfiguredServicesRemainCompatible() throws Exception {
         var domain = compile("", ""); assertEquals(List.of(), domain.validateAppDeclarations());
-        assertFalse(((SppService)domain.getSppClass("Compute")).getGeneratedServiceKindMethods().contains("getTechnicalInterceptors"));
-        assertFalse(((SppService)domain.getSppClass("Preview")).getScenarioBodyJava().contains("executeWithTechnicalInterceptors"));
+        for (String name : List.of("Compute", "Preview")) {
+            var service = (SppService)domain.getSppClass(name);
+            assertEquals("", service.getTechnicalFrameMembers()); assertEquals("", service.getTechnicalAtomicBodyEntry());
+            assertEquals("", service.getTechnicalAtomicExecuteEntry()); assertEquals("{", service.getTechnicalScenarioOpen());
+            assertEquals("", service.getTechnicalScenarioClose());
+        }
+        assertFalse(((SppService)domain.getSppClass("Preview")).getScenarioBodyJava().contains("$sppTechnical"));
     }
 }

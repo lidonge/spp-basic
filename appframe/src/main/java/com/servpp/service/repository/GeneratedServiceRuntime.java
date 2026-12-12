@@ -249,7 +249,7 @@ public class GeneratedServiceRuntime {
         decorated = decorateTccReservations(decorated);
         decorated = serviceDecorator.apply(decorated);
         decorated = exampleFaultsEnabled ? com.servpp.service.runtime.ExampleServiceFaults.decorate(decorated) : decorated;
-        return com.servpp.service.technical.ServiceInterceptors.decorate(decorated);
+        return decorated;
     }
 
     private Service decorateRepositoryHydration(Service service) {

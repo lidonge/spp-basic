@@ -133,7 +133,7 @@ public final class RemoteServiceProxy {
                         "requiresPhysicalBackendBinding", "requiresIdempotencyKey",
                         "getIdempotencyKeyFieldName", "hasIdempotencyKeyField",
                         "getServiceParameterNames",
-                        "getGeneratedServiceKind", "getQuantumAttributeIds", "getTechnicalInterceptors",
+                        "getGeneratedServiceKind", "getQuantumAttributeIds",
                         "isUpdateEntry", "isIrreversibleExternal", "isSystemIdempotencyEnabled", "isSystemDuplicateGuardEnabled",
                         "getDeclaredIdempotencyKeyPaths", "getDuplicateWindow",
                         "getDeclaredIdempotencyFactsPath", "getDeclaredIdempotencyFactsPaths" -> true;

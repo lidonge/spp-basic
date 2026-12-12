@@ -25,7 +25,7 @@ import {{basePackage}}.{{domainName}}.model.{{type.name}};{{/type.type}}
 
 public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{tccLifecycleInterface}}{{compensationInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}{{hostedPushInterface}}, com.servpp.service.trace.TraceSite.Provider {
 {{traceMetadataJava}}
-{{scheduleMethods}}
+{{technicalFrameMembers}}{{scheduleMethods}}
 {{hostedPushBindingMethod}}
 {{playCodeTables}}
     {{#requestSuffix}}//private {{name}}{{requestSuffix}} arg;{{/requestSuffix}}
@@ -36,19 +36,23 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
     @Autowired
     private {{defaultPersistenceClass.name}}Mapper mapper{{defaultPersistenceClass.name}};{{/defaultPersistenceClass}}
 
+    private static final String $SPP_NAME = "{{deploymentServiceName}}";
+    private static final String $SPP_RESOURCE = "{{transactionResourceIdLiteral}}";
+    private static final TransactionMode $SPP_MODE = TransactionMode.{{transactionModeName}};
+
     @Override
     public String getName() {
-        return "{{deploymentServiceName}}";
+        return $SPP_NAME;
     }
 
     @Override
     public String getTransactionResourceId() {
-        return "{{transactionResourceIdLiteral}}";
+        return $SPP_RESOURCE;
     }
 
     @Override
     public TransactionMode getTransactionMode() {
-        return TransactionMode.{{transactionModeName}};
+        return $SPP_MODE;
     }
 
 {{quantumConservationParticipantMethod}}
@@ -65,7 +69,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 {{localDelegateMetadataMethod}}
     @Override
 	public void {{funcName}}({{parameterSignatureJava}}){
-        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
+{{technicalAtomicBodyEntry}}        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
         try (var $sppTrace = com.servpp.service.trace.ExecutionTrace.enter(sppTraceSite(),
                 new Object[]{ {{parameterNamesJava}} })) {
         try {
@@ -97,7 +101,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 {{straightCalculateMethod}}
     @Override
     public Object execute(Object... params) {
-        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
+{{technicalAtomicExecuteEntry}}        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
         {{#requestSuffix}}{{name}}{{requestSuffix}} arg = ({{name}}{{requestSuffix}}) params[params.length - 1];
         GeneratedRoleIdentityContextBinder.attach(arg);
 {{#entryExecution}}
