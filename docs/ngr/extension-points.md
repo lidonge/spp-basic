@@ -183,6 +183,14 @@ snapshot payload" check (needs APP queryService reference-only mode).
   same members) and add the `DataSource`/store parameters next to the callees.
 * `<App>Application` (`AppWiringEmit.emit`) constructs every service in call-graph order through those constructors
   and serves typed routes via `HttpRouteServer` (appframe; `GeneratedWebServer` is deleted, section 4).
+* Entry point (ngr/web-entry): `<App>Application.main` is the process entry. The generator records it as
+  `application.<i>.mainClass` in `META-INF/spp/applications.properties`; spp-distributed deploy-gen sets the
+  container `SPP_MAIN_CLASS` per application from it (the image ENTRYPOINT runs `$SPP_MAIN_CLASS`).
+* Web extensions: APP `web { extension "a.b.Endpoints"; }` lists `WebServerExtension` classes (explicit APP key, no
+  `ServiceLoader`, no reflection). `serve()` emits `server.register(new a.b.Endpoints());` per declared class (deduped
+  over the application's domains, declaration order) before `server.start()`; a class that does not implement the
+  interface fails the compile of the generated application. spp-distributed's `DistributedWebEndpoints`
+  (`/spp/atomic`, `/spp/deployment`) is declared this way.
 * Transitional, removed by S7 at the end: `<App>Application(DataSources, UnaryOperator<Service> deploy)` hands each
   constructed service to `deploy` before passing it to its callers, so the generic runtime can still decorate it
   (`LocalGeneratedServiceRuntime.deploy`) while S1-S5 replace those decorations with emitted code; identity otherwise.

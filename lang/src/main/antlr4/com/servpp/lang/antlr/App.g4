@@ -291,7 +291,7 @@ localParticipantBinding
 web
     : 'web' '{' webEntry* '}'
     ;
-webEntry : Identifier Identifier ';';
+webEntry : Identifier (Identifier | StringLiteral) ';';
 
 examples
     : 'examples' '{' exampleRun* '}'

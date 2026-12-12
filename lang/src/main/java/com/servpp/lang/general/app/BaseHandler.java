@@ -554,7 +554,14 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     @Override public void enterWeb(AppParser.WebContext ctx) {}
     @Override public void exitWeb(AppParser.WebContext ctx) {}
     @Override public void enterWebEntry(AppParser.WebEntryContext ctx) {
-        String action = ctx.Identifier(0).getText(), name = ctx.Identifier(1).getText();
+        String action = ctx.Identifier(0).getText();
+        if (ctx.StringLiteral() != null) {
+            // web { extension "a.b.WebEndpoints"; }: an endpoint class the generated application registers by a typed call.
+            if ("extension".equals(action)) getCurrentRuleBlock().getWebExtensionClasses().add(normalizeConfigValue(ctx.StringLiteral().getText()));
+            else getCurrentRuleBlock().getInvalidWebActions().add(action);
+            return;
+        }
+        String name = ctx.Identifier(1).getText();
         if ("expose".equals(action)) getCurrentRuleBlock().getWebServiceNames().add(name);
         else if ("start".equals(action)) getCurrentRuleBlock().getWebStartupNames().add(name);
         else getCurrentRuleBlock().getInvalidWebActions().add(action);

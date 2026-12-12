@@ -48,6 +48,8 @@ public final class HttpRouteServer implements AutoCloseable {
     public static Object enter(Service service, Object request) {
         return GeneratedServiceEntry.dispatch(service, () -> service.execute(request));
     }
+    /** Adds the endpoints of an APP-declared web extension; the generated application calls this, typed, before {@link #start()}. */
+    public void register(com.servpp.service.extension.WebServerExtension extension) { extension.register(server, mapper); }
     public void start() { server.start(); }
     public void markReady() { ready = true; }
     public int port() { return server.getAddress().getPort(); }
