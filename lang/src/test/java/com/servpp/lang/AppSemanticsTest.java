@@ -4728,17 +4728,6 @@ tables entities { table CUSTOMER_T(Customer) { primarykey(Customer.customerId); 
         assertTrue(valid.validateRemoteCompensationDeclarations().isEmpty());
         assertEquals(List.of("releasePricing"), reservePricing.getRemoteCompensationServiceNames());
         assertTrue(reservePricing.getCompensationServiceNames().isEmpty());
-        SppService reservePricingService = (SppService) valid.getSppClass("ReservePricing");
-        assertTrue(reservePricingService.getRemoteCompensationImports()
-                .contains("RemoteCompensationRuleProvider"));
-        assertEquals(", RemoteCompensationRuleProvider",
-                reservePricingService.getRemoteCompensationInterface());
-        assertTrue(reservePricingService.getRemoteCompensationServiceNamesMethod()
-                .contains("return List.of(\"releasePricing\")"));
-        assertFalse(reservePricingService.getRemoteCompensationImports()
-                .contains("com.servpp.service.transaction.CompensationRuleProvider"));
-        assertEquals("", reservePricingService.getCompensationInterface());
-        assertEquals("", reservePricingService.getCompensationServiceNamesMethod());
 
         SppDomain invalid = compileDomain("""
                 domain pricing;

@@ -219,6 +219,17 @@ public class LocalGeneratedServiceRuntime {
         return rememberGeneratedService(generatedServiceRuntime.registerFromProperties(services, resourceName, serviceName));
     }
 
+    /**
+     * Transitional (NGR S7): decorates and registers a service the generated {@code <App>Application} constructed
+     * (its {@code deploy} operator); deleted with this runtime.
+     */
+    public Service deploy(Service service) {
+        install();
+        loadDefaultAppDdlCatalogIfPresent();
+        loadDefaultRoleParticipantPlansIfPresent();
+        return rememberGeneratedService(generatedServiceRuntime.register(DefaultServiceContainer.getInstance(), service));
+    }
+
     public Service registerGeneratedService(String resourceName, String serviceName) {
         return registerGeneratedService(DefaultServiceContainer.getInstance(), resourceName, serviceName);
     }

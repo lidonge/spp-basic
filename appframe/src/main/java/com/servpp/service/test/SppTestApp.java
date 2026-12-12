@@ -48,11 +48,23 @@ public final class SppTestApp implements AutoCloseable {
                 runtime.loadPhysicalRuntimeCatalog("/META-INF/spp/physical.properties");
                 runtime.registerGeneratedServices("/META-INF/spp/services.properties");
             }
+            installGeneratedCatalogs();
         } catch (RuntimeException | Error failure) {
             cleanup();
             throw failure;
         }
         this.deployedDomains = deployed;
+    }
+
+    /** Interim spptest host: installs the typed catalogs the compiler listed (S8's test facade replaces this with direct calls). */
+    public static void installGeneratedCatalogs() {
+        try (var input = SppTestApp.class.getResourceAsStream("/META-INF/spp/catalogs.txt")) {
+            if (input == null) return;
+            for (String name : new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).split("\\R")) {
+                if (name.isBlank()) continue;
+                ((com.servpp.service.interfaces.GeneratedCatalog) Class.forName(name.trim()).getConstructor().newInstance()).install();
+            }
+        } catch (IOException | ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
     }
 
     public static SppTestApp start(String domain, String application, String urlProperty) {

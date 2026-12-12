@@ -116,7 +116,7 @@ Per-request data handling (allowed): numeric/date/text/JSON functions, the `Loca
 See `lang/src/main/java/com/servpp/lang/emit/native_/package-info.java`. One emitted class per application:
 builds the PHY `DataSource` (pooled: `PooledJdbcConnections` / `DriverManagerJdbcDataSource` with PHY values as
 literals), constructs spp.lib stores, constructs every service in dependency order passing callees and bound
-technical services through constructors, registers HTTP routes on `GeneratedWebServer`, and runs the emitted
+technical services through constructors, registers typed HTTP routes on `HttpRouteServer`, and runs the emitted
 `schema.sql`. Until S7 lands, slices keep the existing service constructors working (the old container may still
 construct services); new constructor parameters must also be reachable by the old construction path or be added by
 S7 — say which in your PR.
@@ -134,7 +134,8 @@ S7 — say which in your PR.
 * Per-request helpers: `numeric/*`, `SppText`, `SppDates`, `BusinessChecks` (result recording only),
   `TransactionOutcomes`/`ScenarioCommitEvidence` (evidence recording), `trace/*` data collection,
   `BusinessTransactionRejection` and the other rejection exception types.
-* OSS adapters: `server/GeneratedWebServer` (JDK HttpServer), JDK HttpClient adapters, Seata/DTM clients.
+* OSS adapters: `runtime/HttpRouteServer` (thin JDK HttpServer adapter over the typed routes the generated
+  `<App>Application` builds; `GeneratedWebServer` is deleted, not retained), JDK HttpClient adapters, Seata/DTM clients.
 
 Everything else in `appframe/src/main` is generic layer to delete (baseline 82,859 lines; target ~7,000).
 
@@ -153,3 +154,69 @@ GENAPP, OPEX; Spring Boot H2 + TypeScript parity unchanged; `git diff -- '*.spp'
 * The `partialUpdate` warning (`SPP_OPTIONAL_ENHANCEMENT_UNAVAILABLE ... partialUpdate`) now shows whenever the system
   service is enabled: the runtime `SystemTechnicalServiceProvider` ServiceLoader hook is gone, so no provider can attach at runtime.
 * An absent custom technical class is now a compile error of the generated code (was a startup failure).
+
+## 7. Service construction and wiring (S7, 12-12)
+
+* Generated services have exactly one constructor. A scenario's callees and an atomic service's calculate callees are
+  `private final` fields set by it (`{{injectedConstructorJava}}` in `scenarioservice.mustache`,
+  `{{calculationCalleesJava}}` in `service.mustache`, both `AppWiringEmit`). There is no no-arg container constructor
+  and no `DefaultServiceContainer.getInstance()` lookup in generated code; calculate -> calculate calls go through the
+  injected field (`NumericJavaRenderer`). Scenario call sites are plain blocks (no `DomainServiceRouter.atCallSite`).
+  S2: when `TxEmit` restructures `scenarioservice.mustache`, keep the `{{injectedConstructorJava}}` hook (or emit the
+  same members) and add the `DataSource`/store parameters next to the callees.
+* `<App>Application` (`AppWiringEmit.emit`) constructs every service in call-graph order through those constructors
+  and serves typed routes via `HttpRouteServer` (appframe; `GeneratedWebServer` is deleted, section 4).
+* Transitional, removed by S7 at the end: `<App>Application(DataSources, UnaryOperator<Service> deploy)` hands each
+  constructed service to `deploy` before passing it to its callers, so the generic runtime can still decorate it
+  (`LocalGeneratedServiceRuntime.deploy`) while S1-S5 replace those decorations with emitted code; identity otherwise.
+  The old runtime builds services through `DefaultServiceContainer.construct` (callees from the container, in
+  constructor-dependency order). Both go away with the runtime.
+* Start-up of the plain `<App>Application` (identity `deploy`) currently stops at `DefaultTransactionManager`
+  (`PERSISTENCE_REPOSITORY_REQUIRED`) until S1-S3 land; outside callers (benches, acceptance tests, the S8 facade)
+  move onto it then.
+
+## 8. S7 compile-time deployment and catalogs (S7a, 12-12)
+
+* `generator/.../deploy/DeploymentCompiler` + `DeploymentContracts` (moved out of appframe) check the APP deployment contract
+  at generation time (same diagnostic codes, now a `MojoFailureException`), detect shared-resource conflicts between the
+  domains of an application, pick per-domain or unified quantum stores and unify quantum definitions. The result is the
+  nested `Deployment` constants class inside `<App>Application` (environment, transaction mode/resource, quantum system and
+  resource, entry domain, domains, per-domain store names/attributes, unified `QuantumDefinition`s).
+* Typed catalogs per domain, emitted into `<base>.<domain>.catalog`: `<Domain>Replies` (reply formats, translations,
+  presentation patterns, one method per scenario; replaces `constants.properties` + `ReplyPresentation` catalog reads),
+  `<Domain>Interface` (typed `InterfaceCatalog` constant + `register()`; replaces `interface.properties`),
+  `<Domain>Prefabs` (`install()`; replaces `prefabs.properties`). String business constants with APP translations are
+  emitted at the use site as a switch over `InternationalizedConstants.locale()` (no `stringValue`, no bundle).
+* `HttpRouteServer.Route` carries the generated `ReplyPresenter`. `ReplyPresentation` is now only a registry that
+  `<Domain>Interface.register()` fills; hosts that do not use `<App>Application` (the S8 test facade) must call
+  `<Domain>Interface.register()` and `<Domain>Prefabs.install()` of the domains they run.
+* `calcs/*.calc`, `pools/*.pool`, `push-groups.json`, `prefabs/*.prefab` remain deploy payloads for QService tooling;
+  no runtime code reads them.
+
+## 9. S6 design: saga log in emitted code (implement when S2's `LocalTx` scenario structure lands)
+
+Owner decision 12-12: the Community native target is single-process. Remote/async scopes, TCC and APP `compensate(...)`
+rules are rejected at generation time (`DistEmit.communityDiagnostics`, generator throws for non-local services);
+Enterprise regenerates them later. What stays is the PHY `saga <resource>` binding, which bank-deposit uses.
+
+Today a SAGA-mode service calls `SagaExecutionContext.execute(getName(), () -> {...})` and `SagaLogManager.appendCurrentTrace(
+name, status, message)`; the runtime decides the log shape. Target, emitted per service whose transaction mode is SAGA
+(constants fixed at generation time, no reflection, no `SagaTransactionCallProvider` metadata):
+
+```
+try (LocalTx tx = LocalTx.begin(dataSource)) {            // S2's boundary
+    SagaLogs.append(tx, "<Service>", "STARTED", ...);     // insert into the saga log table, same tx
+    ...body...
+    SagaLogs.append(tx, "<Service>", "SUCCEEDED", ...);
+    tx.commit();
+} catch (RuntimeException | Error failure) {
+    SagaLogs.appendDetached("<Service>", "FAILED", message(failure));   // own connection, survives rollback
+    throw failure;
+}
+```
+
+* The log row shape and status strings are copied verbatim from `SagaExecutionContext` / `SagaLogManager`
+  (`JdbcSagaLogStore` keeps its table layout, retained K API). Gate: bank-deposit saga-log rows identical (0 diff).
+* The names in `getSagaTransactionCallServiceNames()` (callees inside a transaction block) become the emitted list
+  of per-callee log lines inside the block, in source order.
+* No compensation calls are emitted in Community (rolled-back local transaction plus reverse quantum transfers).

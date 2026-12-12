@@ -629,11 +629,6 @@
       "bytes": 2339
     },
     {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/GeneratedWebServer.java",
-      "sha256": "63d674af754a6173f2eae29cd19a84cc77f2a7dc43ae44b4bc0b318d7d22125d",
-      "bytes": 14303
-    },
-    {
       "path": "appframe/src/main/java/com/servpp/service/runtime/HttpJsonRemoteServiceAdapter.java",
       "sha256": "ea79687d06fad1a3c070764a2a9160eb64f39da3c5b2d9d89a6d017295065156",
       "bytes": 10823

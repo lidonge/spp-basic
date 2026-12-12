@@ -4,7 +4,6 @@ import com.servpp.service.trace.ExecutionTrace;
 import com.servpp.service.trace.SppTrace;
 import com.servpp.service.trace.TraceDiff;
 import com.servpp.service.runtime.DomainServiceRouter;
-import com.servpp.service.runtime.GeneratedWebServer;
 import com.servpp.petdemo.generated.petshop.model.ReceiveShopStockRequest;
 import com.servpp.service.test.SppTestFailure;
 import com.servpp.service.test.SppTestRun;

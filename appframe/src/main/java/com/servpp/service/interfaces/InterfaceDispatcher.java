@@ -80,8 +80,9 @@ public final class InterfaceDispatcher {
         Object request = request(operation, path, query, body);
         var outcome = executor.execute(operation.service(), request);
         if (!outcome.passed()) return error(catalog.statusOf(outcome.code()), outcome.code(), "Business rejection " + outcome.code());
-        ObjectNode tree = ReplyPresentation.apply(request.getClass(), operation.service(), locale, json.valueToTree(request));
-        return new Reply(200, operation.outputs().isEmpty() ? tree : ReplyPresentation.shape(tree, operation.outputs()));
+        ObjectNode facts = json.valueToTree(request);
+        ObjectNode tree = operation.presenter() == null ? facts : operation.presenter().apply(facts, locale);
+        return new Reply(200, operation.outputs().isEmpty() ? tree : ReplyRendering.shape(tree, operation.outputs()));
     }
 
     private Object request(InterfaceCatalog.Operation operation, Map<String, String> path, Map<String, String> query,
@@ -101,7 +102,7 @@ public final class InterfaceDispatcher {
                     case "generate" -> json.getNodeFactory().textNode(java.util.UUID.randomUUID().toString());
                     default -> wire(body, input.name());
                 };
-                if (value != null && !value.isNull()) set(patch, ReplyPresentation.property(known, input.participant()) + "." + input.field(), value);
+                if (value != null && !value.isNull()) set(patch, ReplyRendering.property(known, input.participant()) + "." + input.field(), value);
             }
             try {
                 return json.readerForUpdating(request).readValue(patch);

@@ -26,8 +26,12 @@ public final class GeneratedApp {
     /** Deploy the generated application {@code applicationName}. */
     public GeneratedApp install(String applicationName) {
         GeneratedApplicationDeployment.install(runtime, applicationName);
+        SppTestApp.installGeneratedCatalogs();
         return this;
     }
+
+    /** Transitional (S7, extension-points section 7): decorate a service the generated Application constructed. */
+    public com.servpp.service.Service deploy(com.servpp.service.Service service) { return runtime.deploy(service); }
 
     /** Drop every deployed service (between test cases). */
     public static void reset() { com.servpp.service.server.DefaultServiceContainer.getInstance().clear(); }

@@ -12,12 +12,10 @@ import com.servpp.service.runtime.GeneratedRoleIdentityContextBinder;
 import com.servpp.service.runtime.GeneratedServiceKind;
 import com.servpp.service.runtime.GeneratedServiceKindProvider;
 import com.servpp.service.runtime.ScopeMetadataProvider;
-import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.SagaLogManager;
 import com.servpp.service.transaction.SagaExecutionContext;
 import com.servpp.service.transaction.TransactionMode;
 import {{basePackage}}.{{domainName}}.handler.{{name}};
-{{compensationImports}}
 {{sagaTransactionCallImports}}
 {{responseHeaderImports}}
 {{#requestSuffix}}import {{basePackage}}.{{domainName}}.model.{{name}}{{requestSuffix}};{{/requestSuffix}}
@@ -31,13 +29,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
 {{traceMetadataJava}}
 {{technicalFrameMembers}}    {{#responseSuffix}}private {{name}}{{responseSuffix}} ret;{{/responseSuffix}}
     {{^responseSuffix}}{{#returns.sppLocalVarList}}private {{javaType}}{{toArrayString}} ret;{{/returns.sppLocalVarList}}{{/responseSuffix}}
-    public Simple{{name}}() {
-    	{{#sppFieldList}}
-            {{#type.name}}
-            this.{{name}} = ({{type.name}})DefaultServiceContainer.getInstance().getService("{{domainName}}", "{{name}}");
-            {{/type.name}}
-    	{{/sppFieldList}}
-    }
+{{injectedConstructorJava}}
 
 {{straightScenarioMembers}}
     private void {{funcName}}({{parameterSignatureJava}}){
@@ -62,7 +54,6 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
         return $SPP_MODE;
     }
 
-{{compensationServiceNamesMethod}}
 {{sagaTransactionCallMethods}}
 {{generatedServiceKindMethods}}
 {{scopeMetadataMethods}}

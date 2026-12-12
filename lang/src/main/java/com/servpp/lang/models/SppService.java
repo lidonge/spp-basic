@@ -640,6 +640,11 @@ public class SppService extends SppClass{
     public final StringBuilder straightMembers = new StringBuilder();
     public int straightSequence;
 
+    /** Callee fields and the constructor the generated application class wires them through (NGR S7). */
+    public String getInjectedConstructorJava() { return com.servpp.lang.emit.native_.AppWiringEmit.injectedConstructor(this); }
+    /** The calculate callees of a generated atomic service as constructor-injected final fields (NGR S7). */
+    public String getCalculationCalleesJava() { return com.servpp.lang.emit.native_.AppWiringEmit.calculationCallees(this); }
+
     /** Generated members of the scenario class for its straight-line transactions (empty when there are none). */
     public String getStraightScenarioMembers() {
         return TxEmit.getStraightScenarioMembers(this);
@@ -700,31 +705,11 @@ public class SppService extends SppClass{
 
 
 
-    public String getTccParticipantImports() {
-        return DistEmit.getTccParticipantImports(this);
-    }
-
-    public String getTccTransactionParticipantMethod() {
-        return DistEmit.getTccTransactionParticipantMethod(this);
-    }
-
-    public String getTccLifecycleInterface() {
-        return DistEmit.getTccLifecycleInterface(this);
-    }
-
-    public String getTccLifecycleRuleMethods() {
-        return DistEmit.getTccLifecycleRuleMethods(this);
-    }
-
     public String getTechnicalFrameMembers() { return com.servpp.lang.emit.native_.InterceptEmit.frameMembers(this); }
     public String getTechnicalScenarioOpen() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioOpen(this); }
     public String getTechnicalScenarioClose() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioClose(this); }
     public String getTechnicalAtomicBodyEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicBodyEntry(this); }
     public String getTechnicalAtomicExecuteEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicExecuteEntry(this); }
-
-    public String getTccReservationRuleMethods() {
-        return DistEmit.getTccReservationRuleMethods(this);
-    }
 
     public String getObjectSnapshotImports() {
         return RepoEmit.getObjectSnapshotImports(this);
@@ -766,26 +751,6 @@ public class SppService extends SppClass{
 
     public String getObjectSnapshotInterface() {
         return RepoEmit.getObjectSnapshotInterface(this);
-    }
-
-    public String getCompensationImports() {
-        return DistEmit.getCompensationImports(this);
-    }
-
-    public String getCompensationInterface() {
-        return DistEmit.getCompensationInterface(this);
-    }
-
-    public String getCompensationScenarioInterface() {
-        return DistEmit.getCompensationScenarioInterface(this);
-    }
-
-    public String getRemoteCompensationImports() {
-        return DistEmit.getRemoteCompensationImports(this);
-    }
-
-    public String getRemoteCompensationInterface() {
-        return DistEmit.getRemoteCompensationInterface(this);
     }
 
     public String getScenarioServiceInterfaces() {
@@ -957,14 +922,6 @@ public class SppService extends SppClass{
         return RepoEmit.blankKeyArgument(this, target);
     }
 
-    public String getCompensationServiceNamesMethod() {
-        return DistEmit.getCompensationServiceNamesMethod(this);
-    }
-
-    public String getRemoteCompensationServiceNamesMethod() {
-        return DistEmit.getRemoteCompensationServiceNamesMethod(this);
-    }
-
     public String getSagaTransactionCallImports() {
         return DistEmit.getSagaTransactionCallImports(this);
     }
@@ -1008,32 +965,12 @@ public class SppService extends SppClass{
         return TxEmit.getTransactionResourceIdLiteral(this);
     }
 
-    public boolean isTccService() {
-        return "TCC".equals(getTransactionModeName());
-    }
-
     public boolean hasObjectSnapshotRules() {
         return scopeItem != null && scopeItem.hasObjectSnapshotRules();
     }
 
     public boolean hasRepositoryHydrationRules() {
         return scopeItem != null && scopeItem.hasRepositoryHydrationRules();
-    }
-
-    public boolean hasTccLifecycleServices() {
-        return scopeItem != null && scopeItem.hasTccLifecycleServices();
-    }
-
-    public boolean hasTccReservationRules() {
-        return scopeItem != null && scopeItem.hasTccReservationRules();
-    }
-
-    public boolean hasCompensationServices() {
-        return scopeItem != null && scopeItem.hasCompensationServices();
-    }
-
-    public boolean hasRemoteCompensationServices() {
-        return scopeItem != null && scopeItem.hasRemoteCompensationServices();
     }
 
     public boolean hasWriteOperations() {

@@ -8,9 +8,4 @@ import com.servpp.service.transaction.TransactionalService;
 import {{type.packageName}}.{{type.name}};
 {{/serviceBody.sppLocalVarList}}
 public abstract class {{name}} extends SourceScenarioService implements Scenario, TransactionalService{
-    {{#sppFieldList}}
-    {{#type.name}}
-    protected {{type.name}} {{name}};
-    {{/type.name}}
-    {{/sppFieldList}}
 }
