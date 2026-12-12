@@ -9,9 +9,9 @@ public class ParticipantCollectionsTest {
     private record Item(BigDecimal key, BigDecimal balance) { }
 
     @Test public void optionalCollectionsStayAbsentAndTypedElementsAreRetained() {
-        assertNull(ParticipantCollections.array(null,String.class));
+        assertNull(ParticipantCollections.array((List<String>) null,String[]::new));
         assertNull(ParticipantCollections.list((String[])null));
-        assertArrayEquals(new String[]{"a","b"},(String[])ParticipantCollections.array(List.of("a","b"),String.class));
+        assertArrayEquals(new String[]{"a","b"},ParticipantCollections.array(List.of("a","b"),String[]::new));
     }
     @Test public void appendProducesIndependentSequencesForModelsAndParameters() {
         var original = List.of("a");
@@ -22,7 +22,7 @@ public class ParticipantCollectionsTest {
         assertThrows(IllegalArgumentException.class, () -> ParticipantCollections.append(original, null));
     }
     @Test public void primitiveCollectionsDoNotRequireBusinessBoxing() {
-        assertArrayEquals(new int[]{1,2},(int[])ParticipantCollections.array(List.of(1,2),int.class));
+        assertArrayEquals(new int[]{1,2},ParticipantCollections.intArray(List.of(1,2)));
         assertEquals(List.of(1,2),ParticipantCollections.<Integer>list(new int[]{1,2}));
     }
 

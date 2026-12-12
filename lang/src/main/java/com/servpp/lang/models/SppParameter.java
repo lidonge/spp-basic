@@ -157,12 +157,20 @@ public class SppParameter {
         return isParticipantCollection() ? "com.servpp.service.runtime.ParticipantCollections.list(" + value + ")" : arrayDimension == 1 && name.contains(".") ? modelCollectionArgument(value) : value;
     }
 
+    /** A typed array of a list-valued expression: {@code X[]::new} for references, a primitive copy otherwise (no reflection). */
+    public static String typedArray(String list, String element) {
+        return switch (element) {
+            case "long", "int", "double", "float", "short", "byte", "char", "boolean" ->
+                    "com.servpp.service.runtime.ParticipantCollections." + element + "Array(" + list + ")";
+            default -> "com.servpp.service.runtime.ParticipantCollections.array(" + list + ", " + element + "[]::new)";
+        };
+    }
+
     private String modelCollectionArgument(String getter) {
         String element = getJavaType();
         if (physicalJavaType == null && type != null && type.getBasePackage() != null
                 && type.getType() != null) { element = type.getPackageName() + "." + element; }
-        return "(" + element + "[]) com.servpp.service.runtime.ParticipantCollections.array("
-                + getter + ", " + element + ".class)";
+        return typedArray(getter, element);
     }
     @Override
     public String toString() {

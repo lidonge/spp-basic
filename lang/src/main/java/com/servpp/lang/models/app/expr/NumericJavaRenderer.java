@@ -67,7 +67,7 @@ public final class NumericJavaRenderer {
                 {
                     String element = reference.field.getJavaType().contains(".") ? reference.field.getJavaType()
                             : reference.field.getType().getPackageName() + "." + reference.field.getJavaType();
-                    return "(" + element + "[]) com.servpp.service.runtime.ParticipantCollections.array(" + value + ", " + element + ".class)";
+                    return com.servpp.lang.models.SppParameter.typedArray(value, element);
                 }
                 return value;
             }).toList();
@@ -608,7 +608,7 @@ public final class NumericJavaRenderer {
         }
         String arrayType = localType(resolve(target));
         String component = arrayType.substring(0, arrayType.length() - 2);
-        return referenceName(target) + " = (" + arrayType + ") " + COLLECTIONS + ".array(" + value + ", " + component + ".class)";
+        return referenceName(target) + " = " + com.servpp.lang.models.SppParameter.typedArray(value, component);
     }
 
     public String expression(IExpression expression) {
@@ -756,7 +756,7 @@ public final class NumericJavaRenderer {
                         && !reference.getValue().contains(".") && (modelCollection(right) || projected)) {
                     String arrayType=localType(resolve(reference));
                     String componentType=arrayType.substring(0,arrayType.length()-2);
-                    value="(" + arrayType + ") com.servpp.service.runtime.ParticipantCollections.array(" + value + ", " + componentType + ".class)";
+                    value=com.servpp.lang.models.SppParameter.typedArray(value, componentType);
                 }
                 if (!service.isDeclaredQuantumService() && right instanceof Reference && reference.getValue().contains(".") && resolve(reference) != null && resolve(reference).getArrayDimension() == 0
                         && resolve(reference).getType() instanceof SppClass && resolve(reference).getType().getType() != null) {

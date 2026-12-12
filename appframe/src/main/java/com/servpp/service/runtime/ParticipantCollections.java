@@ -1,7 +1,6 @@
 package com.servpp.service.runtime;
 
 import com.servpp.calc.RingList;
-import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -354,10 +353,56 @@ public final class ParticipantCollections {
         return ((Comparable<Object>) left).compareTo(right);
     }
 
-    public static Object array(List<?> values, Class<?> component) {
-        if (values == null) { return null; }
-        Object result = Array.newInstance(component, values.size());
-        for (int i=0; i<values.size(); i++) { Array.set(result,i,values.get(i)); }
+    /** A typed array of the list's elements (the generator passes {@code X[]::new}); null stays null. */
+    public static <T> T[] array(List<? extends T> values, java.util.function.IntFunction<T[]> make) {
+        return values == null ? null : values.toArray(make.apply(values.size()));
+    }
+    public static long[] longArray(List<?> values) {
+        if (values == null) return null;
+        long[] result = new long[values.size()];
+        for (int i = 0; i < result.length; i++) result[i] = (Long) values.get(i);
+        return result;
+    }
+    public static int[] intArray(List<?> values) {
+        if (values == null) return null;
+        int[] result = new int[values.size()];
+        for (int i = 0; i < result.length; i++) result[i] = (Integer) values.get(i);
+        return result;
+    }
+    public static double[] doubleArray(List<?> values) {
+        if (values == null) return null;
+        double[] result = new double[values.size()];
+        for (int i = 0; i < result.length; i++) result[i] = (Double) values.get(i);
+        return result;
+    }
+    public static float[] floatArray(List<?> values) {
+        if (values == null) return null;
+        float[] result = new float[values.size()];
+        for (int i = 0; i < result.length; i++) result[i] = (Float) values.get(i);
+        return result;
+    }
+    public static short[] shortArray(List<?> values) {
+        if (values == null) return null;
+        short[] result = new short[values.size()];
+        for (int i = 0; i < result.length; i++) result[i] = (Short) values.get(i);
+        return result;
+    }
+    public static byte[] byteArray(List<?> values) {
+        if (values == null) return null;
+        byte[] result = new byte[values.size()];
+        for (int i = 0; i < result.length; i++) result[i] = (Byte) values.get(i);
+        return result;
+    }
+    public static char[] charArray(List<?> values) {
+        if (values == null) return null;
+        char[] result = new char[values.size()];
+        for (int i = 0; i < result.length; i++) result[i] = (Character) values.get(i);
+        return result;
+    }
+    public static boolean[] booleanArray(List<?> values) {
+        if (values == null) return null;
+        boolean[] result = new boolean[values.size()];
+        for (int i = 0; i < result.length; i++) result[i] = (Boolean) values.get(i);
         return result;
     }
 }

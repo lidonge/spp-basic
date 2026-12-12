@@ -505,7 +505,7 @@ public final class RoleEmit {
                 root.add(new Prop(variable.getParticipantWireName(), variable.getType() instanceof com.servpp.lang.models.SppClass c ? c : null,
                         variable.getArrayDimension() != 0));
                 if (variable.getType() instanceof com.servpp.lang.models.SppClass roleClass && !performersByRole.isEmpty())
-                    sidecars(variable.getParticipantWireName(), roleClass, variable.getArrayDimension(), new java.util.LinkedHashSet<>(), performersByRole);
+                    sidecars(variable.getParticipantWireName(), roleClass, 0, new java.util.LinkedHashSet<>(), performersByRole); // as OpenApiGenerator: from dimension 0
             }
         }
 
