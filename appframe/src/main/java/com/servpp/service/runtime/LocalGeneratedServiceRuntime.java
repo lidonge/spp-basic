@@ -9634,6 +9634,11 @@ public class LocalGeneratedServiceRuntime {
             return service;
         }
         return TransactionParticipantProxy.decorate(service, participant -> {
+            // No physical backend is configured: the chained physical participant would resolve to nothing in every phase.
+            if (physicalRuntimeCatalog.backends().isEmpty()
+                    && ((TransactionalService) service).getTransactionMode() != TransactionMode.TCC) {
+                return participant;
+            }
             PhysicalBackendTransactionParticipant physicalParticipant =
                     new PhysicalBackendTransactionParticipant(participant.getResourceId(),
                             () -> resolveExecutablePhysicalBackend(service));
