@@ -16,9 +16,11 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | e471443e, c61a60b2, 2904cba8 | spring-parity scripts follow the S7b/S8 test shapes | 0 |
 | c21bee14 | S4 roles/reflection (ngr/s4 01d6ea1c) | -1,287 |
 | 4d74bc01, 548072c8 | S1 quantum straight-line (ngr/s1 8a0a9957) + QuantumFundingRuntimeTest (803420f7); epyc gate 20/0/3 | -934 |
+| cc50fd0b, 3e6f8f2d | S4 follow-up (5c7b041f, RoleAttachBindingTest replaces the 19 binder tests) + S1 prefabs (2729c4ea); epyc gate 20/0/3 | -11 |
+| 4ff83d76 | S3 stage 2 (ngr/s3 e0c9d469): emitted DDL/selects, 12 S3-1 tests restored in GeneratedRepositoryTablesTest | -415 |
 
-Pending order: S3 stage 2 (must restore the 12 S3-1 tests, see section 5 of extension-points.md), S2, final S7
-deletion together with S6's TCC/remote classes, then the spp-basic main merge (blocked on the S3-1 coverage gap).
+Pending order: S2, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
+release freeze).
 
 ## How a merge is done
 
@@ -35,8 +37,10 @@ deletion together with S6's TCC/remote classes, then the spp-basic main merge (b
    `~/sppj/work/ngr-gate-main`, then `~/sppj/ngr-gate.sh ~/sppj/work/ngr-gate-main ~/sppj/ngr-gate-out/<name>`
    (about 16 min). Baseline (main merge-base 77793081) is in `~/sppj/ngr-gate-baseline/`.
 
-## Gate workarounds to drop (A-414)
+## Downstream pins (A-414)
 
-`ngr-gate.sh` removes `spp/src/cardadapters` from the credit card native build, deletes `qservice-client/src/test` and
-patches `OpexV011HostedPushTest` construction in the spp-distributed workspace copy. Agent a4a27db26798f207e is fixing
-both repos; drop the workarounds when its branches land.
+NGR gate runs read `~/sppj/ngr-gate-baseline/inputs-ngr.kv`: spp-credit-card bcb986d (PR #5, cardadapters in
+spp/pro/src; not merged during the release freeze) and spp-distributed ngr-compat 090ef32 (ported to the NGR APIs).
+Baseline runs keep inputs.kv. The earlier workarounds (qservice-client test deletion, OpexV011HostedPushTest patch) are
+gone; previous script saved as `~/sppj/ngr-gate.sh.v2`.
+
