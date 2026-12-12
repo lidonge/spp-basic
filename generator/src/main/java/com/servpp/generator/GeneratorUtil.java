@@ -566,6 +566,8 @@ public class GeneratorUtil {
         openApiGenerator.createAppDdlProperties(ddlGenerator, javaGenRoot);
         openApiGenerator.createRoleParticipantProperties(sppDomain, javaGenRoot);
         openApiGenerator.createAppSemanticMigrationProperties(sppDomain, javaGenRoot);
+        for (String warning : com.servpp.lang.models.NativeReadinessDiagnostics.appMigrationWarnings(sppDomain))
+            modelWarning(List.of(), sppDomain.getName(), warning, "SPP_APP_MIGRATION");
         return openApiGenerator.deploymentServices();
     }
 }
