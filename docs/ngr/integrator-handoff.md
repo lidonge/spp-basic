@@ -18,8 +18,9 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | 4d74bc01, 548072c8 | S1 quantum straight-line (ngr/s1 8a0a9957) + QuantumFundingRuntimeTest (803420f7); epyc gate 20/0/3 | -934 |
 | cc50fd0b, 3e6f8f2d | S4 follow-up (5c7b041f, RoleAttachBindingTest replaces the 19 binder tests) + S1 prefabs (2729c4ea); epyc gate 20/0/3 | -11 |
 | 4ff83d76 | S3 stage 2 (ngr/s3 e0c9d469): emitted DDL/selects, 12 S3-1 tests restored in GeneratedRepositoryTablesTest | -415 |
+| ed9c841d | S1 prefab tip (53e8de08): server-side amount settlement paths deleted, scalar-unset and two-collection duplicate tests | -212 |
 
-Pending order: S2, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
+Pending order (checklist in extension-points.md section 5): ngr/web-entry, ngr/s3-final, S2, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
 release freeze).
 
 ## How a merge is done
@@ -39,8 +40,8 @@ release freeze).
 
 ## Downstream pins (A-414)
 
-NGR gate runs read `~/sppj/ngr-gate-baseline/inputs-ngr.kv`: spp-credit-card bcb986d (PR #5, cardadapters in
-spp/pro/src; not merged during the release freeze) and spp-distributed ngr-compat 090ef32 (ported to the NGR APIs).
+NGR gate runs read `~/sppj/ngr-gate-baseline/inputs-ngr.kv`: spp-credit-card main e36cf088 (PR #5 merged, cardadapters in
+spp/pro/src) and spp-distributed ngr-compat 090ef32 (ported to the NGR APIs).
 Baseline runs keep inputs.kv. The earlier workarounds (qservice-client test deletion, OpexV011HostedPushTest patch) are
 gone; previous script saved as `~/sppj/ngr-gate.sh.v2`.
 

@@ -151,6 +151,18 @@ generic table reader/writer have generated-table equivalents in sdk-tools/basic-
 (real generated tables on H2). Not ported: the remote-adapter variant of the physical test and the "no email in the
 snapshot payload" check (needs APP queryService reference-only mode).
 
+**Open before NGR→main** (integrator keeps this list current):
+
+- [ ] ngr/web-entry (S7b): generated per-app `main`, DeployGen ENTRYPOINT, typed extension hook.
+- [ ] ngr/s3-final: the email-privacy (no email in the snapshot payload) test, generated predicate shapes, typed writes,
+      no `repo-tables.list`.
+- [ ] S2 (no agent yet).
+- [ ] Final S7 deletion together with S6's 54 TCC/remote classes.
+- [x] S3-1 coverage gap (12 tests), restored by S3 stage 2.
+- [x] A-414 downstream: spp-credit-card main e36cf088 (cardadapters in spp/pro/src), spp-distributed ngr-compat 090ef32;
+      gate workarounds dropped.
+- After the release freeze (Mon 12-14): spp-basic main merge, then point spp-distributed main at ngr-compat.
+
 ## 6. S5 notes (interception)
 
 * Interception is emitted by `InterceptEmit`: bound technical services are `new`-ed in the generated class, hooks are constant
