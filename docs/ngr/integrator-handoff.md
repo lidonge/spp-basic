@@ -18,7 +18,7 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | 4d74bc01, 548072c8 | S1 quantum straight-line (ngr/s1 8a0a9957) + QuantumFundingRuntimeTest (803420f7); epyc gate 20/0/3 | -934 |
 | cc50fd0b, 3e6f8f2d | S4 follow-up (5c7b041f, RoleAttachBindingTest replaces the 19 binder tests) + S1 prefabs (2729c4ea); epyc gate 20/0/3 | -11 |
 | 4ff83d76 | S3 stage 2 (ngr/s3 e0c9d469): emitted DDL/selects, 12 S3-1 tests restored in GeneratedRepositoryTablesTest | -415 |
-| ed9c841d | S1 prefab tip (53e8de08): server-side amount settlement paths deleted, scalar-unset and two-collection duplicate tests | -212 |
+| ed9c841d, d4c3c4b3 | S1 prefab tip (53e8de08 + revert ae3246ff): scalar-unset and two-collection duplicate tests only (prefab compilation came with 2729c4ea); server-side amount API kept for spp-distributed | 0 |
 
 Pending order (checklist in extension-points.md section 5): ngr/web-entry, ngr/s3-final, S2, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
 release freeze).
