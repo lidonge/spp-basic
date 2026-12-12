@@ -1184,9 +1184,7 @@ public final class NumericJavaRenderer {
         var prefab = domain == null ? null : domain.findPrefab(name);
         if (prefab != null && prefab.artifact() != null) {
             String parameters = args.stream().map(this::decimal).collect(java.util.stream.Collectors.joining(", "));
-            String method = checked() ? "evaluateChecked" : "evaluate";
-            String value = "com.servpp.service.transaction.QuantumPrefabs." + method + "(\"" + name + "\", \""
-                    + prefab.artifact().hash() + "\"" + (parameters.isEmpty() ? "" : ", " + parameters) + ")";
+            String value = com.servpp.lang.emit.native_.PrefabEmit.call(domain, service.getBasePackage(), name, checked(), parameters);
             return adapter == null ? bounded(value) : adapterCall(adapter) + ".literal((" + value + ").toPlainString())";
         }
         if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER)) {

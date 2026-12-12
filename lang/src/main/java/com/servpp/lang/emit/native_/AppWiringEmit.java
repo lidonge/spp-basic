@@ -185,12 +185,10 @@ public final class AppWiringEmit {
            .append("     * Identity in the final state, when this constructor is removed.\n     */\n");
         out.append("    public ").append(className).append("(DataSources dataSources, java.util.function.UnaryOperator<com.servpp.service.Service> deploy) {\n");
         out.append("        this.dataSources = dataSources;\n");
-        // Typed catalogs of the domains: prefab functions and reply presenters registered from emitted constants.
+        // Typed catalogs of the domains: reply presenters registered from emitted constants.
         for (var unit : domains) {
             var domain = unit.domain();
             String catalogPackage = ReplyEmit.packageName(domain, basePackage);
-            if (!domain.getPrefabArtifacts().isEmpty())
-                out.append("        ").append(catalogPackage).append('.').append(PrefabEmit.className(domain)).append(".installAll();\n");
             if (InterfaceEmit.source(domain, scenariosOf(unit), basePackage) != null)
                 out.append("        ").append(catalogPackage).append('.').append(InterfaceEmit.className(domain)).append(".register();\n");
         }

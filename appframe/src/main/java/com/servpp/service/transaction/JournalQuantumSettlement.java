@@ -29,6 +29,11 @@ import java.util.Set;
  * locked current values of a JDBC journal and journal it under {@code namespace/requestKey}.
  */
 public class JournalQuantumSettlement implements QuantumSettlementService, LedgerQuantumSettlement {
+    /**
+     * Prefab functions are compiled into the generated application, never registered for evaluation here: a settlement
+     * command whose amount text calls one is rejected as an unknown function (QService compiles hosted prefabs).
+     */
+    private static final com.servpp.amount.PrefabRegistry NO_PREFABS = new com.servpp.amount.PrefabRegistry();
     static final String DEFAULT_NAME = "journal";
     private static final String GROUP = "settlement";
 
@@ -131,7 +136,7 @@ public class JournalQuantumSettlement implements QuantumSettlementService, Ledge
                                 transfer.to().toString(), transfer.expression(), operands, transfer.decimalParams()));
                     }
                     evaluated.putAll(com.servpp.amount.AmountResolver.resolve(transfers, text -> start.get(byText.get(text)),
-                            QuantumPrefabs.local(), jdbc.amountScale()).deltas());
+                            NO_PREFABS, jdbc.amountScale()).deltas());
                 }
                 for (QuantumMutation mutation : command.mutations()) {
                     LogicalQuantumKey key = mutation.key();

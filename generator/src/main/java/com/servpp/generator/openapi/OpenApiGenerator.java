@@ -440,8 +440,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
 
     /**
      * The verified prefab artifacts of the domain: {@code prefabs/<name>.prefab} (the canonical text, the file
-     * {@code spp-basic prefab deploy} posts to QService) and the typed {@code <Domain>Prefabs} class that registers them
-     * (no catalog file is read at run time). Nothing is written for a domain without prefabs.
+     * {@code spp-basic prefab deploy} posts to QService) and the typed {@code <Domain>Prefabs} class
+     * with one compiled method per prefab (the text is never evaluated at run time). Nothing is written for a domain without prefabs.
      */
     public void createPrefabArtifacts(SppDomain domain, File genRoot, String basePackage) throws IOException {
         var artifacts = domain.getPrefabArtifacts();
