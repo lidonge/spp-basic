@@ -38,14 +38,14 @@ public final class RecordInterceptors {
         String property = parts[parts.length - 1];
         Object current = ObjectPropertyAccess.read(owner, property);
         if (!empty(current)) return;
-        Method setter = setter(owner, property);
-        Class<?> type = setter.getParameterTypes()[0];
+        if (!com.servpp.service.ngr.ModelFacts.hasProperty(owner, property))
+            throw new IllegalStateException("RECORD_INTERCEPTION_SETTER_MISSING: " + property);
+        Class<?> type = ((com.servpp.service.ngr.SppModel) owner).sppType(property);
         var resolved = resolve(binding.configuration());
         var service = instance(binding, FieldValueInterceptor.class);
         Object produced = ((FieldValueInterceptor) service).produce(
                 new FieldValueContext(entityName, property, type, owner, resolved, repository));
-        try { setter.invoke(owner, convert(produced, type, binding.service(), property)); }
-        catch (ReflectiveOperationException failure) { throw new IllegalStateException("RECORD_INTERCEPTION_ASSIGNMENT_FAILED: " + property, failure); }
+        com.servpp.service.ngr.ModelFacts.writeDeclared(owner, property, convert(produced, type, binding.service(), property));
     }
 
     /** One shared instance per binding, configured once; the contract type is verified. */
@@ -87,12 +87,6 @@ public final class RecordInterceptors {
         var resolved = new LinkedHashMap<String, String>();
         configuration.forEach((name, value) -> resolved.put(name, PhysicalRuntimeCatalog.resolveConfigValue(value)));
         return Map.copyOf(resolved);
-    }
-    private static Method setter(Object owner, String property) {
-        String name = "set" + Character.toUpperCase(property.charAt(0)) + property.substring(1);
-        for (Method method : owner.getClass().getMethods())
-            if (method.getName().equals(name) && method.getParameterCount() == 1) return method;
-        throw new IllegalStateException("RECORD_INTERCEPTION_SETTER_MISSING: " + property);
     }
     static Object convert(Object value, Class<?> type, String service, String field) {
         if (value == null) throw new IllegalStateException("FIELD_VALUE_REQUIRED: " + service + " -> " + field);

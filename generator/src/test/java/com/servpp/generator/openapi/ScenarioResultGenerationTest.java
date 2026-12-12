@@ -28,7 +28,7 @@ public class ScenarioResultGenerationTest {
             import com.servpp.service.scenario.*;
             import java.util.*;
             public class Fixture {
-                public static class Item { String code; }
+                public static class Item extends com.servpp.service.ngr.TestModel { String code; }
                 public static class Query implements AtomicService {
                     boolean found; public String getName(){return "query";} public Object execute(Object...args){return null;}
                     public void readItems(Item key,List<Item> items){

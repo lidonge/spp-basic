@@ -1,13 +1,11 @@
 package com.servpp.service.runtime;
 
-import java.lang.reflect.Array;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.Collection;
-import java.lang.reflect.InvocationTargetException;
 import com.servpp.service.numeric.ExactNumbers;
 import com.servpp.service.numeric.NumericAdapter;
 
@@ -41,26 +39,14 @@ public final class ParticipantFacts {
     }
     private static void merge(Object target, Object source, IdentityHashMap<Object, Object> visited, boolean assignment) {
         if (visited.put(source, target) != null) return;
-        try {
-            java.util.Set<String> handled = new java.util.HashSet<>();
-            for (var property : BeanProperties.of(target.getClass())) {
-                var getter = property.getReadMethod(); var setter = property.getWriteMethod();
-                if (getter == null || setter == null) continue;
-                getter.setAccessible(true); setter.setAccessible(true);
-                Object incoming = getter.invoke(source), existing = getter.invoke(target);
-                Object value = mergeValue(existing, incoming, visited, assignment);
-                if (assignment) setter.invoke(target,value);
-                else PropertyChanges.mapped(source,property.getName(),target,property.getName(), () -> {
-                    try { setter.invoke(target,value); }
-                    catch (ReflectiveOperationException failure) { throw new IllegalStateException("PARTICIPANT_HYDRATION_FAILED",failure); }
-                });
-                handled.add(property.getName());
-            }
-            for (var field : target.getClass().getFields()) {
-                if (handled.contains(field.getName()) || java.lang.reflect.Modifier.isStatic(field.getModifiers())
-                        || java.lang.reflect.Modifier.isFinal(field.getModifiers())) continue;
-                field.setAccessible(true);
-                field.set(target, mergeValue(field.get(target), field.get(source), visited, assignment));
+        {
+            if (target instanceof com.servpp.service.ngr.SppModel into && source instanceof com.servpp.service.ngr.SppModel from) {
+                for (String name : into.sppProperties()) {
+                    Object incoming = from.sppGet(name), existing = into.sppGet(name);
+                    Object value = mergeValue(existing, incoming, visited, assignment);
+                    if (assignment) into.sppSet(name, value);
+                    else PropertyChanges.mapped(source, name, target, name, () -> into.sppSet(name, value));
+                }
             }
             if (assignment) com.servpp.service.repository.RepositoryParticipantSnapshots.replaceMetadata(source, target);
             else { PropertyChanges.project(source,target); com.servpp.service.repository.RepositoryParticipantSnapshots.transfer(source, target); }
@@ -78,23 +64,20 @@ public final class ParticipantFacts {
                 }
                 RoleIdentityContext.attachPerformers(target, role, attached.toArray());
             } else if (assignment) RoleIdentityContext.clear(target); // hydration keeps the performer binding the request supplied
-        } catch (ReflectiveOperationException | java.beans.IntrospectionException failure) {
-            throw new IllegalStateException("PARTICIPANT_HYDRATION_FAILED", failure);
         }
     }
     private static Object mergeValue(Object existing, Object incoming, IdentityHashMap<Object, Object> visited, boolean assignment) {
         Object value = incoming;
-        if (existing != null && incoming != null && existing.getClass() == incoming.getClass() && bean(existing.getClass())) {
+        if (existing != null && incoming != null && existing.getClass() == incoming.getClass() && bean(existing)) {
             merge(existing, incoming, visited, assignment); value = existing;
         } else if (existing instanceof List<?> list && incoming instanceof List<?> values) {
             mergeList(list, values, visited, assignment); value = existing;
-        } else if (existing != null && incoming == null && bean(existing.getClass())) {
+        } else if (existing != null && incoming == null && bean(existing)) {
             // An existing participant cannot be replaced by absence; its confirmation changes instead.
             ParticipantIdentity.confirm(existing, false); value = existing;
         } else if (incoming != null && incoming.getClass().isArray()) {
-            int size = Array.getLength(incoming); value = Array.newInstance(incoming.getClass().getComponentType(), size);
-            for (int i=0;i<size;i++) Array.set(value,i,ParticipantCopies.copy(Array.get(incoming,i)));
-        } else if (incoming != null && bean(incoming.getClass())) {
+            value = com.servpp.service.ngr.ModelFacts.copyArray(incoming, ParticipantCopies::copy);
+        } else if (incoming != null && bean(incoming)) {
             value = ParticipantCopies.copy(incoming);
         }
         return value;
@@ -111,7 +94,7 @@ public final class ParticipantFacts {
             if (!assignment && com.servpp.service.transaction.QuantumTransferExecution.isCreated(incoming)) {
                 // The ledger must resolve the inserted key against the entity that received the staged credit.
                 output.add(incoming);
-            } else if (incoming!=null && existing!=null && existing.getClass()==incoming.getClass() && bean(existing.getClass())) {
+            } else if (incoming!=null && existing!=null && existing.getClass()==incoming.getClass() && bean(existing)) {
                 merge(existing,incoming,visited,assignment); output.add(existing);
             } else {
                 Object created=ParticipantCopies.copy(incoming);
@@ -120,20 +103,11 @@ public final class ParticipantFacts {
         }
         var mutable=(List<Object>)target; mutable.clear(); mutable.addAll(output);
     }
-    private static boolean bean(Class<?> type) {
-        if(type.isPrimitive() || type.isEnum() || WireMappedEnum.class.isAssignableFrom(type) || type.isArray() || type.getName().startsWith("java.")
-                || Number.class.isAssignableFrom(type) || java.util.Collection.class.isAssignableFrom(type)) return false;
-        try {
-            for(var property:BeanProperties.of(type))
-                if(property.getReadMethod()!=null && property.getWriteMethod()!=null) return true;
-            for (var field : type.getFields())
-                if (!java.lang.reflect.Modifier.isStatic(field.getModifiers())
-                        && !java.lang.reflect.Modifier.isFinal(field.getModifiers())) return true;
-            return false;
-        } catch(java.beans.IntrospectionException failure) { throw new IllegalStateException("PARTICIPANT_FACTS_TYPE_INVALID",failure); }
+    private static boolean bean(Object value) {
+        return value instanceof com.servpp.service.ngr.SppModel model && model.sppProperties().length > 0;
     }
-    public record Field(String getter, NumericAdapter<?> numericAdapter) {
-        public Field(String getter) { this(getter, null); }
+    public record Field(String property, NumericAdapter<?> numericAdapter) {
+        public Field(String property) { this(property, null); }
     }
     public record Type(String name, List<Field> fields) {
         public Type { fields = List.copyOf(fields); }
@@ -181,7 +155,7 @@ public final class ParticipantFacts {
             }
             if (seen(left, right)) { return true; }
             for (Field field : type.fields()) {
-                if (!same(read(left, field.getter()), read(right, field.getter()), field.numericAdapter())) { return false; }
+                if (!same(read(left, field.property()), read(right, field.property()), field.numericAdapter())) { return false; }
             }
             return true;
         }
@@ -198,15 +172,11 @@ public final class ParticipantFacts {
         }
         private static List<?> elements(Object value) {
             if (value instanceof Collection<?> collection) { return new java.util.ArrayList<>(collection); }
-            var values = new java.util.ArrayList<Object>();
-            for (int index = 0; index < Array.getLength(value); index++) { values.add(Array.get(value, index)); }
-            return values;
+            return new java.util.ArrayList<>(com.servpp.service.ngr.ModelFacts.arrayItems(value));
         }
-        private static Object read(Object target, String getter) {
-            try { return target.getClass().getMethod(getter).invoke(target); }
-            catch (NoSuchMethodException | IllegalAccessException | InvocationTargetException failure) {
-                throw new IllegalStateException("PARTICIPANT_FACTS_READ_FAILED: " + getter, failure);
-            }
+        private static Object read(Object target, String property) {
+            try { return com.servpp.service.ngr.ModelFacts.get(target, property); }
+            catch (IllegalArgumentException failure) { throw new IllegalStateException("PARTICIPANT_FACTS_READ_FAILED: " + property, failure); }
         }
     }
 }

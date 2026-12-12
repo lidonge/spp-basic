@@ -1,7 +1,5 @@
 package com.servpp.service.repository;
 
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Locale;
@@ -31,6 +29,12 @@ public class JdbcObjectRepository implements ObjectRepository {
     public JdbcObjectRepository useTables(java.util.Collection<? extends TableOps> stored) {
         for (TableOps table : stored) tables.put(table.businessType(), table.attach(store.getDataSource(), nativeUpdates));
         return this;
+    }
+
+    /** An empty performer of a stored role relationship: the generated table's typed {@code create()}. */
+    protected Object newPerformer(AppDdlCatalog.Performer performer) {
+        TableOps table = tables.get(performer.type());
+        return table == null ? null : table.create();
     }
 
     private TableOps ops(String type) {
@@ -87,7 +91,7 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     public JdbcObjectRepository useAppDdlCatalog(AppDdlCatalog catalog) {
         appDdlCatalog = catalog;
-        roleRelationships = catalog == null ? null : new JdbcRoleRelationshipStore(store.getDataSource(),catalog,objectMapper);
+        roleRelationships = catalog == null ? null : new JdbcRoleRelationshipStore(store.getDataSource(),catalog,objectMapper,this::newPerformer);
         return this;
     }
 
@@ -789,50 +793,7 @@ public class JdbcObjectRepository implements ObjectRepository {
             return RepositoryParticipantSnapshots.objectIdentity(value, type.getSimpleName())
                     .orElseThrow(() -> new IllegalStateException("PERSISTENCE_READ_IDENTITY_REQUIRED"));
         }
-        for (Method method : type.getMethods()) {
-            if (method.getParameterCount() == 0 && methodNameMatches(method.getName(), propertyName)) {
-                try {
-                    return method.invoke(value);
-                } catch (ReflectiveOperationException e) {
-                    throw new IllegalStateException("Cannot read " + method.getName()
-                            + " from " + type.getName(), e);
-                }
-            }
-        }
-        Field field = findField(type, propertyName);
-        if (field == null) {
-            return null;
-        }
-        try {
-            return field.get(value);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Cannot read " + field.getName()
-                    + " from " + type.getName(), e);
-        }
-    }
-
-    private Field findField(Class<?> type, String propertyName) {
-        Class<?> current = type;
-        while (current != null && current != Object.class) {
-            for (Field field : current.getDeclaredFields()) {
-                if (propertyMatches(field.getName(), propertyName)) {
-                    field.setAccessible(true);
-                    return field;
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return null;
-    }
-
-    private boolean methodNameMatches(String methodName, String propertyName) {
-        if (methodName.startsWith("get") && methodName.length() > 3) {
-            return propertyMatches(methodName.substring(3), propertyName);
-        }
-        if (methodName.startsWith("is") && methodName.length() > 2) {
-            return propertyMatches(methodName.substring(2), propertyName);
-        }
-        return propertyMatches(methodName, propertyName);
+        return com.servpp.service.ngr.ModelFacts.readLoose(value, propertyName);
     }
 
     private boolean propertyMatches(String actual, String expected) {

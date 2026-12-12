@@ -224,6 +224,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             if (template == null) throw new IOException("Missing pinned OpenAPI JavaSpring pojo template");
             String pojo = new String(template.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
             if (trackingExtension != null) pojo = trackingExtension.decorateJavaSpringTemplate(pojo);
+            pojo = com.servpp.lang.emit.native_.RoleEmit.modelAccessTemplate(pojo);
             pojo = upperCaseAccessors(pojo);
             pojo = isoDatesWithoutSpring(pojo);
             java.nio.file.Path templates = yamlOutPath.toPath().resolve("JavaSpring");

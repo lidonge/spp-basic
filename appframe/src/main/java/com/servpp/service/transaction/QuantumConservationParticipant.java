@@ -1,9 +1,6 @@
 package com.servpp.service.transaction;
 
 import com.servpp.service.runtime.PlayCodeTable;
-import java.lang.reflect.Field;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -856,79 +853,14 @@ public class QuantumConservationParticipant extends ObjectSnapshotTransactionPar
         }
     }
 
-    /** Resolved property accessors per class and property; only successful lookups are kept. */
-    private record Accessor(Method getter, com.servpp.service.runtime.FastAccess.Getter read, com.servpp.service.runtime.FastAccess.Setter write) { }
-    private static final ClassValue<java.util.concurrent.ConcurrentHashMap<String, Accessor>> ACCESSORS = new ClassValue<>() {
-        @Override protected java.util.concurrent.ConcurrentHashMap<String, Accessor> computeValue(Class<?> type) {
-            return new java.util.concurrent.ConcurrentHashMap<>();
-        }
-    };
-
     private Object readProperty(Object target, String propertyName) throws ReflectiveOperationException {
-        var cache = ACCESSORS.get(target.getClass());
-        Accessor known = cache.get(propertyName);
-        if (known != null) return known.read().get(target);
-        try {
-            Method getter = target.getClass().getMethod(propertyMethodName("get", propertyName));
-            Accessor created = new Accessor(getter, com.servpp.service.runtime.FastAccess.getter(getter), null);
-            cache.putIfAbsent(propertyName, created);
-            return created.read().get(target);
-        } catch (NoSuchMethodException e) {
-            Field field = target.getClass().getField(propertyName);
-            return field.get(target);
-        }
+        return com.servpp.service.ngr.ModelFacts.get(target, propertyName);
     }
 
     private void writeProperty(Object target, String propertyName, BigDecimal value) throws ReflectiveOperationException {
-        var cache = ACCESSORS.get(target.getClass());
-        Accessor known = cache.get(propertyName);
-        if (known != null && known.write() != null) {
-            known.write().set(target, toPropertyValue(value, known.getter().getReturnType()));
-            return;
-        }
-        try {
-            Method getter = target.getClass().getMethod(propertyMethodName("get", propertyName));
-            Method setter = target.getClass().getMethod(propertyMethodName("set", propertyName), getter.getReturnType());
-            Accessor created = new Accessor(getter, com.servpp.service.runtime.FastAccess.getter(getter), com.servpp.service.runtime.FastAccess.setter(setter));
-            cache.put(propertyName, created);
-            created.write().set(target, toPropertyValue(value, getter.getReturnType()));
-        } catch (NoSuchMethodException e) {
-            Field field = target.getClass().getField(propertyName);
-            field.set(target, toPropertyValue(value, field.getType()));
-        }
-    }
-
-    private String propertyMethodName(String prefix, String propertyName) {
-        return prefix + Character.toUpperCase(propertyName.charAt(0)) + propertyName.substring(1);
-    }
-
-    private Object toPropertyValue(BigDecimal value, Class<?> propertyType) {
-        if (propertyType == BigDecimal.class) {
-            return value;
-        }
-        if (propertyType == BigInteger.class) return value.toBigIntegerExact();
-        if (propertyType == Double.class || propertyType == double.class) {
-            return value.doubleValue();
-        }
-        if (propertyType == Float.class || propertyType == float.class) {
-            return value.floatValue();
-        }
-        if (propertyType == Long.class || propertyType == long.class) {
-            return value.longValueExact();
-        }
-        if (propertyType == Integer.class || propertyType == int.class) {
-            return value.intValueExact();
-        }
-        if (propertyType == Short.class || propertyType == short.class) {
-            return value.shortValueExact();
-        }
-        if (propertyType == Byte.class || propertyType == byte.class) {
-            return value.byteValueExact();
-        }
-        if (Number.class.isAssignableFrom(propertyType)) {
-            return value;
-        }
-        throw new IllegalStateException("Quantum property type " + propertyType.getName() + " is not supported");
+        if (!(target instanceof com.servpp.service.ngr.SppModel model))
+            throw new IllegalStateException("MODEL_ACCESS_MISSING: " + target.getClass().getName());
+        model.sppSetNumber(propertyName, value);
     }
 
     private record QuantumAttribute(String groupId, String attributeId, Supplier<? extends Number> reader,

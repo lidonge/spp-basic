@@ -210,7 +210,7 @@ public class BasicCompilerTest {
         Files.writeString(storageFixture, """
                 package com.servpp.generated.routing.model;
 
-                public class WireAccount {
+                public class WireAccount extends com.servpp.service.ngr.TestModel {
                     private String accountNumber;
                     private OtherOnly accountType;
                     public String getAccountNumber() { return accountNumber; }
@@ -228,7 +228,7 @@ public class BasicCompilerTest {
                 }
                 """);
         var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
-        assertEquals(0, compiler.run(null, null, null, "--release", "25", "-d", classes.toString(),
+        assertEquals(0, compiler.run(null, null, null, "--release", "25", "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")), "-d", classes.toString(),
                 library.resolve("model/Completion.java").toString(),
                 library.resolve("model/Kind.java").toString(),
                 library.resolve("model/MemberNamedKind.java").toString(),

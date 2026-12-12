@@ -7,12 +7,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ParticipantRelationshipViewCacheTest {
-    public static class Row {
+    public static class Row extends com.servpp.service.ngr.TestModel {
         private String label;
         public String getLabel() { return label; }
         public void setLabel(String value) { label = value; }
     }
-    public static class Rows {
+    public static class Rows extends com.servpp.service.ngr.TestModel {
         private List<Row> rows = new ArrayList<>();
         public List<Row> getRows() { return rows; }
         public void setRows(List<Row> value) { rows = value; }
@@ -63,14 +63,14 @@ public class ParticipantRelationshipViewCacheTest {
             else container.clear();
         }
     }
-    public static class Facts {
+    public static class Facts extends com.servpp.service.ngr.TestModel {
         private String id="same",name="unloaded";
         public String getId(){return id;} public void setId(String value){id=value;}
         public String getName(){return name;} public void setName(String value){name=value;}
     }
-    public static class Owner { public static class Account extends Facts {} }
-    public static class Consumer { public static class Account extends Facts {} }
-    public static class Associations {
+    public static class Owner extends com.servpp.service.ngr.TestModel { public static class Account extends Facts {} }
+    public static class Consumer extends com.servpp.service.ngr.TestModel { public static class Account extends Facts {} }
+    public static class Associations extends com.servpp.service.ngr.TestModel {
         private Owner.Account first=new Owner.Account();
         private Consumer.Account second=new Consumer.Account(),third=new Consumer.Account();
         public Owner.Account getFirst(){return first;} public void setFirst(Owner.Account value){first=value;}

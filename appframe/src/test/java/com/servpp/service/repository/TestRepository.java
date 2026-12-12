@@ -78,4 +78,9 @@ public final class TestRepository extends JdbcObjectRepository {
         @Override public Object create() { throw new UnsupportedOperationException(); }
         @Override public Class<?> modelClass() { return Void.class; }
     }
+    /** Test performers have no generated table: construct the catalog's Java type (test code). */
+    @Override protected Object newPerformer(AppDdlCatalog.Performer performer) {
+        try { return Class.forName(performer.javaType(), true, Thread.currentThread().getContextClassLoader()).getConstructor().newInstance(); }
+        catch (ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
+    }
 }

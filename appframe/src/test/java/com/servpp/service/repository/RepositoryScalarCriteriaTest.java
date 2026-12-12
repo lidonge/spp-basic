@@ -12,7 +12,7 @@ import static org.junit.Assert.*;
 
 /** Contact lookup must preserve an account's private identity and honor the actual predicate. */
 public class RepositoryScalarCriteriaTest {
-    public static class Account { public String email; public String name; }
+    public static class Account extends com.servpp.service.ngr.TestModel { public String email; public String name; }
     public interface Lookup extends Service { void lookup(Account account); }
     public static class Query implements Lookup {
         public String getName(){return "lookup";}

@@ -6,12 +6,12 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ParticipantAssignmentIdentityTest {
-    public static class Account {
+    public static class Account extends com.servpp.service.ngr.TestModel {
         private String email;
         public String getEmail(){return email;}
         public void setEmail(String value){email=value;}
     }
-    public static class Team {
+    public static class Team extends com.servpp.service.ngr.TestModel {
         private Account owner;
         public Account getOwner(){return owner;}
         public void setOwner(Account value){owner=value;}

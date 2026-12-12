@@ -7,14 +7,14 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ParticipantRoleSnapshotTest {
-    public static class Product {
+    public static class Product extends com.servpp.service.ngr.TestModel {
         private String code, name;
         public String getCode() { return code; }
         public void setCode(String value) { code = value; }
         public String getName() { return name; }
         public void setName(String value) { name = value; }
     }
-    public static class Line {
+    public static class Line extends com.servpp.service.ngr.TestModel {
         private String code, title, currentName;
         public String getCode() { return code; }
         public void setCode(String value) { code = value; }
@@ -23,7 +23,8 @@ public class ParticipantRoleSnapshotTest {
         public String getCurrentName() { return currentName; }
         public void setCurrentName(String value) { currentName = value; }
     }
-    public static class Mapper {
+    public static class Mapper extends com.servpp.service.ngr.TestMapping<Line> {
+        public Mapper() { super(Line.class, List.of(Product.class), List.of()); }
         public void roleToEntity(Line line, Map<String,Object> entities) {
             ((Product)entities.get("Product")).setCode(line.getCode());
         }
@@ -46,8 +47,7 @@ public class ParticipantRoleSnapshotTest {
         try {
             Line line = new Line(); line.setCode("P1"); line.setTitle(snapshot);
             ParticipantIdentity.confirm(line, true);
-            var definition = new MaterializedRolePerformers.Definition(Line.class, List.of(Product.class), new Mapper(), List.of("title"));
-            var step = new ParticipantRoleQueries.Step("catalog.findProduct", Product.class, new String[]{"code", "name"}, definition);
+            var step = new ParticipantRoleQueries.Step("catalog.findProduct", Product.class, new String[]{"code", "name"}, new Mapper(), List.of("title"));
             LocalDomainServices.executeScope(() -> ParticipantRoleQueries.complete(line, step));
             assertTrue(ParticipantIdentity.isIdentified(line));
             assertEquals(snapshot, line.getTitle());

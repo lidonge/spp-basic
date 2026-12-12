@@ -22,7 +22,6 @@ import java.util.function.Supplier;
 
 import com.servpp.service.DelegatingService;
 import com.servpp.service.Service;
-import com.servpp.service.runtime.GeneratedRoleIdentityContextBinder;
 import com.servpp.service.runtime.LocalDomainServices;
 import com.servpp.service.runtime.ScopeMetadataProvider;
 
@@ -387,7 +386,7 @@ public final class RepositoryHydratingServiceProxy {
             if (request == null || serviceParameterNames == null || serviceParameterNames.isEmpty()) {
                 return invokeDelegate(method, args);
             }
-            GeneratedRoleIdentityContextBinder.attach(request);
+            if (com.servpp.service.runtime.GeneratedServiceEntry.originalService(delegate) instanceof com.servpp.service.ngr.RoleAttaching roles) roles.sppAttachRoles(request);
             Object[] businessArgs = businessArguments(request);
             List<ResponseWrite> responseWrites = new ArrayList<>();
             for (HydrationRule declaration : rules) {

@@ -1,6 +1,5 @@
 package com.servpp.service.repository;
 
-import java.lang.reflect.Method;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
@@ -882,24 +881,17 @@ public class JdbcObjectSnapshotStore {
             if (value instanceof Map<?, ?> map) {
                 return map.get(name);
             }
-            try {
-                Method method = value.getClass().getMethod(name);
-                if (method.getParameterCount() == 0) {
-                    return method.invoke(value);
-                }
-            } catch (ReflectiveOperationException ignored) {
-                // Try JavaBean style below.
+            if (value instanceof ObjectSnapshotParticipant.TransactionSnapshotEvidence evidence) {
+                return switch (name) {
+                    case "globalSerialNumber" -> evidence.globalSerialNumber();
+                    case "traceId" -> evidence.traceId();
+                    case "transactionId" -> evidence.transactionId();
+                    case "resourceId" -> evidence.resourceId();
+                    case "phase" -> evidence.phase();
+                    default -> null;
+                };
             }
-            String accessorSuffix = Character.toUpperCase(name.charAt(0)) + name.substring(1);
-            try {
-                Method method = value.getClass().getMethod("get" + accessorSuffix);
-                if (method.getParameterCount() == 0) {
-                    return method.invoke(value);
-                }
-            } catch (ReflectiveOperationException ignored) {
-                return null;
-            }
-            return null;
+            return com.servpp.service.ngr.ModelFacts.readOrNull(value, name);
         }
 
         private static String firstNonBlank(String... values) {

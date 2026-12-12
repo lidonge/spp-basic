@@ -4,8 +4,8 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RepositoryParticipantIdentityTest {
-    public static class RoleFacts { public int amount; }
-    public static class EntityFacts { public String name; }
+    public static class RoleFacts extends com.servpp.service.ngr.TestModel { public int amount; }
+    public static class EntityFacts extends com.servpp.service.ngr.TestModel { public String name; }
 
     @Test public void transferredFactsRetainBothRoleAndPerformerStorageIdentities() {
         var role = new RoleFacts();

@@ -17,7 +17,7 @@ public final class GeneratedServiceEntry {
                 && hosted.hasHostedPushBinding();
     }
 
-    static Service originalService(Service service) {
+    public static Service originalService(Service service) {
         Service current = service;
         while (current instanceof DelegatingService delegatingService) {
             Service delegate = delegatingService.getDelegateService();
