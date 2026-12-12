@@ -43,8 +43,6 @@ public final class QuantumEmit {
             return "";
         var budget = "com.servpp.calc.CalcBudget";
         var java = new StringBuilder("        var $sppBudget = new " + budget + "(" + budget + ".MAX_STEPS, " + budget + ".MAX_LEGS);");
-        if (self.usesBoundTransferEndpoints() && !straight(self))
-            java.append("\n        var $sppTransfers = new com.servpp.service.transaction.QuantumTransferExecution.CheckedTransfers();");
         for (var parameter : self.serviceBody.getSppLocalVarList()) {
             if (parameter.getArrayDimension() != 0 || !(parameter.getType() instanceof SppClass contract) || contract.getType() != IConstance.CompilationUnitType.contract)
                 continue;
@@ -59,13 +57,12 @@ public final class QuantumEmit {
     }
 
     public static String getPushdownTransferCompletion(SppService self) {
-        if (straight(self)) return epilogue(self);
-        return self.pushdownReadLimit > 0 && self.usesBoundTransferEndpoints() ? "        $sppTransfers.apply();" : "";
+        return straight(self) ? epilogue(self) : "";
     }
 
     public static String getQuantumExecutionRequirementStatement(SppService self) {
         if (!self.declaredQuantumService) return "";
-        String hosted = straight(self) && hostedPushGroup(self) != null ? hostedInvocation(self) + "\n" : "";
+        String hosted = hostedPushGroup(self) != null ? hostedInvocation(self) + "\n" : "";
         return "        com.servpp.service.transaction.SourceTransactionBoundary.requireQuantumExecution();\n"
                 + hosted + prologue(self);
     }
@@ -74,16 +71,6 @@ public final class QuantumEmit {
         var types = new LinkedHashMap<String, SppClass>();
         for (var parameter : self.serviceBody.getSppLocalVarList()) RoleEmit.collectRetirementTypes(parameter, types);
         return types.values();
-    }
-
-    public static String graphTypesJava(SppService self) {
-        var java = new StringBuilder();
-        for (var type : QuantumEmit.graphTypes(self)) {
-            var quantum = type.getSppFieldList().stream().filter(SppField::isQuantum).map(SppField::getName).toList();
-            var children = type.getSppFieldList().stream().filter(field -> field.getArrayDimension() <= 1 && (field.getArrayDimension() == 1 || field.getType() instanceof SppClass)).map(SppField::getName).toList();
-            java.append("                .graphType(").append(type.getPackageName()).append(".").append(type.getName()).append(".class, ").append(QuantumEmit.javaStringList(quantum)).append(", ").append(QuantumEmit.javaStringList(children)).append(", ").append(QuantumEmit.javaStringList(QuantumEmit.graphKeys(self, type))).append(")\n");
-        }
-        return java.toString();
     }
 
     public static List<String> graphKeys(SppService self, SppClass type) {
@@ -99,7 +86,7 @@ public final class QuantumEmit {
         if (!self.quantumParticipantGraph && self.getQuantumServiceAttributes().isEmpty()) {
             return "";
         }
-        return "import java.util.List;\n" + "import com.servpp.service.runtime.QuantumServiceMetadataProvider;\n" + "import com.servpp.service.transaction.QuantumConservationParticipant;\n" + "import com.servpp.service.transaction.TransactionParticipant;\n";
+        return "import java.util.List;\n" + "import com.servpp.service.runtime.QuantumServiceMetadataProvider;\n" + "import com.servpp.service.transaction.TransactionParticipant;\n";
     }
 
     public static String getQuantumServiceMetadataInterface(SppService self) {
@@ -126,7 +113,7 @@ public final class QuantumEmit {
     public static String getQuantumServiceMetadataMethod(SppService self) {
         List<QuantumServiceAttribute> attributes = self.getQuantumServiceAttributes();
         if (self.quantumParticipantGraph)
-            return "    @Override public List<String> getQuantumAttributeIds() { return " + QuantumEmit.javaStringList(QuantumEmit.graphTypes(self).stream().flatMap(type -> type.getSppFieldList().stream().filter(SppField::isQuantum).map(field -> type.getName() + "." + field.getName())).toList()) + "; }\n" + (straight(self) ? "" : "    @Override public boolean hasQuantumTransfers() { return true; }\n") + QuantumEmit.quantumConstraintMethod(self);
+            return "    @Override public List<String> getQuantumAttributeIds() { return " + QuantumEmit.javaStringList(QuantumEmit.graphTypes(self).stream().flatMap(type -> type.getSppFieldList().stream().filter(SppField::isQuantum).map(field -> type.getName() + "." + field.getName())).toList()) + "; }\n" + QuantumEmit.quantumConstraintMethod(self);
         if (attributes.isEmpty()) {
             return QuantumEmit.quantumConstraintMethod(self);
         }
@@ -140,9 +127,6 @@ public final class QuantumEmit {
         }).distinct().map(id -> "\"" + id + "\"").collect(Collectors.joining(", ")));
         method.append(");\n");
         method.append("    }\n\n");
-        if (!self.transferPaths.isEmpty() && !straight(self)) {
-            method.append("    @Override public boolean hasQuantumTransfers() { return true; }\n\n");
-        }
         method.append(QuantumEmit.quantumConstraintMethod(self));
         return method.toString();
     }
@@ -165,52 +149,11 @@ public final class QuantumEmit {
         return null;
     }
 
+    /** The emitted members of a quantum update (code tables, the fake envelope, graph visitors); see {@link #members}. */
     public static String getQuantumConservationParticipantMethod(SppService self) {
-        if (straight(self)) return members(self);
-        if (System.getProperty("spp.ngr.shapes") != null || System.getenv("SPP_NGR_SHAPES") != null) {
-            var shape = new StringBuilder("NGRSHAPE ").append(self.getDeclaringDomain() == null ? "?" : self.getDeclaringDomain().getName()).append('.').append(self.getFuncName());
-            if (self.quantumParticipantGraph) shape.append(" GRAPH");
-            if (self.usesBoundTransferEndpoints()) shape.append(" AGG");
-            System.err.println(shape);
-        }
-        if (self.quantumParticipantGraph)
-            return "    @Override public TransactionParticipant getTransactionParticipant() {\n" + "        return new QuantumConservationParticipant(getTransactionResourceId()).conserveParticipantGraph().trackGraphWrites()\n" + QuantumEmit.graphTypesJava(self) + "                ;\n    }\n";
-        List<QuantumServiceAttribute> attributes = self.getQuantumServiceAttributes();
-        if (attributes.isEmpty()) {
-            return "";
-        }
-        StringBuilder method = new StringBuilder();
-        method.append("    @Override\n");
-        method.append("    public TransactionParticipant getTransactionParticipant() {\n");
-        method.append("        return new QuantumConservationParticipant(getTransactionResourceId())\n");
-        if (self.usesBoundTransferEndpoints())
-            method.append("                .aggregateTransfers()\n");
-        for (QuantumServiceAttribute attribute : attributes) {
-            // A new entity is registered when its transfer is executed.
-            if (attribute.getArgumentIndex() < 0)
-                continue;
-            var endpoints = attribute.getPropertyName().contains(".") ? null : self.quantumEndpoints.get(attribute.getAttributeId());
-            if (endpoints != null) {
-                method.append(self.serviceBody.getSppLocalVarList().get(attribute.getArgumentIndex()).isParticipantCollection() ? "                .conservePlayedEachArgument(" : "                .conservePlayedArgument(").append(attribute.getArgumentIndex()).append(", \"").append(attribute.getGroupId()).append("\", \"").append(attribute.getAttributeId()).append("\", \"").append(attribute.getPropertyName()).append("\"");
-                for (var endpoint : endpoints) {
-                    method.append(", new QuantumConservationParticipant.PlayEndpoint(\"").append(endpoint.attributeId()).append("\"");
-                    String tables = endpoint.codeTables().entrySet().stream().map(entry -> "java.util.Map.entry(\"" + entry.getKey() + "\", " + entry.getValue().expression() + ")").collect(Collectors.joining(", "));
-                    method.append(", java.util.Map.ofEntries(").append(tables).append(")");
-                    for (String path : endpoint.keyPaths()) method.append(", \"").append(path).append("\"");
-                    method.append(")");
-                }
-            } else {
-                boolean collection = self.serviceBody.getSppLocalVarList().get(attribute.getArgumentIndex()).isParticipantCollection();
-                method.append(collection ? "                .conserveEachArgument(" : "                .conserveArgument(").append(attribute.getArgumentIndex()).append(", \"").append(attribute.getGroupId()).append("\", \"").append(attribute.getAttributeId()).append("\", \"").append(attribute.getPropertyName()).append("\"");
-                String account = collection || attribute.getPropertyName().contains(".") ? null : QuantumEmit.declaredQuantumAccountKey(self, attribute.getAttributeId());
-                if (account != null)
-                    method.append(")\n                .accountKey(\"").append(account).append("\"");
-            }
-            method.append(")\n");
-        }
-        method.append("                ;\n");
-        method.append("    }\n\n");
-        return method.toString();
+        if (self.declaredQuantumService && !straight(self) && !self.getQuantumServiceAttributes().isEmpty())
+            throw new IllegalStateException("QUANTUM_UPDATE_SHAPE_UNSUPPORTED: " + self.getFuncName());
+        return straight(self) ? members(self) : "";
     }
 
     public static String hostedPushGroup(SppService self) {
@@ -231,7 +174,7 @@ public final class QuantumEmit {
     }
 
     public static String getHostedPushInvocationStatement(SppService self) {
-        if (self.declaredQuantumService && straight(self)) return "";
+        if (self.declaredQuantumService) return "";
         return hostedInvocation(self);
     }
 
@@ -307,18 +250,16 @@ public final class QuantumEmit {
      * rows the body creates); {@code aggregate}: the transfers use bound endpoints (paths, created rows).
      */
     private record Plan(List<Position> positions, boolean dynamic, boolean aggregate, java.util.Set<String> wholeGroups,
-                        boolean graph) { }
+                        boolean graph, boolean transfers) { }
 
     private static Plan plan(SppService s) {
-        if (System.getenv("SPP_NGR_QUANTUM") == null && System.getProperty("spp.ngr.quantum") == null) return null;
         if (!s.isDeclaredQuantumService() || !s.hasBusinessImplementation() || s.getDeclaredJavaStatements() == null) return null;
-        if (s.usesQuantumParticipantGraph()) return new Plan(List.of(), true, true, java.util.Set.of(), true);
+        if (s.usesQuantumParticipantGraph()) return new Plan(List.of(), true, true, java.util.Set.of(), true, true);
         boolean aggregate = s.usesBoundTransferEndpoints();
         if (checked(s) && !aggregate) return null;
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(s);
         List<QuantumTransferStatement> transfers = new ArrayList<>();
         collectTransfers(s.getDeclaredJavaStatements(), transfers);
-        if (transfers.isEmpty()) return null;
         List<String> operands = new ArrayList<>();
         for (var transfer : transfers) {
             if (!renderer.needsStoreAmount(transfer)) continue;
@@ -377,7 +318,7 @@ public final class QuantumEmit {
             ids.computeIfAbsent(position.group(), k -> new java.util.HashSet<>()).add(position.attributeId());
         }
         arguments.forEach((group, indices) -> { if (indices.size() > 1 || ids.get(group).size() == 1) whole.add(group); });
-        return new Plan(positions, dynamic, aggregate, whole, false);
+        return new Plan(positions, dynamic, aggregate, whole, false, !transfers.isEmpty());
     }
 
     /** A pushdown (checked) quantum update: transfers are staged and applied once, from the lock-time balances. */
@@ -425,9 +366,13 @@ public final class QuantumEmit {
 
     private static String decimalType(String javaType) {
         return switch (javaType) {
-            case "java.math.BigDecimal", "BigDecimal" -> "BigDecimal";
+            case "java.math.BigDecimal", "BigDecimal", "decimal" -> "BigDecimal";
             case "long", "Long", "java.lang.Long" -> "Long";
             case "int", "Integer", "java.lang.Integer" -> "Integer";
+            case "short", "Short", "java.lang.Short" -> "Short";
+            case "double", "Double", "java.lang.Double" -> "Double";
+            case "float", "Float", "java.lang.Float" -> "Float";
+            case "java.math.BigInteger", "BigInteger" -> "BigInteger";
             default -> null;
         };
     }
@@ -436,6 +381,10 @@ public final class QuantumEmit {
         return switch (type) {
             case "Long" -> value + ".longValueExact()";
             case "Integer" -> value + ".intValueExact()";
+            case "Short" -> value + ".shortValueExact()";
+            case "Double" -> value + ".doubleValue()";
+            case "Float" -> value + ".floatValue()";
+            case "BigInteger" -> value + ".toBigIntegerExact()";
             default -> value;
         };
     }
@@ -564,7 +513,7 @@ public final class QuantumEmit {
         java.append("        final ").append(CALL).append(" $q = ").append(CALL).append(".open();\n");
         java.append(dynamicPrologue(s, plan));
         java.append("        $q.envelope($body);\n");
-        if (!plan.aggregate()) java.append("        $q.requireApplied();\n");
+        if (!plan.aggregate() && plan.transfers()) java.append("        $q.requireApplied();\n");
         java.append("        $q.bookPositions();\n        $q.conserve();\n    }\n");
         return java.toString();
     }
@@ -573,7 +522,10 @@ public final class QuantumEmit {
     public static String members(SppService s) {
         var plan = plan(s);
         if (plan == null) return "";
-        if (plan.graph()) return graphVisitors(s);
+        // A graph update restores its rows through the undo of its tracked writes, not through argument snapshots.
+        if (plan.graph()) return "    @Override public com.servpp.service.transaction.TransactionParticipant getTransactionParticipant() {\n"
+                + "        return com.servpp.service.transaction.TransactionParticipant.noop(getTransactionResourceId());\n    }\n"
+                + graphVisitors(s);
         StringBuilder members = new StringBuilder(envelope(s, plan));
         for (var position : plan.positions()) {
             if (position.endpoints() == null) continue;
@@ -650,9 +602,9 @@ public final class QuantumEmit {
         if (plan == null) return "";
         StringBuilder java = new StringBuilder();
         if (plan.dynamic()) return (checked(s) ? "        $q.applyStaged();\n" : "")
-                + (plan.aggregate() ? "" : "        $q.requireApplied();\n")
+                + (plan.aggregate() || !plan.transfers() ? "" : "        $q.requireApplied();\n")
                 + "        $q.bookPositions();\n        $q.conserve();\n";
-        java.append("        $q.requireApplied();\n");
+        if (plan.transfers()) java.append("        $q.requireApplied();\n");
         for (var position : plan.positions())
             java.append("        $q.book(\"").append(position.group()).append("\", ").append(position.attr()).append(", ").append(position.id())
                     .append(", ").append(position.variable()).append(", \"").append(position.property()).append("\", ").append(position.before())

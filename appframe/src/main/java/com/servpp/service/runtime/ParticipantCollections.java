@@ -1,7 +1,6 @@
 package com.servpp.service.runtime;
 
 import com.servpp.calc.RingList;
-import com.servpp.service.transaction.QuantumTransferExecution;
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -99,7 +98,7 @@ public final class ParticipantCollections {
             throw new IllegalStateException("PARTICIPANT_ARRAY_DUPLICATE_KEY");
         }
         int position = index;
-        if (values == result && !QuantumTransferExecution.checkpointRing(result)) {
+        if (values == result && !com.servpp.service.ngr.QuantumGraph.checkpoint(result)) {
             var copy = new RingList<>(result);
             copy.add(position, element);
             return copy;
@@ -121,7 +120,7 @@ public final class ParticipantCollections {
         ArrayRetirement.touch(element);
         spp.lib.SppCollection<T> result = values instanceof spp.lib.SppCollection<T> existing ? existing
                 : (spp.lib.SppCollection<T>) bound(values == null ? List.of() : values, key, unique, binding);
-        if (values == result && !QuantumTransferExecution.checkpointRing(result)) result = result.copy();
+        if (values == result && !com.servpp.service.ngr.QuantumGraph.checkpoint(result)) result = result.copy();
         result.insertOrdered(element, key, unique);
         return result;
     }
@@ -147,7 +146,7 @@ public final class ParticipantCollections {
     static <T> List<T> retire(List<T> values, Object candidate) {
         if (values instanceof spp.lib.SppCollection<T> ring) {
             if (!ring.containsIdentity(candidate)) return ring;
-            spp.lib.SppCollection<T> retained = QuantumTransferExecution.checkpointRing(ring) ? ring : ring.copy();
+            spp.lib.SppCollection<T> retained = com.servpp.service.ngr.QuantumGraph.checkpoint(ring) ? ring : ring.copy();
             retained.removeIdentity(candidate);
             return retained;
         }

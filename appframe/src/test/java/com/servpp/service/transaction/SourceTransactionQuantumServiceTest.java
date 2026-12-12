@@ -48,7 +48,7 @@ public class SourceTransactionQuantumServiceTest {
 
         public TransactionParticipant getTransactionParticipant() {
             return mode == TransactionMode.QUANTUM
-                    ? new QuantumConservationParticipant("ledger")
+                    ? new LedgerTestParticipant("ledger")
                             .conserveArgument(0, "inventory", "Stock.available", "available")
                             .conserveArgument(0, "inventory", "Stock.reserved", "reserved")
                     : TransactionParticipant.noop("records");

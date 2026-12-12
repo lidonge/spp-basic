@@ -89,7 +89,10 @@ public final class QuantumCall {
     }
 
     /** The commit-time conservation check of the groups this call moved (a member of a collection may conserve alone). */
-    public void conserve() {
+    public void conserve() { validate(context); }
+
+    /** The conservation check over everything the transaction's quantum updates booked so far. */
+    public static void validate(TransactionContext context) {
         java.util.Map<String, BigDecimal> deltas = new java.util.LinkedHashMap<>();
         java.util.Map<String, Integer> counts = new java.util.LinkedHashMap<>();
         for (Booked booked : ledger(context)) {

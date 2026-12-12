@@ -2,7 +2,6 @@ package com.servpp.service.test;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.repository.ObjectPropertyAccess;
-import com.servpp.service.transaction.QuantumTransferExecution;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -24,13 +23,14 @@ final class SppTestTransferFake {
             Endpoint from = endpoint(fields.get("from"), names, participants);
             Endpoint to = endpoint(fields.get("to"), names, participants);
             // The generated direct path has no settlement boundary: its provider locks and settles the positions around the fake.
-            boolean settling = QuantumTransferExecution.settling();
-            if (settling) QuantumTransferExecution.requireDistinct(from.owner(), from.field(), to.owner(), to.field());
+            var envelope = com.servpp.service.ngr.QuantumCall.enveloping();
+            boolean settling = envelope != null;
+            if (settling) envelope.requireDistinct(from.owner(), from.field(), to.owner(), to.field());
             else if (from.owner() == to.owner() && from.field().equals(to.field()))
                 throw new IllegalArgumentException("QUANTUM_SELF_TRANSFER: both endpoints resolve to the same quantum position");
             from.add(amount.negate(), mapper);
             to.add(amount, mapper);
-            if (settling) QuantumTransferExecution.applied();
+            if (settling) envelope.applied();
         }
     }
 

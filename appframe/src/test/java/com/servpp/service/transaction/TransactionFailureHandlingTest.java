@@ -90,7 +90,7 @@ public class TransactionFailureHandlingTest {
         public String getTransactionResourceId(){return mode == TransactionMode.QUANTUM ? "ledger" : "records";}
         public TransactionParticipant getTransactionParticipant(){
             return mode == TransactionMode.QUANTUM
-                    ? new QuantumConservationParticipant("ledger").conserveArgument(0,"inventory","Stock.available","available")
+                    ? new LedgerTestParticipant("ledger").conserveArgument(0,"inventory","Stock.available","available")
                             .conserveArgument(0,"inventory","Stock.reserved","reserved")
                     : TransactionParticipant.noop("records");
         }

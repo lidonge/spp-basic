@@ -1,7 +1,6 @@
 package com.servpp.service.runtime;
 
 import com.servpp.calc.RingList;
-import com.servpp.service.transaction.QuantumTransferExecution;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -38,7 +37,6 @@ public final class ArrayRetirement implements AutoCloseable {
     }
 
     public static void beforeWrite(Object owner, String property) {
-        QuantumTransferExecution.beforeGraphWrite(owner, property);
         touch(owner);
     }
 
@@ -50,7 +48,7 @@ public final class ArrayRetirement implements AutoCloseable {
     private void mark(Object value) {
         if (value != null && touched.add(value)) {
             changes.add(value);
-            QuantumTransferExecution.graphParents(value).forEach(this::mark);
+            com.servpp.service.ngr.QuantumGraph.parents(value).forEach(this::mark);
         }
     }
 
@@ -94,13 +92,13 @@ public final class ArrayRetirement implements AutoCloseable {
             Object candidate = changes.get(change);
             if (!shouldRetire(values, candidate)) continue;
             if (values instanceof spp.lib.SppCollection<T> ring) {
-                QuantumTransferExecution.checkpointRing(ring);
+                com.servpp.service.ngr.QuantumGraph.checkpoint(ring);
                 ring.removeIdentity(candidate);
             } else {
                 for (int index = 0; index < values.size(); index++) {
                     if (values.get(index) != candidate) continue;
                     T removed = values.remove(index);
-                    QuantumTransferExecution.recordGraphRemoval(values, index, removed);
+                    com.servpp.service.ngr.QuantumGraph.removed(values, index, removed);
                     break;
                 }
             }

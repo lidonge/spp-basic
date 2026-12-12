@@ -24,7 +24,6 @@ import com.servpp.service.Service;
 import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.ChainedTransactionParticipant;
 import com.servpp.service.transaction.DefaultTransactionManager;
-import com.servpp.service.transaction.QuantumConservationParticipant;
 import com.servpp.service.transaction.TccReservationParticipant;
 import com.servpp.service.transaction.TccReservationRule;
 import com.servpp.service.transaction.TccReservationRuleProvider;
@@ -42,8 +41,6 @@ public class GeneratedServiceRuntime {
     private Function<Service, Service> serviceDecorator = Function.identity();
     private RepositoryHydratingServiceProxy.RoleIdentityResolver roleIdentityResolver =
             RepositoryHydratingServiceProxy.RoleIdentityResolver.none();
-    private QuantumConservationParticipant.ObjectIdentityResolver quantumObjectIdentityResolver =
-            QuantumConservationParticipant.ObjectIdentityResolver.none();
     private Supplier<TccReservationStore> tccReservationStoreSupplier;
     private Supplier<Long> tccReservationTtlMillisSupplier;
 
@@ -110,14 +107,6 @@ public class GeneratedServiceRuntime {
         this.roleIdentityResolver = roleIdentityResolver == null
                 ? RepositoryHydratingServiceProxy.RoleIdentityResolver.none()
                 : roleIdentityResolver;
-        return this;
-    }
-
-    public GeneratedServiceRuntime resolveQuantumObjectIdentities(
-            QuantumConservationParticipant.ObjectIdentityResolver quantumObjectIdentityResolver) {
-        this.quantumObjectIdentityResolver = quantumObjectIdentityResolver == null
-                ? QuantumConservationParticipant.ObjectIdentityResolver.none()
-                : quantumObjectIdentityResolver;
         return this;
     }
 
@@ -276,219 +265,7 @@ public class GeneratedServiceRuntime {
             if (getRepository() instanceof JdbcObjectRepository jdbc && jdbc.versionedRowExists(type, id, lock)) return true;
             return lock ? getSnapshotStore().findForUpdate(type, id).isPresent() : getSnapshotStore().find(type, id).isPresent();
         });
-        // Generated scenario handlers are classes; quantum identities belong to atomic operations.
-        if (!(service instanceof TransactionalService) || service instanceof Scenario) {
-            return service;
-        }
-        List<ObjectSnapshotRule> snapshotRules = service instanceof ObjectSnapshotRuleProvider provider
-                ? provider.getObjectSnapshotRules()
-                : List.of();
-        return TransactionParticipantProxy.decorate(service, participant -> {
-            if (participant instanceof QuantumConservationParticipant quantumParticipant) {
-                QuantumConservationParticipant.ObjectIdentityResolver snapshotCompatibilityResolver =
-                        quantumObjectIdentityResolver(snapshotRules);
-                return quantumParticipant
-                        .resolveRoleIdentities(roleIdentityResolver)
-                        .resolveMappedPerformers((type, id) -> {
-                            boolean lock = DefaultTransactionManager.getInstance().getQuantumAccessAdapter().locksRepositoryRows();
-                            // A version-column table has no snapshot image: its own row is the evidence.
-                            if (getRepository() instanceof JdbcObjectRepository jdbc && jdbc.versionedRowExists(type, id, lock)) return true;
-                            return lock ? getSnapshotStore().findForUpdate(type, id).isPresent()
-                                    : getSnapshotStore().find(type, id).isPresent();
-                        })
-                        .resolveObjectIdentities((objectType, arguments) ->
-                                quantumObjectIdentityResolver.resolve(objectType, arguments)
-                                        .or(() -> snapshotCompatibilityResolver.resolve(objectType, arguments)));
-            }
-            return participant;
-        });
-    }
-
-    private QuantumConservationParticipant.ObjectIdentityResolver quantumObjectIdentityResolver(
-            List<ObjectSnapshotRule> rules) {
-        List<ObjectSnapshotRule> safeRules = rules == null ? List.of() : List.copyOf(rules);
-        List<ObjectSnapshotRule> appDdlArgumentRules = safeRules.stream()
-                .filter(rule -> rule.source() == ObjectSnapshotRule.Source.ARGUMENT)
-                .filter(ObjectSnapshotRule::appDdlInferred)
-                .toList();
-        List<ObjectSnapshotRule> currentRules = safeRules.stream()
-                .filter(rule -> rule.source() == ObjectSnapshotRule.Source.CURRENT)
-                .toList();
-        if (appDdlArgumentRules.isEmpty() && currentRules.isEmpty()) {
-            return QuantumConservationParticipant.ObjectIdentityResolver.none();
-        }
-        return (objectType, arguments) -> appDdlArgumentObjectId(objectType, arguments, appDdlArgumentRules)
-                .or(() -> roleIdentityResolver.resolve(objectType, arguments)
-                        .filter(identity -> identity.complete() && !identity.keyValues().isEmpty())
-                        .flatMap(identity -> compositionObjectId(objectType, arguments, currentRules, identity)));
-    }
-
-    private Optional<String> appDdlArgumentObjectId(String objectType, Object[] arguments,
-                                                   List<ObjectSnapshotRule> rules) {
-        if (objectType == null || objectType.isBlank() || arguments == null) {
-            return Optional.empty();
-        }
-        for (ObjectSnapshotRule rule : rules) {
-            if (!objectType.equals(rule.objectType())
-                    || rule.argumentIndex() < 0
-                    || rule.argumentIndex() >= arguments.length) {
-                continue;
-            }
-            Object argument = arguments[rule.argumentIndex()];
-            if (argument == null) {
-                continue;
-            }
-            List<Object> values = new ArrayList<>();
-            for (String path : rule.objectIdPaths()) {
-                Object value;
-                try {
-                    value = readPath(argument, path);
-                } catch (IllegalStateException ignored) {
-                    values.clear();
-                    break;
-                }
-                if (value == null || value.toString().isBlank()) {
-                    values.clear();
-                    break;
-                }
-                values.add(value);
-            }
-            if (!values.isEmpty()) {
-                return Optional.of(values.size() == 1
-                        ? values.get(0).toString()
-                        : CompositeObjectId.encode(values));
-            }
-        }
-        return Optional.empty();
-    }
-
-    private Optional<String> compositionObjectId(String objectType, Object[] arguments,
-                                                 List<ObjectSnapshotRule> currentRules,
-                                                 RepositoryHydratingServiceProxy.RoleIdentity identity) {
-        Optional<Object> roleArgument = roleArgument(objectType, arguments);
-        if (roleArgument.isEmpty()) {
-            return Optional.empty();
-        }
-        for (ObjectSnapshotRule rule : currentRules) {
-            Object currentObject = CurrentObjectContext.find(rule.objectType(), rule.objectIdPath())
-                    .orElseGet(() -> currentObjectResolver.apply(rule.objectType()));
-            if (currentObject == null
-                    || !containsIdentityMember(currentObject, roleArgument.orElseThrow(), objectType, identity)) {
-                continue;
-            }
-            List<Object> values = new ArrayList<>();
-            for (String path : rule.objectIdPaths()) {
-                Object value = readPath(currentObject, path);
-                if (value == null || value.toString().isBlank()) {
-                    values.clear();
-                    break;
-                }
-                values.add(value);
-            }
-            if (values.isEmpty()) {
-                continue;
-            }
-            values.addAll(identity.keyValues());
-            return Optional.of(values.size() == 1
-                    ? values.get(0).toString()
-                    : CompositeObjectId.encode(values));
-        }
-        return Optional.empty();
-    }
-
-    private Optional<Object> roleArgument(String objectType, Object[] arguments) {
-        if (objectType == null || objectType.isBlank() || arguments == null) {
-            return Optional.empty();
-        }
-        return java.util.Arrays.stream(arguments)
-                .filter(java.util.Objects::nonNull)
-                .filter(argument -> objectType.equals(simpleName(argument.getClass().getName())))
-                .findFirst();
-    }
-
-    private boolean containsIdentityMember(Object owner, Object member, String objectType,
-                                           RepositoryHydratingServiceProxy.RoleIdentity identity) {
-        if (owner == null || member == null) {
-            return false;
-        }
-        if (matchesIdentityMember(owner, member, objectType, identity)) {
-            return true;
-        }
-        Class<?> ownerType = owner.getClass();
-        for (Method method : ownerType.getMethods()) {
-            if (method.getParameterCount() != 0
-                    || method.getDeclaringClass() == Object.class
-                    || "getClass".equals(method.getName())) {
-                continue;
-            }
-            String name = method.getName();
-            if (!name.startsWith("get") && !name.startsWith("is")) {
-                continue;
-            }
-            try {
-                if (memberValueContains(method.invoke(owner), member, objectType, identity)) {
-                    return true;
-                }
-            } catch (ReflectiveOperationException ignored) {
-                // Try fields below.
-            }
-        }
-        Class<?> current = ownerType;
-        while (current != null && current != Object.class) {
-            for (Field field : current.getDeclaredFields()) {
-                try {
-                    field.setAccessible(true);
-                    if (memberValueContains(field.get(owner), member, objectType, identity)) {
-                        return true;
-                    }
-                } catch (ReflectiveOperationException ignored) {
-                    // Ignore inaccessible fields and keep scanning.
-                }
-            }
-            current = current.getSuperclass();
-        }
-        return false;
-    }
-
-    private boolean memberValueContains(Object value, Object member, String objectType,
-                                        RepositoryHydratingServiceProxy.RoleIdentity identity) {
-        if (value == null) {
-            return false;
-        }
-        if (matchesIdentityMember(value, member, objectType, identity)) {
-            return true;
-        }
-        if (value instanceof Collection<?> collection) {
-            return collection.stream().anyMatch(item -> matchesIdentityMember(item, member, objectType, identity));
-        }
-        if (value.getClass().isArray()) {
-            int length = Array.getLength(value);
-            for (int i = 0; i < length; i++) {
-                Object item = Array.get(value, i);
-                if (matchesIdentityMember(item, member, objectType, identity)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private boolean matchesIdentityMember(Object candidate, Object member, String objectType,
-                                          RepositoryHydratingServiceProxy.RoleIdentity identity) {
-        return candidate == member || Objects.equals(candidate, member)
-                || sameRoleIdentity(candidate, objectType, identity);
-    }
-
-    private boolean sameRoleIdentity(Object candidate, String objectType,
-                                     RepositoryHydratingServiceProxy.RoleIdentity identity) {
-        if (candidate == null || objectType == null || objectType.isBlank() || identity == null
-                || !objectType.equals(simpleName(candidate.getClass().getName()))) {
-            return false;
-        }
-        return roleIdentityResolver.resolve(objectType, new Object[] {candidate})
-                .filter(candidateIdentity -> candidateIdentity.complete()
-                        && candidateIdentity.keyValues().equals(identity.keyValues()))
-                .isPresent();
+        return service;
     }
 
     private Service decorateObjectSnapshots(Service service) {
