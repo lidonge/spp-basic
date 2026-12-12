@@ -470,6 +470,9 @@ public record PhysicalRuntimeCatalog(List<PhysicalBackend> backends,
         if (value == null || value.isBlank()) {
             return value;
         }
+        if (value.indexOf("${") < 0) {
+            return value;
+        }
         StringBuilder resolved = new StringBuilder();
         int cursor = 0;
         while (cursor < value.length()) {

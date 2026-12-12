@@ -123,6 +123,12 @@ public final class MaterializedRolePerformers {
         List<Class<?>> roles=definitions.stream().map(Definition::role).distinct().collect(java.util.stream.Collectors.toUnmodifiableList());
         for(Object root:roots) walk(definitions,roles,root,visited);
     }
+    private static final ClassValue<Boolean> LEAF = new ClassValue<>() {
+        @Override protected Boolean computeValue(Class<?> type) {
+            return type.getName().startsWith("java.") || Number.class.isAssignableFrom(type) || Enum.class.isAssignableFrom(type)
+                    || WireMappedEnum.class.isAssignableFrom(type);
+        }
+    };
     private static void walk(List<Definition> definitions,List<Class<?>> roles,Object value,Set<Object> visited) {
         if(value==null) return;
         if(value instanceof Iterable<?> items) {
@@ -141,17 +147,16 @@ public final class MaterializedRolePerformers {
             for(int i=0;i<Array.getLength(value);i++) walk(definitions,roles,Array.get(value,i),visited);
             return;
         }
-        if(value.getClass().getName().startsWith("java.") || value instanceof Number || value instanceof Enum<?> || value instanceof WireMappedEnum) return;
+        if(LEAF.get(value.getClass())) return;
         if(!visited.add(value)) return;
         try {
             for(Definition definition:definitions) {
                 if(!definition.role().isInstance(value)) continue;
                 if (isActive(definition,value) && !isBlankUnidentified(value)) materialize(definition,value);
             }
-            for(var property:BeanProperties.of(value.getClass())) {
-                var getter=property.getReadMethod(); if(getter==null) continue;
+            for(var read:BeanReads.of(value.getClass())) {
                 // a property whose declared type cannot lead to a role (a table of plain facts) is not read, let alone walked
-                if(reaches(getter.getGenericReturnType(),roles)) walk(definitions,roles,getter.invoke(value),visited);
+                if(reaches(read.getter().getGenericReturnType(),roles)) walk(definitions,roles,read.access().get(value),visited);
             }
         } catch(ReflectiveOperationException | java.beans.IntrospectionException failure) {
             throw new IllegalStateException("ROLE_ENTITY_MAPPING_FAILED",failure);

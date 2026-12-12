@@ -1016,11 +1016,13 @@ public class JdbcAppDdlObjectTableReader {
         }
     }
 
-    private record MethodWritableProperty(Method method) implements WritableProperty {
+    private record MethodWritableProperty(Method method, com.servpp.service.runtime.FastAccess.Setter access) implements WritableProperty {
+        MethodWritableProperty(Method method) { this(method, com.servpp.service.runtime.FastAccess.setter(method)); }
+
         @Override
         public void write(Object target, Object value) {
             try {
-                method.invoke(target, value);
+                access.set(target, value);
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException("Cannot write " + method.getName()
                         + " on " + target.getClass().getName(), e);

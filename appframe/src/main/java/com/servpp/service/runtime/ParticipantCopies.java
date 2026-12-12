@@ -50,10 +50,20 @@ public final class ParticipantCopies {
             return (T) result;
         }
         try {
-            T result = (T) MAPPER.convertValue(value, value.getClass());
+            T result = null;
+            if (FastBeanCopy.ENABLED) {
+                result = (T) FastBeanCopy.copy(value);
+                if (result != null && FastBeanCopy.VERIFY) {
+                    T reference = (T) MAPPER.convertValue(value, value.getClass());
+                    if (result.getClass() != reference.getClass()
+                            || !MAPPER.valueToTree(result).equals(MAPPER.valueToTree(reference)))
+                        throw new IllegalStateException("PARTICIPANT_FAST_COPY_DIFFERS " + value.getClass().getName());
+                }
+            }
+            if (result == null) result = (T) MAPPER.convertValue(value, value.getClass());
             if (metadata) {
                 ParticipantIdentity.restore(result, ParticipantIdentity.snapshot(value));
-                copyMetadata(value,result,new java.util.IdentityHashMap<>());
+                copyMetadata(value,result,new java.util.IdentityHashMap<>(64));
             }
             return result;
         }
@@ -61,6 +71,11 @@ public final class ParticipantCopies {
             throw new IllegalStateException("PARTICIPANT_COPY_FAILED", failure);
         }
     }
+    private static final ClassValue<Boolean> JDK_OR_ENUM = new ClassValue<>() {
+        @Override protected Boolean computeValue(Class<?> type) {
+            return type.getName().startsWith("java.") || Enum.class.isAssignableFrom(type);
+        }
+    };
     private static void copyMetadata(Object source,Object target,Map<Object,Object> visited) {
         if (source == null || target == null || visited.containsKey(source)) return;
         visited.put(source,target);
@@ -70,10 +85,10 @@ public final class ParticipantCopies {
             for (int i=0;i<Math.min(inputs.size(),outputs.size());i++) copyMetadata(inputs.get(i),outputs.get(i),visited);
             return;
         }
-        if (source.getClass().getName().startsWith("java.") || source instanceof Enum<?>) return;
+        if (JDK_OR_ENUM.get(source.getClass())) return;
         try {
-            for (var property : BeanProperties.of(source.getClass()))
-                if (property.getReadMethod() != null) copyMetadata(property.getReadMethod().invoke(source),property.getReadMethod().invoke(target),visited);
+            for (var read : BeanReads.of(source.getClass()))
+                copyMetadata(read.access().get(source),read.access().get(target),visited);
             String role = source.getClass().getSimpleName();
             var actors = RoleIdentityContext.performers(source,role);
             if (actors.isPresent()) {

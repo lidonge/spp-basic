@@ -247,7 +247,7 @@ public class PhysicalBackendRegistry {
                 explicit, bindingScope, bindingKey, backend.isPresent(), adapter.isPresent(),
                 backendSupportsTransaction(backend, adapter, kind, targetName),
                 adapter.map(PhysicalBackendAdapter::implementationType).orElse(null),
-                effectiveAdapterConfiguration(backend, adapter));
+                new PhysicalBackendAssignment.LazyConfiguration(() -> effectiveAdapterConfiguration(backend, adapter)));
     }
 
     private boolean backendSupportsTransaction(Optional<PhysicalRuntimeCatalog.PhysicalBackend> backend,

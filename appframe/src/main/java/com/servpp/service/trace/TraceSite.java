@@ -27,8 +27,18 @@ public record TraceSite(String name, GeneratedServiceKind kind, String source, L
         return service instanceof Provider value ? value : null;
     }
 
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> LOCATIONS = new java.util.concurrent.ConcurrentHashMap<>();
+
     public static String location(String marker) {
         if (marker.isEmpty()) return "";
+        String known = LOCATIONS.get(marker);
+        if (known != null) return known;
+        known = decode(marker);
+        if (LOCATIONS.size() < 4096) LOCATIONS.putIfAbsent(marker, known);
+        return known;
+    }
+
+    private static String decode(String marker) {
         String[] fields = marker.split(" ", 3);
         return new String(Base64.getUrlDecoder().decode(fields[0]), StandardCharsets.UTF_8) + ":" + fields[1];
     }

@@ -54,7 +54,7 @@ public final class GeneratedRoleIdentityContextBinder {
             return;
         }
         for (RoleGetter roleGetter : roleGetters(currentValue.getClass())) {
-            Object roleValue = invoke(roleGetter.method(), currentValue).orElse(null);
+            Object roleValue = read(roleGetter, currentValue);
             if (roleValue == null) {
                 continue;
             }
@@ -375,7 +375,7 @@ public final class GeneratedRoleIdentityContextBinder {
     }
 
     /** A role-candidate getter with its property name, computed once per class. */
-    private record RoleGetter(Method method, String property, String capitalized) { }
+    private record RoleGetter(Method method, String property, String capitalized, FastAccess.Getter access) { }
 
     private static final ClassValue<List<RoleGetter>> ROLE_GETTERS = new ClassValue<>() {
         @Override protected List<RoleGetter> computeValue(Class<?> type) {
@@ -384,7 +384,7 @@ public final class GeneratedRoleIdentityContextBinder {
                 if (method.getParameterCount() == 0 && method.getName().startsWith("get") && !"getClass".equals(method.getName())
                         && !scalarReturn(method.getReturnType())) {
                     String property = propertyName(method.getName());
-                    getters.add(new RoleGetter(method, property, capitalize(property)));
+                    getters.add(new RoleGetter(method, property, capitalize(property), FastAccess.getter(method)));
                 }
             return List.copyOf(getters);
         }
@@ -413,6 +413,14 @@ public final class GeneratedRoleIdentityContextBinder {
                 return null;
             }
         }));
+    }
+
+    private static Object read(RoleGetter getter, Object target) {
+        try {
+            return getter.access().get(target);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot read generated role identity metadata", e);
+        }
     }
 
     private static Optional<Object> invoke(Method method, Object target) {
