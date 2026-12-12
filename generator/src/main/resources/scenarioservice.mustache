@@ -28,6 +28,7 @@ import {{basePackage}}.{{domainName}}.handler.{{name}};
 {{/sppFieldList}}
 
 public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.servpp.service.trace.TraceSite.Provider {
+{{roleBindingPlansField}}
 {{traceMetadataJava}}
     {{#responseSuffix}}private {{name}}{{responseSuffix}} ret;{{/responseSuffix}}
     {{^responseSuffix}}{{#returns.sppLocalVarList}}private {{javaType}}{{toArrayString}} ret;{{/returns.sppLocalVarList}}{{/responseSuffix}}
@@ -68,7 +69,7 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
         com.servpp.service.runtime.GeneratedServiceEntry.enterScenario(this);
         return com.servpp.service.trace.ExecutionTrace.scenario(this, params, () -> executeWithTechnicalInterceptors(params, () -> {
         {{#requestSuffix}}{{name}}{{requestSuffix}} arg = ({{name}}{{requestSuffix}}) params[params.length -1];
-        GeneratedRoleIdentityContextBinder.attach(arg);
+        GeneratedRoleIdentityContextBinder.attach(arg, $SPP_ROLE_PLANS);
         return com.servpp.service.runtime.BusinessChecks.executeScenario(() -> {
         java.util.function.Supplier<Object> action = () -> {
             {{#responseSuffix}}{{name}}{{responseSuffix}} ret;{{/responseSuffix}}

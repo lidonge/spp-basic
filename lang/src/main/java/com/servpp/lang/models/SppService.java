@@ -282,6 +282,7 @@ public class SppService extends SppClass{
         }).collect(Collectors.joining());
     }
 
+    public String getRoleBindingPlansField() { return com.servpp.lang.emit.native_.RoleEmit.roleBindingPlansField(this); }
     public String getRoleHydrationStatement() {
         String model = getBasePackage() + "." + getDomainName() + ".model.";
         String begin = queryFromPerformers ? "        com.servpp.service.runtime.ParticipantRoleQueries.begin(" + serviceBody.getLocalVar(0).getName() + ");\n" : "";

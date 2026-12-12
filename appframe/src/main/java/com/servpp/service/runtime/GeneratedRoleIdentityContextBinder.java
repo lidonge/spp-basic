@@ -36,7 +36,7 @@ public final class GeneratedRoleIdentityContextBinder {
         attach(request, roleBindingPlans());
     }
 
-    static void attach(Object request, List<RoleBindingPlan> plans) {
+    public static void attach(Object request, List<RoleBindingPlan> plans) {
         if (request == null) {
             return;
         }
@@ -426,7 +426,7 @@ public final class GeneratedRoleIdentityContextBinder {
         return Character.toUpperCase(value.charAt(0)) + value.substring(1);
     }
 
-    record RoleBindingPlan(String roleType, List<String> performerTypes) {
+    public record RoleBindingPlan(String roleType, List<String> performerTypes) {
         RoleBindingPlan {
             performerTypes = performerTypes == null ? List.of() : performerTypes.stream()
                     .filter(value -> value != null && !value.isBlank())

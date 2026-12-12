@@ -130,4 +130,30 @@ public final class RoleEmit {
 """.replace("@GETTER@", GETTER).replace("@SETTER@", SETTER).replace("@NULLABLE@", NULLABLE);
         return pojo.substring(0, end) + block + pojo.substring(end);
     }
+
+    /**
+     * The role-binding plans of the service's domain as a constant of the generated class: one plan per take mapping
+     * of a role that has several takes (a single-take role keeps its facts independent of the performer).
+     * Emitted from the domain's mappings at generation time; the runtime reads no catalog.
+     */
+    public static String roleBindingPlansField(com.servpp.lang.models.SppService service) {
+        var domain = service.getDeclaringDomain();
+        var plans = new java.util.ArrayList<com.servpp.lang.models.SppRoleMapper>();
+        for (var unit : domain.getMapsOfClass().values())
+            if (unit instanceof com.servpp.lang.models.SppRoleMapper mapper && mapper.getRole() != null
+                    && mapper.getEntities() != null && !mapper.getEntities().isEmpty()) plans.add(mapper);
+        var perRole = new java.util.LinkedHashMap<String, Integer>();
+        for (var mapper : plans) perRole.merge(mapper.getRole().getName(), 1, Integer::sum);
+        var items = new java.util.ArrayList<String>();
+        for (var mapper : plans) {
+            if (perRole.get(mapper.getRole().getName()) < 2) continue;
+            var performers = new java.util.ArrayList<String>();
+            for (var entity : mapper.getEntities()) if (entity != null && entity.getName() != null) performers.add("\"" + entity.getName() + "\"");
+            if (performers.isEmpty()) continue;
+            items.add("new com.servpp.service.runtime.GeneratedRoleIdentityContextBinder.RoleBindingPlan(\""
+                    + mapper.getRole().getName() + "\", java.util.List.of(" + String.join(", ", performers) + "))");
+        }
+        return "    private static final java.util.List<com.servpp.service.runtime.GeneratedRoleIdentityContextBinder.RoleBindingPlan> $SPP_ROLE_PLANS = java.util.List.of("
+                + String.join(", ", items) + ");";
+    }
 }
