@@ -102,6 +102,7 @@ public class GeneratedAppQueryBindingTest {
             try (var physical = Files.newInputStream(resources.resolve("physical.properties"))) {
                 runtime.loadPhysicalRuntimeCatalog(physical);
             }
+            runtime.useTables((com.servpp.service.repository.TableRegistry) loader.loadClass("com.servpp.generated.stats.repo.StatsTables").getConstructor().newInstance());
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.executeUpdate("insert into TRADES (market, seq, qty, bizDate) values "
                         + "('A', 1, 5, '2026-12-01'), ('A', 2, 7, '2026-12-02'), ('B', 1, 20, '2026-12-02'), ('C', 1, 1, '2026-12-03')");

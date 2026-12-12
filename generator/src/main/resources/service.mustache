@@ -20,7 +20,9 @@ import {{basePackage}}.{{domainName}}.model.{{type.name}};{{/type.type}}
 {{#defaultPersistenceClass}}import {{basePackage}}.{{domainName}}.mapper.{{defaultPersistenceClass.name}}Mapper;{{/defaultPersistenceClass}}
 {{#defaultPersistenceClass}}import org.springframework.beans.factory.annotation.Autowired;{{/defaultPersistenceClass}}
 
-public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}{{hostedPushInterface}}, com.servpp.service.trace.TraceSite.Provider {
+public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}{{hostedPushInterface}}, com.servpp.service.trace.TraceSite.Provider, com.servpp.service.repository.TableRegistry.Provider {
+    private static final com.servpp.service.repository.TableRegistry $SPP_TABLES = new {{basePackage}}.{{domainName}}.repo.{{repositoryTablesClass}}();
+    @Override public com.servpp.service.repository.TableRegistry sppTables() { return $SPP_TABLES; }
 {{roleAttachMethod}}
 {{traceMetadataJava}}
 {{technicalFrameMembers}}{{scheduleMethods}}

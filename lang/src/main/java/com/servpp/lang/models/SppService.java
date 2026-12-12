@@ -102,6 +102,7 @@ public class SppService extends SppClass{
     public boolean hasLocalServiceBinding() { return localServiceBinding != null; }
     public void setLocalServiceProvider(SppService provider) { localServiceProvider = provider; }
     public void setLocalServiceBinding(com.servpp.lang.models.app.LocalServiceBinding binding) { localServiceBinding = binding; }
+    public String getRepositoryTablesClass() { return com.servpp.lang.emit.native_.RepoEmit.tablesSimpleName(getDomainName()); }
     public String getLocalDelegateMetadataInterface() {
         return RoleEmit.getLocalDelegateMetadataInterface(this);
     }

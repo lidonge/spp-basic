@@ -8661,6 +8661,14 @@ public class LocalGeneratedServiceRuntime {
         });
     }
 
+    /** The generated tables of every domain whose services were deployed, by registry class. */
+    private final Map<Class<?>, List<com.servpp.service.repository.TableOps>> generatedTables = new LinkedHashMap<>();
+
+    /** Transitional: a domain's generated tables (deployed services hand theirs in); creates them and maps the repository onto them. */
+    public void useTables(com.servpp.service.repository.TableRegistry registry) {
+        if (generatedTables.putIfAbsent(registry.getClass(), registry.tables()) == null) applyCatalogAppDdlSchemas();
+    }
+
     private void applyCatalogAppDdlSchemas() {
         if (appDdlCatalog.tables().isEmpty()) {
             return;
@@ -8679,8 +8687,8 @@ public class LocalGeneratedServiceRuntime {
             }
             DataSource dataSource = physicalDataSource("repository", adapter.repositoryName(), config,
                     physicalRuntimeCatalog.backendFor("repository", adapter.repositoryName()));
-            // Transitional (S7 removes this runtime): the generated table list; <App>Application wires <Domain>Tables directly.
-            var generated = com.servpp.service.repository.TableRegistry.load(Thread.currentThread().getContextClassLoader());
+            // Transitional (S7 removes this runtime): the tables the deployed generated services name; <App>Application wires <Domain>Tables directly.
+            var generated = generatedTables.values().stream().flatMap(List::stream).toList();
             com.servpp.service.repository.TableOps.createTables(dataSource, generated);
             ObjectRepository repository = generatedServiceRuntime.getRepository();
             if (repository instanceof JdbcObjectRepository jdbcObjectRepository) {
@@ -28110,6 +28118,7 @@ public class LocalGeneratedServiceRuntime {
     }
 
     private void rememberGeneratedServiceWithoutRefresh(Service service) {
+        if (originalService(service) instanceof com.servpp.service.repository.TableRegistry.Provider provider) useTables(provider.sppTables());
         registeredGeneratedServices.removeIf(item -> item.getName().equals(service.getName()));
         registeredGeneratedServices.add(service);
         registeredServicesVersion++;

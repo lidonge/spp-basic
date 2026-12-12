@@ -17,8 +17,8 @@ Epyc clone `~/sppj/work/ngr-s3`, private maven repo `~/sppj/work/m2-s3` (`-Dmave
 ## Coverage of the stage-1 deleted tests
 `sdk-tools/basic-cli/.../GeneratedRepositoryTablesTest` generates one S++/APP sample, compiles it and runs the repository on the generated tables on H2 (no `TestRepository`).
 
-## Not yet run
-dm-run.sh (credit card, CardDemo, GENAPP), OPEX `run.sh all` and `run-combined.sh` (2783 = 2728 exact + 55 classified), Spring/TS parity, PostgreSQL.
+## Gate results (e0c9d469 on ngr/main 548072c8)
+Full reactor `mvn install` green; petstore 73, bank-deposit 90; `.spp` diff empty. GENAPP 842/842, CardDemo 3481/3481, medusa 66/39 (the same 39 failures as the 12-11 baseline). Spring and TS outputs for petstore and bank-deposit byte-identical to ngr/main. Bench (`RepositoryReadBench`, `-Ds3.bench=true`, ABAB vs ngr/main, relative only): repository find by key faster, keyed-read scenario not slower (long runs: s3 min 17.0-17.2 us vs base 18.2-21.3 us). OPEX: in-repo `scripts/verify-opex-r2.sh` 14 cases / 58 commands match (s2-fok-rejection = recorded difference, as before). The 82-suite release harness (2783 checkpoints) cannot run on current Basic: its pinned opex.spp (basic 998e991) fails the A-369 syntax at opex.spp:134 before any S3 code runs. Unported from the stage-1 tests: the remote-adapter physical variant, and "no email in the snapshot payload" (needs the APP queryService reference-only mode).
 
 ## Test-only generic code
 `appframe/src/test/.../TestRepository` builds `TableOps` from ad hoc catalogs for the repository tests. Remove it when item 6 lands and those tests go through the generator.

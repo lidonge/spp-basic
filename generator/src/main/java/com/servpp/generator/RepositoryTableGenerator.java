@@ -56,13 +56,6 @@ public final class RepositoryTableGenerator {
         j.append(classNames.stream().map(name -> "new " + name + "()").collect(Collectors.joining(", ")));
         j.append(");\n    }\n}\n");
         Files.writeString(new File(dir, registry + ".java").toPath(), j.toString(), StandardCharsets.UTF_8);
-        File services = new File(new File(javaOutput.getParent(), "resources"),
-                "META-INF/spp/repo-tables.list");
-        Files.createDirectories(services.getParentFile().toPath());
-        String entry = pkg + "." + registry;
-        String existing = services.exists() ? Files.readString(services.toPath()) : "";
-        if (!existing.lines().anyMatch(entry::equals))
-            Files.writeString(services.toPath(), existing + entry + "\n", StandardCharsets.UTF_8);
     }
 
     static String capitalize(String name) {
