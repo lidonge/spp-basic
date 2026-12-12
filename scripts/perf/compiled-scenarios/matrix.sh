@@ -1,10 +1,10 @@
 #!/bin/bash
 # usage: [CLIJAR=jar] [SUFFIX=-opt] [IDLELOG=file] matrix.sh <label> [workloads] [modes] [dbs]   -> results/<label>.txt
-L=$1; WLS=${2:-"billpay posting acctupd txnadd"}; MODES=${3:-"floor gen"}; DBS=${4:-"h2 pg"}
+L=$1; WLS=${2:-"billpay posting acctupd txnadd"}; MODES=${3:-"floor gen"}; DBS=${4:-"pg"}
 cd ~/sppj/perfcs/bench; mkdir -p results; OUT=results/$L.txt; IL=${IDLELOG:-$OUT}
 echo "# $L $(date -Is) cli=${CLIJAR:-target} suffix=${SUFFIX:-} uptime: $(uptime)" >> $OUT
 for db in $DBS; do
-  G=~/sppj/perfcs/cd/.pilot-scratch/generated$SUFFIX; [ $db = pg ] && G=~/sppj/perfcs/cd-pg/.pilot-scratch/generated-pg$SUFFIX
+  G=~/sppj/perfcs/cd-pg/.pilot-scratch/generated-pg$SUFFIX
   for w in $WLS; do for m in $MODES; do
     for attempt in 1 2 3 4 5; do
       [ $db = pg ] && docker exec perfcs-pg16 psql -q -U perfcs -d carddemo -c "do \$\$ begin if to_regclass('saga_log') is not null then truncate saga_log, carddemo_movements, carddemo_positions, spp_object_snapshot; end if; end \$\$" >/dev/null 2>&1

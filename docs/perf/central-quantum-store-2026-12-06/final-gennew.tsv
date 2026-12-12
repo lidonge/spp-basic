@@ -1,36 +1,4 @@
 # 2026-12-07T11:51:04+08:00 gen standard  11:51:04 up 20:50,  3 users,  load average: 21.81, 18.36, 18.68
-# db=h2 legs=2 dist=hot  11:51:04 up 20:50,  3 users,  load average: 21.81, 18.36, 18.68
-BENCH	h2	gen	h2	legs=2	hot	callers=1	ops=22847	tps=3808	p50=251.4	p99=384.3	p999=858.6	max=19254.7	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=72360)	load1=19.26
-BENCH	h2	gen	h2	legs=2	hot	callers=2	ops=31709	tps=5285	p50=354.5	p99=542.2	p999=896.4	max=25574.3	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=133976)	load1=17.25
-BENCH	h2	gen	h2	legs=2	hot	callers=4	ops=13805	tps=2301	p50=1701.7	p99=1926.1	p999=3011.5	max=20037.2	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=64890)	load1=15.07
-BENCH	h2	gen	h2	legs=2	hot	callers=8	ops=12829	tps=2138	p50=3716.2	p99=3914.9	p999=17795.8	max=19946.9	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=60326)	load1=13.72
-BENCH	h2	gen	h2	legs=2	hot	callers=16	ops=12216	tps=2036	p50=5398.1	p99=50745.0	p999=275814.1	max=1138986.6	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=57452)	load1=12.31
-BENCH	h2	gen	h2	legs=2	hot	callers=32	ops=12396	tps=2066	p50=10852.8	p99=68690.5	p999=104452.0	max=131201.6	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=58262)	load1=11.57
-BENCH	h2	gen	h2	legs=2	hot	callers=64	ops=11457	tps=1909	p50=27847.7	p99=98240.8	p999=149950.0	max=234513.8	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=49700)	load1=10.71
-# db=h2 legs=2 dist=spread  11:52:50 up 20:52,  3 users,  load average: 10.26, 15.36, 17.57
-BENCH	h2	gen	h2	legs=2	spread	callers=1	ops=24472	tps=4079	p50=230.6	p99=312.9	p999=371.4	max=17717.3	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=81478)	load1=10.19
-BENCH	h2	gen	h2	legs=2	spread	callers=2	ops=40417	tps=6736	p50=273.8	p99=459.8	p999=753.1	max=30129.7	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=187436)	load1=9.84
-BENCH	h2	gen	h2	legs=2	spread	callers=4	ops=62560	tps=10426	p50=357.6	p99=554.4	p999=867.4	max=39777.6	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=301584)	load1=9.88
-BENCH	h2	gen	h2	legs=2	spread	callers=8	ops=94993	tps=15832	p50=401.8	p99=2598.5	p999=8844.1	max=56718.3	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=461700)	load1=11.12
-BENCH	h2	gen	h2	legs=2	spread	callers=16	ops=94272	tps=15712	p50=535.4	p99=8784.9	p999=55349.2	max=87318.0	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=455344)	load1=11.79
-BENCH	h2	gen	h2	legs=2	spread	callers=32	ops=96781	tps=16130	p50=635.7	p99=13979.5	p999=78874.1	max=103824.9	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=462682)	load1=12.79
-BENCH	h2	gen	h2	legs=2	spread	callers=64	ops=93834	tps=15639	p50=2641.2	p99=19809.6	p999=61391.0	max=81559.6	errors=0(warm 0)	conservation=OK(total=10000000000000 seeded=10000000000000 unbalancedTx=0 drift=0 journalRows=463278)	load1=16.26
-# db=h2 legs=6 dist=hot  11:54:43 up 20:53,  3 users,  load average: 16.26, 15.32, 17.26
-BENCH	h2	gen	h2	legs=6	hot	callers=1	ops=8245	tps=1374	p50=635.3	p99=1166.1	p999=3800.3	max=28866.2	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=124016)	load1=14.64
-BENCH	h2	gen	h2	legs=6	hot	callers=2	ops=8870	tps=1478	p50=1258.0	p99=3205.8	p999=5434.6	max=28808.5	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=160960)	load1=13.80
-BENCH	h2	gen	h2	legs=6	hot	callers=4	ops=4208	tps=701	p50=6246.8	p99=9689.8	p999=28881.0	max=33534.8	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=75696)	load1=12.15
-BENCH	h2	gen	h2	legs=6	hot	callers=8	ops=3677	tps=613	p50=9496.2	p99=41064.2	p999=54411.7	max=75598.7	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=69472)	load1=10.87
-BENCH	h2	gen	h2	legs=6	hot	callers=16	ops=3572	tps=595	p50=11535.9	p99=156586.1	p999=8052011.8	max=10095791.4	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=67816)	load1=10.29
-BENCH	h2	gen	h2	legs=6	hot	callers=32	ops=3450	tps=575	p50=13496.4	p99=243274.6	p999=9159783.3	max=9273675.1	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=65480)	load1=9.88
-BENCH	h2	gen	h2	legs=6	hot	callers=64	ops=3339	tps=556	p50=72795.1	p99=1051582.1	p999=4027272.9	max=10998080.6	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=56976)	load1=9.85
-# db=h2 legs=6 dist=spread  11:56:33 up 20:55,  3 users,  load average: 9.85, 13.29, 16.31
-BENCH	h2	gen	h2	legs=6	spread	callers=1	ops=7540	tps=1257	p50=685.0	p99=1205.3	p999=8571.7	max=36355.2	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=116608)	load1=9.08
-BENCH	h2	gen	h2	legs=6	spread	callers=2	ops=14029	tps=2338	p50=777.7	p99=1383.6	p999=2084.4	max=42483.9	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=268952)	load1=8.83
-BENCH	h2	gen	h2	legs=6	spread	callers=4	ops=21712	tps=3619	p50=1010.9	p99=1923.4	p999=39673.7	max=44878.4	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=421704)	load1=9.09
-BENCH	h2	gen	h2	legs=6	spread	callers=8	ops=29453	tps=4901	p50=1144.8	p99=7581.1	p999=49339.2	max=56246.9	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=568288)	load1=9.44
-BENCH	h2	gen	h2	legs=6	spread	callers=16	ops=25497	tps=4249	p50=2383.3	p99=16976.1	p999=59374.5	max=91621.0	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=482816)	load1=10.15
-BENCH	h2	gen	h2	legs=6	spread	callers=32	ops=28693	tps=4782	p50=3945.4	p99=39607.7	p999=67744.2	max=91461.9	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=547944)	load1=10.85
-BENCH	h2	gen	h2	legs=6	spread	callers=64	ops=28052	tps=4675	p50=11381.9	p99=64024.3	p999=82216.0	max=109755.0	errors=0(warm 0)	conservation=OK(total=40004000000000 seeded=40004000000000 unbalancedTx=0 drift=0 journalRows=547608)	load1=11.82
 # done 2026-12-07T11:58:31+08:00
 # 2026-12-07T12:29:55+08:00 gen standard  12:29:55 up 21:29,  4 users,  load average: 16.38, 12.76, 12.10
 # db=pgr legs=2 dist=hot  12:29:55 up 21:29,  4 users,  load average: 16.38, 12.76, 12.10

@@ -1,39 +1,9 @@
-GATE pre-floor-h2 11:10:01 CONTENDED reservedBusy=4.6% nvmeUtil=65.96% nvme_w/s=815.60 nvme_wkB/s=17651.20 load=26.44 25.63 30.77 writers: java(6061.29 kB_wr/s) java(1087.10 kB_wr/s) java(5687.10 kB_wr/s) java(1258.06 kB_wr/s) 
-GATE pre-floor-h2 11:10:37 CONTENDED reservedBusy=4.9% nvmeUtil=34.70% nvme_w/s=312.00 nvme_wkB/s=7612.00 load=23.74 25.06 30.39 writers: java(1427.64 kB_wr/s) java(1268.29 kB_wr/s) 
-GATE pre-floor-h2 11:11:14 CONTENDED reservedBusy=4.5% nvmeUtil=82.94% nvme_w/s=617.60 nvme_wkB/s=10944.80 load=22.63 24.50 29.97 writers: java(1872.00 kB_wr/s) java(1251.20 kB_wr/s) 
-GATE pre-floor-h2 11:11:50 CONTENDED reservedBusy=4.3% nvmeUtil=86.66% nvme_w/s=766.00 nvme_wkB/s=9224.00 load=21.74 24.12 29.64 writers: java(1089.43 kB_wr/s) java(5795.12 kB_wr/s) java(1060.16 kB_wr/s) 
-GATE pre-floor-h2 11:12:27 CONTENDED reservedBusy=3.5% nvmeUtil=85.96% nvme_w/s=714.00 nvme_wkB/s=10388.00 load=17.73 22.92 29.03 writers: java(1018.75 kB_wr/s) 
-GATE pre-floor-h2 11:13:03 OK reservedBusy=4.1% nvmeUtil=79.16% nvme_w/s=477.80 nvme_wkB/s=13072.80 load=16.33 21.93 28.47 writers: java(1068.85 kB_wr/s) 
-WINDOW floor-h2 attempt 1 start 2026-12-07T11:13:03+08:00  11:13:03 up 20:12,  3 users,  load average: 16.33, 21.93, 28.47
-WINDOW floor-h2 attempt 1 end 2026-12-07T11:20:22+08:00  11:20:22 up 20:19,  3 users,  load average: 24.04, 26.32, 28.17
-GATE post-floor-h2 11:20:29 OK reservedBusy=2.3% nvmeUtil=20.82% nvme_w/s=264.40 nvme_wkB/s=21405.60 load=23.04 26.03 28.06 writers: java(1072.13 kB_wr/s) java(1065.57 kB_wr/s) 
-BOUNDARY after floor-h2 2026-12-07T11:20:29+08:00
 GATE pre-std-pgd 11:20:54 OK reservedBusy=3.3% nvmeUtil=8.94% nvme_w/s=366.00 nvme_wkB/s=9429.60 load=18.87 24.83 27.61 writers: java(3133.33 kB_wr/s) java(1086.67 kB_wr/s) 
 WINDOW std-pgd attempt 1 start 2026-12-07T11:20:54+08:00  11:20:54 up 20:20,  3 users,  load average: 18.87, 24.83, 27.61
 WINDOW std-pgd attempt 1 end 2026-12-07T11:28:19+08:00  11:28:19 up 20:27,  3 users,  load average: 20.54, 20.39, 24.52
 GATE post-std-pgd 11:28:26 OK reservedBusy=4.5% nvmeUtil=14.60% nvme_w/s=287.00 nvme_wkB/s=15651.20 load=19.78 20.23 24.45 writers: java(1092.44 kB_wr/s) 
 BOUNDARY after std-pgd 2026-12-07T11:28:26+08:00
 ALL DONE 2026-12-07T11:28:26+08:00
-GATE pre-std-h2 11:28:34 OK reservedBusy=3.3% nvmeUtil=13.32% nvme_w/s=551.20 nvme_wkB/s=13609.60 load=18.50 19.94 24.31 writers: java(1060.16 kB_wr/s) 
-WINDOW std-h2 attempt 1 start 2026-12-07T11:28:34+08:00  11:28:34 up 20:27,  3 users,  load average: 18.50, 19.94, 24.31
-WINDOW std-h2 attempt 1 end 2026-12-07T11:35:48+08:00  11:35:48 up 20:34,  4 users,  load average: 16.41, 15.75, 20.52
-GATE post-std-h2 11:35:54 OK reservedBusy=2.5% nvmeUtil=9.70% nvme_w/s=103.20 nvme_wkB/s=3169.60 load=16.81 15.84 20.49 writers: java(1135.59 kB_wr/s) 
-BOUNDARY after std-h2 2026-12-07T11:35:54+08:00
-GATE pre-pro-h2 11:36:00 OK reservedBusy=4.3% nvmeUtil=9.10% nvme_w/s=181.00 nvme_wkB/s=4453.60 load=15.95 15.68 20.42 writers: java(2110.92 kB_wr/s) java(1546.22 kB_wr/s) 
-WINDOW pro-h2 attempt 1 start 2026-12-07T11:36:00+08:00  11:36:00 up 20:35,  3 users,  load average: 15.95, 15.68, 20.42
-WINDOW pro-h2 attempt 1 end 2026-12-07T11:43:21+08:00  11:43:21 up 20:42,  3 users,  load average: 16.23, 16.05, 18.67
-GATE post-pro-h2 11:43:27 OK reservedBusy=3.1% nvmeUtil=12.06% nvme_w/s=160.40 nvme_wkB/s=6800.00 load=17.74 16.37 18.76 writers: java(1163.03 kB_wr/s) java(5284.03 kB_wr/s) 
-BOUNDARY after pro-h2 2026-12-07T11:43:27+08:00
-GATE pre-genbase-h2 11:43:34 OK reservedBusy=3.2% nvmeUtil=11.60% nvme_w/s=248.00 nvme_wkB/s=8424.00 load=18.40 16.53 18.80 writers: java(2155.37 kB_wr/s) 
-WINDOW genbase-h2 attempt 1 start 2026-12-07T11:43:34+08:00  11:43:34 up 20:42,  3 users,  load average: 18.40, 16.53, 18.80
-WINDOW genbase-h2 attempt 1 end 2026-12-07T11:50:51+08:00  11:50:51 up 20:50,  3 users,  load average: 24.07, 18.61, 18.76
-GATE post-genbase-h2 11:50:58 OK reservedBusy=2.9% nvmeUtil=81.50% nvme_w/s=685.20 nvme_wkB/s=13504.00 load=22.70 18.42 18.70 writers: java(1453.91 kB_wr/s) 
-BOUNDARY after genbase-h2 2026-12-07T11:50:58+08:00
-GATE pre-gennew-h2 11:51:04 OK reservedBusy=3.7% nvmeUtil=56.76% nvme_w/s=621.80 nvme_wkB/s=8075.20 load=21.81 18.36 18.68 writers: java(3572.17 kB_wr/s) 
-WINDOW gennew-h2 attempt 1 start 2026-12-07T11:51:04+08:00  11:51:04 up 20:50,  3 users,  load average: 21.81, 18.36, 18.68
-WINDOW gennew-h2 attempt 1 end 2026-12-07T11:58:31+08:00  11:58:31 up 20:57,  3 users,  load average: 11.82, 12.59, 15.66
-GATE post-gennew-h2 11:58:37 OK reservedBusy=1.9% nvmeUtil=7.60% nvme_w/s=80.40 nvme_wkB/s=2732.80 load=10.95 12.40 15.59 writers: java(2785.96 kB_wr/s) 
-BOUNDARY after gennew-h2 2026-12-07T11:58:37+08:00
 GATE pre-floor-pgr 11:58:44 OK reservedBusy=1.6% nvmeUtil=6.82% nvme_w/s=68.20 nvme_wkB/s=2285.60 load=10.31 12.24 15.52 writers: 
 WINDOW floor-pgr attempt 1 start 2026-12-07T11:58:44+08:00  11:58:44 up 20:57,  3 users,  load average: 10.31, 12.24, 15.52
 WINDOW floor-pgr attempt 1 end 2026-12-07T12:06:20+08:00  12:06:20 up 21:05,  3 users,  load average: 23.31, 15.21, 15.16

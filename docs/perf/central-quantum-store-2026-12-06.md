@@ -11,7 +11,6 @@ calls them. The other rows drive the settlement layer directly with plain Java c
 - `remote-*`: the central quantum service over HTTP.
 
 **Databases:**
-- **H2** 2.2.224, in-memory, in the caller's JVM.
 - **PostgreSQL 16.14** (docker `postgres:16-alpine`; the container is pinned to 4 cores / 8 threads, CPUs
   56-59,120-123).
   - Settings: `fsync=on`, `commit_delay=0`, `wal_sync_method=fdatasync`, `shared_buffers=2GB`.
@@ -66,7 +65,6 @@ The minimal statement set for one 2-leg transfer:
 That is 5–6 synchronous round trips per command.
 
 **First estimate:**
-- H2: 2–5 µs per statement, so 15–30 µs per command.
 - PostgreSQL: 30–60 µs per round trip, so about 0.3 ms per command.
 
 **Measured on this machine:** one JDBC round trip costs **100–150 µs**.
@@ -78,7 +76,6 @@ That is 5–6 synchronous round trips per command.
 
 **Corrected estimate:** 6 × ~150 µs ≈ **0.9 ms**.
 - The final floor on PostgreSQL relaxed measures 0.87–0.90 ms p50, which matches.
-- On H2 the floor measures 44–51 µs, about 2× the first estimate. The extra cost is the MVStore commit path.
 
 ## 3. The hand-written floor
 
@@ -168,9 +165,6 @@ All figures are tps; p50 is in ms.
 
 | DB | Command | Distribution | Callers | gen-base | gen-new | gen-new / gen-base | floor | gen-new / floor |
 |---|---|---|---|---|---|---|---|---|
-| H2 | bill payment (2) | spread | 1 | 2,037 (p50 0.44) | 4,079 (p50 0.23) | 2.0× | 18,069 | 0.23 |
-| H2 | bill payment (2) | spread | 64 | 9,131 | 15,639 | 1.7× | 28,552 | 0.55 |
-| H2 | bill payment (2) | hot | 1 | 2,183 | 3,808 | 1.7× | 21,180 | 0.18 |
 | PG relaxed | bill payment (2) | spread | 1 | 24 (p50 39.8) | 588 (p50 1.61) | 24× | 1,098 | 0.54 |
 | PG relaxed | bill payment (2) | spread | 16 | 178 | 6,247 | 35× | 8,713 | 0.72 |
 | PG relaxed | bill payment (2) | spread | 64 | 179 | 6,442 | 36× | 6,965 | 0.92 |
@@ -181,21 +175,17 @@ All figures are tps; p50 is in ms.
 | PG default | bill payment (2) | spread | 64 | 173 | 3,300 | 19× | 5,919 | 0.56 |
 
 **The gap, told before and after:**
-- Before the fixes, the generated path was about 9–10× below the floor on H2 with a single caller, and 39–46× below it on PostgreSQL
+- Before the fixes, the generated path was 39–46× below the floor on PostgreSQL
   relaxed (single caller 24 vs 1,098; 64 callers 179 vs 6,965).
 - After the fixes, generated bill payment on PostgreSQL relaxed reaches 0.54 of the floor with one caller and 0.92
   with 64 callers.
 - The remaining single-caller gap is fixed per-request work in the generated scenario around the settlement:
-  request hydration, snapshot and saga bookkeeping. It shows most on H2, where the floor itself takes only about
-  50 µs.
+  request hydration, snapshot and saga bookkeeping.
 
 ### 6.2 Standard vs pro edition (settlement SPI, in process)
 
 | DB | Legs | Distribution | Callers | floor | standard | pro | pro / standard |
 |---|---|---|---|---|---|---|---|
-| H2 | 2 | hot | 16 | 6,441 | 4,284 | 30,638 | 7.2× |
-| H2 | 6 | hot | 64 | 2,219 | 1,645 | 13,798 | 8.4× |
-| H2 | 2 | spread | 64 | 28,552 | 27,540 | 14,496 | 0.53× |
 | PG relaxed | 2 | hot | 64 | 570 | 366 | 17,334 (p50 3.3) | 47× |
 | PG relaxed | 6 | hot | 64 | 193 | 157 | 7,929 | 50× |
 | PG relaxed | 2 | spread | 1 | 1,098 | 831 | 921 | 1.1× |
@@ -211,9 +201,8 @@ All figures are tps; p50 is in ms.
   |---|---|---|
   | PG relaxed | 0.76 | 0.63–0.89 |
   | PG default | 0.85–0.86 | 0.59–0.98 |
-  | H2 | 0.67–0.84 | 0.33–1.03 |
 
-  The lowest ratios are on H2 hot with 4–8 callers. The difference is two extra statements per command that the floor
+  The lowest ratios are on hot positions with 4–8 callers. The difference is two extra statements per command that the floor
   does not issue: the idempotency lookup, and one conditional `UPDATE` per position instead of a single batch. For a
   2-leg command that is about 7 round trips against the floor's 5–6. This is a normally efficient open implementation.
 - **Hot positions.** The floor and the standard store serialise on row locks held across round trips. The pro
@@ -224,7 +213,6 @@ All figures are tps; p50 is in ms.
 - **Where pro is slower.**
   - With few callers on spread positions, a single committer thread is slower than parallel connections, and every
     command pays one extra hand-off.
-  - In-process H2 spread is the same case: H2 commits in about 50 µs, so the queue costs more than it saves there.
 
 ### 6.3 Remote mode (b): central quantum service in another JVM
 
@@ -264,7 +252,7 @@ Every headline must be quoted together with:
 
 The earlier dev runs were made on a shared machine with load 25–75, before the merge with perf/compiled-scenarios.
 They told the same story:
-- The generated path started 8–10× below the floor on H2 and about 50× below it on PostgreSQL. An early figure of
+- The generated path started about 50× below the floor on PostgreSQL. An early figure of
   60–70× came from under-warmed JIT and was withdrawn.
 - A stand-in pool plus the conditional `UPDATE` lifted PostgreSQL relaxed with 64 callers from 329 to 10.2k tps.
 - The pro committer was tuned against the dev runs. Three changes mattered:
@@ -287,7 +275,7 @@ export BASIC=$PWD M2=$HOME/.m2/repository WORK=$PWD/cqs-final CARDDEMO_SPP=../ca
        PG_URL=jdbc:postgresql://<pg-host>:5432/cqsgen PG_USER=cqs PG_PASS=cqs PG_CONTAINER=<container> \
        CLIENT_CPUS=48-55,112-119
 R=scripts/perf/central-store/run.sh
-$R build                                              # generate CardDemo (H2 + PG PHY), compile the harness
+$R build                                              # generate CardDemo (PG PHY), compile the harness
 WARM=4 SECS=5 $R sweep floor final-floor              # hand-written floor
 WARM=4 SECS=5 $R sweep spi final-spi standard         # open standard store, settlement SPI
 WARM=4 SECS=5 EXTRA_CP=<pro classes> $R sweep spi final-spi pro      # closed edition, if licensed
@@ -295,7 +283,7 @@ LEGS="2 6" WARM=8 SECS=6 $R sweep gen final-gennew    # generated CardDemo
 ```
 
 Options:
-- `DBS` defaults to `h2 pgr pgd`. `pgr` sets `synchronous_commit=off` and `pgd` sets `synchronous_commit=on` (through
+- `DBS` defaults to `pgr pgd`. `pgr` sets `synchronous_commit=off` and `pgd` sets `synchronous_commit=on` (through
   `ALTER SYSTEM` and `pg_reload_conf()`).
 - `gen-base` is the same `gen` sweep run on origin/main from before the fixes, with CardDemo generated by that
   version.
@@ -312,12 +300,7 @@ under 20%) and the post-run gate. The second and third columns are the gate samp
 
 | Window | Start-end | Pre-run: reserved CPU busy / NVMe util / load1 | Post-run: reserved CPU busy / NVMe util / load1 |
 |---|---|---|---|
-| floor-h2 | 11:13-11:20 | 4.1% / 79.16% / 16.33 | 2.3% / 20.82% / 23.04 |
 | std-pgd | 11:20-11:28 | 3.3% / 8.94% / 18.87 | 4.5% / 14.60% / 19.78 |
-| std-h2 | 11:28-11:35 | 3.3% / 13.32% / 18.50 | 2.5% / 9.70% / 16.81 |
-| pro-h2 | 11:36-11:43 | 4.3% / 9.10% / 15.95 | 3.1% / 12.06% / 17.74 |
-| genbase-h2 | 11:43-11:50 | 3.2% / 11.60% / 18.40 | 2.9% / 81.50% / 22.70 |
-| gennew-h2 | 11:51-11:58 | 3.7% / 56.76% / 21.81 | 1.9% / 7.60% / 10.95 |
 | floor-pgr | 11:58-12:06 | 1.6% / 6.82% / 10.31 | 2.1% / 6.30% / 21.84 |
 | std-pgr | 12:06-12:13 | 1.9% / 6.98% / 20.57 | 2.5% / 82.14% / 17.83 |
 | pro-pgr | 12:14-12:21 | 2.2% / 83.08% / 18.16 | 1.7% / 6.86% / 4.94 |
@@ -335,78 +318,6 @@ under 20%) and the post-run gate. The second and third columns are the gate samp
 ## Appendix B. All final points
 
 Throughput in tps, with p50 / p99 / p999 in ms. Hardware and database lines as above. Generated "6 legs" is card posting (8 positions).
-
-**H2, 2 legs, hot** — tps (p50 / p99 / p999 ms)
-
-| callers | floor | spi-standard | spi-pro | gen-base | gen-new |
-|---|---|---|---|---|---|
-| 1 | 21,180 (0.04 / 0.1 / 0.1) | 13,649 (0.07 / 0.1 / 0.2) | 14,353 (0.06 / 0.1 / 0.1) | 2,183 (0.42 / 0.7 / 1.1) | 3,808 (0.25 / 0.4 / 0.9) |
-| 2 | 17,276 (0.05 / 0.4 / 15.6) | 11,233 (0.17 / 0.3 / 0.4) | 17,205 (0.10 / 0.2 / 0.2) | 2,888 (0.63 / 1.2 / 14.2) | 5,285 (0.35 / 0.5 / 0.9) |
-| 4 | 14,148 (0.07 / 0.8 / 64.2) | 5,325 (0.60 / 4.3 / 12.1) | 21,642 (0.16 / 0.3 / 0.4) | 1,122 (3.52 / 4.0 / 16.9) | 2,301 (1.70 / 1.9 / 3.0) |
-| 8 | 6,745 (0.59 / 7.6 / 15.2) | 4,493 (0.68 / 10.0 / 247.5) | 26,378 (0.26 / 0.5 / 0.8) | 1,098 (7.24 / 8.5 / 21.7) | 2,138 (3.72 / 3.9 / 17.8) |
-| 16 | 6,441 (1.77 / 10.8 / 18.5) | 4,284 (2.70 / 16.6 / 26.5) | 30,638 (0.49 / 0.7 / 1.0) | 1,068 (14.27 / 29.6 / 37.7) | 2,036 (5.40 / 50.7 / 275.8) |
-| 32 | 5,952 (3.65 / 25.8 / 42.6) | 4,400 (4.91 / 34.4 / 53.6) | 30,612 (0.81 / 2.1 / 3.3) | 1,072 (18.36 / 236.5 / 420.6) | 2,066 (10.85 / 68.7 / 104.5) |
-| 64 | 4,994 (8.58 / 62.1 / 99.5) | 3,779 (11.75 / 79.1 / 118.8) | 27,250 (1.99 / 4.1 / 77.6) | 1,037 (42.34 / 288.6 / 450.1) | 1,909 (27.85 / 98.2 / 149.9) |
-
-**H2, 2 legs, spread** — tps (p50 / p99 / p999 ms)
-
-| callers | floor | spi-standard | spi-pro | gen-base | gen-new |
-|---|---|---|---|---|---|
-| 1 | 18,069 (0.05 / 0.1 / 0.1) | 11,244 (0.08 / 0.2 / 0.2) | 11,886 (0.08 / 0.1 / 0.2) | 2,037 (0.44 / 0.7 / 1.1) | 4,079 (0.23 / 0.3 / 0.4) |
-| 2 | 21,441 (0.08 / 0.1 / 0.2) | 16,644 (0.11 / 0.2 / 0.2) | 15,371 (0.12 / 0.2 / 0.2) | 3,849 (0.49 / 0.9 / 1.5) | 6,736 (0.27 / 0.5 / 0.8) |
-| 4 | 33,439 (0.11 / 0.2 / 0.3) | 24,206 (0.15 / 0.2 / 0.4) | 16,137 (0.23 / 0.3 / 0.4) | 6,013 (0.62 / 0.8 / 23.6) | 10,426 (0.36 / 0.6 / 0.9) |
-| 8 | 34,990 (0.12 / 2.4 / 8.5) | 29,843 (0.16 / 2.4 / 6.7) | 15,627 (0.48 / 0.7 / 0.9) | 9,268 (0.76 / 2.9 / 27.0) | 15,832 (0.40 / 2.6 / 8.8) |
-| 16 | 21,997 (0.24 / 8.7 / 18.1) | 18,477 (0.35 / 8.7 / 17.4) | 15,521 (1.00 / 1.6 / 2.5) | 10,046 (1.16 / 8.1 / 38.0) | 15,712 (0.54 / 8.8 / 55.3) |
-| 32 | 29,055 (0.18 / 10.7 / 45.8) | 27,793 (0.24 / 10.7 / 53.6) | 14,872 (2.13 / 3.3 / 70.1) | 10,586 (1.44 / 20.0 / 45.0) | 16,130 (0.64 / 14.0 / 78.9) |
-| 64 | 28,552 (0.21 / 23.8 / 55.4) | 27,540 (0.28 / 23.0 / 54.8) | 14,496 (4.42 / 7.9 / 70.9) | 9,131 (3.57 / 46.8 / 75.9) | 15,639 (2.64 / 19.8 / 61.4) |
-
-**H2, 4 legs, hot** — tps (p50 / p99 / p999 ms)
-
-| callers | floor | spi-standard | spi-pro |
-|---|---|---|---|
-| 1 | 11,628 (0.08 / 0.1 / 0.2) | 7,513 (0.12 / 0.2 / 0.2) | 8,439 (0.11 / 0.2 / 0.2) |
-| 2 | 8,710 (0.11 / 1.2 / 22.9) | 6,899 (0.26 / 0.4 / 0.6) | 9,332 (0.18 / 0.4 / 0.7) |
-| 4 | 8,935 (0.10 / 0.2 / 36.4) | 2,983 (1.00 / 6.7 / 21.2) | 12,221 (0.29 / 0.6 / 0.8) |
-| 8 | 4,240 (0.24 / 67.3 / 195.6) | 2,775 (1.09 / 8.0 / 323.6) | 15,367 (0.48 / 0.7 / 3.3) |
-| 16 | 3,972 (2.50 / 20.7 / 35.4) | 2,636 (5.14 / 21.6 / 32.7) | 16,825 (0.84 / 1.4 / 1.9) |
-| 32 | 3,793 (5.96 / 37.2 / 58.3) | 2,724 (8.27 / 51.5 / 76.5) | 14,533 (2.00 / 3.6 / 6.2) |
-| 64 | 3,153 (13.41 / 98.1 / 151.1) | 2,324 (18.75 / 128.0 / 204.6) | 19,771 (3.42 / 5.1 / 99.2) |
-
-**H2, 4 legs, spread** — tps (p50 / p99 / p999 ms)
-
-| callers | floor | spi-standard | spi-pro |
-|---|---|---|---|
-| 1 | 8,851 (0.10 / 0.2 / 0.2) | 6,379 (0.14 / 0.2 / 0.2) | 7,199 (0.13 / 0.2 / 0.2) |
-| 2 | 11,828 (0.15 / 0.3 / 0.4) | 9,445 (0.20 / 0.3 / 0.4) | 7,667 (0.24 / 0.4 / 0.5) |
-| 4 | 16,166 (0.21 / 0.4 / 4.5) | 12,608 (0.27 / 0.5 / 2.8) | 7,322 (0.48 / 0.9 / 3.8) |
-| 8 | 14,142 (0.25 / 5.0 / 12.8) | 14,532 (0.29 / 4.6 / 11.1) | 7,343 (0.99 / 1.4 / 8.9) |
-| 16 | 9,811 (0.51 / 13.3 / 34.7) | 9,965 (0.62 / 11.3 / 35.8) | 7,738 (1.97 / 3.1 / 59.4) |
-| 32 | 12,690 (0.53 / 17.4 / 53.2) | 12,909 (0.56 / 17.0 / 53.0) | 7,756 (4.02 / 6.7 / 78.6) |
-| 64 | 13,348 (2.39 / 34.8 / 74.9) | 12,890 (2.47 / 37.7 / 65.6) | 7,610 (8.08 / 23.5 / 68.4) |
-
-**H2, 6 legs, hot** — tps (p50 / p99 / p999 ms)
-
-| callers | floor | spi-standard | spi-pro | gen-base | gen-new |
-|---|---|---|---|---|---|
-| 1 | 7,593 (0.12 / 0.2 / 0.2) | 5,507 (0.17 / 0.3 / 0.4) | 6,613 (0.14 / 0.3 / 0.4) | 662 (1.35 / 2.6 / 18.6) | 1,374 (0.64 / 1.2 / 3.8) |
-| 2 | 6,002 (0.15 / 0.9 / 36.9) | 4,757 (0.37 / 0.6 / 1.1) | 6,394 (0.27 / 0.4 / 1.3) | 803 (2.41 / 4.0 / 14.6) | 1,478 (1.26 / 3.2 / 5.4) |
-| 4 | 6,320 (0.15 / 0.3 / 31.6) | 2,135 (1.41 / 6.4 / 13.1) | 9,612 (0.40 / 0.5 / 0.6) | 328 (12.01 / 12.6 / 32.9) | 701 (6.25 / 9.7 / 28.9) |
-| 8 | 4,193 (0.19 / 33.9 / 333.7) | 2,053 (1.50 / 13.6 / 394.6) | 10,865 (0.67 / 1.0 / 8.3) | 325 (24.45 / 42.4 / 43.3) | 613 (9.50 / 41.1 / 54.4) |
-| 16 | 2,399 (2.46 / 42.1 / 462.2) | 1,919 (1.56 / 61.6 / 1624.4) | 13,065 (1.18 / 1.5 / 3.8) | 318 (27.67 / 491.5 / 2848.9) | 595 (11.54 / 156.6 / 8052.0) |
-| 32 | 2,648 (8.59 / 54.8 / 84.0) | 1,968 (11.57 / 70.5 / 103.1) | 12,660 (2.32 / 4.2 / 107.9) | 305 (28.39 / 1147.0 / 8968.4) | 575 (13.50 / 243.3 / 9159.8) |
-| 64 | 2,219 (19.55 / 142.5 / 213.9) | 1,645 (26.30 / 194.7 / 305.5) | 13,798 (4.53 / 8.6 / 123.9) | 285 (38.16 / 9025.1 / 11037.1) | 556 (72.80 / 1051.6 / 4027.3) |
-
-**H2, 6 legs, spread** — tps (p50 / p99 / p999 ms)
-
-| callers | floor | spi-standard | spi-pro | gen-base | gen-new |
-|---|---|---|---|---|---|
-| 1 | 5,895 (0.15 / 0.3 / 0.3) | 3,942 (0.23 / 0.4 / 0.7) | 5,338 (0.17 / 0.3 / 0.4) | 595 (1.53 / 4.2 / 21.6) | 1,257 (0.69 / 1.2 / 8.6) |
-| 2 | 7,547 (0.25 / 0.3 / 0.4) | 5,292 (0.34 / 0.5 / 0.6) | 5,401 (0.32 / 0.7 / 0.9) | 1,312 (1.43 / 1.9 / 18.5) | 2,338 (0.78 / 1.4 / 2.1) |
-| 4 | 10,577 (0.31 / 2.6 / 5.0) | 8,020 (0.41 / 2.8 / 5.1) | 5,322 (0.71 / 1.1 / 2.8) | 2,009 (1.81 / 2.9 / 20.0) | 3,619 (1.01 / 1.9 / 39.7) |
-| 8 | 8,959 (0.45 / 7.0 / 15.3) | 8,309 (0.46 / 7.1 / 21.8) | 5,063 (1.42 / 2.0 / 12.5) | 2,978 (2.44 / 9.1 / 20.7) | 4,901 (1.14 / 7.6 / 49.3) |
-| 16 | 6,582 (0.78 / 16.0 / 43.0) | 5,222 (1.18 / 18.1 / 49.6) | 5,511 (2.77 / 4.3 / 72.7) | 3,041 (4.00 / 21.9 / 31.0) | 4,249 (2.38 / 17.0 / 59.4) |
-| 32 | 8,231 (2.45 / 23.7 / 60.4) | 6,909 (2.73 / 26.1 / 66.4) | 5,448 (5.61 / 12.0 / 77.7) | 2,663 (9.42 / 42.9 / 57.9) | 4,782 (3.95 / 39.6 / 67.7) |
-| 64 | 8,866 (3.61 / 47.8 / 79.2) | 7,624 (4.92 / 49.5 / 78.3) | 5,581 (12.00 / 28.3 / 67.7) | 2,509 (21.14 / 86.8 / 119.1) | 4,675 (11.38 / 64.0 / 82.2) |
 
 **PG relaxed (synchronous_commit=off), 2 legs, hot** — tps (p50 / p99 / p999 ms)
 
