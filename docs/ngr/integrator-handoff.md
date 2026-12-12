@@ -28,6 +28,7 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | abcb740d | S7 (ngr/s7 00d9e717): JDBC caching connection, failure facts and idempotency key without reflection; 2 tests restored; epyc gate 20/0/3 | +24 |
 | 512180ca | LocalTx slice 1 (ngr/s8-localtx 5c5335e0): unused LocalGeneratedServiceRuntime members and 5 plan classes deleted (24 tests with them); epyc gate 20/0/3 | -1,223 |
 | ef2f310e | LocalTx step 1a (979e0234): TableOps statements take the caller's Connection (no JdbcTransactionScope reads); epyc gate 20/0/3 | -16 |
+| dcf82038 | LocalTx step b0 (614ed350): LocalTx is the one JDBC transaction, JdbcTransactionScope.execute delegates; epyc gate 20/0/3 | +45 |
 
 Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: TransactionParticipantProxy, QueryBindingServiceProxy, META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).
@@ -63,5 +64,5 @@ overwrote each other's appframe.
   never bypass heavy.sh or raise its -n. Two epyc checkouts: `~/sppj/work/ngr-gate-main` and the worktree
   `/ssd/sppj/work/ngr-gate-main2`. Never move a checkout while a gate (running or queued) points at it; a queued heavy
   job builds whatever the checkout holds when its slot frees.
-* Next: S2 LocalTx follow-up, then removing the LocalGeneratedServiceRuntime remnants (33 forbidden-pattern hits, 6 false
+* Next: LocalTx step (b) and later (callee-side work first; order in /ssd/sppj/work/ngr-localtx-RESUME.md on epyc; owner to be assigned), then removing the LocalGeneratedServiceRuntime remnants (33 forbidden-pattern hits, 6 false
   positives); spp-basic main merge after the freeze.
