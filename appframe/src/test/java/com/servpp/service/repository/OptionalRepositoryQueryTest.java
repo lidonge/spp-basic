@@ -11,7 +11,7 @@ import com.servpp.service.repository.JdbcObjectSnapshotStoreTest.TestQuery;
 import com.servpp.service.repository.JdbcObjectSnapshotStoreTest.TestQueryService;
 
 public class OptionalRepositoryQueryTest {
-    public static class QueryRequest {
+    public static class QueryRequest extends com.servpp.service.ngr.TestModel {
         private final MutableSnapshotObject key;
         public QueryRequest(MutableSnapshotObject key) { this.key=key; }
         public MutableSnapshotObject getKey() { return key; }

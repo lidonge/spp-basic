@@ -14,7 +14,7 @@ import static org.junit.Assert.*;
 
 /** Opaque storage keys belong to framework metadata rather than business participants. */
 public class RepositoryStorageIdentityQueryTest {
-    public static class Opaque {
+    public static class Opaque extends com.servpp.service.ngr.TestModel {
         public String name;
         public int amount;
     }

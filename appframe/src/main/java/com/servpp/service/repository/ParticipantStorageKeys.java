@@ -12,10 +12,10 @@ public final class ParticipantStorageKeys {
         if (key.contains(".")) return key;
         String nativeKey = key;
         List<String> path = new ArrayList<>(); Object current = value;
-        try {
-            var direct = Arrays.stream(com.servpp.service.runtime.BeanProperties.of(value.getClass()))
-                    .filter(property -> property.getName().equalsIgnoreCase(nativeKey)).findFirst();
-            if (direct.isPresent()) return direct.get().getName();
+        {
+            var direct = Arrays.stream(com.servpp.service.ngr.ModelFacts.properties(value))
+                    .filter(property -> property.equalsIgnoreCase(nativeKey)).findFirst();
+            if (direct.isPresent()) return direct.get();
             String[] segments=key.split("_");
             for (int index=0;index<segments.length;index++) {
                 String segment=segments[index];
@@ -25,12 +25,12 @@ public final class ParticipantStorageKeys {
                 if(role!=null && role.independent() && role.primaryKey().equalsIgnoreCase(remaining)) {
                     path.add("@storageIdentity");return String.join(".",path);
                 }
-                var properties = com.servpp.service.runtime.BeanProperties.of(current.getClass());
-                var property = Arrays.stream(properties).filter(candidate -> candidate.getName().equalsIgnoreCase(segment))
+                var properties = com.servpp.service.ngr.ModelFacts.properties(current);
+                var property = Arrays.stream(properties).filter(candidate -> candidate.equalsIgnoreCase(segment))
                         .findFirst().orElseThrow(() -> new IllegalStateException("PARTICIPANT_IDENTITY_COLUMN_UNMAPPED: " + segment));
-                path.add(property.getName()); current = ObjectPropertyAccess.read(current,property.getName());
+                path.add(property); current = ObjectPropertyAccess.read(current,property);
             }
             return String.join(".",path);
-        } catch (java.beans.IntrospectionException failure) { throw new IllegalStateException("PARTICIPANT_IDENTITY_MODEL_INVALID",failure); }
+        }
     }
 }

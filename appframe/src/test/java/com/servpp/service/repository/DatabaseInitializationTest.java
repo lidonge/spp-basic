@@ -11,7 +11,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class DatabaseInitializationTest {
-    public static class Account {
+    public static class Account extends com.servpp.service.ngr.TestModel {
         public String name; public BigDecimal balance;
         public String getName() { return name; }
         public void setName(String name) { this.name = name; }

@@ -17,7 +17,7 @@ public final class AtomicServiceTesting {
                 || !isAtomic(provider.getGeneratedServiceKind())) {
             throw new IllegalArgumentException("Expected a registered local generated atomic service: " + name);
         }
-        GeneratedRoleIdentityContextBinder.attach(request);
+        if (original instanceof com.servpp.service.ngr.RoleAttaching roles) roles.sppAttachRoles(request);
         return GeneratedServiceEntry.inService(() -> CurrentObjectContext.withObjects(
                 new Object[] { request }, () -> service.execute(request)));
     }

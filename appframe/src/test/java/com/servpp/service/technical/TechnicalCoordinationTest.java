@@ -13,7 +13,7 @@ import java.util.*;
 import static org.junit.Assert.*;
 
 public class TechnicalCoordinationTest {
-    public static class Facts {
+    public static class Facts extends com.servpp.service.ngr.TestModel {
         private String name;
         public String getName() { return name; }
         public void setName(String value) { name = value; }

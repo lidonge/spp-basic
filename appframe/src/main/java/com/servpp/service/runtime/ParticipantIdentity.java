@@ -1,6 +1,5 @@
 package com.servpp.service.runtime;
 
-import java.lang.reflect.Array;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -77,15 +76,11 @@ public final class ParticipantIdentity {
         }
         if(value.getClass().isArray()) {
             visitor.accept(path,value);
-            for(int index=0;index<Array.getLength(value);index++) walk(Array.get(value,index),new Path(path,null,index),visitor,visited); return;
+            int index=0; for(Object item:com.servpp.service.ngr.ModelFacts.arrayItems(value)) walk(item,new Path(path,null,index++),visitor,visited); return;
         }
         if(LEAF.get(value.getClass())) return;
         visitor.accept(path,value);
-        try {
-            for(var read:BeanReads.of(value.getClass()))
-                walk(read.access().get(value),new Path(path,read.name(),-1),visitor,visited);
-        } catch(ReflectiveOperationException | java.beans.IntrospectionException failure) {
-            throw new IllegalStateException("PARTICIPANT_CONFIRMATION_FACTS_FAILED",failure);
-        }
+        if(value instanceof com.servpp.service.ngr.SppModel model)
+            model.sppEach((name,fact) -> walk(fact,new Path(path,name,-1),visitor,visited));
     }
 }

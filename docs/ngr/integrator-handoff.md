@@ -1,0 +1,42 @@
+# NGR integrator handoff
+
+State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 by the core integrator.
+
+## Merged so far (in order)
+
+| SHA | What | appframe/src/main |
+|---|---|---|
+| 9a5583a5 | C0 move: 198 emitter methods SppService -> *Emit (generated code byte-identical, 6 demos, 8,271 files) | 0 |
+| 5ce8c461 | S5 interception (ngr/s5 305e926e) | -128 |
+| 634b1485 | S8 test facade + generated probes (ngr/s8 070a099a) | +96 |
+| b4a32c60 | S3 stage 1 typed tables (ngr/s3 4d930a38) | -812 |
+| 6ea6c080 | S7a + S7b + S6 (ngr/s6-on-s7 a234ce25) | -385 |
+| 53d3f945 | SPP_APP_MIGRATION diagnostics located at the declaration (RepairCliTest regression from S7) | 0 |
+| 41fee151 | ngr/s6-tests: two S6-deleted generator tests restored with Community fixtures | 0 |
+| e471443e, c61a60b2, 2904cba8 | spring-parity scripts follow the S7b/S8 test shapes | 0 |
+| c21bee14 | S4 roles/reflection (ngr/s4 01d6ea1c) | -1,287 |
+| 4d74bc01, 548072c8 | S1 quantum straight-line (ngr/s1 8a0a9957) + QuantumFundingRuntimeTest (803420f7); epyc gate 20/0/3 | -934 |
+
+Pending order: S3 stage 2 (must restore the 12 S3-1 tests, see section 5 of extension-points.md), S2, final S7
+deletion together with S6's TCC/remote classes, then the spp-basic main merge (blocked on the S3-1 coverage gap).
+
+## How a merge is done
+
+1. Worktrees on the Mac: `~/sppj/work/ngr-core` (branch ngr/main, pushes), `~/sppj/work/ngr-merge` (detached, merge +
+   gate), `~/sppj/work/ngr-base` (baseline builds). Private maven repos `~/sppj/work/m2-core`, `m2-base`
+   (never ~/.m2). Build helper: `~/sppj/work/mvnb.sh <worktree> <m2dir> <log> <mvn args>`.
+2. `git merge --no-ff origin/ngr/<slice>` in ngr-merge; resolve onto the C0 layout (slice edits to moved SppService
+   methods go into the matching `*Emit` static, which takes `SppService self`).
+3. Local gate: `mvnb.sh ngr-merge m2-base <log> clean install -Pbasic-example -fae -Dmaven.test.failure.ignore=true
+   -pl '!sdk-tools/language-server'` (language-server needs epyc). Compare test counts per module; account for every
+   removed test (deleted with its code / moved / replacement named).
+4. Push: `git -C ngr-core fetch ../ngr-merge HEAD && git merge --ff-only FETCH_HEAD && git push origin ngr/main`.
+5. Full gate on epyc: bundle `git bundle create ngr.bundle 77793081..ngr/main`, scp to `epyc:~/sppj/work/`, update
+   `~/sppj/work/ngr-gate-main`, then `~/sppj/ngr-gate.sh ~/sppj/work/ngr-gate-main ~/sppj/ngr-gate-out/<name>`
+   (about 16 min). Baseline (main merge-base 77793081) is in `~/sppj/ngr-gate-baseline/`.
+
+## Gate workarounds to drop (A-414)
+
+`ngr-gate.sh` removes `spp/src/cardadapters` from the credit card native build, deletes `qservice-client/src/test` and
+patches `OpexV011HostedPushTest` construction in the spp-distributed workspace copy. Agent a4a27db26798f207e is fixing
+both repos; drop the workarounds when its branches land.

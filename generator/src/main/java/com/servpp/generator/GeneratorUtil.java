@@ -249,6 +249,9 @@ public class GeneratorUtil {
             for (String warning : sppDomain.numericRoundingWarnings()) {
                 modelWarning(sources, sppDomain.getName(), warning, "SPP_NUMERIC_ROUNDING");
             }
+            // NGR S7: what the runtime used to log at start-up from app-semantic-migration.properties, located at its declaration.
+            for (String warning : com.servpp.lang.models.NativeReadinessDiagnostics.appMigrationWarnings(sppDomain))
+                modelWarning(sources, sppDomain.getName(), warning, "SPP_APP_MIGRATION");
             List<String> physicalCatalogErrors = sppDomain.validatePhysicalRuntimeCatalogGeneration();
             if (!physicalCatalogErrors.isEmpty()) {
                 throw new MojoFailureException("S++ physical runtime catalog validation failed:\n"
@@ -362,6 +365,21 @@ public class GeneratorUtil {
                 if (detail.startsWith(name + ":") || detail.startsWith("Scenario " + name + " ")) {
                     file = source.path(); line = token.getLine(); column = token.getCharPositionInLine() + 1;
                     break;
+                }
+            }
+            if (!file.isEmpty()) break;
+            // "<Kind> <Name> ..." (e.g. APP migration warnings on a Role): the declaration token of that type.
+            var declared = java.util.regex.Pattern.compile("^([A-Z][A-Za-z]*) ([A-Za-z_][A-Za-z0-9_]*)\\b.*", java.util.regex.Pattern.DOTALL).matcher(detail);
+            if (declared.matches()) {
+                org.antlr.v4.runtime.Token previous = null;
+                for (var node : org.antlr.v4.runtime.tree.Trees.getDescendants(spp)) {
+                    if (!(node instanceof org.antlr.v4.runtime.tree.TerminalNode terminal)) continue;
+                    var token = terminal.getSymbol();
+                    if (previous != null && previous.getText().equals(declared.group(1)) && token.getText().equals(declared.group(2))) {
+                        file = source.path(); line = previous.getLine(); column = previous.getCharPositionInLine() + 1;
+                        break;
+                    }
+                    previous = token;
                 }
             }
             if (!file.isEmpty()) break;
@@ -606,8 +624,6 @@ public class GeneratorUtil {
         }
         openApiGenerator.createRoleParticipantProperties(sppDomain, javaGenRoot);
         openApiGenerator.createAppSemanticMigrationProperties(sppDomain, javaGenRoot);
-        for (String warning : com.servpp.lang.models.NativeReadinessDiagnostics.appMigrationWarnings(sppDomain))
-            modelWarning(List.of(), sppDomain.getName(), warning, "SPP_APP_MIGRATION");
         return openApiGenerator.deploymentServices();
     }
 }

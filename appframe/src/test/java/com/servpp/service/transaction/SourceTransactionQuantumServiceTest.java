@@ -31,7 +31,7 @@ import org.junit.Test;
  * settlement service, before the ordinary writes, and reverses it when a later stage fails.
  */
 public class SourceTransactionQuantumServiceTest {
-    public static class Stock {
+    public static class Stock extends com.servpp.service.ngr.TestModel {
         private int available = 10, reserved;
         public Integer getAvailable() { return available; }
         public void setAvailable(Integer value) { available = value; }

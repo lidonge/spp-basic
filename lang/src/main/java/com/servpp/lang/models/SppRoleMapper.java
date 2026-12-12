@@ -185,6 +185,7 @@ public class SppRoleMapper extends SppService{
     boolean isAppPlay() { return appPlay != null; }
     void setAppPlay(RolePlay play) { appPlay = play; }
 
+    public String getMaterializeMembers() { return com.servpp.lang.emit.native_.RoleEmit.mapperMembers(this); }
     public String getPlayCodeTables() {
         if (appPlay == null) return "";
         var declarations = new StringBuilder();

@@ -4,7 +4,6 @@ import {{basePackage}}.{{domainName}}.handler.{{name}};
 {{#idempotencyExecution}}import com.servpp.service.idempotency.BusinessIdempotencyManager;
 import com.servpp.service.runtime.InvocationContext;
 {{/idempotencyExecution}}
-import com.servpp.service.runtime.GeneratedRoleIdentityContextBinder;
 import com.servpp.service.runtime.GeneratedServiceKind;
 import com.servpp.service.runtime.GeneratedServiceKindProvider;
 import com.servpp.service.runtime.ScopeMetadataProvider;
@@ -22,6 +21,7 @@ import {{basePackage}}.{{domainName}}.model.{{type.name}};{{/type.type}}
 {{#defaultPersistenceClass}}import org.springframework.beans.factory.annotation.Autowired;{{/defaultPersistenceClass}}
 
 public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}{{hostedPushInterface}}, com.servpp.service.trace.TraceSite.Provider {
+{{roleAttachMethod}}
 {{traceMetadataJava}}
 {{technicalFrameMembers}}{{scheduleMethods}}
 {{hostedPushBindingMethod}}
@@ -98,7 +98,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
     public Object execute(Object... params) {
 {{technicalAtomicExecuteEntry}}        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();
         {{#requestSuffix}}{{name}}{{requestSuffix}} arg = ({{name}}{{requestSuffix}}) params[params.length - 1];
-        GeneratedRoleIdentityContextBinder.attach(arg);
+{{roleAttachStatement}}
 {{#entryExecution}}
         java.util.function.Supplier<Object> action = () -> {
 {{/entryExecution}}

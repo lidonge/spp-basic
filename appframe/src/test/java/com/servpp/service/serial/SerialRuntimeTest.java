@@ -28,7 +28,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class SerialRuntimeTest {
-    public static class Row {
+    public static class Row extends com.servpp.service.ngr.TestModel {
         private String branch = "B1", reference, logNumber;
         private java.time.OffsetDateTime businessDate = OffsetDateTime.parse("2026-11-26T23:30:00Z");
         private int seqNo;

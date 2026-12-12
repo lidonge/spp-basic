@@ -21,7 +21,7 @@ import static org.junit.Assert.*;
  * for example against {@code docker run postgres:16-alpine}.
  */
 public class MybatisQueryProviderPostgresTest {
-    public static class DailyStat {
+    public static class DailyStat extends com.servpp.service.ngr.TestModel {
         private String market; private Long volume; private Long deals; private LocalDate firstDay; private LocalDate lastDay;
         public String getMarket() { return market; } public void setMarket(String v) { market = v; }
         public Long getVolume() { return volume; } public void setVolume(Long v) { volume = v; }
@@ -30,7 +30,7 @@ public class MybatisQueryProviderPostgresTest {
         public LocalDate getLastDay() { return lastDay; } public void setLastDay(LocalDate v) { lastDay = v; }
     }
 
-    public static class Filter {
+    public static class Filter extends com.servpp.service.ngr.TestModel {
         private String market; private LocalDate from; private LocalDate to; private int pageSize = 10; private int offset;
         public String getMarket() { return market; } public void setMarket(String v) { market = v; }
         public LocalDate getFrom() { return from; } public void setFrom(LocalDate v) { from = v; }

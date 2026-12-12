@@ -22,8 +22,26 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RepositoryPredicateQueryTest {
-    public record Row(String groupCode, int sequence, int priority, String label) { }
-    public record Cursor(String groupCode, int sequence) { }
+    public static class Row extends com.servpp.service.ngr.TestModel {
+    public String groupCode;
+    public int sequence;
+    public int priority;
+    public String label;
+    public Row() { }
+    public Row(String groupCode, int sequence, int priority, String label) { this.groupCode = groupCode; this.sequence = sequence; this.priority = priority; this.label = label; }
+    public String groupCode() { return groupCode; }
+    public int sequence() { return sequence; }
+    public int priority() { return priority; }
+    public String label() { return label; }
+ }
+    public static class Cursor extends com.servpp.service.ngr.TestModel {
+    public String groupCode;
+    public int sequence;
+    public Cursor() { }
+    public Cursor(String groupCode, int sequence) { this.groupCode = groupCode; this.sequence = sequence; }
+    public String groupCode() { return groupCode; }
+    public int sequence() { return sequence; }
+ }
 
     public interface Scan extends Service {
         void scan(Cursor cursor, String[] groups, List<Row> rows);

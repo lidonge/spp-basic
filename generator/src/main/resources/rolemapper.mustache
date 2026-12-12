@@ -1,9 +1,18 @@
 package {{packageName}};
 import java.util.Map;
-public class {{name}} {
+public class {{name}} implements com.servpp.service.ngr.RoleMapping<{{role.name}}> {
+    @Override public Class<{{role.name}}> roleType() { return {{role.name}}.class; }
+    @Override public {{role.name}} newRole() { return new {{role.name}}(); }
+    @Override public Object newPerformer(Class<?> type) {
+        {{#entities}}
+        if (type == {{name}}.class) return new {{name}}();
+        {{/entities}}
+        throw new IllegalArgumentException("ROLE_PERFORMER_TYPE_UNKNOWN: " + type.getName());
+    }
 {{playCodeTables}}
+{{materializeMembers}}
     {{valueProjector}}
-	public void roleToEntity({{role.name}} role, Map<String, Object> entities) {
+	@Override public void roleToEntity({{role.name}} role, Map<String, Object> entities) {
     {{#hasPhysicalNumericMappings}}{{physicalRoleToEntity}}{{/hasPhysicalNumericMappings}}
     {{^hasPhysicalNumericMappings}}
 	{{#serviceBody.sppLocalVarList}}
@@ -14,7 +23,7 @@ public class {{name}} {
 	{{/sppFieldList}}
     {{/hasPhysicalNumericMappings}}
 	}
-	public void entityToRole(Map<String, Object> entities, {{role.name}} role) {
+	@Override public void entityToRole(Map<String, Object> entities, {{role.name}} role) {
     {{#hasPhysicalNumericMappings}}{{physicalEntityToRole}}{{/hasPhysicalNumericMappings}}
     {{^hasPhysicalNumericMappings}}
 	{{#serviceBody.sppLocalVarList}}

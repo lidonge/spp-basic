@@ -16,7 +16,7 @@ public final class ParticipantCollections {
     public static int length(Object values) {
         if (values == null) return 0;
         if (values instanceof java.util.Collection<?> collection) return collection.size();
-        if (values != null && values.getClass().isArray()) return Array.getLength(values);
+        if (values != null && values.getClass().isArray()) return com.servpp.service.ngr.ModelFacts.arrayItems(values).size();
         throw new IllegalArgumentException("PARTICIPANT_COLLECTION_REQUIRED");
     }
     public static <T> List<T> list(T[] values) { return values == null ? null : new ArrayList<>(Arrays.asList(values)); }
@@ -25,9 +25,7 @@ public final class ParticipantCollections {
         if (values == null) { return null; }
         if (values instanceof List<?> list) return (List<T>) list;
         if (!values.getClass().isArray()) { throw new IllegalArgumentException("PARTICIPANT_COLLECTION_REQUIRES_ARRAY"); }
-        List<T> result = new ArrayList<>(Array.getLength(values));
-        for (int i=0; i<Array.getLength(values); i++) { result.add((T)Array.get(values,i)); }
-        return result;
+        return (List<T>) new ArrayList<>(com.servpp.service.ngr.ModelFacts.arrayItems(values));
     }
     /** Returns a new sequence; neither the input sequence nor its existing elements are mutated. */
     @SuppressWarnings("unchecked")

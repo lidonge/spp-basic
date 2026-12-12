@@ -146,6 +146,11 @@ GENAPP, OPEX; Spring Boot H2 + TypeScript parity unchanged; `git diff -- '*.spp'
 `Proxy.newProxyInstance|Method.invoke|getDeclaredField|META-INF/spp` in code your slice touched. Report
 `appframe/src/main` LOC change. Merge order: C0 → S5 → S4 → S3 → S1 → S2 → S6 → S8 → S7.
 
+**NGR→main blocked until the S3-1 coverage gap (12 tests) is restored**: S3 stage 1 (da8d706b) deleted 12 appframe
+tests with the generic table reader/writer (ExactNativeNumericReadTest, IndependentRoleAssociationTest x4,
+JdbcObjectSnapshotStoreTest physical x2, ParticipantSnapshotJdbcTest long facts, RepositoryQueryScopeTest x3); S3 stage 2
+must add generated-table equivalents before ngr/main merges into main.
+
 ## 6. S5 notes (interception)
 
 * Interception is emitted by `InterceptEmit`: bound technical services are `new`-ed in the generated class, hooks are constant

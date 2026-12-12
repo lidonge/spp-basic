@@ -4,7 +4,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ArraySnapshotTransactionTest {
-    public static class Item { public int value; public int[] values; }
+    public static class Item extends com.servpp.service.ngr.TestModel { public int value; public int[] values; }
     @Test public void restoresArrayItemsNullsAndChangedNestedLengths() {
         Item item = new Item(); item.value = 4; item.values = new int[]{1, 2};
         Item[] values = {item, null};

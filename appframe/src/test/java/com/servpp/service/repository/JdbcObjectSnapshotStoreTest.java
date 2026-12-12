@@ -7569,19 +7569,49 @@ public class JdbcObjectSnapshotStoreTest {
         };
     }
 
-    public record SnapshotObject(String id, String name) {
+    public static class SnapshotObject extends com.servpp.service.ngr.TestModel {
+    public String id;
+    public String name;
+    public SnapshotObject() { }
+    public SnapshotObject(String id, String name) { this.id = id; this.name = name; }
+    public String id() { return id; }
+    public String name() { return name; }
+
     }
 
-    private record SnapshotScenarioRequest(SnapshotObject draftOrder, SnapshotObject order, SnapshotObject account) {
+    private static class SnapshotScenarioRequest extends com.servpp.service.ngr.TestModel {
+    public SnapshotObject draftOrder;
+    public SnapshotObject order;
+    public SnapshotObject account;
+    public SnapshotScenarioRequest() { }
+    public SnapshotScenarioRequest(SnapshotObject draftOrder, SnapshotObject order, SnapshotObject account) { this.draftOrder = draftOrder; this.order = order; this.account = account; }
+    public SnapshotObject draftOrder() { return draftOrder; }
+    public SnapshotObject order() { return order; }
+    public SnapshotObject account() { return account; }
+
     }
 
-    private record NestedSnapshotObject(String id, SnapshotObject customer) {
+    private static class NestedSnapshotObject extends com.servpp.service.ngr.TestModel {
+    public String id;
+    public SnapshotObject customer;
+    public NestedSnapshotObject() { }
+    public NestedSnapshotObject(String id, SnapshotObject customer) { this.id = id; this.customer = customer; }
+    public String id() { return id; }
+    public SnapshotObject customer() { return customer; }
+
     }
 
-    private record NestedSnapshotScenarioRequest(NestedSnapshotObject order, SnapshotObject account) {
+    private static class NestedSnapshotScenarioRequest extends com.servpp.service.ngr.TestModel {
+    public NestedSnapshotObject order;
+    public SnapshotObject account;
+    public NestedSnapshotScenarioRequest() { }
+    public NestedSnapshotScenarioRequest(NestedSnapshotObject order, SnapshotObject account) { this.order = order; this.account = account; }
+    public NestedSnapshotObject order() { return order; }
+    public SnapshotObject account() { return account; }
+
     }
 
-    public static class MutableSnapshotObject {
+    public static class MutableSnapshotObject extends com.servpp.service.ngr.TestModel {
         public String id;
         public String name;
     }
@@ -7590,40 +7620,40 @@ public class JdbcObjectSnapshotStoreTest {
         public SnapshotObject customer;
     }
 
-    public static class AppDdlProduct {
+    public static class AppDdlProduct extends com.servpp.service.ngr.TestModel {
         public String productId;
         public String name;
     }
 
-    public static class AppDdlGoods {
+    public static class AppDdlGoods extends com.servpp.service.ngr.TestModel {
         public String skuId;
         public AppDdlProduct product;
         public Double salePrice;
     }
 
-    public static class AppDdlRoleOnlyGoods {
+    public static class AppDdlRoleOnlyGoods extends com.servpp.service.ngr.TestModel {
         public String skuId;
         public String title;
         public Double salePrice;
     }
 
-    public static class AppDdlStore {
+    public static class AppDdlStore extends com.servpp.service.ngr.TestModel {
         public String name;
     }
 
-    public static class AppDdlInventory {
+    public static class AppDdlInventory extends com.servpp.service.ngr.TestModel {
         public AppDdlStore store;
         public AppDdlGoods goods;
         public Integer availableQty;
         public Integer safeQty;
     }
 
-    public static class AppDdlRoleOnlyInventory {
+    public static class AppDdlRoleOnlyInventory extends com.servpp.service.ngr.TestModel {
         public Integer availableQty;
         public Integer safeQty;
     }
 
-    public static class AppDdlOrderHeader {
+    public static class AppDdlOrderHeader extends com.servpp.service.ngr.TestModel {
         public String orderNo;
         public String status;
     }
@@ -7631,7 +7661,7 @@ public class JdbcObjectSnapshotStoreTest {
     public static class RemoteCreditAccount {
     }
 
-    public static class RemoteCustomer {
+    public static class RemoteCustomer extends com.servpp.service.ngr.TestModel {
         public String customerId;
         public String name;
 
@@ -8698,16 +8728,31 @@ public class JdbcObjectSnapshotStoreTest {
         }
     }
 
-    public record MissingHeaderRequest(String value) {
+    public static class MissingHeaderRequest extends com.servpp.service.ngr.TestModel {
+    public String value;
+    public MissingHeaderRequest() { }
+    public MissingHeaderRequest(String value) { this.value = value; }
+    public String value() { return value; }
+
     }
 
-    public record NumericHeaderRequest(NumericHeader appHeader) {
+    public static class NumericHeaderRequest extends com.servpp.service.ngr.TestModel {
+    public NumericHeader appHeader;
+    public NumericHeaderRequest() { }
+    public NumericHeaderRequest(NumericHeader appHeader) { this.appHeader = appHeader; }
+    public NumericHeader appHeader() { return appHeader; }
+
         public NumericHeader getAppHeader() {
             return appHeader;
         }
     }
 
-    public record NumericHeader(Integer globalSerialNumber) {
+    public static class NumericHeader extends com.servpp.service.ngr.TestModel {
+    public Integer globalSerialNumber;
+    public NumericHeader() { }
+    public NumericHeader(Integer globalSerialNumber) { this.globalSerialNumber = globalSerialNumber; }
+    public Integer globalSerialNumber() { return globalSerialNumber; }
+
         public Integer getGlobalSerialNumber() {
             return globalSerialNumber;
         }
@@ -8770,7 +8815,7 @@ public class JdbcObjectSnapshotStoreTest {
         }
     }
 
-    public static class TestQueryResponse {
+    public static class TestQueryResponse extends com.servpp.service.ngr.TestModel {
         public MutableSnapshotObject snapshotObject;
 
         public TestQueryResponse snapshotObject(MutableSnapshotObject snapshotObject) {
@@ -8784,7 +8829,7 @@ public class JdbcObjectSnapshotStoreTest {
         }
     }
 
-    public static class GoodsCollectionResponse {
+    public static class GoodsCollectionResponse extends com.servpp.service.ngr.TestModel {
         public AppDdlGoods[] goods;
 
         public GoodsCollectionResponse goods(AppDdlGoods[] goods) {
@@ -8793,7 +8838,7 @@ public class JdbcObjectSnapshotStoreTest {
         }
     }
 
-    public static class InventoryCollectionResponse {
+    public static class InventoryCollectionResponse extends com.servpp.service.ngr.TestModel {
         public List<AppDdlInventory> inventory;
 
         public InventoryCollectionResponse inventory(List<AppDdlInventory> inventory) {
@@ -9402,13 +9447,25 @@ public class JdbcObjectSnapshotStoreTest {
         }
     }
 
-    public record HeaderRequest(TestHeader appHeader) {
+    public static class HeaderRequest extends com.servpp.service.ngr.TestModel {
+    public TestHeader appHeader;
+    public HeaderRequest() { }
+    public HeaderRequest(TestHeader appHeader) { this.appHeader = appHeader; }
+    public TestHeader appHeader() { return appHeader; }
+
         public TestHeader getAppHeader() {
             return appHeader;
         }
     }
 
-    public record TestHeader(String globalSerialNumber, String messageId) {
+    public static class TestHeader extends com.servpp.service.ngr.TestModel {
+    public String globalSerialNumber;
+    public String messageId;
+    public TestHeader() { }
+    public TestHeader(String globalSerialNumber, String messageId) { this.globalSerialNumber = globalSerialNumber; this.messageId = messageId; }
+    public String globalSerialNumber() { return globalSerialNumber; }
+    public String messageId() { return messageId; }
+
         public String getGlobalSerialNumber() {
             return globalSerialNumber;
         }

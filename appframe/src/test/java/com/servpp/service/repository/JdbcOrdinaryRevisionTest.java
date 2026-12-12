@@ -11,7 +11,7 @@ import static org.junit.Assert.*;
 
 /** Technical repository checks; no business service implementation or SPP test syntax. */
 public class JdbcOrdinaryRevisionTest {
-    public static class Facts {
+    public static class Facts extends com.servpp.service.ngr.TestModel {
         private String name;
         public Facts() { }
         public Facts(String name) { this.name = name; }

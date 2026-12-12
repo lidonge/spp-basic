@@ -21,23 +21,15 @@ public final class ServiceInvocationScope {
     }
 
     public static Optional<String> businessTraceId(Object request) {
-        Object header = read(request, "getAppHeader");
-        for (String getter : new String[]{"getGlobalSerialNumber", "getMessageId"}) {
+        Object header = read(request, "appHeader");
+        for (String getter : new String[]{"globalSerialNumber", "messageId"}) {
             Object value = read(header, getter);
             if (value != null && !value.toString().isBlank()) return Optional.of(value.toString().trim());
         }
         return Optional.empty();
     }
 
-    private static final ClassMemo<java.lang.reflect.Method> GETTERS = new ClassMemo<>();
-
-    private static Object read(Object target, String getter) {
-        if (target == null) return null;
-        var method = GETTERS.get(target.getClass(), getter, name -> {
-            try { return target.getClass().getMethod(name); } catch (NoSuchMethodException missing) { return null; }
-        });
-        if (method == null) return null;
-        try { return method.invoke(target); }
-        catch (ReflectiveOperationException failure) { throw new IllegalStateException("Cannot read invocation trace " + getter, failure); }
+    private static Object read(Object target, String property) {
+        return com.servpp.service.ngr.ModelFacts.readOrNull(target, property);
     }
 }

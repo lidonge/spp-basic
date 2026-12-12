@@ -6,7 +6,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ParticipantCopiesTest {
-    public static class Value {
+    public static class Value extends com.servpp.service.ngr.TestModel {
         public BigDecimal amount;
         public List<Value> children;
     }

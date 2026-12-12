@@ -9,13 +9,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class RolePerformerArgumentsTest {
-    public static class Person {
+    public static class Person extends com.servpp.service.ngr.TestModel {
         private String email;
         public String getEmail() { return email; }
         public void setEmail(String value) { email=value; }
     }
-    public static class Owner {
-        public static class Holder {
+    public static class Owner extends com.servpp.service.ngr.TestModel {
+        public static class Holder extends com.servpp.service.ngr.TestModel {
             private String email;
             private boolean active;
             public String getEmail() { return email; }
@@ -24,8 +24,8 @@ public class RolePerformerArgumentsTest {
             public void setActive(boolean value) { active=value; }
         }
     }
-    public static class Client {
-        public static class Holder {
+    public static class Client extends com.servpp.service.ngr.TestModel {
+        public static class Holder extends com.servpp.service.ngr.TestModel {
             private String email;
             private boolean active;
             public String getEmail() { return email; }
@@ -34,7 +34,8 @@ public class RolePerformerArgumentsTest {
             public void setActive(boolean value) { active=value; }
         }
     }
-    public static class Mapping {
+    public static class Mapping extends com.servpp.service.ngr.TestMapping<Owner.Holder> {
+        public Mapping() { super(Owner.Holder.class); }
         public void roleToEntity(Owner.Holder role,Map<String,Object> actors) { ((Person)actors.get("Person")).setEmail(role.getEmail()); }
         public void entityToRole(Map<String,Object> actors,Owner.Holder role) { role.setEmail(((Person)actors.get("Person")).getEmail()); }
     }

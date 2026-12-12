@@ -13,7 +13,6 @@ import java.lang.reflect.Method;
 
 import com.servpp.service.Service;
 import com.servpp.service.jdbc.JdbcTransactionScope;
-import com.servpp.service.runtime.GeneratedRoleIdentityContextBinder;
 import com.servpp.service.runtime.GeneratedServiceKind;
 import com.servpp.service.runtime.GeneratedServiceKindProvider;
 import com.servpp.service.runtime.QuantumServiceMetadataProvider;
@@ -419,9 +418,8 @@ public class DefaultTransactionManager {
     private Object[] transactionArguments(Service service, IExecutor executor) {
         Object[] arguments = executor == null ? new Object[0] : executor.getArguments();
         Object[] safeArguments = arguments == null ? new Object[0] : arguments;
-        for (Object argument : safeArguments) {
-            GeneratedRoleIdentityContextBinder.attach(argument);
-        }
+        if (com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof com.servpp.service.ngr.RoleAttaching roles)
+            for (Object argument : safeArguments) roles.sppAttachRoles(argument);
         return requestEnvelopeArguments(service, safeArguments).orElse(safeArguments);
     }
 

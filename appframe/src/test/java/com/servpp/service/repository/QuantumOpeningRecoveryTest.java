@@ -11,7 +11,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class QuantumOpeningRecoveryTest {
-    public static class Account {
+    public static class Account extends com.servpp.service.ngr.TestModel {
         public BigDecimal balance = BigDecimal.ZERO;
         public BigDecimal getBalance() { return balance; }
         public void setBalance(BigDecimal balance) { this.balance = balance; }

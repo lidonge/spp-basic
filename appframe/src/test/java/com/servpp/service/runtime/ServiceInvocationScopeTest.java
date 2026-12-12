@@ -5,8 +5,20 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ServiceInvocationScopeTest {
-    public record Header(String getGlobalSerialNumber, String getMessageId) { }
-    public record Request(Header getAppHeader) { }
+    public static class Header extends com.servpp.service.ngr.TestModel {
+    public String globalSerialNumber;
+    public String messageId;
+    public Header() { }
+    public Header(String globalSerialNumber, String messageId) { this.globalSerialNumber = globalSerialNumber; this.messageId = messageId; }
+    public String globalSerialNumber() { return globalSerialNumber; }
+    public String messageId() { return messageId; }
+ }
+    public static class Request extends com.servpp.service.ngr.TestModel {
+    public Header appHeader;
+    public Request() { }
+    public Request(Header appHeader) { this.appHeader = appHeader; }
+    public Header appHeader() { return appHeader; }
+ }
 
     @Test public void localEntriesRetainTraceWithoutTheSystemIdempotencyService() {
         assertEquals("trace", ServiceInvocationScope.execute(new Request(new Header("trace", "message")),

@@ -7,13 +7,13 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ParticipantStorageFactsTest {
-    public static class Buyer { public String membershipNumber; public String name;
+    public static class Buyer extends com.servpp.service.ngr.TestModel { public String membershipNumber; public String name;
         public String getMembershipNumber() { return membershipNumber; } public String getName() { return name; } }
-    public static class Goods { public String sku; public String name;
+    public static class Goods extends com.servpp.service.ngr.TestModel { public String sku; public String name;
         public String getSku() { return sku; } public String getName() { return name; } }
-    public static class CartLine { public Buyer buyer; public Goods goods; public int quantity;
+    public static class CartLine extends com.servpp.service.ngr.TestModel { public Buyer buyer; public Goods goods; public int quantity;
         public Buyer getBuyer() { return buyer; } public Goods getGoods() { return goods; } public int getQuantity() { return quantity; } }
-    public static class Cart { public Buyer buyer; public List<CartLine> lines;
+    public static class Cart extends com.servpp.service.ngr.TestModel { public Buyer buyer; public List<CartLine> lines;
         public Buyer getBuyer() { return buyer; } public List<CartLine> getLines() { return lines; } }
     private AppDdlCatalog catalog() {
         var properties = new Properties(); properties.setProperty("tables","BUYERS,GOODS,CART_LINES,CARTS");

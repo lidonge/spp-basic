@@ -6,7 +6,7 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class TransactionFailureHandlingTest {
-    public static class FailureInfo {
+    public static class FailureInfo extends com.servpp.service.ngr.TestModel {
         private String code, reason, serviceName, resourceName, phase, transactionOutcome, recoveryStatus, attribute, actualValue, minimum, maximum;
         private List<String> causes, suppressedCodes;
         public String getCode(){return code;} public void setCode(String v){code=v;}
@@ -23,13 +23,13 @@ public class TransactionFailureHandlingTest {
         public List<String> getCauses(){return causes;} public void setCauses(List<String> v){causes=v;}
         public List<String> getSuppressedCodes(){return suppressedCodes;} public void setSuppressedCodes(List<String> v){suppressedCodes=v;}
     }
-    public static class ResultInfo {
+    public static class ResultInfo extends com.servpp.service.ngr.TestModel {
         private String status; private Boolean handled; private FailureInfo failure;
         public String getStatus(){return status;} public void setStatus(String v){status=v;}
         public Boolean getHandled(){return handled;} public void setHandled(Boolean v){handled=v;}
         public FailureInfo getFailure(){return failure;} public void setFailure(FailureInfo v){failure=v;}
     }
-    public static class Agreement {
+    public static class Agreement extends com.servpp.service.ngr.TestModel {
         private ResultInfo resultInfo;
         public ResultInfo getResultInfo(){return resultInfo;} public void setResultInfo(ResultInfo v){resultInfo=v;}
     }
@@ -78,7 +78,7 @@ public class TransactionFailureHandlingTest {
         TransactionFailureHandling.execute(result,new Agreement(),() -> {},() -> fail("fail must not run"));
         ScenarioResults.complete(result); assertEquals("SUCCEEDED",result.getStatus()); assertNull(result.getFailure());
     }
-    public static class Stock {
+    public static class Stock extends com.servpp.service.ngr.TestModel {
         private int available = 10, reserved;
         public Integer getAvailable(){return available;} public void setAvailable(Integer v){available=v;}
         public Integer getReserved(){return reserved;} public void setReserved(Integer v){reserved=v;}

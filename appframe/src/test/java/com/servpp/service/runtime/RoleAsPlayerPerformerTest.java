@@ -8,13 +8,13 @@ import static org.junit.Assert.*;
 
 /** A role handed to a call as its own player leaves the player that took part bound as the role's performer. */
 public class RoleAsPlayerPerformerTest {
-    public static class Subject {
+    public static class Subject extends com.servpp.service.ngr.TestModel {
         private String email, name;
         public String getEmail() { return email; } public void setEmail(String v) { email = v; }
         public String getName() { return name; } public void setName(String v) { name = v; }
     }
-    public static class Other { }
-    public static class Holder {
+    public static class Other extends com.servpp.service.ngr.TestModel { }
+    public static class Holder extends com.servpp.service.ngr.TestModel {
         private String email, name;
         public String getEmail() { return email; } public void setEmail(String v) { email = v; }
         public String getName() { return name; } public void setName(String v) { name = v; }

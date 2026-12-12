@@ -36,14 +36,14 @@ public class ParticipantConstructionGenerationTest {
         Files.writeString(root.resolve("Fixture.java"),"""
                 import java.math.BigInteger;
                 public class Fixture {
-                    public static class DateValue {
+                    public static class DateValue extends com.servpp.service.ngr.TestModel {
                         public BigInteger encoded,year,month,day,epoch; public Boolean valid;
                         public BigInteger getEncoded(){return encoded;} public void setEncoded(BigInteger x){encoded=x;}
                         public void setYear(BigInteger x){year=x;} public void setMonth(BigInteger x){month=x;}
                         public void setDay(BigInteger x){day=x;} public void setEpoch(BigInteger x){epoch=x;}
                         public void setValid(Boolean x){valid=x;}
                     }
-                    public static class Holder { public java.util.List<DateValue> dates; public java.util.List<DateValue> getDates(){return dates;} public void setDates(java.util.List<DateValue> x){dates=x;} public DateValue value; public DateValue getValue(){return value;} public void setValue(DateValue x){value=x;} }
+                    public static class Holder extends com.servpp.service.ngr.TestModel { public java.util.List<DateValue> dates; public java.util.List<DateValue> getDates(){return dates;} public void setDates(java.util.List<DateValue> x){dates=x;} public DateValue value; public DateValue getValue(){return value;} public void setValue(DateValue x){value=x;} }
                     public static String run(){ Holder h=new Holder(); %s
                         if(h.dates.size()!=2 || h.dates.get(0)==null || h.dates.get(1)!=null) throw new AssertionError("invalid collection");
                         return h.value.encoded.toString();

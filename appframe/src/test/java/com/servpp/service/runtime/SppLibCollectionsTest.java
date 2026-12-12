@@ -14,7 +14,7 @@ import spp.lib.*;
 
 /** Property tests of the system library: every class must behave exactly like the default RingList. */
 public class SppLibCollectionsTest {
-    static final class Item {
+    static final class Item extends com.servpp.service.ngr.TestModel {
         final BigDecimal key;
         final long seq;
         Item(BigDecimal key, long seq) { this.key = key; this.seq = seq; }
