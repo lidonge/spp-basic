@@ -127,6 +127,13 @@ public final class SppParticipants {
         return true;
     }
 
+    public static void projectInto(Object source, Object target, Map<String, String> fields) {
+        if (source == null || target == null) return;
+        var from = new BeanWrapperImpl(source);
+        var to = new BeanWrapperImpl(target);
+        fields.forEach((property, origin) -> to.setPropertyValue(property, from.getPropertyValue(origin)));
+    }
+
     public static <T> T assign(T target, T source, Set<Object> confirmation) {
         if (source == null && target != null) {
             if (confirmation.contains(target)) confirmation.remove(target);

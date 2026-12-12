@@ -45,7 +45,11 @@ final class TsExpressions {
     }
 
     static boolean numeric(SppLocalVar field) {
-        return field.getArrayDimension() == 0 && Set.of("int", "long", "BigDecimal", "decimal").contains(field.getType().getName());
+        return field.getArrayDimension() == 0 && numericType(field.getType().getName());
+    }
+
+    static boolean numericType(String type) {
+        return Set.of("int", "long", "BigDecimal", "decimal").contains(type);
     }
 
     private boolean numeric(IExpression expression) throws CompilationException {
@@ -439,6 +443,13 @@ final class TsExpressions {
         if ("+".equals(operator) && field.isParticipantCollection()) {
             if (!target.getValue().contains(".")) return targetPath + ".push(" + value(right) + ");";
             return targetPath + " = appendFact(" + targetPath + ", " + value(right) + ");";
+        }
+        if (compound && field.getArrayDimension() == 1) {
+            if (!"+".equals(operator) || !numericType(field.getType().getName())
+                    || field instanceof SppField member && (member.isArrayUnique() || member.getArrayOrderKey() != null))
+                throw unsupported("scalar collection update in " + service.getFuncName());
+            String item = convert(field, assignedDecimal(field, right));
+            return targetPath + ".push(" + item + ");";
         }
         String result = unparenthesized(right) instanceof BlankLiteral
                 ? TsBlank.write(blankPolicy(field), field) : value(right);

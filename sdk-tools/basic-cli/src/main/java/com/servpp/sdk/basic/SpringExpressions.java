@@ -6,6 +6,7 @@ import com.servpp.lang.models.SppEnum;
 import com.servpp.lang.models.SppParameter;
 import com.servpp.lang.models.SppPrefab;
 import com.servpp.lang.models.SppService;
+import com.servpp.lang.models.SppRoleMapper;
 import com.servpp.lang.models.app.BlankPolicy;
 import com.servpp.lang.models.app.NumericBinding;
 import com.servpp.lang.models.app.StringCollation;
@@ -66,6 +67,19 @@ final class SpringExpressions {
             if (!target.getValue().contains(".")) return existing + ".add(" + item + ");";
             return path(target, true) + "(SppCollections.append(" + existing + ", " + item + "));";
         }
+        if ((operator == null || operator.isEmpty()) && target instanceof CalculationReference reference
+                && !reference.local && !reference.getValue().contains(".") && field.getArrayDimension() == 0) {
+            var projection = SppRoleMapper.valueMapping(service.getDeclaringDomain(),
+                    assignment.getRight().getReturnType(), field.getType());
+            if (projection != null && projection.valueExpressions().isEmpty()) {
+                var fields = projection.valueFields().entrySet().stream()
+                        .map(entry -> "java.util.Map.entry(" + EnumValue.javaLiteral(entry.getKey().getName()) + ", "
+                                + EnumValue.javaLiteral(entry.getValue().getName()) + ")")
+                        .collect(Collectors.joining(", "));
+                return "SppParticipants.projectInto(" + value(assignment.getRight()) + ", " + path(target, false)
+                        + ", java.util.Map.ofEntries(" + fields + "));";
+            }
+        }
         String result;
         if (operator == null || operator.isEmpty()) {
             result = assignedValue(field, assignment.getRight());
@@ -95,7 +109,7 @@ final class SpringExpressions {
         boolean number = field.getArrayDimension() == 0 && numeric(field.getType().getName()) && !isNull(right);
         String result = number ? decimal(right) : value(right);
         if (number && field instanceof SppLocalVar && unparenthesized(right) instanceof OperationExpression divide
-                && "/".equals(divide.getOperation().getOperator()) && divide.getLeft() != null) {
+                && "/".equals(divide.getOperation().getOperator()) && divide.getLeft() != null && !divide.isDateDivision()) {
             String mode = field.getDeclaredRoundingMode() == null ? "DOWN" : field.getDeclaredRoundingMode().name();
             String physical = field.getPhysicalNumericSpecification();
             var dimensions = NumericBinding.dimensions(physical == null ? field.getDeclaredNumericSpecification() : physical);
@@ -108,6 +122,17 @@ final class SpringExpressions {
                 && usesTextNumber(right))
             result = "SppText.integral(" + result + ")";
         return number ? convertNumber(field, result) : result;
+    }
+
+    private String dateDivision(OperationExpression operation) throws CompilationException {
+        var span = unparenthesized(operation.getLeft());
+        var divisor = unparenthesized(operation.getRight());
+        if (!(span instanceof OperationExpression difference) || !(divisor instanceof CalculationFunction quantity)
+                || !Set.of("@days", "@months", "@years").contains(quantity.getName()))
+            throw unsupported("date span or divisor in " + service.getFuncName());
+        return "SppDates.divide(" + value(difference.getLeft()) + ", " + value(difference.getRight()) + ", "
+                + decimal(quantity.getArguments().getFirst()) + ", java.time.temporal.ChronoUnit."
+                + quantity.getName().substring(1).toUpperCase(java.util.Locale.ROOT) + ")";
     }
 
     private static boolean usesTextNumber(IExpression expression) {
@@ -272,6 +297,8 @@ final class SpringExpressions {
             return "SppDates.shift(" + value(left) + ", " + decimal(quantity.getArguments().getFirst())
                     + ", LocalDate::" + method + ")";
         }
+        if (operation.isDateOrdering())
+            return "(SppDates.required(" + value(left) + ").compareTo(SppDates.required(" + value(right) + ")) " + operator + " 0)";
         if (operator.equals("~=")) return "SppText.equalsAsciiIgnoreCase(" + value(left) + ", " + value(right) + ")";
         if (operator.equals("!")) return "!(" + condition(right) + ")";
         if (Set.of("&&", "||").contains(operator))
@@ -409,12 +436,14 @@ final class SpringExpressions {
                 var args = function.getArguments();
                 return switch (function.getName()) {
                     case ".abs", "abs" -> decimal(args.getFirst()) + ".abs()";
+                    case ".sign" -> "BigDecimal.valueOf(" + decimal(args.getFirst()) + ".signum())";
                     case ".ln" -> checkedPrefab("SppMath.log(" + decimal(args.getFirst()) + ")");
                     case ".round" -> decimal(args.getFirst()) + ".setScale(" + decimal(args.get(1))
                             + ".intValueExact(), RoundingMode.HALF_EVEN)";
                     default -> decimalFunction(function);
                 };
             case OperationExpression operation: {
+                if (operation.isDateDivision()) return dateDivision(operation);
                 String operator = operation.getOperation().getOperator();
                 String right = decimal(operation.getRight());
                 if ("(".equals(operator)) return "(" + right + ")";
@@ -555,6 +584,7 @@ final class SpringExpressions {
             return literal.getValue().matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?");
         }
         if (expression instanceof OperationExpression operation) {
+            if (operation.isDateDivision()) return true;
             String operator = operation.getOperation().getOperator();
             return (operator.equals("(") || Set.of("+", "-", "*", "/", "%", "^").contains(operator))
                     && (operation.getLeft() == null || numeric(operation.getLeft())) && numeric(operation.getRight());
@@ -563,7 +593,7 @@ final class SpringExpressions {
             return numeric(choice.getWhenTrue()) && numeric(choice.getWhenFalse());
         if (expression instanceof CalculationFunction function) {
             String name = function.getName();
-            return Set.of("abs", ".abs", ".ln", ".round", "min", "max", "floor", "ceil", "roundDown", "roundUp",
+            return Set.of("abs", ".abs", ".ln", ".sign", ".round", "min", "max", "floor", "ceil", "roundDown", "roundUp",
                     "roundHalfUp", "roundHalfEven", "#").contains(name)
                     || service.getDeclaringDomain() != null && service.getDeclaringDomain().findPrefab(name) != null;
         }

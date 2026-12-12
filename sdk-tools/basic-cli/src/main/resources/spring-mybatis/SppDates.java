@@ -30,6 +30,18 @@ public final class SppDates {
         }
     }
 
+    public static BigDecimal divide(LocalDate later, LocalDate earlier, BigDecimal count, java.time.temporal.ChronoUnit unit) {
+        required(later);
+        required(earlier);
+        if (count == null) throw new BusinessException("SPP_DATE_NULL");
+        try {
+            long divisor = count.longValueExact();
+            return BigDecimal.valueOf(unit.between(earlier, later) / divisor);
+        } catch (ArithmeticException invalid) {
+            throw new BusinessException("SPP_DATE_AMOUNT");
+        }
+    }
+
     /** Date(text): an ISO date yyyy-MM-dd that exists. */
     public static LocalDate parse(String text) {
         if (text == null) throw new BusinessException("SPP_DATE_NULL");

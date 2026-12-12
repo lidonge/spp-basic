@@ -31,8 +31,10 @@ public final class TsCoverageScan {
 
     private static void scan(String label, Path source, Path temporary, PrintWriter out) {
         com.servpp.lang.models.SppProject project;
+        String selectedEnvironment;
         try {
-            System.setProperty("spp.environment", environment(source));
+            selectedEnvironment = environment(source);
+            System.setProperty("spp.environment", selectedEnvironment);
             project = GeneratorUtil.compileProject(source.toFile(), null);
         } catch (Exception failure) {
             line(out, label, "both", "COMPILE_FAIL", 1, message(failure));
@@ -50,7 +52,7 @@ public final class TsCoverageScan {
         try {
             new SpringProjectEmitter(null, "com.example.inventory", "com.example",
                     diagnostic -> spring.merge(diagnostic, 1, Integer::sum))
-                    .withSource(source).emit(project, source, new TreeMap<>());
+                    .withSource(source).withEnvironment(selectedEnvironment).emit(project, source, new TreeMap<>());
         } catch (Exception failure) {
             spring.merge("EMIT_EXCEPTION " + message(failure), 1, Integer::sum);
         }
@@ -60,7 +62,7 @@ public final class TsCoverageScan {
         // ts-nest currently reports the first unsupported construct in each unit.
         try {
             Path emptyTests = Files.createDirectory(temporary.resolve("tests"));
-            new TsNestEmitter(temporary.resolve("nest")).emit(project.getSppDomainMap(), emptyTests, new TreeMap<>());
+            new TsNestEmitter(temporary.resolve("nest")).withEnvironment(selectedEnvironment).emit(project.getSppDomainMap(), emptyTests, new TreeMap<>());
             line(out, label, "ts-nest", "OK", 0, "");
         } catch (CompilationException failure) {
             line(out, label, "ts-nest", "DIAG", 1, message(failure));

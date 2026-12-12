@@ -19,6 +19,14 @@ public class OperationExpression extends Expression implements IOperationExpress
     /** Date arithmetic and equality chosen by the validator: d + q, d - q, d - d, span / q, d == d. */
     enum DateOp { PLUS, MINUS, DIFFERENCE, DIVIDE, EQUALITY }
     DateOp dateOp;
+    public boolean isDateOrdering() {
+        return ordering == Ordering.DATE;
+    }
+
+    public boolean isDateDivision() {
+        return dateOp == DateOp.DIVIDE;
+    }
+
     int collectionDimension;
     /** Set membership x in {A, B}, desugared to x == A || x == B; the marker lets the validator check the elements. */
     public IExpression setSubject;

@@ -851,7 +851,12 @@ final class TsScenarios {
                             + " in " + rule.getFuncName());
                 rulesWithCalls.add(rule);
                 var arguments = new ArrayList<String>();
-                for (var argument : call.resolvedArguments) arguments.add(expressions.value(argument));
+                for (var argument : call.resolvedArguments) {
+                    String value = expressions.value(argument);
+                    if (argument instanceof CalculationReference ref && ref.local && ref.getReturnType() instanceof SppClass model
+                            && model.getType() != null) value = "(" + value + ")!";
+                    arguments.add(value);
+                }
                 if (callee.hasLocalServiceBinding()) {
                     emitProviderCall(ts, indent, callee, arguments, call.roleBindings, false, null, Set.of(), List.of());
                 } else {

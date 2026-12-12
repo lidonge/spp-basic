@@ -328,7 +328,7 @@ final class TsNestEmitter {
                 import { inputBoolean, inputDecimal, inputInteger, inputString, type Decimal } from './decimal';
                 import { inputList, inputObject } from './wire';
                 import { inputDate } from './dates';
-                import { Rejection } from './problem';
+                import { Rejection as $SppRejection } from './problem';
 
                 """);
         ts.append("export { inputBoolean, inputDate, inputDecimal, inputInteger, inputList, inputString };\n\n");
@@ -368,7 +368,7 @@ final class TsNestEmitter {
                 .append(name).append(" | null {\n");
         var missing = enumeration.getMissingItem();
         if (missing == null)
-            ts.append("  if (input == null) { if (classify) throw new Rejection('INVALID_REQUEST'); return null; }\n");
+            ts.append("  if (input == null) { if (classify) throw new $SppRejection('INVALID_REQUEST'); return null; }\n");
         else ts.append("  if (input == null) return ").append(name).append(".").append(missing.getName()).append(";\n");
         ts.append("  switch (input) {\n");
         var seen = new HashSet<String>();
@@ -386,7 +386,7 @@ final class TsNestEmitter {
         else if (enumeration.getOtherItem() != null)
             ts.append("  if (!classify && typeof input === 'string') return ").append(name).append(".")
                     .append(enumeration.getOtherItem().getName()).append(";\n");
-        ts.append("  throw new Rejection('INVALID_REQUEST');\n}\n\n");
+        ts.append("  throw new $SppRejection('INVALID_REQUEST');\n}\n\n");
         if (enumeration.preservesUnknownWireValues()) {
             ts.append("export function member").append(name).append("(value: ").append(name).append(" | null) {\n")
                     .append("  if (value === null) return null;\n  switch (value) {\n");
@@ -408,7 +408,7 @@ final class TsNestEmitter {
     private static String scalarType(SppLocalVar field, String qualifier) throws CompilationException {
         if (field instanceof SppField member && (member.isSyntheticRolePerformer()))
             throw unsupported("system field " + field.getName());
-        if (numeric(field)) return "Decimal";
+        if (TsExpressions.numericType(field.getType().getName())) return "Decimal";
         if (field.getType() instanceof SppEnum enumeration) return qualifier + enumeration.getName();
         if (field.getType() instanceof SppClass model && model.getType() != null)
             return qualifier + model.getName();

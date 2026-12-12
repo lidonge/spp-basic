@@ -37,9 +37,10 @@ public final class SppRunner {
 
                 JsonNode request = envelope.required("request");
                 var components = method.getReturnType().getRecordComponents();
-                Object[] values = new Object[components.length];
+                // The request record can end with the APP header, which the service obtains from WebCallContext.
+                Object[] values = new Object[method.getParameterCount()];
                 Object requestValue = mapper.treeToValue(request, method.getReturnType());
-                for (int index = 0; index < components.length; index++)
+                for (int index = 0; index < values.length; index++)
                     values[index] = components[index].getAccessor().invoke(requestValue);
                 ObjectNode result;
                 try {
