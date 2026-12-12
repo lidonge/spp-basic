@@ -122,6 +122,7 @@ the word is the same.
 | Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
 | --- | --- | --- | --- | --- | --- |
 | `hosted.matcher.idle` | `spinThenPark` (default) or `spin` | `spin`: the market thread polls its task queue continuously and never parks (one busy core per active market). `spinThenPark`: spins 20000 times, then parks. The report thread always uses `spinThenPark`. | - | Scheduling only; same results. | APP (main). **No measured gain** single-thread (A-241 n1: +/-41 ns/order, within noise); leave off. |
+| `hosted.ingress.resolveKeys` | `false` (default) or `true` | On guarded binary requests, resolve ASCII participant keys directly against provisioned rows during decoding and pass those rows to the generated binding. Unusual wire values use the ordinary decoder. | Typed hosted storage, binary encoding. | The ordinary bound and binding checks still run. | APP |
 
 ## Rollback and lane records (A-241 hot2)
 

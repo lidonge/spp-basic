@@ -3265,6 +3265,8 @@ public final class HostedPushJava {
             out.append("public int entryKeyIndexCapacity() { return ").append(entryKeyIndexCapacity).append("; }\n")
                     .append("public String entryKeyIndexField() { return ").append(quote(leanKeyField.getName())).append("; }\n");
         }
+        if (flag(domain.getRuleBlock().getHostedSettings(), "hosted.ingress.resolveKeys"))
+            out.append("public boolean resolveIngressKeys() { return true; }\n");
         laneAcceptNumber(out);
         String idle = domain.getRuleBlock().getHostedSettings().getOrDefault("hosted.matcher.idle", "spinThenPark");
         switch (idle) {
