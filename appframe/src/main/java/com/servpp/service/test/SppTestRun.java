@@ -10,9 +10,6 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import com.servpp.service.repository.JdbcObjectRepository;
-import com.servpp.service.repository.RepositoryWriteRule;
-import com.servpp.service.repository.RepositoryWriteRuleProvider;
-import com.servpp.service.repository.RepositoryWriteSession;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.runtime.CrossDomainHook;
 import com.servpp.service.runtime.GeneratedServiceEntry;
@@ -148,8 +145,8 @@ public final class SppTestRun implements AutoCloseable {
         if (found == null)
             throw fail("No generated insert rule for " + entity, "an APP-mapped stored type", entity);
         Map<String, Object> facts = new LinkedHashMap<>(values);
-        if (key != null && !found.rule.keyPaths().isEmpty() && found.rule.keyPaths().size() == 1) {
-            String path = found.rule.keyPaths().get(0);
+        if (key != null && !found.keys().isEmpty() && found.keys().size() == 1) {
+            String path = found.keys().get(0);
             if (!path.startsWith("@")) {
                 Map<String, Object> fields = facts;
                 String[] parts = path.split("\\.");
@@ -169,12 +166,10 @@ public final class SppTestRun implements AutoCloseable {
             }
         }
         Object value;
-        try { value = app.mapper.convertValue(facts, found.type); }
+        try { value = app.mapper.convertValue(facts, found.model()); }
         catch (IllegalArgumentException bad) {
-            throw fail("given " + entity + ": unknown or mistyped field", "fields of " + found.type.getSimpleName(), rootMessage(bad));
+            throw fail("given " + entity + ": unknown or mistyped field", "fields of " + found.model().getSimpleName(), rootMessage(bad));
         }
-        var rule = new RepositoryWriteRule(found.rule.operation(), 0, found.rule.objectType(), found.rule.keyPaths(), null,
-                null, found.rule.blankKeys());
         var repository = app.runtime.objectRepository();
         try {
             GeneratedServiceEntry.inTestScenario(() -> {
@@ -183,7 +178,7 @@ public final class SppTestRun implements AutoCloseable {
                             ((JdbcObjectRepository) repository).getStore().getDataSource(), connection -> {
                                 DeclaredTransactionContext.execute(TransactionMode.AT, () ->
                                         com.servpp.service.runtime.DatabaseInitializationContext.execute(() ->
-                                                RepositoryWriteSession.prepare(() -> repository, List.of(rule), new Object[] {value}).persist()));
+                                                found.write().accept(repository, value)));
                                 return null;
                             });
                 } catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
@@ -193,27 +188,15 @@ public final class SppTestRun implements AutoCloseable {
         }
     }
 
-    private record InsertRule(RepositoryWriteRule rule, Class<?> type) { }
-
-    private InsertRule findInsertRule(String entity) {
+    /** The generated seed write of {@code entity}: an insert rule of argument 0 without projection or version. */
+    private com.servpp.service.repository.RepositoryWrites.Seed findInsertRule(String entity) {
         for (Service registered : app.runtime.getRegisteredGeneratedServices()) {
             Service service = registered;
             while (service instanceof com.servpp.service.DelegatingService wrapper
                     && wrapper.getDelegateService() != null && wrapper.getDelegateService() != service)
                 service = wrapper.getDelegateService();
-            if (!(service instanceof RepositoryWriteRuleProvider provider)) continue;
-            for (var rule : provider.getRepositoryWriteRules()) {
-                if (rule.argumentIndex() != 0 || rule.projection() != null || rule.versionCheck() != null) continue;
-                if (rule.operation() != RepositoryWriteRule.Operation.INSERT
-                        && rule.operation() != RepositoryWriteRule.Operation.INSERT_IF_ABSENT) continue;
-                if (!rule.objectType().equalsIgnoreCase(entity)) continue;
-                String serviceClass = service.getClass().getName();
-                int cut = serviceClass.lastIndexOf(".service.");
-                try {
-                    if (cut >= 0)
-                        return new InsertRule(rule, Class.forName(serviceClass.substring(0, cut) + ".model." + rule.objectType()));
-                } catch (ClassNotFoundException missing) { /* try the next provider */ }
-            }
+            if (!(service instanceof com.servpp.service.repository.RepositoryWrites.SeedProvider provider)) continue;
+            for (var seed : provider.repositorySeeds()) if (seed.type().equalsIgnoreCase(entity)) return seed;
         }
         return null;
     }
@@ -300,9 +283,9 @@ public final class SppTestRun implements AutoCloseable {
     private void attachFakeIdentity(Object participant) {
         String type = participant.getClass().getSimpleName();
         var insert = findInsertRule(type);
-        if (insert == null || insert.rule().keyPaths().isEmpty()
-                || insert.rule().keyPaths().stream().anyMatch(path -> path.startsWith("@"))) return;
-        var keys = insert.rule().keyPaths().stream()
+        if (insert == null || insert.keys().isEmpty()
+                || insert.keys().stream().anyMatch(path -> path.startsWith("@"))) return;
+        var keys = insert.keys().stream()
                 .map(path -> com.servpp.service.repository.ObjectPropertyAccess.read(participant, path)).toList();
         if (keys.stream().anyMatch(java.util.Objects::isNull)) return;
         String objectId = keys.size() == 1 ? keys.getFirst().toString()

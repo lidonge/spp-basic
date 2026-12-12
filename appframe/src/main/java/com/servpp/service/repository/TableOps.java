@@ -954,4 +954,45 @@ public abstract class TableOps {
             throw new IllegalStateException("Cannot compare APP platform version " + name() + "." + columnName, e);
         }
     }
+
+    // ----- stored facts (NGR S3 writes): generated decisions for storing a participant of this business type
+
+    /** Facts of this type that its table never stores (the inherited facts a queried role reads from its performer). */
+    public String[] excludedFacts() { return new String[0]; }
+    /** Facts stored as JSON snapshots, kept whole in the stored image. */
+    public String[] snapshotFacts() { return new String[0]; }
+    /** True when APP gives the table a query service: a reference to it stores only its keys. */
+    public boolean queried() { return false; }
+    /** True when the table has APP-only key columns. */
+    public boolean platformKeyed() { return false; }
+    /** True when the table has object-backed key columns. */
+    public boolean objectKeyed() { return true; }
+    /** The reference form of a participant of this type: its object-backed key facts as nested facts. */
+    public Map<String, Object> referenceKeys(Object model) {
+        throw new IllegalStateException("PERSISTENCE_MODEL_NOT_GENERATED: " + model.getClass().getName());
+    }
+    /** The object-backed key facts of a participant of this type, in key order. */
+    public List<Object> keyFacts(Object model) {
+        throw new IllegalStateException("PERSISTENCE_MODEL_NOT_GENERATED: " + model.getClass().getName());
+    }
+
+    @SuppressWarnings("unchecked")
+    protected static Map<String, Object> nested(Map<String, Object> facts, String name) {
+        return (Map<String, Object>) facts.computeIfAbsent(name, ignored -> new LinkedHashMap<String, Object>());
+    }
+
+    protected static <T> T ownerOf(T owner) {
+        if (owner == null) throw new IllegalStateException("PARTICIPANT_IDENTITY_OWNER_REQUIRED");
+        return owner;
+    }
+
+    protected static String identityOf(Object owner, String type) {
+        return RepositoryParticipantSnapshots.objectIdentity(owner, type)
+                .orElseThrow(() -> new IllegalStateException("PERSISTENCE_READ_IDENTITY_REQUIRED"));
+    }
+
+    /** The private identity of a key owner in a reference: {@code {"$sppStorageIdentity": {type, id}}}. */
+    protected static void identityKey(Map<String, Object> facts, String type, Object owner) {
+        facts.put(ParticipantStoredIdentities.MARKER, Map.of("type", type, "id", identityOf(owner, type)));
+    }
 }

@@ -83,7 +83,7 @@ public class EntityIdentityGenerationBoundaryTest {
         String update = Files.readString(output.resolve("java/example/people/service/SimpleUpdatePerson.java"));
         assertTrue(insert, insert.contains("@generatedIdentity"));
         assertTrue(find, find.contains("@storageIdentity"));
-        assertTrue(update, update.contains("@storageIdentity"));
+        assertTrue(update, update.contains("RepositoryWrites.storageIdentity("));
         String schema = Files.readString(output.resolve("yaml/people.spp.yaml"));
         assertFalse(schema, schema.contains("personRowId:"));
         var properties = new java.util.Properties();

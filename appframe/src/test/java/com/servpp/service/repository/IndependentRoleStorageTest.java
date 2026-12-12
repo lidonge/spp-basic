@@ -73,23 +73,23 @@ public class IndependentRoleStorageTest {
         });
     }
     private Line line(String number) { Line line = new Line(); line.setBuyer(new Buyer(number)); line.setQuantity(2); return line; }
-    private void write(JdbcObjectRepository repository,RepositoryWriteRule.Operation operation,String key,Object value) {
-        transaction(() -> RepositoryWriteSession.prepare(() -> repository,
-                List.of(new RepositoryWriteRule(operation,0,"Line",List.of(key),null)),new Object[]{value}).persist());
+    private void write(JdbcObjectRepository repository,TestWriteRule.Operation operation,String key,Object value) {
+        transaction(() -> TestWriteSession.prepare(() -> repository,
+                List.of(new TestWriteRule(operation,0,"Line",List.of(key),null)),new Object[]{value}).persist());
     }
     private void verifyLayout(boolean separate) throws Exception {
         var catalog = catalog(separate,true); new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
         var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
         Line first = line("B1"), second = line("B1");
-        write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",first);
-        write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",second);
+        write(repository,TestWriteRule.Operation.INSERT,"@generatedIdentity",first);
+        write(repository,TestWriteRule.Operation.INSERT,"@generatedIdentity",second);
         String identity = RepositoryParticipantSnapshots.objectIdentity(first,"Line").orElseThrow();
         assertNotEquals(identity,RepositoryParticipantSnapshots.objectIdentity(second,"Line").orElseThrow());
         Line loaded = repository.require("Line",identity,Line.class);
         assertEquals("B1",loaded.getBuyer().getNumber());
         // Extend an existing identity with another performer; its declared structure stays unchanged.
         RoleIdentityContext.attachPerformers(loaded,"Line",new Extra("E1")); loaded.setQuantity(3);
-        write(repository,RepositoryWriteRule.Operation.UPDATE,"@storageIdentity",loaded);
+        write(repository,TestWriteRule.Operation.UPDATE,"@storageIdentity",loaded);
         Line reread = repository.require("Line",identity,Line.class);
         assertEquals(3,reread.getQuantity());
         assertEquals(identity,RepositoryParticipantSnapshots.objectIdentity(reread,"Line").orElseThrow());
@@ -100,7 +100,7 @@ public class IndependentRoleStorageTest {
              var rows = sql.executeQuery(separate ? "select count(*) from LINE_PLAYERS where role_id='" + identity + "'" : "select count(spp_performer_Extra) from LINES")) {
             rows.next(); assertEquals(separate ? 2 : 1,rows.getInt(1));
         }
-        write(repository,RepositoryWriteRule.Operation.DELETE,"@storageIdentity",reread);
+        write(repository,TestWriteRule.Operation.DELETE,"@storageIdentity",reread);
         assertTrue(repository.find("Line",identity).isEmpty());
         if (separate) try (var connection = source.getConnection();var sql = connection.createStatement();var rows = sql.executeQuery("select count(*) from LINE_PLAYERS where role_id='" + identity + "'")) {
             rows.next(); assertEquals(0,rows.getInt(1));
@@ -117,7 +117,7 @@ public class IndependentRoleStorageTest {
         new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
         var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
         Line line = line("B1"); line.setSecondBuyer(new Buyer("B2"));
-        write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",line);
+        write(repository,TestWriteRule.Operation.INSERT,"@generatedIdentity",line);
         var loaded = repository.require("Line",RepositoryParticipantSnapshots.objectIdentity(line,"Line").orElseThrow(),Line.class);
         assertEquals("B1",loaded.getBuyer().getNumber()); assertEquals("B2",loaded.getSecondBuyer().getNumber());
     }
@@ -126,7 +126,7 @@ public class IndependentRoleStorageTest {
         var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
         Line line = line("B1");
         assertThrows(IllegalStateException.class,() -> transaction(() -> {
-            RepositoryWriteSession.prepare(() -> repository,List.of(new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT,0,"Line",List.of("@generatedIdentity"),null)),new Object[]{line}).persist();
+            TestWriteSession.prepare(() -> repository,List.of(new TestWriteRule(TestWriteRule.Operation.INSERT,0,"Line",List.of("@generatedIdentity"),null)),new Object[]{line}).persist();
             throw new IllegalStateException("injected failure");
         }));
         assertTrue(repository.findAll("Line",Line.class).isEmpty());
@@ -144,12 +144,12 @@ public class IndependentRoleStorageTest {
             var catalog = withVariants(separate,List.of(List.of("Buyer"),List.of("Extra")));
             new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
             var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
-            Line line = line("B1"); write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",line);
+            Line line = line("B1"); write(repository,TestWriteRule.Operation.INSERT,"@generatedIdentity",line);
             String identity = RepositoryParticipantSnapshots.objectIdentity(line,"Line").orElseThrow();
             var loaded = repository.require("Line",identity,Line.class);
             assertEquals(1,RoleIdentityContext.performers(loaded,"Line").orElseThrow().size());
             loaded.setBuyer(null); RoleIdentityContext.attachPerformers(loaded,"Line",new Extra("E1"));
-            write(repository,RepositoryWriteRule.Operation.UPDATE,"@storageIdentity",loaded);
+            write(repository,TestWriteRule.Operation.UPDATE,"@storageIdentity",loaded);
             var changed = repository.require("Line",identity,Line.class);
             assertNull(changed.getBuyer());
             var actors = RoleIdentityContext.performers(changed,"Line").orElseThrow();
@@ -157,11 +157,11 @@ public class IndependentRoleStorageTest {
             var copied = ParticipantCopies.copy(changed);
             assertEquals(1,RoleIdentityContext.performers(copied,"Line").orElseThrow().size());
             assertNotSame(actors.get(0),RoleIdentityContext.performers(copied,"Line").orElseThrow().get(0));
-            copied.setQuantity(4); write(repository,RepositoryWriteRule.Operation.UPDATE,"@storageIdentity",copied);
+            copied.setQuantity(4); write(repository,TestWriteRule.Operation.UPDATE,"@storageIdentity",copied);
             assertEquals(4,repository.require("Line",identity,Line.class).getQuantity());
             assertEquals(identity,RepositoryParticipantSnapshots.objectIdentity(changed,"Line").orElseThrow());
             Line invalid = line("B2"); RoleIdentityContext.attachPerformers(invalid,"Line",new Extra("E2"));
-            assertThrows(IllegalStateException.class,() -> write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",invalid));
+            assertThrows(IllegalStateException.class,() -> write(repository,TestWriteRule.Operation.INSERT,"@generatedIdentity",invalid));
         }
     }
     @Test public void jointPlayersMustAllHaveIdentityBeforeRoleIsStored() throws Exception {
@@ -169,23 +169,23 @@ public class IndependentRoleStorageTest {
         new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
         var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
         Line incomplete = line("B1");
-        assertThrows(IllegalStateException.class,() -> write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",incomplete));
+        assertThrows(IllegalStateException.class,() -> write(repository,TestWriteRule.Operation.INSERT,"@generatedIdentity",incomplete));
         assertTrue(repository.findAll("Line",Line.class).isEmpty());
         Line complete = line("B2"); RoleIdentityContext.attachPerformers(complete,"Line",new Extra("E2"));
-        write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",complete);
+        write(repository,TestWriteRule.Operation.INSERT,"@generatedIdentity",complete);
         var loaded = repository.require("Line",RepositoryParticipantSnapshots.objectIdentity(complete,"Line").orElseThrow(),Line.class);
         assertEquals(2,RoleIdentityContext.performers(loaded,"Line").orElseThrow().size());
     }
     @Test public void nestedSnapshotAndCopiesKeepTechnicalIdentityOutsideBusinessFields() throws Exception {
         var catalog = catalog(true,false); new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
         var repository = new TestRepository(store,mapper).useAppDdlCatalog(catalog);
-        Line line = line("B1"); write(repository,RepositoryWriteRule.Operation.INSERT,"@generatedIdentity",line);
+        Line line = line("B1"); write(repository,TestWriteRule.Operation.INSERT,"@generatedIdentity",line);
         Cart cart = new Cart(); cart.getLines().add(line);
         transaction(() -> repository.insert("Cart","C1",cart));
         var loaded = repository.require("Cart","C1",Cart.class);
         var copy = ParticipantCopies.copy(loaded.getLines().get(0));
         assertEquals(RepositoryParticipantSnapshots.objectIdentity(line,"Line"),RepositoryParticipantSnapshots.objectIdentity(copy,"Line"));
-        write(repository,RepositoryWriteRule.Operation.DELETE,"@storageIdentity",copy);
+        write(repository,TestWriteRule.Operation.DELETE,"@storageIdentity",copy);
         assertTrue(repository.find("Line",RepositoryParticipantSnapshots.objectIdentity(line,"Line").orElseThrow()).isEmpty());
     }
 }

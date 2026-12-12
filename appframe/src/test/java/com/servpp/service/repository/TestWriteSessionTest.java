@@ -10,7 +10,7 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-public class RepositoryWriteSessionTest {
+public class TestWriteSessionTest {
     public static class Stored extends com.servpp.service.ngr.TestModel {
     public String id;
     public long version;
@@ -24,7 +24,7 @@ public class RepositoryWriteSessionTest {
     private final JdbcDataSource dataSource = new JdbcDataSource();
     private final ObjectMapper mapper = new ObjectMapper();
     private final JsonObjectSnapshotRepository repository;
-    public RepositoryWriteSessionTest() {
+    public TestWriteSessionTest() {
         dataSource.setURL("jdbc:h2:mem:write_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
         repository = new JsonObjectSnapshotRepository(new JdbcObjectSnapshotStore(dataSource, value -> {
             try { return mapper.writeValueAsString(value); } catch(Exception e) { throw new IllegalStateException(e); }
@@ -53,7 +53,7 @@ public class RepositoryWriteSessionTest {
         var role = new Inventory(12);
         var store = new Store("central");
         var goods = new Goods("PET-1");
-        var rule = new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT, 0, "Inventory",
+        var rule = new TestWriteRule(TestWriteRule.Operation.INSERT, 0, "Inventory",
                 List.of("@performer:Store.name", "@performer:Goods.sku"), null);
         assertEquals("PERSISTENCE_PERFORMER_IDENTITY_REQUIRED", assertThrows(IllegalStateException.class,
                 () -> transaction(() -> write(rule, role))).getMessage());
@@ -83,10 +83,10 @@ public class RepositoryWriteSessionTest {
 
     @Test public void performerVersionGuardUsesReadIdentityInsteadOfCurrentActorIdentity() {
         var role = new GuardedInventory(0, 12);
-        var rule = new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT, 0, "GuardedInventory",
+        var rule = new TestWriteRule(TestWriteRule.Operation.INSERT, 0, "GuardedInventory",
                 List.of("@performer:Store.name", "@performer:Goods.sku"), null);
-        var update = new RepositoryWriteRule(RepositoryWriteRule.Operation.UPDATE, 0, "GuardedInventory",
-                rule.keyPaths(), new RepositoryWriteRule.VersionCheck(0, "version", "version"));
+        var update = new TestWriteRule(TestWriteRule.Operation.UPDATE, 0, "GuardedInventory",
+                rule.keyPaths(), new TestWriteRule.VersionCheck(0, "version", "version"));
         var goods = new Goods("PET-1");
         com.servpp.service.runtime.RoleIdentityContext.attachPerformers(role, "GuardedInventory", new Store("central"), goods);
         transaction(() -> write(rule, role));
@@ -127,14 +127,14 @@ public class RepositoryWriteSessionTest {
                 .useAppDdlCatalog(com.servpp.service.runtime.AppDdlCatalog.fromProperties(properties));
         var role = new Inventory(12);
         com.servpp.service.runtime.RoleIdentityContext.attachPerformers(role, "Inventory", new Store("central"), new Goods("PET-1"));
-        var insert = new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT, 0, "Inventory",
+        var insert = new TestWriteRule(TestWriteRule.Operation.INSERT, 0, "Inventory",
                 List.of("@performer:Store.name", "@performer:Goods.sku"), null);
-        transaction(() -> RepositoryWriteSession.prepare(() -> nativeRepository, List.of(insert), new Object[]{role}).persist());
+        transaction(() -> TestWriteSession.prepare(() -> nativeRepository, List.of(insert), new Object[]{role}).persist());
         String id = CompositeObjectId.encode(List.of("central", "PET-1"));
         assertEquals(12, nativeRepository.require("Inventory", id, Inventory.class).available());
-        var delete = new RepositoryWriteRule(RepositoryWriteRule.Operation.DELETE, 0, "Inventory", insert.keyPaths(), null);
+        var delete = new TestWriteRule(TestWriteRule.Operation.DELETE, 0, "Inventory", insert.keyPaths(), null);
         assertEquals("later failure", assertThrows(IllegalStateException.class, () -> transaction(() -> {
-            RepositoryWriteSession.prepare(() -> nativeRepository, List.of(delete), new Object[]{role}).persist();
+            TestWriteSession.prepare(() -> nativeRepository, List.of(delete), new Object[]{role}).persist();
             throw new IllegalStateException("later failure");
         })).getMessage());
         try (var connection = dataSource.getConnection(); var sql = connection.createStatement()) {
@@ -147,19 +147,19 @@ public class RepositoryWriteSessionTest {
             }
         }
         assertTrue(nativeRepository.find("Inventory", id).isPresent());
-        transaction(() -> RepositoryWriteSession.prepare(() -> nativeRepository, List.of(delete), new Object[]{role}).persist());
+        transaction(() -> TestWriteSession.prepare(() -> nativeRepository, List.of(delete), new Object[]{role}).persist());
         assertTrue(nativeRepository.find("Inventory", id).isEmpty());
         try (var connection = dataSource.getConnection(); var sql = connection.createStatement();
              var row = sql.executeQuery("select count(*) from inventory")) { assertTrue(row.next()); assertEquals(0, row.getInt(1)); }
         com.servpp.service.runtime.RoleIdentityContext.clear(role);
     }
 
-    private RepositoryWriteRule insert() {
-        return new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT,0,"Stored",List.of("id"),null);
+    private TestWriteRule insert() {
+        return new TestWriteRule(TestWriteRule.Operation.INSERT,0,"Stored",List.of("id"),null);
     }
-    private RepositoryWriteRule update() {
-        return new RepositoryWriteRule(RepositoryWriteRule.Operation.UPDATE,1,"Stored",List.of("id"),
-                new RepositoryWriteRule.VersionCheck(0,"version","version"));
+    private TestWriteRule update() {
+        return new TestWriteRule(TestWriteRule.Operation.UPDATE,1,"Stored",List.of("id"),
+                new TestWriteRule.VersionCheck(0,"version","version"));
     }
     private void transaction(Runnable action) {
         DeclaredTransactionContext.execute(TransactionMode.AT, () -> {
@@ -167,11 +167,11 @@ public class RepositoryWriteSessionTest {
             catch(java.sql.SQLException e) { throw new IllegalStateException(e); }
         });
     }
-    private void write(RepositoryWriteRule rule, Object... values) {
-        RepositoryWriteSession.prepare(() -> repository,List.of(rule),values).persist();
+    private void write(TestWriteRule rule, Object... values) {
+        TestWriteSession.prepare(() -> repository,List.of(rule),values).persist();
     }
-    private RepositoryWriteRule delete() {
-        return new RepositoryWriteRule(RepositoryWriteRule.Operation.DELETE,0,"Stored",List.of("id"),null);
+    private TestWriteRule delete() {
+        return new TestWriteRule(TestWriteRule.Operation.DELETE,0,"Stored",List.of("id"),null);
     }
     @Test public void deleteRequiresBoundaryRemovesOnlyExistingAndPreservesOtherRows() {
         transaction(() -> write(insert(), (Object)new Stored[]{new Stored("a",0,10),new Stored("b",0,20)}));
@@ -198,8 +198,8 @@ public class RepositoryWriteSessionTest {
     }
     @Test public void deleteRejectsRuntimeVersionMetadataInsteadOfIgnoringIt() {
         transaction(() -> write(insert(),new Stored("a",0,10)));
-        var guarded = new RepositoryWriteRule(RepositoryWriteRule.Operation.DELETE,1,"Stored",List.of("id"),
-                new RepositoryWriteRule.VersionCheck(0,"version","version"));
+        var guarded = new TestWriteRule(TestWriteRule.Operation.DELETE,1,"Stored",List.of("id"),
+                new TestWriteRule.VersionCheck(0,"version","version"));
         assertEquals("PERSISTENCE_DELETE_VERSION_UNSUPPORTED", assertThrows(IllegalStateException.class,
                 () -> transaction(() -> write(guarded,new Stored("a",0,10),new Stored("a",1,0)))).getMessage());
         assertEquals(10,repository.require("Stored","a",Stored.class).value());
@@ -220,8 +220,8 @@ public class RepositoryWriteSessionTest {
         assertNull(DeclaredTransactionContext.currentMode());
         assertFalse(JdbcTransactionScope.currentConnection(dataSource).isPresent());
     }
-    private RepositoryWriteRule insertIfAbsent() {
-        return new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT_IF_ABSENT,0,"Stored",List.of("id"),null);
+    private TestWriteRule insertIfAbsent() {
+        return new TestWriteRule(TestWriteRule.Operation.INSERT_IF_ABSENT,0,"Stored",List.of("id"),null);
     }
     @Test public void insertIfAbsentPreservesOriginalAndContinuesTheSameTransaction() {
         transaction(() -> write(insert(),new Stored("a",0,10)));

@@ -1,6 +1,5 @@
 package com.servpp.service.runtime;
 
-import com.servpp.service.repository.ObjectPropertyAccess;
 import java.util.*;
 
 /** Stored participant associations are identities, completed through declared query services. */
@@ -8,23 +7,30 @@ public final class ParticipantRelationshipQueries {
     private record QueryScope(Set<List<Object>> active, Map<List<Object>,Object> completed) { }
     private static final ThreadLocal<QueryScope> ACTIVE = new ThreadLocal<>();
     private ParticipantRelationshipQueries() { }
-    public static void complete(Object root, AppDdlCatalog catalog) {
+    /** {@code tables}: the generated table of a business type (its typed key facts), or null. */
+    public static void complete(Object root, AppDdlCatalog catalog,
+                                java.util.function.Function<String, com.servpp.service.repository.TableOps> tables) {
         if (catalog == null || root == null) return;
         boolean owner = ACTIVE.get() == null;
         if (owner) ACTIVE.set(new QueryScope(new HashSet<>(),new HashMap<>()));
-        try { visit(root,catalog,true); }
+        try { visit(root,catalog,tables,true); }
         finally { if (owner) ACTIVE.remove(); }
     }
-    private static void visit(Object value, AppDdlCatalog catalog, boolean root) {
+    private static void visit(Object value, AppDdlCatalog catalog,
+                              java.util.function.Function<String, com.servpp.service.repository.TableOps> tables, boolean root) {
         if (value == null || value instanceof Number || value instanceof String || value instanceof Boolean
                 || value instanceof Enum<?> || value instanceof WireMappedEnum || value.getClass().getName().startsWith("java.time.")) return;
-        if (value instanceof Iterable<?> members) { for (Object item : members) visit(item,catalog,false); return; }
+        if (value instanceof Iterable<?> members) { for (Object item : members) visit(item,catalog,tables,false); return; }
         List<Object> completedKey = null;
         var table = catalog.tableForBusinessType(value.getClass().getSimpleName());
         if (table.isPresent() && !table.get().queryService().isBlank()) {
             var mapping = table.get(); List<Object> key = new ArrayList<>(); key.add(mapping.queryService());
             if (!mapping.platformPrimaryKeys().isEmpty()) key.add(com.servpp.service.repository.RepositoryParticipantSnapshots.objectIdentity(value,mapping.businessType()).orElse(null));
-            for (String path : mapping.objectBackedPrimaryKeys()) key.add(ObjectPropertyAccess.read(value,com.servpp.service.repository.ParticipantStorageKeys.path(value,path,catalog)));
+            if (!mapping.objectBackedPrimaryKeys().isEmpty()) {
+                var stored = tables.apply(mapping.businessType());
+                if (stored == null) throw new IllegalStateException("PERSISTENCE_TABLE_NOT_GENERATED: " + mapping.businessType());
+                key.addAll(stored.keyFacts(value));
+            }
             List<Object> viewKey = new ArrayList<>(key); viewKey.add(value.getClass());
             Object cached = ACTIVE.get().completed().get(viewKey);
             if (cached != null) { if (cached != value) ParticipantFacts.hydrate(value,cached); return; }
@@ -38,7 +44,7 @@ public final class ParticipantRelationshipQueries {
             }
         }
         com.servpp.service.ngr.ModelFacts.each(value, (property, fact) -> {
-            if (table.isEmpty() || !table.get().snapshotFacts().contains(property)) visit(fact,catalog,false);
+            if (table.isEmpty() || !table.get().snapshotFacts().contains(property)) visit(fact,catalog,tables,false);
         });
         if (completedKey != null) {
             ACTIVE.get().completed().put(completedKey,value);

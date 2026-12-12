@@ -34,7 +34,7 @@ public class LocalTransactionWithoutQuantumTest {
         class Writer implements Service, TransactionalService, RepositoryWriteRuleProvider, QuantumServiceMetadataProvider {
             public String getName() { return "local.write"; } public Object execute(Object... args) { return null; }
             public String getTransactionResourceId() { return "ordinary"; } public TransactionMode getTransactionMode() { return TransactionMode.LOCAL; }
-            public List<RepositoryWriteRule> getRepositoryWriteRules() { return List.of(); }
+            public java.util.Set<String> repositoryFootprint(Object[] arguments) { return java.util.Set.of(); }
             public void configureRepositoryWrites(java.util.function.Supplier<ObjectRepository> supplier) { }
             public void executeInRepositoryScope(Runnable work) { repository.executeInTransaction(work); }
             public List<String> getQuantumAttributeIds() { return quantum ? List.of("Account.balance") : List.of(); }

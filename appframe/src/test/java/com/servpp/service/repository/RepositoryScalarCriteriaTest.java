@@ -58,7 +58,7 @@ public class RepositoryScalarCriteriaTest {
         assertEquals(privateId,RepositoryParticipantSnapshots.objectIdentity(selection,"Account").orElseThrow());
         assertEquals(privateId,RepositoryParticipantSnapshots.platformFacts(selection).get("accountRowId"));
         selection.name="After";
-        transaction(()->RepositoryWriteSession.prepare(()->repository,List.of(new RepositoryWriteRule(RepositoryWriteRule.Operation.UPDATE,0,"Account",List.of("@storageIdentity"),null)),new Object[]{selection}).persist());
+        transaction(()->TestWriteSession.prepare(()->repository,List.of(new TestWriteRule(TestWriteRule.Operation.UPDATE,0,"Account",List.of("@storageIdentity"),null)),new Object[]{selection}).persist());
         assertEquals("After",repository.require("Account",privateId,Account.class).name);
         assertTrue(repository.find("Account","member@example.test").isEmpty());
     }
@@ -67,7 +67,7 @@ public class RepositoryScalarCriteriaTest {
         assertFalse(ParticipantIdentity.isIdentified(selection));String id=RepositoryParticipantSnapshots.objectIdentity(selection,"Account").orElseThrow();
         assertTrue(repository.find("Account",id).isEmpty());Account copied=ParticipantCopies.copy(selection);
         assertEquals(id,RepositoryParticipantSnapshots.objectIdentity(copied,"Account").orElseThrow());
-        transaction(()->RepositoryWriteSession.prepare(()->repository,List.of(new RepositoryWriteRule(RepositoryWriteRule.Operation.INSERT,0,"Account",List.of("@generatedIdentity"),null)),new Object[]{selection}).persist());
+        transaction(()->TestWriteSession.prepare(()->repository,List.of(new TestWriteRule(TestWriteRule.Operation.INSERT,0,"Account",List.of("@generatedIdentity"),null)),new Object[]{selection}).persist());
         assertEquals(id,RepositoryParticipantSnapshots.objectIdentity(selection,"Account").orElseThrow());assertEquals("New",repository.require("Account",id,Account.class).name);
         assertEquals(id,RepositoryParticipantSnapshots.objectIdentity(copied,"Account").orElseThrow());
     }

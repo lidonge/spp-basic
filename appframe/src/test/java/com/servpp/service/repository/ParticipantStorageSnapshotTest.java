@@ -27,10 +27,10 @@ public class ParticipantStorageSnapshotTest {
     @Test public void snapshotRetainsFullFactsWhileOrdinaryReferenceStoresOnlyIdentity() {
         var mapper = new ObjectMapper(); var original = new Record();
         var facts = mapper.convertValue(original,Map.class);
-        var snapshot = mapper.valueToTree(ParticipantStorageFacts.project(facts,original,catalog("original,attempts"),mapper));
+        var snapshot = mapper.valueToTree(new StoredFacts(TestRepository.tables(catalog("original,attempts"))::get, f -> mapper.convertValue(f, Object.class), () -> TestRepository.referencing(catalog("original,attempts"))).of(original));
         assertEquals("Original failure",snapshot.path("original").path("failureReason").asText());
         assertEquals("Original failure",snapshot.path("attempts").get(0).path("failureReason").asText());
-        var live = mapper.valueToTree(ParticipantStorageFacts.project(facts,original,catalog(""),mapper));
+        var live = mapper.valueToTree(new StoredFacts(TestRepository.tables(catalog(""))::get, f -> mapper.convertValue(f, Object.class), () -> TestRepository.referencing(catalog(""))).of(original));
         assertEquals("UNCOMMITTED",live.path("original").path("code").asText());
         assertFalse(live.path("original").has("failureReason"));
         assertFalse(live.path("attempts").get(0).has("failureReason"));

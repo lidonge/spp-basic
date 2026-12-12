@@ -63,7 +63,7 @@ For an undeclared part nothing changes: a blank part is a missing key and no SEL
 
 ### Write
 
-`RepositoryWriteSession` accepts a blank value of a declared part in `key()`, in the same way for
+The generated write code (`RepositoryWrites.key` with the part's `BlankKey` constant) accepts a blank value of a declared part, in the same way for
 insert, insert-if-absent, update, upsert and delete. The id is built from the canonical form. The
 key field of the participant is set to the canonical form before the row is written, so the
 stored key column is canonical whichever blank spelling the participant carried.

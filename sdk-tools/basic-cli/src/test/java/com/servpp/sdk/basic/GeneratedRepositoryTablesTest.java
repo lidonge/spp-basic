@@ -6,12 +6,11 @@ import com.servpp.service.jdbc.JdbcTransactionScope;
 import com.servpp.service.repository.CompositeObjectId;
 import com.servpp.service.repository.JdbcObjectRepository;
 import com.servpp.service.repository.JdbcObjectSnapshotStore;
-import com.servpp.service.repository.ParticipantStorageKeys;
 import com.servpp.service.repository.RepositoryHydratingServiceProxy.HydrationRule;
 import com.servpp.service.repository.RepositoryParticipantSnapshots;
 import com.servpp.service.repository.RepositoryReads;
-import com.servpp.service.repository.RepositoryWriteRule;
-import com.servpp.service.repository.RepositoryWriteSession;
+import com.servpp.service.repository.TestWriteRule;
+import com.servpp.service.repository.TestWriteSession;
 import com.servpp.service.repository.RowValues;
 import com.servpp.service.repository.TableOps;
 import com.servpp.service.runtime.AppDdlCatalog;
@@ -168,11 +167,11 @@ public class GeneratedRepositoryTablesTest {
         set(trial, "buyer", first);
         set(other, "buyer", second);
         var registrationKeys = List.of("buyer.@storageIdentity");
-        write(repository, RepositoryWriteRule.Operation.INSERT, "Registration", registrationKeys, trial);
-        write(repository, RepositoryWriteRule.Operation.INSERT, "Registration", registrationKeys, other);
+        write(repository, TestWriteRule.Operation.INSERT, "Registration", registrationKeys, trial);
+        write(repository, TestWriteRule.Operation.INSERT, "Registration", registrationKeys, other);
         Object loaded = repository.require("Registration", firstId, model("Registration"));
         set(loaded, "extensions", 1);
-        write(repository, RepositoryWriteRule.Operation.UPDATE, "Registration", registrationKeys, loaded);
+        write(repository, TestWriteRule.Operation.UPDATE, "Registration", registrationKeys, loaded);
         assertEquals(1, ((Number) get(repository.require("Registration", firstId, model("Registration")), "extensions")).intValue());
         assertEquals(0, ((Number) get(repository.require("Registration", secondId, model("Registration")), "extensions")).intValue());
 
@@ -194,13 +193,13 @@ public class GeneratedRepositoryTablesTest {
         reads.hydrate(plans, new Object[]{missing});
         assertFalse(ParticipantIdentity.isIdentified(missing));
 
-        var guarded = new RepositoryWriteRule(RepositoryWriteRule.Operation.UPDATE, 0, "Registration", registrationKeys,
-                new RepositoryWriteRule.VersionCheck(0, "extensions", "extensions", true));
-        transaction(() -> RepositoryWriteSession.prepare(() -> repository, List.of(guarded), new Object[]{loaded}).persist());
+        var guarded = new TestWriteRule(TestWriteRule.Operation.UPDATE, 0, "Registration", registrationKeys,
+                new TestWriteRule.VersionCheck(0, "extensions", "extensions", true));
+        transaction(() -> TestWriteSession.prepare(() -> repository, List.of(guarded), new Object[]{loaded}).persist());
         assertEquals(2, ((Number) get(repository.require("Registration", firstId, model("Registration")), "extensions")).intValue());
         set(loaded, "buyer", second);
         try {
-            transaction(() -> RepositoryWriteSession.prepare(() -> repository, List.of(guarded), new Object[]{loaded}).persist());
+            transaction(() -> TestWriteSession.prepare(() -> repository, List.of(guarded), new Object[]{loaded}).persist());
             fail();
         } catch (IllegalStateException expected) {
             assertEquals("PERSISTENCE_IDENTITY_CHANGED", expected.getMessage());
@@ -213,7 +212,7 @@ public class GeneratedRepositoryTablesTest {
         set(extension, "number", 1);
         set(extension, "months", 1);
         var extensionKeys = List.of("trial.buyer.@storageIdentity", "number");
-        write(repository, RepositoryWriteRule.Operation.INSERT, "Extension", extensionKeys, extension);
+        write(repository, TestWriteRule.Operation.INSERT, "Extension", extensionKeys, extension);
         String extensionId = CompositeObjectId.encode(List.of(firstId, "1"));
         transaction(() -> {
             assertEquals(1, repository.findByForUpdate("Extension", List.of("trial.buyer.@storageIdentity"), List.of(firstId), model("Extension")).size());
@@ -224,10 +223,10 @@ public class GeneratedRepositoryTablesTest {
         var reopened = repository();
         Object reread = reopened.require("Extension", extensionId, model("Extension"));
         set(reread, "months", 2);
-        write(reopened, RepositoryWriteRule.Operation.UPDATE, "Extension", extensionKeys, reread);
+        write(reopened, TestWriteRule.Operation.UPDATE, "Extension", extensionKeys, reread);
         assertEquals(2, ((Number) get(repository.require("Extension", extensionId, model("Extension")), "months")).intValue());
-        write(reopened, RepositoryWriteRule.Operation.DELETE, "Extension", extensionKeys, reread);
-        write(repository, RepositoryWriteRule.Operation.DELETE, "Registration", registrationKeys, loaded);
+        write(reopened, TestWriteRule.Operation.DELETE, "Extension", extensionKeys, reread);
+        write(repository, TestWriteRule.Operation.DELETE, "Registration", registrationKeys, loaded);
         assertTrue(repository.find("Extension", extensionId).isEmpty());
         assertTrue(repository.find("Registration", firstId).isEmpty());
         assertTrue(repository.find("Registration", secondId).isPresent());
@@ -235,7 +234,7 @@ public class GeneratedRepositoryTablesTest {
         set(unknownBuyer, "email", get(first, "email"));
         set(unknown, "buyer", unknownBuyer);
         try {
-            write(repository, RepositoryWriteRule.Operation.INSERT, "Registration", registrationKeys, unknown);
+            write(repository, TestWriteRule.Operation.INSERT, "Registration", registrationKeys, unknown);
             fail();
         } catch (IllegalStateException expected) {
             assertEquals("PERSISTENCE_READ_IDENTITY_REQUIRED", expected.getMessage());
@@ -248,13 +247,16 @@ public class GeneratedRepositoryTablesTest {
         String id = identity(account, "Account");
         Object registration = newModel("Registration");
         set(registration, "buyer", account);
-        write(repository, RepositoryWriteRule.Operation.INSERT, "Registration", List.of("buyer.@storageIdentity"), registration);
-        assertEquals("buyer.@storageIdentity", ParticipantStorageKeys.path(registration, "buyer_" + platformKey.toLowerCase(Locale.ROOT), catalog));
+        write(repository, TestWriteRule.Operation.INSERT, "Registration", List.of("buyer.@storageIdentity"), registration);
+        // the generated reference form of a queried contract: its key column buyer_<key> resolved at generation time
+        var registrations = tables.stream().filter(table -> table.businessType().equals("Registration")).findFirst().orElseThrow();
+        assertEquals(java.util.Map.of("buyer", java.util.Map.of("$sppStorageIdentity", java.util.Map.of("type", "Account", "id", id))),
+                registrations.referenceKeys(registration));
         Object extension = newModel("Extension");
         set(extension, "trial", registration);
         set(extension, "number", 1);
         set(extension, "months", 1);
-        write(repository, RepositoryWriteRule.Operation.INSERT, "Extension", List.of("trial.buyer.@storageIdentity", "number"), extension);
+        write(repository, TestWriteRule.Operation.INSERT, "Extension", List.of("trial.buyer.@storageIdentity", "number"), extension);
         var stored = json.readTree(repository.getStore().find("Extension", CompositeObjectId.encode(List.of(id, "1"))).orElseThrow().payloadJson());
         assertEquals(stored.toString(), id, stored.path("trial").path("buyer").path("$sppStorageIdentity").path("id").asText());
         assertFalse(stored.toString(), stored.toString().contains("@storageIdentity"));
@@ -465,13 +467,13 @@ public class GeneratedRepositoryTablesTest {
     private Object insertAccount(JdbcObjectRepository repository) throws Exception {
         Object account = newModel("Account");
         set(account, "email", "same@example.test");
-        transaction(() -> RepositoryWriteSession.prepare(() -> repository, List.of(new RepositoryWriteRule(
-                RepositoryWriteRule.Operation.INSERT, 0, "Account", List.of("@generatedIdentity"), null)), new Object[]{account}).persist());
+        transaction(() -> TestWriteSession.prepare(() -> repository, List.of(new TestWriteRule(
+                TestWriteRule.Operation.INSERT, 0, "Account", List.of("@generatedIdentity"), null)), new Object[]{account}).persist());
         return account;
     }
 
-    private void write(JdbcObjectRepository repository, RepositoryWriteRule.Operation operation, String type, List<String> paths, Object value) {
-        transaction(() -> RepositoryWriteSession.prepare(() -> repository, List.of(new RepositoryWriteRule(operation, 0, type, paths, null)),
+    private void write(JdbcObjectRepository repository, TestWriteRule.Operation operation, String type, List<String> paths, Object value) {
+        transaction(() -> TestWriteSession.prepare(() -> repository, List.of(new TestWriteRule(operation, 0, type, paths, null)),
                 new Object[]{value}).persist());
     }
 

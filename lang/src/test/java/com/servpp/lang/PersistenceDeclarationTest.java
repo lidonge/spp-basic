@@ -16,7 +16,7 @@ public class PersistenceDeclarationTest {
     @Test public void deleteSupportsCompositeCollectionsAndRejectsUpdateVersionGuards() throws Exception {
         var scalar=compile("Stored record", "persist record delete keys (id)");
         assertTrue(scalar.validatePersistenceDeclarations().toString(), scalar.validatePersistenceDeclarations().isEmpty());
-        assertTrue(((SppService)scalar.getSppClass("Store")).getPersistenceRuleMethods().contains("Operation.DELETE"));
+        assertTrue(((SppService)scalar.getSppClass("Store")).getPersistenceCompletionStatement().contains(".delete(\"Stored\", "));
         assertTrue(compile("Stored[] records", "persist records delete keys (id, version)")
                 .validatePersistenceDeclarations().isEmpty());
         assertFalse(compile("Stored before, Stored after", "persist after delete keys (id) compareVersion(before.version, after.version)")
@@ -26,25 +26,31 @@ public class PersistenceDeclarationTest {
         var domain=compile("Stored before, Stored after","persist after update keys (id) compareVersion(before.version, after.version)");
         assertTrue(domain.validatePersistenceDeclarations().toString(),domain.validatePersistenceDeclarations().isEmpty());
         var service=(SppService)domain.getSppClass("Store");
-        assertTrue(service.getPersistenceRuleMethods().contains("Operation.UPDATE"));
-        assertTrue(service.getPersistenceRuleMethods().contains("VersionCheck(0, \"version\", \"version\", false)"));
-        assertTrue(service.getPersistencePreparationStatement().contains("new Object[]{before, after}"));
-        assertTrue(service.getPersistenceCompletionStatement().contains(".persist()"));
+        String prepared = service.getPersistencePreparationStatement(), written = service.getPersistenceCompletionStatement();
+        assertTrue(prepared, prepared.contains("RepositoryWrites.open(this.$sppRepositorySupplier)"));
+        assertTrue(prepared, prepared.contains("var $sppBase = (") && prepared.contains(") before;"));
+        assertTrue(written, written.contains(".compareAndSet(\"Stored\", ") && written.contains("\"version\", $sppV0)"));
+        assertFalse(written, written.contains(".setVersion("));
     }
     @Test public void versionPathDoesNotEnableAutomaticAdvance() throws Exception {
         String modifiers = "persist record update keys (id) compareVersion(record.advanceVersionCounter)";
         var domain = compile("Stored record", modifiers);
         assertTrue(domain.validatePersistenceDeclarations().toString(), domain.validatePersistenceDeclarations().isEmpty());
         var service = (SppService) domain.getSppClass("Store");
-        assertTrue(service.getPersistenceRuleMethods().contains("VersionCheck(0, \"advanceVersionCounter\", \"advanceVersionCounter\", false)"));
+        String written = service.getPersistenceCompletionStatement();
+        assertTrue(written, written.contains("\"advanceVersionCounter\", $sppV0)"));
+        assertFalse(written, written.contains(".setAdvanceVersionCounter("));
 
         var advancing = (SppService) compile("Stored record", modifiers + " advanceVersion").getSppClass("Store");
-        assertTrue(advancing.getPersistenceRuleMethods().contains("VersionCheck(0, \"advanceVersionCounter\", \"advanceVersionCounter\", true)"));
+        String advanced = advancing.getPersistenceCompletionStatement();
+        assertTrue(advanced, advanced.contains(".setAdvanceVersionCounter(com.servpp.service.repository.RepositoryWrites.nextVersion($sppV0).longValueExact())"));
     }
     @Test public void singleParticipantVersionGuardUsesItsQueryBaseline() throws Exception {
         var d=compile("Stored record","persist record update keys (id) compareVersion(record.version, record.version)");
         assertTrue(d.validatePersistenceDeclarations().toString(), d.validatePersistenceDeclarations().isEmpty());
-        assertTrue(((SppService)d.getSppClass("Store")).getPersistenceRuleMethods().contains("VersionCheck(0, \"version\", \"version\", false)"));
+        var service=(SppService)d.getSppClass("Store");
+        assertTrue(service.getPersistencePreparationStatement().contains("RepositoryParticipantSnapshots.require(record)"));
+        assertTrue(service.getPersistenceCompletionStatement().contains("\"version\", $sppV0)"));
     }
     @Test public void insertCannotCarryVersionUpdateGuard() throws Exception {
         var d=compile("Stored before, Stored after","persist after insert keys (id) compareVersion(before.version, after.version)");

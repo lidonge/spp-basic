@@ -66,10 +66,13 @@ public class QuantumParticipantSnapshotTest {
         var ds = new DriverManagerJdbcDataSource("org.h2.Driver","jdbc:h2:mem:history_"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1",null,null);
         var ledger = new JdbcQuantumJournalStore(ds);
         var store = new JdbcObjectSnapshotStore(ds,ParticipantSnapshotJson::encode);
-        var facts = new QuantumRepositoryFacts(mapper,ledger,AppDdlCatalog.fromProperties(p),List.of("Account.balance"),store);
+        var catalog = AppDdlCatalog.fromProperties(p);
+        var facts = new QuantumRepositoryFacts(mapper,ledger,TestRepository.tables(catalog)::get,List.of("Account.balance"),store);
+        var images = new StoredFacts(TestRepository.tables(catalog)::get, f -> mapper.convertValue(f, Object.class), () -> TestRepository.referencing(catalog));
+        images.useQuantum(facts.attributes());
         var account = new Account();account.code="A";account.balance=new BigDecimal("10");
         var history = new History();history.original=account;history.attempts=List.of(account);history.current=account;
-        var stored = mapper.valueToTree(facts.ordinary(history));
+        var stored = mapper.valueToTree(images.of(history));
         assertEquals(0,new BigDecimal(stored.path("original").path("balance").asText()).compareTo(BigDecimal.TEN));
         assertEquals(0,new BigDecimal(stored.path("attempts").get(0).path("balance").asText()).compareTo(BigDecimal.TEN));
         assertFalse(stored.path("current").has("balance"));
