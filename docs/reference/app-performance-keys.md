@@ -88,6 +88,13 @@ APP can bind a participant's hosted rows to `spp.lib.LongColumnStore`. Unbound
 rows use object fields. See [hosted row bindings](app-collection-bindings.md#hosted-row-bindings)
 for syntax, field eligibility, capacity and migration.
 
+## Atomic transfers (typed one-pass)
+
+| Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
+| --- | --- | --- | --- | --- | --- |
+| `hosted.atomic.typedTransfers` | `false` (default) or `true` | Emits typed code for 64-bit quantum moves on the matching thread. Matcher-private items are written in place (undo is the old word). A shared row debits with one CAS on a constant word handle and settles deferred credits with the generated `settleWord`. | Matching thread only, for commands without request-frame bounds. Shared rows are only provisioned and have no 128-bit quantum field. Otherwise the general path runs. | Same one-pass settlement, rollback and replies. Both atomic keys off: byte-identical output. | APP (main). Promoted from Experimental: generation tests, and the OPEX replay (32 cases, 129 checkpoints) with the key on gives the same state and replies. It measured neutral end-to-end (memory-bound): use it for the shorter matching-thread path, not for a speed claim. |
+| `hosted.atomic.coalesceCredits` | `false` (default) or `true` | Sums the deferred typed credits of one command per (row, field), looking among the last 8, and settles each sum with one CAS. | Needs `typedTransfers = true`; otherwise it is a generation error. | Credits stay invisible until commit. Each credit is precision-checked, and the sum is checked at settle. Same committed state and replies. | APP (main). Promoted with `typedTransfers`; same replay evidence. |
+
 ## Reports
 
 | Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
@@ -254,8 +261,6 @@ production APP.
 
 | Key | Values and default | Effect | Preconditions | Semantic guarantee | Status |
 | --- | --- | --- | --- | --- | --- |
-| `hosted.atomic.typedTransfers` | `false` (default) or `true` | Emits typed code for 64-bit quantum moves on the matching thread. Matcher-private items are written in place (undo is the old word). A shared row debits with one CAS on a constant word handle and settles deferred credits with the generated `settleWord`. | Matching thread only, for commands without request-frame bounds. Shared rows are only provisioned and have no 128-bit quantum field. Otherwise the general path runs. | Same one-pass settlement, rollback and replies. Both atomic keys off: byte-identical output. | **Experimental.** The generator on `main` parses it, and `hosted.book.coldArrays` requires it. It measured neutral end-to-end (memory-bound) and is not yet promoted. |
-| `hosted.atomic.coalesceCredits` | `false` (default) or `true` | Sums the deferred typed credits of one command per (row, field), looking among the last 8, and settles each sum with one CAS. | Needs `typedTransfers = true`; otherwise it is a generation error. | Credits stay invisible until commit. Each credit is precision-checked, and the sum is checked at settle. Same committed state and replies. | **Experimental.** Parsed on `main`, not promoted. |
 | `hosted.book.handles` | Runtime `-Dspp.push.book.handles` | Gives resident items an int handle in word 7, bits 32–63, with a handle table per market owner. Undo journals are kept by handle. | Static book. | Handles are freed on retirement commit or append undo. | **Experimental, not merged.** QService branch `fix/a241-handles` only. |
 | `hosted.book.staticLevels` | Prototype `low:tick:count` | Level lookup by tick in O(1). | Prices on the tick grid. | — | Dropped (neutral). Superseded by `hosted.book.layout = static`. |
 | `hosted.book.slotScale` | Prototype fixed at 10 | Slot amounts as words at scale 10. | — | — | Dropped. Superseded by `as long(P,S)` and the generated slot layout. |

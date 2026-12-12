@@ -133,7 +133,14 @@ public class RuleBlock {
     public java.util.Set<String> getRingArrays() { return ringArrays; }
 
     /** A collection bound to a library or user class: APP {@code bind Type.field implementation "cls" { k: "v"; }}. */
-    public record CollectionBinding(String implementation, Map<String, String> params) { }
+    public record CollectionBinding(String implementation, Map<String, String> params) {
+        /** {@code cls;key=value;...}, the form spp.lib.CollectionBinding.of turns into a configured collection. */
+        public String descriptor() {
+            var out = new StringBuilder(implementation);
+            params.forEach((key, value) -> out.append(';').append(key).append('=').append(value));
+            return out.toString();
+        }
+    }
     private final Map<String, CollectionBinding> collectionBindings = new java.util.LinkedHashMap<>();
     public Map<String, CollectionBinding> getCollectionBindings() { return collectionBindings; }
 

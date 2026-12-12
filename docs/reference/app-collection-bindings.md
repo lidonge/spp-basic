@@ -47,6 +47,28 @@ bindings. There are no `hosted.book.*` keys in APP; an explicit one is a compile
 
 All bound ladders must share `step`, `low` and `slots`.
 
+### Hosted lane: any other bound class
+
+The static book is the default implementation for the ladder and queue classes above; they are selected by the
+capability marker `spp.lib.HotBookCapability` and nothing else. A collection bound to any other class (a class
+that implements `spp.lib.SppCollection` and has no hot-book marker, or a marked class in a group that has no static
+book) is stored in an instance of that class:
+
+- the generated hosted unit names the binding (`HostedPushUnit.collectionBinding(type, field)`, the descriptor
+  `class;key=value;...`) and the host builds the array from it (`spp.lib.CollectionBinding`), exactly as the normal
+  generation path does;
+- members are ordered by the declared key, first in first out among equal keys; one checkpoint per command
+  (`SppCollection.checkpoint`) makes a failed command roll the collection back;
+- the class serves no key lookup, so generated range reads fall back to their filter. This costs speed, never
+  results; a class that wants the speed of the static book implements the capability markers above;
+- a unit with such a binding runs on the host's generic engine (`fastStorage()` is false).
+
+The compiler fails with `PUSH_COLLECTION_BINDING_UNSUPPORTED` (never a silent default) when the class is not on the
+compiler classpath, does not implement `SppCollection`, has no public no-argument constructor or rejects its
+parameters, or when the group also needs the host's fast engine: a static book, `hosted.atomic.typedTransfers`,
+`hosted.lanes.fused`, `hosted.rollback = reverse`, `hosted.reports = tuples` or a bound row store.
+With no such binding the generated unit is byte-identical to before.
+
 ### Record mapping rule (general, type-based)
 
 The record of a queue element has 8 words. Fields map to words by type, the same for any element type:

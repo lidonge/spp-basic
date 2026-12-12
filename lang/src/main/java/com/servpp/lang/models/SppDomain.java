@@ -563,6 +563,12 @@ public class SppDomain {
      * True when the bound class is on the compiler classpath and implements the hot-book capability marker
      * ({@link spp.lib.HotBookCapability}). A class the compiler cannot load simply has no hot-book capability.
      */
+    /** True when the class carries either hot-book marker: the hosted static book may store it (see HostedPushJava). */
+    public static boolean providesHotBook(String implementation) {
+        return hasCapability(implementation, spp.lib.HotBookCapability.Ladder.class)
+                || hasCapability(implementation, spp.lib.HotBookCapability.Queue.class);
+    }
+
     private static boolean hasCapability(String implementation, Class<? extends spp.lib.HotBookCapability> capability) {
         for (var loader : new ClassLoader[] {Thread.currentThread().getContextClassLoader(), SppDomain.class.getClassLoader()}) {
             if (loader == null) continue;

@@ -3201,7 +3201,18 @@ public final class HostedPushJava {
                 .append("}; }\npublic boolean acyclicStorage() { return ").append(acyclicStorage()).append("; }\n");
         boolean localRetirement = participants.values().stream()
                 .allMatch(type -> localRetirementPredicate(type.getRetireCondition()));
-        out.append("public boolean fastStorage() { return ").append(acyclicStorage() && localRetirement).append("; }\n");
+        var bound = boundCollections();
+        // the fast engine keeps its arrays as rings of its own; a bound class is served by the generic engine
+        out.append("public boolean fastStorage() { return ").append(acyclicStorage() && localRetirement && bound.isEmpty()).append("; }\n");
+        if (!bound.isEmpty()) {
+            out.append("public String collectionBinding(String type, String field) {\n");
+            bound.forEach((name, binding) -> {
+                String[] path = name.split("\\.");
+                out.append("if (").append(quote(path[0])).append(".equals(type) && ").append(quote(path[1]))
+                        .append(".equals(field)) return ").append(quote(binding.descriptor())).append(";\n");
+            });
+            out.append("return null; }\n");
+        }
         for (var type : participants.values()) {
             if (slotRow(type)) slotLayout(out, type, !localRetirement || retiring.contains(type));
             else layout(out, type, !localRetirement || retiring.contains(type));
@@ -3220,6 +3231,60 @@ public final class HostedPushJava {
             default -> throw unsupported("hosted.matcher.idle = " + idle + " (spin or spinThenPark)");
         }
         return out.toString();
+    }
+
+    /**
+     * The collections of this group's participants that APP binds to an implementation class other than the hot-book
+     * library classes the static book stores itself ({@code Type.field} to binding). The host builds each of them from
+     * its descriptor and the array operations of the generated unit run on that class. A binding the hosted unit cannot
+     * honour (the static book, or a setting that needs the fast engine) is a compile error, never a silent default.
+     */
+    private Map<String, com.servpp.lang.models.app.RuleBlock.CollectionBinding> boundCollections() {
+        var bound = new LinkedHashMap<String, com.servpp.lang.models.app.RuleBlock.CollectionBinding>();
+        for (var entry : domain.getRuleBlock().getCollectionBindings().entrySet()) {
+            String owner = entry.getKey().substring(0, entry.getKey().indexOf('.'));
+            if (!participants.containsKey(owner)) continue;
+            if (slotType != null && SppDomain.providesHotBook(entry.getValue().implementation())) continue;
+            bound.put(entry.getKey(), entry.getValue());
+        }
+        for (var entry : bound.entrySet()) {
+            String name = entry.getKey(), implementation = entry.getValue().implementation();
+            Class<?> type;
+            try {
+                type = Class.forName(implementation, false, collectionLoader());
+            } catch (ClassNotFoundException | LinkageError absent) {
+                throw collectionBinding(name, implementation, "the class is not on the compiler classpath");
+            }
+            if (!spp.lib.SppCollection.class.isAssignableFrom(type))
+                throw collectionBinding(name, implementation, "the class does not implement spp.lib.SppCollection");
+            try {
+                var collection = (spp.lib.SppCollection<?>) type.getDeclaredConstructor().newInstance();
+                collection.configure(entry.getValue().params());
+            } catch (ReflectiveOperationException | RuntimeException failure) {
+                throw collectionBinding(name, implementation, "it needs a public no-argument constructor and valid parameters ("
+                        + (failure.getCause() != null ? failure.getCause() : failure).getMessage() + ")");
+            }
+            String why = null;
+            if (slotType != null) why = "the static book stores only collections bound to a hot-book class";
+            else if (typedTransfers) why = "hosted.atomic.typedTransfers = true needs the host's fast engine";
+            else if (lanesFused) why = "hosted.lanes.fused = true needs the host's fast engine";
+            else if (reverseRollback) why = "hosted.rollback = reverse needs the host's fast engine";
+            else if (!columnFields.isEmpty()) why = "a bound row store (columnar rows) needs the host's fast engine";
+            else if ("tuples".equals(domain.getRuleBlock().getHostedSettings().get("hosted.reports")))
+                why = "hosted.reports = tuples needs the host's fast engine";
+            if (why != null) throw collectionBinding(name, implementation, why);
+        }
+        return bound;
+    }
+
+    private static ClassLoader collectionLoader() {
+        var loader = Thread.currentThread().getContextClassLoader();
+        return loader != null ? loader : HostedPushJava.class.getClassLoader();
+    }
+
+    private static IllegalArgumentException collectionBinding(String name, String implementation, String why) {
+        return new IllegalArgumentException("PUSH_COLLECTION_BINDING_UNSUPPORTED: " + name + " is bound to \"" + implementation
+                + "\" but the hosted unit cannot use it: " + why + ". Unbind the collection or bind a class the hosted unit can use.");
     }
 
     private boolean acyclicStorage() {
