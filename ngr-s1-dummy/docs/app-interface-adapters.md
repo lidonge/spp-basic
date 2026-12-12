@@ -1,0 +1,153 @@
+# APP interface adapters
+
+Interface technology belongs to APP and PHY, never to SPP. A front-end scenario is business behavior; its HTTP verb,
+path, query parameters, wire names and nesting, and the HTTP status of a business rejection are deployment choices.
+This page describes the declarations the basic SDK reads for that, the runtime that serves them, the adapter that
+calls other REST services, and the design (not yet built) for publishing events.
+
+## Serving a scenario over HTTP
+
+### Declarations (APP annotations)
+
+```
+@parameter(path="{id}/Deposit/Initiate", method="POST")
+@payload(request  = "order.facilityId=path.id, order.movementId=generate.uuid, order.amount=body.Deposit.Amount, order.days=query.days",
+         response = "Reference=deposit.depositId, Deposit.Amount=deposit.amount, Deposit.Status=deposit.state")
+{ initiateDeposit; }
+
+@rejectionStatus(FACILITY_NOT_FOUND="404", FACILITY_NOT_ACTIVE="409", fallback="400") { }
+```
+
+`@parameter(path, method)`
+
+* `method` is GET, POST, PUT, PATCH or DELETE. Without it a scenario keeps PUT, as before.
+* GET and DELETE operations carry no request body in the generated OpenAPI.
+
+`@payload(request, response)` (optional, per scenario)
+
+* A request entry is `participant.field=source`. The target is a field of a scenario participant. The source is
+  `path.NAME` (a `{NAME}` placeholder of the path), `query.NAME` (a query parameter, declared in the OpenAPI as an
+  optional query parameter), `body.A.B` (nested wire name in the JSON body) or `generate.uuid` (a server generated
+  reference, for Initiate operations).
+* A participant is addressed by its short name, or by its type name when it has none (`DepositInstruction.amount`);
+  the runtime resolves both to the same request property.
+* A response entry is `wire.name=participant.field`. A dotted wire name produces a nested object. Absent or null
+  values are omitted.
+* Without `@payload` the JSON body is bound directly to the request participants and the whole request object is
+  returned (the generated model names).
+* Names are checked at compile time: unknown participants and fields, a path placeholder that no entry maps, a body
+  source on GET or DELETE, and unknown source kinds are errors.
+
+`@rejectionStatus(CODE="status", ..., fallback="status") { }` (once per domain)
+
+* Maps a business rejection code (a member of an enum of the domain, checked at compile time) to an HTTP status.
+  A key is an enum member name or a wire code. A rejection reaches the runtime by its wire code, so a status declared
+  by member name also applies to every wire code of that member (the member name itself is its wire code when the
+  member declares none); a key written as a wire code wins over one derived from a member name. Two members that
+  share a wire code must not declare different statuses by name (compile error); declare the wire code itself.
+  Codes without an entry take `fallback`, or 400 when there is none. Technical failures are always 500.
+* The distinct statuses are also listed as responses of each exposed operation in the generated OpenAPI.
+
+### Reply presentation
+
+A `template KEY = "Default text {name}";` declares a domain display key.
+Inside the scenario's adapter block, `format receipt.text = KEY(name: receipt.name);`
+renders that key into the reply before response mapping. This leaves the stored
+and in-process business facts available in their original representation.
+The format can also be declared at domain scope, where it applies to scenarios
+that declare the target participant and field. For locale bundles, enum labels,
+date and number patterns, and fixture syntax, see the
+[tutorial](tutorial/spp-tutorial.md#9-localize-a-reply-in-app).
+
+### Generated artifacts
+
+* The OpenAPI document carries the declared method, the query parameters and the rejection statuses.
+* `META-INF/spp/domains/<Domain>/interface.properties` carries the same declarations for the runtime (only written when
+  something is declared).
+
+### Runtime
+
+`com.servpp.service.interfaces` in `appframe`:
+
+* `InterfaceCatalog.loadDomain(loader, domain)` reads `interface.properties`; `merge` combines the domains of one
+  application.
+* `InterfaceDispatcher(catalog, ScenarioExecutor.of(runtime), objectMapper).handle(method, path, query, body)` returns
+  status and JSON. Routing is by method and path template; literal paths win over templates. 404 no such path, 405 known
+  path with another method, 400 request that does not fit the declared fields, a business rejection maps through
+  `@rejectionStatus`, any exception is 500. No business rule lives here.
+* `JdkInterfaceHost` is a reference host on the JDK HTTP server. A production host (Spring controller, servlet)
+  calls `handle` and translates; the dispatcher has no web framework dependency.
+
+## Calling another REST service: PHY `openApiClient`
+
+The remote atomic stays as it is in SPP and APP (`remote { lookupParty; }`). Only the PHY changes:
+
+```
+remote lookupParty {
+    adapter openApiClient;
+    config baseUrl = "${directory.base}";
+    config method = "GET";                                   // default POST
+    config path = "/Party/{partyId}/Retrieve";
+    config send = "path.partyId=PartyReference.partyId, query.view=PartyReference.view, body.Customer.Name=PartyReference.name";
+    config receive = "PartyReference.name=Customer.Name, PartyReference.status=Status";
+    config status = "404=ABSENT, 409=PARTY_CLOSED";
+    config bearerToken = "${directory.token}";               // or: authHeaders = "com.acme.DirectoryAuth"
+    config idempotencyHeader = "Idempotency-Key";
+    config retries = "2"; config backoffMillis = "200"; config timeoutMillis = "3000";
+}
+```
+
+* Participants are addressed by the simple class name (the S++ type name). `send` maps participant fields to path
+  placeholders, query parameters and nested body fields; without `send` a body method sends the first participant as
+  JSON. `receive` maps wire fields back onto participant fields; without `receive` the response body is hydrated into
+  the first participant. A received participant is identified.
+* Any 2xx succeeds. A status listed in `status` is a business outcome: `ABSENT` leaves the participants unhydrated and
+  unidentified (the SPP decides with `identify` or a check), any other value is a rejection code that aborts the
+  scenario with that code. Every other status is a technical failure. 502, 503, 504 and I/O errors are retried
+  `retries` times.
+* `authHeaders` names a class implementing `OpenApiClientRemoteAdapter.AuthHeaders` for signatures, rotating tokens
+  or mTLS-derived headers; `bearerToken` is the static case. `idempotencyHeader` sends the outbound request serial.
+* Configuration is validated at compile time (base URL, path, method) and at deployment (`send`, `receive`, `status`
+  syntax, unmapped path placeholders).
+
+Out of scope: building the call from a remote OpenAPI document automatically (an `oas2spp` extension can generate the
+`config` lines), OAuth token refresh flows beyond the `AuthHeaders` hook, circuit breaking (wrap the HTTP client).
+
+## Design note: publishing events from committed flow (not built)
+
+BIAN service operations have Notify counterparts (AsyncAPI Created, Updated, Notify). SPP gets no event construct.
+
+Principle: publication observes what was committed, after the vote, off the hot path. It cannot change the outcome of
+the business transaction and it adds no latency to it.
+
+Declaration (APP), same style as the interface annotations:
+
+```
+@event(on="initiateDeposit,executeDeposit", topic="SavingsAccount.Deposit", key="deposit.depositId",
+       payload="Reference=deposit.depositId, Status=deposit.state")
+```
+
+The payload uses the `@payload` response grammar and shaper. PHY binds the sink: `eventSink kafka { adapter kafka; config
+bootstrap = "..."; }` (also AMQP, HTTP webhook, in-process for tests).
+
+Mechanism, in order of preference:
+
+1. Journal relay (default). The quantum journal and the ordinary-write change records are already committed in the
+   same local transaction. A relay thread (or separate process) reads committed rows past a persisted cursor, builds the
+   payload for the declared scenario from the committed participants, and publishes. No dual write, no change to the
+   commit path, replay from the cursor after a crash. Delivery is at least once; the idempotency key is the journal
+   transaction id plus the event name, and the event key gives per-key ordering.
+2. Post-commit hook for deployments without a journal table. A hook next to `ScenarioCommitEvidence`, fired after the
+   physical commit returns, hands the scenario name, request serial and the committed participants to an in-memory
+   queue drained by a publisher thread. Lost on a crash between commit and publish, so it is for best-effort
+   notification only.
+
+Failure behavior: the publisher failing, slow or down never rolls back or delays a scenario; events accumulate behind
+the cursor and the relay exposes lag. A rejected scenario publishes nothing. Distributed modes (SAGA, TCC) publish per
+committed branch with the global transaction id, never from a try phase.
+
+Reuse: Kafka or AMQP clients and, for the relay, an outbox library such as Debezium or a polling `JdbcTemplate`
+loop. The SDK writes only the sink adapter and the cursor.
+
+Not decided: whether the journal relay is part of the open basic edition or an optional component, and the cursor
+storage when several application instances share one database.

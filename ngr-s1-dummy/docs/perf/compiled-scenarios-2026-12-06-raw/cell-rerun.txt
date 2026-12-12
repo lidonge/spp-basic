@@ -1,0 +1,36 @@
+# PG settings: fsync=on, synchronous_commit=off, wal_sync_method=fdatasync
+# 2026-12-07T10:59:18+08:00 cell pre node6-7 busy=5.3% load: 32.76 30.66 35.00
+# 2026-12-07T10:59:18+08:00 cell pre iostat nvme0n1 (5 s):
+#   nvme0n1         52.80    543.20    17.60  25.00    1.61    10.29 2001.20 117825.60  1755.20  46.73    4.81    58.88    0.00      0.00     0.00   0.00    0.00     0.00  912.60    1.05   10.67  56.80
+# cell pre top writers (pidstat -d 5 s, kB_wr/s):
+# 2026-12-07T10:59:33+08:00 cell-pgoff-after-posting posting pre node6-7 busy=6.3% load: 32.23 30.66 34.93
+# pg_stat_activity during run:
+#   idle|Client|ClientRead|4
+#   active|||1
+#   idle in transaction|Client|ClientRead|1
+# 2026-12-07T11:00:39+08:00 cell-pgoff-after-posting posting post node6-7 busy=3.4% load: 38.57 32.34 35.17
+# 2026-12-07T11:00:39+08:00 cell post iostat nvme0n1 (5 s):
+#   nvme0n1          2.40     46.40     8.20  77.36    2.00    19.33  405.40  81687.20   841.60  67.49    2.02   201.50    0.00      0.00     0.00   0.00    0.00     0.00   84.00    3.06    1.08  29.56
+# cell post top writers (pidstat -d 5 s, kB_wr/s):
+# 2026-12-07T11:00:53+08:00 cell pre node6-7 busy=3.7% load: 39.47 32.72 35.26
+# 2026-12-07T11:00:53+08:00 cell pre iostat nvme0n1 (5 s):
+#   nvme0n1         31.80    487.20    52.20  62.14    0.99    15.32  451.00  80732.80   832.80  64.87    4.18   179.01    0.00      0.00     0.00   0.00    0.00     0.00   88.20    3.20    2.20  31.16
+# cell pre top writers (pidstat -d 5 s, kB_wr/s):
+# 2026-12-07T11:01:08+08:00 cell-pgoff-after-posting posting pre node6-7 busy=5.1% load: 37.39 32.60 35.18
+# pg_stat_activity during run:
+#   idle|Client|ClientRead|4
+#   active|||1
+#   idle in transaction|Client|ClientRead|1
+# 2026-12-07T11:02:13+08:00 cell-pgoff-after-posting posting post node6-7 busy=3.7% load: 38.56 33.41 35.26
+# 2026-12-07T11:02:13+08:00 cell post iostat nvme0n1 (5 s):
+#   nvme0n1          1.40     63.20    11.80  89.39    0.86    45.14  837.20  16628.00  1480.80  63.88    1.93    19.86    0.00      0.00     0.00   0.00    0.00     0.00  182.60    3.15    2.20  57.16
+# cell post top writers (pidstat -d 5 s, kB_wr/s):
+[cell-pgoff-after-posting] RESULT wl=posting mode=gen db=pg callers=1 ops=832 ops_per_s=98 p50_us=10001.2 p99_us=14241.1 p999_us=34393.6 errors=0
+[cell-pgoff-after-posting] RESULT wl=posting mode=gen db=pg callers=4 ops=3328 ops_per_s=406 p50_us=9733.6 p99_us=14126.0 p999_us=33785.0 errors=0
+[cell-pgoff-after-posting] RESULT wl=posting mode=gen db=pg callers=16 ops=12224 ops_per_s=1417 p50_us=11232.8 p99_us=15001.4 p999_us=46768.0 errors=0
+[cell-pgoff-after-posting] RESULT wl=posting mode=gen db=pg callers=64 ops=12544 ops_per_s=1526 p50_us=38758.7 p99_us=113341.6 p999_us=135243.5 errors=0
+[cell-pgoff-after-posting] RESULT wl=posting mode=gen db=pg callers=1 ops=768 ops_per_s=92 p50_us=10456.8 p99_us=14794.1 p999_us=31990.2 errors=0
+[cell-pgoff-after-posting] RESULT wl=posting mode=gen db=pg callers=4 ops=3264 ops_per_s=389 p50_us=10047.1 p99_us=14666.5 p999_us=37363.6 errors=0
+[cell-pgoff-after-posting] RESULT wl=posting mode=gen db=pg callers=16 ops=11392 ops_per_s=1403 p50_us=11222.1 p99_us=14894.2 p999_us=47528.3 errors=0
+[cell-pgoff-after-posting] RESULT wl=posting mode=gen db=pg callers=64 ops=13632 ops_per_s=1633 p50_us=37449.6 p99_us=92175.1 p999_us=140522.9 errors=0
+# CELL DONE 2026-12-07T11:02:25+08:00

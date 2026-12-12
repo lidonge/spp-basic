@@ -1,0 +1,135 @@
+# NGR extension points (C0 contract)
+
+Status: C0, 2026-12-12. Owner: NGR core owner/integrator. Plan: `~/sppj/decisions/no-generic-runtime-plan.md`
+(epyc `~/sppj/latest/plans/no-generic-runtime-plan-zh.md`). If this file and the plan differ, the plan wins; tell the
+integrator so this file is fixed.
+
+Rule (owner, 12-12): every behaviour is emitted by the generator from S++ + APP/PHY. No fallback path, no switch,
+no Proxy / Method.invoke / Field.get|set, no runtime reading of `META-INF/spp/*.properties` to decide behaviour,
+no per-request participant/plan construction from metadata.
+
+## 1. Where each slice edits (generator side)
+
+All runtime-facing emission lives in `lang/src/main/java/com/servpp/lang/emit/native_/`. Each slice owns exactly
+one class. `SppService`/`SppDomain` keep only the mustache hook getters, as one-line delegations
+(`public String getX() { return QuantumEmit.x(this); }`).
+
+| Slice | Class | Owns (current mustache hooks / generator areas) |
+|---|---|---|
+| S1 quantum | `QuantumEmit` | `quantumConservationImports`, `quantumConservationParticipantMethod`, `quantumServiceMetadataInterface/Method`, `quantumExecutionRequirementStatement`, `hostedPush*`, `pushdownBudgetStatement`, `pushdownTransferCompletion`, quantum attribute/group collection, quantum bounds expression, direct quantum method |
+| S2 tx/scenario | `TxEmit` | `scenarioBodyJava` (block executor, transaction groups, try/conditional, scheduling order), `straightScenarioMembers`, `straightCalculateMethod`, `transactionModeName`, `transactionResourceIdLiteral`, scenario/direct paths |
+| S3 repository | `RepoEmit` | `persistenceInterface`, `persistenceRuleMethods`, `persistencePreparationStatement`, `persistenceCompletionStatement`, `defaultPersistenceStatement`, `defaultQueryResponseStatement`, `objectSnapshot*`, repository hydration rules, `businessNumberAssignmentStatement`; generator `StraightTableGenerator`, `DDLGenerator` table helpers |
+| S4 roles/accessors | `RoleEmit` | `localServiceBindingStatement`, `localDelegateMetadata*`, `roleHydrationStatement`, `roleBindingCompletionStatement`, `playCodeTables`, `arrayRetirement*`, `calculationMetadata*`, `calculationAssignmentsMethod`, `SppRoleMapper` emission |
+| S5 interception/trace/idempotency | `InterceptEmit` | technical interceptor methods (b*p bindings), `traceMetadataJava`, `idempotencyInvocationCondition`, `declaredIdempotencyMethods`, `scopeMetadataMethods`, `generatedServiceKind*`, `responseHeader*` |
+| S6 saga/TCC/remote/backend | `DistEmit` | `tcc*`, `compensation*`, `remoteCompensation*`, `sagaTransactionCall*`, `scenarioServiceInterfaces` |
+| S7 bootstrap/catalog | `AppWiringEmit` | `<App>Application` emission (see §3); `OpenApiGenerator` properties-catalog emission (lines ~366-870) moves here when S7 replaces it |
+| S8 spptest/examples | `TestEmit` | `.spptest` → JUnit emission, generated provider fakes, fault injection classes |
+
+Conflict rule: edit only your class and the template placeholders of your hooks. Adding a hook = one new one-line
+getter in `SppService` (append it next to its siblings) plus your placeholder in the template; that is the only
+allowed shared-file edit and it is additive. Generator-module templates (`generator/src/main/resources/*.mustache`)
+are shared: change only lines that carry your hooks; restructure of `service.mustache`/`scenarioservice.mustache`
+as a whole belongs to S2 (scenario) and S7 (wiring) and is merged in plan order.
+
+## 2. Generated-service contract (what replaces the participant protocol)
+
+Today a generated service hands the runtime metadata objects (`getTransactionParticipant()` building a
+`QuantumConservationParticipant` per call, `ScopeMetadataProvider`, interceptor `Binding` lists) and the runtime
+(`DefaultTransactionManager`, `SourceTransactionPlan`, `JdbcQuantumJournalStore`, `ExecutionTrace`) calls back:
+`beforeExecute`, `setArguments`, `getRecords`, `afterExecute`, commit/rollback. That protocol is removed. Target:
+
+* Every generated service is a plain final class with constructor-injected fields: the `DataSource` (PHY), the
+  typed callee services it calls, the bound technical services, and the spp.lib stores it uses. No
+  `DefaultServiceContainer.getInstance().getService(...)` lookups, no casts from `Object... params`.
+* Every service gets a typed body method that takes the open transaction:
+  `void $body(LocalTx tx, <Req> arg)` (atomic) / scenario bodies call callees' `$body` directly with the same `tx`
+  when the S++ transaction block encloses them. Propagation, grouping, serial/parallel order and REQUIRES_NEW
+  boundaries are decided at generation time; each boundary becomes its own `try (LocalTx tx = ...)`.
+* The per-request transaction handle is `com.servpp.service.ngr.LocalTx` (appframe, landed in C0, §4): one
+  JDBC connection, lazily drawn transaction id, `commit()`, `close()` = rollback-if-not-committed, outcome
+  reporting identical to `JdbcTransactionScope.execute`, and `onRollback(Runnable)` for per-request data restores
+  (request write-backs). It decides nothing from metadata.
+
+Emitted order inside one entry method (each bracket is the owning slice; code is present only when the S++/APP fact
+exists — no binding, no code):
+
+```
+public <Resp> execute(<Req> arg) {
+  [S5] trace enter (APP trace level is a generation-time constant; off = no code)
+  [S5] bound technical services: before(...) direct calls
+  [S5] idempotency / duplicate guard (enabled + key field are constants)
+  try {
+    [S4] role hydration / binding: direct Mapper*/getter/setter calls
+    [S2] per S++ transaction block, in source order:
+      try (LocalTx tx = LocalTx.begin(dataSource)) {
+        [S3] typed DAO reads/locks on tx.connection() (constant SQL)
+        calculate bodies (direct calls)
+        [S1] quantum update: static final plan constants; one-statement value lock; arithmetic; bound checks
+             (error codes verbatim); journal rows; settle; request write-back + tx.onRollback(restore)
+        [S3] typed DAO writes / snapshots (typed copy/restore)
+        [S1] commit-time group conservation check
+        [S6] saga log row (APP saga) / TCC try
+        tx.commit();
+      } catch (BusinessTransactionRejection r) {
+        [S2] rejection -> scenario result tail (BusinessChecks), rollback already done by close()
+        [S6] compensation calls in reverse source order (rollback = reverse transfers, no undo log)
+      }
+    [S5] after(...) direct calls
+    return response;
+  } catch (RuntimeException | Error failure) {
+    [S5] failure(...) direct calls; trace failed
+    throw failure;
+  }
+}
+```
+
+Replacement map for the participant protocol:
+
+| Old runtime call | Becomes |
+|---|---|
+| `getTransactionParticipant()` + `QuantumConservationParticipant.conservePlayedArgument(...)` | S1: `static final` plan constants + inline code in `$body` |
+| `beforeExecute` / `setArguments` / snapshot copies | S3/S4: typed copy of the touched fields, restore registered with `tx.onRollback` |
+| `getRecords` → `JdbcQuantumJournalStore` | S1: emitted `INSERT` into the journal table (store layout stays, spp.lib) |
+| `DefaultTransactionManager` / `SourceTransactionPlan` / `ITransactionGroup` / `IExecutor` | S2: emitted `try (LocalTx ...)` blocks |
+| `ServiceInterceptors.create` + `TransactionParticipantProxy` | S5: direct calls in the entry method |
+| `RepositoryHydratingServiceProxy` / `JdbcAppDdlObject*` | S3: typed DAO per APP table |
+| `GeneratedRoleIdentityContextBinder` / `MaterializedRolePerformers` / `FastAccess` | S4: direct mapper and accessor calls |
+| `SagaExecutionContext` / `Compensation*Participant` / `Tcc*Participant` | S6: emitted saga rows, compensation calls, Try/Confirm/Cancel methods |
+| `LocalGeneratedServiceRuntime` / `GeneratedServiceCatalog` / properties catalog | S7: emitted `<App>Application` |
+| `ExecutionTrace.enter(sppTraceSite(), ...)` | S5: emitted only when trace on; `trace/*` keeps data collection only |
+
+Per-request data handling (allowed): numeric/date/text/JSON functions, the `LocalTx` handle, spp.lib stores.
+
+## 3. `<App>Application` wiring skeleton (S7 emits, others rely on it)
+
+See `lang/src/main/java/com/servpp/lang/emit/native_/package-info.java`. One emitted class per application:
+builds the PHY `DataSource` (pooled: `PooledJdbcConnections` / `DriverManagerJdbcDataSource` with PHY values as
+literals), constructs spp.lib stores, constructs every service in dependency order passing callees and bound
+technical services through constructors, registers HTTP routes on `GeneratedWebServer`, and runs the emitted
+`schema.sql`. Until S7 lands, slices keep the existing service constructors working (the old container may still
+construct services); new constructor parameters must also be reachable by the old construction path or be added by
+S7 — say which in your PR.
+
+## 4. Retained runtime API (K class, may stay hand-written)
+
+* `com.servpp.service.ngr.LocalTx` (new, C0).
+* `com.servpp.service.jdbc.*`: `JdbcTransactionScope` (until S2 retires it), `PooledJdbcConnections`,
+  `DriverManagerJdbcDataSource`, `StatementCachingConnections`.
+* Stores (layout kept, SQL becomes emitted where per-service): `JdbcQuantumJournalStore` table layout,
+  `JdbcSagaLogStore`, `JdbcTccBranchStore`, `JdbcTccReservationStore`, `idempotency/Jdbc*Store`, `serial/*`.
+* Data structures in `calc-engine` `spp.lib.*` (bound in APP): `SppCollection`, `SteppedOrderedMap`, `RecordRing`,
+  `RecordLadder`, `LongColumnStore`, `LongRowStore`, `MonotonicFifoRing`, `Rollback`, `HotBookCapability`,
+  `CollectionBinding`.
+* Per-request helpers: `numeric/*`, `SppText`, `SppDates`, `BusinessChecks` (result recording only),
+  `TransactionOutcomes`/`ScenarioCommitEvidence` (evidence recording), `trace/*` data collection,
+  `BusinessTransactionRejection` and the other rejection exception types.
+* OSS adapters: `server/GeneratedWebServer` (JDK HttpServer), JDK HttpClient adapters, Seata/DTM clients.
+
+Everything else in `appframe/src/main` is generic layer to delete (baseline 82,859 lines; target ~7,000).
+
+## 5. Merge gates (integrator runs these on every slice merge)
+
+Full `mvn install` (JDK 25); native difftests 0 diff + spptests for Petstore, bank-deposit, credit card, CardDemo,
+GENAPP, OPEX; Spring Boot H2 + TypeScript parity unchanged; `git diff -- '*.spp'` empty; no new
+`Proxy.newProxyInstance|Method.invoke|getDeclaredField|META-INF/spp` in code your slice touched. Report
+`appframe/src/main` LOC change. Merge order: C0 → S5 → S4 → S3 → S1 → S2 → S6 → S8 → S7.

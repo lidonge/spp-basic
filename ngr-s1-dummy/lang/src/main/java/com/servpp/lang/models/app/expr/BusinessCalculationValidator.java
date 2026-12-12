@@ -1,0 +1,1505 @@
+package com.servpp.lang.models.app.expr;
+
+import com.servpp.lang.general.IConstance;
+import com.servpp.lang.models.*;
+import com.servpp.lang.models.app.NumericBinding;
+import java.util.*;
+
+/** Validates mathematical types without imposing the selected machine representation. */
+public final class BusinessCalculationValidator {
+    private final SppService service;
+    private final List<String> errors = new ArrayList<>();
+    private List<String> roundingWarnings;
+    private List<String> migrationWarnings;
+    private final Deque<Map<String, SppLocalVar>> scopes = new ArrayDeque<>();
+    private final Map<SppLocalVar, ProjectionDefaults> projectionDefaults = new LinkedHashMap<>();
+    private record ProjectionDefaults(int depth, String location, Set<String> fields) { }
+    private int loops, switches;
+    private final Deque<ArrayExpression> filters = new ArrayDeque<>();
+    private final Deque<Set<String>> iterated = new ArrayDeque<>();
+    /** For-each elements that range over a top-level participant collection of the service, by element name. */
+    private final Map<String, SppLocalVar> elementCollections = new HashMap<>();
+    /** Locals declared by pick: aliases of collection elements that must never be reassigned. */
+    private final Set<String> pickLocals = new HashSet<>();
+    private final Set<SppLocalVar> graphLocals = Collections.newSetFromMap(new IdentityHashMap<>());
+    private boolean reportOrderingInfo = true;
+    private enum Kind { NUMBER, BOOLEAN, STRING, CHAR, ENUM, OBJECT, NULL, DATE, QUANTITY, SPAN, UNKNOWN }
+    public BusinessCalculationValidator(SppService service) { this.service = service; }
+    public List<String> validateTakeValue(SppField target, IExpression value) {
+        scopes.push(new HashMap<>());
+        var destination = new CalculationReference();
+        destination.setValue("$sppTakeTarget." + target.getName());
+        Kind expected = type(destination);
+        Kind actual = assignmentType(value, target);
+        validateEnumLiteral(destination, value);
+        if (!compatible(expected, actual) || actual != Kind.NULL && target.getArrayDimension() != dimensions(value)
+                || expected == Kind.OBJECT && actual == Kind.OBJECT && target.getType() != value.getReturnType()) {
+            error("Take expression must match the declared fact type of " + target.getName() + ".");
+        }
+        scopes.pop();
+        return errors;
+    }
+    public List<String> validateCondition(IExpression condition) {
+        scopes.push(new HashMap<>());
+        bool(condition);
+        scopes.pop();
+        return errors;
+    }
+    public List<String> validateBoundEndpoint(IExpression expression) {
+        scopes.push(new HashMap<>());
+        Kind kind = type(expression);
+        if (kind != Kind.NUMBER && kind != Kind.NULL) error("Quantum interval endpoint must be a number or null.");
+        scopes.pop(); return errors;
+    }
+    /**
+     * Endpoint of a bound on a collection participant: {@code accounts.balance: [accounts.floor, null]} reads the
+     * numeric field of the member being checked. Returns the errors; sets {@code perMember} through the caller's flag.
+     */
+    public List<String> validateBoundEndpoint(IExpression expression, com.servpp.lang.models.QuantumCallBound bound, boolean minimum) {
+        if (bound.participant != null && bound.participant.getArrayDimension() == 1
+                && bound.participant.getType() instanceof SppClass element) {
+            boolean[] found = {false};
+            memberReferences(expression, bound.participantPath, element, found);
+            if (minimum) bound.perMemberMinimum = found[0]; else bound.perMemberMaximum = found[0];
+        }
+        return validateBoundEndpoint(expression);
+    }
+
+    private void memberReferences(IExpression expression, String path, SppClass element, boolean[] found) {
+        switch (expression) {
+            case null -> { }
+            case CalculationReference reference -> {
+                String prefix = path + ".";
+                String value = reference.getValue();
+                if (value.startsWith(prefix) && value.indexOf('.', prefix.length()) < 0) {
+                    String name = value.substring(prefix.length());
+                    SppLocalVar field = element.getField(name);
+                    if (field == null || field.getArrayDimension() != 0)
+                        error("Bound endpoint " + value + ": " + element.getName() + " has no scalar field " + name + ".");
+                    else if (!NumericBinding.isNumeric(field.getType().getName()))
+                        error("Bound endpoint " + value + ": field " + name + " of " + element.getName() + " is not numeric.");
+                    else {
+                        reference.boundMemberField = field;
+                        reference.setValue(name);
+                        found[0] = true;
+                    }
+                }
+            }
+            case ConditionalExpression choice -> {
+                memberReferences(choice.getCondition(), path, element, found);
+                memberReferences(choice.getWhenTrue(), path, element, found);
+                memberReferences(choice.getWhenFalse(), path, element, found);
+            }
+            case CalculationFunction function -> {
+                var qualified = function.qualifiedReference;
+                String prefix = path + ".";
+                if (qualified != null && qualified.getValue().startsWith(prefix)
+                        && element.getField(qualified.getValue().substring(prefix.length())) != null)
+                    function.useQualifiedReference = true;
+                function.getArguments().forEach(argument -> memberReferences(argument, path, element, found));
+            }
+            case IOperationExpression operation -> {
+                memberReferences(operation.getLeft(), path, element, found);
+                memberReferences(operation.getRight(), path, element, found);
+            }
+            default -> { }
+        }
+    }
+    public List<String> validate() { return validate(true); }
+
+    public List<String> validate(boolean reportOrderingInfo) {
+        this.reportOrderingInfo = reportOrderingInfo;
+        if (service.getServiceType() != IConstance.ServiceType.calculate && service.getServiceType() != IConstance.ServiceType.check
+                && !service.isDeclaredQuantumService() && service.getRoleProviderUpdate() == null) {
+            error("Business implementation bodies are only allowed for calculate/check services.");
+        }
+
+        scopes.push(new HashMap<>());
+        statements(service.getDeclaredJavaStatements());
+        scopes.pop();
+        if (migrationWarnings != null) projectionDefaults.forEach((local, projection) -> {
+            if (!projection.fields().isEmpty()) migrationWarnings.add(projection.location()
+                    + " [SPP_TAKE_DEFAULT] " + service.getFuncName() + " leaves " + local.getName() + ".{"
+                    + String.join(", ", projection.fields()) + "} at their type defaults.");
+        });
+        return errors;
+    }
+    public List<String> collectRoundingWarnings() {
+        roundingWarnings = new ArrayList<>();
+        validate(false);
+        return roundingWarnings;
+    }
+
+    public List<String> collectMigrationWarnings() {
+        migrationWarnings = new ArrayList<>();
+        validate(false);
+        return migrationWarnings;
+    }
+
+    private void checkRounding(SppLocalVar target, String name, IExpression value, String compound, String source) {
+        if (roundingWarnings != null && new NumericRoundingWarnings(this::resolve).needsRounding(target, value, compound)) {
+            String location = source == null ? "" : source + " ";
+            String effect = target.getDeclaredNumericScale() == null ? "" : " Default rounding is DOWN.";
+            roundingWarnings.add(location + "Calculation " + service.getFuncName() + ": numeric target "
+                    + name + " may need rounding. Declare a rounding mode." + effect);
+        }
+    }
+    private void statements(List<IJavaStatement> statements) {
+        for (IJavaStatement statement : statements) {
+            if (service.isDeclaredQuantumService() && !(statement instanceof IOperationExpression)
+                    && !(statement instanceof CalculationServiceCall)
+                    && !(statement instanceof CalculationControl) && !(statement instanceof CalculationRule)
+                    && !(statement instanceof QuantumTransferStatement)
+                    && (!(statement instanceof RequireStatement constraint)
+                        || !constraint.isQuantumConstraint() && !service.hasPushdownDeclaration())) {
+                error("Quantum service bodies declare quantum attribute updates and check(expression) constraints."); continue;
+            }
+            if (statement instanceof RequireStatement constraint && constraint.isQuantumConstraint() && !service.isDeclaredQuantumService())
+                error("check(expression) constraints belong to quantum service definitions.");
+            if (statement instanceof QuantumTransferStatement transfer) { validateTransfer(transfer); }
+            else if (statement instanceof CalculationServiceCall call) { validateCall(call); }
+            else if (statement instanceof CalculationControl control) { control(control); }
+            else if (statement instanceof RequireStatement require) {
+                if (service.getServiceType() != IConstance.ServiceType.check && !service.isDeclaredQuantumService()
+                        && !service.hasPushdownDeclaration())
+                    error("Business validation belongs in an atomic check explicitly called by a scenario; calculate cannot require.");
+                bool(require.getCondition());
+                if (require.getRejectionCode() != null && !enumCode(require.getRejectionCode())) {
+                    String hint = "A named rejection code must be a scalar enum value. Declare an enum member.";
+                    if (require.getRejectionCode() instanceof Literal literal && literal.getValue().startsWith("\"")) {
+                        rule("require-enum", require.sourceLocation, hint);
+                    } else {
+                        error(require.sourceLocation + " [require-enum] " + hint);
+                    }
+                }
+                if (service.isDeclaredQuantumService() && require.isQuantumConstraint()) validateQuantumCondition(require.getCondition());
+            }
+            else if (statement instanceof CalculationRule rule) {
+                bool(rule.getCondition()); scoped(rule.getWhenTrue()); scoped(rule.getWhenFalse());
+            } else if (statement instanceof IOperationExpression assignment && assignment.getOperation() instanceof IAssignOperation operator) {
+                if (assignment.getLeft() instanceof Reference ref && resolve(ref.getValue()) instanceof SppField field) {
+                    if (field.isQuantum())
+                        rule("P0-a", ((AssignExpression) assignment).sourceLocation, "Quantum assignment is forbidden. Use a -> b : x.");
+                    else if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
+                }
+                if (assignment.getLeft() instanceof Reference picked && !picked.getValue().contains(".")
+                        && pickLocals.contains(picked.getValue()) && lookupLocal(picked.getValue()) != null) {
+                    rule("PICK_REASSIGNED", ((AssignExpression) assignment).sourceLocation, "Local " + picked.getValue()
+                            + " is the element a .one chose, so it cannot be assigned another value. Run spp-basic explain PICK_REASSIGNED.");
+                }
+                boolean local = assignment.getLeft() instanceof CalculationReference ref && lookupLocal(ref.getValue()) != null && !ref.getValue().contains(".");
+                if (service.getServiceType() == IConstance.ServiceType.check && !local) { error("Check services cannot assign business attributes."); }
+                Kind left = type(assignment.getLeft());
+                if (assignment.getLeft() instanceof CalculationReference property && property.dateMember != null)
+                    error("Date property ." + property.dateMember + " is read-only.");
+                Kind right = assignmentType(assignment.getRight(), assignment.getLeft() instanceof CalculationReference ref ? ref.field : null);
+                if (migrationWarnings != null && assignment.getLeft() instanceof CalculationReference ref
+                        && ref.root != null && operator.getAssocOperation() == null) {
+                    var pending = projectionDefaults.get(ref.root);
+                    String[] path = ref.getValue().split("\\.", 3);
+                    if (pending != null && pending.depth() == scopes.size() && path.length == 2) pending.fields().remove(path[1]);
+                }
+                validateEnumLiteral(assignment.getLeft(), assignment.getRight());
+                String compound = operator.getAssocOperation();
+                if (dimensions(assignment.getLeft()) == 1 && assignment.getLeft() instanceof CalculationReference target) {
+                    if ("+".equals(compound) || "-".equals(compound)) {
+                        validateArrayElement(target, assignment.getRight(), right);
+                        checkIterationMutation(target);
+                        continue;
+                    }
+                    if (assignment.getRight() instanceof OperationExpression change && change.collectionDimension == 1
+                            && change.getLeft() != null && Set.of("+", "-").contains(change.getOperation().getOperator())) {
+                        checkIterationMutation(target);
+                        if (target.field instanceof SppField field && "+".equals(change.getOperation().getOperator()))
+                            change.collectionPolicy = field;
+                    }
+                }
+                boolean entranceCollection = assignment.getLeft() instanceof Reference ref
+                        && service.getServiceBody().getSppLocalVarList().stream().anyMatch(parameter ->
+                            parameter.getName().equals(ref.getValue()) && parameter.isParticipantCollection());
+                var take = takeMapping(assignment.getRight(), assignment.getLeft().getReturnType());
+                boolean mappedScalar = take != null && right == Kind.OBJECT && dimensions(assignment.getRight()) == 0
+                        && dimensions(assignment.getLeft()) == 0 && operator.getAssocOperation() == null;
+                if (!(assignment.getLeft() instanceof Reference reference) || !reference.getValue().contains(".") && !local && !entranceCollection && !mappedScalar) {
+                    error("Assign a participant attribute or collection contents, not a scalar entrance participant.");
+                }
+                boolean absentNumericFact = left == Kind.NUMBER && right == Kind.NULL
+                        && assignment.getLeft() instanceof CalculationReference ref && ref.field instanceof SppField f && !f.isQuantum();
+                if (!compatible(left, right) && !absentNumericFact) { error("Assignment type mismatch: " + left + " and " + right); }
+                if (left == Kind.OBJECT && right == Kind.OBJECT && assignment.getLeft().getReturnType() != null
+                        && assignment.getRight().getReturnType() != null
+                        && !compatibleParticipants(assignment.getRight().getReturnType(), assignment.getLeft().getReturnType())) {
+                    error("Participant assignment requires the same declared object type.");
+                }
+                if (left == Kind.OBJECT && right == Kind.OBJECT
+                        && dimensions(assignment.getLeft()) != dimensions(assignment.getRight())) {
+                    error("Participant assignment requires the same collection dimension.");
+                }
+                if (compound != null && left != Kind.NUMBER) { error("Compound assignment requires numeric operands."); }
+                if (roundingWarnings != null && left == Kind.NUMBER && right == Kind.NUMBER
+                        && assignment.getLeft() instanceof Reference ref) {
+                    checkRounding(resolve(ref.getValue()), ref.getValue(), assignment.getRight(), compound,
+                            assignment instanceof AssignExpression source ? source.sourceLocation : null);
+                }
+            }
+        }
+    }
+
+    private boolean enumCode(IExpression code) {
+        if (type(code) != Kind.ENUM) return false;
+        if (code instanceof ConditionalExpression choice) {
+            return enumCode(choice.getWhenTrue()) && enumCode(choice.getWhenFalse())
+                    && choice.getWhenTrue().getReturnType() == choice.getWhenFalse().getReturnType();
+        }
+        if (code instanceof IOperationExpression operation && "(".equals(operation.getOperation().getOperator()))
+            return enumCode(operation.getRight());
+        return true;
+    }
+
+    private void validateTransfer(QuantumTransferStatement transfer) {
+        if (service.getServiceType() == IConstance.ServiceType.calculate) {
+            rule("QUANTUM_TRANSFER_IN_CALCULATE", transfer.sourceLocation(),
+                    "Move the transfer to a quantum update and call it from the scenario.");
+            return;
+        }
+        if (!service.isDeclaredQuantumService() || service.getServiceType() != IConstance.ServiceType.update) {
+            error("A transfer belongs to a quantum update.");
+            return;
+        }
+        currentTransfer = transfer;
+        type(transfer.source());
+        type(transfer.destination());
+        inTransferAmount = true;
+        Kind amountKind;
+        try { amountKind = type(transfer.amount()); } finally { inTransferAmount = false; }
+        if (amountKind != Kind.NUMBER) {
+            error("A quantum transfer amount must be numeric.");
+        } else {
+            String unsupported = new NumericJavaRenderer(service).amountUnsupported(transfer.amount());
+            if (unsupported != null) rule("SPP_QUANTUM_AMOUNT_UNSUPPORTED", transfer.sourceLocation(),
+                    unsupported.replaceFirst("^SPP_QUANTUM_AMOUNT_UNSUPPORTED: ", "")
+                    + ". A transfer amount that reads a balance is evaluated by the store that holds the positions.");
+        }
+        String source = transferAttribute(transfer.source());
+        String destination = transferAttribute(transfer.destination());
+        if (source != null && transfer.source().getValue().equals(transfer.destination().getValue())) {
+            error("Self-transfer: two distinct quantum attributes are required when using the same participant.");
+        }
+        var scope = service.getScopeItem();
+        if (scope != null && ("$state".equals(scope.getResourceId())
+                || scope.hasQuantumConservationAttributes() && source != null && destination != null
+                && !(service.conservesQuantumAttribute(source)
+                     && service.conservesQuantumAttribute(destination)))) {
+            error("Both quantum transfer endpoints must belong to the service's conserved group.");
+        }
+    }
+
+    private String transferAttribute(Reference reference) {
+        String[] path = reference.getValue().split("\\.");
+        // A loop transfer keeps its lock set known: the only locals an endpoint may name are the elements of a
+        // for-each over a participant collection parameter, whose positions the transaction locks up front.
+        var createdLocal = service.createdTransferLocal(reference);
+        boolean created = path.length == 2 && createdLocal != null && createdLocal == lookupLocal(path[0]);
+        boolean graph = service.isDeclaredQuantumService()
+                && (graphLocals.contains(lookupLocal(path[0])) || path.length > 2 && service.getLocalVar(path[0]) != null);
+        if (graph) service.enableQuantumParticipantGraph();
+        if (lookupLocal(path[0]) != null && !elementCollections.containsKey(path[0]) && !created && !graph) {
+            rule("SPP_QUANTUM_LOOP_ENDPOINT", locationOf(reference), "Transfer endpoint " + reference.getValue()
+                    + " is a local value, so the positions the transaction must lock cannot be known up front. Name a participant"
+                    + " parameter or an element of a for-each over a participant collection parameter. Run spp-basic explain SPP_QUANTUM_LOOP_ENDPOINT.");
+            return null;
+        }
+        int property = reference.getValue().lastIndexOf('.');
+        var owner = property < 0 ? null : resolve(reference.getValue().substring(0, property));
+        if (property > 0 && (path.length == 2 || service.usesBoundTransferEndpoints() || graph)
+                && owner != null
+                && owner.getArrayDimension() == 0
+                && resolve(reference.getValue()) instanceof SppField field && field.isQuantum()
+                && field.getArrayDimension() == 0 && NumericBinding.isNumeric(field.getType().getName())) {
+            return owner.getType().getName() + "." + path[path.length - 1];
+        }
+        error("A quantum transfer endpoint must be a scalar quantum parameter attribute: " + reference.getValue());
+        return null;
+    }
+    private void validateCall(CalculationServiceCall call) {
+        var unit = call.domain.getSppClass(com.servpp.lang.general.NameUtil.firstToLowerCase(call.name, false));
+        if (!(unit instanceof SppService target)) {
+            String operation = call.domain.implicitCrudOperation(call.name);
+            if (operation == null) error(call.sourceLocation + " Unknown calculation service " + call.name);
+            else rejectCall(call, operation.equals("find"));
+            return;
+        }
+        call.callee = target;
+        if (service.getServiceType() != IConstance.ServiceType.calculate || target instanceof SppScenario
+                || target.getServiceType() != IConstance.ServiceType.calculate || target.isQuantumService()) {
+            rejectCall(call, target.getServiceType() == IConstance.ServiceType.query);
+            return;
+        }
+        var providerUpdate = target.getRoleProviderUpdate();
+        var formals = target.getServiceBody().getSppLocalVarList();
+        int explicitCount = formals.size() - (providerUpdate == null ? 0 : providerUpdate.parameters().size());
+        var arguments = new ArrayList<>(call.arguments);
+        if (call.implicit && arguments.isEmpty()) {
+            for (var parameter : formals.subList(0, explicitCount)) {
+                var matches = SharedPlayerBinding.candidates(call.domain,
+                        service.getServiceBody().getSppLocalVarList(), parameter);
+                if (matches.size() != 1) { error("Calculation participant binding missing or ambiguous: " + parameter.getType().getName()); return; }
+                arguments.add(matches.getFirst().getName());
+            }
+        }
+        if (arguments.size() != explicitCount) { error("Calculation participant count mismatch: " + call.name); return; }
+        if (providerUpdate != null) {
+            var inputs = providerUpdate.bindInputs(service, target, errors);
+            if (inputs.size() != providerUpdate.parameters().size()) return;
+            inputs.forEach(input -> arguments.add(input.getName()));
+        }
+        call.resolvedArguments.clear();
+        call.roleBindings.clear();
+        for (int i=0; i<arguments.size(); i++) {
+            String path = arguments.get(i);
+            var actual = resolve(path); var expected = formals.get(i);
+            if (!SharedPlayerBinding.exact(actual, expected)) {
+                var binding = SharedPlayerBinding.resolve(call.domain, actual, expected);
+                if (binding == null) error("Calculation participant mismatch: " + path);
+                else if (i == 0 && providerUpdate != null && !providerUpdate.canWriteBack(binding))
+                    error("Provider-filled role cannot write every fact back to " + path + ".");
+                else call.roleBindings.put(i, binding);
+            }
+            var reference = new CalculationReference(); reference.setValue(path); reference.field = actual;
+            reference.local = lookupLocal(path) != null; reference.root = reference.local ? lookupLocal(path) : service.getLocalVar(path.split("\\.")[0]);
+            if (actual != null) reference.setReturnType(actual.getType());
+            call.resolvedArguments.add(reference);
+        }
+    }
+
+    private void rejectCall(CalculationServiceCall call, boolean query) {
+        if (query && (loops > 0 || service.getServiceType() == IConstance.ServiceType.calculate)) {
+            rule("data-access", call.sourceLocation, (loops > 0 ? "Query inside a loop" : "Calculate invokes a query")
+                    + ": " + call.name + ". Read the set with an array query in the scenario and loop in a calculate.");
+        } else {
+            rule("service-call", call.sourceLocation, "Calculate can only call calculate: " + call.name
+                    + ". Call it from the scenario instead; scenarios are front-end entries.");
+        }
+    }
+
+    private void validateQuantumCondition(IExpression expression) {
+        var references = new java.util.ArrayList<Reference>(); collectConstraintReferences(expression, references);
+        boolean quantum = false;
+        for (var reference : references) {
+            var field = resolve(reference.getValue());
+            if (field instanceof SppField f && f.isQuantum()) quantum = true;
+            else if (field != null && reference.getValue().contains(".")) {
+                var root = service.getLocalVar(reference.getValue().split("\\.")[0]);
+                if (root == null || !(root.getType().getType() == IConstance.CompilationUnitType.contract
+                        || root.getType() instanceof SppClass externalContract
+                        && externalContract.getReferenceSourceKind() == IConstance.CompilationUnitType.contract))
+                    error("Quantum check can constrain only quantum attributes; thresholds may come from contracts: " + reference.getValue());
+            }
+        }
+        if (!quantum) error("Quantum check must reference a quantum attribute");
+    }
+    private void collectConstraintReferences(IExpression expression, java.util.List<Reference> result) {
+        if (expression instanceof Reference reference) result.add(reference);
+        if (expression instanceof IOperationExpression operation) {
+            if (operation.getLeft()!=null) collectConstraintReferences(operation.getLeft(), result);
+            if (operation.getRight()!=null) collectConstraintReferences(operation.getRight(), result);
+        }
+        if (expression instanceof ConditionalExpression conditional) {
+            collectConstraintReferences(conditional.getCondition(), result);
+            collectConstraintReferences(conditional.getWhenTrue(), result);
+            collectConstraintReferences(conditional.getWhenFalse(), result);
+        }
+        if (expression instanceof CalculationFunction function)
+            function.getArguments().forEach(arg -> collectConstraintReferences(arg,result));
+    }
+
+    private SppLocalVar lookupLocal(String path) {
+        String root = path.split("\\.")[0];
+        for (var scope : scopes) { if (scope.containsKey(root)) { return scope.get(root); } }
+        return null;
+    }
+    private void declare(SppLocalVar local) {
+        if (lookupLocal(local.getName()) != null || service.getLocalVar(local.getName()) != null) {
+            error("Duplicate local variable " + local.getName());
+        }
+        scopes.peek().put(local.getName(), local);
+        elementCollections.remove(local.getName());
+        pickLocals.remove(local.getName());
+    }
+    private void pick(CalculationControl pick) {
+        String where = pick.sourceLocation == null ? "" : pick.sourceLocation;
+        type(pick.condition);
+        SppLocalVar collection = pick.condition instanceof CalculationReference ref ? ref.field : null;
+        if (collection == null || collection.getArrayDimension() != 1 || !(collection.getType() instanceof SppClass element)
+                || collection.getType() instanceof SppService || collection.getType().getType() == null) {
+            rule("PICK_COLLECTION", where, ".one takes a one-dimensional participant collection, not " + pick.collectionName
+                    + ". Run spp-basic explain PICK_COLLECTION.");
+            declare(pick.local); pickLocals.add(pick.local.getName()); return;
+        }
+        if (!collection.getType().getName().equals(pick.local.getType().getName())) {
+            rule("PICK_COLLECTION", where, pick.collectionName + "[...].one yields " + collection.getType().getName()
+                    + " elements, so the local must be declared as " + collection.getType().getName() + ", not "
+                    + pick.local.getType().getName() + ". Run spp-basic explain PICK_COLLECTION.");
+        }
+        scopes.push(new HashMap<>());
+        var hidden = new SppLocalVar(collection.getType(), CalculationControl.PICK_ELEMENT);
+        scopes.peek().put(hidden.getName(), hidden);
+        Set<String> seen = new HashSet<>();
+        for (var key : pick.pickKeys) {
+            var field = element.getField(key.field());
+            if (!seen.add(key.field())) {
+                rule("PICK_KEY", where, ".one keys on " + key.field() + " twice. Run spp-basic explain PICK_KEY.");
+            } else if (field == null || field.getArrayDimension() != 0 || field.isQuantum()
+                    || field.getType() == null || !(NumericBinding.isNumeric(field.getType().getName())
+                        || Set.of("String", "boolean", "char").contains(field.getType().getName())
+                        || field.getType() instanceof SppEnum)) {
+                rule("PICK_KEY", where, ".one key " + key.field() + " is not a scalar fact of " + element.getName()
+                        + " (number, String, boolean, char or enum). Run spp-basic explain PICK_KEY.");
+            } else {
+                int before = errors.size();
+                Kind left = type(key.match().getLeft()), right = type(key.value());
+                boolean nullKey = right == Kind.NULL;
+                if (nullKey || !compatible(left, right) && !compatible(right, left)) {
+                    rule("PICK_KEY", where, ".one key " + key.field() + " compares " + left.name().toLowerCase(Locale.ROOT)
+                            + " with " + right.name().toLowerCase(Locale.ROOT) + ". Run spp-basic explain PICK_KEY.");
+                } else {
+                    validateEnumLiteral(key.match().getLeft(), key.value());
+                    validateEnumLiteral(key.value(), key.match().getLeft());
+                    if (errors.size() == before) type(key.match());
+                }
+            }
+        }
+        scopes.pop();
+        declare(pick.local);
+        pickLocals.add(pick.local.getName());
+        if (pick.condition instanceof CalculationReference ref && !ref.getValue().contains(".")
+                && service.getLocalVar(ref.getValue()) == collection)
+            elementCollections.put(pick.local.getName(), collection);
+    }
+    /** xs += {a: x}: the element type is the type of xs; the listed fields must exist, be scalar and not be quantum. */
+    private boolean appendLiteral(CalculationControl block) {
+        String where = block.sourceLocation == null ? "" : block.sourceLocation + " ";
+        SppLocalVar collection = resolve(block.appendTarget);
+        if (collection == null || collection.getArrayDimension() != 1 || !(collection.getType() instanceof SppClass element)
+                || element.getType() == null || element instanceof SppService || collection.getType() instanceof SppEnum) {
+            error(where + "xs += {...} appends to a one-dimensional collection of participants; " + block.appendTarget
+                    + " is not one. For numbers or Strings write xs += value.");
+            return false;
+        }
+        var declaration = (CalculationControl) block.body.get(0);
+        declaration.local.setType(element);
+        ((ParticipantConstruction) declaration.condition).setReturnType(element);
+        boolean valid = true;
+        for (String name : block.literalFields) {
+            SppLocalVar field = element.getField(name);
+            if (field == null) { error(where + "Unknown field " + name + " in the object literal for " + element.getName() + "."); valid = false; }
+            else if (field.isQuantum()) {
+                error(where + "Quantum field " + name + " cannot be set in an object literal; it starts at 0. Move quantity with a -> b : x.");
+                valid = false;
+            }
+        }
+        return valid;
+    }
+    private void scoped(List<IJavaStatement> body) {
+        scopes.push(new HashMap<>()); statements(body); scopes.pop();
+    }
+    private void control(CalculationControl control) {
+        switch (control.kind) {
+            case BLOCK -> {
+                if (control.appendTarget == null || appendLiteral(control)) scoped(control.body);
+            }
+            case LOCAL -> {
+                if (control.condition != null) {
+                    Kind actual;
+                    inLocalInitializer = service.getServiceType() != IConstance.ServiceType.check;
+                    try {
+                        actual = assignmentType(control.condition, control.local);
+                    } finally {
+                        inLocalInitializer = false;
+                    }
+                    CalculationReference target = new CalculationReference(); target.setReturnType(control.local.getType());
+                    validateEnumLiteral(target, control.condition);
+                    String name = control.local.getType().getName();
+                    Kind expected = control.local.getArrayDimension() > 0 ? Kind.OBJECT : NumericBinding.isNumeric(name) ? Kind.NUMBER : switch (name) {
+                        case "boolean" -> Kind.BOOLEAN; case "String" -> Kind.STRING; case "char" -> Kind.CHAR;
+                        case "Date" -> control.local.getType().getType() == null ? Kind.DATE : Kind.OBJECT;
+                        default -> control.local.getType() instanceof SppEnum ? Kind.ENUM : Kind.OBJECT;
+                    };
+                    if (!compatible(expected, actual)) { error("Local initializer type mismatch for " + control.local.getName()); }
+                    if (expected == Kind.NUMBER && actual == Kind.NUMBER)
+                        checkRounding(control.local, control.local.getName(), control.condition, null, control.sourceLocation);
+                    if (expected == Kind.OBJECT && actual == Kind.OBJECT && control.condition.getReturnType() != null
+                            && !compatibleParticipants(control.condition.getReturnType(), control.local.getType())) {
+                        error("Local initializer requires the same participant type.");
+                    }
+                    if (expected == Kind.OBJECT && actual == Kind.OBJECT
+                            && control.local.getArrayDimension() != dimensions(control.condition)) {
+                        error("Local initializer requires the same collection dimension.");
+                    }
+                    if (migrationWarnings != null && expected == Kind.OBJECT && actual == Kind.OBJECT) {
+                        var take = takeMapping(control.condition, control.local.getType());
+                        if (take != null && !take.unmappedValueFields().isEmpty()) {
+                            projectionDefaults.put(control.local, new ProjectionDefaults(scopes.size(), control.sourceLocation,
+                                    new LinkedHashSet<>(take.unmappedValueFields())));
+                        }
+                    }
+                }
+                declare(control.local);
+                if (service.isDeclaredQuantumService() && control.local.getArrayDimension() == 0
+                        && (control.condition instanceof ParticipantConstruction
+                            || control.condition instanceof ArrayExpression array && array.member != null
+                            || control.condition instanceof CalculationReference ref && Set.of("first", "last").stream().anyMatch(
+                                    member -> member.equals(ref.collectionMember)))) {
+                    graphLocals.add(control.local);
+                    service.enableQuantumParticipantGraph();
+                }
+                statements(control.body);
+            }
+            case PICK -> pick(control);
+            case WHILE, FOR, EACH -> {
+                scopes.push(new HashMap<>()); statements(control.init);
+                if (service.isDeclaredQuantumService() && control.kind != CalculationControl.Kind.EACH)
+                    error("Quantum updates only allow for-each loops. [QUANTUM_UNBOUNDED_LOOP]");
+                if (control.kind == CalculationControl.Kind.EACH) {
+                    type(control.condition);
+                    SppLocalVar collection = control.condition instanceof CalculationReference ref ? ref.field : null;
+                    if (dimensions(control.condition) != 1) {
+                        error("Enhanced for requires a one-dimensional participant collection.");
+                    } else if (!compatibleParticipants(control.condition.getReturnType(), control.local.getType())
+                            && !(NumericBinding.isNumeric(control.condition.getReturnType().getName()) && NumericBinding.isNumeric(control.local.getType().getName()))) {
+                        error("Enhanced for element type mismatch.");
+                    }
+                    declare(control.local);
+                    if (service.isDeclaredQuantumService() && control.condition.getReturnType() instanceof SppClass element
+                            && element.getType() == IConstance.CompilationUnitType.role
+                            && (control.condition instanceof ArrayExpression || control.condition instanceof OperationExpression
+                                || control.condition instanceof CalculationReference ref && ref.getValue().contains(".")))
+                        graphLocals.add(control.local);
+                    if (collection != null && control.condition instanceof CalculationReference ref
+                            && !ref.getValue().contains(".") && service.getLocalVar(ref.getValue()) == collection)
+                        elementCollections.put(control.local.getName(), collection);
+                } else if (control.condition != null) { bool(control.condition); }
+                if (control.kind == CalculationControl.Kind.EACH) iterated.push(collectionSources(control.condition));
+                loops++; statements(control.body); statements(control.update); loops--;
+                if (control.kind == CalculationControl.Kind.EACH) iterated.pop();
+                elementCollections.remove(control.local == null ? "" : control.local.getName());
+                scopes.pop();
+            }
+            case SWITCH -> {
+                Kind selector = type(control.condition);
+                if (!Set.of(Kind.NUMBER, Kind.STRING, Kind.CHAR, Kind.ENUM).contains(selector)) { error("Unsupported switch selector type."); }
+                Set<String> labels = new HashSet<>(); boolean hasDefault = false;
+                scopes.push(new HashMap<>()); switches++;
+                for (IJavaStatement caseStatement : control.body) {
+                    CalculationControl entry = (CalculationControl) caseStatement;
+                    if (entry.condition == null) {
+                        if (hasDefault) { error("Duplicate switch default."); } hasDefault = true;
+                    } else {
+                        if (selector == Kind.ENUM && entry.condition instanceof Reference label
+                                && control.condition.getReturnType() instanceof SppEnum enumeration) {
+                            String labelName = label.getValue();
+                            var itemValue = enumeration.getItems().stream().filter(item -> item.getName().equals(labelName)
+                                    || (enumeration.getName() + "." + item.getName()).equals(labelName)).findFirst();
+                            if (itemValue.isPresent()) {
+                                var item = itemValue.get(); Literal value = new Literal();
+                                value.setValue("\"" + item.getWireValue() + "\""); entry.condition = value;
+                            }
+                        }
+                        if (selector == Kind.NUMBER && entry.condition instanceof IOperationExpression sign
+                                && sign.getLeft() == null && sign.getRight() instanceof Literal literal
+                                && Set.of("+", "-").contains(sign.getOperation().getOperator())) {
+                            Literal value = new Literal(); value.setValue(sign.getOperation().getOperator() + literal.getValue()); entry.condition = value;
+                        }
+                        if (!(entry.condition instanceof Literal) && !(entry.condition instanceof EnumValue)) { error("Switch case requires a literal or enum constant."); }
+                        if (!compatible(selector, type(entry.condition))) { error("Switch case type mismatch."); }
+                        validateEnumLiteral(control.condition, entry.condition);
+                        if (entry.condition instanceof Literal || entry.condition instanceof EnumValue) {
+                            String key = entry.condition instanceof Literal literal ? literal.getValue()
+                                    : "\"" + ((EnumValue) entry.condition).getValue() + "\"";
+                            if (selector == Kind.ENUM && key.startsWith("\"")
+                                    && control.condition.getReturnType() instanceof SppEnum enumeration) {
+                                var item = enumeration.getWireItem(key.substring(1, key.length() - 1));
+                                if (item != null) key = "\"" + item.getWireValue() + "\"";
+                            }
+                            if (selector == Kind.NUMBER) {
+                                try { key = new java.math.BigDecimal(NumericJavaRenderer.normalizeLiteral(key)).stripTrailingZeros().toPlainString(); }
+                                catch (NumberFormatException ignored) { }
+                            }
+                            if (!labels.add(key)) { error("Duplicate switch case " + key); }
+                        }
+                    }
+                    statements(entry.body);
+                }
+                switches--; scopes.pop();
+            }
+            case BREAK -> { if (loops == 0 && switches == 0) { error("break requires an enclosing loop or switch."); } }
+            case CONTINUE -> { if (loops == 0) { error("continue requires an enclosing loop."); } }
+            default -> { }
+        }
+    }
+    private void bool(IExpression value) {
+        boolean insideInitializer = inLocalInitializer;
+        inLocalInitializer = false;
+        Kind kind;
+        try {
+            kind = type(value);
+        } finally {
+            inLocalInitializer = insideInitializer;
+        }
+        if (kind == Kind.OBJECT && value instanceof CalculationReference ref
+                && ref.field != null && ref.field.getArrayDimension() == 0) return;
+        if (kind != Kind.BOOLEAN) error("Rule/require condition must be boolean or an identified scalar scenario participant.");
+    }
+    private boolean compatible(Kind a, Kind b) {
+        return a == b || a == Kind.UNKNOWN || b == Kind.UNKNOWN || a == Kind.ENUM && b == Kind.STRING
+                || b == Kind.NULL && (a == Kind.OBJECT || a == Kind.STRING || a == Kind.ENUM || a == Kind.DATE);
+    }
+    private Kind assignmentType(IExpression value, SppLocalVar target) {
+        if (BlankLiteral.unwrap(value) instanceof BlankLiteral blank) {
+            if (target == null || target.getArrayDimension() != 0 || !"String".equals(target.getType().getName()))
+                error("BLANK requires a scalar String target.");
+            else {
+                try { blank.write(target, "participant"); }
+                catch (IllegalArgumentException invalid) { error(invalid.getMessage()); }
+            }
+            return Kind.STRING;
+        }
+        return type(value);
+    }
+
+    private Kind type(IExpression value) {
+        if (value instanceof ArrayExpression array) return arrayType(array);
+        if (value instanceof BlankLiteral) {
+            error("BLANK requires assignment to or comparison with a scalar String.");
+            return Kind.UNKNOWN;
+        }
+        if (value instanceof EnumValue) return Kind.ENUM;
+        if (value instanceof EnumConstruction construction) {
+            Kind code = type(construction.getCode());
+            if (code != Kind.STRING) {
+                error("Enum " + construction.getReturnType().getName() + " requires one scalar String argument.");
+            }
+            return Kind.ENUM;
+        }
+        if (value instanceof ParticipantConstruction construction) {
+            if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
+            if (service instanceof SppScenario) {
+                error("Scenario cannot construct participants or participant collections; create them in an atomic service.");
+            }
+            for (IExpression element : construction.getElements()) {
+                Kind kind=type(element);
+                if (kind != Kind.NULL && (kind != Kind.OBJECT || dimensions(element) != 0 || element.getReturnType() == null
+                        || !construction.getReturnType().getName().equals(element.getReturnType().getName()))) {
+                    error("Participant collection elements require the declared scalar object type.");
+                }
+            }
+            return Kind.OBJECT;
+        }
+        if (value instanceof CalculationReference member && member.boundMemberField != null) {
+            member.field = member.boundMemberField;
+            member.filterReceiver = BOUND_MEMBER;
+            member.setReturnType(member.field.getType());
+            return fieldKind(member.field);
+        }
+        if (value instanceof Reference reference) {
+            if (!(service instanceof SppScenario) && (reference.getValue().startsWith("ResultInfo")
+                    || reference.getValue().contains(".resultInfo")))
+                error("System result information is only accessible inside scenarios.");
+            SppLocalVar field = resolve(reference.getValue());
+            if (reference instanceof CalculationReference ref) {
+                ref.filterReceiver = null;
+                for (var filter : filters) {
+                    if (!reference.getValue().contains(".") && filter.source.getReturnType() instanceof SppClass element
+                            && element.getField(reference.getValue()) != null) {
+                        if (lookupLocal(reference.getValue()) != null)
+                            error("The name " + reference.getValue() + " in a filter [...] is both a field of the element and a local variable. "
+                                    + "Rename the local variable; inside the brackets a bare name always means the element field.");
+                        field = element.getField(reference.getValue());
+                        ref.filterReceiver = filter.elementName;
+                        break;
+                    }
+                }
+                ref.field = field; ref.root = lookupLocal(reference.getValue()); ref.local = ref.root != null;
+                ref.collectionMember = field != null && field.getName().startsWith("$collection.")
+                        ? field.getName().substring("$collection.".length()) : null;
+                ref.projectionField = null;
+                if (field != null && field.getName().startsWith("$project.")) {
+                    ref.projectionField = field.getName().substring("$project.".length());
+                } else if (ref.collectionMember != null && reference.getValue().indexOf('.') > 0) {
+                    String prefix = reference.getValue().substring(0, reference.getValue().length() - ref.collectionMember.length() - 1);
+                    var projection = resolve(prefix);
+                    if (projection != null && projection.getName().startsWith("$project."))
+                        ref.projectionField = projection.getName().substring("$project.".length());
+                }
+                ref.textMember = field != null && field.getName().startsWith("$text.")
+                        ? field.getName().substring("$text.".length()) : null;
+                if (ref.textMember != null) textOnly("." + ref.textMember);
+                ref.dateMember = field != null && field.getName().startsWith("$date.")
+                        ? field.getName().substring("$date.".length()) : null;
+                if (ref.dateMember != null) dateOnly("." + ref.dateMember);
+                if (ref.root == null) { ref.root = service.getLocalVar(reference.getValue().split("\\.")[0]); }
+            }
+            if (field == null || field.getType() == null) { error("Undefined participant attribute " + reference.getValue()); return Kind.UNKNOWN; }
+            reference.setReturnType(field.getType());
+            return fieldKind(field);
+        }
+        if (value instanceof Literal literal) {
+            String text = literal.getValue();
+            if (text.equals("true") || text.equals("false")) { return Kind.BOOLEAN; }
+            if (text.equals("null")) { return Kind.NULL; }
+            if (text.startsWith("\"")) { return Kind.STRING; }
+            if (text.startsWith("'")) { return Kind.CHAR; }
+            return Kind.NUMBER;
+        }
+        if (value instanceof ConditionalExpression conditional) {
+            bool(conditional.getCondition());
+            Kind a = type(conditional.getWhenTrue()), b = type(conditional.getWhenFalse());
+            if (!compatible(a, b) && !compatible(b, a)) { error("Conditional branches must have compatible types."); }
+            conditional.setReturnType(conditional.getWhenTrue().getReturnType() != null
+                    ? conditional.getWhenTrue().getReturnType() : conditional.getWhenFalse().getReturnType());
+            return a == Kind.NULL ? b : a;
+        }
+        if (value instanceof CalculationFunction math && math.qualifiedReference != null) {
+            var reference = math.qualifiedReference;
+            math.useQualifiedReference = reference.boundMemberField != null || resolve(reference.getValue()) != null
+                    || filters.stream().anyMatch(
+                    filter -> filter.source.getReturnType() instanceof SppClass element && element.getField(reference.getValue()) != null);
+            if (math.useQualifiedReference) {
+                Kind kind = type(reference);
+                math.setReturnType(reference.getReturnType());
+                return kind;
+            }
+        }
+        if (value instanceof CalculationFunction member && member.getName().startsWith(com.servpp.lang.general.expr.BusinessCalculationCompiler.ENUM_VALUE)) {
+            return enumValue(member);
+        }
+        if (value instanceof CalculationFunction math && com.servpp.amount.DecimalMath.arity(math.getName()) >= 0) {
+            String name = math.getName();
+            int arity = com.servpp.amount.DecimalMath.arity(name);
+            if (math.getArguments().size() != arity) error(name + " requires " + Math.max(0, arity - 1) + " argument(s).");
+            for (IExpression argument : math.getArguments()) {
+                Kind kind = type(argument);
+                if (kind != Kind.NUMBER || dimensions(argument) != 0)
+                    error(name + " requires scalar NUMBER operands. Found " + kind + ".");
+            }
+            math.setReturnType(new SppCompilationUnit(name.equals(".sign") ? "int" : "decimal"));
+            return Kind.NUMBER;
+        }
+        if (value instanceof CalculationFunction function && TEXT_OPERATORS.contains(function.getName())) {
+            return textOperator(function);
+        }
+        if (value instanceof CalculationFunction function && DATE_FUNCTIONS.contains(function.getName())) {
+            return dateFunction(function);
+        }
+        if (value instanceof CalculationFunction function) {
+            if (service instanceof SppScenario && Set.of("copy", "append").contains(function.getName())) {
+                error("Scenario cannot construct participant facts using " + function.getName() + "; use an atomic service.");
+            }
+            var prefab = declaredPrefab(function.getName());
+            if (prefab != null) return prefabCall(function, prefab);
+            if (function.getName().equals("append")) {
+                if (function.getArguments().size() != 2) { error("append requires a collection and one participant."); return Kind.UNKNOWN; }
+                IExpression collection = function.getArguments().get(0), element = function.getArguments().get(1);
+                Kind a = type(collection), b = type(element);
+                if (a != Kind.OBJECT || b != Kind.OBJECT || dimensions(collection) != 1 || dimensions(element) != 0
+                        || !(collection.getReturnType() instanceof SppClass) || collection.getReturnType() instanceof SppService
+                        || element.getReturnType() == null || !compatibleParticipants(element.getReturnType(), collection.getReturnType())) {
+                    error("append requires a one-dimensional collection and a participant of its element type.");
+                }
+                function.setReturnType(collection.getReturnType()); return Kind.OBJECT;
+            }
+            if (function.getName().equals("sameFacts")) {
+                if (function.getArguments().size() != 2) {
+                    error("sameFacts requires two participants or ordered participant collections."); return Kind.UNKNOWN;
+                }
+                IExpression left = function.getArguments().get(0), right = function.getArguments().get(1);
+                Kind leftKind = type(left), rightKind = type(right);
+                if (leftKind != Kind.OBJECT || rightKind != Kind.OBJECT
+                        || !(left.getReturnType() instanceof SppClass) || left.getReturnType() instanceof SppService
+                        || !(right.getReturnType() instanceof SppClass) || right.getReturnType() instanceof SppService
+                        || !left.getReturnType().getName().equals(right.getReturnType().getName())
+                        || dimensions(left) != dimensions(right)) {
+                    error("sameFacts requires the same declared participant type and collection dimensions.");
+                }
+                return Kind.BOOLEAN;
+            }
+            if (function.getName().equals("copy")) {
+                if (function.getArguments().size() != 1) { error("copy requires one participant or collection argument."); return Kind.UNKNOWN; }
+                IExpression source = function.getArguments().get(0);
+                Kind kind = type(source);
+                if (kind != Kind.OBJECT && kind != Kind.NULL) { error("copy requires a participant or collection."); }
+                function.setReturnType(source.getReturnType());
+                return kind;
+            }
+            if (!Set.of("abs", "min", "max", "roundHalfUp", "roundHalfEven", "roundDown", "roundUp", "floor", "ceil")
+                    .contains(function.getName())) {
+                if (inTransferAmount) rule(com.servpp.lang.models.SppPrefab.UNKNOWN, function.sourceLocation == null ? "" : function.sourceLocation,
+                        function.getName() + " is neither an amount built-in nor a declared prefab");
+                else error("Unknown business function " + function.getName());
+            }
+            int expected = Set.of("abs", "floor", "ceil").contains(function.getName()) ? 1 : 2;
+            if (function.getArguments().size() != expected) { error(function.getName() + " requires " + expected + " arguments."); }
+            for (IExpression argument : function.getArguments()) {
+                if (type(argument) != Kind.NUMBER) { error(function.getName() + " requires numeric arguments."); }
+            }
+            return Kind.NUMBER;
+        }
+        IOperationExpression operation = (IOperationExpression) value;
+        String operator = operation.getOperation().getOperator();
+        if (operator.equals("(")) {
+            Kind kind = type(operation.getRight());
+            ((Expression)value).setReturnType(operation.getRight().getReturnType()); return kind;
+        }
+        if (operator.equals("!")) { bool(operation.getRight()); return Kind.BOOLEAN; }
+        if (operation instanceof OperationExpression set && set.setSubject != null && !checkSet(set)) return Kind.BOOLEAN;
+        if (Set.of("==", "!=").contains(operator)) {
+            var left = BlankLiteral.unwrap(operation.getLeft());
+            var right = BlankLiteral.unwrap(operation.getRight());
+            if (left instanceof BlankLiteral || right instanceof BlankLiteral) {
+                if (type(left instanceof BlankLiteral ? right : left) != Kind.STRING)
+                    error("BLANK comparison requires a scalar String.");
+                return Kind.BOOLEAN;
+            }
+        }
+        if (operator.equals("~=")) {
+            textOnly("~=");
+            for (IExpression operand : List.of(operation.getLeft(), operation.getRight())) {
+                if (BlankLiteral.unwrap(operand) instanceof BlankLiteral) { error("~= compares two Strings; compare BLANK with ==."); continue; }
+                Kind kind = type(operand);
+                if ((kind != Kind.STRING && kind != Kind.NULL) || dimensions(operand) != 0) error("~= requires two scalar String operands.");
+            }
+            return Kind.BOOLEAN;
+        }
+        if (operator.equals("&&") || operator.equals("||")) {
+            bool(operation.getLeft()); bool(operation.getRight());
+            return Kind.BOOLEAN;
+        }
+        if (OperationExpression.isOrderingOperator(operator)) {
+            validateOrdering((OperationExpression) operation, operator);
+            return Kind.BOOLEAN;
+        }
+        Kind right = type(operation.getRight());
+        Kind left = operation.getLeft() == null ? right : type(operation.getLeft());
+        if (Set.of("==", "!=").contains(operator)) {
+            if (left == Kind.DATE || right == Kind.DATE) return dateOperation((OperationExpression) operation, operator, left, right);
+            validateEnumLiteral(operation.getLeft(), operation.getRight());
+            validateEnumLiteral(operation.getRight(), operation.getLeft());
+            boolean boxedNullComparison = left == Kind.NULL && nullableReference(operation.getRight())
+                    || right == Kind.NULL && nullableReference(operation.getLeft());
+            if (!boxedNullComparison && !compatible(left, right) && !compatible(right, left)) { error("Equality operands have incompatible types."); }
+            return Kind.BOOLEAN;
+        }
+        if (operator.equals("^")) {
+            if (left != Kind.NUMBER || right != Kind.NUMBER || dimensions(operation.getLeft()) != 0
+                    || dimensions(operation.getRight()) != 0)
+                error("Operator ^ requires scalar NUMBER operands. Found " + left + " and " + right + ".");
+            ((Expression)value).setReturnType(new SppCompilationUnit("decimal"));
+            return Kind.NUMBER;
+        }
+        if (Set.of(Kind.DATE, Kind.QUANTITY, Kind.SPAN).contains(left) || Set.of(Kind.DATE, Kind.QUANTITY, Kind.SPAN).contains(right)) {
+            if (!(operator.equals("+") && (left == Kind.STRING || right == Kind.STRING)))
+                return dateOperation((OperationExpression) operation, operator, left, right);
+        }
+        if (operation instanceof OperationExpression array && Set.of("+", "-").contains(operator)
+                && operation.getLeft() != null && dimensions(operation.getLeft()) == 1) {
+            validateArrayElement(operation.getLeft(), operation.getRight(), right);
+            array.collectionDimension = 1;
+            array.collectionPolicy = operation.getLeft() instanceof CalculationReference ref && ref.field instanceof SppField field
+                    ? field : null;
+            array.setReturnType(operation.getLeft().getReturnType());
+            return Kind.OBJECT;
+        }
+        if (operation instanceof OperationExpression reverse && operator.equals("-") && operation.getLeft() == null
+                && dimensions(operation.getRight()) == 1) {
+            reverse.collectionDimension = 1;
+            reverse.setReturnType(operation.getRight().getReturnType());
+            return Kind.OBJECT;
+        }
+        if (operator.equals("+") && operation.getLeft() != null && (left == Kind.STRING || right == Kind.STRING)) {
+            for (var side : List.of(Map.entry(left, operation.getLeft()), Map.entry(right, operation.getRight()))) {
+                if (!Set.of(Kind.STRING, Kind.NUMBER, Kind.NULL, Kind.CHAR, Kind.DATE).contains(side.getKey()) || dimensions(side.getValue()) != 0)
+                    error("String + requires scalar String, number, char or date operands.");
+            }
+            ((Expression)value).setReturnType(new SppCompilationUnit("String"));
+            return Kind.STRING;
+        }
+        if (left != Kind.NUMBER || right != Kind.NUMBER) { error("Operator " + operator + " requires numeric operands."); }
+        return Kind.NUMBER;
+    }
+
+    private void validateOrdering(OperationExpression operation, String operator) {
+        IExpression lhs = BlankLiteral.unwrap(operation.getLeft());
+        IExpression rhs = BlankLiteral.unwrap(operation.getRight());
+        Kind left = orderingOperand(lhs);
+        Kind right = orderingOperand(rhs);
+        operation.ordering = null;
+        if (left == Kind.NUMBER && right == Kind.NUMBER) return;
+        if (left == Kind.DATE && right == Kind.DATE) {
+            dateOnly(operator);
+            operation.ordering = OperationExpression.Ordering.DATE;
+            return;
+        }
+        if (left == Kind.STRING && right == Kind.STRING) {
+            operation.ordering = OperationExpression.Ordering.TEXT;
+            return;
+        }
+        if (left == Kind.ENUM && right == Kind.ENUM && lhs.getReturnType() == rhs.getReturnType()) {
+            operation.ordering = OperationExpression.Ordering.ENUM;
+            if (reportOrderingInfo && operation.getOperatorLocation() != null) {
+                com.servpp.lang.lint.CompilerDiagnostics.info("SPP_ENUM_ORDER_COMPARE", operation.getOperatorLocation(),
+                        "ordering by enum declaration order; confirm the order is intended");
+            }
+            return;
+        }
+        var location = operation.getOperatorLocation();
+        String source = location == null ? "" : location.file() + ":" + location.line() + ":" + location.column() + " ";
+        error(source + "Operator " + operator + " cannot order " + orderingType(lhs, left) + " and "
+                + orderingType(rhs, right) + ". Use two numbers, two scalar strings, two dates, or two values of the same enum type.");
+    }
+
+    private Kind orderingOperand(IExpression expression) {
+        if (expression instanceof BlankLiteral) return Kind.STRING;
+        if (expression instanceof ConditionalExpression conditional) {
+            bool(conditional.getCondition());
+            IExpression yes = BlankLiteral.unwrap(conditional.getWhenTrue());
+            IExpression no = BlankLiteral.unwrap(conditional.getWhenFalse());
+            Kind left = orderingOperand(yes), right = orderingOperand(no);
+            conditional.setReturnType(left == Kind.NULL ? no.getReturnType() : yes.getReturnType());
+            if (left == Kind.NULL && (right == Kind.STRING || right == Kind.ENUM)) return right;
+            if (right == Kind.NULL && (left == Kind.STRING || left == Kind.ENUM)) return left;
+            return left == right && (left != Kind.ENUM || yes.getReturnType() == no.getReturnType())
+                    ? left : Kind.UNKNOWN;
+        }
+        return type(expression);
+    }
+
+    private String orderingType(IExpression expression, Kind kind) {
+        return kind == Kind.ENUM ? expression.getReturnType().getName() : kind.name().toLowerCase(Locale.ROOT);
+    }
+
+    private boolean nullableReference(IExpression value) {
+        // a bare field of the element inside a filter xs[...] reads the element like a dotted path: a boxed value that may be absent
+        if (value instanceof CalculationReference element && element.filterReceiver != null && element.field != null) return true;
+        if (!(value instanceof Reference reference)) { return false; }
+        SppLocalVar field = resolve(reference.getValue());
+        return field != null && (reference.getValue().contains(".") || field.getArrayDimension() > 0
+                || !Set.of("short", "int", "long", "float", "double", "boolean", "char").contains(field.getJavaType()));
+    }
+
+    private Kind fieldKind(SppLocalVar field) {
+        if (field.getArrayDimension() != 0) return Kind.OBJECT;
+        String name = field.getType().getName();
+        if (NumericBinding.isNumeric(name)) return Kind.NUMBER;
+        if (name.equals("boolean")) return Kind.BOOLEAN;
+        if (name.equals("String")) return Kind.STRING;
+        if (name.equals("char")) return Kind.CHAR;
+        if (name.equals("Date") && field.getType().getType() == null) return Kind.DATE;
+        if (field.getType() instanceof SppEnum) return Kind.ENUM;
+        return Kind.OBJECT;
+    }
+
+    /** A filter a[cond]: cond must be a boolean expression over the element's fields. */
+    private void filterPredicate(Kind kind, IExpression condition) {
+        if (kind == Kind.BOOLEAN) return;
+        if (kind == Kind.NUMBER)
+            error("A filter a[...] needs a boolean predicate such as a[status == OPEN].");
+        else if (kind != Kind.UNKNOWN)
+            error("A filter a[...] needs a boolean predicate, found " + kind + " " + condition.getExpr() + ".");
+    }
+
+    private static boolean usesFilterElement(IExpression value) {
+        if (value instanceof CalculationReference reference) return reference.filterReceiver != null;
+        if (value instanceof IOperationExpression operation)
+            return operation.getLeft() != null && usesFilterElement(operation.getLeft())
+                    || operation.getRight() != null && usesFilterElement(operation.getRight());
+        if (value instanceof CalculationFunction function)
+            return function.getArguments().stream().anyMatch(BusinessCalculationValidator::usesFilterElement)
+                    || function.qualifiedReference != null && usesFilterElement(function.qualifiedReference);
+        if (value instanceof ConditionalExpression choice)
+            return usesFilterElement(choice.getCondition()) || usesFilterElement(choice.getWhenTrue()) || usesFilterElement(choice.getWhenFalse());
+        return false;
+    }
+
+    private Kind arrayType(ArrayExpression array) {
+        if (array.member != null && DATE_PROPERTIES.contains(array.member) && !(array.source instanceof Reference)) {
+            Kind source = type(array.source);
+            if (source == Kind.DATE && dimensions(array.source) == 0) {
+                dateOnly("." + array.member);
+                array.dateMember = array.member;
+                array.setReturnType(new SppCompilationUnit(dateProperty(array.member)));
+                array.field = new SppLocalVar(array.getReturnType(), array.member);
+                return fieldKind(array.field);
+            }
+        }
+        if (array.member != null && TEXT_PROPERTIES.contains(array.member) && !(array.source instanceof Reference)) {
+            Kind source = type(array.source);
+            if (source == Kind.STRING && dimensions(array.source) == 0) {
+                textOnly("." + array.member);
+                array.textMember = array.member;
+                array.setReturnType(new SppCompilationUnit("length".equals(array.member) ? "int" : "boolean"));
+                array.field = new SppLocalVar(array.getReturnType(), array.member);
+                return fieldKind(array.field);
+            }
+        }
+        if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
+        type(array.source);
+        if (array.source instanceof ArrayExpression indexed && indexed.index && array.member != null) {
+            // a[i].field: a field of the element at position i
+            if (indexed.getReturnType() instanceof SppClass element && element.getField(array.member) != null) {
+                var field = element.getField(array.member);
+                array.indexedField = true;
+                array.setReturnType(field.getType());
+                array.field = new SppLocalVar(field.getType(), array.member);
+                array.field.setArrayDimension(field.getArrayDimension());
+                return fieldKind(array.field);
+            }
+            error("Unknown field " + array.member + " of the element a[i].");
+            return Kind.UNKNOWN;
+        }
+        if (dimensions(array.source) != 1) {
+            error("Array selection requires a one-dimensional array.");
+            return Kind.UNKNOWN;
+        }
+        if (array.member == null) {
+            array.setReturnType(array.source.getReturnType());
+            filters.push(array);
+            try {
+                Kind kind = type(array.condition);
+                if (kind == Kind.NUMBER && dimensions(array.condition) == 0) {
+                    // an integer expression in the brackets is a position a[i]; a boolean one is a filter
+                    array.index = true;
+                    if (usesFilterElement(array.condition))
+                        error("An index a[i] cannot depend on the element it selects: " + array.condition.getExpr() + ".");
+                    array.field = new SppLocalVar(array.source.getReturnType(), "$sppAt");
+                    return fieldKind(array.field);
+                }
+                filterPredicate(kind, array.condition);
+            } finally { filters.pop(); }
+            return Kind.OBJECT;
+        }
+        if (!COLLECTION_MEMBERS.contains(array.member)) {
+            // projection a.field: an array of the element field's values
+            if (array.source.getReturnType() instanceof SppClass element && element.getField(array.member) != null
+                    && element.getField(array.member).getArrayDimension() == 0 && !array.source.getReturnType().getName().isEmpty()) {
+                var field = element.getField(array.member);
+                array.projection = true;
+                array.setReturnType(field.getType());
+                array.field = new SppLocalVar(field.getType(), array.member);
+                array.field.setArrayDimension(1);
+                return Kind.OBJECT;
+            }
+            error("Unknown array property " + array.member + ". Use first, last, length, exists, empty, sum, min, max, or an element field.");
+            return Kind.UNKNOWN;
+        }
+        if (AGGREGATES.contains(array.member) && !NumericBinding.isNumeric(array.source.getReturnType().getName())) {
+            error(array.member + " needs an array of numbers, for example lines[...].amount." + array.member + ".");
+            return Kind.UNKNOWN;
+        }
+        array.setReturnType(switch (array.member) {
+            case "length" -> new SppCompilationUnit("int");
+            case "exists", "empty" -> new SppCompilationUnit("boolean");
+            case "sum" -> new SppCompilationUnit("decimal");
+            default -> array.source.getReturnType();
+        });
+        array.field = new SppLocalVar(array.getReturnType(), array.member);
+        return fieldKind(array.field);
+    }
+
+    private void validateArrayElement(IExpression array, IExpression element, Kind kind) {
+        if (service.isDeclaredQuantumService()) service.enableQuantumParticipantGraph();
+        if (kind == Kind.NULL || dimensions(element) != 0 || array.getReturnType() == null) {
+            error("Array modification requires one non-null element of the declared type.");
+            return;
+        }
+        var elementType = new SppLocalVar(array.getReturnType(), "$sppElement");
+        if (kind != fieldKind(elementType) || kind == Kind.OBJECT
+                && (element.getReturnType() == null || !element.getReturnType().getName().equals(array.getReturnType().getName())))
+            error("Array modification requires an element of type " + array.getReturnType().getName() + ".");
+    }
+
+    private void checkIterationMutation(CalculationReference target) {
+        if (iterated.stream().anyMatch(sources -> sources.contains(target.getValue())))
+            error("An array cannot be modified during its iteration. [ARRAY_MODIFIED_DURING_ITERATION]");
+    }
+
+    private Set<String> collectionSources(IExpression value) {
+        if (value instanceof ArrayExpression array) return collectionSources(array.source);
+        if (value instanceof Reference reference) return Set.of(reference.getValue());
+        if (value instanceof ConditionalExpression choice) {
+            var sources = new HashSet<>(collectionSources(choice.getWhenTrue()));
+            sources.addAll(collectionSources(choice.getWhenFalse()));
+            return sources;
+        }
+        if (value instanceof IOperationExpression operation && operation.getLeft() == null)
+            return collectionSources(operation.getRight());
+        return Set.of();
+    }
+
+    private int dimensions(IExpression value) {
+        if (value instanceof ArrayExpression array) return (array.member == null && !array.index) || array.projection ? 1 : 0;
+        if (value instanceof OperationExpression operation) {
+            if ("(".equals(operation.getOperation().getOperator())) return dimensions(operation.getRight());
+            return operation.collectionDimension;
+        }
+        if (value instanceof ParticipantConstruction construction) { return construction.isCollection() ? 1 : 0; }
+        if (value instanceof Reference reference) {
+            SppLocalVar field = resolve(reference.getValue()); return field == null ? 0 : field.getArrayDimension();
+        }
+        if (value instanceof CalculationFunction function && Set.of("copy", "append", ".reference").contains(function.getName()) && !function.getArguments().isEmpty()) {
+            return dimensions(function.getArguments().get(0));
+        }
+        if (value instanceof ConditionalExpression conditional) { return dimensions(conditional.getWhenTrue()); }
+        return 0;
+    }
+
+    /** Members of an array that win over an element field of the same name: a.length, a.first, a.exists, a.amount.sum ... */
+    public static final Set<String> COLLECTION_MEMBERS = Set.of("length", "first", "last", "exists", "empty", "sum", "min", "max");
+    static final Set<String> AGGREGATES = Set.of("sum", "min", "max");
+
+    private SppLocalVar resolve(String path) {
+        String[] parts = path.split("\\.");
+        SppLocalVar current = lookupLocal(path);
+        if (current == null) { current = service.getLocalVar(parts[0]); }
+        if (current == null && parts.length == 1) current = service.getBusinessConstant(path);
+        for (int i = 1; i < parts.length && current != null; i++) {
+            if (current.getArrayDimension() == 0 && i == parts.length - 1 && current.getType() != null
+                    && "String".equals(current.getType().getName()) && TEXT_PROPERTIES.contains(parts[i]))
+                return new SppLocalVar(new SppCompilationUnit("length".equals(parts[i]) ? "int" : "boolean"), "$text." + parts[i]);
+            if (current.getArrayDimension() == 0 && i == parts.length - 1 && current.getType() != null
+                    && "Date".equals(current.getType().getName()) && current.getType().getType() == null
+                    && DATE_PROPERTIES.contains(parts[i]))
+                return new SppLocalVar(new SppCompilationUnit(dateProperty(parts[i])), "$date." + parts[i]);
+            if (current.getArrayDimension() == 1 && i == parts.length - 1 && COLLECTION_MEMBERS.contains(parts[i])) {
+                if (AGGREGATES.contains(parts[i]) && !NumericBinding.isNumeric(current.getType().getName())) return null;
+                return new SppLocalVar(switch (parts[i]) {
+                    case "length" -> new SppCompilationUnit("int");
+                    case "exists", "empty" -> new SppCompilationUnit("boolean");
+                    case "sum" -> new SppCompilationUnit("decimal");
+                    default -> current.getType();
+                }, "$collection." + parts[i]);
+            }
+            if (current.getArrayDimension() == 1 && !COLLECTION_MEMBERS.contains(parts[i]) && current.getType() instanceof SppClass element
+                    && !current.getName().startsWith("$project.") && element.getField(parts[i]) != null
+                    && element.getField(parts[i]).getArrayDimension() == 0) {
+                var field = element.getField(parts[i]);
+                var projected = new SppLocalVar(field.getType(), "$project." + parts[i]);
+                projected.setArrayDimension(1);
+                current = projected;
+                continue;
+            }
+            current = current.getArrayDimension() == 0 && current.getType() instanceof SppClass cls ? cls.getField(parts[i]) : null;
+        }
+        return current;
+    }
+    private boolean compatibleParticipants(SppCompilationUnit source, SppCompilationUnit target) {
+        return source.getName().equals(target.getName()) || source instanceof SppClass from && target instanceof SppClass to
+                && (SharedPlayerBinding.resolve(service.getDeclaringDomain(), from, to) != null
+                    || SppRoleMapper.valueMapping(service.getDeclaringDomain(), from, to) != null);
+    }
+
+    private SppRoleMapper takeMapping(IExpression source, SppCompilationUnit target) {
+        return SppRoleMapper.valueMapping(service.getDeclaringDomain(), source.getReturnType(), target);
+    }
+
+    /** x in {A, B, C}: scalar subject, constant elements, one type. Reports once and skips the desugared equality chain on failure. */
+    private boolean checkSet(OperationExpression set) {
+        String where = set.setLocation == null ? "" : set.setLocation + " ";
+        Kind subject = type(set.setSubject);
+        if (dimensions(set.setSubject) != 0 || !Set.of(Kind.NUMBER, Kind.STRING, Kind.CHAR, Kind.ENUM, Kind.BOOLEAN).contains(subject)) {
+            error(where + "in {...} tests a scalar number, String, char, boolean or enum value on the left.");
+            return false;
+        }
+        boolean ok = true;
+        for (IExpression element : set.setElements) {
+            Kind kind = type(element);
+            boolean constant = element instanceof Literal literal && !literal.getValue().equals("null")
+                    || element instanceof EnumValue
+                    || element instanceof CalculationReference reference && reference.field instanceof com.servpp.lang.models.SppConstant;
+            if (!constant) {
+                error(where + "A set element must be a constant (a literal, an enum value or a named constant), found " + element.getExpr() + ".");
+                ok = false;
+                continue;
+            }
+            boolean sameType = kind == subject || subject == Kind.ENUM && kind == Kind.STRING || subject == Kind.CHAR && kind == Kind.STRING
+                    || subject == Kind.ENUM && kind == Kind.ENUM;
+            if (!sameType) {
+                error(where + "Set elements must all have the type of the left side (" + subject + "), found " + kind + " " + element.getExpr() + ".");
+                ok = false;
+            } else if (subject == Kind.ENUM) {
+                validateEnumLiteral(set.setSubject, element);
+            }
+        }
+        return ok;
+    }
+
+    private void validateEnumLiteral(IExpression reference, IExpression value) {
+        if (reference == null || !(reference.getReturnType() instanceof SppEnum enumeration)) { return; }
+        if (value != null && value.getReturnType() instanceof SppEnum other) {
+            if (!enumeration.getName().equals(other.getName())) {
+                error("Enum type mismatch: " + enumeration.getName() + " and " + other.getName());
+            }
+            return;
+        }
+        if (!(value instanceof Literal literal) || !literal.getValue().startsWith("\"")) {
+            if (type(value) == Kind.STRING) { error("Enum values require a declared string literal."); }
+            return;
+        }
+        String text = literal.getValue();
+        String unquoted = text.substring(1, text.length() - 1);
+        if (enumeration.getWireItem(unquoted) == null) {
+            error("Unknown value " + text + " for enum " + enumeration.getName());
+        }
+    }
+    private String locationOf(Reference reference) {
+        return currentTransfer == null || currentTransfer.sourceLocation() == null ? "" : currentTransfer.sourceLocation();
+    }
+    private QuantumTransferStatement currentTransfer;
+    private boolean inTransferAmount;
+    private boolean inLocalInitializer;
+
+    private com.servpp.lang.models.SppPrefab declaredPrefab(String name) {
+        var domain = service.getDeclaringDomain();
+        return domain == null ? null : domain.findPrefab(name);
+    }
+
+    private Kind prefabCall(CalculationFunction function, com.servpp.lang.models.SppPrefab prefab) {
+        String where = function.sourceLocation == null ? "" : function.sourceLocation;
+        if (!inTransferAmount && !inLocalInitializer) {
+            rule(com.servpp.lang.models.SppPrefab.MISUSED, where, "prefab " + function.getName()
+                    + " can be called only in a local initializer or a transfer amount outside of checks");
+            for (IExpression argument : function.getArguments()) type(argument);
+            return Kind.NUMBER;
+        }
+        int expected = prefab.getParameters().size();
+        if (function.getArguments().size() != expected)
+            rule(com.servpp.lang.models.SppPrefab.ARGUMENTS, where, "prefab " + function.getName() + " takes " + expected
+                    + " arguments, not " + function.getArguments().size());
+        for (IExpression argument : function.getArguments()) {
+            if (type(argument) != Kind.NUMBER)
+                rule(PrefabLowering.TYPE_MISMATCH, where, "prefab " + function.getName() + " takes numeric arguments");
+        }
+        return Kind.NUMBER;
+    }
+    private void rule(String rule, String location, String message) {
+        String diagnostic = location + " [" + rule + "] " + message;
+        if ((rule.equals("require-enum") || rule.equals("P0-a"))
+                && "warning".equals(System.getProperty("spp.rule." + rule))) {
+            if (migrationWarnings != null) migrationWarnings.add(diagnostic);
+        } else {
+            error(diagnostic);
+        }
+    }
+    static final Set<String> TEXT_PROPERTIES = Set.of("length", "isDigital");
+    private static final Set<String> TEXT_OPERATORS = Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_AT, com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_SLICE,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_IN);
+
+    private static String textSpelling(String name) {
+        return switch (name) {
+            case "#" -> "#text";
+            case "<i>" -> "s<i>";
+            case "<i:j>" -> "s<i:j>";
+            default -> name.strip();
+        };
+    }
+
+    /** String operators compute in ordinary calculations; quantum transfers and quantum services move amounts only. */
+    private void textOnly(String spelling) {
+        if (inTransferAmount) error("String operator " + spelling + " is not allowed in a quantum transfer amount. Compute the amount in a calculate.");
+        else if (service.isDeclaredQuantumService()) error("String operator " + spelling + " is not allowed in a quantum service. Compute it in a calculate.");
+    }
+
+    private Kind textOperator(CalculationFunction function) {
+        String name = function.getName();
+        textOnly(textSpelling(name));
+        var args = function.getArguments();
+        String where = function.sourceLocation == null ? "" : function.sourceLocation + " ";
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_IN)) {
+            IExpression part = args.get(0), whole = args.get(1);
+            Kind wholeKind = type(whole), partKind = type(part);
+            if (dimensions(whole) == 1) {
+                if (wholeKind != Kind.OBJECT || whole.getReturnType() == null) { error(where + "in requires a String or an array on the right."); return Kind.BOOLEAN; }
+                var element = new SppLocalVar(whole.getReturnType(), "$sppElement");
+                Kind elementKind = fieldKind(element);
+                if (elementKind == Kind.OBJECT) error(where + "in tests membership in arrays of numbers, Strings, chars or enums, not participants.");
+                else if (dimensions(part) != 0 || partKind != elementKind && !(elementKind == Kind.ENUM && partKind == Kind.STRING)
+                        && !(elementKind == Kind.CHAR && partKind == Kind.STRING))
+                    error(where + "in requires a value of the array element type " + whole.getReturnType().getName() + ".");
+                if (elementKind == Kind.ENUM) validateEnumLiteral(new CalculationReferenceView(whole.getReturnType()), part);
+                return Kind.BOOLEAN;
+            }
+            if ((wholeKind != Kind.STRING && wholeKind != Kind.NULL) || (partKind != Kind.STRING && partKind != Kind.NULL) || dimensions(part) != 0)
+                error(where + "in requires two scalar Strings (substring) or a value and an array (membership).");
+            return Kind.BOOLEAN;
+        }
+        Kind text = type(args.get(0));
+        if ((text != Kind.STRING && text != Kind.NULL) || dimensions(args.get(0)) != 0) {
+            error(where + textSpelling(name) + (name.equals("#") ? " converts a scalar String to a number."
+                    : " takes a substring of a scalar String. To compare, write a < b without a following >, or use parentheses."));
+        }
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER)) return Kind.NUMBER;
+        for (int i = 1; i < args.size(); i++) {
+            IExpression bound = args.get(i);
+            if (bound instanceof Literal literal && "null".equals(literal.getValue()) && name.equals("<i:j>")) continue;
+            if (type(bound) != Kind.NUMBER) error(where + textSpelling(name) + " requires numeric indexes.");
+        }
+        function.setReturnType(new SppCompilationUnit("String"));
+        return Kind.STRING;
+    }
+
+    /**
+     * {@code period.months}: the value that a member of an enum with values carries. It is a compile-time table: a
+     * member constant, or the chain {@code period == A ? a : period == B ? b : ...}; a missing (null) value reads as
+     * the enum's null/other member, else the last one. Every emitter renders the chain like hand-written SPP.
+     */
+    private Kind enumValue(CalculationFunction function) {
+        String member = function.getName().substring(com.servpp.lang.general.expr.BusinessCalculationCompiler.ENUM_VALUE.length());
+        var receiver = function.getArguments().get(0);
+        Kind kind = type(receiver);
+        if (kind == Kind.UNKNOWN) return Kind.UNKNOWN;
+        if (kind != Kind.ENUM || dimensions(receiver) != 0 || !(receiver.getReturnType() instanceof SppEnum enumeration)
+                || enumeration.valueField(member) == null) {
+            error("." + member + " is not a field of the receiver; it is a value of an enum with values (Enum Period(int " + member
+                    + ") { ... }), and the receiver is not a single such enum.");
+            return Kind.UNKNOWN;
+        }
+        var field = enumeration.valueField(member);
+        IExpression lowered;
+        if (receiver instanceof EnumValue constant) {
+            lowered = enumLiteral(enumeration.valueOf(constant.item(), member));
+        } else {
+            var items = enumeration.getItems();
+            var fallback = enumeration.getMissingItem() != null ? enumeration.getMissingItem() : items.get(items.size() - 1);
+            lowered = enumLiteral(enumeration.valueOf(fallback, member));
+            for (int i = items.size() - 1; i >= 0; i--) {
+                var item = items.get(i);
+                if (item == fallback && i == items.size() - 1 && fallback != enumeration.getMissingItem()) continue;
+                var equal = new OperationExpression();
+                LogicOperation equality = new LogicOperation();
+                equality.setOperator("==");
+                equality.setType(IOperation.Opers_Type.Double);
+                equal.setOperation(equality);
+                equal.setLeft(receiver);
+                equal.setRight(new EnumValue(enumeration, item));
+                lowered = new ConditionalExpression(equal, enumLiteral(enumeration.valueOf(item, member)), lowered);
+            }
+        }
+        type(lowered);
+        function.lowered = lowered;
+        function.useQualifiedReference = true;
+        function.setReturnType(new SppCompilationUnit(field.type()));
+        return switch (field.type()) {
+            case "boolean" -> Kind.BOOLEAN;
+            case "String" -> Kind.STRING;
+            default -> Kind.NUMBER;
+        };
+    }
+
+    private static IExpression enumLiteral(String text) {
+        var literal = new Literal();
+        literal.setValue(text);
+        return literal;
+    }
+
+    /** Lambda parameter naming the collection member in a per-member quantum bound endpoint. */
+    public static final String BOUND_MEMBER = "$sppMember";
+    static final Set<String> DATE_PROPERTIES = Set.of("year", "month", "day", "dayOfWeek", "dayOfYear", "isLeapYear",
+            "daysInMonth", "monthStart", "monthEnd", "yearStart", "yearEnd");
+    private static final Set<String> DATE_FUNCTIONS = Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_DAYS,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_MONTHS, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_YEARS,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN, com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF,
+            com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID);
+
+    private static String dateProperty(String name) {
+        return switch (name) {
+            case "isLeapYear" -> "boolean";
+            case "monthStart", "monthEnd", "yearStart", "yearEnd" -> "Date";
+            default -> "int";
+        };
+    }
+
+    /** Date operators compute in ordinary calculations; quantum transfers and quantum services move amounts only. */
+    private void dateOnly(String spelling) {
+        if (inTransferAmount) error("Date operator " + spelling + " is not allowed in a quantum transfer amount. Compute the amount in a calculate.");
+        else if (service.isDeclaredQuantumService()) error("Date operator " + spelling + " is not allowed in a quantum service. Compute it in a calculate.");
+    }
+
+    /** {@code n days} (also months, years) and {@code d in [a, b]}. */
+    private Kind dateFunction(CalculationFunction function) {
+        String name = function.getName();
+        String where = function.sourceLocation == null ? "" : function.sourceLocation + " ";
+        var args = function.getArguments();
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_OF)
+                || name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID)) {
+            boolean valid = name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_VALID);
+            dateOnly(valid ? "isDate(y, m, d)" : "Date(...)");
+            if (args.size() == 1) {
+                if (type(args.get(0)) != Kind.STRING || dimensions(args.get(0)) != 0)
+                    error(where + "Date(text) needs an ISO date text, Date(\"2026-12-10\").");
+            } else for (IExpression argument : args)
+                if (type(argument) != Kind.NUMBER || dimensions(argument) != 0)
+                    error(where + (valid ? "isDate" : "Date") + "(y, m, d) needs three numbers.");
+            function.setReturnType(new SppCompilationUnit(valid ? "boolean" : "Date"));
+            return valid ? Kind.BOOLEAN : Kind.DATE;
+        }
+        if (name.equals(com.servpp.lang.general.expr.BusinessCalculationCompiler.DATE_IN)) {
+            dateOnly("in [a, b]");
+            boolean dates = true;
+            for (IExpression argument : args) dates &= type(argument) == Kind.DATE && dimensions(argument) == 0;
+            if (!dates) error(where + "d in [a, b] requires three scalar Date values.");
+            return Kind.BOOLEAN;
+        }
+        String unit = name.substring(1, name.length() - 1);
+        dateOnly("n " + unit + "s");
+        IExpression count = args.get(0);
+        if (type(count) != Kind.NUMBER || dimensions(count) != 0) error(where + "A date quantity needs a number: n " + unit + "s.");
+        else if (count instanceof Literal literal && !literal.getValue().matches("[0-9]+"))
+            error(where + "A date quantity is a whole number of " + unit + "s: " + literal.getValue() + ".");
+        return Kind.QUANTITY;
+    }
+
+    private Kind dateOperation(OperationExpression operation, String operator, Kind left, Kind right) {
+        dateOnly(operator);
+        operation.dateOp = null;
+        if (operation.getLeft() != null) {
+            switch (operator) {
+                case "+", "-" -> {
+                    if (left == Kind.DATE && right == Kind.QUANTITY) {
+                        operation.dateOp = operator.equals("+") ? OperationExpression.DateOp.PLUS : OperationExpression.DateOp.MINUS;
+                        operation.setReturnType(new SppCompilationUnit("Date"));
+                        return Kind.DATE;
+                    }
+                    if (operator.equals("-") && left == Kind.DATE && right == Kind.DATE) {
+                        operation.dateOp = OperationExpression.DateOp.DIFFERENCE;
+                        return Kind.SPAN;
+                    }
+                }
+                case "/" -> {
+                    if (left == Kind.SPAN && right == Kind.QUANTITY) {
+                        operation.dateOp = OperationExpression.DateOp.DIVIDE;
+                        return Kind.NUMBER;
+                    }
+                }
+                case "==", "!=" -> {
+                    if (left == Kind.DATE && (right == Kind.DATE || right == Kind.NULL)
+                            || right == Kind.DATE && left == Kind.NULL) {
+                        operation.dateOp = OperationExpression.DateOp.EQUALITY;
+                        return Kind.BOOLEAN;
+                    }
+                }
+                default -> { }
+            }
+        }
+        error("Operator " + operator + " cannot combine " + left.name().toLowerCase(Locale.ROOT) + " and "
+                + right.name().toLowerCase(Locale.ROOT) + ". Dates support d + n days, d - n months, d - d, (d - d) / 1 day, == != < <= > >=, d in [a, b] and the properties "
+                + "year, month, day, dayOfWeek, dayOfYear, isLeapYear, daysInMonth, monthStart, monthEnd, yearStart, yearEnd.");
+        return Kind.UNKNOWN;
+    }
+
+    /** A typed operand used only to check an enum literal against an enum array's element type. */
+    private static final class CalculationReferenceView extends Reference {
+        CalculationReferenceView(com.servpp.lang.models.SppCompilationUnit type) { setReturnType(type); }
+    }
+
+    private void error(String message) { errors.add("Business calculation " + service.getName() + ": " + message); }
+}

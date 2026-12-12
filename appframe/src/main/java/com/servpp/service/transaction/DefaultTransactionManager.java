@@ -53,6 +53,12 @@ public class DefaultTransactionManager {
         return execution == null ? null : execution.context();
     }
 
+    /** Interim (until S2 passes the open transaction explicitly): undo the running service registers for a rollback of the current execution. */
+    public void onRollback(java.util.function.Consumer<Throwable> undo) {
+        var list = nestedRollback.get();
+        if (list != null) list.add(undo);
+    }
+
     public static TransactionContext getLastContext() {
         return LAST_CONTEXT.get();
     }
@@ -198,7 +204,8 @@ public class DefaultTransactionManager {
                 || !(active.context().getQuantumJournalStore() instanceof JdbcQuantumJournalStore owner)
                 || owner.getDataSource() != store.getDataSource() || !owner.getValueTable().equals(store.getValueTable()))
             return Optional.empty();
-        return QuantumConservationParticipant.pendingValue(active.context(), attributeId, objectId);
+        return com.servpp.service.ngr.QuantumCall.pendingValue(active.context(), attributeId, objectId)
+                .or(() -> QuantumConservationParticipant.pendingValue(active.context(), attributeId, objectId));
     }
 
     private void executeInCurrentScope(Collection<IExecutor> executors, boolean parallelUpdates) {

@@ -105,7 +105,42 @@ public final class NumericJavaRenderer {
         return statement.getJavaStatement();
     }
 
+    /** NGR S1: whether the amount of this transfer reads a balance (the store would evaluate it), so the straight emission cannot take it. */
+    public boolean needsStoreAmount(QuantumTransferStatement transfer) {
+        return QuantumAmountWire.needsStore(transfer.amount(), amountHost());
+    }
+
+    /** NGR S1: a fixed-amount transfer between two positions whose identities the service body resolved up front. */
+    private String straightTransfer(QuantumTransferStatement transfer) {
+        String name = temporary("$sppTransferAmount");
+        var target = new CalculationReference();
+        target.setValue(name);
+        target.field = new SppLocalVar(new SppClass("decimal"), name);
+        target.field.setPhysicalJavaType("java.math.BigDecimal");
+        String[] from = com.servpp.lang.emit.native_.QuantumEmit.endpoint(service, transfer.source().getValue());
+        String[] to = com.servpp.lang.emit.native_.QuantumEmit.endpoint(service, transfer.destination().getValue());
+        var position = service.sourceOf(transfer);
+        String observation = "", record = "";
+        if (position != null) {
+            String tracing = "com.servpp.service.trace.ExecutionTrace";
+            String fromValue = decimal(transfer.source()), toValue = decimal(transfer.destination());
+            observation = "boolean $sppTraceTransfer = " + tracing + ".enabled();\n"
+                    + "var $sppFromBefore = $sppTraceTransfer ? " + fromValue + " : null;\n"
+                    + "var $sppToBefore = $sppTraceTransfer ? " + toValue + " : null;\n";
+            record = "\nif ($sppTraceTransfer) " + tracing + ".transfer(\"" + position.id() + "\", "
+                    + from[0] + " + \"[\" + " + from[1] + " + \"]\", " + to[0] + " + \"[\" + " + to[1] + " + \"]\", " + name
+                    + ", $sppFromBefore, " + fromValue + ", $sppToBefore, " + toValue + ");";
+        }
+        return "{\njava.math.BigDecimal " + name + " = " + decimal(transfer.amount()) + ";\n"
+                + "com.servpp.service.transaction.QuantumConstraintProvider.check("
+                + name + " != null && " + name + ".signum() >= 0, \"QUANTUM_TRANSFER_INVALID_AMOUNT\");\n"
+                + "com.servpp.service.ngr.QuantumCall.requireDistinct(" + from[0] + ", " + from[1] + ", " + to[0] + ", " + to[1] + ");\n"
+                + observation + String.join("\n", transfer.movements(target).stream().map(this::statement).toList())
+                + record + "\n}";
+    }
+
     private String transfer(QuantumTransferStatement transfer) {
+        if (com.servpp.lang.emit.native_.QuantumEmit.straight(service)) return straightTransfer(transfer);
         if (checked()) { if (System.getenv("SPP_NGR_SHAPES") != null) System.err.println("NGRSHAPE " + service.getFuncName() + " CHECKED"); return checkedTransfer(transfer); }
         String name = temporary("$sppTransferAmount");
         var target = new CalculationReference();

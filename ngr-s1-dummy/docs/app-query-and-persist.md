@@ -1,0 +1,206 @@
+# APP repository queries and writes
+
+Section B of the December 2, 2026 APP syntax decision defines these bindings.
+They follow the business and deployment ownership rules in [CORE-1 and EXT-1](../EXTENSION-CONTRACTS.md).
+
+For hosted push configuration, see [Performance keys (hosted push)](reference/app-performance-keys.md).
+
+## Read a participant
+
+```app
+repository account where (id == lookupKey.id) using accounts for update optional findAccount;
+```
+
+`account` and `lookupKey` are parameters in the SPP query signature. An APP
+binding can use an explicit signature name, the default lower-camel type name,
+or the type's declared short name. The bare name `id` on the left is a field on
+the stored result type. The expression on the right supplies its value.
+
+A scalar lookup selects one row. Use `first 1` to select the first of several
+matches in ascending key order. An optional miss leaves the scalar participant
+unidentified. `for update` uses the caller's enlisted transaction. A bounded
+locked read selects candidate keys and rechecks the predicates when it locks
+those rows.
+
+## Read an ordered collection
+
+```app
+repository events where (accountId == account.id and sequence >= cursor.sequence)
+    first 50 using ledger nextEvents;
+
+repository accounts where ((branch, accountNumber) > (cursor.branch, cursor.accountNumber))
+    first 100 using ledger nextAccounts;
+
+repository items where (office in offices) first 250 using stock itemsForOffices;
+
+repository bids where (market == order.market and price >= order.limit)
+    first 256 descending using orderBook for update findBids;
+
+repository codes using referenceData listCodes;
+```
+
+- Use `and` between predicates. Put equality predicates first, followed by
+  one range comparison or one `in` predicate. A range can compare a single
+  column or a tuple of consecutive columns. The columns must cover a leading
+  prefix of a primary key or declared index.
+- `>`, `>=`, `<`, and `<=` return ascending results by default. A range orders by
+  its range columns and then by the primary key. Other queries return primary
+  key order. Add `descending` after `first N` to reverse the range columns.
+  The primary-key tie breaker remains ascending. Descending reads use the same index
+  prefix validation and range diagnostics. `first N` takes a positive integer
+  literal and applies to the ordered result.
+- A column may also be compared with a named `const` of the column's type
+  (`groupCode == HOME`, `sequence >= FIRST`, with `const String HOME = "H";` and
+  `const int FIRST = 2;` in the SPP source) in place of a parameter field. The
+  constant may be a string, a number or a boolean; it is not combined with `in`,
+  and a where-term has no inline literal, so declare a `const`.
+- Supply one-dimensional scalar values to `in`, such as `String[]` for an office
+  code. Blank and duplicate entries are handled before binding. JDBC splits
+  large sets into batches of up to 1000 values and applies the limit after
+  merging the ordered rows.
+- A missing argument, an undeclared blank key, or a set with no usable values
+  returns an empty result without a query. Declared blankable fields
+  canonicalize the forms their key policy accepts before comparing them.
+  [Blankable key parts](blankable-key-parts.md)
+- Use an unfiltered declaration only for a small reference table, such as a set
+  of codes. It fills a collection.
+
+## Bind a query to a query provider
+
+An atomic `query` service whose result is not a stored participant, such as a
+statistics or aggregate view, binds to a query provider instead of a
+repository predicate. The SQL, or whatever the provider runs, lives in the APP
+layer. S++ declares only the contract.
+
+```app
+scope { local {
+    query stats using mybatis "mappers/market.xml#stats" marketStats;
+    query stat  using mybatis "mappers/market.xml#total" marketTotal;
+} }
+```
+
+Syntax: `query <result> using <provider> "<reference>" <service>;`
+
+- `<result>` names the result participant in the service signature, as a
+  repository result does (`stats` for `Stat[]`, `stat` for `Stat`, or a
+  member path). A collection receives a list of rows, a scalar receives at
+  most one row; more than one row is `QUERY_SCALAR_AMBIGUOUS`.
+- `<provider>` is the name of a registered provider. The built-in default for
+  attribute-equality queries stays the `repository` statement above; nothing
+  changes for it.
+- The service must be a local atomic query.
+- Switching provider changes this line and the provider module. The `.spp`
+  source and the generated callers do not change.
+
+### MyBatis provider (`mybatis`)
+
+The reference is `resource#statementId`. The mapper XML is read from the class
+path (put it under `src/main/resources`), then from the file system. Use plain
+MyBatis 3 mapper XML:
+
+```xml
+<mapper namespace="market">
+  <select id="stats" resultType="result">
+    select market, sum(qty) as volume, count(*) as deals from trades
+    <where>
+      <if test="filter.market != null">market = #{filter.market}</if>
+      <if test="filter.from != null">and trade_day &gt;= #{filter.from}</if>
+      <if test="filter.to != null">and trade_day &lt; #{filter.to}</if>
+    </where>
+    group by market order by volume desc
+    limit #{filter.pageSize} offset #{filter.offset}
+  </select>
+</mapper>
+```
+
+- Parameters are the query's inputs by signature parameter name:
+  `#{filter.from}`, `<foreach collection="markets">`. A null input is bound as
+  SQL NULL.
+- `resultType="result"` (or the row class's simple name) is the declared row
+  type of the S++ result. Columns map to properties, and `snake_case` columns
+  map to `camelCase` properties.
+- Optional conditions, date ranges, ordering and pagination use dynamic SQL
+  (`<if>`, `<where>`, `<choose>`, `LIMIT/OFFSET`). Aggregates, `GROUP BY`,
+  `COUNT`, `MIN/MAX`, time-window bucketing and subqueries are plain SQL.
+- The statement runs on the connection of the business transaction when one
+  is open, otherwise on a short-lived connection of the application data
+  source. The provider never commits and has no cache between calls.
+- Enum-typed row properties and input properties are stored by wire code, as
+  the default repository stores them: a generated S++ enum is written as
+  `getValue()` and read back through its decoder, a plain Java enum by its
+  constant name. No mapper configuration is needed.
+- Each statement resolves `resultType="result"` against its own binding: only
+  the statement named in the reference is parsed, so other statements of the
+  same mapper (other row classes, aliases unknown to this binding) do not
+  interfere. One mapper file may hold the statements of several services.
+- A row whose columns are all NULL maps to an instance with default
+  properties (`returnInstanceForEmptyRow`), not to `null`. Null columns leave
+  the property at its default (setters are not called on NULL).
+- A bad reference (`QUERY_REFERENCE`, `QUERY_MAPPER_UNREADABLE`,
+  `QUERY_STATEMENT_UNKNOWN`) fails at the first call.
+
+### Reading a rejection from an APP endpoint
+
+A business rejection of a query or scenario does not throw. The call returns
+normally and the rejection is recorded on the trace. An APP endpoint reads it
+from the capture opened around the call:
+
+```java
+try (var capture = ExecutionTrace.capture()) {
+    var result = service.stats(filter);
+    SppFailure failure = capture.failure();   // null when the call was accepted
+    if (failure != null) return rejected(failure);   // map to the endpoint's error response
+    return ok(result);
+}
+```
+
+Technical failures (bad mapper, SQL error) do throw, as `IllegalArgumentException`
+or `IllegalStateException`; check `capture.failure()` only for business
+rejections.
+
+### Writing another provider
+
+A provider implements `com.servpp.service.query.QueryProvider`:
+
+```java
+public interface QueryProvider {
+    String name();                              // the word after "using"
+    QueryExecutor bind(QueryBinding binding);   // validate reference, prepare executor
+}
+// QueryExecutor: List<?> execute(QueryCall call)
+```
+
+`QueryCall` carries the input participants by name, the declared row type, and
+`withConnection(...)` for providers on the application's JDBC resource. Register
+the provider in `META-INF/services/com.servpp.service.query.QueryProvider` or
+with `QueryProviders.register(...)`. Plain JDBC, jOOQ or a non-SQL store can sit
+behind the same APP line.
+
+The first use is verified by `GeneratedAppQueryBindingTest` (H2, list and
+single row, and a second provider on the same contract) and
+`MybatisQueryProviderPostgresTest` (PostgreSQL 16: `GROUP BY`, optional filter,
+date range, `ORDER BY` with `LIMIT/OFFSET`, subquery, single row; opt in with
+`-Dspp.test.postgres.url=jdbc:postgresql://host:port/db`).
+
+## Write by key
+
+```app
+persist entries insert keys (accountId, sequence) insertEntries;
+persist entry insertIfAbsent keys (accountId, sequence) ensureEntry;
+persist entry update keys (accountId, sequence) compareVersion(entry.version) updateEntry;
+persist entry upsert keys (accountId, sequence) saveEntry;
+persist entries delete keys (accountId, sequence) deleteEntries;
+```
+
+The write applies to each row of the named participant or collection. List
+the key columns explicitly. A version check, business number, or argument
+snapshot names the signature parameter and field, for example
+`snapshot(entry.accountId)` or `number(entry.receiptNumber, "RC")`.
+
+## Retired forms
+
+`argument(index, path)`, `platform(...)`, `singleton(...)`, `persist(operation, target, ...)` and
+`repository(target, ..., result)` no longer parse (A-369). Use `repository <result> where (...)`,
+`persist <participant> <operation> keys (...)` and the participant-named `snapshot(entry.field)`,
+`number(entry.field, "P")` and `compareVersion(entry.version)`. The compiler reports a retired form
+as `SPP_LEGACY_SYNTAX` with the new spelling.

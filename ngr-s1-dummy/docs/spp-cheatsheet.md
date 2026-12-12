@@ -1,0 +1,205 @@
+# S++ 语法速查表 (authoritative syntax cheat sheet)
+
+Updated 2026-12-10 against spp-basic `main` @ c3a9e44 plus the SDK gap fixes 1bfcc666. Every example here was compiled with `spp-basic check` from that commit
+(inside a minimal domain; `Account` etc. stand for your own types). **Anything not on this sheet is unverified: do not guess; grep `docs/`
+or ask.** If a construct here stops compiling, fix this file (`docs/spp-cheatsheet.md`).
+Check: `java -jar sdk-tools/basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar check --source <dir>` (add `--environment <env>` for multi-domain
+sources); `spp-basic explain <CODE>` explains a diagnostic.
+
+## 1. Files and sections
+
+A domain = `.spp` (business) + `.app` (technical mapping) + `.phy` (facilities). Each file starts `domain x;`.
+
+| Construct | Example |
+|---|---|
+| Entity (stored, identity) | `Entity Account short account, accounts { String code; decimal(15,2) balance; }` |
+| Role (fields come from its player when field-less) | `Role Origin short origin;` &nbsp; `Role View { String code; }` |
+| Contract (request / agreement facts) | `Contract Transfer short transfer { long amount; }` |
+| Reference (other domain's entity, read) | `Reference BillingAccount from cardbilling.BillingAccount { String accountId; }` |
+| Enum (`other` once: keeps raw code) | `Enum Rej { NOT_FOUND: "E01", BAD, ODD: other }` |
+| Constant | `const int LIMIT = 10;` `const int NOT_FOUND = -1;` |
+| Check (`require`; never changes facts) | `atomic check present(Account) { require(account, Rej.NOT_FOUND); }` |
+| Calculate (changes in-memory facts) | `atomic calculate bump(Account) { account.balance += 1; }` |
+| Query (bodyless; APP binds it) | `atomic query listA(Account, Account[]);` |
+| Implicit CRUD (every Entity has it; never declare) | `findAccount; insertAccount; updateAccount; deleteAccount;` |
+| Quantum update (only place for `->`) | `quantum update move(Origin, Dest, Transfer) { origin.cash -> dest.cash : transfer.amount; }` |
+| Scenario (front-end entry; orchestration only) | `Scenario pay(Account, Req) { findAccount by Req; identify(account); transaction { updateAccount; } }` |
+| Read-only scenario | `readonly Scenario showAccount(Account, Req) { findAccount by Req; identify(account); }` |
+| Scenario control | `if (req.amount > 0) { present; } else { identify(account); }` `serial { a; b; }`; scenarios are serial by default, only write `Scenario parallel s(..)` (`Scenario serial` is `SPP_LEGACY_SYNTAX`) |
+| Transaction | `transaction { .. }` `transaction REQUIRES_NEW { .. } fail { handler; }` |
+| Roll back from any depth | `present, breakTransaction;` (a failing plain check directly in `transaction {}` already rolls back; wrap it in `serial { }` to leave only a sub-block) |
+| Guarded call | `present { updateAccount; };` |
+| Keyed read | `findAccount by Req;` `findX by A, B.field = CONST;` `findAccount by Account.code = "X";` `unique findAccount by Req else Rej.BAD;` |
+
+Parameters are **types only**: `f(Account, Req)`; the body uses the short name (default lowerCamel type name; arrays add `s`).
+`f(Account a)`, `key Account a` and `f(Account, Account)` are compile errors: model the second participant as a Role (`take Account as Dest;`).
+A scenario that updates needs a `Contract` participant. A scenario cannot loop. Service and type names that differ only in the case of the
+first letter clash (`view` vs `View`).
+
+**A complete minimal domain (all three files compile together):**
+
+```spp
+domain ledger;
+Entity Account { String code; String owner; quantum long cash; quantum long hold; }
+Role Origin short origin;   Role Dest short dest;
+take Account as Origin;     take Account as Dest;
+Contract Transfer short transfer { long amount; }
+quantum update move(Origin, Dest, Transfer) {
+    origin.cash -> dest.cash : transfer.amount;
+    dest.hold -> origin.hold : transfer.amount;      // one debit, many credits = several transfers
+}
+Scenario transferCash(Origin, Dest, Transfer) {
+    transaction { move bounds { origin.cash: [0, null]; dest.hold: [0, null]; }; }
+}
+```
+```app
+domain ledger;
+application basicLedger { environment develop { deploy ledger; transactions { mode: LOCAL; resource: ledgerResource; } } }
+tables entities { table ACCOUNT(Account) { primarykey(Account.code); index byOwner(Account.owner); } }
+transactions { default at resource ledgerResource; }
+scope { local { repository account where (code == account.code) using records findAccount; } }
+play Origin by ledger.Account { code = code; cash = cash; hold = hold; }    // role played by an entity (here, or provider.Entity)
+play Dest by ledger.Account { code = code; cash = cash; hold = hold; }
+```
+```phy
+domain ledger;
+phy { environment develop {
+    repository records { adapter jdbcObjectRepository; config default = true; config appDdlTables = true;
+        config datasourceUrl = "jdbc:h2:mem:l;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; config table = "records"; }
+    backend ledgerDb { adapter localJdbc; at ledgerResource; repository records; quantumStore q;
+        config datasourceUrl = "jdbc:h2:mem:l;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver"; }
+    quantumStore q { adapter jdbcQuantum; config datasourceUrl = "jdbc:h2:mem:l;DB_CLOSE_DELAY=-1"; config driverClassName = "org.h2.Driver";
+        config journalStore = "com.servpp.service.transaction.JdbcQuantumJournalStore"; config journalTable = "journal"; config valueTable = "vals"; }
+} }
+```
+Quantum positions addressed by technical account number (QService): `quantumStore q { attribute Account.cash account Account.code; }` names the business account field; see `docs/quantum-account-numbers.md`.
+A repository where-term may compare a column with a named `const` of the same type instead of a parameter field: `repository rows where (groupCode == HOME and sequence >= FIRST) homeFrom;` with `const String HOME = "H"; const int FIRST = 2;` (String, number or boolean constants; not with `in`; there is no inline literal, declare a `const`).
+Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), never a calculate over found rows:
+`scope { local { query tots using mybatis "mappers/x.xml#totals" totalsFor; } }` (service `atomic query totalsFor(Account, Totals[]);`, `Role Totals short tot, tots {..}`).
+
+## 2. Types and literals
+
+| Type / literal | Notes |
+|---|---|
+| `int long boolean` (numbers: `decimal`) | ints `12`, `1_000`; decimals `0.5`, `3.0` (digits.digits); sign only on a const: `const int N = -1;`. Removed (`SPP_LEGACY_SYNTAX`): `short float double char BigInteger DateTime`, hex/octal/binary/`L`/`1e3`/`.5`/`'a'`, bit operators, `++ --` (write `x += 1`) |
+| `String`, `String(10)`, `"x"` | `BLANK` is the abstract empty text (`x == BLANK`, `x = BLANK`, or `x.isBlank`, which is `x == BLANK`); APP decides padding |
+| `decimal(15,2)`, `decimal(15,0,DOWN)`, `decimal(18,3)` (`BigDecimal` is `SPP_LEGACY_SYNTAX`) | declare scale and rounding on the field/local; plain `a / b` rounds once on assignment (default DOWN, with a warning) |
+| `Date` (no zone), `DateTime` | dates use operators (section 3). Literal `Date("2026-12-10")` or `Date(2026, 12, 10)` (an invalid day is a compile error when constant, `SPP_DATE_INVALID` rejection at run time); `const Date Cutoff = Date("2026-12-31");`; `isDate(y, m, d)` tests parts. Keep a date in a `Date` field: the 8-digit-int helpers `isGregorianDate dateYear dateMonth dateDay dateEpochDay addUtcMonths` are `SPP_LEGACY_SYNTAX` (use `d.year`, `d.month`, `d.day`, `d + n months`) |
+| `quantum long x` / `quantum decimal(16,0) x` | changed only by `->` |
+| `T[]` | arrays of participants, numbers, Strings, enums |
+| Enum member / convert | `Rej.BAD`; `Rej(text)` maps a raw code to a member (unknown code gives the `other` member) |
+| Enum with values | `Enum Period(int months, int days) { MONTHLY(1, 0), WEEKLY(0, 7) }`; `p.months` is that member's value (compile-time table, literals only; every member gives every value) |
+
+## 3. Operators (there is no function library: text, dates and math are operators)
+
+| Group | Forms |
+|---|---|
+| Arithmetic | `+ - * / %` `x ^ 2` (power, right assoc: `2 ^ 3 ^ 2` = 512; `x ^ 0.5` root) `x.ln` `x.abs` `(a - b).abs` `x.sign` `x.floor` `x.ceil` `x.roundDown(n)` `x.roundUp(n)` `x.roundHalfUp(n)` `x.roundHalfEven(n)` `x.clamp(lo, hi)` `e` `min(a, b)` `max(a, b)` `+= -= *= /=`. One receiver = member form; `abs(x)`, `floor(x)`, `roundDown(x, n)`, `x.round(n)`, `\|x\|` are `SPP_LEGACY_SYNTAX` |
+| Compare / logic | `== != < <= > >=` `&& \|\| !` `c ? a : b` `a ~= b` (String, ASCII case ignored) |
+| Membership | `x in arr` (numbers, Strings, enums) `s in t` (substring) `d in [d1, d2]` (**Date only**, inclusive; numbers: `n >= 1 && n <= 5`) |
+| Constant set | `x in {A, B, C}` and `x not in {A, B, C}`: elements are enum values (`Phase.SAVED`), literals or named constants of x's type; mixed types or non-constants are compile errors; emits an equality chain |
+| Array filter | `lines[status == Status.OPEN]`: inside `[]` a bare name is an element field, `==` is the only equality (`=` is an error), the condition must be boolean; a local with the same name as an element field is a compile error |
+| Filter terminals | `.first` `.last` (null when nothing matches) `.exists` `.empty` `.length`; `lines[cond].first.code` is the field of the first match or no value |
+| Projection, aggregates | `lines.amount` (array of the field), `lines[cond].amount.sum` (exact decimal, 0 when empty), `.min` `.max` (no value when empty: guard with `.exists`); array members win over an element field of the same name; every chain is one loop, no intermediate array |
+| String | `s<i>` one char `s<i:j>` i inclusive to j exclusive `s<:j>` `s<i:>` `s.length` `a + b` `s.isDigital` `#s` (text as number) `s.isBlank`; `isAsciiDigits(s)` and `parseUnsignedInteger(s)` are `SPP_LEGACY_SYNTAX` (use `s.isDigital`, `#s`) |
+| Date | `d + 5 days` `d - 2 months` `d + 1 year` `(b - a) / 1 day` (or `month`, `year`) `d.monthEnd` `d.monthStart` `d.yearEnd` `d.daysInMonth` `d.year` `d.month` `d.day` `d.dayOfWeek` `d.isLeapYear` `"on " + d` |
+| Array | `xs.length` `xs += {amount: 5, code: "FEE"}` (new element, other fields default, quantum 0) `xs += x` `xs -= x` `x.copy` (snapshot; `copy(x)` and `append(xs, x)` are `SPP_LEGACY_SYNTAX`) `for (Line l : xs) { }` |
+| Flow in a calculate | `long n = 0;` `Line l = new Line();` `if else while for switch break continue` |
+
+`s<i>` and `s<i:j>` are **String substring operators** (zero-based code points; out of range rejects `SPP_TEXT_RANGE`; strings are not arrays and arrays have
+no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unless guarded by `s.isDigital`. `d + 5` (no unit), `5 days + d`,
+`d += 5 days` are errors. String and date operators are compile errors in quantum amounts.
+**Positional index**: `xs[i]` and `xs[i].f` read the element at position `i` (from 0). The brackets hold a filter when the expression is boolean (`xs[status == OPEN]`) and a position when it is a number (`xs[0]`, `xs[page.at + 1]`); the position cannot use element fields. A position outside the array (or not an integer) rejects `SPP_ARRAY_RANGE`: test `xs.length` first. `xs[i] = v` is not supported.
+
+## 4. Data idioms
+
+| Need | Write | Not |
+|---|---|---|
+| Project a participant | `take Account as View { mapsame; }` then `View v = account;` | `v.code = account.code; v.owner = account.owner;` |
+| Rename / compute while mapping | `take Req as Account { String code = acctCode; }` `take Account as Line { mapsame; debit = dir == DEBIT ? amt : 0.00; }` | hand copies |
+| Capture / restore a scalar | `take Account as Image { mapsame; }` `take Image as Account { mapsame; }` then `image = account;` / `account = image;` | field copies |
+| All source facts + own | `take Funds as Wallet { takeall; quantum long amount; }` | |
+| Append a line | `page.lines += {debit: 1.00};` | `Line l = new Line(); l.debit = 1; page.lines += l;` |
+| Append a projected object | `Line line = account; page.lines += line;` | |
+| One element by key | `Item hit = items[acct == "A"].one;` (exactly one, else rejected; quantum endpoint) `items[acct == "A"].first` `.last` (no value when none) | search loop, `pick` (`SPP_LEGACY_SYNTAX`) |
+| Scenario that only calls one calculate | `Scenario applyPromotion = flatPercentItemTotal;` (same domain, takes the calculate's parameters; still a scenario) | `Scenario s(A, B) { calc; }` wrapper |
+| Keys from other participants | `findAccount by Selection, Pub;` (keys flow through `take`; APP declares the primary key) | setting key fields by hand |
+| Constant key | `findAccount by Selection, Pub.edition = CUR;` | positional keys |
+| Absent / present | `require(!payment, Rej.EXISTS);` `identify(account);` (scenario) | one-line presence checks |
+| Persist | `transaction { insertPayment; updateAccount; deleteAccount; }` | SQL, DB calls |
+| Null / default | `d == null`, `x != null` (also inside a filter: `xs[note != null]`, `xs[due == null]`); dates accept only `==` `!=`; unset `boolean` is `false`; an unset numeric (`long` `int` `BigDecimal`: left out of a request, or a stored row with no value) is `0`, so a field added later reads 0 in old data, and `xs[amount != null]` on a numeric is always true; a list left out of a request (also a list inside a list element) is an empty list, never null: `for`, filters and `.length` just see no elements | |
+| Call a calculate per element | `for (Item i : cart.items) { priceItem(i); }` (a call without an argument list binds only the caller's own parameters, by type; a loop variable is not a parameter, so pass it) | `priceItem;` inside the loop (`Calculation participant binding missing or ambiguous`) |
+| Total over two list levels | `for (Item i : cart.items) { cart.fees += i.details[kind == Kind.FEE].total.sum; }` (a projection reads a scalar field of a one-level array; `cart.items.details[..]` through an array-valued field is not supported) | `cart.items.details[kind == Kind.FEE].total.sum` |
+| Rejection code | `require(c, Rej.BAD)` or an enum value `require(c, req.code)` | `require(c, "BAD")` (rejected) |
+
+## 5. Quantum
+
+- `a -> b : x` is the **only** way to change a quantum field; `=`, `+=`, `++` on one is a compile error (`P0-a`).
+- `->` is legal **only inside a `quantum update`**: not in a calculate (`QUANTUM_TRANSFER_IN_CALCULATE`), not in a scenario (syntax error). A calculate computes
+  the amounts into facts; the quantum update moves them; the scenario calls it inside `transaction { }`.
+- Multi-leg = several transfers, one per line (see the domain above). There is no multi-leg syntax.
+- **One update is one command; every read sees the positions as they were when it started.** A quantum amount that reads a quantum field (`dest.cash -> origin.hold : dest.cash`) reads the value the position held when the update began, whatever the statement order: an earlier transfer of the same update does not change what a later one reads (by design, so the whole update nets as one atomic group and bounds are checked once on the net result; the store evaluates it in its locked step). To act on the result of a transfer, read it after the update, in the scenario or a later update.
+- Every debited position needs a call-site bound: `bounds { origin.cash: [0, null]; }` (`[null, null]` = unlimited), else `SPP_QUANTUM_BOUND_REQUIRED`.
+- Two positions of one entity = two Roles of it. The same endpoint on both sides is an error; different fields of one object are fine (`origin.cash -> origin.hold`).
+- Collections: `quantum update moveSlip(Slip, Giving[], Receiving[]) { for (SlipLine l : slip.lines) { Giving s = givings[owner == slip.giver && kind == l.kind].one; Receiving t = receivings[owner == slip.taker && kind == l.kind].one; s.pieces -> t.pieces : l.units; } }`
+  with APP `scope { local { quantum resource(ledgerResource, Slot.pieces) moveSlip; } }` (`take Slot as Giving; take Slot as Receiving;`).
+- **Across domains** (one shared quantum store): the provider domain owns the position. The consumer declares a field-less role and plays it in APP, then
+  finds it and uses its fields as endpoints, so one update moves both domains' quanta and is conservation-checked as a whole:
+  SPP `Role CardBalance; take Payment as CardBalance { mapsame; }` `findCardBalance by Payment;` &nbsp; APP `play CardBalance by cardledger.CardBalance { accountId = accountId; fees = fees; }`
+  (verified in spp-credit-card: `check --source src --environment testing`, 12 domains, 77 scenarios).
+- **Rollback and reversal (冲正)**: no undo log, no two-phase. On failure the runtime reverses the executed transfers. A *business* reversal is its own
+  quantum update with the arrows flipped: `quantum update payBack(Origin, Dest, Transfer) { dest.cash -> origin.cash : transfer.amount; }`.
+
+## 5b. Native tests (`.spptest`)
+
+- `domain d; application app;` then `test "name" scenario s { request { x = { f = 1 } } expect accepted; }`. A plain domain test requests scenarios of its own domain only.
+- **Journey across domains**: when the application deploys several domains, one test may `request other.scenario { .. }` for any domain of that deployment; cross-domain
+  calls then run for real (a `fake other.query returns { .. }` still wins for the call it names), and `expect Entity "key".field == v` reads entities of any domain.
+  A domain not deployed in the test's application is refused (`is outside the test domain`).
+- A played role (`play R by Entity { .. }`) takes codes only for the enum fields it maps; unmapped uncoded enums of the player stay with the player.
+- A same-domain played role may use the built-in `update<Role>` (insert and delete stay refused): the mapped facts are written back to the player's own row in the same transaction, other player facts are kept. Errors: the play must map the player's primary key; a scenario may not also update or delete that player (two writes to one row). Mapped enums need codes. Cross-domain plays stay read-only; Spring/TS have no APP plays.
+
+## 6. Service call rules (compiler-enforced)
+
+- Only the front end calls scenarios; a scenario never calls a scenario (`Scenario b cannot call Scenario a`); no helper scenarios.
+- A scenario calls atomic services. Atomic services never call each other **except calculate calls calculate** (a check calling a calculate is `[service-call]`).
+- No query inside a loop (`[data-access]`) and no loop in a scenario: read the set with an array query, loop in a calculate.
+- No bare DB operation, in-domain or cross-domain: all reads/writes go through the owning domain's atomic service or implicit CRUD.
+- `require` belongs in `atomic check`; a calculate may not `require`. A quantum update takes only `check(expr)` on a quantum attribute (`check(origin.cash >= 0);`), not `require`.
+- Aggregates are queries (section 1). Serial numbers, packed-code slicing and display text belong to APP/PHY, not SPP.
+
+## 7. Reserved words and rejected names
+
+Keywords are contextual: every keyword (`domain const Enum Entity Reference Role Contract from business String short take as takeall mapsame Scenario serial parallel atomic quantum query check calculate update insert delete require if else while for switch case default break continue new transaction REQUIRED REQUIRES_NEW NESTED identify bounds other boolean char DateTime int long float double decimal BigDecimal BigInteger`) is a legal field, local, member (`x.update`), enum value and argument name. A keyword still starts a declaration or statement, and keeps its meaning in a type position (`int x;`), so a type or service cannot be named after one.
+Still reserved: `null true false` (literals), and a field named `class`/`Class` (its Java accessor `getClass()` would override `Object.getClass()`). Also contextual: `in by first last pick unique fail self readonly ordered retire prefab when and play day days month months year years Date length abs ln sign key`.
+Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limit order group user value select table` and similar SQL words are fine as field names.
+`id`, `version` and any name ending `Id`/`ID` (also `rowKey rowId requestId recordId`) without a business meaning give the warning `SPP_TECHNICAL_FIELD_NAME`; the build continues. Give one to silence it:
+`business("Transaction number from the channel") String transactionId;`. Technical identity and versions belong in APP/PHY.
+
+## 8. Common mistakes: do instead
+
+| Wrong | Right |
+|---|---|
+| "S++ has no substring" | `s<i>`, `s<i:j>`, `s<:j>`, `s<i:>`, `s.length` |
+| "`s<i:j>` is an array slice" | String operator; arrays have no slice |
+| `substring(s,1,3)`, `s.size()`, `Math.pow(a,b)` | `s<1:3>`, `s.length`, `a ^ b` |
+| field-by-field copy between participants | `take ... { mapsame; }` and `View v = account;` |
+| `Line l = new Line(); ..; xs += l` for a literal line | `xs += {f: v};` |
+| `a -> b : x` in a calculate or a scenario | put it in a `quantum update` |
+| `account.cash += 5;` / `= 5;` | `a.cash -> b.cash : 5;` |
+| scenario calls scenario; check/update calls a service | one scenario composes atomics; only calculate calls calculate |
+| query in a loop; loop or `while` in a scenario | array query in the scenario, loop in a calculate |
+| `f(Account a)`, `f(Account, Account)` | `f(Account)`; second one = second Role |
+| `require(c, "text")` | `require(c, Rej.CODE)` |
+| `pick xs by k = v`, `pick first/last ..` | `xs[k == v].one` `.first` `.last` |
+| `TypeName.field` (`Account.balance`) for a participant | the short name: `account.balance` (`SPP_LEGACY_SYNTAX`) |
+| `n in [1, 5]` for numbers | `n >= 1 && n <= 5` |
+| `String transactionId;`, `int version;` (warning) | `business("..") String transactionId;` or move to APP/PHY |
+| scenario `view` next to `Role View` | names differing only in first-letter case clash: rename |
+| aggregate as calculate over found rows | `atomic query` + APP `query .. using mybatis` |
+
+## 9. Coming soon (NOT YET AVAILABLE; do not write until this box is removed)
+
+State at the A-369 part 4b branch. Not yet in this branch (part 4a): Date literals, App.g4 legacy forms, encoding builtins, enums with values, `s.isBlank`.
+
+A-369 done so far: `.one` terminator and no `pick`, `Scenario name = calculate;` alias, participants only by short name, positional `xs[i]`, `Scenario` serial default, `quantum update`, decimal-only type, member math, `+=` append, UPPER_SNAKE enum members (compiler rejects PascalCase members), filter `==` only (`[a = b]` is `SPP_LEGACY_SYNTAX`), minimal literals, no bit operators/`++`/`--`. Keywords used as names (A-367) are never flagged.

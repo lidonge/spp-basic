@@ -12,7 +12,7 @@ public final class QuantumParticipantResults {
     private static QuantumParticipantResults of(TransactionContext context) {
         return context.getOrCreateAttribute(QuantumParticipantResults.class.getName(), QuantumParticipantResults::new);
     }
-    static void register(TransactionContext context, Object participant, String property,
+    public static void register(TransactionContext context, Object participant, String property,
                          String attribute, String identity, Consumer<BigDecimal> writer) {
         if (participant == null) return;
         of(context).destinations.computeIfAbsent(participant, ignored -> new LinkedHashMap<>())

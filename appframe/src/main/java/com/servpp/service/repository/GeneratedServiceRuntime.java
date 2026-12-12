@@ -271,6 +271,11 @@ public class GeneratedServiceRuntime {
     }
 
     private Service decorateQuantumRoleIdentities(Service service) {
+        com.servpp.service.ngr.QuantumCall.bindPerformerLookup((type, id) -> {
+            boolean lock = DefaultTransactionManager.getInstance().getQuantumAccessAdapter().locksRepositoryRows();
+            if (getRepository() instanceof JdbcObjectRepository jdbc && jdbc.versionedRowExists(type, id, lock)) return true;
+            return lock ? getSnapshotStore().findForUpdate(type, id).isPresent() : getSnapshotStore().find(type, id).isPresent();
+        });
         // Generated scenario handlers are classes; quantum identities belong to atomic operations.
         if (!(service instanceof TransactionalService) || service instanceof Scenario) {
             return service;

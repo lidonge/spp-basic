@@ -479,6 +479,25 @@ public class SppService extends SppClass{
 
     public boolean hasMappedQuantumEndpoints() { return !quantumEndpoints.isEmpty(); }
 
+    /** NGR S1: a mapped provider endpoint of a logical quantum attribute (read-only view for the emitter). */
+    public record QuantumEndpointView(String attributeId, List<String> keyPaths, Map<String, String> codeTableExpressions) { }
+
+    /** NGR S1: the mapped provider endpoints of {@code logicalAttribute}, or null when it is not played. */
+    public List<QuantumEndpointView> quantumEndpointViews(String logicalAttribute) {
+        var endpoints = quantumEndpoints.get(logicalAttribute);
+        if (endpoints == null) return null;
+        List<QuantumEndpointView> views = new ArrayList<>();
+        for (var endpoint : endpoints) {
+            Map<String, String> tables = new LinkedHashMap<>();
+            endpoint.codeTables().forEach((path, binding) -> tables.put(path, binding.expression()));
+            views.add(new QuantumEndpointView(endpoint.attributeId(), endpoint.keyPaths(), tables));
+        }
+        return views;
+    }
+
+    /** NGR S1: the declared business account field of a position ({@code attribute X.q account X.f;}), or null. */
+    public String quantumAccountKey(String attributeId) { return declaredQuantumAccountKey(attributeId); }
+
     boolean hasCanonicalQuantumEndpoint(String logicalAttribute) {
         return quantumEndpoints.containsKey(logicalAttribute);
     }
@@ -683,6 +702,7 @@ public class SppService extends SppClass{
     }
 
     public String getPushdownTransferCompletion() {
+        if (com.servpp.lang.emit.native_.QuantumEmit.straight(this)) return com.servpp.lang.emit.native_.QuantumEmit.epilogue(this);
         return pushdownReadLimit > 0 && usesBoundTransferEndpoints() ? "        $sppTransfers.apply();" : "";
     }
 
@@ -703,7 +723,8 @@ public class SppService extends SppClass{
 
     public String getQuantumExecutionRequirementStatement() {
         return declaredQuantumService
-                ? "        com.servpp.service.transaction.SourceTransactionBoundary.requireQuantumExecution();"
+                ? "        com.servpp.service.transaction.SourceTransactionBoundary.requireQuantumExecution();\n"
+                    + com.servpp.lang.emit.native_.QuantumEmit.prologue(this)
                 : "";
     }
 
@@ -844,7 +865,7 @@ public class SppService extends SppClass{
         }).distinct().map(id -> "\"" + id + "\"").collect(Collectors.joining(", ")));
         method.append(");\n");
         method.append("    }\n\n");
-        if (!transferPaths.isEmpty()) {
+        if (!transferPaths.isEmpty() && !com.servpp.lang.emit.native_.QuantumEmit.straight(this)) {
             method.append("    @Override public boolean hasQuantumTransfers() { return true; }\n\n");
         }
         method.append(quantumConstraintMethod());
@@ -866,6 +887,7 @@ public class SppService extends SppClass{
     }
 
     public String getQuantumConservationParticipantMethod() {
+        if (com.servpp.lang.emit.native_.QuantumEmit.straight(this)) return com.servpp.lang.emit.native_.QuantumEmit.members(this);
         if (System.getProperty("spp.ngr.shapes") != null || System.getenv("SPP_NGR_SHAPES") != null) {
             var shape = new StringBuilder("NGRSHAPE ").append(getDeclaringDomain() == null ? "?" : getDeclaringDomain().getName()).append('.').append(getFuncName());
             if (quantumParticipantGraph) shape.append(" GRAPH");

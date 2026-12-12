@@ -93,7 +93,7 @@ public final class QuantumInvocationBounds {
         return decimal(left).compareTo(decimal(right));
     }
     /** Codec used by the existing decimal conservation ledger, not a universal SPP number type. */
-    static BigDecimal decimal(Object number) {
+    public static BigDecimal decimal(Object number) {
         if (number == null) return null;
         if (number instanceof BigDecimal value) return value;
         if (number instanceof BigInteger value) return new BigDecimal(value);
