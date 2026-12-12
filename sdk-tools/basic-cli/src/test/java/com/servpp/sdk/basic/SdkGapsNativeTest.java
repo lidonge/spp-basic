@@ -69,13 +69,12 @@ public class SdkGapsNativeTest {
         return source;
     }
 
-    /** Spring and TypeScript have no APP role provider plays at all, so a played-role update cannot slip through them. */
-    @Test public void springRefusesAPlayedRoleAndSoItsUpdate() throws Exception {
-        var failure = assertThrows(com.servpp.sdk.CompilationException.class, () -> Main.run(new String[]{"build", "--target",
-                "spring-mybatis", "--source", playSource().toString(), "--out",
-                temporary.getRoot().toPath().resolve("spring-play").toString(), "--package", "ex.gaps", "--group-id", "ex",
-                "--environment", "testing"}));
-        assertTrue(failure.getMessage(), failure.getMessage().contains("does not support APP role provider play Peer"));
+    /** Spring supports APP role provider plays (cross-domain reads and the built-in update of the played role). */
+    @Test public void springAcceptsAPlayedRoleAndItsUpdate() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("spring-play");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", playSource().toString(), "--out",
+                output.toString(), "--package", "ex.gaps", "--group-id", "ex", "--environment", "testing"});
+        assertTrue(Files.isDirectory(output.resolve("src/main/java")));
     }
 
     /** A played role shows part of its player's row: TypeScript reads the whole row and writes back only the mapped facts. */
