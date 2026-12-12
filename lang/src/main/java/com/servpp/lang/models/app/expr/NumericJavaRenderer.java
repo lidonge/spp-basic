@@ -106,7 +106,7 @@ public final class NumericJavaRenderer {
     }
 
     private String transfer(QuantumTransferStatement transfer) {
-        if (checked()) return checkedTransfer(transfer);
+        if (checked()) { if (System.getenv("SPP_NGR_SHAPES") != null) System.err.println("NGRSHAPE " + service.getFuncName() + " CHECKED"); return checkedTransfer(transfer); }
         String name = temporary("$sppTransferAmount");
         var target = new CalculationReference();
         target.setValue(name);
@@ -117,6 +117,7 @@ public final class NumericJavaRenderer {
         if (!service.usesQuantumParticipantGraph() && QuantumAmountWire.needsStore(transfer.amount(), host)) {
             // The amount reads a balance: the store that holds the positions evaluates it in its locked step.
             var lowered = QuantumAmountWire.lower(transfer.amount(), host);
+            if (System.getenv("SPP_NGR_SHAPES") != null) System.err.println("NGRSHAPE " + service.getFuncName() + " AMOUNTEXPR");
             amount = "com.servpp.service.transaction.QuantumTransferExecution.amount(\"" + lowered.expression() + "\", "
                     + endpointArguments(transfer.source()) + ", " + endpointArguments(transfer.destination())
                     + ", new Object[] {" + String.join(", ", lowered.operands()) + "}, new Object[] {"

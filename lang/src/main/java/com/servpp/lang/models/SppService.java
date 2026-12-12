@@ -866,6 +866,21 @@ public class SppService extends SppClass{
     }
 
     public String getQuantumConservationParticipantMethod() {
+        if (System.getProperty("spp.ngr.shapes") != null || System.getenv("SPP_NGR_SHAPES") != null) {
+            var shape = new StringBuilder("NGRSHAPE ").append(getDeclaringDomain() == null ? "?" : getDeclaringDomain().getName()).append('.').append(getFuncName());
+            if (quantumParticipantGraph) shape.append(" GRAPH");
+            if (usesBoundTransferEndpoints()) shape.append(" AGG");
+            for (var a : getQuantumServiceAttributes()) {
+                if (a.getArgumentIndex() < 0) { shape.append(" CREATED"); continue; }
+                var local = serviceBody.getSppLocalVarList().get(a.getArgumentIndex());
+                boolean coll = local.isParticipantCollection();
+                var eps = a.getPropertyName().contains(".") ? null : quantumEndpoints.get(a.getAttributeId());
+                shape.append(coll ? " COLL" : " SC").append(eps != null ? "+PLAY" + eps.size() : "")
+                     .append(a.getPropertyName().contains(".") ? "+PATH" : "")
+                     .append(declaredQuantumAccountKey(a.getAttributeId()) != null ? "+ACCT" : "");
+            }
+            System.err.println(shape);
+        }
         if (quantumParticipantGraph)
             return "    @Override public TransactionParticipant getTransactionParticipant() {\n"
                     + "        return new QuantumConservationParticipant(getTransactionResourceId()).conserveParticipantGraph().trackGraphWrites()\n"
