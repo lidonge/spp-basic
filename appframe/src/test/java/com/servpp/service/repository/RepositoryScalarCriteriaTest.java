@@ -29,7 +29,7 @@ public class RepositoryScalarCriteriaTest {
         p.setProperty("table.ACCOUNTS.column.email.type","VARCHAR");p.setProperty("table.ACCOUNTS.column.name.type","VARCHAR");
         p.setProperty("table.ACCOUNTS.roleStorage.enabled","true");p.setProperty("table.ACCOUNTS.roleStorage.independent","true");
         var catalog=AppDdlCatalog.fromProperties(p);new JdbcAppDdlSchemaManager(source).ensureTables(catalog);
-        return new JdbcObjectRepository(new JdbcObjectSnapshotStore(source,value->json.valueToTree(value).toString()),json).useAppDdlCatalog(catalog);
+        return new TestRepository(new JdbcObjectSnapshotStore(source,value->json.valueToTree(value).toString()),json).useAppDdlCatalog(catalog);
     }
     private void transaction(Runnable action) {
         DeclaredTransactionContext.execute(TransactionMode.LOCAL,()->{try{JdbcTransactionScope.execute(source,c->{action.run();return null;});}catch(java.sql.SQLException failure){throw new IllegalStateException(failure);}});

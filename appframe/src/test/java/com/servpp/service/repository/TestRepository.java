@@ -1,0 +1,81 @@
+package com.servpp.service.repository;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.servpp.service.runtime.AppDdlCatalog;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Test-only repository: stands in for the generated per-entity tables with tables built from an ad hoc APP catalog, so
+ * the repository algorithms can be exercised without running the generator. The facts are read by name from the model.
+ */
+public final class TestRepository extends JdbcObjectRepository {
+    public TestRepository(JdbcObjectSnapshotStore store, ObjectMapper mapper) { super(store, mapper); }
+
+    @Override public JdbcObjectRepository useAppDdlCatalog(AppDdlCatalog catalog) {
+        super.useAppDdlCatalog(catalog);
+        if (catalog != null) {
+            var tables = new ArrayList<TableOps>();
+            for (var table : catalog.tables()) tables.add(new CatalogTable(table, catalog.roleStorage().get(table.businessType()), catalog));
+            useTables(tables);
+        }
+        return this;
+    }
+
+    private static final class CatalogTable extends TableOps {
+        private final AppDdlCatalog.Table table;
+        private final String[] columns, types, normalized, keys, platformKeys;
+        private final boolean[] objectBacked, json;
+        private final Role role;
+        private final Owner[] owners;
+
+        CatalogTable(AppDdlCatalog.Table table, AppDdlCatalog.RoleStorage storage, AppDdlCatalog catalog) {
+            this.table = table;
+            var cols = new ArrayList<>(table.columns());
+            if (storage != null && storage.performerTable().isBlank()) for (var performer : storage.performers()) {
+                String column = JdbcRoleRelationshipStore.column(performer.slot());
+                if (cols.stream().noneMatch(existing -> existing.name().equals(column)))
+                    cols.add(new AppDdlCatalog.Column(column, "CLOB", 0, 0, true, false));
+            }
+            columns = cols.stream().map(AppDdlCatalog.Column::name).toArray(String[]::new);
+            types = cols.stream().map(AppDdlCatalog.Column::type).toArray(String[]::new);
+            normalized = java.util.Arrays.stream(columns).map(name -> name.replace("_", "").toLowerCase(java.util.Locale.ROOT)).toArray(String[]::new);
+            objectBacked = new boolean[cols.size()];
+            json = new boolean[cols.size()];
+            for (int i = 0; i < cols.size(); i++) { objectBacked[i] = cols.get(i).objectBacked(); json[i] = cols.get(i).json(table); }
+            keys = table.primaryKeys().toArray(String[]::new);
+            platformKeys = table.primaryKeys().size() == 1 ? table.platformPrimaryKeys().toArray(String[]::new) : new String[0];
+            role = storage == null ? null : new Role(storage.type(), storage.primaryKey(), storage.independent(), storage.performerTable(),
+                    storage.performers().stream().map(AppDdlCatalog.Performer::slot).toList());
+            var found = new ArrayList<Owner>();
+            for (var other : catalog.roleStorage().values()) if (other.independent()) found.add(new Owner(other.type(), other.primaryKey()));
+            owners = found.toArray(Owner[]::new);
+        }
+
+        @Override public String businessType() { return table.businessType(); }
+        @Override public String name() { return table.name(); }
+        @Override public boolean versioned() { return table.versioned(); }
+        @Override protected String[] columns() { return columns; }
+        @Override protected String[] types() { return types; }
+        @Override protected boolean[] objectBacked() { return objectBacked; }
+        @Override protected boolean[] json() { return json; }
+        @Override protected String[] keys() { return keys; }
+        @Override protected String[] platformKeys() { return platformKeys; }
+        @Override protected Role role() { return role; }
+        @Override protected Owner[] owners() { return owners; }
+        @Override protected String[] normalizedColumns() { return normalized; }
+        @Override protected Object read(Object model, int column) {
+            if (model instanceof Map<?, ?> facts) return factOf(facts, columns[column]);
+            for (String key : platformKeys) if (key.equals(columns[column])) {
+                var identity = RepositoryParticipantSnapshots.objectIdentity(model, table.businessType());
+                if (identity.isPresent()) return identity.get();
+            }
+            return factOf(factsOf(model), columns[column]);
+        }
+        @Override protected void write(Object model, int column, Object value) { }
+        @Override public Object create() { throw new UnsupportedOperationException(); }
+        @Override public Class<?> modelClass() { return Void.class; }
+    }
+}

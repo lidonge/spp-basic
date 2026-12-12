@@ -57,7 +57,7 @@ public class RepositoryPredicateQueryTest {
                     + "('B', 1, 3, 'b1'), ('', 1, 4, 'blank')");
         }
         var mapper = new ObjectMapper();
-        return new JdbcObjectRepository(new JdbcObjectSnapshotStore(source, row -> mapper.valueToTree(row).toString()),
+        return new TestRepository(new JdbcObjectSnapshotStore(source, row -> mapper.valueToTree(row).toString()),
                 mapper).useAppDdlCatalog(catalog);
     }
 

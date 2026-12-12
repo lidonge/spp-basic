@@ -28,7 +28,7 @@ public class OptionalRepositoryQueryTest {
             JdbcDataSource dataSource=new JdbcDataSource();dataSource.setURL("jdbc:h2:mem:optional_"+UUID.randomUUID()+";DB_CLOSE_DELAY=-1");
             ObjectMapper mapper=new ObjectMapper();
             JdbcObjectSnapshotStore store=new JdbcObjectSnapshotStore(dataSource,value->{try{return mapper.writeValueAsString(value);}catch(Exception e){throw new IllegalStateException(e);}});
-            ObjectRepository repository=jdbc?new JdbcObjectRepository(store,mapper):new JsonObjectSnapshotRepository(store,mapper);
+            ObjectRepository repository=jdbc?new TestRepository(store,mapper):new JsonObjectSnapshotRepository(store,mapper);
             var rule=new RepositoryHydratingServiceProxy.HydrationRule("querySnapshot",0,"SnapshotObject","id","snapshotObject");
             Service optional=RepositoryHydratingServiceProxy.decorate(new EnvelopeQuery(),repository,List.of(rule.asOptional()));
             MutableSnapshotObject key=new MutableSnapshotObject();key.id="a";
@@ -51,7 +51,7 @@ public class OptionalRepositoryQueryTest {
                 try { return mapper.writeValueAsString(value); }
                 catch (Exception e) { throw new IllegalStateException(e); }
             });
-            ObjectRepository repository = jdbc ? new JdbcObjectRepository(store, mapper) : new JsonObjectSnapshotRepository(store, mapper);
+            ObjectRepository repository = jdbc ? new TestRepository(store, mapper) : new JsonObjectSnapshotRepository(store, mapper);
             var rule = new RepositoryHydratingServiceProxy.HydrationRule("querySnapshot", 0, "SnapshotObject", "id", "snapshotObject").asOptional();
             Service service = RepositoryHydratingServiceProxy.decorate(new EnvelopeQuery(), repository, List.of(rule));
             MutableSnapshotObject key = new MutableSnapshotObject(); key.id = "a";

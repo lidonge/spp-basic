@@ -370,4 +370,7 @@ public final class RepoEmit {
         }
         method.append(")");
     }
+
+    /** The generated class of the stored form of an APP table (generator and runtime agree on this name). */
+    public static String tableClassName(String businessType) { return businessType + "Table"; }
 }

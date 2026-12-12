@@ -27,7 +27,7 @@ public class JdbcOrdinaryRevisionTest {
             try { return mapper.writeValueAsString(value); }
             catch (java.io.IOException failure) { throw new IllegalStateException(failure); }
         });
-        var repository = new JdbcObjectRepository(store, mapper);
+        var repository = new TestRepository(store, mapper);
         RepositoryParticipantSnapshots.execute(() -> {
             write(dataSource, () -> repository.insert("Facts", "one", new Facts("initial")));
             Facts stale = repository.require("Facts", "one", Facts.class);
@@ -47,7 +47,7 @@ public class JdbcOrdinaryRevisionTest {
     @Test public void anUnqueriedParticipantCannotDisableDefaultOptimisticProtection() {
         var dataSource = new JdbcDataSource();
         dataSource.setURL("jdbc:h2:mem:no_revision_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1");
-        var repository = new JdbcObjectRepository(new JdbcObjectSnapshotStore(dataSource, ignored -> "{}"), new ObjectMapper());
+        var repository = new TestRepository(new JdbcObjectSnapshotStore(dataSource, ignored -> "{}"), new ObjectMapper());
         RepositoryParticipantSnapshots.execute(() -> {
             var failure = assertThrows(IllegalStateException.class,
                     () -> write(dataSource, () -> repository.updateFromRead("Facts", "one", new Facts("unqueried"))));
@@ -65,7 +65,7 @@ public class JdbcOrdinaryRevisionTest {
         var catalog = com.servpp.service.runtime.AppDdlCatalog.fromProperties(properties);
         assertTrue(catalog.propertyTracking());
         assertFalse(catalog.optimisticConcurrency());
-        var repository = new JdbcObjectRepository(store, mapper).useAppDdlCatalog(catalog);
+        var repository = new TestRepository(store, mapper).useAppDdlCatalog(catalog);
         RepositoryParticipantSnapshots.execute(() -> {
             write(dataSource, () -> repository.insert("Facts", "one", new Facts("initial")));
             Facts stale = repository.require("Facts", "one", Facts.class);

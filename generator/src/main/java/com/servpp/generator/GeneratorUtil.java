@@ -555,7 +555,11 @@ public class GeneratorUtil {
         openApiGenerator.createPushGroupProjection(sppDomain, javaGenRoot);
         openApiGenerator.createPhysicalRuntimeProperties(sppDomain, javaGenRoot,
                 physicalProfile, physicalSourceFileNames);
-        openApiGenerator.createAppDdlProperties(ddlGenerator, javaGenRoot);
+        File appDdl = openApiGenerator.createAppDdlProperties(ddlGenerator, javaGenRoot);
+        try (var catalogInput = new java.io.FileInputStream(appDdl)) {
+            RepositoryTableGenerator.generate(sppDomain, ddlGenerator,
+                    com.servpp.service.runtime.AppDdlCatalog.fromProperties(catalogInput), javaGenRoot, basePackage);
+        }
         openApiGenerator.createRoleParticipantProperties(sppDomain, javaGenRoot);
         openApiGenerator.createAppSemanticMigrationProperties(sppDomain, javaGenRoot);
     }
