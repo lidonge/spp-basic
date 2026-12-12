@@ -12,8 +12,8 @@ public class BankDepositHttpTest {
     @Test public void appHttpBoundaryProjectsHeadersAndGuardsRepeatedUiRequests() throws Exception {
         try (var demo = new BankDepositTestSupport()) {
             BankDepositTransactionTest.open(demo);
-            Properties catalog = new Properties();
-            try (var input = getClass().getResourceAsStream("/META-INF/spp/domains/bankdeposit/web.properties")) { catalog.load(input); }
+            var application = new com.servpp.bankdeposit.generated.BankDepositApplication(
+                    new com.servpp.bankdeposit.generated.BankDepositApplication.DataSources(), demo.runtime::deploy);
             var previousStore = com.servpp.service.idempotency.BusinessIdempotencyManager.requestStore();
             boolean coordinated = com.servpp.service.idempotency.BusinessIdempotencyManager.isAvailable();
             // This HTTP test verifies APP's five-second business-key window, independently
@@ -21,8 +21,8 @@ public class BankDepositHttpTest {
             if (coordinated) demo.runtime.getPhysicalRuntime().setRequestStore(
                     new com.servpp.service.idempotency.InMemoryBusinessIdempotencyStore(
                             java.time.Clock.fixed(java.time.Instant.parse("2026-10-01T00:00:00Z"),java.time.ZoneOffset.UTC)));
-            try (var server = new com.servpp.service.runtime.GeneratedWebServer(catalog,demo.mapper,new InetSocketAddress("127.0.0.1",0))) {
-                server.start(); com.servpp.service.runtime.DomainServiceRouter.markReady();
+            try (var server = new com.servpp.service.runtime.HttpRouteServer(application.routes(),demo.mapper,new InetSocketAddress("127.0.0.1",0))) {
+                server.start(); server.markReady();
                 var client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
                 var home = client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+server.port()+"/"))
                         .GET().build(),HttpResponse.BodyHandlers.ofString());

@@ -28,9 +28,11 @@ public class CompilerKeysGuardTest {
     private static final Pattern VARIABLE = Pattern.compile("(?:getProperty|getenv|getBoolean|getInteger|getLong)\\((\\w+)\\)");
     /**
      * Reads by variable that are not compiler switches: {@code ${name:default}} placeholders in PHY values (the name is the
-     * user's own, SppDomain), and the forwarding of the registered {@code spp.lint.*} family to the worker JVM (LocalCompiler).
+     * user's own, SppDomain; read at run time by the generated application class, AppWiringEmit), and the forwarding of
+     * the registered {@code spp.lint.*} family to the worker JVM (LocalCompiler).
      */
-    private static final java.util.Set<String> FORWARDED = java.util.Set.of("SppDomain.java:propertyName", "LocalCompiler.java:key");
+    private static final java.util.Set<String> FORWARDED = java.util.Set.of("SppDomain.java:propertyName", "LocalCompiler.java:key",
+            "AppWiringEmit.java:key");
 
     private static String variable(String line) {
         Matcher m = VARIABLE.matcher(line);
