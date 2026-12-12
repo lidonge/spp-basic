@@ -36,6 +36,11 @@ public final class ExactNumbers {
         return dividend.divide(divisor, places, mode);
     }
 
+    /** An unset BigDecimal field reads 0 (typed fast path, no instanceof chain). */
+    public static BigDecimal decimal(BigDecimal value) {
+        return value == null ? BigDecimal.ZERO : value;
+    }
+
     /** A numeric with no value (an unset field) is zero, as a null field counts as 0 in a sum. */
     public static BigDecimal decimal(Number value) {
         if (value == null) { return BigDecimal.ZERO; }

@@ -745,7 +745,7 @@ public final class NumericJavaRenderer {
                 if (adapter != null) {
                     return adapterCall(adapter) + ".compare(" + adapted(left, adapter) + ", " + adapted(right, adapter) + ") " + operator + " 0";
                 }
-                return "(" + decimal(left) + ").compareTo(" + decimal(right) + ") " + operator + " 0";
+                return "(" + operand(left) + ").compareTo(" + operand(right) + ") " + operator + " 0";
             }
             if (numeric(operation)) { return decimal(operation); }
             if ("(".equals(operator)) { return "(" + expression(right) + ")"; }
@@ -910,7 +910,21 @@ public final class NumericJavaRenderer {
         return decimal(left);
     }
 
+    /** A number read as an operand of arithmetic or a comparison: an unset BigDecimal field reads 0. */
+    private String operand(IExpression expression) {
+        operand = true;
+        try { return decimal(expression); } finally { operand = false; }
+    }
+
+    private boolean operand;
+
     private String decimal(IExpression expression) {
+        boolean asOperand = operand;
+        operand = false;
+        try { return decimalOf(expression, asOperand); } finally { operand = asOperand; }
+    }
+
+    private String decimalOf(IExpression expression, boolean operand) {
         if (!numeric(expression)) { throw new IllegalArgumentException("PHY numeric operand must be a number."); }
         if (expression instanceof ArrayExpression array) {
             return NUMBERS + ".decimal(" + arraySelection(array) + ")";
@@ -920,7 +934,8 @@ public final class NumericJavaRenderer {
             var field = resolve(reference);
             if (field.getNumericAdapter() != null) return adapterDecimal(value, field.getNumericAdapter());
             String decimal = "java.math.BigDecimal".equals(field.getJavaType())
-                    ? "(" + value + ")" : NUMBERS + ".decimal(" + value + ")";
+                    ? (operand ? NUMBERS + ".decimal(" + value + ")" : "(" + value + ")") // an unset field reads 0 as an operand, a plain copy keeps null
+                    : NUMBERS + ".decimal(" + value + ")";
             return checked() ? checkedStorage(decimal, field) : decimal;
         }
         if (expression instanceof Literal literal) {
@@ -936,12 +951,12 @@ public final class NumericJavaRenderer {
         String operator = operation.getOperation().getOperator();
         if (operation instanceof OperationExpression date && date.dateOp == OperationExpression.DateOp.DIVIDE)
             return "java.math.BigDecimal.valueOf(" + dateOperation(date) + ")";
-        if ("(".equals(operator)) { return "(" + decimal(operation.getRight()) + ")"; }
+        if ("(".equals(operator)) { return "(" + (operand ? operand(operation.getRight()) : decimal(operation.getRight())) + ")"; }
         if (operation.getLeft() == null && ("+".equals(operator) || "-".equals(operator))) {
-            String value = decimal(operation.getRight());
+            String value = operand ? operand(operation.getRight()) : decimal(operation.getRight());
             return "-".equals(operator) ? "(" + value + ").negate()" : value;
         }
-        return arithmetic(operator, decimal(operation.getLeft()), decimal(operation.getRight()));
+        return arithmetic(operator, operand(operation.getLeft()), operand(operation.getRight()));
     }
 
     private String arithmetic(String operator, String left, String right) {
@@ -1010,7 +1025,7 @@ public final class NumericJavaRenderer {
                 : integralRepresentation(target.getJavaType()) ? target.getDeclaredNumericScale() : null;
         if (scale == null) return null;
         String mode = "java.math.RoundingMode." + (declaredMode == null ? "DOWN" : declaredMode.name());
-        return NUMBERS + ".divideRounded(" + decimal(division.getLeft()) + ", " + decimal(division.getRight()) + ", " + scale + ", " + mode + ")";
+        return NUMBERS + ".divideRounded(" + operand(division.getLeft()) + ", " + operand(division.getRight()) + ", " + scale + ", " + mode + ")";
     }
 
     private String assignmentValue(String value, String adapter, SppLocalVar target) {
