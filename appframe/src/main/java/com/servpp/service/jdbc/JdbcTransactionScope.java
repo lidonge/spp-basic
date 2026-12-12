@@ -8,6 +8,8 @@ import java.util.Optional;
 
 import javax.sql.DataSource;
 
+import com.servpp.service.ngr.LocalTx;
+
 public final class JdbcTransactionScope {
     private static final ThreadLocal<Map<Connection, java.util.List<Runnable>>> AFTER_COMMIT =
             ThreadLocal.withInitial(IdentityHashMap::new);
@@ -144,81 +146,46 @@ public final class JdbcTransactionScope {
         }
     }
 
+    /** Runs {@code work} on the thread's connection of {@code dataSource}, else in a {@link LocalTx} of its own. */
     public static <T> T execute(DataSource dataSource, JdbcWork<T> work) throws SQLException {
         Optional<Connection> current = currentConnection(dataSource);
         if (current.isPresent()) {
             return work.execute(current.get());
         }
+        LocalTx tx = LocalTx.begin(dataSource);
+        T result;
+        try {
+            result = work.execute(tx.connection());
+            tx.commit();
+        } catch (SQLException | RuntimeException | Error failure) {
+            tx.fail(failure);
+            tx.close();
+            throw failure;
+        }
+        tx.close();
+        return result;
+    }
+
+    /** A new connection may join the thread only outside a savepoint scope (nested blocks reuse the open ones). */
+    public static void requireNewResourceAllowed() {
         if (NESTED_RESOURCES.get() != null)
             throw new IllegalStateException("TRANSACTION_NESTED_NEW_RESOURCE_UNSUPPORTED");
-        var baselines = com.servpp.service.repository.RepositoryParticipantSnapshots.checkpoint();
-        Connection connection = dataSource.getConnection();
-        boolean autoCommit = true, transactionReady = false, bound = false, commitAttempted = false;
-        Throwable primary = null;
-        var outcome = com.servpp.service.transaction.TransactionOutcomes.Outcome.UNREPORTED;
+    }
+
+    /** Publishes the connection a {@link LocalTx} owns as this thread's connection of {@code dataSource}. */
+    public static void bind(DataSource dataSource, Connection connection) {
         Map<DataSource, Connection> scope = CURRENT.get();
-        try {
-            autoCommit = connection.getAutoCommit();
-            connection.setAutoCommit(false); transactionReady = true;
-            if (scope == null) { scope = new IdentityHashMap<>(); CURRENT.set(scope); }
-            scope.put(dataSource, connection); bound = true;
-            T result = work.execute(connection);
-            com.servpp.service.runtime.ExampleJdbcFaults.beforeCommit(connection);
-            commitAttempted = true;
-            com.servpp.service.runtime.ExampleJdbcFaults.commit(connection);
-            outcome = com.servpp.service.transaction.TransactionOutcomes.Outcome.COMMITTED;
-            // Repository reads and technical request bookkeeping also use JDBC scopes.
-            // Only commits inside a declared business transaction are request-stage evidence.
-            if (com.servpp.service.transaction.DeclaredTransactionContext.currentMode() != null)
-                com.servpp.service.transaction.ScenarioCommitEvidence.committed();
-            com.servpp.service.runtime.ExampleJdbcFaults.afterCommit(connection);
-            return result;
-        } catch (SQLException | RuntimeException | Error failure) {
-            primary = failure;
-            if (transactionReady && outcome != com.servpp.service.transaction.TransactionOutcomes.Outcome.COMMITTED) {
-                outcome = com.servpp.service.transaction.TransactionOutcomes.Outcome.UNKNOWN;
-                try {
-                    connection.rollback();
-                    if (!commitAttempted) outcome = com.servpp.service.transaction.TransactionOutcomes.Outcome.ROLLED_BACK;
-                } catch (SQLException | RuntimeException | Error rollbackFailure) {
-                    if (rollbackFailure != failure) failure.addSuppressed(rollbackFailure);
-                }
-            }
-            if (outcome != com.servpp.service.transaction.TransactionOutcomes.Outcome.COMMITTED)
-                com.servpp.service.repository.RepositoryParticipantSnapshots.restore(baselines);
-            com.servpp.service.transaction.TransactionOutcomes.record(failure, outcome);
-            throw failure;
-        } finally {
-            if (bound) { scope.remove(dataSource); if (scope.isEmpty()) CURRENT.remove(); }
-            Throwable cleanup = null;
-            if (transactionReady) {
-                try { connection.setAutoCommit(autoCommit); }
-                catch (SQLException | RuntimeException | Error failure) { cleanup = failure; }
-            }
-            try { connection.close(); }
-            catch (SQLException | RuntimeException | Error failure) { if(cleanup==null) cleanup=failure; else if(cleanup!=failure) cleanup.addSuppressed(failure); }
-            com.servpp.service.transaction.TransactionOutcomes.recordResource(dataSource, outcome);
-            var followUps = AFTER_COMMIT.get().remove(connection);
-            if (AFTER_COMMIT.get().isEmpty()) AFTER_COMMIT.remove();
-            if (outcome == com.servpp.service.transaction.TransactionOutcomes.Outcome.COMMITTED && followUps != null) {
-                for (Runnable followUp : followUps) {
-                    try { followUp.run(); }
-                    catch (RuntimeException | Error failure) {
-                        if (cleanup == null) cleanup = failure;
-                        else if (cleanup != failure) cleanup.addSuppressed(failure);
-                    }
-                }
-            }
-            if (cleanup != null) {
-                if (primary != null) { if(primary!=cleanup) primary.addSuppressed(cleanup); }
-                else {
-                    com.servpp.service.transaction.TransactionOutcomes.record(cleanup, outcome);
-                    if (cleanup instanceof SQLException sql) throw sql;
-                    if (cleanup instanceof RuntimeException runtime) throw runtime;
-                    throw (Error) cleanup;
-                }
-            }
-        }
+        if (scope == null) { scope = new IdentityHashMap<>(); CURRENT.set(scope); }
+        scope.put(dataSource, connection);
+    }
+
+    /** Withdraws it again; returns the follow-ups registered on it (run by the owner only after a commit). */
+    public static java.util.List<Runnable> unbind(DataSource dataSource, Connection connection) {
+        Map<DataSource, Connection> scope = CURRENT.get();
+        if (scope != null) { scope.remove(dataSource); if (scope.isEmpty()) CURRENT.remove(); }
+        var followUps = AFTER_COMMIT.get().remove(connection);
+        if (AFTER_COMMIT.get().isEmpty()) AFTER_COMMIT.remove();
+        return followUps;
     }
 
     @FunctionalInterface
