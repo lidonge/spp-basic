@@ -345,7 +345,7 @@ final class RepoWriteEmit {
     /** Before the body: the bound repository, and the baseline of every versioned write. */
     static String preparation(SppService self) {
         restart();
-        var j = new StringBuilder("        var $sppRepo = " + RW + ".open(this.$sppRepositorySupplier);\n");
+        var j = new StringBuilder("        var $sppRepo = " + RW + ".open(this.$sppRepositorySupplier, $sppTx);\n");
         for (Rule rule : rules(self)) {
             var version = rule.version();
             if (version == null) continue;

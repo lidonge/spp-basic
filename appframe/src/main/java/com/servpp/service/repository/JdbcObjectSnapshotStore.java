@@ -271,9 +271,28 @@ public class JdbcObjectSnapshotStore {
         }
     }
 
-    public void insert(String objectType, String objectId, Object value) {
+    /** The write checks of a caller that hands in its transaction's connection. */
+    public static void verifyWriteTransaction(Connection connection) {
+        if (com.servpp.service.transaction.DeclaredTransactionContext.currentMode() == null)
+            throw new IllegalStateException("PERSISTENCE_REQUIRES_DECLARED_TRANSACTION");
+        if (connection == null) throw new IllegalStateException("PERSISTENCE_REPOSITORY_NOT_ENLISTED");
+    }
+
+    private Connection enlisted() {
         verifyWriteTransaction();
-        Connection connection = JdbcTransactionScope.currentConnection(dataSource).orElseThrow();
+        return JdbcTransactionScope.currentConnection(dataSource).orElseThrow();
+    }
+
+    public void insert(String objectType, String objectId, Object value) { insert(enlisted(), objectType, objectId, value); }
+    public boolean insertIfAbsent(String objectType, String objectId, Object value) { return insertIfAbsent(enlisted(), objectType, objectId, value); }
+    public ObjectSnapshot delete(String objectType, String objectId) { return delete(enlisted(), objectType, objectId); }
+    public void update(String objectType, String objectId, Object value, String versionPath, Object expectedVersion) {
+        update(enlisted(), objectType, objectId, value, versionPath, expectedVersion);
+    }
+    public Optional<ObjectSnapshot> findForUpdate(String objectType, String objectId) { return findForUpdate(enlisted(), objectType, objectId); }
+
+    public void insert(Connection connection, String objectType, String objectId, Object value) {
+        verifyWriteTransaction(connection);
         try (PreparedStatement statement = connection.prepareStatement(insertOneSql)) {
             statement.setString(1, objectType);
             statement.setString(2, objectId);
@@ -290,13 +309,12 @@ public class JdbcObjectSnapshotStore {
     }
 
     /** The surrounding declared transaction owns commit; a duplicate only restores this statement. */
-    public boolean insertIfAbsent(String objectType, String objectId, Object value) {
-        verifyWriteTransaction();
-        Connection connection=JdbcTransactionScope.currentConnection(dataSource).orElseThrow();
+    public boolean insertIfAbsent(Connection connection, String objectType, String objectId, Object value) {
+        verifyWriteTransaction(connection);
         try {
             java.sql.Savepoint point=connection.setSavepoint();
             try {
-                insert(objectType,objectId,value);
+                insert(connection,objectType,objectId,value);
                 connection.releaseSavepoint(point);
                 return true;
             } catch (IllegalStateException failure) {
@@ -309,9 +327,8 @@ public class JdbcObjectSnapshotStore {
     }
 
     /** Strict deletion joins the declared connection and returns the locked original for physical mirrors. */
-    public ObjectSnapshot delete(String objectType, String objectId) {
-        verifyWriteTransaction();
-        Connection connection = JdbcTransactionScope.currentConnection(dataSource).orElseThrow();
+    public ObjectSnapshot delete(Connection connection, String objectType, String objectId) {
+        verifyWriteTransaction(connection);
         try {
             ObjectSnapshot original;
             try (PreparedStatement lock = connection.prepareStatement(selectOneSql + " FOR UPDATE")) {
@@ -331,10 +348,9 @@ public class JdbcObjectSnapshotStore {
         }
     }
 
-    public void update(String objectType, String objectId, Object value,
+    public void update(Connection connection, String objectType, String objectId, Object value,
                        String versionPath, Object expectedVersion) {
-        verifyWriteTransaction();
-        Connection connection = JdbcTransactionScope.currentConnection(dataSource).orElseThrow();
+        verifyWriteTransaction(connection);
         try {
             try (PreparedStatement lock = connection.prepareStatement(selectOneSql + " FOR UPDATE")) {
                 lock.setString(1, objectType); lock.setString(2, objectId);
@@ -367,11 +383,10 @@ public class JdbcObjectSnapshotStore {
     }
 
     /** Atomic optimistic update: the condition belongs to the write, not a separate read. */
-    public String updateRevision(String objectType, String objectId, Object value, String expectedRevision) {
-        verifyWriteTransaction();
+    public String updateRevision(Connection connection, String objectType, String objectId, Object value, String expectedRevision) {
+        verifyWriteTransaction(connection);
         if (expectedRevision == null) throw new IllegalStateException("PERSISTENCE_READ_REVISION_REQUIRED");
         String next = UUID.randomUUID().toString();
-        Connection connection = JdbcTransactionScope.currentConnection(dataSource).orElseThrow();
         try (PreparedStatement update = connection.prepareStatement("update " + tableName
                 + " set payload_json=?, updated_at=?, revision_token=?"
                 + " where object_type=? and object_id=? and revision_token=?")) {
@@ -515,26 +530,25 @@ public class JdbcObjectSnapshotStore {
 
     public Optional<ObjectSnapshot> find(String objectType, String objectId) {
         try {
-            return JdbcTransactionScope.execute(dataSource, connection -> {
-                try (PreparedStatement statement = connection.prepareStatement(selectOneSql)) {
-                    statement.setString(1, objectType);
-                    statement.setString(2, objectId);
-                    try (ResultSet resultSet = statement.executeQuery()) {
-                        if (!resultSet.next()) {
-                            return Optional.empty();
-                        }
-                        return Optional.of(readSnapshot(resultSet));
-                    }
-                }
-            });
+            return JdbcTransactionScope.execute(dataSource, connection -> find(connection, objectType, objectId));
         } catch (SQLException e) {
             throw new IllegalStateException("Cannot query object snapshot " + objectType + ":" + objectId, e);
         }
     }
 
-    public Optional<ObjectSnapshot> findForUpdate(String objectType, String objectId) {
-        verifyWriteTransaction();
-        Connection connection = JdbcTransactionScope.currentConnection(dataSource).orElseThrow();
+    /** The snapshot of one object, read on the caller's connection. */
+    public Optional<ObjectSnapshot> find(Connection connection, String objectType, String objectId) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(selectOneSql)) {
+            statement.setString(1, objectType);
+            statement.setString(2, objectId);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                return resultSet.next() ? Optional.of(readSnapshot(resultSet)) : Optional.empty();
+            }
+        }
+    }
+
+    public Optional<ObjectSnapshot> findForUpdate(Connection connection, String objectType, String objectId) {
+        verifyWriteTransaction(connection);
         try (PreparedStatement statement = connection.prepareStatement(selectOneSql + " FOR UPDATE")) {
             statement.setString(1, objectType);
             statement.setString(2, objectId);
@@ -756,7 +770,7 @@ public class JdbcObjectSnapshotStore {
         }
     }
 
-    private void save(Connection connection, String objectType, String objectId, Object value) throws SQLException {
+    void save(Connection connection, String objectType, String objectId, Object value) throws SQLException {
         String payloadJson = serializer.apply(value);
         Timestamp updatedAt = Timestamp.from(Instant.now());
         String revision = UUID.randomUUID().toString();

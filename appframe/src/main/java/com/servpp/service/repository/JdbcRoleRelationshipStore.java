@@ -2,34 +2,31 @@ package com.servpp.service.repository;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.servpp.service.jdbc.JdbcTransactionScope;
 import com.servpp.service.runtime.AppDdlCatalog;
 import com.servpp.service.runtime.RoleIdentityContext;
-import javax.sql.DataSource;
 import java.sql.*;
 import java.util.*;
 
 /** APP-owned role identity links; performer business facts are never written here. */
 public final class JdbcRoleRelationshipStore {
-    private final DataSource source;
     private final AppDdlCatalog catalog;
     private final ObjectMapper mapper;
     private final java.util.function.Function<AppDdlCatalog.Performer, Object> performers;
 
     /** {@code performers} creates an empty performer of a business type (the generated table's {@code create()}). */
-    public JdbcRoleRelationshipStore(DataSource source, AppDdlCatalog catalog, ObjectMapper mapper,
+    public JdbcRoleRelationshipStore(AppDdlCatalog catalog, ObjectMapper mapper,
                                      java.util.function.Function<AppDdlCatalog.Performer, Object> performers) {
         this.performers = performers;
-        this.source = source; this.catalog = catalog; this.mapper = mapper;
+        this.catalog = catalog; this.mapper = mapper;
     }
 
     public static String column(String performer) { return "spp_performer_" + performer; }
 
-    public void save(String type, String identity, Object value) {
+    /** Writes the role links of {@code value} on the caller's transaction connection. */
+    public void save(Connection connection, String type, String identity, Object value) {
         var role = catalog.roleStorage().get(type);
         if (role == null) return;
-        Connection connection = JdbcTransactionScope.currentConnection(source)
-                .orElseThrow(() -> new IllegalStateException("ROLE_STORAGE_NOT_ENLISTED"));
+        if (connection == null) throw new IllegalStateException("ROLE_STORAGE_NOT_ENLISTED");
         var actors = RoleIdentityContext.performers(value,type).orElse(List.of());
         Map<AppDdlCatalog.Performer,Map<String,Object>> links = new LinkedHashMap<>();
         for (var performer : role.performers()) {
@@ -51,7 +48,7 @@ public final class JdbcRoleRelationshipStore {
             throw new IllegalStateException("ROLE_PERFORMER_VARIANT_INVALID: " + type + " " + present);
         // A complete replacement prevents inactive alternatives from surviving a change of performer.
         if (!role.variants().isEmpty()) {
-            if (!role.performerTable().isBlank()) delete(type,identity);
+            if (!role.performerTable().isBlank()) delete(connection,type,identity);
             else try (PreparedStatement clear = connection.prepareStatement("update " + role.table() + " set "
                     + role.performers().stream().map(actor -> column(actor.slot()) + "=null").collect(java.util.stream.Collectors.joining(","))
                     + " where " + role.primaryKey() + "=?")) {
@@ -82,11 +79,12 @@ public final class JdbcRoleRelationshipStore {
         }
     }
 
-    public void load(String type, String identity, Object target) {
+    /** Attaches the stored performers of a role, read on the caller's connection. */
+    public void load(Connection connection, String type, String identity, Object target) {
         var role = catalog.roleStorage().get(type);
         if (role == null) return;
         try {
-            JdbcTransactionScope.execute(source,connection -> {
+            {
                 List<Object> actors = new ArrayList<>();
                 for (var performer : role.performers()) {
                     String sql = role.performerTable().isBlank()
@@ -101,8 +99,7 @@ public final class JdbcRoleRelationshipStore {
                     }
                 }
                 RoleIdentityContext.attachPerformers(target,role.type(),actors.toArray());
-                return null;
-            });
+            }
         } catch (SQLException failure) { throw new IllegalStateException("ROLE_RELATIONSHIP_READ_FAILED",failure); }
     }
 
@@ -137,11 +134,10 @@ public final class JdbcRoleRelationshipStore {
         }
     }
 
-    public void delete(String type, String identity) {
+    public void delete(Connection connection, String type, String identity) {
         var role = catalog.roleStorage().get(type);
         if (role == null || role.performerTable().isBlank()) return;
-        Connection connection = JdbcTransactionScope.currentConnection(source)
-                .orElseThrow(() -> new IllegalStateException("ROLE_STORAGE_NOT_ENLISTED"));
+        if (connection == null) throw new IllegalStateException("ROLE_STORAGE_NOT_ENLISTED");
         try (PreparedStatement statement = connection.prepareStatement("delete from " + role.performerTable() + " where role_type=? and role_id=?")) {
             statement.setString(1,type); statement.setString(2,identity); statement.executeUpdate();
         } catch (SQLException failure) { throw new IllegalStateException("ROLE_RELATIONSHIP_DELETE_FAILED",failure); }
