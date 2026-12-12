@@ -23,8 +23,9 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | b1cca1b8, f9aa4588 | s3-final (55adfb77: services hand in their tables, repo-tables.list and TableRegistry.load gone, snapshot privacy assertion) + s1-prefab 9e1d6855 (catalogs.txt always written); epyc gate 20/0/3, no workarounds | -8 |
 | e2a74783 | S2 (ngr/s2 702f24d8): scenario blocks as `ScenarioTx.run($sppPlanN, ...)` / `ScenarioStages.run`, 6 transaction strategies and straight/* deleted | -781 |
 | dc4d53a8 | s3-predicates (97906044): generated query SQL + typed binders; epyc gate (heavy.sh) 20/0/3 on S2 + predicates | -100 |
+| 77bd8f76 | s3-writes (be39d330): typed write methods per table, rule-driven write session deleted; conflicts with S2 resolved (footprint in ScenarioTx.writtenRows); epyc gate (heavy.sh) 20/0/3 | -180 |
 
-Pending order (checklist in extension-points.md section 5): s3-writes, S2 LocalTx follow-up, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
+Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up, final S7 deletion together with S6's TCC/remote classes, then the spp-basic main merge (after the
 release freeze).
 
 ## How a merge is done
@@ -58,5 +59,5 @@ overwrote each other's appframe.
   never bypass heavy.sh or raise its -n. Two epyc checkouts: `~/sppj/work/ngr-gate-main` and the worktree
   `/ssd/sppj/work/ngr-gate-main2`. Never move a checkout while a gate (running or queued) points at it; a queued heavy
   job builds whatever the checkout holds when its slot frees.
-* Next: ngr/s3-writes (owner afa65de720ed41c3f), then the final S7 deletion with S6's TCC/remote classes (owner aa77c0d947936f6a1),
+* Next: the final S7 deletion with S6's TCC/remote classes (owner aa77c0d947936f6a1),
   S2 LocalTx follow-up; spp-basic main merge after the freeze.
