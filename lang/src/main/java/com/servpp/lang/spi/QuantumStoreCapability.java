@@ -25,6 +25,9 @@ public interface QuantumStoreCapability {
      */
     default String quantumSystem() { return null; }
 
+    /** Whether this store commits independently and needs SAGA compensation for managed transactions. */
+    default boolean requiresSaga() { return false; }
+
     /**
      * The coordinator identity the stores of one cross-domain transfer must share (for example
      * {@code dtm|http://dtm:36789/api/dtmsvr}); null when the configuration does not name one.

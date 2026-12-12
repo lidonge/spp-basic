@@ -26,6 +26,9 @@ public interface QuantumStoreAdapterFactory {
      */
     default String quantumSystem() { return null; }
 
+    /** Whether this store commits independently and needs SAGA compensation for managed transactions. */
+    default boolean requiresSaga() { return false; }
+
     /** The coordinator identity the stores of one cross-domain transfer must share; null when not configured. */
     default String coordinatorIdentity(Map<String, String> configuration) { return null; }
 
