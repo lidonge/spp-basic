@@ -230,6 +230,8 @@ public class QuantumLoopRuntimeTest {
     @Test public void aLegBelowItsBoundRollsBackEveryLeg() throws Exception { run("bound"); }
     @Test public void aLegThatOverdrawsIsRepaidByALaterLegWhenTheNetResultHolds() throws Exception { run("repay"); }
     @Test public void aPositionKeyedTwiceInOneCollectionIsRejected() throws Exception { run("duplicate"); }
+    /** Giver and taker are the same owner: A|X is a member of both collections, so the command is rejected. */
+    @Test public void aPositionInTwoCollectionsIsRejectedAsDuplicated() throws Exception { run("twoCollections"); }
     @Test public void twoMembersOfOnePlayerCollectionTransferInALoop() throws Exception { run("within"); }
     @Test public void oppositeTransfersLockInOneOrderAndNeverDeadlock() throws Exception { run("concurrent"); }
 
@@ -301,6 +303,14 @@ public class QuantumLoopRuntimeTest {
                 }
                 case "duplicate" -> {
                     try { call(runtime, mapper, "transferDuplicate", "A", "B", rows("X", 4, "X", 3)); fail("one position keyed twice"); }
+                    catch (RuntimeException rejected) {
+                        assertTrue(rejected.toString(), rejected.toString().contains("QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED"));
+                    }
+                    expect(observer, 10, 5, 0, 0);
+                    assertEquals(0, observer.findAll().size());
+                }
+                case "twoCollections" -> {
+                    try { call(runtime, mapper, "transfer", "A", "A", rows("X", 4)); fail("one position in two collections"); }
                     catch (RuntimeException rejected) {
                         assertTrue(rejected.toString(), rejected.toString().contains("QUANTUM_COLLECTION_IDENTITY_REQUIRED_OR_DUPLICATED"));
                     }
