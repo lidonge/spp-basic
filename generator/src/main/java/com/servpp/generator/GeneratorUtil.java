@@ -78,6 +78,7 @@ public class GeneratorUtil {
             }
             directTables.put(sppDomain, ddlGenerator);
         }
+        var deployedServices = new java.util.LinkedHashMap<String, List<com.servpp.lang.models.SppService>>();
         for(ParseTreeListener parseTreeListener: domainHandlers.values()){
             SppGeneralHandler sppGeneralHandler = (SppGeneralHandler) parseTreeListener;
             SppDomain sppDomain = sppGeneralHandler.getSppDomain();
@@ -114,13 +115,20 @@ public class GeneratorUtil {
                     }
                 }
 
-                openApi(sppDomain, sppGeneralHandler.getAntlrFile(), yamlOutputDirectory, javaOutputDirectory,
-                        basePackage, ddlGenerator, physicalProfile, physicalSourceFileNames, multipleDomains);
+                deployedServices.put(sppDomain.getName(), openApi(sppDomain, sppGeneralHandler.getAntlrFile(), yamlOutputDirectory,
+                        javaOutputDirectory, basePackage, ddlGenerator, physicalProfile, physicalSourceFileNames, multipleDomains));
             } catch (URISyntaxException | IOException e) {
                 throw new MojoExecutionException("Failed to generate S++ artifacts for domain "
                         + sppDomain.getName() + " from " + sppGeneralHandler.getAntlrFile() + ".", e);
             }
 
+        }
+        try {
+            for (String problem : com.servpp.generator.openapi.application.NativeApplicationEmit.emit(
+                    project, deployedServices, javaOutputDirectory, basePackage))
+                new org.apache.maven.plugin.logging.SystemStreamLog().warn(problem);
+        } catch (IOException failure) {
+            throw new MojoExecutionException("Failed to generate the S++ application classes.", failure);
         }
         var projectContext = new com.servpp.generator.extension.GeneratorArtifactHook.ProjectContext(project,
                 javaOutputDirectory, yamlOutputDirectory, basePackage);
@@ -515,7 +523,7 @@ public class GeneratorUtil {
     }
 
 
-    private static void openApi(SppDomain sppDomain, File sppFile, File yamlOutPath,
+    private static List<com.servpp.lang.models.SppService> openApi(SppDomain sppDomain, File sppFile, File yamlOutPath,
                                 File javaGenRoot, String basePackage,
                                 DDLGenerator ddlGenerator, String physicalProfile,
                                 List<String> physicalSourceFileNames, boolean multipleDomains) throws IOException, URISyntaxException {
@@ -558,5 +566,6 @@ public class GeneratorUtil {
         openApiGenerator.createAppDdlProperties(ddlGenerator, javaGenRoot);
         openApiGenerator.createRoleParticipantProperties(sppDomain, javaGenRoot);
         openApiGenerator.createAppSemanticMigrationProperties(sppDomain, javaGenRoot);
+        return openApiGenerator.deploymentServices();
     }
 }

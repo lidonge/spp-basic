@@ -360,6 +360,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         return definition.substring(0, closingBrace) + deserializer + definition.substring(closingBrace);
     }
 
+    /** The services this domain generated a Simple class for (APP-scoped deployment services only). */
+    public List<SppService> deploymentServices() { return List.copyOf(services); }
+
     public void createServicesProperties(File genRoot) throws IOException {
         File resources = new File(genRoot.getParent(), "resources");
         ensureDirectory(resources);

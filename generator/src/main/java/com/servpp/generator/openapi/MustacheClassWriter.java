@@ -132,6 +132,8 @@ public class MustacheClassWriter extends ClassWriterConfig {
         try (var mappings = SppSourcePosition.capture();
              PrintWriter out = new PrintWriter(new FileOutputStream(objPath))) {
             String text = renderTemplate(mustacheUrl, cls, null);
+            if (mustacheFile.equals("/scenarioservice.mustache"))
+                text = com.servpp.generator.openapi.application.ServiceConstructors.addInjected(text, cls);
 //            out = new PrintWriter(System.out);
             String formatted = CodeFormator.formatCode(text);
             out.print(GeneratedSourceMap.extract(formatted, objPath.toPath()));
