@@ -94,14 +94,14 @@ final class TsScenarios {
         if (steps.size() == 1 && steps.getFirst() instanceof ExecuteBlock block
                 && block.getScenarioType() == serial)
             steps = block.getSppServiceCallList();
-        boolean transactional = steps.size() == 1 && steps.getFirst() instanceof TransactionBlock;
+        boolean transactional = !(sourceTransactions && TsRequests.coordinated(scenario)) && steps.size() == 1 && steps.getFirst() instanceof TransactionBlock;
         if (transactional) {
             var transaction = (TransactionBlock) steps.getFirst();
             steps = transactionSteps(scenario, transaction);
         }
         boolean coordinated = TsRequests.coordinated(scenario);
         boolean scoped = coordinated && !transactional;
-        if (scoped && (!"LOCAL".equals(domain.getRuleBlock().getDeploymentTransactionMode())
+        if (scoped && (!sourceTransactions && !"LOCAL".equals(domain.getRuleBlock().getDeploymentTransactionMode())
                 || steps.isEmpty() || !transactionBoundary(steps.getLast())))
             throw unsupported("request coordination without a final LOCAL transaction on " + name);
         String signature = signature(scenario);
@@ -216,7 +216,7 @@ final class TsScenarios {
             if (statement instanceof TransactionBlock transaction) {
                 var nested = transactionSteps(scenario, transaction);
                 if (scenario.isReadonly()) throw unsupported("transaction in read-only scenario " + name);
-                if (transactional) {
+                if (transactional && !"REQUIRES_NEW".equals(transaction.getPropagation())) {
                     emitSteps(ts, scenario, nested, indent, true, identities, db, null);
                 } else {
                     ts.append(indent).append("await ").append(db).append(".transaction().execute(async (trx) => {\n");
@@ -511,7 +511,10 @@ final class TsScenarios {
     /** A claimed distributed environment: the {@code TargetEmitExtension} realizes the declared mode (AT, TCC, ...). */
     private boolean distributedModes;
 
-    TsScenarios distributedModes(boolean distributed) {
+    private boolean sourceTransactions;
+
+    TsScenarios distributedModes(boolean distributed, boolean boundaries) {
+        this.sourceTransactions = boundaries;
         this.distributedModes = distributed;
         return this;
     }
@@ -519,7 +522,7 @@ final class TsScenarios {
     private List<IServiceBodyStatement> transactionSteps(SppScenario scenario, TransactionBlock block)
             throws CompilationException {
         if (!distributedModes && block.isParallelOrdinaryUpdates() && !"LOCAL".equals(block.getDeclaredMode())
-                || !"REQUIRED".equals(block.getPropagation())
+                || !("REQUIRED".equals(block.getPropagation()) || sourceTransactions && "REQUIRES_NEW".equals(block.getPropagation()))
                 || !distributedModes && !Set.of("", "DB", "LOCAL").contains(Objects.toString(block.getDeclaredMode(), "")))
             throw unsupported("transaction options in " + scenario.getFuncName());
         return scenario.transactionStatementsInSourceOrder(block);

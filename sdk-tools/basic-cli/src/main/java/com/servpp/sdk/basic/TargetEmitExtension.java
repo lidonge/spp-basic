@@ -36,6 +36,9 @@ public interface TargetEmitExtension {
 
     String name();
 
+    /** The extension realizes TS domain routes, independently committed boundaries and multi-step receipts. */
+    default boolean supportsTsSourceTransactions() { return false; }
+
     /** Whether this extension generates {@code target} for the settings found in the selected environment. */
     boolean claims(String target, String environment, List<String> enterpriseSettings);
 

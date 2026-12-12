@@ -67,14 +67,14 @@ final class TsNestEmitter {
         var database = new StringBuilder("export interface Database {\n");
         var repositories = new LinkedHashMap<String, TsRepository>();
         for (var domain : ordered.values()) {
-            validate(domain, claimed);
+            validate(domain, claimed, claimed && extension.supportsTsSourceTransactions());
             repositories.put(domain.getName(), new TsRepository(domain));
         }
         for (var domain : ordered.values()) {
             var repository = repositories.get(domain.getName());
             for (String name : repository.relationNames())
                 if (!relationNames.add(name)) throw unsupported("duplicate SQL relation " + name);
-            var scenarios = new TsScenarios(domain, repository, new TsRoles(domain, repositories)).distributedModes(claimed);
+            var scenarios = new TsScenarios(domain, repository, new TsRoles(domain, repositories)).distributedModes(claimed, claimed && extension.supportsTsSourceTransactions());
             var files = multiple ? new TsNestEmitter(output, "domains/" + domain.getName() + "/") : this;
             parts.add(new DomainOutput(domain, repository, scenarios, files));
             schema.append(repository.schema(repository.hasQuantum() && !journal));
@@ -250,7 +250,7 @@ final class TsNestEmitter {
         return controller;
     }
 
-    private static void validate(SppDomain domain, boolean distributed) throws CompilationException {
+    private static void validate(SppDomain domain, boolean distributed, boolean routed) throws CompilationException {
         var rules = domain.getRuleBlock();
         var deployment = rules.getDeploymentTransactionMode();
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
@@ -262,7 +262,7 @@ final class TsNestEmitter {
         if (!distributed && (explicitDistributed || deployment != null && !"LOCAL".equals(deployment)
                 && (!"SAGA".equals(deployment) || !rules.getAllTables().isEmpty())))
             throw unsupported("APP transaction mode " + deployment);
-        if (!rules.getDomainRoutes().isEmpty() || !rules.getAppRemoteAdapters().isEmpty())
+        if (!routed && !rules.getDomainRoutes().isEmpty() || !rules.getAppRemoteAdapters().isEmpty())
             throw unsupported("APP remote bindings");
         if (!rules.getSchedules().isEmpty() || !rules.getPushdowns().isEmpty() || !rules.getPushGroups().isEmpty())
             throw unsupported("APP schedules, push groups, or pushdown");
