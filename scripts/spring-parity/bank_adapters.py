@@ -74,7 +74,9 @@ def adapt(name, text):
 
 def http_case(text):
     text = text.replace('new BankDepositTestSupport()', 'new BankDepositTestSupport(true)')
-    text = replace_range(text, '            Properties catalog', '                var client',
+    # NGR S7b: the test builds the generated <App>Application (was: a web.properties catalog); both start the region.
+    start = '            var application' if '            var application' in text else '            Properties catalog'
+    text = replace_range(text, start, '                var client',
                          '            boolean coordinated = true;\n')
     text = text[:text.index('            } finally')] + '        }\n    }\n}\n'
     text = text.replace('server.port()', 'demo.port()')
