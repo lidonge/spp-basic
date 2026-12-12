@@ -16,7 +16,6 @@ import com.servpp.service.transaction.SagaLogManager;
 import com.servpp.service.transaction.SagaExecutionContext;
 import com.servpp.service.transaction.TransactionMode;
 import {{basePackage}}.{{domainName}}.handler.{{name}};
-{{compensationImports}}
 {{sagaTransactionCallImports}}
 {{responseHeaderImports}}
 {{#requestSuffix}}import {{basePackage}}.{{domainName}}.model.{{name}}{{requestSuffix}};{{/requestSuffix}}
@@ -52,7 +51,6 @@ public class Simple{{name}} extends {{name}}{{scenarioServiceInterfaces}}, com.s
         return TransactionMode.{{transactionModeName}};
     }
 
-{{compensationServiceNamesMethod}}
 {{sagaTransactionCallMethods}}
 {{generatedServiceKindMethods}}
 {{scopeMetadataMethods}}

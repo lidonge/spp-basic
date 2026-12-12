@@ -2731,108 +2731,12 @@ public class SppService extends SppClass{
         return java;
     }
 
-    public String getTccParticipantImports() {
-        return isTccService() && getQuantumServiceAttributes().isEmpty()
-                ? "import com.servpp.service.transaction.DefaultTccTransactionParticipant;\n"
-                + "import com.servpp.service.transaction.TransactionParticipant;\n"
-                + getTccLifecycleRuleProviderImport()
-                + getTccReservationRuleProviderImport()
-                : "";
-    }
-
-    private String getTccLifecycleRuleProviderImport() {
-        return hasTccLifecycleServices()
-                ? "import com.servpp.service.transaction.TccLifecycleRuleProvider;\n"
-                : "";
-    }
-
-    private String getTccReservationRuleProviderImport() {
-        return hasTccReservationRules()
-                ? "import com.servpp.service.transaction.TccReservationRule;\n"
-                + "import com.servpp.service.transaction.TccReservationRuleProvider;\n"
-                + "import java.util.List;\n"
-                : "";
-    }
-
-    public String getTccTransactionParticipantMethod() {
-        if (!isTccService() || !getQuantumServiceAttributes().isEmpty()) {
-            return "";
-        }
-        StringBuilder method = new StringBuilder();
-        method.append("    @Override\n");
-        method.append("    public TransactionParticipant getTransactionParticipant() {\n");
-        method.append("        return new DefaultTccTransactionParticipant(getTransactionResourceId(), getName())");
-        if (scopeItem != null && scopeItem.hasTccLifecycleServices()) {
-            method.append("\n")
-                    .append("                .confirmWithService(\"")
-                    .append(scopeItem.getTccConfirmServiceName())
-                    .append("\")\n")
-                    .append("                .cancelWithService(\"")
-                    .append(scopeItem.getTccCancelServiceName())
-                    .append("\")");
-        }
-        method.append(";\n");
-        method.append("    }\n\n");
-        return method.toString();
-    }
-
-    public String getTccLifecycleInterface() {
-        StringBuilder interfaces = new StringBuilder();
-        if (hasTccLifecycleServices()) {
-            interfaces.append(", TccLifecycleRuleProvider");
-        }
-        if (hasTccReservationRules()) {
-            interfaces.append(", TccReservationRuleProvider");
-        }
-        return interfaces.toString();
-    }
-
-    public String getTccLifecycleRuleMethods() {
-        if (!hasTccLifecycleServices()) {
-            return "";
-        }
-        return "    @Override\n"
-                + "    public String getTccConfirmServiceName() {\n"
-                + "        return \"" + scopeItem.getTccConfirmServiceName() + "\";\n"
-                + "    }\n\n"
-                + "    @Override\n"
-                + "    public String getTccCancelServiceName() {\n"
-                + "        return \"" + scopeItem.getTccCancelServiceName() + "\";\n"
-                + "    }\n\n";
-    }
-
     private String getTechnicalInterceptorMethods() {
         if (technicalBindings.isEmpty()) return "";
         return "    @Override\n    public com.servpp.service.technical.ServiceInterceptors getTechnicalInterceptors() {\n"
                 + "        return com.servpp.service.technical.ServiceInterceptors.create(getClass().getClassLoader(), java.util.List.of("
                 + technicalBindings.stream().map(com.servpp.lang.models.app.TechnicalServices::javaBinding).collect(Collectors.joining(",\n            "))
                 + "));\n    }\n";
-    }
-
-    public String getTccReservationRuleMethods() {
-        if (!hasTccReservationRules()) {
-            return "";
-        }
-        StringBuilder method = new StringBuilder();
-        method.append("    @Override\n");
-        method.append("    public List<TccReservationRule> getTccReservationRules() {\n");
-        method.append("        return List.of(\n");
-        List<com.servpp.lang.models.app.TccReservationRule> rules = scopeItem.getTccReservationRules();
-        for (int i = 0; i < rules.size(); i++) {
-            com.servpp.lang.models.app.TccReservationRule rule = rules.get(i);
-            method.append("                new TccReservationRule(\"")
-                    .append(rule.sourceAttributeId())
-                    .append("\", \"")
-                    .append(rule.reservationAttributeId())
-                    .append("\")");
-            if (i < rules.size() - 1) {
-                method.append(",");
-            }
-            method.append("\n");
-        }
-        method.append("        );\n");
-        method.append("    }\n\n");
-        return method.toString();
     }
 
     public String getObjectSnapshotImports() {
@@ -3041,39 +2945,8 @@ public class SppService extends SppClass{
         return interfaces.toString();
     }
 
-    public String getCompensationImports() {
-        if (!hasCompensationServices()) {
-            return "";
-        }
-        return ((hasObjectSnapshotRules() || hasRepositoryHydrationRules()) ? "" : "import java.util.List;\n")
-                + "import com.servpp.service.transaction.CompensationRuleProvider;\n";
-    }
-
-    public String getCompensationInterface() {
-        return hasCompensationServices() ? ", CompensationRuleProvider" : "";
-    }
-
-    public String getCompensationScenarioInterface() {
-        return hasCompensationServices() ? " implements CompensationRuleProvider" : "";
-    }
-
-    public String getRemoteCompensationImports() {
-        if (!hasRemoteCompensationServices()) {
-            return "";
-        }
-        return "import com.servpp.service.runtime.RemoteCompensationRuleProvider;\n"
-                + "import java.util.List;\n";
-    }
-
-    public String getRemoteCompensationInterface() {
-        return hasRemoteCompensationServices() ? ", RemoteCompensationRuleProvider" : "";
-    }
-
     public String getScenarioServiceInterfaces() {
         List<String> interfaces = new ArrayList<>();
-        if (hasCompensationServices()) {
-            interfaces.add("CompensationRuleProvider");
-        }
         if (hasSagaTransactionCallServices()) {
             interfaces.add("SagaTransactionCallProvider");
         }
@@ -3721,51 +3594,11 @@ public class SppService extends SppClass{
         method.append(")");
     }
 
-    public String getCompensationServiceNamesMethod() {
-        if (!hasCompensationServices()) {
-            return "";
-        }
-        StringBuilder method = new StringBuilder();
-        method.append("    @Override\n");
-        method.append("    public List<String> getCompensationServiceNames() {\n");
-        method.append("        return List.of(");
-        List<String> serviceNames = scopeItem.getCompensationServiceNames();
-        for (int i = 0; i < serviceNames.size(); i++) {
-            if (i > 0) {
-                method.append(", ");
-            }
-            method.append("\"").append(serviceNames.get(i)).append("\"");
-        }
-        method.append(");\n");
-        method.append("    }\n\n");
-        return method.toString();
-    }
-
-    public String getRemoteCompensationServiceNamesMethod() {
-        if (!hasRemoteCompensationServices()) {
-            return "";
-        }
-        StringBuilder method = new StringBuilder();
-        method.append("    @Override\n");
-        method.append("    public List<String> getRemoteCompensationServiceNames() {\n");
-        method.append("        return List.of(");
-        List<String> serviceNames = scopeItem.getRemoteCompensationServiceNames();
-        for (int i = 0; i < serviceNames.size(); i++) {
-            if (i > 0) {
-                method.append(", ");
-            }
-            method.append("\"").append(serviceNames.get(i)).append("\"");
-        }
-        method.append(");\n");
-        method.append("    }\n\n");
-        return method.toString();
-    }
-
     public String getSagaTransactionCallImports() {
         if (!hasSagaTransactionCallServices()) {
             return "";
         }
-        return (hasCompensationServices() ? "" : "import java.util.List;\n")
+        return "import java.util.List;\n"
                 + "import com.servpp.service.runtime.SagaTransactionCallProvider;\n";
     }
 
@@ -3882,32 +3715,12 @@ public class SppService extends SppClass{
         return getFuncName();
     }
 
-    private boolean isTccService() {
-        return "TCC".equals(getTransactionModeName());
-    }
-
     private boolean hasObjectSnapshotRules() {
         return scopeItem != null && scopeItem.hasObjectSnapshotRules();
     }
 
     private boolean hasRepositoryHydrationRules() {
         return scopeItem != null && scopeItem.hasRepositoryHydrationRules();
-    }
-
-    private boolean hasTccLifecycleServices() {
-        return scopeItem != null && scopeItem.hasTccLifecycleServices();
-    }
-
-    private boolean hasTccReservationRules() {
-        return scopeItem != null && scopeItem.hasTccReservationRules();
-    }
-
-    private boolean hasCompensationServices() {
-        return scopeItem != null && scopeItem.hasCompensationServices();
-    }
-
-    private boolean hasRemoteCompensationServices() {
-        return scopeItem != null && scopeItem.hasRemoteCompensationServices();
     }
 
     public boolean hasWriteOperations() {

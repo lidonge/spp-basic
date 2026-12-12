@@ -516,6 +516,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         List<String> validationErrors = new ArrayList<>();
         validationErrors.addAll(sppDomain.validatePhysicalRuntimeDeclarations());
         validationErrors.addAll(sppDomain.validatePhysicalRuntimeCatalogGeneration());
+        validationErrors.addAll(com.servpp.lang.emit.native_.DistEmit.communityDiagnostics(sppDomain));
         if (!validationErrors.isEmpty()) {
             throw new IllegalStateException("S++ physical runtime catalog validation failed:\n"
                     + String.join("\n", validationErrors));
