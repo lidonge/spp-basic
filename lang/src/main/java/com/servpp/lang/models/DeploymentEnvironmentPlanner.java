@@ -2,6 +2,7 @@ package com.servpp.lang.models;
 
 import com.servpp.lang.general.IConstance.CompilationUnitType;
 import com.servpp.lang.models.app.*;
+import com.servpp.lang.spi.QuantumStoreCapability;
 import java.util.*;
 
 /** Resolves APP environment contracts against the selected PHY, before service binding. */
@@ -53,7 +54,7 @@ public final class DeploymentEnvironmentPlanner {
                 var environment=profiles.get(selected); if (environment==null) continue;
                 String mode=environment.getTransactionMode();
                 if (mode==null) mode=!distributedEnvironment && !hasExternalBindings(project,environment)
-                        && !selectsSagaEngine(project,environment) && commonLocalStore(project,environment)?"LOCAL":"SAGA";
+                        && !requiresSaga(project, environment) && !selectsSagaEngine(project,environment) && commonLocalStore(project,environment)?"LOCAL":"SAGA";
                 String resource=environment.getTransactionResource();
                 if (resource==null) resource=inferResource(project,environment,mode);
                 if (resource==null) continue;
@@ -83,10 +84,13 @@ public final class DeploymentEnvironmentPlanner {
                     if ("LOCAL".equals(candidate.getTransactionMode()) && hasExternalBindings(project,candidate))
                         errors.add("LOCAL environment " + candidate.getName() + " cannot invoke undeployed domain services");
                 }
+                boolean sagaStore = requiresSaga(project, environment);
                 boolean local = !hasExternalBindings(project, environment) && commonLocalStore(project,environment)
                         && !selectsSagaEngine(project, environment);
-                String mode = environment.getTransactionMode() == null ? local && !distributedEnvironment ? "LOCAL" : "SAGA" : environment.getTransactionMode();
-                if ("LOCAL".equals(mode) && !local)
+                String mode = environment.getTransactionMode() == null ? local && !distributedEnvironment && !sagaStore ? "LOCAL" : "SAGA" : environment.getTransactionMode();
+                if (sagaStore && !"SAGA".equals(mode))
+                    errors.add("Environment " + selected + " requires SAGA for its independently committed quantum store");
+                if ("LOCAL".equals(mode) && !local && !sagaStore)
                     errors.add("LOCAL environment " + selected + " requires same JVM, database, schema and shared JDBC resource");
                 String resource = environment.getTransactionResource();
                 if (resource == null) resource = inferResource(project, environment, mode);
@@ -100,6 +104,8 @@ public final class DeploymentEnvironmentPlanner {
                     String storageMode = mode.equals("LOCAL") || mode.equals("SEATA_AT") ? "AT" : mode;
                     // UNIFIED_SERVICE: ordinary rows stay local `at` writes in the domain datasource; only the
                     // quantum stage is a separate service command (settled first, reversed if a later stage fails).
+                    if (sagaStore && "SAGA".equals(mode) && !distributedEnvironment
+                            && !selectsSagaEngine(project, environment) && !member.hasTransactionPolicy()) storageMode = "AT";
                     if ("SAGA".equals(mode) && ("UNIFIED_SERVICE".equals(environment.getQuantumSystem())
                             || com.servpp.lang.spi.QuantumStoreCapability.implementsSystem(environment.getQuantumSystem()))
                             && "AT".equals(member.getDefaultUpdateMode())) storageMode = "AT";
@@ -149,24 +155,28 @@ public final class DeploymentEnvironmentPlanner {
         }
     }
 
-    /**
-     * Endpoints in different domains whose quantum stores all resolve to the SAME QService (one endpoint,
-     * namespace and protocol, selected by {@code quantum { system: UNIFIED_SERVICE }} in every deploying
-     * environment) are not a distributed transfer: QService is one central quantum store and the runtime
-     * settles every leg as one ONE_PHASE command. Endpoints on different stores remain TCC territory.
-     */
-    private static boolean sameQServiceEverywhere(SppProject project, List<DeploymentEnvironment> environments,
-                                                  Collection<SppDomain> owners, Collection<AppQuantumStoreAdapter> stores) {
-        if (stores.isEmpty() || stores.stream().anyMatch(Objects::isNull) || environments.isEmpty()
-                || !stores.stream().allMatch(store -> "quantumService".equals(store.getAdapterName()))) return false;
-        var identities = stores.stream().map(QuantumStoreIdentity::of).collect(java.util.stream.Collectors.toSet());
-        if (identities.size() != 1) return false;
-        var identity = identities.iterator().next();
-        return environments.stream().allMatch(environment -> "UNIFIED_SERVICE".equals(environment.getQuantumSystem())
-                && owners.stream().allMatch(owner -> environment.getDomains().contains(owner.getName()))
-                && environment.getDomains().stream().map(project::getDomain).filter(Objects::nonNull)
-                        .flatMap(member -> member.getRuleBlock().getAppQuantumStoreAdapters().stream())
-                        .map(QuantumStoreIdentity::of).allMatch(identity::equals));
+    /** One settlement service can process a cross-domain transfer in a single command. */
+    private static boolean sameSettlementServiceEverywhere(SppProject project, List<DeploymentEnvironment> environments,
+                                                           Collection<SppDomain> owners, Collection<AppQuantumStoreAdapter> stores) {
+        if (stores.isEmpty() || stores.stream().anyMatch(Objects::isNull) || environments.isEmpty()) return false;
+        String identity = unifiedServiceIdentity(stores.iterator().next());
+        return identity != null && stores.stream().allMatch(store -> identity.equals(unifiedServiceIdentity(store)))
+                && environments.stream().allMatch(environment -> "UNIFIED_SERVICE".equals(environment.getQuantumSystem())
+                        && owners.stream().allMatch(owner -> environment.getDomains().contains(owner.getName()))
+                        && environment.getDomains().stream().map(project::getDomain).filter(Objects::nonNull)
+                                .flatMap(member -> member.getRuleBlock().getAppQuantumStoreAdapters().stream())
+                                .allMatch(store -> identity.equals(unifiedServiceIdentity(store))));
+    }
+
+    private static String unifiedServiceIdentity(AppQuantumStoreAdapter store) {
+        var config = store.getConfiguration();
+        String adapter = store.getAdapterName();
+        if ("quantumService".equals(adapter))
+            return adapter + "|" + config.get("endpoint") + "|" + config.get("namespace") + "|" + config.get("serviceProtocol");
+        return QuantumStoreCapability.find(adapter)
+                .filter(capability -> "UNIFIED_SERVICE".equals(capability.quantumSystem()))
+                .map(capability -> capability.coordinatorIdentity(config))
+                .map(identity -> adapter + "|" + identity).orElse(null);
     }
 
     /**
@@ -184,7 +194,7 @@ public final class DeploymentEnvironmentPlanner {
         if (capabilities.stream().anyMatch(Objects::isNull)) return null;
         var capability = capabilities.get(0);
         String system = capability.quantumSystem();
-        if (system == null || capabilities.stream().anyMatch(other -> !system.equals(other.quantumSystem()))) return null;
+        if (system == null || "UNIFIED_SERVICE".equals(system) || capabilities.stream().anyMatch(other -> !system.equals(other.quantumSystem()))) return null;
         var identities = stores.stream().map(store -> capability.coordinatorIdentity(store.getConfiguration()))
                 .collect(java.util.stream.Collectors.toSet());
         if (identities.size() != 1 || identities.contains(null)) return null;
@@ -372,7 +382,7 @@ public final class DeploymentEnvironmentPlanner {
         var storeAdapters = positionOwners.isEmpty() ? List.<AppQuantumStoreAdapter>of()
                 : positions.values().stream().flatMap(List::stream).map(position -> position.owner()
                         .quantumStoreAdapter(position.owner().quantumStoreNameForAttribute(position.attributeId()))).toList();
-        if (sameQServiceEverywhere(project, environments, positionOwners, storeAdapters)) {
+        if (sameSettlementServiceEverywhere(project, environments, positionOwners, storeAdapters)) {
             if (!checkUnifiedDeclarations(project, environments, prefix, errors)) return;
             registerQuantumEndpoints(service, positions);
             return;
@@ -602,7 +612,7 @@ public final class DeploymentEnvironmentPlanner {
                             .filter(field -> field.isQuantum() && play.fields().containsValue(field.getName()))
                             .map(field -> owner.quantumStoreAdapter(owner.quantumStoreNameForAttribute(
                                     performer.getName() + "." + field.getName()))).toList();
-                    if (sameQServiceEverywhere(project, environments, List.of(owner), stores)) continue;
+                    if (sameSettlementServiceEverywhere(project, environments, List.of(owner), stores)) continue;
                     if (coordinatedEverywhere(project, environments, List.of(owner), stores) != null) continue;
                     if (stores.isEmpty()) {
                         // A play that moves no quantum (a read of the provider record) needs no coordinator in any
@@ -745,7 +755,11 @@ public final class DeploymentEnvironmentPlanner {
             if (capability.isPresent()) {
                 // A closed-module store (for example TCC on DTM): per-domain stores sharing one coordinator identity.
                 errors.addAll(capability.get().validateQuantumSystem(domain, store));
-                identities.add(String.valueOf(capability.get().coordinatorIdentity(config)));
+                if ("UNIFIED_SERVICE".equals(environment.getQuantumSystem())) {
+                    String identity = unifiedServiceIdentity(store);
+                    if (identity == null) errors.add("UNIFIED_SERVICE requires a settlement identity in " + domain.getName());
+                    else identities.add(identity);
+                } else identities.add(String.valueOf(capability.get().coordinatorIdentity(config)));
                 continue;
             }
             switch (environment.getQuantumSystem()) {
@@ -756,7 +770,7 @@ public final class DeploymentEnvironmentPlanner {
                 }
                 case "UNIFIED_SERVICE" -> {
                     if (!"quantumService".equals(store.getAdapterName())) errors.add("UNIFIED_SERVICE requires quantumService in " + domain.getName());
-                    identities.add(config.get("endpoint") + "|" + config.get("namespace") + "|" + config.get("serviceProtocol"));
+                    identities.add(unifiedServiceIdentity(store));
                 }
                 case "TCC" -> {
                     if (!"tccObjectStore".equals(store.getAdapterName())) errors.add("TCC requires tccObjectStore in " + domain.getName());
@@ -767,6 +781,13 @@ public final class DeploymentEnvironmentPlanner {
             }
         }
         if (identities.size() > 1) errors.add("Environment " + environment.getName() + " has incompatible quantum coordination identities across domains");
+    }
+
+    private static boolean requiresSaga(SppProject project, DeploymentEnvironment environment) {
+        return environment.getDomains().stream().map(project::getDomain).filter(Objects::nonNull)
+                .flatMap(domain -> domain.getRuleBlock().getAppQuantumStoreAdapters().stream())
+                .anyMatch(store -> QuantumStoreCapability.find(store.getAdapterName())
+                        .map(QuantumStoreCapability::requiresSaga).orElse(false));
     }
 
     /** A PHY backend that selects a saga coordinator (coordinator dtm) makes the environment a distributed SAGA one. */
