@@ -19,6 +19,10 @@ Contract QuoteAnswer short quoteAnswer { decimal(8,5) rate; }
 Contract CurrencyKey short currencyKey { String(2) currency; }
 
 atomic calculate publishQuote(Quote, QuoteAnswer) { quoteAnswer.rate = quote.rate; }
+atomic calculate keyQuote(QuoteQuestion, Quote) {
+    quote.quoteType = quoteQuestion.quoteType;
+    quote.currency = quoteQuestion.currency;
+}
 atomic calculate applyQuote(QuoteInput, Quote) {
     quote.quoteType = quoteInput.quoteType;
     quote.currency = quoteInput.currency;
@@ -27,7 +31,8 @@ atomic calculate applyQuote(QuoteInput, Quote) {
 
 // entity participant
 Scenario quoteByEntity(QuoteQuestion, Quote, QuoteAnswer) {
-    findQuote(quote) by quoteQuestion;
+    keyQuote(quoteQuestion, quote);
+    findQuote(quote);
     publishQuote(quote, quoteAnswer);
 }
 Scenario storeQuoteByEntity(QuoteInput, Quote) {
