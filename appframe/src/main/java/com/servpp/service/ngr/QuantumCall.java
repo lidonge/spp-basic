@@ -165,6 +165,88 @@ public final class QuantumCall {
         positions.add(position);
     }
 
+    /** The provider position a played participant selects: the endpoint whose performer exists. */
+    public record Chosen(String attributeId, String objectId) { }
+
+    private java.util.Map<String, Boolean> performers;
+    private java.util.TreeSet<String> reached;
+
+    /** A performer the call can reach; {@link #lockReached} tests them all in one order. */
+    public void reach(String type, String id) {
+        if (id == null) return;
+        if (reached == null) reached = new java.util.TreeSet<>();
+        reached.add(type + "\u0000" + id);
+    }
+
+    /** Tests (row-locks) every reached performer in sorted order, so opposite transfers never wait on each other. */
+    public void lockReached() {
+        if (reached == null) return;
+        for (String key : reached) {
+            int split = key.indexOf('\u0000');
+            performer(key.substring(0, split), key.substring(split + 1));
+        }
+    }
+
+    private boolean performer(String type, String id) {
+        if (performers == null) performers = new java.util.HashMap<>();
+        return performers.computeIfAbsent(type + "\u0000" + id, k -> exists(type, id));
+    }
+
+    /**
+     * Selects the provider endpoint of a played participant: exactly one performer must exist. A member whose role has
+     * one provider ({@code sole}) needs no existence test: a position not there yet is opened by the credit.
+     */
+    public Chosen play(String logical, boolean sole, String[] attributes, String[] ids) {
+        Chosen selected = null;
+        for (int i = 0; i < attributes.length; i++) {
+            if (ids[i] == null) continue;
+            String attribute = attributes[i];
+            int dot = attribute.indexOf('.');
+            if (!sole && !performer(dot < 0 ? attribute : attribute.substring(0, dot), ids[i])) continue;
+            if (selected != null) throw new IllegalStateException("QUANTUM_PLAY_AMBIGUOUS: " + logical);
+            selected = new Chosen(attribute, ids[i]);
+        }
+        if (selected == null) throw new IllegalStateException("QUANTUM_PLAY_POSITION_NOT_FOUND: " + logical);
+        return selected;
+    }
+
+    private record Staged(Position position, int precision, int scale, BigDecimal delta) { }
+    private java.util.Map<String, Staged> staged;
+
+    /**
+     * A pushdown transfer: the movement is staged per position and applied once, after the body, from the balance the
+     * position held at lock time (a zero or self transfer moves nothing).
+     */
+    public void stage(com.servpp.calc.CalcBudget budget, BigDecimal amount, Position source, int sourcePrecision, int sourceScale,
+                      Position destination, int destinationPrecision, int destinationScale) {
+        com.servpp.service.transaction.QuantumConstraintProvider.check(amount != null && amount.signum() >= 0,
+                "QUANTUM_TRANSFER_INVALID_AMOUNT");
+        if (amount.signum() == 0) return;
+        if (same(source.attributeId, source.objectId, destination.attributeId, destination.objectId)) return;
+        budget.transfer();
+        com.servpp.calc.CalcNumbers.storage(amount, sourcePrecision, sourceScale, true);
+        com.servpp.calc.CalcNumbers.storage(amount, destinationPrecision, destinationScale, true);
+        if (staged == null) staged = new java.util.LinkedHashMap<>();
+        staged.merge(source.attributeId + "\u0000" + source.objectId, new Staged(source, sourcePrecision, sourceScale, amount.negate()),
+                (previous, next) -> new Staged(previous.position(), previous.precision(), previous.scale(), previous.delta().add(next.delta())));
+        staged.merge(destination.attributeId + "\u0000" + destination.objectId, new Staged(destination, destinationPrecision,
+                destinationScale, amount), (previous, next) -> new Staged(previous.position(), previous.precision(), previous.scale(),
+                previous.delta().add(next.delta())));
+    }
+
+    /** Applies the staged movements: each position takes its lock-time balance plus its net movement. */
+    public void applyStaged() {
+        if (staged == null) return;
+        java.util.Map<Staged, BigDecimal> values = new java.util.LinkedHashMap<>();
+        for (Staged entry : staged.values()) {
+            if (entry.delta().signum() == 0) continue;
+            values.put(entry, com.servpp.calc.CalcNumbers.storage(entry.position().before.add(entry.delta()), entry.precision(),
+                    entry.scale(), false));
+        }
+        values.forEach((entry, value) -> entry.position().writer.accept(value));
+        if (!values.isEmpty()) applied = true;
+    }
+
     private boolean applied;
     private static final ThreadLocal<QuantumCall> ENVELOPE = new ThreadLocal<>();
 
@@ -247,13 +329,66 @@ public final class QuantumCall {
 
     /** The position a transfer endpoint selects inside the body. */
     public Position position(Object owner, String property) {
+        Position found = find(owner, property);
+        if (found == null && graph != null && isCreated(owner)) {
+            graph.includeNew();
+            found = find(owner, property);
+        }
+        if (found == null) throw new IllegalStateException("QUANTUM_TRANSFER_ENDPOINT_UNBOUND: " + property);
+        return found;
+    }
+
+    private Position find(Object owner, String property) {
         for (Position position : positions)
             if (position.owner == owner && position.property.equals(property)) return position;
-        throw new IllegalStateException("QUANTUM_TRANSFER_ENDPOINT_UNBOUND: " + property);
+        return null;
+    }
+
+    private QuantumGraph graph;
+
+    /**
+     * A structured quantum update: the emitted visitors reach every quantum property of the argument graph (group =
+     * the transaction resource); transfers between them aggregate. It needs the local journal; one runs at a time.
+     */
+    public void graph(String group, java.util.function.Consumer<QuantumGraph> walk) {
+        var adapter = DefaultTransactionManager.getInstance().getQuantumAccessAdapter();
+        if (!(adapter instanceof com.servpp.service.transaction.SettlementQuantumAccessAdapter settlement)
+                || !(settlement.getService() instanceof com.servpp.service.transaction.JournalQuantumSettlement journal)
+                || journal.getJournalStore() != context.getQuantumJournalStore())
+            throw new IllegalStateException("STRUCTURED_QUANTUM_REQUIRES_LOCAL_JOURNAL");
+        QuantumGraph.acquire(context);
+        aggregate = true;
+        if (positions == null) { positions = new ArrayList<>(); identities = new java.util.HashSet<>(); }
+        graph = new QuantumGraph(this, group, walk, context, context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore);
+        graph.bind();
+        restoreOnRollback(graph::rollback);
+        try { graph.scan(false); }
+        catch (RuntimeException | Error failure) {
+            try { graph.rollback(); } catch (RuntimeException | Error undo) { failure.addSuppressed(undo); }
+            throw failure;
+        }
+    }
+
+    /** A position the graph visitors reached; a row the body created opens at zero and must not exist yet. */
+    void addGraph(String group, String attributeId, String objectId, Object owner, String property, Supplier<Object> reader,
+                  Consumer<BigDecimal> writer, boolean created, boolean keyed) {
+        if (keyed) {
+            for (Position seen : positions)
+                if (seen.attributeId.equals(attributeId) && seen.objectId.equals(objectId))
+                    throw new IllegalStateException("STRUCTURED_QUANTUM_DUPLICATE_POSITION: " + attributeId);
+            if (created && (pendingValue(context, attributeId, objectId).isPresent()
+                    || ((JdbcQuantumJournalStore) context.getQuantumJournalStore()).findCurrentValueForUpdate(attributeId, objectId).isPresent()))
+                throw new IllegalStateException("STRUCTURED_QUANTUM_POSITION_ALREADY_EXISTS: " + attributeId);
+        }
+        var position = new Position(group, attributeId, objectId, owner, property, reader, writer, false, false);
+        position.sequence = positions.size();
+        if (created) position.before = BigDecimal.ZERO;
+        positions.add(position);
     }
 
     /** Books every position in lock order. */
     public void bookPositions() {
+        if (graph != null) graph.unbind();
         if (aggregate) { bookAggregate(); return; }
         for (Position p : positions)
             book(p.group, p.alone ? CompositeObjectId.encode(List.of(p.group, p.objectId)) : p.group, p.attributeId, p.objectId,

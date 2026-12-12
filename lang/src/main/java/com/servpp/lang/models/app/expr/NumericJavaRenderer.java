@@ -99,6 +99,12 @@ public final class NumericJavaRenderer {
                 String property = target.getValue().substring(target.getValue().lastIndexOf('.') + 1);
                 value = "com.servpp.service.runtime.ArrayRetirement.beforeWrite(" + receiver(target)
                         + ", \"" + property + "\");\n" + value;
+                if (com.servpp.lang.emit.native_.QuantumEmit.graph(service)) {
+                    String cap = Character.toUpperCase(property.charAt(0)) + property.substring(1);
+                    value = "{ final var $sppW = " + receiver(target) + "; final var $sppB = $sppW.get" + cap + "(); "
+                            + "com.servpp.service.ngr.QuantumGraph.undo($sppW, \"" + property + "\", () -> $sppW.set" + cap
+                            + "($sppB)); }\n" + value;
+                }
             }
             return value;
         }
@@ -160,7 +166,7 @@ public final class NumericJavaRenderer {
                     + ", $sppFromBefore, " + fromValue + ", $sppToBefore, " + toValue + ");";
         }
         String amount;
-        if (needsStoreAmount(transfer)) {
+        if (needsStoreAmount(transfer) && !com.servpp.lang.emit.native_.QuantumEmit.graph(service)) {
             startValues = new java.util.HashMap<>();
             java.util.List<Reference> operands = new java.util.ArrayList<>();
             quantumOperands(transfer.amount(), amountHost(), operands);
@@ -182,7 +188,8 @@ public final class NumericJavaRenderer {
     }
 
     private String transfer(QuantumTransferStatement transfer) {
-        if (com.servpp.lang.emit.native_.QuantumEmit.straight(service)) return straightTransfer(transfer);
+        if (com.servpp.lang.emit.native_.QuantumEmit.straight(service))
+            return checked() ? straightCheckedTransfer(transfer) : straightTransfer(transfer);
         if (checked()) { if (System.getenv("SPP_NGR_SHAPES") != null) System.err.println("NGRSHAPE " + service.getFuncName() + " CHECKED"); return checkedTransfer(transfer); }
         String name = temporary("$sppTransferAmount");
         var target = new CalculationReference();
@@ -256,6 +263,18 @@ public final class NumericJavaRenderer {
             body.append(SppSourcePosition.wrap(service.sourceOf(transfer), rendered)).append('\n');
         }
         return body.toString();
+    }
+
+    /** NGR S1: a pushdown transfer staged on the two positions its endpoints select, applied once after the body. */
+    private String straightCheckedTransfer(QuantumTransferStatement transfer) {
+        String source = referenceName(transfer.source()), destination = referenceName(transfer.destination());
+        int[] from = NumericBinding.dimensions(resolve(transfer.source()).getDeclaredNumericSpecification());
+        int[] to = NumericBinding.dimensions(resolve(transfer.destination()).getDeclaredNumericSpecification());
+        return "{\n" + com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.source(), source)
+                + com.servpp.lang.emit.native_.QuantumEmit.openCreated(service, transfer.destination(), destination)
+                + "$q.stage($sppBudget, " + decimal(transfer.amount()) + ", "
+                + com.servpp.lang.emit.native_.QuantumEmit.position(service, source) + ", " + from[0] + ", " + from[1] + ", "
+                + com.servpp.lang.emit.native_.QuantumEmit.position(service, destination) + ", " + to[0] + ", " + to[1] + ");\n}";
     }
 
     private String checkedTransfer(QuantumTransferStatement transfer) {
@@ -669,8 +688,11 @@ public final class NumericJavaRenderer {
             String value = "new " + construction.getJavaType() + (construction.isCollection()
                     ? "[] {" + construction.getElements().stream().map(this::expression).collect(java.util.stream.Collectors.joining(", ")) + "}"
                     : "()");
-            if (service.usesQuantumParticipantGraph() && !construction.isCollection())
+            if (service.usesQuantumParticipantGraph() && !construction.isCollection()) {
+                String created = com.servpp.lang.emit.native_.QuantumEmit.graphCreated(service, construction.getJavaType(), value);
+                if (created != null) return created;
                 return "com.servpp.service.transaction.QuantumTransferExecution.created(" + value + ")";
+            }
             return value;
         }
         // OpenAPI models represent business char fields as strings. Primitive parameters stay char.

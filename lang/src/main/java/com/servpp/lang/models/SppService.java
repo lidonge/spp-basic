@@ -684,7 +684,7 @@ public class SppService extends SppClass{
         var budget = "com.servpp.calc.CalcBudget";
         var java = new StringBuilder("        var $sppBudget = new " + budget
                 + "(" + budget + ".MAX_STEPS, " + budget + ".MAX_LEGS);");
-        if (usesBoundTransferEndpoints())
+        if (usesBoundTransferEndpoints() && !com.servpp.lang.emit.native_.QuantumEmit.straight(this))
             java.append("\n        var $sppTransfers = new com.servpp.service.transaction.QuantumTransferExecution.CheckedTransfers();");
         for (var parameter : serviceBody.getSppLocalVarList()) {
             if (parameter.getArrayDimension() != 0 || !(parameter.getType() instanceof SppClass contract)
@@ -722,10 +722,11 @@ public class SppService extends SppClass{
     }
 
     public String getQuantumExecutionRequirementStatement() {
-        return declaredQuantumService
-                ? "        com.servpp.service.transaction.SourceTransactionBoundary.requireQuantumExecution();\n"
-                    + com.servpp.lang.emit.native_.QuantumEmit.prologue(this)
-                : "";
+        if (!declaredQuantumService) return "";
+        String hosted = com.servpp.lang.emit.native_.QuantumEmit.straight(this) && hostedPushGroup() != null
+                ? hostedInvocation() + "\n" : "";
+        return "        com.servpp.service.transaction.SourceTransactionBoundary.requireQuantumExecution();\n"
+                + hosted + com.servpp.lang.emit.native_.QuantumEmit.prologue(this);
     }
 
     public boolean isDeclaredQuantumService() {
@@ -777,6 +778,10 @@ public class SppService extends SppClass{
         if (!usesBoundTransferEndpoints()) quantumParticipantGraph = true;
     }
     public boolean usesQuantumParticipantGraph() { return quantumParticipantGraph; }
+
+    /** NGR S1: the row types of the participant graph and the APP key of each. */
+    public Collection<SppClass> quantumGraphTypes() { return graphTypes(); }
+    public List<String> quantumGraphKeys(SppClass type) { return graphKeys(type); }
 
     private Collection<SppClass> graphTypes() {
         var types = new LinkedHashMap<String, SppClass>();
@@ -851,7 +856,8 @@ public class SppService extends SppClass{
             return "    @Override public List<String> getQuantumAttributeIds() { return "
                     + javaStringList(graphTypes().stream().flatMap(type -> type.getSppFieldList().stream()
                         .filter(SppField::isQuantum).map(field -> type.getName() + "." + field.getName())).toList())
-                    + "; }\n    @Override public boolean hasQuantumTransfers() { return true; }\n" + quantumConstraintMethod();
+                    + "; }\n" + (com.servpp.lang.emit.native_.QuantumEmit.straight(this) ? ""
+                        : "    @Override public boolean hasQuantumTransfers() { return true; }\n") + quantumConstraintMethod();
         if (attributes.isEmpty()) {
             return quantumConstraintMethod();
         }
@@ -1148,6 +1154,11 @@ public class SppService extends SppClass{
     }
 
     public String getHostedPushInvocationStatement() {
+        if (declaredQuantumService && com.servpp.lang.emit.native_.QuantumEmit.straight(this)) return "";
+        return hostedInvocation();
+    }
+
+    private String hostedInvocation() {
         String group = hostedPushGroup();
         if (group == null) return "";
         String names = serviceBody.getSppLocalVarList().stream().map(argument -> "\"" + argument.getName() + "\"")

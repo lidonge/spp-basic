@@ -50,13 +50,15 @@ public final class QuantumEmit {
      * {@code dynamic}: positions are known per call (members of a collection argument, aliases reached through paths,
      * rows the body creates); {@code aggregate}: the transfers use bound endpoints (paths, created rows).
      */
-    private record Plan(List<Position> positions, boolean dynamic, boolean aggregate, java.util.Set<String> wholeGroups) { }
+    private record Plan(List<Position> positions, boolean dynamic, boolean aggregate, java.util.Set<String> wholeGroups,
+                        boolean graph) { }
 
     private static Plan plan(SppService s) {
         if (System.getenv("SPP_NGR_QUANTUM") == null && System.getProperty("spp.ngr.quantum") == null) return null;
-        if (!s.isDeclaredQuantumService() || s.usesQuantumParticipantGraph() || s.hasPushdownDeclaration()
-                || !s.hasBusinessImplementation() || s.getDeclaredJavaStatements() == null) return null;
+        if (!s.isDeclaredQuantumService() || !s.hasBusinessImplementation() || s.getDeclaredJavaStatements() == null) return null;
+        if (s.usesQuantumParticipantGraph()) return new Plan(List.of(), true, true, java.util.Set.of(), true);
         boolean aggregate = s.usesBoundTransferEndpoints();
+        if (checked(s) && !aggregate) return null;
         var renderer = new com.servpp.lang.models.app.expr.NumericJavaRenderer(s);
         List<QuantumTransferStatement> transfers = new ArrayList<>();
         collectTransfers(s.getDeclaredJavaStatements(), transfers);
@@ -91,7 +93,6 @@ public final class QuantumEmit {
             String type = decimalType(field.getJavaType());
             if (type == null) return null;
             var endpoints = dot >= 0 ? null : s.quantumEndpointViews(attribute.getAttributeId());
-            if ((member || aggregate) && endpoints != null) return null;
             String account = endpoints == null && !member && dot < 0 ? s.quantumAccountKey(attribute.getAttributeId()) : null;
             String elementType = member ? cls.getPackageName() + "." + cls.getName() : null;
             var position = new Position(attribute.getArgumentIndex(), member ? "$qm" + attribute.getArgumentIndex() : participant.getName(),
@@ -102,7 +103,6 @@ public final class QuantumEmit {
             positions.add(position);
         }
         boolean dynamic = aggregate || positions.stream().anyMatch(Position::member);
-        if (dynamic && positions.stream().anyMatch(position -> position.endpoints() != null)) return null;
         for (String operand : operands)
             if (dynamic ? !knownLeaf(positions, operand) : endpointOf(positions, operand) == null) return null;
         for (var transfer : transfers)
@@ -121,8 +121,11 @@ public final class QuantumEmit {
             ids.computeIfAbsent(position.group(), k -> new java.util.HashSet<>()).add(position.attributeId());
         }
         arguments.forEach((group, indices) -> { if (indices.size() > 1 || ids.get(group).size() == 1) whole.add(group); });
-        return new Plan(positions, dynamic, aggregate, whole);
+        return new Plan(positions, dynamic, aggregate, whole, false);
     }
+
+    /** A pushdown (checked) quantum update: transfers are staged and applied once, from the lock-time balances. */
+    private static boolean checked(SppService s) { return s.getPushdownReadLimit() > 0; }
 
     private static SppClass classAt(SppClass cls, String path) {
         SppClass current = cls;
@@ -276,7 +279,7 @@ public final class QuantumEmit {
     /** A straight provider can run a test fake inside its quantum envelope (no played positions). */
     public static String envelopeInterface(SppService s) {
         var plan = plan(s);
-        return plan == null || plan.positions().stream().anyMatch(p -> p.endpoints() != null) ? ""
+        return plan == null || plan.graph() || plan.positions().stream().anyMatch(p -> p.endpoints() != null) ? ""
                 : ", com.servpp.service.ngr.QuantumEnvelope";
     }
 
@@ -314,6 +317,7 @@ public final class QuantumEmit {
     public static String members(SppService s) {
         var plan = plan(s);
         if (plan == null) return "";
+        if (plan.graph()) return graphVisitors(s);
         StringBuilder members = new StringBuilder(envelope(s, plan));
         for (var position : plan.positions()) {
             if (position.endpoints() == null) continue;
@@ -335,6 +339,7 @@ public final class QuantumEmit {
         if (plan == null) return "";
         StringBuilder java = new StringBuilder();
         java.append("        final ").append(CALL).append(" $q = ").append(CALL).append(".open();\n");
+        if (plan.graph()) return java.append(graphPrologue(s)).toString();
         if (plan.dynamic()) return java.append(dynamicPrologue(s, plan)).toString();
         for (var position : plan.positions()) {
             if (position.endpoints() == null) {
@@ -388,7 +393,8 @@ public final class QuantumEmit {
         var plan = plan(s);
         if (plan == null) return "";
         StringBuilder java = new StringBuilder();
-        if (plan.dynamic()) return (plan.aggregate() ? "" : "        $q.requireApplied();\n")
+        if (plan.dynamic()) return (checked(s) ? "        $q.applyStaged();\n" : "")
+                + (plan.aggregate() ? "" : "        $q.requireApplied();\n")
                 + "        $q.bookPositions();\n        $q.conserve();\n";
         java.append("        $q.requireApplied();\n");
         for (var position : plan.positions())
@@ -424,6 +430,11 @@ public final class QuantumEmit {
         return "$q.position(" + owner + ", \"" + parts[parts.length - 1] + "\")";
     }
 
+    /** The run-time position object a dynamic endpoint path selects. */
+    public static String position(SppService s, String path) {
+        return plan(s) == null ? null : dynamicEndpoint(path);
+    }
+
     /** Whether transfers of this service move nothing when the amount is zero or both endpoints are one position. */
     public static boolean aggregates(SppService s) {
         var plan = plan(s);
@@ -451,6 +462,93 @@ public final class QuantumEmit {
         return endpointOf(plan.positions(), path).before();
     }
 
+    /** Whether the service updates a participant graph (its transfer amounts are plain values, never store-evaluated). */
+    public static boolean graph(SppService s) {
+        var plan = plan(s);
+        return plan != null && plan.graph();
+    }
+
+    private static String typeName(SppClass type) { return type.getPackageName() + "." + type.getName(); }
+
+    private static boolean inGraph(SppService s, SppClass type) {
+        return s.quantumGraphTypes().stream().anyMatch(t -> typeName(t).equals(typeName(type)));
+    }
+
+    /** The walk of the arguments: every argument row (or collection member) whose type is in the graph. */
+    private static String graphPrologue(SppService s) {
+        StringBuilder java = new StringBuilder("        $q.graph(getTransactionResourceId(), $g -> {\n");
+        for (var participant : s.getServiceBody().getSppLocalVarList()) {
+            if (participant.getArrayDimension() > 1 || !(participant.getType() instanceof SppClass type) || !inGraph(s, type)) continue;
+            String visitor = "$gv_" + type.getName();
+            if (participant.getArrayDimension() == 1)
+                java.append("            if (").append(participant.getName()).append(" != null) for (var $e : ").append(participant.getName())
+                        .append(") ").append(visitor).append("($g, $e, true);\n");
+            else java.append("            ").append(visitor).append("($g, ").append(participant.getName()).append(", false);\n");
+        }
+        return java.append("        });\n        $q.lockPositions();\n").toString();
+    }
+
+    /**
+     * One visitor per graph type, from S++/APP: its quantum properties with their identity (the APP key), and its row
+     * children; plus the initialiser of a row the body creates (its quantum properties start at zero).
+     */
+    private static String graphVisitors(SppService s) {
+        StringBuilder java = new StringBuilder();
+        String graph = "com.servpp.service.ngr.QuantumGraph";
+        for (SppClass type : s.quantumGraphTypes()) {
+            String name = typeName(type);
+            List<String> keys = s.quantumGraphKeys(type);
+            String key = graph + ".key(\"" + type.getName() + "\", new String[]{"
+                    + keys.stream().map(k -> "\"" + k + "\"").collect(Collectors.joining(", ")) + "}"
+                    + keys.stream().map(k -> ", " + read("$v", k)).collect(Collectors.joining()) + ")";
+            java.append("    private static void $gv_").append(type.getName()).append('(').append(graph).append(" $g, ").append(name)
+                    .append(" $v, boolean $member) {\n        if (!$g.visit($v, $member)) return;\n");
+            StringBuilder zero = new StringBuilder();
+            for (SppField field : type.getSppFieldList()) {
+                if (!field.isQuantum()) continue;
+                String javaType = decimalType(field.getJavaType());
+                if (javaType == null) throw new IllegalStateException("QUANTUM_GRAPH_PROPERTY_TYPE: " + type.getName() + "." + field.getName());
+                String property = field.getName(), cap = cap(property);
+                java.append("        $g.position($v, \"").append(type.getName()).append('.').append(property).append("\", \"").append(property)
+                        .append("\", () -> $v.get").append(cap).append("(), $x -> $v.set").append(cap).append('(')
+                        .append(fromDecimal(javaType, "$x")).append("), () -> ").append(key).append(");\n");
+                zero.append("        $v.set").append(cap).append('(').append(fromDecimal(javaType, "java.math.BigDecimal.ZERO")).append(");\n");
+            }
+            for (SppField field : type.getSppFieldList()) {
+                if (field.getArrayDimension() > 1 || !(field.getType() instanceof SppClass child) || !inGraph(s, child)) continue;
+                String getter = "$v.get" + cap(field.getName()) + "()";
+                String visitor = "$gv_" + child.getName();
+                if (field.getArrayDimension() == 1)
+                    java.append("        { var $c = ").append(getter).append("; if ($c != null) for (var $i : $c) { $g.parent($i, $v); ")
+                            .append(visitor).append("($g, $i, true); } }\n");
+                else java.append("        { var $c = ").append(getter).append("; if ($c != null) { $g.parent($c, $v); ").append(visitor)
+                        .append("($g, $c, false); } }\n");
+            }
+            java.append("    }\n");
+            java.append("    private static ").append(name).append(" $gz_").append(type.getName()).append('(').append(name)
+                    .append(" $v) {\n").append(zero).append("        return $v;\n    }\n");
+        }
+        return java.toString();
+    }
+
+    /** A row the body of a graph update creates: marked created, its quantum properties at zero. */
+    public static String graphCreated(SppService s, String javaType, String value) {
+        var plan = plan(s);
+        if (plan == null || !plan.graph()) return null;
+        for (SppClass type : s.quantumGraphTypes())
+            if (typeName(type).equals(javaType) || type.getName().equals(javaType))
+                return "$gz_" + type.getName() + "($q.created(" + value + "))";
+        return "$q.created(" + value + ")";
+    }
+
+    /** The provider key of endpoint {@code e} of a played position: its key paths through the code tables. */
+    private static String playKey(Position position, int e) {
+        var endpoint = position.endpoints().get(e);
+        String table = "$QT" + position.argument() + "_" + position.property() + "_" + e;
+        return CALL + ".composite(" + endpoint.keyPaths().stream().map(path -> "com.servpp.service.runtime.PlayCodeTable.encodeField("
+                + table + ", \"" + path + "\", " + read(position.variable(), path) + ")").collect(Collectors.joining(", ")) + ")";
+    }
+
     /** Positions known per call: every scalar, and every member of a collection argument, added with its constants. */
     private static String dynamicPrologue(SppService s, Plan plan) {
         StringBuilder java = new StringBuilder();
@@ -458,6 +556,29 @@ public final class QuantumEmit {
         if (plan.aggregate()) java.append("        $q.aggregate();\n");
         java.util.Map<Integer, List<Position>> byArgument = new java.util.LinkedHashMap<>();
         for (var position : plan.positions()) byArgument.computeIfAbsent(position.argument(), k -> new ArrayList<>()).add(position);
+        if (plan.positions().stream().anyMatch(p -> p.member() && p.endpoints() != null && p.endpoints().size() > 1)) {
+            // Every performer the call can reach is tested (row-locked) in one order, whatever the loop visits first.
+            for (var entry : byArgument.entrySet()) {
+                var first = entry.getValue().get(0);
+                List<Position> played = entry.getValue().stream().filter(p -> p.endpoints() != null
+                        && (!p.member() || p.endpoints().size() > 1)).toList();
+                if (played.isEmpty()) continue;
+                String indent = "        ";
+                if (first.member()) {
+                    java.append("        for (Object $o").append(entry.getKey()).append(" : ").append(CALL).append(".members(")
+                            .append(participants.get(entry.getKey()).getName()).append(")) {\n");
+                    java.append("            final ").append(first.elementType()).append(' ').append(first.variable()).append(" = (")
+                            .append(first.elementType()).append(") $o").append(entry.getKey()).append(";\n");
+                    indent = "            ";
+                }
+                for (var position : played)
+                    for (int e = 0; e < position.endpoints().size(); e++)
+                        java.append(indent).append("$q.reach(\"").append(objectType(position.endpoints().get(e).attributeId()))
+                                .append("\", ").append(playKey(position, e)).append(");\n");
+                if (first.member()) java.append("        }\n");
+            }
+            java.append("        $q.lockReached();\n");
+        }
         for (var entry : byArgument.entrySet()) {
             var first = entry.getValue().get(0);
             String indent = "        ";
@@ -484,11 +605,25 @@ public final class QuantumEmit {
                             position.ownerClass());
                     close = " }";
                 } else java.append(indent);
-                java.append("$q.add(\"").append(owned.group()).append("\", \"").append(owned.attributeId())
-                        .append("\", ").append(identity(s, owned)).append(", ").append(owned.variable()).append(", \"")
+                String attribute = "\"" + owned.attributeId() + "\"", identity;
+                if (position.endpoints() != null) {
+                    String chosen = "$qc" + entry.getKey() + "_" + position.property();
+                    java.append("{ final ").append(CALL).append(".Chosen ").append(chosen).append(" = $q.play(\"")
+                            .append(position.attributeId()).append("\", ").append(position.member() && position.endpoints().size() == 1)
+                            .append(", new String[]{").append(position.endpoints().stream().map(e -> "\"" + e.attributeId() + "\"")
+                                    .collect(Collectors.joining(", "))).append("}, new String[]{");
+                    for (int e = 0; e < position.endpoints().size(); e++)
+                        java.append(e == 0 ? "" : ", ").append(playKey(position, e));
+                    java.append("});\n").append(indent).append("  ");
+                    attribute = chosen + ".attributeId()";
+                    identity = chosen + ".objectId()";
+                    close = close + " }";
+                } else identity = identity(s, owned);
+                java.append("$q.add(\"").append(owned.group()).append("\", ").append(attribute)
+                        .append(", ").append(identity).append(", ").append(owned.variable()).append(", \"")
                         .append(owned.property()).append("\", () -> ").append(owned.getter()).append(", $v -> ")
-                        .append(owned.setter(fromDecimal(owned.javaType(), "$v"))).append(", false, ").append(alone)
-                        .append(", ").append(owned.member()).append(");").append(close).append("\n");
+                        .append(owned.setter(fromDecimal(owned.javaType(), "$v"))).append(", ").append(position.endpoints() != null)
+                        .append(", ").append(alone).append(", ").append(owned.member()).append(");").append(close).append("\n");
             }
             if (first.member()) java.append("        }\n");
         }

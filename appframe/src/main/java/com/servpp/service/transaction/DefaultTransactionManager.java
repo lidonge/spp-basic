@@ -259,6 +259,7 @@ public class DefaultTransactionManager {
             }
             commitQuantumBoundary(context, executed);
             QuantumParticipantGraph.finishRings(context, true);
+            com.servpp.service.ngr.QuantumGraph.finishRings(context, true);
             if (parentRollback != null && parentMode != null && parentMode == currentMode && (currentMode == TransactionMode.LOCAL || currentMode == TransactionMode.XA || currentMode == TransactionMode.AT || currentMode == TransactionMode.QUANTUM)) {
                 parentRollback.add(cause -> {
                     rollbackNested(childRollback, cause);
@@ -270,6 +271,7 @@ public class DefaultTransactionManager {
             try {
                 rollback(context, executed, e);
                 QuantumParticipantGraph.finishRings(context, false);
+                com.servpp.service.ngr.QuantumGraph.finishRings(context, false);
             }
             finally {
                 com.servpp.service.repository.RepositoryParticipantSnapshots.restore(queryBaselines);
@@ -280,6 +282,7 @@ public class DefaultTransactionManager {
             SettledBalances settled = context.getAttribute(SettledBalances.ATTRIBUTE);
             if (settled != null) settled.close();
             QuantumParticipantGraph.release(context);
+            com.servpp.service.ngr.QuantumGraph.release(context);
             if (parentExecution == null) activeExecution.remove(); else activeExecution.set(parentExecution);
             if (parentRollback == null) nestedRollback.remove(); else nestedRollback.set(parentRollback);
             if (parentMode == null) nestedMode.remove(); else nestedMode.set(parentMode);

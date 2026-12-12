@@ -136,17 +136,19 @@ public final class QuantumTransferExecution {
         var invocation = CURRENT.get();
         if (invocation != null && invocation.conservation != null)
             invocation.conservation.recordGraphRemoval(values, index, removed);
+        else com.servpp.service.ngr.QuantumGraph.removed(values, index, removed);
     }
 
     public static java.util.Collection<Object> graphParents(Object member) {
         var invocation = CURRENT.get();
-        return invocation == null || invocation.conservation == null ? java.util.List.of()
+        return invocation == null || invocation.conservation == null ? com.servpp.service.ngr.QuantumGraph.parents(member)
                 : invocation.conservation.graphParents(member);
     }
 
     public static boolean checkpointRing(spp.lib.SppCollection<?> ring) {
         var invocation = CURRENT.get();
-        return invocation != null && invocation.conservation != null && invocation.conservation.checkpointRing(ring);
+        if (invocation == null || invocation.conservation == null) return com.servpp.service.ngr.QuantumGraph.checkpoint(ring);
+        return invocation.conservation.checkpointRing(ring);
     }
 
     public static <T> T created(T owner) {

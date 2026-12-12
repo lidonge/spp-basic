@@ -62,6 +62,7 @@ public final class ArrayRetirement implements AutoCloseable {
             var elements = getter.apply(participant);
             var retained = retain(elements);
             if (retained != elements) {
+                com.servpp.service.ngr.QuantumGraph.undo(participant, property, () -> setter.accept(participant, elements));
                 beforeWrite(participant, property);
                 setter.accept(participant, retained);
             }
