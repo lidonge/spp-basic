@@ -371,8 +371,13 @@ final class TsExpressions {
             var policy = blankPolicy(operand instanceof Reference reference ? field(reference) : null);
             return negate + "matchesBlank(" + value(operand) + ", " + TsBlank.flags(policy) + ")";
         }
-        if (numeric(left) && numeric(right))
+        if (numeric(left) && numeric(right)) {
+            // An unset numeric fact is zero against a numeric constant, as in the Java target.
+            if (unparenthesized(left) instanceof Literal a && !"null".equals(a.getValue())
+                    || unparenthesized(right) instanceof Literal b && !"null".equals(b.getValue()))
+                return negate + "(" + decimal(left) + ".cmp(" + decimal(right) + ") === 0)";
             return negate + "decimalEquals(" + value(left) + ", " + value(right) + ")";
+        }
         if (left.getReturnType() instanceof SppClass first && first.getType() != null
                 && right.getReturnType() instanceof SppClass second && second.getType() != null) {
             if (first != second) return operator.equals("!=") ? "true" : "false";

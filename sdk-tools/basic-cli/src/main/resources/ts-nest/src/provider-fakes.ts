@@ -15,10 +15,13 @@ export function withProviderFakes(
 
 function reply(domain: string, service: string) {
   const fixture = fixtures.getStore();
-  if (fixture?.domain !== domain || fixture.outcomes.size === 0)
+  // A provider that the test did not fake runs for real, as in the LOCAL application.
+  if (
+    fixture?.domain !== domain ||
+    fixture.outcomes.size === 0 ||
+    !fixture.outcomes.has(service)
+  )
     return undefined;
-  if (!fixture.outcomes.has(service))
-    throw new Error("Unfaked local provider call " + service);
   return inputObject(fixture.outcomes.get(service));
 }
 
