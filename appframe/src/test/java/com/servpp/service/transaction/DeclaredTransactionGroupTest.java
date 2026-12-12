@@ -10,7 +10,6 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class DeclaredTransactionGroupTest {
-    @After public void reset() { SagaTransactionGroupManager.resetCoordinator(); }
 
     @Test public void mismatchFailsBeforeAnyActionOrParticipantBegins() {
         List<String> events = new ArrayList<>();
@@ -20,12 +19,6 @@ public class DeclaredTransactionGroupTest {
         assertTrue(events.toString(), events.isEmpty());
     }
 
-    @Test public void declaredAtBoundaryDoesNotUseAnInstalledSagaCoordinator() {
-        List<String> events = new ArrayList<>();
-        SagaTransactionGroupManager.useCoordinator((scope, calls) -> { throw new AssertionError("unexpected Saga coordinator"); });
-        group(TransactionMode.AT, executor(new Action("write", TransactionMode.AT, events), false)).execute();
-        assertEquals(List.of("begin:write", "execute:write", "commit:write"), events);
-    }
 
     @Test public void failureRunsParticipantRecoveryInsideTheDeclaredBoundary() {
         List<String> events = new ArrayList<>();

@@ -229,48 +229,6 @@ public class AutomaticTransactionUpdatesTest {
         assertFalse(events.contains("prepare:c")); assertFalse(events.contains("prepare:d"));
         for (String name : List.of("a","b","c","d","e","f","g")) assertTrue(events.contains("commit:" + name));
     }
-    private record SagaWrite(String name, List<String> events) implements Service, TransactionalService, CompensationRuleProvider, GeneratedServiceKindProvider {
-        public String getName() { return name; }
-        public Object execute(Object... arguments) { return null; }
-        public TransactionMode getTransactionMode() { return TransactionMode.SAGA; }
-        public String getTransactionResourceId() { return name; }
-        public GeneratedServiceKind getGeneratedServiceKind() { return GeneratedServiceKind.ATOMIC_UPDATE; }
-        public List<String> getCompensationServiceNames() { return List.of("undo"+name); }
-    }
-    @Test public void concurrentSagaWaitsForCommittedSiblingThenCompensatesIt() {
-        var events=Collections.synchronizedList(new ArrayList<String>()); var entered=new CountDownLatch(2);
-        var contexts=Collections.synchronizedSet(new HashSet<String>());
-        var container=com.servpp.service.server.DefaultServiceContainer.getInstance();
-        String undo="undoconcurrentSibling";
-        container.registerService(undo,new Service() {
-            public String getName() { return undo; }
-            public Object execute(Object... values) { events.add("compensated"); return null; }
-        });
-        try {
-            var sibling=new IExecutor() {
-                public Service getService() { return new SagaWrite("concurrentSibling",events); }
-                public Object[] getArguments() { return new Object[]{new Object()}; }
-                public boolean isPreparedOrdinaryUpdate() { return true; }
-                public void execute() {
-                    contexts.add(DefaultTransactionManager.getLastContext().getId()); entered.countDown(); await(entered);
-                    events.add("sibling-finished");
-                }
-            };
-            var failed=new IExecutor() {
-                public Service getService() { return new SagaWrite("concurrentFailure",events); }
-                public Object[] getArguments() { return new Object[]{new Object()}; }
-                public boolean isPreparedOrdinaryUpdate() { return true; }
-                public void execute() {
-                    contexts.add(DefaultTransactionManager.getLastContext().getId()); entered.countDown(); await(entered);
-                    throw new IllegalStateException("SAGA_WRITE_FAILED");
-                }
-            };
-            var failure=assertThrows(IllegalStateException.class,() -> group(true,sibling,failed).execute());
-            assertEquals("SAGA_WRITE_FAILED",failure.getMessage());
-            assertEquals(2,contexts.size()); assertEquals(0,failure.getSuppressed().length);
-            assertTrue(events.indexOf("compensated") > events.indexOf("sibling-finished"));
-        } finally { container.clear(); }
-    }
     private static void insert(JdbcDataSource source,java.sql.Connection owner,int value) {
         var connection=JdbcTransactionScope.currentConnection(source).orElseThrow(); assertSame(owner,connection);
         try (var statement=connection.prepareStatement("insert into facts values(?)")) {

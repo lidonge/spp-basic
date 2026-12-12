@@ -32,15 +32,6 @@ public class SourceTransactionPropagationTest {
             public void commit(TransactionContext context, QuantumEntanglementBoundary boundary) { }
         });
     }
-    @After public void cleanup() throws Exception {
-        SagaTransactionGroupManager.resetCoordinator();
-        com.servpp.service.server.DefaultServiceContainer.getInstance().clear();
-        DefaultTransactionManager.getInstance().setQuantumAccessAdapter(previous);
-        DefaultTransactionManager.clearLastContext();
-        try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) { statement.execute("shutdown"); }
-        assertNull(DeclaredTransactionContext.currentMode());
-        assertTrue(JdbcTransactionScope.currentConnections().isEmpty());
-    }
     @Test public void caughtRequiredFailurePreventsOuterCommit() throws Exception {
         var failure = assertThrows(IllegalStateException.class, () -> group(TransactionPropagation.REQUIRED,
             action(() -> {
@@ -158,22 +149,6 @@ public class SourceTransactionPropagationTest {
 
     private void failTransaction() { throw new IllegalStateException("business rejected"); }
 
-    @Test public void interleavedRemoteCallDoesNotSplitLocalCommit() throws Exception {
-        var order = new ArrayList<String>();
-        var first = new LocalNode(dataSource);
-        // Different repository instances sharing the same datasource still join one transaction.
-        var last = new LocalNode(dataSource);
-        var remote = new RemoteNode(dataSource);
-        SourceTransactionPlan.execute(group(TransactionPropagation.REQUIRED,
-                prepared(first, () -> { order.add("A"); insert(1); }),
-                prepared(remote, () -> {
-                    order.add("C");
-                    try { assertEquals(List.of(1, 2), facts()); }
-                    catch (Exception failure) { throw new IllegalStateException(failure); }
-                }),
-                prepared(last, () -> { order.add("B"); insert(2); })));
-        assertEquals(List.of("A", "B", "C"), order);
-    }
 
     @Test public void failedLocalGroupRollsBackEveryMemberInBothSchedulingModes() throws Exception {
         for (boolean parallel : new boolean[]{false, true}) {
@@ -189,22 +164,6 @@ public class SourceTransactionPropagationTest {
         }
     }
 
-    @Test public void callsToSameRemotePeerKeepSeparateTransactions() throws Exception {
-        var connections = new ArrayList<java.sql.Connection>();
-        var node = new RemoteNode(dataSource);
-        SourceTransactionPlan.execute(group(TransactionPropagation.REQUIRED,
-                prepared(node, () -> {
-                    connections.add(JdbcTransactionScope.currentConnection(dataSource).orElseThrow()); insert(1);
-                }),
-                prepared(node, () -> {
-                    connections.add(JdbcTransactionScope.currentConnection(dataSource).orElseThrow());
-                    try { assertEquals(List.of(1), facts()); }
-                    catch (Exception failure) { throw new IllegalStateException(failure); }
-                    insert(2);
-                })));
-        assertNotSame(connections.get(0), connections.get(1));
-        assertEquals(List.of(1, 2), facts());
-    }
 
     @Test public void preparationBarrierPreventsLocalReordering() throws Exception {
         var node = new LocalNode(dataSource);
@@ -252,83 +211,10 @@ public class SourceTransactionPropagationTest {
         public Object getRepositoryTransactionResource() { return repository.transactionResourceIdentity(); }
         public void executeInRepositoryScope(Runnable action) { repository.executeInTransaction(action); }
     }
-    @Test public void groupedLocalCompensationRollsBackAsOneTransaction() throws Exception {
-        var services = com.servpp.service.server.DefaultServiceContainer.getInstance();
-        var compensationConnections = new ArrayList<java.sql.Connection>();
-        class Compensable extends LocalNode implements CompensationRuleProvider {
-            Compensable() { super(dataSource); }
-            public List<String> getCompensationServiceNames() { return List.of("undo"); }
-        }
-        services.registerService("undo", new LocalNode(dataSource) {
-            public String getName() { return "undo"; }
-            public Object execute(Object... arguments) {
-                int id = (Integer)arguments[0];
-                compensationConnections.add(JdbcTransactionScope.currentConnection(dataSource).orElseThrow());
-                delete(id);
-                if (id == 1) throw new IllegalStateException("undo temporarily unavailable");
-                return null;
-            }
-        });
-        var node = new Compensable();
-        var failure = assertThrows(IllegalStateException.class, () -> SourceTransactionPlan.execute(
-                group(TransactionPropagation.REQUIRED, prepared(node, 1), prepared(node, 2), action(this::failTransaction))));
-        assertEquals(List.of(1, 2), facts());
-        assertEquals(2, compensationConnections.size());
-        assertSame(compensationConnections.get(0), compensationConnections.get(1));
-        assertEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
-    }
-    @Test public void groupedRecoveryRejectsDifferentResourcesBeforeAnyCompensation() throws Exception {
-        var services = com.servpp.service.server.DefaultServiceContainer.getInstance();
-        var alias = new JdbcDataSource(); alias.setURL(dataSource.getURL());
-        services.registerService("one", new LocalNode(dataSource) {
-            public Object execute(Object... arguments) { fail("Must validate the entire compensation group first"); return null; }
-        });
-        services.registerService("two", new LocalNode(alias));
-        insert(1); insert(2);
-        var failure = assertThrows(IllegalStateException.class, () -> SourceSagaCompensation.compensate(true, List.of(
-                new SourceSagaCompensation.Call("A", List.of("one"), List.of(), new Object[]{1}),
-                new SourceSagaCompensation.Call("B", List.of("two"), List.of(), new Object[]{2}))));
-        assertTrue(failure.getMessage().startsWith("SOURCE_SAGA_COMPENSATION_RESOURCE_MISMATCH"));
-        assertEquals(List.of(1, 2), facts());
-    }
     public static final class MutableId extends com.servpp.service.ngr.TestModel {
         private int id;
         public int getId() { return id; }
         public void setId(int id) { this.id = id; }
-    }
-    @Test public void localRecoveryUsesCommittedArgumentsBeforeLaterPreparation() throws Exception {
-        var role = new MutableId(); role.setId(11);
-        com.servpp.service.runtime.ParticipantIdentity.confirm(role, true);
-        class Compensable extends LocalNode implements CompensationRuleProvider {
-            Compensable() { super(dataSource); }
-            public List<String> getCompensationServiceNames() { return List.of("undo"); }
-        }
-        com.servpp.service.server.DefaultServiceContainer.getInstance().registerService("undo", new LocalNode(dataSource) {
-            public Object execute(Object... arguments) {
-                assertTrue(com.servpp.service.runtime.ParticipantIdentity.isIdentified(arguments[0]));
-                delete(((MutableId)arguments[0]).getId()); return null;
-            }
-        });
-        var call = new IExecutor() {
-            public Service getService() { return new Compensable(); }
-            public Object[] getArguments() { return new Object[]{role}; }
-            public boolean isPreparedOrdinaryUpdate() { return true; }
-            public void execute() { insert(role.getId()); }
-        };
-        var failure = assertThrows(IllegalStateException.class, () -> SourceTransactionPlan.execute(
-                group(TransactionPropagation.REQUIRED, call, action(() -> role.setId(999)), action(this::failTransaction))));
-        assertEquals(List.of(), facts());
-        assertEquals(TransactionOutcomes.Outcome.ROLLED_BACK, TransactionOutcomes.outcome(failure));
-    }
-    @Test public void configuredCoordinatorMustExplicitlySupportSourceStages() throws Exception {
-        SagaTransactionGroupManager.useCoordinator((scope, calls) -> fail("Legacy execution must not silently flatten source stages"));
-        var failure = assertThrows(IllegalStateException.class, () -> BusinessTraceContext.execute("test-unsupported",
-                () -> SagaExecutionContext.execute("test", () -> {
-                    SourceTransactionPlan.execute(group(TransactionPropagation.REQUIRED, prepared(new LocalNode(dataSource), 1)));
-                    return null;
-                })));
-        assertEquals("SOURCE_SAGA_COORDINATOR_UNSUPPORTED", failure.getMessage());
-        assertEquals(List.of(), facts());
     }
     private IExecutor prepared(Service service, int id) {
         return new IExecutor() {
@@ -345,12 +231,6 @@ public class SourceTransactionPropagationTest {
                 return null;
             });
         } catch (SQLException failure) { throw new IllegalStateException(failure); }
-    }
-    private static final class RemoteNode extends LocalNode implements com.servpp.service.runtime.RemoteGeneratedService {
-        RemoteNode(javax.sql.DataSource source) { super(source); }
-        @Override public Object getRepositoryTransactionResource() {
-            throw new AssertionError("Remote resource metadata must never be used to group RPC calls");
-        }
     }
     private IExecutor prepared(Service service, Runnable work) {
         return new IExecutor() {

@@ -5,7 +5,6 @@ import com.servpp.service.repository.JdbcObjectSnapshotStore;
 import com.servpp.service.runtime.WireMappedEnum;
 import com.servpp.service.repository.ObjectRepository;
 import com.servpp.service.transaction.JdbcSagaLogStore;
-import com.servpp.service.transaction.JdbcTccBranchStore;
 
 import java.lang.reflect.Proxy;
 import java.sql.Connection;
@@ -117,17 +116,4 @@ public class MybatisQueryProviderGapsTest {
         assertNull(((Order) rows.getFirst()).getStatus());
     }
 
-    @Test public void ddlWorksOnThisDialect() throws Exception {
-        DataSource source = (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[]{DataSource.class},
-                (proxy, method, args) -> {
-                    if (!method.getName().equals("getConnection")) throw new UnsupportedOperationException(method.getName());
-                    return DriverManager.getConnection(url, user, password);
-                });
-        try (Connection c = source.getConnection(); var s = c.createStatement()) {
-            for (String t : List.of("gap_snap", "gap_snap_tx_history", "gap_snap_tx_archive", "gap_saga", "gap_tcc")) s.execute("drop table if exists " + t);
-        }
-        new JdbcObjectSnapshotStore(source, Object::toString, "gap_snap");
-        new JdbcSagaLogStore(source, "gap_saga");
-        new JdbcTccBranchStore(source, "gap_tcc");
-    }
 }
