@@ -61,7 +61,7 @@ public final class Main {
                     + " | calc deploy --url URL [--token-file FILE] [--insecure]"
                     + " | prefab deploy --url URL [--token-file FILE] [--insecure]"
                     + " | fix (--code CODE|--all-safe)"
-                    + " | build --target spring-mybatis|ts-nest --out DIR [--group-id NAME] [--tests DIR]"
+                    + " | build --target spring-mybatis|ts|ts-nest --out DIR [--group-id NAME] [--tests DIR]"
                     + " | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR]"
                     + " [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");
             return info;
@@ -94,9 +94,11 @@ public final class Main {
                 throw invalid("Unknown, duplicate option or missing value.");
             options.put(option,arguments[++i]);
         }
-        if (build && (!Set.of("spring-mybatis", "ts-nest").contains(options.getOrDefault("--target", ""))
+        String requestedTarget = build ? options.getOrDefault("--target", "") : "runtime";
+        String target = requestedTarget.equals("ts") ? "ts-nest" : requestedTarget;
+        if (build && (!Set.of("spring-mybatis", "ts-nest").contains(target)
                 || !options.containsKey("--out") || options.containsKey("--output")))
-            throw invalid("Use build --target spring-mybatis or ts-nest with --out DIR.");
+            throw invalid("Use build --target spring-mybatis, ts, or ts-nest with --out DIR.");
         String basePackage = options.getOrDefault("--package", "com.servpp.generated");
         String groupId = options.getOrDefault("--group-id", basePackage);
         if (build && !groupId.matches("[A-Za-z0-9_]+(?:[.][A-Za-z0-9_-]+)*"))
@@ -118,7 +120,7 @@ public final class Main {
                 Path.of(build ? options.get("--out") : options.getOrDefault("--output","target/spp-basic")),basePackage,
                 options.get("--profile"),options.getOrDefault("--environment",System.getProperty("spp.environment","develop")),
                 Map.of("releaseVersion","1.0-SNAPSHOT","strict",options.containsKey("--strict") || Boolean.getBoolean("spp.lint.strict"),
-                        "diagnostics",fix || format.equals("json"), "target", build ? options.get("--target") : "runtime",
+                        "diagnostics",fix || format.equals("json"), "target", target,
                         "groupId", groupId, "tests", options.getOrDefault("--tests", "")));
         var report = new LinkedHashMap<>(fix ? SafeFix.apply(source.toRealPath(), options.get("--code"), check) : check.run());
         report.put("edition","basic");return report;
