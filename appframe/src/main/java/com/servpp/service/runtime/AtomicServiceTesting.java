@@ -13,7 +13,6 @@ public final class AtomicServiceTesting {
         Service service = DefaultServiceContainer.getInstance().getService(name);
         Service original = GeneratedServiceEntry.originalService(service);
         if (!(original instanceof GeneratedServiceKindProvider provider)
-                || original instanceof RemoteGeneratedService
                 || !isAtomic(provider.getGeneratedServiceKind())) {
             throw new IllegalArgumentException("Expected a registered local generated atomic service: " + name);
         }

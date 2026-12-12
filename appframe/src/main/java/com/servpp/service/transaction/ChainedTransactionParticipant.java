@@ -3,7 +3,7 @@ package com.servpp.service.transaction;
 import java.util.Arrays;
 import java.util.List;
 
-public class ChainedTransactionParticipant implements ArgumentAwareTransactionParticipant, TccTransactionParticipant {
+public class ChainedTransactionParticipant implements ArgumentAwareTransactionParticipant {
     private final String resourceId;
     private final List<TransactionParticipant> participants;
 
@@ -69,56 +69,9 @@ public class ChainedTransactionParticipant implements ArgumentAwareTransactionPa
         rethrow(firstFailure);
     }
 
-    @Override
-    public void beforeTry(TransactionContext context) {
-        for (TransactionParticipant participant : participants) {
-            if (participant instanceof TccTransactionParticipant tcc) {
-                tcc.beforeTry(context);
-            } else {
-                participant.beforeExecute(context);
-            }
-        }
-    }
 
-    @Override
-    public void afterTry(TransactionContext context) {
-        for (TransactionParticipant participant : participants) {
-            if (participant instanceof TccTransactionParticipant tcc) {
-                tcc.afterTry(context);
-            } else {
-                participant.afterExecute(context);
-            }
-        }
-    }
 
-    @Override
-    public void confirm(TransactionContext context) {
-        for (TransactionParticipant participant : participants) {
-            if (participant instanceof TccTransactionParticipant tcc) {
-                tcc.confirm(context);
-            } else {
-                participant.commit(context);
-            }
-        }
-    }
 
-    @Override
-    public void cancel(TransactionContext context, Throwable cause) {
-        Throwable firstFailure = null;
-        for (int i = participants.size() - 1; i >= 0; i--) {
-            TransactionParticipant participant = participants.get(i);
-            try {
-                if (participant instanceof TccTransactionParticipant tcc) {
-                    tcc.cancel(context, cause);
-                } else {
-                    participant.rollback(context, cause);
-                }
-            } catch (RuntimeException | Error failure) {
-                firstFailure = appendFailure(firstFailure, failure);
-            }
-        }
-        rethrow(firstFailure);
-    }
 
     private Throwable appendFailure(Throwable firstFailure, Throwable failure) {
         if (firstFailure == null) {

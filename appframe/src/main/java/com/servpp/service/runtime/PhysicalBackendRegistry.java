@@ -45,7 +45,7 @@ public class PhysicalBackendRegistry {
         }
         List<PhysicalBackendAssignment> assignments = new ArrayList<>();
         for (GeneratedServiceMetadata service : services) {
-            if (service.remote() || service.transactionMode() == null || !service.physicalBindingRequired()) {
+            if (service.transactionMode() == null || !service.physicalBindingRequired()) {
                 continue;
             }
             assignments.add(resolve(service));

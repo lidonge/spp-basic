@@ -94,7 +94,7 @@ public interface ScheduledServices {
     static <T extends AtomicService> void invoke(String domain, String name, Class<T> handler,
                                                   Object[] arguments, Consumer<T> call) {
         var target = DefaultServiceContainer.getInstance().getService(domain, name);
-        if (!handler.isInstance(target) || target instanceof RemoteGeneratedService)
+        if (!handler.isInstance(target))
             throw new IllegalStateException("SCHEDULE_REQUIRES_LOCAL_SERVICE: " + domain + "." + name);
         T service = handler.cast(target);
         Runnable scheduled = () -> com.servpp.service.transaction.ScenarioTx.execute(false,

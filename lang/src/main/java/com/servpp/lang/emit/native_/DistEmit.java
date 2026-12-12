@@ -109,6 +109,20 @@ public final class DistEmit {
                     || scope.getTransactionType() == IConstance.TransactionType.tcc)
                 errors.add("Community native target does not generate TCC" + at + " (Enterprise feature)");
         }
+        // S6: PHY backends that hand transactions to a cross-process engine (DTM, Seata, Seata Saga) or keep TCC branch
+        // and reservation stores. The engines and stores run only in Enterprise.
+        for (var backend : domain.getRuleBlock().getAppPhysicalBackends()) {
+            var config = backend.getConfiguration();
+            String coordinator = config.get("coordinator") == null ? "" : String.valueOf(config.get("coordinator")).trim();
+            if (!coordinator.isEmpty() && !"native".equalsIgnoreCase(coordinator))
+                errors.add("Community native target does not generate transaction coordinator " + coordinator
+                        + " on PHY backend " + backend.getName() + " (Enterprise feature)");
+            for (String key : List.of("sagaImplementation", "sagaCoordinatorClass", "tccBranchStore", "tccReservationStore",
+                    "tccBranchTable", "tccReservationTable", "tccReservationTtlMillis"))
+                if (config.containsKey(key))
+                    errors.add("Community native target does not generate PHY " + key + " on backend " + backend.getName()
+                            + " (Enterprise feature)");
+        }
         return errors;
     }
 }

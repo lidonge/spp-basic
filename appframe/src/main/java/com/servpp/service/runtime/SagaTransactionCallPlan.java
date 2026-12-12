@@ -16,8 +16,6 @@ public record SagaTransactionCallPlan(String sagaServiceName,
                                       int currentSnapshotRuleCount,
                                       List<String> argumentSnapshotSavePhases,
                                       List<String> rollbackRecoverySavePhases,
-                                      List<SagaRecoveryEvidencePlan> argumentRecoveryEvidencePlans,
-                                      List<SagaRecoveryEvidencePlan> rollbackRecoveryEvidencePlans,
                                       boolean argumentRecoveryEvidence,
                                       boolean rollbackRecoveryEvidence,
                                       boolean quantumBoundaryRecoveryEvidence,
@@ -40,12 +38,6 @@ public record SagaTransactionCallPlan(String sagaServiceName,
         rollbackRecoverySavePhases = rollbackRecoverySavePhases == null
                 ? List.of()
                 : List.copyOf(rollbackRecoverySavePhases);
-        argumentRecoveryEvidencePlans = argumentRecoveryEvidencePlans == null
-                ? List.of()
-                : List.copyOf(argumentRecoveryEvidencePlans);
-        rollbackRecoveryEvidencePlans = rollbackRecoveryEvidencePlans == null
-                ? List.of()
-                : List.copyOf(rollbackRecoveryEvidencePlans);
         recoveryReadyReasons = recoveryReadyReasons == null ? List.of() : List.copyOf(recoveryReadyReasons);
         recoveryMissingReasons = recoveryMissingReasons == null ? List.of() : List.copyOf(recoveryMissingReasons);
         recoveryActions = recoveryActions == null ? List.of() : List.copyOf(recoveryActions);
@@ -70,14 +62,12 @@ public record SagaTransactionCallPlan(String sagaServiceName,
                                    int currentSnapshotRuleCount,
                                    List<String> argumentSnapshotSavePhases,
                                    List<String> rollbackRecoverySavePhases,
-                                   List<SagaRecoveryEvidencePlan> argumentRecoveryEvidencePlans,
-                                   List<SagaRecoveryEvidencePlan> rollbackRecoveryEvidencePlans,
                                    boolean argumentRecoveryEvidence,
                                    boolean rollbackRecoveryEvidence) {
         this(sagaServiceName, targetServiceName, targetRegistered, targetLocal, targetRemote,
                 targetServiceKind, targetTransactionMode, localAtomicUpdateTransaction,
                 argumentSnapshotRuleCount, currentSnapshotRuleCount, argumentSnapshotSavePhases,
-                rollbackRecoverySavePhases, argumentRecoveryEvidencePlans, rollbackRecoveryEvidencePlans,
+                rollbackRecoverySavePhases,
                 argumentRecoveryEvidence, rollbackRecoveryEvidence, false, "", "",
                 List.of(), "OBJECT_SNAPSHOT_STORE", "FRAMEWORK", true,
                 null, List.of(), List.of(),

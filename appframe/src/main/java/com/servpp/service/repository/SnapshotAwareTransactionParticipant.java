@@ -1,11 +1,10 @@
 package com.servpp.service.repository;
 
 import com.servpp.service.transaction.ArgumentAwareTransactionParticipant;
-import com.servpp.service.transaction.TccTransactionParticipant;
 import com.servpp.service.transaction.TransactionContext;
 import com.servpp.service.transaction.TransactionParticipant;
 
-public class SnapshotAwareTransactionParticipant implements ArgumentAwareTransactionParticipant, TccTransactionParticipant {
+public class SnapshotAwareTransactionParticipant implements ArgumentAwareTransactionParticipant {
     private final TransactionParticipant primary;
     private final ObjectSnapshotParticipant snapshot;
 
@@ -57,43 +56,7 @@ public class SnapshotAwareTransactionParticipant implements ArgumentAwareTransac
         snapshot.afterExecute(context);
     }
 
-    @Override
-    public void beforeTry(TransactionContext context) {
-        if (primary instanceof TccTransactionParticipant tcc) {
-            tcc.beforeTry(context);
-        } else {
-            primary.beforeExecute(context);
-        }
-        snapshot.beforeExecute(context);
-    }
 
-    @Override
-    public void afterTry(TransactionContext context) {
-        if (primary instanceof TccTransactionParticipant tcc) {
-            tcc.afterTry(context);
-        } else {
-            primary.afterExecute(context);
-        }
-        snapshot.afterExecute(context);
-    }
 
-    @Override
-    public void confirm(TransactionContext context) {
-        if (primary instanceof TccTransactionParticipant tcc) {
-            tcc.confirm(context);
-        } else {
-            primary.commit(context);
-        }
-        snapshot.commit(context);
-    }
 
-    @Override
-    public void cancel(TransactionContext context, Throwable cause) {
-        if (primary instanceof TccTransactionParticipant tcc) {
-            tcc.cancel(context, cause);
-        } else {
-            primary.rollback(context, cause);
-        }
-        snapshot.afterExecute(context);
-    }
 }

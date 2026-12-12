@@ -47,9 +47,6 @@ public final class ScenarioStages {
                     throw new IllegalStateException("TRANSACTION_PLAN_NESTED_UNSUPPORTED");
                 List<Stage> planned = captureStageBounds(stages);
                 SourceTransactionBoundary.execute(propagation, TransactionMode.SAGA, () -> {
-                    // Startup preparation has missing-only retry semantics, not business compensation.
-                    if (!DatabaseInitializationContext.isActive() && !SagaTransactionGroupManager.usesDefaultCoordinator())
-                        throw new IllegalStateException("SOURCE_SAGA_COORDINATOR_UNSUPPORTED");
                     executeSaga(planned, parallel);
                 });
             });
@@ -209,11 +206,7 @@ public final class ScenarioStages {
                     && kind.getGeneratedServiceKind() != com.servpp.service.runtime.GeneratedServiceKind.ATOMIC_UPDATE) continue;
             // An irreversible external call is never compensated by the technical layer.
             if (SourceSagaCompensation.isIrreversible(service)) continue;
-            result.add(new SourceSagaCompensation.Call(service.getName(),
-                    service instanceof CompensationRuleProvider local ? local.getCompensationServiceNames() : List.of(),
-                    service instanceof com.servpp.service.runtime.RemoteCompensationRuleProvider remote
-                            ? remote.getRemoteCompensationServiceNames() : List.of(),
-                    ParticipantCopies.copy(call.arguments())));
+            result.add(new SourceSagaCompensation.Call(service.getName(), ParticipantCopies.copy(call.arguments())));
         }
         return List.copyOf(result);
     }

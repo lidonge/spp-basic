@@ -4,11 +4,10 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 import com.servpp.service.transaction.ArgumentAwareTransactionParticipant;
-import com.servpp.service.transaction.TccTransactionParticipant;
 import com.servpp.service.transaction.TransactionContext;
 
 public class PhysicalBackendTransactionParticipant
-        implements ArgumentAwareTransactionParticipant, TccTransactionParticipant {
+        implements ArgumentAwareTransactionParticipant {
     private final String resourceId;
     private final Supplier<Optional<ResolvedBackend>> resolvedBackend;
     private Object[] arguments = new Object[0];
@@ -72,46 +71,12 @@ public class PhysicalBackendTransactionParticipant
                 .rollback(resolved.assignment(), context, arguments.clone(), cause));
     }
 
-    @Override
-    public void beforeTry(TransactionContext context) {
-        resolved(context).ifPresent(resolved -> resolved.adapter()
-                .beforeTry(resolved.assignment(), context, arguments.clone()));
-    }
 
-    @Override
-    public void afterTry(TransactionContext context) {
-        resolved(context).ifPresent(resolved -> resolved.adapter()
-                .afterTry(resolved.assignment(), context, arguments.clone()));
-    }
 
-    @Override
-    public void confirm(TransactionContext context) {
-        resolved(context).ifPresent(resolved -> resolved.adapter()
-                .confirm(resolved.assignment(), context, arguments.clone()));
-    }
 
-    @Override
-    public void cancel(TransactionContext context, Throwable cause) {
-        resolved(context).ifPresent(resolved -> resolved.adapter()
-                .cancel(resolved.assignment(), context, arguments.clone(), cause));
-    }
 
-    public boolean ownsTccPhaseTwo() {
-        return resolvedBackend.get()
-                .map(resolved -> resolved.adapter().ownsTccPhaseTwo(resolved.assignment()))
-                .orElse(false);
-    }
 
-    public void registerTccPhaseTwoCallback(TransactionContext context,
-                                            TccPhaseTwoRecoveryHandler callback) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
-                .registerTccPhaseTwoCallback(resolved.assignment(), context, callback));
-    }
 
-    public void unregisterTccPhaseTwoCallback(TransactionContext context) {
-        resolvedBackend.get().ifPresent(resolved -> resolved.adapter()
-                .unregisterTccPhaseTwoCallback(resolved.assignment(), context));
-    }
 
     public record ResolvedBackend(PhysicalBackendAssignment assignment, PhysicalBackendAdapter adapter) {
     }

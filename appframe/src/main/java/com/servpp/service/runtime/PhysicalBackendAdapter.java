@@ -31,21 +31,9 @@ public interface PhysicalBackendAdapter {
         return Map.of();
     }
 
-    default void useTccPhaseTwoRecovery(TccPhaseTwoRecoveryHandler recoveryHandler) {
-    }
 
-    default boolean ownsTccPhaseTwo(PhysicalBackendAssignment assignment) {
-        return false;
-    }
 
-    default void registerTccPhaseTwoCallback(PhysicalBackendAssignment assignment,
-                                             TransactionContext context,
-                                             TccPhaseTwoRecoveryHandler callback) {
-    }
 
-    default void unregisterTccPhaseTwoCallback(PhysicalBackendAssignment assignment,
-                                               TransactionContext context) {
-    }
 
     default DataSource wrapDataSource(String backendName, String resourceKind, String resourceName,
                                       DataSource dataSource) {
@@ -68,20 +56,7 @@ public interface PhysicalBackendAdapter {
                           Throwable cause) {
     }
 
-    default void beforeTry(PhysicalBackendAssignment assignment, TransactionContext context, Object[] arguments) {
-        beforeExecute(assignment, context, arguments);
-    }
 
-    default void afterTry(PhysicalBackendAssignment assignment, TransactionContext context, Object[] arguments) {
-        afterExecute(assignment, context, arguments);
-    }
 
-    default void confirm(PhysicalBackendAssignment assignment, TransactionContext context, Object[] arguments) {
-        commit(assignment, context, arguments);
-    }
 
-    default void cancel(PhysicalBackendAssignment assignment, TransactionContext context, Object[] arguments,
-                        Throwable cause) {
-        rollback(assignment, context, arguments, cause);
-    }
 }

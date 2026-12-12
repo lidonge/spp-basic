@@ -47,7 +47,15 @@ public final class GeneratedApplicationDeployment {
         runtime.loadPhysicalRuntimeCatalog(stream(physical));
         runtime.loadRoleParticipantPlans(stream(roles));
         runtime.registerGeneratedServices(com.servpp.service.server.DefaultServiceContainer.getInstance(), stream(services));
-        DomainServiceRouter.configure(applications,prefix,domains,allPhysical);
+        // Community runs every domain of the application in this process; multi-process routes are an Enterprise feature.
+        for (String domain : domains) {
+            Properties values = allPhysical.get(domain);
+            if (values == null) continue;
+            if (!values.getProperty("domainRoutes", "").isBlank())
+                throw com.servpp.service.extension.DistributedExtensions.required("APP domainRoute (multi-process deployment) of domain " + domain);
+            if (!values.getProperty("config.domainRpcToken", "").isBlank())
+                throw com.servpp.service.extension.DistributedExtensions.required("PHY domainRpcToken (multi-process deployment) of domain " + domain);
+        }
         web.setProperty("entryDomain", applications.getProperty(prefix + "entryDomain"));
         web.setProperty("domains", String.join(",", domains));
         return web;
