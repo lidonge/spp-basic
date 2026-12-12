@@ -24,10 +24,6 @@ import com.servpp.service.Service;
 import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.ChainedTransactionParticipant;
 import com.servpp.service.transaction.DefaultTransactionManager;
-import com.servpp.service.transaction.TccReservationParticipant;
-import com.servpp.service.transaction.TccReservationRule;
-import com.servpp.service.transaction.TccReservationRuleProvider;
-import com.servpp.service.transaction.TccReservationStore;
 import com.servpp.service.transaction.TransactionParticipantProxy;
 import com.servpp.service.transaction.TransactionalService;
 
@@ -39,8 +35,6 @@ public class GeneratedServiceRuntime {
     private Function<Service, Service> serviceDecorator = Function.identity();
     private RepositoryHydratingServiceProxy.RoleIdentityResolver roleIdentityResolver =
             RepositoryHydratingServiceProxy.RoleIdentityResolver.none();
-    private Supplier<TccReservationStore> tccReservationStoreSupplier;
-    private Supplier<Long> tccReservationTtlMillisSupplier;
 
     public GeneratedServiceRuntime(JdbcObjectSnapshotStore snapshotStore,
                                    JsonObjectSnapshotRepository objectRepository,
@@ -112,15 +106,7 @@ public class GeneratedServiceRuntime {
         return Optional.ofNullable(currentObjectResolver.apply(objectType));
     }
 
-    public GeneratedServiceRuntime useTccReservationStore(Supplier<TccReservationStore> tccReservationStoreSupplier) {
-        this.tccReservationStoreSupplier = tccReservationStoreSupplier;
-        return this;
-    }
 
-    public GeneratedServiceRuntime useTccReservationTtlMillis(Supplier<Long> tccReservationTtlMillisSupplier) {
-        this.tccReservationTtlMillisSupplier = tccReservationTtlMillisSupplier;
-        return this;
-    }
 
     public Service register(DefaultServiceContainer services, Service service) {
         Service decorated = decorate(service);
@@ -229,7 +215,6 @@ public class GeneratedServiceRuntime {
         decorated = decorateQueryBindings(service, decorated);
         decorated = decorateQuantumRoleIdentities(decorated);
         decorated = decorateObjectSnapshots(decorated);
-        decorated = decorateTccReservations(decorated);
         decorated = serviceDecorator.apply(decorated);
         return decorated;
     }
@@ -275,24 +260,6 @@ public class GeneratedServiceRuntime {
                 new SnapshotAwareTransactionParticipant(participant, snapshotParticipant));
     }
 
-    private Service decorateTccReservations(Service service) {
-        if (!(service instanceof TccReservationRuleProvider provider)
-                || !(service instanceof TransactionalService)) {
-            return service;
-        }
-        List<TccReservationRule> rules = provider.getTccReservationRules();
-        if (rules == null || rules.isEmpty()) {
-            return service;
-        }
-        TransactionalService transactionalService = (TransactionalService) service;
-        TccReservationParticipant reservationParticipant =
-                new TccReservationParticipant(transactionalService.getTransactionResourceId(),
-                        service.getName(), rules, this::getRepository, tccReservationStoreSupplier,
-                        tccReservationTtlMillisSupplier)
-                        .resolveRoleIdentities(roleIdentityResolver);
-        return TransactionParticipantProxy.decorate(service, participant ->
-                new ChainedTransactionParticipant(participant.getResourceId(), reservationParticipant, participant));
-    }
 
     private ServiceDefinition serviceDefinition(String serviceName, String className) {
         try {

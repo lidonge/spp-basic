@@ -342,8 +342,6 @@ public final class SppTestRun implements AutoCloseable {
         var kind = serviceKind(qualified);
         if (kind != GeneratedServiceKind.SCENARIO)
             throw fail("Functional tests can only invoke scenarios", "scenario " + qualified, kind.toString());
-        if (DefaultServiceContainer.getInstance().getService(qualified) instanceof com.servpp.service.runtime.RemoteGeneratedService)
-            throw fail("Functional tests require a locally generated scenario", "local scenario " + qualified, "remote scenario");
     }
 
     private GeneratedServiceKind serviceKind(String qualified) {

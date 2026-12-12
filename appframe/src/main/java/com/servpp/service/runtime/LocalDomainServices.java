@@ -22,11 +22,11 @@ public final class LocalDomainServices {
     private LocalDomainServices() { }
     public static void executeScope(Runnable action) {
         var previous = PROJECTIONS.get(); PROJECTIONS.set(newScope());
-        try { DomainServiceRouter.executeScope(action); } finally { PROJECTIONS.set(previous); }
+        try { action.run(); } finally { PROJECTIONS.set(previous); }
     }
     public static Runnable bindScope(Runnable action) {
         var shared = PROJECTIONS.get();
-        return () -> { var previous = PROJECTIONS.get(); PROJECTIONS.set(shared); try { DomainServiceRouter.executeScope(action); } finally { PROJECTIONS.set(previous); } };
+        return () -> { var previous = PROJECTIONS.get(); PROJECTIONS.set(shared); try { action.run(); } finally { PROJECTIONS.set(previous); } };
     }
     /** A call-site view of a participant with a compiler-validated target-to-source fact map. */
     public record RoleArgument(Class<?> type, Class<?> sourceType, Map<String, String> fields, boolean player,
@@ -333,8 +333,7 @@ public final class LocalDomainServices {
 
     public static void invoke(String qualifiedService, Object[] participants, Class<?>[] participantTypes, String[][] facts, String[][] identities, boolean[] existing, boolean query) {
         if (participants.length != facts.length) throw new IllegalArgumentException("LOCAL_SERVICE_PARTICIPANT_MAPPING_REQUIRED");
-        boolean remote = DomainServiceRouter.isRemote(qualifiedService);
-        Service service = remote ? DomainServiceRouter.prototype(qualifiedService) : DefaultServiceContainer.getInstance().getService(qualifiedService);
+        Service service = DefaultServiceContainer.getInstance().getService(qualifiedService);
         if (service == null) throw new IllegalStateException("LOCAL_PROVIDER_NOT_DEPLOYED: " + qualifiedService);
         String name = qualifiedService.substring(qualifiedService.lastIndexOf('.') + 1);
         Method method = providerMethod(service.getClass(), name, participants.length);
@@ -378,13 +377,7 @@ public final class LocalDomainServices {
             } catch (ReflectiveOperationException failure) { throw new IllegalStateException("LOCAL_PROVIDER_INVOCATION_FAILED", failure); }
         });
         var bounds = com.servpp.service.transaction.QuantumInvocationBounds.project(participants, projected);
-        if (remote && fake == null) {
-            Object[] returned = DomainServiceRouter.invoke(qualifiedService,service,projected,types,blankKeys);
-            for (int index = 0; index < projected.length; index++) {
-                projected[index] = returned[index];
-                PROJECTIONS.get().get(participants[index]).put(types[index].getTypeName(),returned[index]);
-            }
-        } else if (com.servpp.service.transaction.ScenarioTx.current() != null) {
+        if (com.servpp.service.transaction.ScenarioTx.current() != null) {
             Runnable invocation = () -> com.servpp.service.transaction.ScenarioTx.execute(false,
                     com.servpp.service.transaction.ScenarioTx.Call.of(service, projected, bounds, null, false, false, null, () -> { },
                             () -> com.servpp.service.repository.TransactionQueryReads.project(participants, projected, action)));

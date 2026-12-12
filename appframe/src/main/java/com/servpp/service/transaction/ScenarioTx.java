@@ -95,8 +95,7 @@ public final class ScenarioTx {
             if (service instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider metadata
                     && (!metadata.getQuantumAttributeIds().isEmpty() || metadata.hasQuantumTransfers())) return true;
             if (service instanceof TransactionalService transactional && transactional.getTransactionMode() == TransactionMode.QUANTUM) return true;
-            if (service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider delegate
-                    && !com.servpp.service.runtime.DomainServiceRouter.isRemote(delegate.getLocalDelegateServiceName()))
+            if (service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider delegate)
                 return mayTransfer(com.servpp.service.server.DefaultServiceContainer.getInstance()
                         .getService(delegate.getLocalDelegateServiceName()), depth + 1);
             return false;
@@ -105,20 +104,11 @@ public final class ScenarioTx {
     }
 
     private record Entry(Call call, TransactionParticipant participant) {
-        boolean tcc() { return call != null && call.mode() == TransactionMode.TCC && participant instanceof TccTransactionParticipant; }
         void begin(TransactionContext context) { participant.begin(context); }
-        void beforeExecute(TransactionContext context) {
-            if (tcc()) ((TccTransactionParticipant) participant).beforeTry(context); else participant.beforeExecute(context);
-        }
-        void afterExecute(TransactionContext context) {
-            if (tcc()) ((TccTransactionParticipant) participant).afterTry(context); else participant.afterExecute(context);
-        }
-        void commit(TransactionContext context) {
-            if (tcc()) ((TccTransactionParticipant) participant).confirm(context); else participant.commit(context);
-        }
-        void rollback(TransactionContext context, Throwable cause) {
-            if (tcc()) ((TccTransactionParticipant) participant).cancel(context, cause); else participant.rollback(context, cause);
-        }
+        void beforeExecute(TransactionContext context) { participant.beforeExecute(context); }
+        void afterExecute(TransactionContext context) { participant.afterExecute(context); }
+        void commit(TransactionContext context) { participant.commit(context); }
+        void rollback(TransactionContext context, Throwable cause) { participant.rollback(context, cause); }
     }
 
     private static final ThreadLocal<ScenarioTx> CURRENT = new ThreadLocal<>();
@@ -209,10 +199,7 @@ public final class ScenarioTx {
 
     /** Opens the block the generator planned and runs its emitted body on it. */
     public static void run(Plan plan, boolean quantum, Service[] scopes, Object[] objects, Consumer<ScenarioTx> body) {
-        if (!plan.sourcePlan() && (plan.mode() == null || plan.mode() == TransactionMode.SAGA)
-                && !SagaTransactionGroupManager.usesDefaultCoordinator())
-            // A saga engine (DTM) coordinates across processes: Enterprise. Community runs the block in process.
-            throw new IllegalStateException("SAGA_COORDINATOR_UNSUPPORTED");
+        // A cross-process saga engine (DTM) is Enterprise: the generator rejects a PHY coordinator (NGR S6).
         if (plan.sourcePlan()) {
             TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
                 enterPlan(() -> {
@@ -344,11 +331,9 @@ public final class ScenarioTx {
         var service = services[index];
         if (service == null) { withRepositoryScopes(services, index + 1, plainLocal, action); return; }
         // A plain LOCAL transaction does not open the quantum access scope for a local hydration or query service that
-        // owns no repository scope. A remote-adapter service has no repository of its own and may rely on the
-        // connection the scope enlists.
+        // owns no repository scope.
         if (plainLocal && !(service instanceof com.servpp.service.repository.RepositoryWriteRuleProvider)
-                && !(service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider)
-                && !(service instanceof com.servpp.service.runtime.RemoteGeneratedService)) {
+                && !(service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider)) {
             withRepositoryScopes(services, index + 1, plainLocal, action);
             return;
         }
@@ -474,17 +459,8 @@ public final class ScenarioTx {
         Service service = call.service();
         TransactionParticipant participant;
         if (service instanceof TransactionalService transactional) {
-            participant = service instanceof com.servpp.service.runtime.RemoteGeneratedService
-                    || com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service)
+            participant = com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service)
                     ? TransactionParticipant.noop(call.resource()) : transactional.getTransactionParticipant();
-            // Hand-written callers outside a planned block (provider calls, the registered-service runtime) keep the
-            // callee's declared compensation services; a planned block compensates through its staged SAGA plan.
-            if (!planActive() && service instanceof CompensationRuleProvider compensation)
-                participant = new ChainedTransactionParticipant(call.resource(), participant,
-                        new CompensationTransactionParticipant(call.resource(), compensation.getCompensationServiceNames()));
-            if (!planActive() && service instanceof com.servpp.service.runtime.RemoteCompensationRuleProvider remote)
-                participant = new ChainedTransactionParticipant(call.resource(), participant,
-                        new RemoteCompensationTransactionParticipant(call.resource(), remote.getRemoteCompensationServiceNames()));
             if (participant instanceof ArgumentAwareTransactionParticipant argumentAware) {
                 Object[] arguments = transactionArguments(service, call);
                 com.servpp.service.runtime.RoleArgumentBindings.during(call.roles(), () -> argumentAware.setArguments(arguments));
@@ -523,8 +499,6 @@ public final class ScenarioTx {
         if (QuantumInvocationBounds.hasLimits(bounds)) {
             if (!manager().getQuantumAccessAdapter().supportsInvocationBounds())
                 throw new IllegalStateException("QUANTUM_INVOCATION_BOUNDS_UNSUPPORTED");
-            if (service instanceof com.servpp.service.runtime.RemoteGeneratedService)
-                throw new IllegalStateException("REMOTE_SERVICE_QUANTUM_BOUNDS_TRANSPORT_UNSUPPORTED");
         }
         QuantumInvocationBounds.execute(bounds, () -> {
             entry.beforeExecute(context);
@@ -534,8 +508,7 @@ public final class ScenarioTx {
             if (service instanceof QuantumConstraintProvider constraints)
                 constraints.validateQuantumConstraints(transactionArguments(service, call));
         });
-        if (!(service instanceof com.servpp.service.runtime.RemoteGeneratedService)
-                && service instanceof com.servpp.service.runtime.ScheduledServices schedules)
+        if (service instanceof com.servpp.service.runtime.ScheduledServices schedules)
             schedules.runScheduledServices(transactionArguments(service, call));
     }
 

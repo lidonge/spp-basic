@@ -12,8 +12,6 @@ import com.servpp.service.idempotency.JdbcBusinessIdempotencyStore;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.JdbcSagaLogStore;
-import com.servpp.service.transaction.JdbcTccBranchStore;
-import com.servpp.service.transaction.JdbcTccReservationStore;
 
 public class LocalJdbcPhysicalBackendAdapter implements PhysicalBackendAdapter {
     private final LocalPhysicalRuntime runtime;
@@ -54,13 +52,8 @@ public class LocalJdbcPhysicalBackendAdapter implements PhysicalBackendAdapter {
         validateNonBlank(errors, backendName, "transactionCoordinator");
         validateNonBlank(errors, backendName, "idempotencyStore");
         validateNonBlank(errors, backendName, "sagaLogStore");
-        validateNonBlank(errors, backendName, "tccBranchStore");
-        validateNonBlank(errors, backendName, "tccReservationStore");
         validateNonBlank(errors, backendName, "idempotencyTable");
         validateNonBlank(errors, backendName, "sagaLogTable");
-        validateNonBlank(errors, backendName, "tccBranchTable");
-        validateNonBlank(errors, backendName, "tccReservationTable");
-        validateNonNegativeLong(errors, backendName, "tccReservationTtlMillis");
         if (declaredConfiguration.containsKey("quantumStore")) {
             errors.add("Physical backend " + backendName
                     + " localJdbc adapter config quantumStore is no longer a backend config;"
@@ -72,10 +65,6 @@ public class LocalJdbcPhysicalBackendAdapter implements PhysicalBackendAdapter {
                 JdbcBusinessIdempotencyStore.class.getName());
         validateSupportedClass(errors, backendName, "sagaLogStore",
                 JdbcSagaLogStore.class.getName());
-        validateSupportedClass(errors, backendName, "tccBranchStore",
-                JdbcTccBranchStore.class.getName());
-        validateSupportedClass(errors, backendName, "tccReservationStore",
-                JdbcTccReservationStore.class.getName());
         return List.copyOf(errors);
     }
 
@@ -94,12 +83,6 @@ public class LocalJdbcPhysicalBackendAdapter implements PhysicalBackendAdapter {
         putDataSourceUrl(values, "localJdbcDatasourceUrl", runtime.getIdempotencyStore().getDataSource());
         values.put("sagaLogStore", runtime.getSagaLogStore().getClass().getName());
         values.putIfAbsent("sagaLogTable", runtime.getSagaLogStore().getTableName());
-        values.put("tccBranchStore", runtime.getTccBranchStore().getClass().getName());
-        values.putIfAbsent("tccBranchTable", runtime.getTccBranchStore().getTableName());
-        values.put("tccReservationStore", runtime.getTccReservationStore().getClass().getName());
-        values.putIfAbsent("tccReservationTable", runtime.getTccReservationStore().getTableName());
-        values.putIfAbsent("tccReservationTtlMillis",
-                Long.toString(runtime.getTccReservationTtlMillis()));
         return Map.copyOf(values);
     }
 

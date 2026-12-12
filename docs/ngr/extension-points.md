@@ -250,3 +250,20 @@ try (LocalTx tx = LocalTx.begin(dataSource)) {            // S2's boundary
 * The names in `getSagaTransactionCallServiceNames()` (callees inside a transaction block) become the emitted list
   of per-callee log lines inside the block, in source order.
 * No compensation calls are emitted in Community (rolled-back local transaction plus reverse quantum transfers).
+
+## 10. S6 deletion notes (ngr/s6, 12-12)
+
+* Deleted from appframe (Community runs in one process): the TCC runtime (`Tcc*`, branch/reservation stores, phase-two
+  recovery, `tccObjectStore` quantum coordinator), APP compensation and remote-compensation participants, the remote
+  service layer (`RemoteServiceProxy`, `*RemoteServiceAdapter`, `RemoteGeneratedService`, `DomainServiceRouter`,
+  `DomainRemoteRouting`), the saga coordinator SPI (`SagaTransactionGroupCoordinator`, `TransactionEngineProvider`),
+  `GeneratedServiceCatalog` with every M2 readiness plan/index it alone read, and the recovery work-item API. In-process
+  SAGA groups and the PHY `saga <resource>` log binding stay.
+* Generation-time diagnostics (`DistEmit.communityDiagnostics`, Enterprise feature): remote/async scope, APP
+  compensation, TCC (as before), plus PHY `coordinator` other than `native`, PHY backend `adapter seata`, PHY
+  `sagaImplementation` / `sagaCoordinatorClass` / `tccBranchStore` / `tccReservationStore` / `tccBranchTable` /
+  `tccReservationTable` / `tccReservationTtlMillis`, quantum store `adapter tccObjectStore`.
+* Run time, for catalogs not produced by the native target: the same PHY settings, APP `domainRoute` and PHY
+  `domainRpcToken` fail with `DistributedExtensions.required(...)` ("requires spp-distributed").
+* Kept: `DistributedExtensions` (QService store and hosted-push hooks), `RemoteServiceIngress` (in-process HTTP
+  ingress of SppTestRun / CardPerf).
