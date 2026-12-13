@@ -219,6 +219,46 @@ public final class ScenarioTx {
     }
 
     /**
+     * A plain LOCAL source block (no quantum, writing updates only): the emitted body opens its own
+     * {@code try (LocalTx tx = ...)} and calls the updates' {@code $body(tx, ...)}; this keeps only the request frames
+     * the callees still read (outcome observation, current objects, plan depth, declared mode / rollback-only) and the
+     * undo of the request data if the block fails inside an enclosing transaction.
+     */
+    public static void localPlan(Object[] objects, Runnable body) {
+        TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
+            enterPlan(() -> SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, TransactionMode.LOCAL,
+                    () -> openLocal(body)));
+            return null;
+        }));
+    }
+
+    private static void openLocal(Runnable body) {
+        ScenarioTx parent = CURRENT.get();
+        if (planActive() && JdbcTransactionScope.currentConnections().size() > 1) {
+            var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
+            SourceTransactionBoundary.markRollbackOnly(failure);
+            throw failure;
+        }
+        if (parent != null && parent.mode == TransactionMode.LOCAL) {
+            try { body.run(); }
+            catch (RuntimeException | Error failure) { SourceTransactionBoundary.markRollbackOnly(failure); throw failure; }
+            return;
+        }
+        var queryBaselines = com.servpp.service.repository.RepositoryParticipantSnapshots.checkpoint();
+        var restores = com.servpp.service.ngr.LocalTx.mark();
+        var modifiedProperties = com.servpp.service.runtime.PropertyChanges.checkpoint(queryBaselines.keySet());
+        try { body.run(); }
+        catch (RuntimeException | Error failure) {
+            try { restores.rewind(failure); }
+            finally {
+                com.servpp.service.repository.RepositoryParticipantSnapshots.restore(queryBaselines);
+                com.servpp.service.runtime.PropertyChanges.restoreCheckpoint(modifiedProperties);
+            }
+            throw failure;
+        }
+    }
+
+    /**
      * Calls outside a planned block (an update selected inside a branch or checked body of a block, a cross-domain
      * provider call, a scheduled service): they join the open block of the same mode or run as a transaction of their own.
      */
