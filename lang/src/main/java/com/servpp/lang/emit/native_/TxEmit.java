@@ -1110,20 +1110,14 @@ public final class TxEmit {
     }
 
     /**
-     * Propagations a LocalTx block takes: REQUIRED, REQUIRES_NEW (own boundary, suspended caller) and NESTED without
-     * quantum (a savepoint of the caller's connection; a nested quantum frame would join the caller's context).
+     * Propagations a LocalTx block takes: REQUIRED, REQUIRES_NEW (own boundary, suspended caller) and NESTED (a
+     * savepoint of the caller's connection; a NESTED block that moves quantum opens a quantum frame of its own, see
+     * {@link com.servpp.service.ngr.LocalBlocks#quantum(com.servpp.service.ngr.LocalTx,
+     * com.servpp.service.transaction.TransactionPropagation, com.servpp.service.transaction.TransactionMode, String[])}).
      */
     static boolean localPropagation(SppService self, TransactionBlock block, List<TxEntry> entries) {
         String propagation = block.getPropagation();
-        if ("REQUIRED".equals(propagation) || "REQUIRES_NEW".equals(propagation)) return true;
-        if (!"NESTED".equals(propagation)) return false;
-        for (var entry : entries) {
-            if (entry.opaque()) return false;
-            var call = entry.call();
-            if (call.getCallee() == null || mayTransfer(call.getCallee(), 0) || quantumUpdate(self, call) || !call.getQuantumBounds().isEmpty()
-                    || quantumAttributeIds(call.getCallee())) return false;
-        }
-        return true;
+        return "REQUIRED".equals(propagation) || "REQUIRES_NEW".equals(propagation) || "NESTED".equals(propagation);
     }
 
     /** Block modes besides LOCAL whose blocks run on a LocalTx (a data source per connection, see LocalTx#alongside). */
@@ -1319,7 +1313,9 @@ public final class TxEmit {
         TxEmit.indent(self, java, indent + 4).append("try (com.servpp.service.ngr.LocalTx ").append(tx).append(" = ").append(boundary);
         if (quantum) {
             java.append(";\n").append(" ".repeat(indent + 9)).append(LB).append(".Quantum ").append(q).append(" = ").append(LB).append(".quantum(").append(tx);
-            if (local) java.append(", \"").append(SppSourcePosition.escapeJava(updates.get(0).getTransactionResourceIdLiteral())).append("\")");
+            if ("NESTED".equals(propagation)) java.append(", com.servpp.service.transaction.TransactionPropagation.NESTED, ").append(MODE).append(mode).append(", ")
+                    .append(stringArray(updates.stream().map(SppService::getTransactionResourceIdLiteral).distinct().toList())).append(")");
+            else if (local) java.append(", \"").append(SppSourcePosition.escapeJava(updates.get(0).getTransactionResourceIdLiteral())).append("\")");
             else {
                 Set<String> resources = new LinkedHashSet<>();
                 for (var update : updates) resources.add(update.getTransactionResourceIdLiteral());
@@ -1599,7 +1595,6 @@ public final class TxEmit {
      * stages on one resource.
      */
     static boolean localStages(SppService self, TransactionBlock block, List<List<TxEntry>> stages, List<String> stageModes) {
-        if ("NESTED".equals(block.getPropagation())) return false;
         for (int index = 0; index < stages.size(); index++) {
             String mode = stageModes.get(index);
             if (mode == null || !"LOCAL".equals(mode) && !LOCAL_TX_MODES.contains(mode)) return false;

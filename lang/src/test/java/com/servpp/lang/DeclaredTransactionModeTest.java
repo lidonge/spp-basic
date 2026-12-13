@@ -40,9 +40,11 @@ public class DeclaredTransactionModeTest {
         var save = (SppService) domain.getSppClass("Save");
         String java = save.getScenarioBodyJava() + save.getTransactionPlanMembers();
         for (String propagation : new String[]{"NESTED", "REQUIRES_NEW"})
-            assertTrue(java, java.contains("TransactionPropagation." + propagation));
-        // The REQUIRED block is a LocalTx block of the APP mode.
+            assertTrue(java, java.contains("LocalBlocks.localBlock(com.servpp.service.transaction.TransactionPropagation." + propagation));
+        // The REQUIRED block is a LocalTx block of the APP mode; the NESTED one opens a quantum frame of its own.
         assertTrue(java, java.contains("LocalBlocks.localBlock(com.servpp.service.transaction.TransactionMode.QUANTUM"));
+        assertTrue(java, java.contains("LocalBlocks.quantum($sppTx1, com.servpp.service.transaction.TransactionPropagation.NESTED"));
+        assertFalse(java, java.contains("ScenarioTx"));
     }
 
     @Test public void independentBoundaryMayUseDifferentAppStrategy() throws Exception {

@@ -459,6 +459,23 @@ public final class LocalBlocks {
             tx.attachQuantum(parent.context());
             return new Quantum(parent.context(), null, parent, null, mode, null);
         }
+        return own(tx, mode, resources, false);
+    }
+
+    /**
+     * As {@link #quantum(LocalTx, TransactionMode, String[])} for a block of {@code propagation}. A NESTED block opens a
+     * frame of its own even inside an open frame of its mode: it validates conservation and settles its own boundary
+     * when it commits (inside the caller's savepoint), so its failure reverses only its own transfers. When it commits,
+     * its undo joins the caller's; a settlement the caller's JDBC transaction does not hold (a journal that is not the
+     * local JDBC one) is reversed by reverse transfers if the caller fails later (rollback = reverse transfers).
+     */
+    public static Quantum quantum(LocalTx tx, TransactionPropagation propagation, TransactionMode mode, String[] resources) throws java.sql.SQLException {
+        if (propagation != TransactionPropagation.NESTED) return quantum(tx, mode, resources);
+        return own(tx, mode, resources, true);
+    }
+
+    private static Quantum own(LocalTx tx, TransactionMode mode, String[] resources, boolean nested) throws java.sql.SQLException {
+        Quantum frame = FRAME.get();
         LocalTx journal = null;
         // The local journal settles inside the repository transaction: on the LocalTx's own connection.
         var journalSource = QuantumBoundaries.localJournalDataSource();
@@ -474,8 +491,10 @@ public final class LocalBlocks {
             }
         }
         TransactionContext context = QuantumBoundaries.newContext(mode, resources);
+        TransactionContext previousLast = LAST_CONTEXT.get();
         LAST_CONTEXT.set(context);
         var own = new Quantum(context, null, null, journal, mode, frame);
+        if (nested) { own.nested = true; own.previousLast = previousLast; }
         FRAME.set(own);
         tx.attachQuantum(context);
         return own;
@@ -494,6 +513,9 @@ public final class LocalBlocks {
         private final List<Service> tracked;
         private final List<Consumer<Throwable>> undo;
         private boolean popped;
+        /** A NESTED block's own frame: on commit its undo joins the caller's, and the caller's last context comes back. */
+        private boolean nested;
+        private TransactionContext previousLast;
 
         private Quantum(TransactionContext context, Quantum parentFrame, com.servpp.service.transaction.ScenarioTx parentTx,
                         LocalTx journal, TransactionMode mode, Quantum outer) {
@@ -555,7 +577,15 @@ public final class LocalBlocks {
             QuantumBoundaries.commit(context, tracked);
             QuantumGraph.finishRings(context, true);
             if (journal != null) journal.commit();
+            if (!nested) { pop(); return; }
+            // The settlement stays in the caller's JDBC transaction when the journal is the local JDBC one; else it
+            // is already applied and a later failure of the caller reverses it.
+            String payload = QuantumBoundaries.localJournalDataSource() == null ? QuantumBoundaries.committedPayload().orElse(null) : null;
+            var stores = QuantumStores.current();
+            List<Consumer<Throwable>> handed = new ArrayList<>(undo);
             pop();
+            for (var action : handed) onRollback(action);
+            if (payload != null) onRollback(cause -> QuantumBoundaries.reverseCommitted(stores, payload, null));
         }
 
         /** The block failed: the boundary is reversed (the LocalTx has already reversed the request data). */
@@ -578,6 +608,7 @@ public final class LocalBlocks {
             if (popped) return;
             popped = true;
             set(FRAME, outer);
+            if (nested) set(LAST_CONTEXT, previousLast);
         }
 
         @Override
