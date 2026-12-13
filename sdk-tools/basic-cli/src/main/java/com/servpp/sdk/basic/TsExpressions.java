@@ -613,7 +613,7 @@ final class TsExpressions {
         return text != null && text.matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?");
     }
 
-    private static String literal(String text) throws CompilationException {
+    static String literal(String text) throws CompilationException {
         if (number(text)) return "decimal(" + quote(text) + ")";
         if (text != null && (Set.of("null", "true", "false").contains(text) || text.startsWith("\""))) return text;
         if ("BLANK".equals(text)) return "\"\"";
