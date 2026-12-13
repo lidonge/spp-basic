@@ -115,7 +115,7 @@ public class GeneratedSagaCompensationTest {
             }
             var services = DefaultServiceContainer.getInstance();
             var generated = runtime.getGeneratedServiceRuntime();
-            for (String name : List.of("AddItem", "StoreShelf", "AddTicket", "Place")) generated.register(services, service(loader, name));
+            for (String name : List.of("AddItem", "StoreShelf", "AddTicket", "Place")) wiredRegister(generated, services, service(loader, name));
 
             Object item = model(loader, "Item", "I1", 3), shelf = model(loader, "Shelf", "S1", 9), ticket = model(loader, "Ticket", "T1", 7);
             var request = loader.loadClass("com.servpp.generated.shop.model.PlaceRequest").getConstructor().newInstance();
@@ -208,5 +208,12 @@ public class GeneratedSagaCompensationTest {
 
     private static Service service(ClassLoader loader, String name) throws ReflectiveOperationException {
         return DefaultServiceContainer.construct(loader.loadClass("com.servpp.generated.shop.service.Simple" + name), DefaultServiceContainer.getInstance());
+    }
+
+    /** What the generated application does before installing a service: wire it (sppWire) when its APP rules take runtime resources. */
+    private static void wiredRegister(com.servpp.service.repository.GeneratedServiceRuntime generated,
+                                      com.servpp.service.server.DefaultServiceContainer services, Object service) {
+        if (service instanceof com.servpp.service.repository.GeneratedWiring wired) wired.sppWire(generated.wiring());
+        generated.register(services, (com.servpp.service.Service) service);
     }
 }

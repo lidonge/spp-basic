@@ -109,7 +109,7 @@ public class GeneratedAppQueryBindingTest {
             }
             var generated = runtime.getGeneratedServiceRuntime();
             var services = DefaultServiceContainer.getInstance();
-            for (String name : List.of("MarketStats", "MarketTotal", "ReadStats", "ReadTotal")) generated.register(services, service(loader, name));
+            for (String name : List.of("MarketStats", "MarketTotal", "ReadStats", "ReadTotal")) wiredRegister(generated, services, service(loader, name));
 
             var filterClass = loader.loadClass("com.servpp.generated.stats.model.Filter");
             var filter = filterClass.getConstructor().newInstance();
@@ -189,7 +189,7 @@ public class GeneratedAppQueryBindingTest {
             var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
             var generated = runtime.getGeneratedServiceRuntime();
             var services = DefaultServiceContainer.getInstance();
-            for (String name : List.of("MarketStats", "ReadStats")) generated.register(services, service(loader, name));
+            for (String name : List.of("MarketStats", "ReadStats")) wiredRegister(generated, services, service(loader, name));
             var type = loader.loadClass("com.servpp.generated.stats.model.ReadStatsRequest");
             var request = type.getConstructor().newInstance();
             var filterClass = loader.loadClass("com.servpp.generated.stats.model.Filter");
@@ -216,5 +216,12 @@ public class GeneratedAppQueryBindingTest {
 
     private static Service service(ClassLoader loader, String name) throws ReflectiveOperationException {
         return com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("com.servpp.generated.stats.service.Simple" + name), com.servpp.service.server.DefaultServiceContainer.getInstance());
+    }
+
+    /** What the generated application does before installing a service: wire it (sppWire) when its APP rules take runtime resources. */
+    private static void wiredRegister(com.servpp.service.repository.GeneratedServiceRuntime generated,
+                                      com.servpp.service.server.DefaultServiceContainer services, Object service) {
+        if (service instanceof com.servpp.service.repository.GeneratedWiring wired) wired.sppWire(generated.wiring());
+        generated.register(services, (com.servpp.service.Service) service);
     }
 }

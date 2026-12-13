@@ -100,8 +100,7 @@ public class LocalTxBodyBackendCheckTest {
     }
 
     private static void install(LocalGeneratedServiceRuntime runtime) {
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                stream("saveCurrentOrder=" + LocalTxAtService.class.getName() + "\n"));
+        runtime.installServices(java.util.List.of(new LocalTxAtService()));
     }
 
     private static ByteArrayInputStream stream(String text) {

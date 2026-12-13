@@ -91,9 +91,9 @@ public class PersistenceGenerationTest {
                     RepositoryParticipantSnapshots.advanced(value,this,type,id,"r"+writes.size());
                 }
             };
-            new GeneratedServiceRuntime(null,repository,null).install((Service)service);
+            { var runtime = new GeneratedServiceRuntime(null,repository,null); ((com.servpp.service.repository.GeneratedWiring) service).sppWire(runtime.wiring()); runtime.install((Service)service); }
             Object erase=loader.loadClass("example.rules.service.SimpleErase").getConstructor().newInstance();
-            new GeneratedServiceRuntime(null,repository,null).install((Service)erase);
+            { var runtime = new GeneratedServiceRuntime(null,repository,null); ((com.servpp.service.repository.GeneratedWiring) erase).sppWire(runtime.wiring()); runtime.install((Service)erase); }
             var container = com.servpp.service.server.DefaultServiceContainer.getInstance();
             var queryType = loader.loadClass("example.rules.handler.LoadStored");
             Service load = (Service) java.lang.reflect.Proxy.newProxyInstance(loader, new Class<?>[]{queryType},

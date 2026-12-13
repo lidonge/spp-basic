@@ -108,7 +108,6 @@ public class GeneratorUtil {
             }
 
         }
-        writeCatalogInstallers(javaOutputDirectory, basePackage, deployedServices.keySet());
         var deploymentMembers = new java.util.LinkedHashMap<String, String>();
         try {
             // Deployment logic is compile-time: contract violations are generation errors, results become constants.
@@ -145,23 +144,6 @@ public class GeneratorUtil {
                         + " failed to write deployment artefacts.", failure);
             }
         }
-    }
-
-    /** Lists the generated typed catalogs so a host that does not use the application class can install them (interim spptest host only; the generated application class installs them itself). */
-    private static void writeCatalogInstallers(File javaRoot, String basePackage, java.util.Set<String> domains) throws MojoExecutionException {
-        var classes = new java.util.TreeSet<String>();
-        for (String domain : domains) {
-            File directory = new File(new File(javaRoot, basePackage.replace('.', File.separatorChar)), domain + File.separator + "catalog");
-            String[] names = directory.list((dir, name) -> name.endsWith("Interface.java"));
-            if (names != null) for (String name : names) classes.add(basePackage + "." + domain + ".catalog." + name.substring(0, name.length() - 5));
-        }
-        File file = new File(javaRoot.getParentFile(), "resources/META-INF/spp/catalogs.txt");
-        try {
-            // Always written (empty when there are none): an incremental build without clean then overwrites a list a
-            // previous build left in target/classes instead of keeping it.
-            java.nio.file.Files.createDirectories(file.getParentFile().toPath());
-            java.nio.file.Files.write(file.toPath(), classes, java.nio.charset.StandardCharsets.UTF_8);
-        } catch (IOException failure) { throw new MojoExecutionException("Cannot write the generated catalog list", failure); }
     }
 
     /** Resolve and validate the shared front end without emitting the runtime backend. */

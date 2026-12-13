@@ -10,8 +10,8 @@ import javax.sql.DataSource;
 
 /**
  * The one entry point generator tests, demos and samples use to boot a generated application in-process and call its
- * services. It is the only test-side class that names the application runtime; when the generated
- * {@code <App>Application} replaces that runtime, only this class changes.
+ * services. It is the only test-side class that names the application runtime; the generated {@code <App>Application}
+ * constructs and wires the services, this class installs them.
  */
 public final class GeneratedApp {
     private final LocalGeneratedServiceRuntime runtime;
@@ -23,10 +23,18 @@ public final class GeneratedApp {
         return new GeneratedApp(LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, mapper, ignored -> null));
     }
 
-    /** Deploy the generated application {@code applicationName}. */
+    /** Boot the generated application {@code applicationName}: its generated class constructs and wires every service. */
     public GeneratedApp install(String applicationName) {
         GeneratedApplicationDeployment.install(runtime, applicationName);
-        SppTestApp.installGeneratedCatalogs();
+        return this;
+    }
+
+    /** The runtime resources a generated {@code <App>Application} constructed by the caller passes to its services. */
+    public com.servpp.service.repository.ServiceWiring wiring() { return runtime.wiring(); }
+
+    /** Install the services of a generated application the caller constructed (check and register; no decoration). */
+    public GeneratedApp install(com.servpp.service.runtime.GeneratedApplication application) {
+        runtime.install(application);
         return this;
     }
 

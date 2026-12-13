@@ -5,66 +5,56 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
-/** Loads APP's declared local domains; no business orchestration is implemented here. */
+/**
+ * Boots a generated application in-process (NGR): loads the PHY/APP catalogs the compiler resolved for its domains,
+ * then constructs the generated {@code <App>Application}, which builds and wires every service itself, and installs
+ * those services. No service is discovered from metadata; no business orchestration is implemented here.
+ */
 public final class GeneratedApplicationDeployment {
     private GeneratedApplicationDeployment() { }
-    public static Properties install(LocalGeneratedServiceRuntime runtime, String applicationName) {
-        Properties applications = read("/META-INF/spp/applications.properties", true);
-        String prefix = null;
-        for (int index = 0; index < Integer.parseInt(applications.getProperty("application.count", "0")); index++) {
-            String candidate = "application." + index + ".";
-            if (applicationName == null || applicationName.equals(applications.getProperty(candidate + "name"))) {
-                if (prefix != null) throw new IllegalStateException("APP_APPLICATION_NAME_REQUIRED");
-                prefix = candidate;
-            }
-        }
-        if (prefix == null) throw new IllegalStateException("APP_APPLICATION_NOT_DECLARED: " + applicationName);
-        List<String> domains = List.of(applications.getProperty(prefix + "domains").split(","));
-        // The compiler already validated the deployment contract and resolved the per-application PHY catalogs.
-        String name = applications.getProperty(prefix + "name");
-        var domainPhysical = new java.util.LinkedHashMap<String, Properties>();
-        for (String domain : domains) domainPhysical.put(domain, read("/META-INF/spp/applications/" + name + "/" + domain + ".physical.properties", true));
-        var allPhysical = new java.util.LinkedHashMap<String,Properties>(domainPhysical);
-        for (String domain : applications.getProperty("sourceDomains",String.join(",",domains)).split(","))
-            allPhysical.putIfAbsent(domain,read("/META-INF/spp/domains/"+domain+"/physical.properties",true));
-        Properties ddl = new Properties(), physical = new Properties(), services = new Properties(), roles = new Properties(), web = new Properties();
+
+    /** Boots application {@code applicationName} (null: the only application of the generated project). */
+    public static GeneratedApplication install(LocalGeneratedServiceRuntime runtime, String applicationName) {
+        var index = GeneratedApplications.load();
+        String name = applicationName == null ? index.applicationOf(null) : applicationName;
+        List<String> domains = index.applications().get(name);
+        if (domains == null) throw new IllegalStateException("APP_APPLICATION_NOT_DECLARED: " + applicationName);
+        if (index.domainCatalogs()) configure(runtime, name, domains);
+        else if (GeneratedApplicationDeployment.class.getResource("/META-INF/spp/physical.properties") != null)
+            runtime.loadPhysicalRuntimeCatalog("/META-INF/spp/physical.properties");
+        var application = index.boot(name, runtime.wiring());
+        runtime.install(application);
+        return application;
+    }
+
+    /** The APP/PHY catalogs of the application's domains, as the compiler resolved them per application. */
+    private static void configure(LocalGeneratedServiceRuntime runtime, String name, List<String> domains) {
+        Properties ddl = new Properties(), physical = new Properties(), roles = new Properties();
         roles.setProperty("roleParticipant.count", "0");
-        web.setProperty("expose.count", "0"); web.setProperty("start.count", "0");
         for (String domain : domains) {
             String root = "/META-INF/spp/domains/" + domain + "/";
-            merge(ddl, read(root + "app-ddl.properties", true));
-            merge(physical, domainPhysical.get(domain));
-            merge(services, read(root + "services.properties", true));
-            appendIndexed(roles, read(root + "role-participants.properties", true), "roleParticipant");
-            Properties entries = read(root + "web.properties", true);
-            appendIndexed(web, entries, "expose"); appendIndexed(web, entries, "start");
+            Properties domainPhysical = read("/META-INF/spp/applications/" + name + "/" + domain + ".physical.properties");
+            // Community runs every domain of the application in this process; multi-process routes are an Enterprise feature.
+            if (!domainPhysical.getProperty("domainRoutes", "").isBlank())
+                throw com.servpp.service.extension.DistributedExtensions.required("APP domainRoute (multi-process deployment) of domain " + domain);
+            if (!domainPhysical.getProperty("config.domainRpcToken", "").isBlank())
+                throw com.servpp.service.extension.DistributedExtensions.required("PHY domainRpcToken (multi-process deployment) of domain " + domain);
+            merge(ddl, read(root + "app-ddl.properties"));
+            merge(physical, domainPhysical);
+            appendIndexed(roles, read(root + "role-participants.properties"), "roleParticipant");
         }
         runtime.loadAppDdlCatalog(stream(ddl));
         runtime.loadPhysicalRuntimeCatalog(stream(physical));
         runtime.loadRoleParticipantPlans(stream(roles));
-        runtime.registerGeneratedServices(com.servpp.service.server.DefaultServiceContainer.getInstance(), stream(services));
-        // Community runs every domain of the application in this process; multi-process routes are an Enterprise feature.
-        for (String domain : domains) {
-            Properties values = allPhysical.get(domain);
-            if (values == null) continue;
-            if (!values.getProperty("domainRoutes", "").isBlank())
-                throw com.servpp.service.extension.DistributedExtensions.required("APP domainRoute (multi-process deployment) of domain " + domain);
-            if (!values.getProperty("config.domainRpcToken", "").isBlank())
-                throw com.servpp.service.extension.DistributedExtensions.required("PHY domainRpcToken (multi-process deployment) of domain " + domain);
-        }
-        web.setProperty("entryDomain", applications.getProperty(prefix + "entryDomain"));
-        web.setProperty("domains", String.join(",", domains));
-        return web;
     }
-    public static boolean isPresent() { return GeneratedApplicationDeployment.class.getResource("/META-INF/spp/applications.properties") != null; }
-    private static Properties read(String resource, boolean required) {
+
+    private static Properties read(String resource) {
         Properties values = new Properties();
         try (var input = GeneratedApplicationDeployment.class.getResourceAsStream(resource)) {
-            if (input == null) { if (required) throw new IllegalStateException("APP_DOMAIN_CATALOG_MISSING: " + resource); return values; }
+            if (input == null) throw new IllegalStateException("APP_DOMAIN_CATALOG_MISSING: " + resource);
             values.load(input); return values;
         } catch (IOException failure) { throw new IllegalStateException("APP_DOMAIN_CATALOG_READ_FAILED: " + resource, failure); }
     }

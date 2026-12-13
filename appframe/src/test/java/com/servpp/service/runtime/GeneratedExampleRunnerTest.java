@@ -76,12 +76,26 @@ public class GeneratedExampleRunnerTest {
             return null;
         }
     }
+    /** Stands in for the generated application and its index (com.servpp.generated.SppApplications in test sources). */
+    public static class Fixture implements GeneratedApplication {
+        private final java.util.Map<String, Service> services = new java.util.LinkedHashMap<>();
+        Fixture() { for (Service service : java.util.List.of(new Sample(), new Setup(), new Resume())) services.put(service.getName(), service); }
+        public String name() { return "fixture"; }
+        public java.util.List<String> domains() { return java.util.List.of("fixture"); }
+        public java.util.Map<String, Service> services() { return services; }
+        public Class<?> requestType(String service) { return services.containsKey(service) ? Request.class : null; }
+    }
+    public static class Index implements GeneratedApplications {
+        public java.util.Map<String, java.util.List<String>> applications() { return java.util.Map.of("fixture", java.util.List.of("fixture")); }
+        public GeneratedApplication boot(String name, com.servpp.service.repository.ServiceWiring wiring) { return new Fixture(); }
+        public boolean domainCatalogs() { return false; }
+        public java.util.Set<String> sourceServices() { return java.util.Set.of("sample", "setup", "resume"); }
+    }
     private record Result(int code, String output) {}
     private Result run(boolean fail, String... arguments) throws Exception {
         Path root = Files.createTempDirectory("spp-runner-catalog");
         Path catalogs = root.resolve("META-INF/spp"); Files.createDirectories(catalogs);
         Files.writeString(catalogs.resolve("examples.properties"), "example.count=1\nexample.0.service=sample\nexample.0.request=" + Request.class.getName() + "\nexample.0.participants=facts\n");
-        Files.writeString(catalogs.resolve("services.properties"), "sample=" + Sample.class.getName() + "\n");
         Path output = root.resolve("output.txt");
         var command = new java.util.ArrayList<String>();
         command.add(Path.of(System.getProperty("java.home"), "bin/java").toString());
@@ -122,7 +136,6 @@ public class GeneratedExampleRunnerTest {
         Files.writeString(catalogs.resolve("examples.properties"), "example.count=1\nexample.0.service=setup\nexample.0.request=" + Request.class.getName()
             + "\nexample.0.participants=facts\nexample.0.restart.service=resume\nexample.0.restart.request=" + Request.class.getName()
             + "\nexample.0.restart.participants=facts\nexample.0.restart.datasourceProperty=example.fixture.url\n");
-        Files.writeString(catalogs.resolve("services.properties"), "setup=" + Setup.class.getName() + "\nresume=" + Resume.class.getName() + "\n");
         Path output = root.resolve("output.txt"), stages = root.resolve("stages");
         var command = new java.util.ArrayList<String>();
         command.add(Path.of(System.getProperty("java.home"), "bin/java").toString());

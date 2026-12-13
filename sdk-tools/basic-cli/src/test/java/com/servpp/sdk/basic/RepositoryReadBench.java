@@ -80,7 +80,7 @@ public class RepositoryReadBench {
             }
             var generated = runtime.getGeneratedServiceRuntime();
             var services = DefaultServiceContainer.getInstance();
-            for (String name : List.of("FindItem", "ShowItem")) generated.register(services, service(loader, name));
+            for (String name : List.of("FindItem", "ShowItem")) wiredRegister(generated, services, service(loader, name));
             var itemClass = loader.loadClass("com.servpp.generated.shop.model.Item");
             var reqClass = loader.loadClass("com.servpp.generated.shop.model.Req");
             var requestClass = loader.loadClass("com.servpp.generated.shop.model.ShowItemRequest");
@@ -136,5 +136,12 @@ public class RepositoryReadBench {
 
     private static Service service(ClassLoader loader, String name) throws ReflectiveOperationException {
         return DefaultServiceContainer.construct(loader.loadClass("com.servpp.generated.shop.service.Simple" + name), DefaultServiceContainer.getInstance());
+    }
+
+    /** What the generated application does before installing a service: wire it (sppWire) when its APP rules take runtime resources. */
+    private static void wiredRegister(com.servpp.service.repository.GeneratedServiceRuntime generated,
+                                      com.servpp.service.server.DefaultServiceContainer services, Object service) {
+        if (service instanceof com.servpp.service.repository.GeneratedWiring wired) wired.sppWire(generated.wiring());
+        generated.register(services, (com.servpp.service.Service) service);
     }
 }

@@ -203,8 +203,7 @@ public final class SppTestRun implements AutoCloseable {
 
     /** {@code fake domain.service returns {...}}: serves calls into another domain (E5). */
     public void fake(String qualifiedService, Map<String, Object> returns) {
-        var catalogue = SppTestApp.catalogue(qualifiedService.substring(0, Math.max(0, qualifiedService.indexOf('.'))));
-        if (!qualifiedService.contains(".") || !catalogue.containsKey(qualifiedService))
+        if (!qualifiedService.contains(".") || !app.sourceServices.contains(qualifiedService))
             throw fail("fake " + qualifiedService + ": no such service", "an existing <domain>.<service>", "unknown");
         if (qualifiedService.startsWith(app.domain + "."))
             throw fail("fake " + qualifiedService + " is in the domain under test", "a service of another domain",
@@ -329,7 +328,7 @@ public final class SppTestRun implements AutoCloseable {
                 throw fail("Service " + qualified + " is outside the test domain", app.domain, qualified);
             journey = true;
         }
-        if (!SppTestApp.catalogue(qualified.substring(0, qualified.indexOf('.'))).containsKey(qualified))
+        if (!app.application.services().containsKey(qualified))
             throw fail("unknown service " + qualified, "a service declared in the S++ sources", "not found");
         return qualified;
     }
@@ -351,12 +350,8 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private Object buildRequest(String qualified, Map<String, Object> participants) {
-        String serviceClass = SppTestApp.catalogue(qualified.substring(0, qualified.indexOf('.'))).getProperty(qualified);
-        String name = qualified.substring(qualified.indexOf('.') + 1);
-        int cut = serviceClass.lastIndexOf(".service.");
-        Class<?> type;
-        try { type = Class.forName(serviceClass.substring(0, cut) + ".model." + Character.toUpperCase(name.charAt(0)) + name.substring(1) + "Request"); }
-        catch (ClassNotFoundException missing) { throw fail("no generated request type for " + qualified, null, null); }
+        Class<?> type = app.application.requestType(qualified);
+        if (type == null) throw fail("no generated request type for " + qualified, null, null);
         var service = DefaultServiceContainer.getInstance().getService(qualified);
         if (!(service instanceof ScopeMetadataProvider metadata))
             throw fail(qualified + " is not deployed in this application", null, null);

@@ -48,11 +48,10 @@ public final class GeneratedExampleRunner {
                 System.getProperty("spp.runtime.jdbc.driver", "org.h2.Driver"),
                 System.getProperty("spp.runtime.jdbc.url", "jdbc:h2:mem:spp_examples_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1"),
                 System.getProperty("spp.runtime.jdbc.username"), System.getProperty("spp.runtime.jdbc.password"));
-        var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, new ObjectMapper().findAndRegisterModules(), ignored -> null);
-        if (GeneratedExampleRunner.class.getResource("/META-INF/spp/physical.properties") != null) {
-            runtime.loadPhysicalRuntimeCatalog("/META-INF/spp/physical.properties");
-        }
-        runtime.registerGeneratedServices("/META-INF/spp/services.properties");
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, mapper, ignored -> null);
+        // The generated application constructs and wires every service (NGR); nothing is discovered from catalogs.
+        var application = GeneratedApplicationDeployment.install(runtime, null);
         String configuredEvidence = System.getProperty("spp.examples.evidenceDirectory", "");
         Path evidenceDirectory = configuredEvidence.isBlank() ? null : Path.of(configuredEvidence);
         int failures = 0;
@@ -74,7 +73,8 @@ public final class GeneratedExampleRunner {
                 name = examples.getProperty(stagePrefix + "service");
                 Service service = DefaultServiceContainer.getInstance().getService(name);
                 if (service == null) throw new IllegalStateException("Generated service is missing: " + name);
-                request = Class.forName(examples.getProperty(stagePrefix + "request")).getConstructor().newInstance();
+                // Example tooling: the empty request of the declared stage, built from its generated type (as JSON input would be).
+                request = mapper.convertValue(java.util.Map.of(), application.requestType(name));
                 String participants = examples.getProperty(stagePrefix + "participants", "");
                 for (String participant : participants.split(",")) {
                     if (!participant.isBlank()) initializeProperty(request, participant);

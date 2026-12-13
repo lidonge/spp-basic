@@ -41,11 +41,11 @@ public class BulkGeneratedServiceRegistrationTest {
         var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(source, new ObjectMapper(), ignored -> null);
         try {
             metadataReads = 0;
-            var services = runtime.registerGeneratedServices(container, registry());
+            var services = runtime.installServices(List.of(new One(), new Two(), new Three(), new Four(), new Five(), new Six(), new Seven(), new Eight()));
             assertEquals(TYPES.size(), services.size());
             assertEquals("Metadata must not be rebuilt after each item in a batch", TYPES.size(), metadataReads);
             metadataReads = 0;
-            var replacement = runtime.registerGeneratedService(container, registry(), "One");
+            var replacement = runtime.installServices(List.of(new One())).get(0);
             assertEquals("One", replacement.getName());
             assertTrue("Single registration must refresh the completed catalog", metadataReads >= TYPES.size());
             assertEquals(TYPES.size(), runtime.describeGeneratedServices(services).size());

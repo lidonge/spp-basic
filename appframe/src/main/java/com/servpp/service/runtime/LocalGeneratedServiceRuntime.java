@@ -143,29 +143,35 @@ public class LocalGeneratedServiceRuntime {
         refreshFrameworkIdempotencyBypassServices();
     }
 
-    public List<Service> registerGeneratedServices(DefaultServiceContainer services, String resourceName) {
+    /** The runtime resources the generated application passes to each service's generated {@code sppWire}. */
+    public com.servpp.service.repository.ServiceWiring wiring() { return generatedServiceRuntime.wiring(); }
+
+    /**
+     * Installs the services of a generated application (NGR): each was constructed with its callees and wired by the
+     * generated code; here it only passes the install check (A-433) and is registered under its own name.
+     */
+    public List<Service> install(GeneratedApplication application) {
+        return installWired(List.copyOf(application.services().values()));
+    }
+
+    /**
+     * Installs services a test or host constructed itself (no generated application): each {@link
+     * com.servpp.service.repository.GeneratedWiring} service is wired, then checked and registered as above.
+     */
+    public List<Service> installServices(List<? extends Service> services) {
+        var wiring = wiring();
+        for (Service service : services)
+            if (service instanceof com.servpp.service.repository.GeneratedWiring wired) wired.sppWire(wiring);
+        return installWired(List.copyOf(services));
+    }
+
+    private List<Service> installWired(List<Service> services) {
         install();
         loadDefaultAppDdlCatalogIfPresent();
         loadDefaultRoleParticipantPlansIfPresent();
-        return rememberGeneratedServices(generatedServiceRuntime.registerFromProperties(services, resourceName));
-    }
-
-    public List<Service> registerGeneratedServices(String resourceName) {
-        return registerGeneratedServices(DefaultServiceContainer.getInstance(), resourceName);
-    }
-
-    public List<Service> registerGeneratedServices(DefaultServiceContainer services, InputStream stream) {
-        install();
-        loadDefaultAppDdlCatalogIfPresent();
-        loadDefaultRoleParticipantPlansIfPresent();
-        return rememberGeneratedServices(generatedServiceRuntime.registerFromProperties(services, stream));
-    }
-
-    public Service registerGeneratedService(DefaultServiceContainer services, String resourceName, String serviceName) {
-        install();
-        loadDefaultAppDdlCatalogIfPresent();
-        loadDefaultRoleParticipantPlansIfPresent();
-        return rememberGeneratedService(generatedServiceRuntime.registerFromProperties(services, resourceName, serviceName));
+        var container = DefaultServiceContainer.getInstance();
+        for (Service service : services) generatedServiceRuntime.register(container, service);
+        return rememberGeneratedServices(services);
     }
 
     /**
@@ -176,18 +182,8 @@ public class LocalGeneratedServiceRuntime {
         install();
         loadDefaultAppDdlCatalogIfPresent();
         loadDefaultRoleParticipantPlansIfPresent();
+        if (service instanceof com.servpp.service.repository.GeneratedWiring wired) wired.sppWire(wiring());
         return rememberGeneratedService(generatedServiceRuntime.register(DefaultServiceContainer.getInstance(), service));
-    }
-
-    public Service registerGeneratedService(String resourceName, String serviceName) {
-        return registerGeneratedService(DefaultServiceContainer.getInstance(), resourceName, serviceName);
-    }
-
-    public Service registerGeneratedService(DefaultServiceContainer services, InputStream stream, String serviceName) {
-        install();
-        loadDefaultAppDdlCatalogIfPresent();
-        loadDefaultRoleParticipantPlansIfPresent();
-        return rememberGeneratedService(generatedServiceRuntime.registerFromProperties(services, stream, serviceName));
     }
 
     public List<GeneratedServiceMetadata> describeGeneratedServices(List<Service> services) {
