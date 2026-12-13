@@ -1,0 +1,175 @@
+package com.servpp.sdk.testgen;
+
+import com.servpp.generator.GeneratorUtil;
+import com.servpp.lang.SppCompiler;
+import com.servpp.lang.antlr.SppParser;
+import com.servpp.lang.general.IConstance;
+import com.servpp.lang.models.SppClass;
+import com.servpp.lang.models.SppCompilationUnit;
+import com.servpp.lang.models.SppConstant;
+import com.servpp.lang.models.SppDomain;
+import com.servpp.lang.models.SppEnum;
+import com.servpp.lang.models.SppEnumItem;
+import com.servpp.lang.models.SppField;
+import com.servpp.lang.models.SppLocalVar;
+import com.servpp.lang.models.SppProject;
+import com.servpp.lang.models.SppService;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+/**
+ * The compiled model of one domain, as the generator sees it: participant types and fields come from the compiler's
+ * {@link SppProject} (roles resolved through their players, constants, enums); rule bodies come from the same parse
+ * trees the compiler reads, so every generated test and every mutant is anchored to a real source position.
+ */
+final class Model {
+    enum Kind { INT, DECIMAL, STRING, BOOLEAN, ENUM, DATE, OBJECT, OTHER }
+
+    /** A participant or field type, flattened for test generation. */
+    record Type(Kind kind, int scale, List<String> enumItems, String enumName, boolean quantum, int array, SppCompilationUnit unit) {
+        boolean numeric() { return kind == Kind.INT || kind == Kind.DECIMAL; }
+    }
+
+    record Param(String name, String typeName, Type type) { }
+
+    /** One atomic service: kind, participants, and its source (file + parse tree). */
+    record Service(String name, String kind, List<Param> params, Path file, SppParser.AtomicserviceContext tree) {
+        boolean scalarParams() { return params.stream().allMatch(p -> p.type().array() == 0 && p.type().kind() == Kind.OBJECT); }
+        Param param(String name) {
+            for (Param p : params) if (p.name().equals(name)) return p;
+            return null;
+        }
+    }
+
+    record SourceFile(Path path, String text, SppParser.ProgramContext tree) { }
+
+    final SppProject project;
+    final SppDomain domain;
+    final Path sourceRoot;
+    final Map<String, Service> services = new LinkedHashMap<>();
+    final List<SourceFile> files = new ArrayList<>();
+    final Map<String, String> constants = new LinkedHashMap<>();
+
+    private Model(SppProject project, SppDomain domain, Path sourceRoot) {
+        this.project = project;
+        this.domain = domain;
+        this.sourceRoot = sourceRoot;
+    }
+
+    static Model load(Path sourceRoot, String domainName) throws Exception {
+        SppProject project = GeneratorUtil.readTranslationProject(sourceRoot.toFile(), null);
+        SppDomain domain = project.getDomain(domainName);
+        if (domain == null) throw new IllegalArgumentException("No domain " + domainName + " under " + sourceRoot);
+        var model = new Model(project, domain, sourceRoot);
+        model.index();
+        return model;
+    }
+
+    private void index() throws IOException {
+        for (SppConstant constant : domain.getConstants().values()) constants.put(constant.getName(), constant.getLiteral());
+        Map<String, SppParser.AtomicserviceContext> trees = new LinkedHashMap<>();
+        Map<String, Path> owners = new LinkedHashMap<>();
+        var names = new com.servpp.lang.ParticipantNames();
+        try (Stream<Path> walk = Files.walk(sourceRoot)) {
+            for (Path path : walk.filter(p -> p.toString().endsWith(".spp")).sorted().toList()) {
+                String text = Files.readString(path);
+                if (!text.matches("(?s)\\s*(//[^\\n]*\\n\\s*)*domain\\s+" + domain.getName() + "\\s*;.*")) continue;
+                SppParser.ProgramContext tree = new SppCompiler(path.toFile(), new SppProject()).parse();
+                files.add(new SourceFile(path, text, tree));
+                names.add(tree);
+                for (var unit : tree.compilationUnits().compilationUnit()) {
+                    if (unit.atomicservice() == null || unit.atomicservice().calculationBody() == null) continue;
+                    String name = unit.atomicservice().serviceDefinition().Identifier().getText();
+                    trees.put(name, unit.atomicservice());
+                    owners.put(name, path);
+                }
+            }
+        }
+        for (SppCompilationUnit unit : domain.getMapsOfClass().values()) {
+            if (!(unit instanceof SppService service) || unit.getType() != IConstance.CompilationUnitType.atomicservice) continue;
+            var tree = trees.get(service.getFuncName());
+            if (tree == null) continue;
+            var params = new ArrayList<Param>();
+            var declared = com.servpp.lang.ParticipantNames.parameters(tree.serviceDefinition());
+            var locals = service.getServiceBody().getSppLocalVarList();
+            if (declared.size() != locals.size()) continue;
+            for (int index = 0; index < locals.size(); index++) {
+                SppLocalVar local = locals.get(index);
+                String shortName = names.name(domain.getName(), com.servpp.lang.ParticipantNames.shape(declared.get(index)));
+                params.add(new Param(shortName, local.getType().getName(), type(local)));
+            }
+            String kind = service.isQuantumService() ? "quantum" : String.valueOf(service.getServiceType());
+            services.put(service.getFuncName(), new Service(service.getFuncName(), kind, params, owners.get(service.getFuncName()), tree));
+        }
+    }
+
+    static Type type(SppLocalVar variable) {
+        SppCompilationUnit unit = variable.getType();
+        int array = variable.getArrayDimension();
+        boolean quantum = variable.isQuantum();
+        if (unit instanceof SppEnum enumeration) {
+            var items = enumeration.getItems().stream().filter(i -> i.getFallback() == null).map(SppEnumItem::getName).toList();
+            return new Type(Kind.ENUM, 0, items, unit.getName(), quantum, array, unit);
+        }
+        if (unit instanceof SppClass && unit.getType() != null) return new Type(Kind.OBJECT, 0, List.of(), null, quantum, array, unit);
+        String name = unit.getName();
+        Integer scale = variable.getDeclaredNumericScale();
+        Kind kind = switch (name) {
+            case "int", "long", "short" -> Kind.INT;
+            case "decimal", "BigDecimal", "java.math.BigDecimal" -> Kind.DECIMAL;
+            case "String" -> Kind.STRING;
+            case "boolean" -> Kind.BOOLEAN;
+            case "Date" -> Kind.DATE;
+            default -> name.startsWith("decimal") ? Kind.DECIMAL : Kind.OTHER;
+        };
+        if (kind == Kind.DECIMAL && scale == null) scale = 2;
+        return new Type(kind, scale == null ? 0 : scale, List.of(), null, quantum, array, unit);
+    }
+
+    /** Resolves {@code participant.field.field} against a service's participants; null when unknown. */
+    Type resolve(Service service, String path) {
+        String[] parts = path.split("\\.");
+        Param param = service.param(parts[0]);
+        if (param == null) return null;
+        Type current = param.type();
+        for (int index = 1; index < parts.length; index++) {
+            if (current.kind() != Kind.OBJECT || current.array() != 0 || !(current.unit() instanceof SppClass owner)) return null;
+            SppField field = fieldOf(owner, parts[index]);
+            if (field == null) return null;
+            current = type(field);
+        }
+        return current;
+    }
+
+    static SppField fieldOf(SppClass owner, String name) {
+        SppField field = owner.getSppFieldMap().get(name);
+        if (field != null) return field;
+        for (SppField candidate : owner.getSppFieldList()) if (candidate.getName().equalsIgnoreCase(name)) return candidate;
+        return null;
+    }
+
+    /** Scalar fields of a participant type (no arrays, no nested participants), in declaration order. */
+    static List<Map.Entry<String, Type>> scalarFields(SppClass owner) {
+        var result = new ArrayList<Map.Entry<String, Type>>();
+        for (SppField field : owner.getSppFieldList()) {
+            Type type = type(field);
+            if (type.array() != 0 || type.kind() == Kind.OBJECT || type.kind() == Kind.OTHER || type.kind() == Kind.DATE) continue;
+            result.add(Map.entry(field.getName(), type));
+        }
+        return result;
+    }
+
+    boolean isEnumName(String name) {
+        return domain.getSppClass(name) instanceof SppEnum;
+    }
+
+    File sourceRootFile() { return sourceRoot.toFile(); }
+}

@@ -20,6 +20,7 @@
         <module>sdk-tools/basic-cli</module>
         <module>sdk-tools/spp-migrate</module>
         <module>sdk-tools/language-server</module>
+        <module>sdk-tools/testgen</module>
     </modules>
     <profiles>
         <profile>

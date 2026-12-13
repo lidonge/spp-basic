@@ -1,0 +1,254 @@
+package com.servpp.sdk.testgen;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * spp-testgen: rule-based test generation and mutation analysis for one S++ domain (C18 MVP).
+ *
+ * <pre>
+ * spp-testgen list     --source DIR --domain D                      model summary, generable tests, mutants
+ * spp-testgen generate --source DIR --domain D [--application A] --out FILE
+ *                                                                   rule-derived tests (+ unrecorded probes)
+ * spp-testgen run      --demo DIR --examples-pom POM --domain D --application A --work DIR
+ *                      [--jobs N] [--limit K] [--only M001,M002] [--maven-arg ARG]... [--timeout-minutes T]
+ *                                                                   generate, record, validate, mutate, report
+ * </pre>
+ */
+public final class Main {
+    private Main() { }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length == 0) { usage(); System.exit(2); }
+        var options = options(Arrays.copyOfRange(args, 1, args.length));
+        switch (args[0]) {
+            case "list" -> list(options);
+            case "generate" -> generate(options);
+            case "run" -> System.exit(run(options));
+            default -> { usage(); System.exit(2); }
+        }
+    }
+
+    private static void usage() {
+        System.err.println("Usage: spp-testgen list|generate|run (see class comment of com.servpp.sdk.testgen.Main)");
+    }
+
+    private static Map<String, List<String>> options(String[] args) {
+        var map = new LinkedHashMap<String, List<String>>();
+        for (int index = 0; index < args.length; index++) {
+            if (!args[index].startsWith("--") || index + 1 == args.length) throw new IllegalArgumentException("Bad option " + args[index]);
+            map.computeIfAbsent(args[index].substring(2), k -> new ArrayList<>()).add(args[++index]);
+        }
+        return map;
+    }
+
+    private static String one(Map<String, List<String>> options, String name, String fallback) {
+        var values = options.get(name);
+        if (values == null) {
+            if (fallback == null) throw new IllegalArgumentException("Missing --" + name);
+            return fallback;
+        }
+        return values.get(values.size() - 1);
+    }
+
+    private static void list(Map<String, List<String>> options) throws Exception {
+        var model = Model.load(Path.of(one(options, "source", null)), one(options, "domain", null));
+        var generator = new Generator(model).generate();
+        var mutants = new Mutants(model).enumerate();
+        for (var service : model.services.values()) {
+            long count = generator.tests.stream().filter(t -> t.service.equals(service.name())).count();
+            System.out.printf("%-10s %-40s params=%s tests=%d%n", service.kind(), service.name(),
+                    service.params().stream().map(p -> p.name() + ":" + p.typeName() + "[]".repeat(p.type().array())).toList(), count);
+        }
+        generator.skipped.forEach(s -> System.out.println("skip " + s));
+        mutants.mutants.forEach(m -> System.out.println(m.describe()));
+        System.out.println("tests=" + generator.tests.size() + " mutants=" + mutants.mutants.size() + " " + Mutants.byOperator(mutants.mutants));
+    }
+
+    private static void generate(Map<String, List<String>> options) throws Exception {
+        var model = Model.load(Path.of(one(options, "source", null)), one(options, "domain", null));
+        var generator = new Generator(model).generate();
+        Harness.write(Path.of(one(options, "out", null)), Generator.render(model.domain.getName(),
+                one(options, "application", ""), generator.tests, true).replace("application ;\n", ""));
+        System.out.println("tests=" + generator.tests.size() + " skipped=" + generator.skipped.size());
+    }
+
+    // ------------------------------------------------------------------ the full pipeline
+    private static int run(Map<String, List<String>> options) throws Exception {
+        Instant began = Instant.now();
+        Path demo = Path.of(one(options, "demo", null)).toAbsolutePath();
+        Path work = Path.of(one(options, "work", null)).toAbsolutePath();
+        String domain = one(options, "domain", null), application = one(options, "application", null);
+        int jobs = Integer.parseInt(one(options, "jobs", "4"));
+        int limit = Integer.parseInt(one(options, "limit", "100000"));
+        Set<String> only = new LinkedHashSet<>(Arrays.asList(one(options, "only", "").split(",")));
+        only.remove("");
+        var harness = new Harness(demo, Path.of(one(options, "examples-pom", null)), options.getOrDefault("maven-arg", List.of()),
+                Long.parseLong(one(options, "timeout-minutes", "15")));
+        Path sourceRoot = demo.resolve("src/main/spp");
+        var model = Model.load(sourceRoot, domain);
+        var generator = new Generator(model).generate();
+        log("model: %d atomic services, %d candidate tests, %d skipped", model.services.size(), generator.tests.size(), generator.skipped.size());
+
+        // 1. record and validate against the current (unmutated) build
+        Path base = work.resolve("base");
+        harness.prepare(base);
+        Path suite = base.resolve("src/test/spp/generated.spptest");
+        var keys = new ArrayList<String>();
+        Harness.write(suite, Generator.render(domain, application, generator.tests, true, keys));
+        var record = byKey(harness.test(base, work.resolve("record.log")), keys);
+        if (!record.built()) { log("record build failed, see %s", record.log()); return 1; }
+        var disagreements = new LinkedHashMap<String, String>();
+        var unrecorded = new LinkedHashMap<String, String>();
+        var kept = new ArrayList<Generator.Test>();
+        for (var test : generator.tests) {
+            if (test.probes.isEmpty()) {
+                var result = record.results().get(test.name);
+                if (result == null) { disagreements.put(test.name, "not reported"); continue; }
+                if (result.passed()) kept.add(test); else disagreements.put(test.name, firstLines(result.message()));
+                continue;
+            }
+            var outcome = record.results().get(test.name + " | probe outcome");
+            String actual = outcome == null ? null : Harness.actual(outcome.message());
+            if (actual == null) { unrecorded.put(test.name, outcome == null ? "not reported" : firstLines(outcome.message())); continue; }
+            if (actual.startsWith("rejected")) { test.expectations.add("expect " + actual + ";"); kept.add(test); continue; }
+            test.expectations.add("expect accepted;");
+            for (String probe : test.probes) {
+                var probed = record.results().get(test.name + " | probe " + probe);
+                String value = probed == null ? null : Harness.actual(probed.message());
+                if (value == null || value.equals("null") || value.equals("<absent>") || value.startsWith("{") || value.startsWith("[")) continue;
+                var type = model.resolve(model.services.get(test.service), probe);
+                if (type != null && type.kind() == Model.Kind.ENUM && value.startsWith("\"")) value = value.substring(1, value.length() - 1);
+                test.expectations.add("expect " + probe + " == " + value + ";");
+            }
+            kept.add(test);
+        }
+        keys.clear();
+        Harness.write(suite, Generator.render(domain, application, kept, false, keys));
+        var check = byKey(harness.test(base, work.resolve("baseline.log")), keys);
+        if (!check.built()) { log("baseline build failed, see %s", check.log()); return 1; }
+        if (!check.failed().isEmpty()) {
+            log("baseline: %d generated tests fail on the unmutated build; dropping them", check.failed().size());
+            for (String name : check.failed()) disagreements.put(name, firstLines(check.results().get(name).message()));
+            kept.removeIf(t -> check.failed().contains(t.name));
+            keys.clear();
+            Harness.write(suite, Generator.render(domain, application, kept, false, keys));
+            var again = byKey(harness.test(base, work.resolve("baseline2.log")), keys);
+            if (!again.failed().isEmpty()) { log("baseline still failing: %s", again.failed()); return 1; }
+        }
+        Files.copy(suite, work.resolve("generated.spptest"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        log("baseline: %d generated tests pass (%d disagreements, %d unrecorded)", kept.size(), disagreements.size(), unrecorded.size());
+
+        // 2. mutation analysis
+        final List<String> finalKeys = List.copyOf(keys);
+        var all = new Mutants(model).enumerate().mutants;
+        var selected = all.stream().filter(m -> only.isEmpty() || only.contains(m.id())).limit(limit).toList();
+        Set<String> covered = new LinkedHashSet<>();
+        kept.forEach(t -> covered.add(t.service));
+        Map<String, String> status = new ConcurrentHashMap<>();
+        Map<String, List<String>> killers = new ConcurrentHashMap<>();
+        var pool = Executors.newFixedThreadPool(jobs);
+        for (var mutant : selected) {
+            pool.submit(() -> {
+                Path dir = work.resolve("mutants").resolve(mutant.id());
+                try {
+                    harness.cloneProject(base, dir);
+                    Path file = dir.resolve("src/main/spp").resolve(sourceRoot.relativize(mutant.file()).toString());
+                    Files.writeString(file, mutant.apply(Files.readString(file)));
+                    var run = byKey(harness.test(dir, work.resolve("mutants").resolve(mutant.id() + ".log")), finalKeys);
+                    String state;
+                    if (run.exitCode() == -1) state = "killed (timeout)";
+                    else if (!run.built()) state = "stillborn";
+                    else if (!run.failed().isEmpty()) { state = "killed"; killers.put(mutant.id(), run.failed()); }
+                    else state = "survived";
+                    status.put(mutant.id(), state);
+                    log("%s %s %s", mutant.id(), state, mutant.describe());
+                    if (!state.equals("stillborn")) Harness.delete(dir);
+                } catch (Exception failure) {
+                    status.put(mutant.id(), "error " + failure.getMessage());
+                    log("%s error %s", mutant.id(), failure);
+                }
+            });
+        }
+        pool.shutdown();
+        pool.awaitTermination(7, TimeUnit.DAYS);
+
+        // 3. report
+        var report = new StringBuilder();
+        report.append("# spp-testgen report: ").append(demo.getFileName()).append(" / domain ").append(domain).append("\n\n");
+        Map<String, Long> kinds = new LinkedHashMap<>();
+        kept.forEach(t -> kinds.merge(t.kind, 1L, Long::sum));
+        report.append("Generated tests passing on the current build: ").append(kept.size()).append(' ').append(kinds).append("\n\n");
+        report.append("Services covered: ").append(covered.size()).append(" of ").append(model.services.size()).append("\n\n");
+        int killed = 0, survived = 0, stillborn = 0, killedCovered = 0, survivedCovered = 0;
+        Map<String, int[]> perOperator = new java.util.TreeMap<>();
+        for (var mutant : selected) {
+            String state = status.getOrDefault(mutant.id(), "not run");
+            boolean isCovered = covered.contains(mutant.service());
+            int[] counts = perOperator.computeIfAbsent(mutant.operator(), k -> new int[3]);
+            if (state.startsWith("killed")) { killed++; counts[0]++; if (isCovered) killedCovered++; }
+            else if (state.equals("survived")) { survived++; counts[1]++; if (isCovered) survivedCovered++; }
+            else if (state.equals("stillborn")) { stillborn++; counts[2]++; }
+        }
+        report.append(String.format("Mutation score (all mutants of the domain): %d killed / %d viable = %.1f%% (%d stillborn: do not compile)%n%n",
+                killed, killed + survived, 100.0 * killed / Math.max(1, killed + survived), stillborn));
+        report.append(String.format("Mutation score (mutants inside services with generated tests): %d / %d = %.1f%%%n%n",
+                killedCovered, killedCovered + survivedCovered, 100.0 * killedCovered / Math.max(1, killedCovered + survivedCovered)));
+        report.append("| operator | killed | survived | stillborn |\n|---|---|---|---|\n");
+        perOperator.forEach((op, c) -> report.append("| ").append(op).append(" | ").append(c[0]).append(" | ").append(c[1]).append(" | ").append(c[2]).append(" |\n"));
+        report.append("\n## Mutants\n\n");
+        for (var mutant : selected) {
+            String state = status.getOrDefault(mutant.id(), "not run");
+            report.append("- ").append(state).append(covered.contains(mutant.service()) ? "" : " (service has no generated test)")
+                  .append(": ").append(mutant.describe());
+            var by = killers.get(mutant.id());
+            if (by != null) report.append(" (").append(by.size()).append(" tests, e.g. `").append(by.get(0)).append("`)");
+            report.append('\n');
+        }
+        report.append("\n## Services not generated\n\n");
+        generator.skipped.forEach(s -> report.append("- ").append(s.kind()).append(' ').append(s.service()).append(": ").append(s.reason()).append('\n'));
+        report.append("\n## Rule-derived tests the current build disagrees with (dropped, to review)\n\n");
+        disagreements.forEach((name, message) -> report.append("- `").append(name).append("`: ").append(message.replace('\n', ' ')).append('\n'));
+        report.append("\n## Calculations that could not be recorded\n\n");
+        unrecorded.forEach((name, message) -> report.append("- `").append(name).append("`: ").append(message.replace('\n', ' ')).append('\n'));
+        report.append("\nElapsed: ").append(Duration.between(began, Instant.now()).toMinutes()).append(" min, ").append(jobs).append(" parallel builds\n");
+        Harness.write(work.resolve("report.md"), report.toString());
+        log("report: %s", work.resolve("report.md"));
+        return 0;
+    }
+
+    /** Re-keys surefire results (method test<n>_0) by the S++ test name of the n-th block. */
+    private static Harness.Run byKey(Harness.Run run, List<String> keys) {
+        var results = new LinkedHashMap<String, Harness.Result>();
+        run.results().forEach((method, result) -> {
+            var matcher = java.util.regex.Pattern.compile("test(\\d+)_\\d+").matcher(method);
+            String key = matcher.matches() && Integer.parseInt(matcher.group(1)) <= keys.size()
+                    ? keys.get(Integer.parseInt(matcher.group(1)) - 1) : method;
+            results.put(key, new Harness.Result(key, result.message()));
+        });
+        return new Harness.Run(run.exitCode(), results, run.log());
+    }
+
+    private static String firstLines(String message) {
+        if (message == null) return "";
+        var lines = message.split("\n");
+        return String.join(" / ", Arrays.copyOf(lines, Math.min(3, lines.length))).trim();
+    }
+
+    private static synchronized void log(String format, Object... args) {
+        System.out.println("[testgen] " + String.format(format, args));
+        System.out.flush();
+    }
+}
