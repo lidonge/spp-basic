@@ -218,6 +218,71 @@ public class LocalTxStagedSettlementTest {
         assertEquals(TransactionOutcomes.Outcome.ROLLED_BACK, TransactionOutcomes.outcome(failure));
     }
 
+    /** A generated LOCAL update whose repository is on {@code source} (the staged block holds one LocalTx there). */
+    private static final class SharedUpdate implements Service, com.servpp.service.ngr.LocalTxBody,
+            com.servpp.service.repository.RepositoryWriteRuleProvider {
+        private final javax.sql.DataSource source;
+        SharedUpdate(javax.sql.DataSource source) { this.source = source; }
+        public String getName() { return "saveReservationLocal"; }
+        public Object execute(Object... args) { return null; }
+        public void $bodyOf(LocalTx tx, Object[] arguments) { }
+        public Set<String> repositoryFootprint(Object[] arguments) { return Set.of(); }
+        public void configureRepositoryWrites(Supplier<com.servpp.service.repository.ObjectRepository> repository) { }
+        public Object getRepositoryTransactionResource() { return source; }
+    }
+
+    /** The emitted LOCAL stage: one insert of Reservation R1 on {@code h2}. */
+    private LocalBlocks.Stage localInsert(javax.sql.DataSource h2) {
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var repository = new com.servpp.service.repository.JdbcObjectRepository(new com.servpp.service.repository.JdbcObjectSnapshotStore(h2, value -> {
+            try { return json.writeValueAsString(value); } catch (Exception failure) { throw new IllegalStateException(failure); }
+        }), json);
+        return new LocalBlocks.Stage(TransactionMode.LOCAL, new Service[]{new SharedUpdate(h2)}, () -> {
+            try (LocalTx tx = LocalTx.begin(h2)) {
+                repository.on(tx.connection()).insert("Reservation", "R1", new java.util.LinkedHashMap<>(Map.of("id", "R1", "qty", 2)));
+                events.add("local");
+                tx.commit();
+            } catch (SQLException sql) { throw new IllegalStateException(sql); }
+        });
+    }
+
+    private static javax.sql.DataSource h2(String name) {
+        var h2 = new org.h2.jdbcx.JdbcDataSource();
+        h2.setURL("jdbc:h2:mem:" + name + "-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
+        return h2;
+    }
+
+    @Test
+    public void aQuantumAndLocalMixRollsBackTheLocalStageAndReversesTheQuantumStage() throws Exception {
+        // ngr-staged-mixed: the LOCAL stage runs after the quantum stage but does not commit on its own; a later stage
+        // fails: reverse transfers for the quantum stage, the LOCAL insert is rolled back (it was never committed),
+        // and the outcome is a clean rollback (was COMMITTED_STAGE_COMPENSATION_REQUIRED / UNKNOWN).
+        var h2 = h2("local-mix");
+        int[] visible = {-1};
+        var later = new LocalBlocks.Stage(TransactionMode.AT, new Service[]{SAVE}, () -> {
+            events.add("later");
+            try { visible[0] = reservations(h2); } catch (SQLException sql) { throw new IllegalStateException(sql); }
+            throw new IllegalStateException("LATER_STAGE_FAILED");
+        });
+        var failure = assertThrows(IllegalStateException.class,
+                () -> run(settlementStores(), "TRACE-QS-10", quantumStage(new Stock()), localInsert(h2), later));
+        assertEquals("LATER_STAGE_FAILED", failure.getMessage());
+        assertEquals(List.of("settle", "local", "later", "reverse"), events);
+        assertEquals("the LOCAL write is not committed before the block ends", 0, visible[0]);
+        assertEquals(0, reservations(h2));
+        assertEquals(0, failure.getSuppressed().length);
+        assertEquals(TransactionOutcomes.Outcome.ROLLED_BACK, TransactionOutcomes.outcome(failure));
+    }
+
+    @Test
+    public void aQuantumAndLocalMixCommitsTheLocalStageAfterTheSettlement() throws Exception {
+        var h2 = h2("local-mix-ok");
+        run(settlementStores(), "TRACE-QS-11", quantumStage(new Stock()), localInsert(h2));
+        assertEquals(List.of("settle", "local"), events);
+        assertEquals(1, reservations(h2));
+        assertTrue(reversed.isEmpty());
+    }
+
     /** The generated if-block of ordinary updates runs inside the ordinary stage, after the settlement. */
     private LocalBlocks.Stage conditional(boolean taken, boolean fails) {
         return ordinaryStage(() -> {

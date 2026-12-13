@@ -340,14 +340,18 @@ public final class LocalBlocks {
 
     /**
      * A source block whose calls use several local modes (e.g. AT and QUANTUM), staged by the generator: the quantum
-     * stage first, each stage a LocalTx block that commits on its own. If a later stage fails, the committed stages are
-     * reversed newest first: a quantum stage by reverse transfers of its committed boundary (rollback = reverse
-     * transfers); a committed SAGA stage by automatic technical compensation ({@link SagaStageImages}: the rows its
-     * generated writes found are put back on a LocalTx of its own; irreversible calls are left to the business fail
-     * path), and the failure is then a clean rollback; a committed local stage of another mode (mixed-mode blocks) is
-     * not compensated and makes the outcome UNKNOWN with COMMITTED_STAGE_COMPENSATION_REQUIRED, as before. A
-     * compensation that fails makes the outcome UNKNOWN with the reason suppressed on the failure. Frames as the old
-     * staged engine.
+     * stage first. LOCAL and XA promise atomicity, so their stages do not commit on their own: they share one LocalTx
+     * on the JDBC data source of their updates ({@link Held}, as a localBlock), opened when the block starts and
+     * committed after every other stage; an AT stage on that data source joins it as well (one local JDBC
+     * transaction). The other stages (QUANTUM, SAGA, AT on another data source, a stage without a JDBC repository) each
+     * commit on their own LocalTx. If a stage or the shared commit fails, the
+     * shared LocalTx rolls back and the committed stages are reversed newest first: a quantum stage by reverse
+     * transfers of its committed boundary (rollback = reverse transfers); a committed SAGA or AT stage by automatic
+     * technical compensation ({@link SagaStageImages}: the rows its generated writes found are put back on a LocalTx of
+     * its own, unless they changed after it committed; irreversible calls are left to the business fail path), and the
+     * failure is then a clean rollback. A compensation that fails makes the outcome UNKNOWN with the reason suppressed
+     * on the failure. LOCAL / XA stages on more than one data source fail before anything runs (Community has no
+     * two-phase commit, A-452). Frames as the old staged engine.
      */
     public static void staged(TransactionPropagation propagation, Object[] objects, Stage... stages) {
         TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
@@ -362,22 +366,40 @@ public final class LocalBlocks {
 
     private static void runStages(Stage[] stages) {
         List<Committed> completed = new ArrayList<>();
+        Held held = Held.open(stages);
         try {
             for (Stage stage : stages) {
+                boolean joins = held.joins(stage);
                 String[] evidence = {null};
                 TransactionContext[] context = {null};
-                SagaStageImages images = stage.mode() == TransactionMode.SAGA ? new SagaStageImages() : null;
+                SagaStageImages images = !joins && (stage.mode() == TransactionMode.SAGA || stage.mode() == TransactionMode.AT)
+                        ? new SagaStageImages(stage.mode()) : null;
+                TransactionContext lastBefore = LAST_CONTEXT.get();
                 SourceTransactionBoundary.executeStage(stage.mode(), () -> {
-                    SagaStageImages.run(images, () -> openLocal(stage.mode(), true, stage.body()));
+                    Runnable body = () -> SagaStageImages.run(images, () -> openLocal(stage.mode(), true, stage.body()));
+                    if (joins) held.run(body); else body.run();
                     if (stage.mode() == TransactionMode.QUANTUM) {
+                        context[0] = LAST_CONTEXT.get();
+                        evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
+                    } else if (joins && LAST_CONTEXT.get() != lastBefore && QuantumBoundaries.localJournalDataSource() == null) {
+                        // A quantum frame of a shared stage settled outside the shared transaction (no local JDBC
+                        // journal): if the block fails later, its transfers are reversed like a quantum stage's.
                         context[0] = LAST_CONTEXT.get();
                         evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
                     }
                 });
-                completed.add(new Committed(stage, evidence[0], context[0], images));
-                com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "STAGE_COMMITTED", stage.mode().name(), evidence[0]);
+                if (!joins) completed.add(new Committed(stage, evidence[0], context[0], images));
+                else if (evidence[0] != null)
+                    completed.add(new Committed(new Stage(TransactionMode.QUANTUM, stage.updates(), null), evidence[0], context[0], null));
+                com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan",
+                        joins ? "STAGE_JOINED" : "STAGE_COMMITTED", stage.mode().name(), evidence[0]);
             }
+            held.commit();
         } catch (RuntimeException | Error failure) {
+            // Committed shared transaction (a cleanup failed after it): nothing to reverse.
+            if (held.committed) throw failure;
+            // The shared LOCAL / XA transaction is the newest: it rolls back first (a failed commit records UNKNOWN).
+            held.fail(failure);
             // Startup seeds are technical preparation; an unknown outcome is not reversed blindly.
             if (com.servpp.service.runtime.DatabaseInitializationContext.isActive()) throw failure;
             if (TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNKNOWN) throw failure;
@@ -396,10 +418,108 @@ public final class LocalBlocks {
             }
             if (!completed.isEmpty() && TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN)
                 com.servpp.service.transaction.TransactionFailureHandling.recordReversed(failure);
-            // Nothing committed, or every committed SAGA stage compensated: a clean rollback.
+            // Nothing committed on its own, or every committed SAGA / AT stage compensated: a clean rollback.
             if ((completed.isEmpty() || compensated) && TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNREPORTED)
                 TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.ROLLED_BACK);
             throw failure;
+        }
+    }
+
+    /**
+     * The LocalTx per data source the LOCAL and XA stages of a staged block share (opened before the first stage, off
+     * the caller's connections as every stage is; committed after the last). Community has no two-phase commit, so
+     * these stages may use one JDBC data source only.
+     */
+    private static final class Held {
+        private static final Held NONE = new Held(List.of());
+        private final List<LocalTx> owners;
+        private boolean committed;
+
+        private Held(List<LocalTx> owners) { this.owners = owners; }
+
+        static Held open(Stage[] stages) {
+            java.util.Map<javax.sql.DataSource, TransactionMode> sources = new java.util.LinkedHashMap<>();
+            for (Stage stage : stages)
+                if (stage.mode() == TransactionMode.LOCAL || stage.mode() == TransactionMode.XA)
+                    for (var source : dataSources(stage)) sources.merge(source, stage.mode(), (a, b) -> a == TransactionMode.XA ? a : b);
+            if (sources.isEmpty()) return NONE;
+            if (sources.size() > 1) {
+                var failure = sources.containsValue(TransactionMode.XA)
+                        ? new IllegalStateException("SPP_XA_MULTI_DATASOURCE: the LOCAL / XA updates of a staged block use "
+                            + sources.size() + " data sources. The Community build runs them as one local transaction and has no"
+                            + " two-phase commit across databases: use the Enterprise transaction coordinator (Seata/DTM), or"
+                            + " merge the resources into a single data source.")
+                        : new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
+                SourceTransactionBoundary.markRollbackOnly(failure);
+                throw failure;
+            }
+            List<LocalTx> owners = new ArrayList<>(1);
+            JdbcTransactionScope.suspend(() -> {
+                for (var source : sources.keySet()) {
+                    try { owners.add(LocalTx.begin(source)); }
+                    catch (java.sql.SQLException failure) { throw new IllegalStateException("Cannot execute repository transaction", failure); }
+                }
+            });
+            return new Held(owners);
+        }
+
+        /**
+         * A LOCAL, XA or AT stage whose updates' JDBC data sources are all held (one transaction, no own commit). A stage
+         * whose data source is not known up front (no JDBC repository) commits on its own as before.
+         */
+        boolean joins(Stage stage) {
+            if (owners.isEmpty()) return false;
+            if (stage.mode() != TransactionMode.LOCAL && stage.mode() != TransactionMode.XA && stage.mode() != TransactionMode.AT)
+                return false;
+            var sources = dataSources(stage);
+            if (sources.isEmpty()) return false;
+            for (var source : sources) if (owners.stream().noneMatch(owner -> owner.dataSource() == source)) return false;
+            return true;
+        }
+
+        void run(Runnable body) { JdbcTransactionScope.resume(owners, body); }
+
+        void commit() {
+            if (owners.isEmpty()) return;
+            run(() -> {
+                try {
+                    for (LocalTx owner : owners) owner.commit();
+                    committed = true;
+                } catch (java.sql.SQLException failure) {
+                    throw new IllegalStateException("PERSISTENCE_TRANSACTION_FAILED", failure);
+                }
+                close(null);
+            });
+        }
+
+        void fail(Throwable failure) {
+            if (owners.isEmpty()) return;
+            run(() -> {
+                for (LocalTx owner : owners) owner.fail(failure);
+                close(failure);
+            });
+        }
+
+        private void close(Throwable failure) {
+            for (LocalTx owner : owners) {
+                try { owner.close(); }
+                catch (java.sql.SQLException | RuntimeException | Error cleanup) {
+                    if (failure == null) {
+                        if (cleanup instanceof RuntimeException runtime) throw runtime;
+                        if (cleanup instanceof Error error) throw error;
+                        throw new IllegalStateException("PERSISTENCE_TRANSACTION_FAILED", cleanup);
+                    }
+                    if (cleanup != failure) failure.addSuppressed(cleanup);
+                }
+            }
+        }
+
+        private static java.util.Set<javax.sql.DataSource> dataSources(Stage stage) {
+            java.util.Set<javax.sql.DataSource> sources = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            for (Service update : stage.updates())
+                if (com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(update) instanceof javax.sql.DataSource source)
+                    sources.add(source);
+            return sources;
         }
     }
 

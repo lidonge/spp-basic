@@ -42,15 +42,16 @@ public final class WriteImage {
 
     /**
      * Puts the "before" rows back on {@code connection}: every part is first checked (locked) against the rows the stage
-     * committed; deletions run child parts first, restores parent parts first.
+     * committed ({@code <mode>_COMPENSATION_CONFLICT} if they changed; mode SAGA or AT); deletions run child parts first,
+     * restores parent parts first.
      */
-    public void restore(Connection connection) throws SQLException {
-        if (after == null) throw new IllegalStateException("SAGA_COMPENSATION_AFTER_IMAGE_MISSING: " + label);
+    public void restore(Connection connection, String mode) throws SQLException {
+        if (after == null) throw new IllegalStateException(mode + "_COMPENSATION_AFTER_IMAGE_MISSING: " + label);
         List<RowImage> current = new ArrayList<>(before.size());
         for (int i = 0; i < before.size(); i++) {
             RowImage now = before.get(i).reread(connection);
             if (!now.sameRows(after.get(i)))
-                throw new IllegalStateException("SAGA_COMPENSATION_CONFLICT: " + label + " (" + before.get(i).table()
+                throw new IllegalStateException(mode + "_COMPENSATION_CONFLICT: " + label + " (" + before.get(i).table()
                         + ") changed after its stage committed");
             current.add(now);
         }
