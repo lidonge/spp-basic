@@ -848,7 +848,6 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals(1, services.size());
         assertSame(runtime.getIdempotencyStore(), BusinessIdempotencyManager.getStore());
         Service service = DefaultServiceContainer.getInstance().getService("querySnapshot");
-        assertTrue(service instanceof DelegatingService);
         assertTrue(originalService(service) instanceof SnapshotQueryService);
         MutableSnapshotObject query = new MutableSnapshotObject();
         query.id = "C-1";

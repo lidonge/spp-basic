@@ -102,7 +102,7 @@ Replacement map for the participant protocol:
 | `beforeExecute` / `setArguments` / snapshot copies | S3/S4: typed copy of the touched fields, restore registered with `tx.onRollback` |
 | `getRecords` → `JdbcQuantumJournalStore` | S1: emitted `INSERT` into the journal table (store layout stays, spp.lib) |
 | `DefaultTransactionManager` / `SourceTransactionPlan` / `ITransactionGroup` / `IExecutor` | S2 (landed): emitted `ScenarioTx.run($sppPlanN, ...)` / `ScenarioStages.run(...)` blocks with generation-time `static final` plans; follow-up: `try (LocalTx ...)` (see open list) |
-| `ServiceInterceptors.create` + `TransactionParticipantProxy` | S5: direct calls in the entry method |
+| `ServiceInterceptors.create` + `TransactionParticipantProxy` (both deleted; the proxy in ngr/s10-no-proxy) | S5: direct calls in the entry method |
 | `RepositoryHydratingServiceProxy` / `JdbcAppDdlObject*` | S3: typed DAO per APP table |
 | `GeneratedRoleIdentityContextBinder` / `MaterializedRolePerformers` / `FastAccess` | S4: direct mapper and accessor calls |
 | `SagaExecutionContext` / `Compensation*Participant` / `Tcc*Participant` | S6: emitted saga rows, compensation calls, Try/Confirm/Cancel methods |
@@ -163,7 +163,7 @@ snapshot payload" check (needs APP queryService reference-only mode).
       callees' `$body(LocalTx, ...)` and S1/S3 reading `tx.connection()`. Custom (cross-process) saga coordinators are
       rejected at run time in Community (`SAGA_COORDINATOR_UNSUPPORTED`); staged in-process plans are emitted.
 - [x] S6 e4917de4 + S7 00d9e717 (owner aa77c0d947936f6a1): TCC/remote/catalog runtime deleted; JDBC/failure/idempotency reflection removed.
-- [ ] LocalTx switch + LocalGeneratedServiceRuntime remnants (owner ab4c9e5a2f341445d for step 1 a-d; slice 1 by a5c8c4f6f98133966; branch ngr/s8-localtx): TransactionParticipantProxy, QueryBindingServiceProxy,
+- [ ] LocalTx switch + LocalGeneratedServiceRuntime remnants (owner ab4c9e5a2f341445d for step 1 a-d; slice 1 by a5c8c4f6f98133966; branch ngr/s8-localtx): QueryBindingServiceProxy (TransactionParticipantProxy deleted in ngr/s10-no-proxy),
       META-INF/spp reads, GeneratedExampleRunner setters, S3-writes role remnants).
 - [x] S3-1 coverage gap (12 tests), restored by S3 stage 2.
 - [x] A-414 downstream: spp-credit-card main e36cf088 (cardadapters in spp/pro/src), spp-distributed b1ae6d5

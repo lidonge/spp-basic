@@ -22,8 +22,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Scenario;
 import com.servpp.service.Service;
 import com.servpp.service.server.DefaultServiceContainer;
-import com.servpp.service.transaction.ChainedTransactionParticipant;
-import com.servpp.service.transaction.TransactionParticipantProxy;
 import com.servpp.service.transaction.TransactionalService;
 
 public class GeneratedServiceRuntime {
