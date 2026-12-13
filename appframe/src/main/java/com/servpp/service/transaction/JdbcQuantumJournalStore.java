@@ -607,7 +607,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                               List<QuantumConservationRecord> records) throws SQLException {
         // On PostgreSQL the conditional writes of consecutive positions that this transaction has not read as absent
         // go out as one statement (see settleRun); the records are still decided in their own order.
-        boolean batched = records.size() > 1 && postgres(connection);
+        boolean batched = batchedSettle && records.size() > 1 && postgres(connection);
         List<QuantumConservationRecord> run = batched ? new ArrayList<>() : null;
         java.util.Set<String> runPositions = batched ? new java.util.HashSet<>() : null;
         for (QuantumConservationRecord record : records) {
@@ -642,6 +642,10 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
     }
 
     private volatile Boolean postgres;
+    /** Test switch: false keeps the one-statement-per-leg path on PostgreSQL, to compare it with the batched one. */
+    volatile boolean batchedSettle = true;
+    /** Test counter: multi-position statements sent. */
+    final java.util.concurrent.atomic.AtomicInteger batchedStatements = new java.util.concurrent.atomic.AtomicInteger();
 
     private boolean postgres(Connection connection) throws SQLException {
         Boolean known = postgres;
@@ -668,6 +672,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             if (settleExisting(connection, context, boundary, pending.get(0))) return;
         } else {
             java.util.Set<String> matched = new java.util.HashSet<>();
+            batchedStatements.incrementAndGet();
             String sql = "update " + valueTable + " t set group_id = v.g, boundary_service_id = v.b, transaction_id = v.x, current_value = v.a"
                     + " from (values " + String.join(", ", java.util.Collections.nCopies(pending.size(), textDecimals ? RUN_ROW_TEXT : RUN_ROW))
                     + ") as v(g, b, x, a, at, ob, bef, mn, mx)"
