@@ -1046,9 +1046,10 @@ public final class TxEmit {
     }
 
     /**
-     * A plain LOCAL source block (NGR LocalTx step 3): REQUIRED, only writing LOCAL updates on one resource, nothing that
-     * moves quantum, no call-site bounds, roles, read keys, schedules, local providers or technical bindings. It is
-     * emitted as {@code try (LocalTx tx = ...)} around the updates' {@code $body(tx, ...)}.
+     * A LOCAL source block run on a LocalTx (NGR LocalTx steps 3 and c): REQUIRED, only writing LOCAL updates on one
+     * resource, no roles, read keys, schedules, quantum constraints, hosted push, local providers or technical bindings.
+     * It is emitted as {@code try (LocalTx tx = ...)} around the updates' {@code $body(tx, ...)}; a block that moves
+     * quantum (or carries call-site bounds) also opens the quantum frame on the tx ({@link #quantumLocal}).
      */
     static boolean plainLocal(SppService self, TransactionBlock block, List<TxEntry> entries) {
         if (!"REQUIRED".equals(block.getPropagation()) || entries.isEmpty() || !self.getTechnicalBindings().isEmpty()) return false;
@@ -1057,10 +1058,9 @@ public final class TxEmit {
             if (entry.opaque()) return false;
             var call = entry.call();
             var callee = call.getCallee();
-            if (callee == null || !callee.hasPersistenceRules() || !"ATOMIC_UPDATE".equals(kind(callee))
+            if (callee == null || !callee.hasLocalTxBody() || !"ATOMIC_UPDATE".equals(kind(callee))
                     || !"LOCAL".equals(callee.getTransactionModeName()) || !callee.getTechnicalBindings().isEmpty()
-                    || callee.localServiceBinding != null || mayTransfer(callee, 0) || quantumUpdate(self, call)
-                    || !call.getQuantumBounds().isEmpty() || !call.getSharedPlayerBindings().isEmpty()
+                    || callee.localServiceBinding != null || !call.getSharedPlayerBindings().isEmpty()
                     || !call.getBoundReadKeys().isEmpty() || !call.getUniquePredicatePaths().isEmpty()
                     || call.getResultTarget() != null || !getScheduleInterface(callee).isEmpty()
                     || QuantumEmit.hasQuantumConstraints(callee) || QuantumEmit.hostedPushGroup(callee) != null) return false;
@@ -1070,13 +1070,34 @@ public final class TxEmit {
         return true;
     }
 
+    /** Whether a LocalTx block moves quantum: an update that may transfer or a call with call-site bounds. */
+    static boolean quantumLocal(SppService self, List<TxEntry> entries) {
+        for (var entry : entries)
+            if (mayTransfer(entry.call().getCallee(), 0) || quantumUpdate(self, entry.call()) || !entry.call().getQuantumBounds().isEmpty())
+                return true;
+        return false;
+    }
+
     static void appendLocalPlan(SppService self, StringBuilder java, List<IServiceBodyStatement> top, List<TxEntry> entries, int indent) {
         List<String> objects = new ArrayList<>();
         for (var statement : top) objects.addAll(entryObjects(self, statement));
         String tx = TxEmit.failureVariable(self, "$sppTx");
+        boolean quantum = quantumLocal(self, entries);
+        String q = tx.replace("$sppTx", "$sppQ");
+        var first = entries.get(0).call().getCallee();
+        // The boundary is the repository's of the first writing update; a block of quantum updates only runs on the
+        // quantum journal's (its rows are the only ones written).
+        String boundary = TX + ".quantumTx()";
+        for (var entry : entries)
+            if (entry.call().getCallee().hasPersistenceRules()) {
+                boundary = "com.servpp.service.ngr.LocalTx.forService(" + entry.call().getCallee().getFuncName() + ")";
+                break;
+            }
         TxEmit.indent(self, java, indent).append(TX).append(".localPlan(new Object[]{").append(String.join(", ", objects)).append("}, () -> {\n");
-        TxEmit.indent(self, java, indent + 4).append("try (com.servpp.service.ngr.LocalTx ").append(tx)
-                .append(" = com.servpp.service.ngr.LocalTx.forService(").append(entries.get(0).call().getCallee().getFuncName()).append(")) {\n");
+        TxEmit.indent(self, java, indent + 4).append("try (com.servpp.service.ngr.LocalTx ").append(tx).append(" = ").append(boundary);
+        if (quantum) java.append(";\n").append(" ".repeat(indent + 9)).append(TX).append(".Quantum ").append(q).append(" = ").append(TX)
+                .append(".quantum(").append(tx).append(", \"").append(SppSourcePosition.escapeJava(first.getTransactionResourceIdLiteral())).append("\")");
+        java.append(") {\n");
         TxEmit.indent(self, java, indent + 8).append("try {\n");
         for (var entry : entries) {
             var call = entry.call();
@@ -1091,6 +1112,9 @@ public final class TxEmit {
             var position = self.sourceOf(call);
             if (position != null)
                 invocation = "com.servpp.service.trace.ExecutionTrace.at(\"" + position.id() + "\", () -> { " + invocation + " });";
+            if (quantum)
+                invocation = q + ".call(" + callee.getFuncName() + ", " + callFlags(self, call) + ", "
+                        + (call.getQuantumBounds().isEmpty() ? "null" : QuantumEmit.quantumBoundsExpression(self, call)) + ", () -> { " + invocation + " });";
             TxEmit.indent(self, java, indent + 12).append("try {\n");
             TxEmit.indent(self, java, indent + 16).append(SppSourcePosition.wrap(position, invocation));
             if (java.charAt(java.length() - 1) != '\n') java.append('\n');
@@ -1099,9 +1123,10 @@ public final class TxEmit {
                     .append(SppSourcePosition.escapeJava(callee.getTransactionResourceIdLiteral())).append("\", \"EXECUTION\"); throw $sppCallFailure; }\n");
         }
         TxEmit.indent(self, java, indent + 12).append("com.servpp.service.transaction.SourceTransactionBoundary.assertCommittable();\n");
+        if (quantum) TxEmit.indent(self, java, indent + 12).append(q).append(".commit();\n");
         TxEmit.indent(self, java, indent + 12).append(tx).append(".commit();\n");
         TxEmit.indent(self, java, indent + 8).append("} catch (java.sql.SQLException | RuntimeException | Error $sppFailure) { ")
-                .append(tx).append(".fail($sppFailure); throw $sppFailure; }\n");
+                .append(tx).append(".fail($sppFailure); ").append(quantum ? q + ".fail($sppFailure); " : "").append("throw $sppFailure; }\n");
         TxEmit.indent(self, java, indent + 4).append("} catch (java.sql.SQLException $sppSql) { throw new IllegalStateException(\"Cannot execute repository transaction\", $sppSql); }\n");
         TxEmit.indent(self, java, indent).append("});\n");
     }

@@ -642,9 +642,19 @@ public class SppService extends SppClass{
     public String getTechnicalFrameMembers() { return com.servpp.lang.emit.native_.InterceptEmit.frameMembers(this); }
     public String getTechnicalScenarioOpen() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioOpen(this); }
     public String getTechnicalScenarioClose() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioClose(this); }
+    /**
+     * Whether the update's body runs on the caller's LocalTx as {@code $body(tx, ...)}: a writing update, or a quantum
+     * update that is not hosted-push (its positions book into the block's quantum context carried on the tx).
+     */
+    public boolean hasLocalTxBody() {
+        // A hosted-push update keeps its entry: when bound, its body runs in QService without argument snapshots.
+        return hasPersistenceRules() || "ATOMIC_UPDATE".equals(getGeneratedServiceKindLiteral()) && QuantumEmit.straight(this)
+                && QuantumEmit.hostedPushGroup(this) == null;
+    }
+
     /** A writing update runs on the caller's LocalTx: $body(tx, ...); hand-written implementations join it through the interface method. */
     public String getLocalTxBodyDeclaration() {
-        if (!hasPersistenceRules()) return "";
+        if (!hasLocalTxBody()) return "";
         String signature = getParameterSignatureJava(), names = getParameterNamesJava();
         return "\tdefault void $body(com.servpp.service.ngr.LocalTx $sppTx" + (signature.isBlank() ? "" : ", " + signature) + ") { "
                 + getFuncName() + "(" + names + "); }\n";

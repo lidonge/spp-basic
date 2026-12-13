@@ -211,10 +211,12 @@ public final class InterceptEmit {
     public static String atomicBodyEntry(SppService service) {
         String names = service.getParameterNamesJava(), func = service.getFuncName();
         String signature = service.getParameterSignatureJava();
-        boolean writes = service.hasPersistenceRules();
-        // A writing service's body runs on the caller's LocalTx: $body(tx, ...); the interface method joins the open one.
-        String call = writes ? "com.servpp.service.repository.RepositoryWrites.joined(this.$sppRepositorySupplier, $sppTx -> $body($sppTx"
-                + (names.isBlank() ? "" : ", " + names) + "))" : "$sppBody_" + func + "(" + names + ")";
+        boolean writes = service.hasLocalTxBody();
+        // A writing (or quantum) service's body runs on the caller's LocalTx: $body(tx, ...); the interface method joins
+        // the open one (a quantum update that writes no repository runs on a detached boundary holding its restores).
+        String open = service.hasPersistenceRules() ? "com.servpp.service.repository.RepositoryWrites.joined(this.$sppRepositorySupplier, "
+                : "com.servpp.service.ngr.LocalTx.detached(";
+        String call = writes ? open + "$sppTx -> $body($sppTx" + (names.isBlank() ? "" : ", " + names) + "))" : "$sppBody_" + func + "(" + names + ")";
         String body = writes ? writingBodyMembers(service) + "    public void $body(com.servpp.service.ngr.LocalTx $sppTx" + (signature.isBlank() ? "" : ", " + signature) + ") {\n"
                 + (names.isBlank() ? "" : "        $sppTx.onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + names + "));\n")
                 : "    private void $sppBody_" + func + "(" + signature + ") {\n";

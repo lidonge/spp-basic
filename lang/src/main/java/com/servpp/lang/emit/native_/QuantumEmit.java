@@ -545,7 +545,8 @@ public final class QuantumEmit {
         var plan = plan(s);
         if (plan == null) return "";
         StringBuilder java = new StringBuilder();
-        java.append("        final ").append(CALL).append(" $q = ").append(CALL).append(".open();\n");
+        // A writing update's body runs on the caller's LocalTx: it books into the block's context carried on the tx.
+        java.append("        final ").append(CALL).append(" $q = ").append(CALL).append(s.hasLocalTxBody() ? ".open($sppTx);\n" : ".open();\n");
         if (plan.graph()) return java.append(graphPrologue(s)).toString();
         if (plan.dynamic()) return java.append(dynamicPrologue(s, plan)).toString();
         for (var position : plan.positions()) {

@@ -121,6 +121,8 @@ public final class ScenarioTx {
     private final TransactionMode mode;
     private final List<Consumer<Throwable>> undo;
     private final boolean parallel;
+    /** Updates of a quantum LOCAL block run on a LocalTx (no entries): the candidates of a settlement failure. */
+    private List<Service> tracked;
 
     private ScenarioTx(TransactionContext context, List<Entry> executed, TransactionMode mode,
                        List<Consumer<Throwable>> undo, boolean parallel) {
@@ -255,6 +257,128 @@ public final class ScenarioTx {
                 com.servpp.service.runtime.PropertyChanges.restoreCheckpoint(modifiedProperties);
             }
             throw failure;
+        }
+    }
+
+    /**
+     * The quantum frame of a quantum LOCAL source block run on a {@link com.servpp.service.ngr.LocalTx} (NGR LocalTx
+     * (c)). The emitted body opens it right after the LocalTx: quantum updates book their positions into its context
+     * (carried on the LocalTx), {@link Quantum#commit} validates conservation and settles the journal on the LocalTx's
+     * connection before the LocalTx commits; on failure the LocalTx reverses the request data (rollback = reverse
+     * transfers, nothing pending) and {@link Quantum#fail} reverses the boundary. Inside an open LOCAL block it joins
+     * that block's context and leaves validation and settlement to it.
+     */
+    public static Quantum quantum(com.servpp.service.ngr.LocalTx tx, String resource) throws java.sql.SQLException {
+        ScenarioTx parent = CURRENT.get();
+        if (parent != null && parent.mode == TransactionMode.LOCAL) {
+            parent.context.enlistResource(resource, TransactionMode.LOCAL);
+            tx.attachQuantum(parent.context);
+            return new Quantum(tx, parent, null, null);
+        }
+        var adapter = manager().getQuantumAccessAdapter();
+        com.servpp.service.ngr.LocalTx journal = null;
+        // The local journal settles inside the repository transaction: on the LocalTx's own connection.
+        if (adapter instanceof SettlementQuantumAccessAdapter settlement
+                && settlement.getService() instanceof JournalQuantumSettlement local
+                && local.getJournalStore() instanceof JdbcQuantumJournalStore jdbc) {
+            if (tx.connection() == null) journal = com.servpp.service.ngr.LocalTx.begin(jdbc.getDataSource());
+            else if (jdbc.getDataSource() != tx.dataSource()) {
+                var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
+                SourceTransactionBoundary.markRollbackOnly(failure);
+                throw failure;
+            }
+        }
+        Map<String, TransactionMode> resources = new LinkedHashMap<>();
+        resources.put(resource, TransactionMode.LOCAL);
+        TransactionContext context = new TransactionContext(resources, manager().getQuantumJournalStore());
+        LAST_CONTEXT.set(context);
+        var scenario = new ScenarioTx(context, Collections.synchronizedList(new ArrayList<>()), TransactionMode.LOCAL,
+                Collections.synchronizedList(new ArrayList<>()), false);
+        scenario.tracked = Collections.synchronizedList(new ArrayList<>());
+        CURRENT.set(scenario);
+        tx.attachQuantum(context);
+        return new Quantum(tx, parent, scenario, journal);
+    }
+
+    /**
+     * The boundary of a LocalTx block of quantum updates only: on the local quantum journal's data source when it is
+     * JDBC-backed (the journal rows are the block's only writes), else detached.
+     */
+    public static com.servpp.service.ngr.LocalTx quantumTx() throws java.sql.SQLException {
+        if (manager().getQuantumAccessAdapter() instanceof SettlementQuantumAccessAdapter settlement
+                && settlement.getService() instanceof JournalQuantumSettlement local
+                && local.getJournalStore() instanceof JdbcQuantumJournalStore jdbc)
+            return com.servpp.service.ngr.LocalTx.begin(jdbc.getDataSource());
+        return com.servpp.service.ngr.LocalTx.detached();
+    }
+
+    /** See {@link #quantum}. */
+    public static final class Quantum implements AutoCloseable {
+        private final com.servpp.service.ngr.LocalTx tx;
+        private final ScenarioTx parent, own;
+        private final com.servpp.service.ngr.LocalTx journal;
+        private boolean popped;
+
+        private Quantum(com.servpp.service.ngr.LocalTx tx, ScenarioTx parent, ScenarioTx own, com.servpp.service.ngr.LocalTx journal) {
+            this.tx = tx; this.parent = parent; this.own = own; this.journal = journal;
+        }
+
+        public TransactionContext context() { return own == null ? parent.context : own.context; }
+
+        /** One update of the block, under its call-site bounds (null: the bounds in force). */
+        public void call(Service service, int flags, List<QuantumInvocationBounds.Bound> bounds, Runnable body) {
+            ScenarioTx block = own == null ? parent : own;
+            if ((flags & ORDINARY_UPDATE) != 0) block.settleLocalQuantum();
+            List<QuantumInvocationBounds.Bound> callBounds = bounds == null ? QuantumInvocationBounds.current() : bounds;
+            boolean limits = QuantumInvocationBounds.hasLimits(callBounds);
+            if (limits && !manager().getQuantumAccessAdapter().supportsInvocationBounds())
+                throw new IllegalStateException("QUANTUM_INVOCATION_BOUNDS_UNSUPPORTED");
+            if (own != null && ((flags & QUANTUM_UPDATE) != 0 || limits
+                    || service instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider metadata
+                        && !metadata.getQuantumAttributeIds().isEmpty()))
+                own.tracked.add(service);
+            QuantumInvocationBounds.execute(callBounds, body);
+        }
+
+        /** Conservation, then the boundary settles (journal rows on the LocalTx's connection); the LocalTx commits next. */
+        public void commit() throws java.sql.SQLException {
+            if (own == null) return;
+            validateQuantumBoundary(own.context);
+            own.commitQuantumBoundary();
+            QuantumGraph.finishRings(own.context, true);
+            if (journal != null) journal.commit();
+            pop();
+        }
+
+        /** The block failed: the boundary is reversed (the LocalTx has already reversed the request data). */
+        public void fail(Throwable cause) {
+            if (own == null) return;
+            try {
+                own.rollback(cause);
+                QuantumGraph.finishRings(own.context, false);
+            } finally {
+                try { if (journal != null) journal.fail(cause); }
+                finally { pop(); }
+            }
+        }
+
+        private void pop() {
+            if (popped) return;
+            popped = true;
+            if (parent == null) CURRENT.remove(); else CURRENT.set(parent);
+        }
+
+        @Override
+        public void close() throws java.sql.SQLException {
+            if (own == null) return;
+            try {
+                SettledBalances settled = own.context.getAttribute(SettledBalances.ATTRIBUTE);
+                if (settled != null) settled.close();
+                QuantumGraph.release(own.context);
+            } finally {
+                pop();
+                if (journal != null) journal.close();
+            }
         }
     }
 
@@ -633,6 +757,13 @@ public final class ScenarioTx {
         } catch (RuntimeException | Error failure) {
             String rejectedAttribute = failure instanceof FailureReasonProvider details ? details.getFailureAttribute() : null;
             List<String> candidates = new ArrayList<>();
+            if (tracked != null) synchronized (tracked) {
+                for (Service service : tracked) {
+                    if (rejectedAttribute != null && !(service instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider metadata
+                            && metadata.getQuantumAttributeIds().contains(rejectedAttribute))) continue;
+                    if (!candidates.contains(service.getName())) candidates.add(service.getName());
+                }
+            }
             synchronized (executed) {
                 for (Entry entry : executed) {
                     Call call = entry.call();
