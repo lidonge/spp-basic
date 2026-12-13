@@ -202,10 +202,11 @@ public class JdbcObjectRepository implements ObjectRepository {
         verifyWriteTransaction();
         Object facts = ordinary(value);
         boolean inserted;
+        String savedRevision = null;
         if (mapped(objectType)) {
             var table = ops(objectType);
             inserted = table.insert(enlisted(), objectId, facts, ifAbsent);
-            if (inserted && !table.versioned()) onOpen(connection -> { store.save(connection, objectType, objectId, facts); return null; }, "Cannot save object snapshot " + objectType + ":" + objectId);
+            if (inserted && !table.versioned()) savedRevision = onOpen(connection -> store.saveInserted(connection, objectType, objectId, facts), "Cannot save object snapshot " + objectType + ":" + objectId);
         } else if (ifAbsent) inserted = store.insertIfAbsent(enlisted(), objectType, objectId, facts);
         else {
             store.insert(enlisted(), objectType, objectId, facts);
@@ -216,6 +217,9 @@ public class JdbcObjectRepository implements ObjectRepository {
             if (quantumFacts != null) quantumFacts.initialize(objectType, objectId, value);
             if (mapped(objectType) && ops(objectType).versioned())
                 RepositoryParticipantSnapshots.loaded(value, root, new ObjectSnapshot(objectType, objectId, null, null, "0"));
+            // The snapshot just written: its revision is known, no read back (only the revision is kept).
+            else if (savedRevision != null)
+                RepositoryParticipantSnapshots.loaded(value, root, new ObjectSnapshot(objectType, objectId, null, null, savedRevision));
             else stored(objectType, objectId).ifPresent(snapshot -> RepositoryParticipantSnapshots.loaded(value, root, snapshot));
             acknowledgeAfterCommit(value);
         } else if (com.servpp.service.runtime.DatabaseInitializationContext.isActive() && quantumFacts != null) {
@@ -243,6 +247,11 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     // Hold the physical lock through both the revision CAS and the native write.
     private String prepareMappedUpdate(String type, String id, Object value, String revision) {
+        return prepareMappedUpdate(type, id, value, revision, null);
+    }
+
+    /** {@code lockedSnapshot[0]} receives the snapshot read under the row lock, when one was read. */
+    private String prepareMappedUpdate(String type, String id, Object value, String revision, ObjectSnapshot[] lockedSnapshot) {
         if (!mapped(type)) return revision;
         verifyWriteTransaction();
         // A version-column table needs no lock read: the conditional update is the compare-and-set and takes the lock.
@@ -253,6 +262,7 @@ public class JdbcObjectRepository implements ObjectRepository {
         var stored = stored(type, id);
         if (stored.isPresent()) {
             table.verifyImage(storedFacts(stored.get()), row.columns());
+            if (lockedSnapshot != null) lockedSnapshot[0] = stored.get();
             return revision;
         }
         // A first writer must also protect the interval between its revision-zero read and this lock.
@@ -270,13 +280,16 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     private String persistUpdate(String objectType,String objectId,Object value,String revision) {
-        revision = prepareMappedUpdate(objectType, objectId, value, revision);
+        ObjectSnapshot[] locked = new ObjectSnapshot[1];
+        revision = prepareMappedUpdate(objectType, objectId, value, revision, locked);
         if (mapped(objectType) && ops(objectType).versioned())
             return persistVersionedUpdate(objectType, objectId, value, revision);
         Object facts = ordinary(value);
         var selectedFields = com.servpp.service.technical.UpdateFieldPlans.fields(value);
         if (selectedFields.isPresent()) {
-            var stored = stored(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
+            // The snapshot read under this transaction's row lock is still current (its writers hold that lock).
+            var stored = locked[0] != null ? locked[0]
+                    : stored(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
             var patch = ParticipantUpdatePatch.create(facts,stored,selectedFields.get(),objectMapper);
             if (mapped(objectType)) {
                 try { ops(objectType).validateUpdateIdentity(objectMapper.readerFor(Object.class).with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(stored.payloadJson()),patch.facts()); }
@@ -288,7 +301,7 @@ public class JdbcObjectRepository implements ObjectRepository {
                     com.servpp.service.runtime.PropertyChanges.acknowledgement(value));
             return next;
         }
-        validateFullUpdateIdentity(objectType,objectId,facts);
+        validateFullUpdateIdentity(objectType,objectId,facts,locked[0]);
         String next = writeRevision(objectType,objectId,facts,revision);
         updateAllMappedFacts(objectType,objectId,facts);
         acknowledgeAfterCommit(value);
@@ -319,8 +332,14 @@ public class JdbcObjectRepository implements ObjectRepository {
     }
 
     private void validateFullUpdateIdentity(String objectType,String objectId,Object facts) {
+        validateFullUpdateIdentity(objectType, objectId, facts, null);
+    }
+
+    /** {@code locked}: the snapshot this transaction already read under the row lock, else null (read here). */
+    private void validateFullUpdateIdentity(String objectType,String objectId,Object facts,ObjectSnapshot locked) {
         if (!mapped(objectType)) return;
-        var stored = stored(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
+        var stored = locked != null ? locked
+                : stored(objectType,objectId).orElseThrow(() -> new IllegalStateException("PERSISTENCE_NOT_FOUND"));
         try {
             Object previous = objectMapper.readerFor(Object.class)
                     .with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readValue(stored.payloadJson());

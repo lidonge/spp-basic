@@ -85,8 +85,9 @@ public abstract class TableOps {
     private static Object factProperty(Map<?, ?> facts, String name) {
         var platform = platformRead(facts, name);
         if (platform.isPresent()) return platform.get();
+        String wanted = normalized(name);
         for (var entry : facts.entrySet())
-            if (entry.getKey() instanceof String key && normalized(key).equals(normalized(name))) return entry.getValue();
+            if (entry.getKey() instanceof String key && normalized(key).equals(wanted)) return entry.getValue();
         return null;
     }
 
@@ -174,8 +175,16 @@ public abstract class TableOps {
         return Optional.empty();
     }
 
+    /** Normalized names are schema and fact names, a small fixed set: kept once instead of rebuilt per fact and column. */
+    private static final java.util.concurrent.ConcurrentHashMap<String, String> NORMALIZED = new java.util.concurrent.ConcurrentHashMap<>();
+
     private static String normalized(String value) {
-        return value == null ? "" : value.replace("_", "").replace(".", "").toLowerCase(Locale.ROOT);
+        if (value == null) return "";
+        String known = NORMALIZED.get(value);
+        if (known != null) return known;
+        String result = value.replace("_", "").replace(".", "").toLowerCase(Locale.ROOT);
+        if (NORMALIZED.size() < 65_536) NORMALIZED.put(value, result);
+        return result;
     }
 
     private int index(String column) {

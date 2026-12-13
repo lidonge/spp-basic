@@ -73,12 +73,21 @@ final class QuantumRepositoryFacts {
             Set<String> quantum = attributes.getOrDefault(actualType, Set.of());
             Set<String> snapshots = snapshotProperties(actualType);
             String identity = quantum.isEmpty() ? id : id == null ? identity(actualType, value) : id;
-            for (String property : com.servpp.service.ngr.ModelFacts.properties(value)) {
+            String[] properties = com.servpp.service.ngr.ModelFacts.properties(value);
+            // All quantum facts of this object are read together (one statement on a JDBC ledger).
+            java.util.Map<String, BigDecimal> ledgerValues = Map.of();
+            if (!quantum.isEmpty()) {
+                List<String> ids = new ArrayList<>();
+                for (String property : properties)
+                    if (quantum.contains(property) && !snapshots.contains(property)) ids.add(actualType + "." + property);
+                if (!ids.isEmpty()) ledgerValues = ledger.findCurrentValues(ids, identity);
+            }
+            for (String property : properties) {
                 if (snapshots.contains(property)) continue;
                 if (quantum.contains(property)) {
                     var model = (com.servpp.service.ngr.SppModel) value;
                     Class<?> target = model.sppType(property);
-                    BigDecimal number = ledger.findCurrentValue(actualType + "." + property, identity)
+                    BigDecimal number = Optional.ofNullable(ledgerValues.get(actualType + "." + property))
                             .orElseGet(() -> {
                                 if (openingTasks != null && openingTasks.pending(actualType, identity,
                                         actualType + "." + property)) return BigDecimal.ZERO;
