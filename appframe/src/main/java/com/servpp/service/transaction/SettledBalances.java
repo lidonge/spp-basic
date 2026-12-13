@@ -67,7 +67,7 @@ public final class SettledBalances {
 
     /** The settled balances of the transaction this thread ran last, or null. */
     static SettledBalances ofLastTransaction() {
-        TransactionContext context = DefaultTransactionManager.getLastContext();
+        TransactionContext context = com.servpp.service.ngr.QuantumStores.lastContext();
         return context == null ? null : context.getAttribute(ATTRIBUTE);
     }
 }

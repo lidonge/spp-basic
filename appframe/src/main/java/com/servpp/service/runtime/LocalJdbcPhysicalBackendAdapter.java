@@ -10,10 +10,11 @@ import javax.sql.DataSource;
 
 import com.servpp.service.idempotency.JdbcBusinessIdempotencyStore;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
-import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.JdbcSagaLogStore;
 
 public class LocalJdbcPhysicalBackendAdapter implements PhysicalBackendAdapter {
+    /** The only supported transactionCoordinator value: the local quantum store of the process (a config name). */
+    static final String TRANSACTION_COORDINATOR = "com.servpp.service.transaction.DefaultTransactionManager";
     private final LocalPhysicalRuntime runtime;
     private final Map<String, String> declaredConfiguration;
     private final String quantumStoreName;
@@ -60,7 +61,7 @@ public class LocalJdbcPhysicalBackendAdapter implements PhysicalBackendAdapter {
                     + " use backend." + backendName + ".quantumStore instead.");
         }
         validateSupportedClass(errors, backendName, "transactionCoordinator",
-                DefaultTransactionManager.class.getName());
+                TRANSACTION_COORDINATOR);
         validateSupportedClass(errors, backendName, "idempotencyStore",
                 JdbcBusinessIdempotencyStore.class.getName());
         validateSupportedClass(errors, backendName, "sagaLogStore",

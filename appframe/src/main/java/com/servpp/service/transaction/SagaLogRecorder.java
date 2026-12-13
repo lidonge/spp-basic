@@ -17,7 +17,7 @@ public class SagaLogRecorder {
     public SagaLogEntry append(String globalSerialNumber, String serviceName, String status, String message,
                                String recoveryPayload) {
         String sagaId = UUID.randomUUID().toString();
-        TransactionContext context = DefaultTransactionManager.getLastContext();
+        TransactionContext context = com.servpp.service.ngr.QuantumStores.lastContext();
         QuantumEntanglementBoundary boundary = context == null ? null : context.getQuantumEntanglementBoundary();
         SagaLogEntry entry = new SagaLogEntry(sagaId, globalSerialNumber, serviceName, status, message,
                 context == null ? null : context.getId(),

@@ -31,8 +31,7 @@ public interface RepositoryWriteRuleProvider {
     }
 
     default void executeInRepositoryScope(Runnable action) {
-        com.servpp.service.transaction.DefaultTransactionManager.getInstance()
-                .getQuantumAccessAdapter().executeInAccessScope(action);
+        com.servpp.service.ngr.QuantumStores.process().getQuantumAccessAdapter().executeInAccessScope(action);
     }
 
     static void executeInRepositoryScope(com.servpp.service.Service service, Runnable action) {
@@ -47,7 +46,6 @@ public interface RepositoryWriteRuleProvider {
             var provider = com.servpp.service.server.DefaultServiceContainer.getInstance().getService(delegate.getLocalDelegateServiceName());
             if (provider == null) throw new IllegalStateException("LOCAL_PROVIDER_NOT_DEPLOYED: " + delegate.getLocalDelegateServiceName());
             executeInRepositoryScope(provider, action, visited);
-        } else com.servpp.service.transaction.DefaultTransactionManager.getInstance()
-                .getQuantumAccessAdapter().executeInAccessScope(action);
+        } else com.servpp.service.ngr.QuantumStores.process().getQuantumAccessAdapter().executeInAccessScope(action);
     }
 }

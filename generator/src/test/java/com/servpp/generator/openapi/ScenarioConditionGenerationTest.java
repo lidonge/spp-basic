@@ -82,6 +82,6 @@ public class ScenarioConditionGenerationTest {
             var failure = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> run.invoke(null,true,java.math.BigDecimal.TEN,true));
             assertEquals("injected",failure.getCause().getMessage());
             assertEquals(List.of("begin","write","rollback"),fixture.getMethod("events").invoke(null));
-        } finally { com.servpp.service.transaction.DefaultTransactionManager.clearLastContext(); }
+        } finally { com.servpp.service.ngr.QuantumStores.clearLastContext(); }
     }
 }

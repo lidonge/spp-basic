@@ -18,8 +18,23 @@ import java.util.Map;
 public final class QuantumBoundaries {
     private QuantumBoundaries() { }
 
-    /** The quantum stores of this thread (the process ones unless a hand-written caller bound its own). */
-    public static DefaultTransactionManager manager() { return ScenarioTx.manager(); }
+    /** The quantum store of this thread (the process one unless a hand-written caller bound its own). */
+    public static com.servpp.service.ngr.QuantumStores manager() { return com.servpp.service.ngr.QuantumStores.current(); }
+
+    /** The quantum boundary of the last block on this thread, encoded for a later reversal (staged blocks, sagas). */
+    public static java.util.Optional<String> committedPayload() {
+        return QuantumBoundaryPayloadCodec.encode(com.servpp.service.ngr.QuantumStores.lastContext());
+    }
+
+    /** Reverses a committed boundary from its payload; {@code original} (if any) gets the journal's after-values. */
+    public static void reverseCommitted(com.servpp.service.ngr.QuantumStores stores, String payload, TransactionContext original) {
+        QuantumBoundaryPayloadCodec.DecodedBoundary decoded =
+                QuantumBoundaryPayloadCodec.decode(payload, stores.getQuantumJournalStore());
+        var adapter = stores.getQuantumAccessAdapter();
+        adapter.executeInAccessScope(() -> adapter.reverse(decoded.context(), decoded.boundary()));
+        if (original != null) QuantumParticipantResults.refill(original,
+                stores.getQuantumJournalStore().findByTransactionId(decoded.context().getId()));
+    }
 
     /** The data source of the local quantum journal when it is JDBC-backed and settled locally, else null. */
     public static javax.sql.DataSource localJournalDataSource() {
