@@ -98,12 +98,17 @@ public final class CollectionChain {
         var names = new java.util.LinkedHashSet<String>();
         while (matcher.find()) names.add(matcher.group());
         String result = rendered;
+        // An inner chain that captures the same local was already wrapped by its own let: the outer capture gets a fresh lambda
+        // parameter name, so the nested lambdas never declare one parameter twice.
+        var captures = new java.util.LinkedHashMap<String, String>();
         for (String name : names) {
             String capture = "$cap" + name.replace("$", "_");
+            while (rendered.contains(capture)) capture += "_";
+            captures.put(name, capture);
             result = result.replaceAll(java.util.regex.Pattern.quote(name) + "(?![A-Za-z0-9_])", java.util.regex.Matcher.quoteReplacement(capture));
         }
         for (String name : new java.util.ArrayList<>(names).reversed())
-            result = runtime + (array ? ".letList(" : ".let(") + name + ", $cap" + name.replace("$", "_") + " -> " + result + ")";
+            result = runtime + (array ? ".letList(" : ".let(") + name + ", " + captures.get(name) + " -> " + result + ")";
         return result;
     }
 }

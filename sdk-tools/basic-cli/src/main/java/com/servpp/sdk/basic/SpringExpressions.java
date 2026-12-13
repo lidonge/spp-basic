@@ -307,8 +307,8 @@ final class SpringExpressions {
             case " in" -> {
                 var whole = arguments.get(1);
                 var part = arguments.getFirst();
-                boolean collection = whole instanceof Reference reference ? field(reference).getArrayDimension() != 0
-                        : whole.getReturnType() != null && !"String".equals(whole.getReturnType().getName());
+                boolean collection = function.membership || (whole instanceof Reference reference ? field(reference).getArrayDimension() != 0
+                        : whole.getReturnType() != null && !"String".equals(whole.getReturnType().getName()));
                 yield "SppText." + (collection ? "member" : "contains") + "(" + value(whole) + ", "
                         + (collection && numeric(part) ? decimal(part) : value(part)) + ")";
             }

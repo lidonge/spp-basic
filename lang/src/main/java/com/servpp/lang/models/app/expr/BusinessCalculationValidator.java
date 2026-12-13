@@ -1318,6 +1318,7 @@ public final class BusinessCalculationValidator {
             IExpression part = args.get(0), whole = args.get(1);
             Kind wholeKind = type(whole), partKind = type(part);
             if (dimensions(whole) == 1) {
+                function.membership = true;
                 if (wholeKind != Kind.OBJECT || whole.getReturnType() == null) { error(where + "in requires a String or an array on the right."); return Kind.BOOLEAN; }
                 var element = new SppLocalVar(whole.getReturnType(), "$sppElement");
                 Kind elementKind = fieldKind(element);
