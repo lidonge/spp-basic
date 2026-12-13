@@ -50,8 +50,6 @@ import com.servpp.service.transaction.SettlementQuantumAccessAdapter;
 import com.servpp.service.quantum.settlement.ProvisionResponse;
 import com.servpp.service.quantum.settlement.QuantumDefinition;
 import com.servpp.service.transaction.TransactionMode;
-import com.servpp.service.transaction.ChainedTransactionParticipant;
-import com.servpp.service.transaction.TransactionParticipantProxy;
 import com.servpp.service.transaction.TransactionalService;
 
 public class LocalGeneratedServiceRuntime {
@@ -2080,21 +2078,8 @@ public class LocalGeneratedServiceRuntime {
     }
 
     private Service decoratePhysicalBackendParticipant(Service service) {
-        if (originalService(service) instanceof com.servpp.service.ngr.LocalTxBody) {
-            requireLocalJdbcBackend(service);
-            return service;
-        }
-        if (!(service instanceof TransactionalService)
-                || (service instanceof ScopeMetadataProvider metadata && !metadata.requiresPhysicalBackendBinding())) {
-            return service;
-        }
-        return TransactionParticipantProxy.decorate(service, participant -> {
-            PhysicalBackendTransactionParticipant physicalParticipant =
-                    new PhysicalBackendTransactionParticipant(participant.getResourceId(),
-                            () -> resolveExecutablePhysicalBackend(service));
-            return new ChainedTransactionParticipant(
-                    participant.getResourceId(), participant, physicalParticipant);
-        });
+        if (originalService(service) instanceof com.servpp.service.ngr.LocalTxBody) requireLocalJdbcBackend(service);
+        return service;
     }
 
     /**
@@ -2121,7 +2106,7 @@ public class LocalGeneratedServiceRuntime {
         }
     }
 
-    private Optional<PhysicalBackendTransactionParticipant.ResolvedBackend> resolveExecutablePhysicalBackend(
+    private Optional<ResolvedBackend> resolveExecutablePhysicalBackend(
             Service service) {
         if (physicalRuntimeCatalog.backends().isEmpty()) {
             return Optional.empty();
@@ -2148,7 +2133,7 @@ public class LocalGeneratedServiceRuntime {
                     + " " + assignment.targetName() + " used by service " + assignment.serviceName() + ".");
         }
         return physicalBackendRegistry.adapterFor(assignment.adapterName())
-                .map(adapter -> new PhysicalBackendTransactionParticipant.ResolvedBackend(assignment, adapter));
+                .map(adapter -> new ResolvedBackend(assignment, adapter));
     }
 
 
@@ -3262,5 +3247,8 @@ public class LocalGeneratedServiceRuntime {
         return resourceName != null && !resourceName.startsWith("/")
                 ? "/" + resourceName
                 : resourceName;
+    }
+
+    private record ResolvedBackend(PhysicalBackendAssignment assignment, PhysicalBackendAdapter adapter) {
     }
 }
