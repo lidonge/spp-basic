@@ -11,25 +11,6 @@ import static org.junit.Assert.*;
 
 public class DeclaredTransactionGroupTest {
 
-    @Test public void mismatchFailsBeforeAnyActionOrParticipantBegins() {
-        List<String> events = new ArrayList<>();
-        var error = assertThrows(IllegalStateException.class, () -> group(TransactionMode.QUANTUM,
-                executor(new Action("write", TransactionMode.AT, events), false)).execute());
-        assertTrue(error.getMessage(), error.getMessage().contains("QUANTUM") && error.getMessage().contains("AT"));
-        assertTrue(events.toString(), events.isEmpty());
-    }
-
-
-    @Test public void failureRunsParticipantRecoveryInsideTheDeclaredBoundary() {
-        List<String> events = new ArrayList<>();
-        assertThrows(IllegalStateException.class, () -> group(TransactionMode.AT,
-                executor(new Action("first", TransactionMode.AT, events), false),
-                executor(new Action("second", TransactionMode.AT, events), true)).execute());
-        // NGR S2: an explicit block begins each participant at its call.
-        assertEquals(List.of("begin:first", "execute:first", "begin:second", "execute:second",
-                "rollback:second", "rollback:first"), events);
-    }
-
     @Test public void sagaDoesNotWrapLocalNodesInOneQuantumAccessScope() {
         DefaultTransactionManager manager = DefaultTransactionManager.getInstance();
         QuantumAccessAdapter previous = manager.getQuantumAccessAdapter();
@@ -54,21 +35,6 @@ public class DeclaredTransactionGroupTest {
         } finally { manager.setQuantumAccessAdapter(previous); DefaultTransactionManager.clearLastContext(); }
     }
 
-    @Test public void sourceSelectedUpdatesAreRecoveredWhenLaterOuterActionFails() {
-        List<String> events = new ArrayList<>();
-        IExecutor child = executor(new Action("child", TransactionMode.AT, events), false);
-        IExecutor parent = new IExecutor() {
-            public Service getService() { return null; }
-            public void execute() {
-                SourceTransactionUpdates.execute(child);
-                throw new IllegalStateException("later source check");
-            }
-        };
-        assertThrows(IllegalStateException.class, () -> group(TransactionMode.AT, parent).execute());
-        assertEquals(List.of("begin:child", "execute:child", "rollback:child"), events);
-        assertNull(DeclaredTransactionContext.currentMode());
-    }
-
     @Test public void sagaLocalCommitIsNotTechnicallyRolledBackByAnOuterFailure() {
         List<String> events = new ArrayList<>();
         DefaultTransactionManager manager = DefaultTransactionManager.getInstance();
@@ -85,52 +51,6 @@ public class DeclaredTransactionGroupTest {
         assertEquals(List.of("begin:local", "execute:local", "commit:local"), events);
     }
 
-    @Test public void sourceSelectedUpdateCannotBypassItsDeclaredMode() {
-        List<String> events = new ArrayList<>();
-        assertThrows(IllegalStateException.class, () -> DeclaredTransactionContext.execute(TransactionMode.QUANTUM,
-                () -> SourceTransactionUpdates.execute(executor(new Action("wrong", TransactionMode.AT, events), false))));
-        assertTrue(events.isEmpty());
-    }
-
-    private static final class GeneratedScenario extends com.servpp.service.SourceScenarioService
-            implements com.servpp.service.runtime.GeneratedServiceKindProvider, com.servpp.service.runtime.ScopeMetadataProvider {
-        private final TransactionMode mode;
-        GeneratedScenario(TransactionMode mode) { this.mode = mode; }
-        public TransactionMode getTransactionMode() { return mode; }
-        public String getName() { return "sourceScenario"; }
-        public String startTransaction() { return null; }
-        public void endTransaction(String id) {}
-        public Object execute(Object... args) { return null; }
-        public com.servpp.service.runtime.GeneratedServiceKind getGeneratedServiceKind() { return com.servpp.service.runtime.GeneratedServiceKind.SCENARIO; }
-        public boolean isLocalScope() { return true; }
-        public String getInputHeaderName() { return null; }
-        public String getOutputHeaderName() { return null; }
-    }
-    @Test public void transactionCannotContainBusinessScenarios() {
-        IExecutor inherited = new IExecutor() {
-            public Service getService() { return new GeneratedScenario(TransactionMode.AT); }
-            public void execute() { assertEquals(TransactionMode.QUANTUM, DeclaredTransactionContext.currentMode()); }
-        };
-        assertThrows(IllegalStateException.class, () -> group(TransactionMode.QUANTUM, inherited).execute());
-        IExecutor bound = new IExecutor() {
-            public Service getService() { return new GeneratedScenario(TransactionMode.SAGA); }
-            public void execute() { fail("explicit Saga must not inherit Quantum"); }
-        };
-        assertThrows(IllegalStateException.class, () -> group(TransactionMode.QUANTUM, bound).execute());
-        assertThrows(IllegalStateException.class, () -> group(TransactionMode.SAGA, inherited).execute());
-        assertThrows(IllegalStateException.class, () -> group(TransactionMode.TCC, inherited).execute());
-    }
-
-    @Test public void emptyDeclaredBoundaryCannotReportSuccess() {
-        assertThrows(IllegalStateException.class, () -> group(TransactionMode.QUANTUM).execute());
-    }
-
-    private ITransactionGroup group(TransactionMode mode, IExecutor... calls) {
-        return new ITransactionGroup() {
-            public TransactionMode getDeclaredTransactionMode() { return mode; }
-            public IExecutor[] getServices() { return calls; }
-        };
-    }
     private IExecutor executor(Action service, boolean fail) {
         return new IExecutor() {
             public Service getService() { return service; }

@@ -80,4 +80,35 @@ public class LocalTxBlockOutcomeTest {
         assertNull(context[0]);
         assertNull(QuantumStores.lastContext());
     }
+
+    /** Was DeclaredTransactionGroupTest.failureRunsParticipantRecoveryInsideTheDeclaredBoundary: restores run newest first. */
+    @Test
+    public void restoresRunNewestFirstWhenTheBlockFails() {
+        JdbcDataSource ds = dataSource();
+        List<String> events = new java.util.ArrayList<>();
+        assertThrows(IllegalStateException.class, () -> EmittedBlock.run(new Object[0], () -> LocalTx.begin(ds), null, tx -> {
+            tx.onRollback(() -> events.add("restore:first")); events.add("execute:first");
+            tx.onRollback(() -> events.add("restore:second")); events.add("execute:second");
+            throw new IllegalStateException("injected");
+        }));
+        assertEquals(List.of("execute:first", "execute:second", "restore:second", "restore:first"), events);
+    }
+
+    /**
+     * Was DeclaredTransactionGroupTest.sourceSelectedUpdatesAreRecoveredWhenLaterOuterActionFails: a check failing after
+     * an update in the same block restores that update, and the declared mode ends with the block.
+     */
+    @Test
+    public void aLaterCheckFailureRestoresTheEarlierUpdate() {
+        JdbcDataSource ds = dataSource();
+        int[] value = {1};
+        assertThrows(IllegalStateException.class, () -> EmittedBlock.run(new Object[0], () -> LocalTx.begin(ds), null, tx -> {
+            int before = value[0];
+            tx.onRollback(() -> value[0] = before);
+            value[0] = 2;
+            throw new IllegalStateException("later source check");
+        }));
+        assertEquals(1, value[0]);
+        assertNull(com.servpp.service.transaction.DeclaredTransactionContext.currentMode());
+    }
 }

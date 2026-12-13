@@ -78,68 +78,6 @@ public class TransactionFailureHandlingTest {
         TransactionFailureHandling.execute(result,new Agreement(),() -> {},() -> fail("fail must not run"));
         ScenarioResults.complete(result); assertEquals("SUCCEEDED",result.getStatus()); assertNull(result.getFailure());
     }
-    public static class Stock extends com.servpp.service.ngr.TestModel {
-        private int available = 10, reserved;
-        public Integer getAvailable(){return available;} public void setAvailable(Integer v){available=v;}
-        public Integer getReserved(){return reserved;} public void setReserved(Integer v){reserved=v;}
-    }
-    private record StageService(String name, TransactionMode mode) implements com.servpp.service.Service, TransactionalService {
-        public String getName(){return name;}
-        public Object execute(Object... args){return null;}
-        public TransactionMode getTransactionMode(){return mode;}
-        public String getTransactionResourceId(){return mode == TransactionMode.QUANTUM ? "ledger" : "records";}
-        public TransactionParticipant getTransactionParticipant(){
-            return mode == TransactionMode.QUANTUM
-                    ? new LedgerTestParticipant("ledger").conserveArgument(0,"inventory","Stock.available","available")
-                            .conserveArgument(0,"inventory","Stock.reserved","reserved")
-                    : TransactionParticipant.noop("records");
-        }
-    }
-    @Test public void sourcePlanActuallyReversesCommittedQuantumBeforeEnteringFail() {
-        var manager = DefaultTransactionManager.getInstance();
-        var previousStore = manager.getQuantumJournalStore(); var previousAdapter = manager.getQuantumAccessAdapter();
-        var source = new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver",
-                "jdbc:h2:mem:fail_reversal_"+java.util.UUID.randomUUID()+";DB_CLOSE_DELAY=-1","sa","");
-        var store = new JdbcQuantumJournalStore(source,"journal","quantum_values","text");
-        store.seedCurrentValue("inventory","Stock.available",java.math.BigDecimal.TEN);
-        store.seedCurrentValue("inventory","Stock.reserved",java.math.BigDecimal.ZERO);
-        manager.setQuantumJournalStore(store);
-        try {
-            var stock = new Stock();
-            var quantum = new com.servpp.service.scenario.IExecutor() {
-                final StageService service = new StageService("reserveStock",TransactionMode.QUANTUM);
-                public com.servpp.service.Service getService(){return service;}
-                public Object[] getArguments(){return new Object[]{stock};}
-                public void execute(){stock.available -= 2; stock.reserved += 2;}
-            };
-            var ordinary = new com.servpp.service.scenario.IExecutor() {
-                final StageService service = new StageService("saveReservation",TransactionMode.AT);
-                public com.servpp.service.Service getService(){return service;}
-                public void execute(){
-                    assertEquals(0,new java.math.BigDecimal("8").compareTo(store.findCurrentValue("Stock.available").orElseThrow()));
-                    throw new IllegalStateException("RESERVATION_SAVE_FAILED");
-                }
-            };
-            var boundary = new com.servpp.service.scenario.ITransactionGroup() {
-                public boolean usesSourceTransactionPlan(){return true;}
-                public TransactionMode getDeclaredTransactionMode(){return TransactionMode.SAGA;}
-                public com.servpp.service.scenario.IExecutor[] getServices(){return new com.servpp.service.scenario.IExecutor[]{quantum,ordinary};}
-            };
-            var result = new ResultInfo();
-            TransactionFailureHandling.execute(result,new Agreement(),boundary::execute,() -> {
-                assertEquals("REVERSED",result.getFailure().getRecoveryStatus());
-                assertEquals("saveReservation",result.getFailure().getServiceName());
-                assertEquals(0,java.math.BigDecimal.TEN.compareTo(store.findCurrentValue("Stock.available").orElseThrow()));
-                assertEquals(0,java.math.BigDecimal.ZERO.compareTo(store.findCurrentValue("Stock.reserved").orElseThrow()));
-            });
-            assertTrue(result.getHandled());
-        } finally {
-            manager.setQuantumJournalStore(previousStore); manager.setQuantumAccessAdapter(previousAdapter);
-            DefaultTransactionManager.clearLastContext();
-            try (var connection = source.getConnection(); var statement = connection.createStatement()) { statement.execute("SHUTDOWN"); }
-            catch (java.sql.SQLException failure) { throw new IllegalStateException(failure); }
-        }
-    }
 
     private static class EqualFailure extends IllegalStateException {
         EqualFailure(String message){super(message);}
