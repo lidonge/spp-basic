@@ -1457,7 +1457,7 @@ public final class TxEmit {
     }
 
     static void appendConcurrently(SppService self, StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
-        TxEmit.indent(self, java, indent).append(TX).append(".concurrently(");
+        TxEmit.indent(self, java, indent).append("com.servpp.service.ngr.ParallelGroup.concurrently(");
         if (statements != null)
             for (int i = 0; i < statements.size(); i++) {
                 java.append(i == 0 ? "() -> {\n" : ", () -> {\n");
