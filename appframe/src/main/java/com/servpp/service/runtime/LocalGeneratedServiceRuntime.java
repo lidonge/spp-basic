@@ -174,18 +174,6 @@ public class LocalGeneratedServiceRuntime {
         return rememberGeneratedServices(services);
     }
 
-    /**
-     * Transitional (NGR S7): decorates and registers a service the generated {@code <App>Application} constructed
-     * (its {@code deploy} operator); deleted with this runtime.
-     */
-    public Service deploy(Service service) {
-        install();
-        loadDefaultAppDdlCatalogIfPresent();
-        loadDefaultRoleParticipantPlansIfPresent();
-        if (service instanceof com.servpp.service.repository.GeneratedWiring wired) wired.sppWire(wiring());
-        return rememberGeneratedService(generatedServiceRuntime.register(DefaultServiceContainer.getInstance(), service));
-    }
-
     public List<GeneratedServiceMetadata> describeGeneratedServices(List<Service> services) {
         install();
         return services.stream().map(this::describeGeneratedService).toList();

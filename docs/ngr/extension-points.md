@@ -204,14 +204,16 @@ snapshot payload" check (needs APP queryService reference-only mode).
   over the application's domains, declaration order) before `server.start()`; a class that does not implement the
   interface fails the compile of the generated application. spp-distributed's `DistributedWebEndpoints`
   (`/spp/atomic`, `/spp/deployment`) is declared this way.
-* Transitional, removed by S7 at the end: `<App>Application(DataSources, UnaryOperator<Service> deploy)` hands each
-  constructed service to `deploy` before passing it to its callers, so the generic runtime can still decorate it
-  (`LocalGeneratedServiceRuntime.deploy`) while S1-S5 replace those decorations with emitted code; identity otherwise.
-  The old runtime builds services through `DefaultServiceContainer.construct` (callees from the container, in
-  constructor-dependency order). Both go away with the runtime.
-* Start-up of the plain `<App>Application` (identity `deploy`) currently stops at `DefaultTransactionManager`
-  (`PERSISTENCE_REPOSITORY_REQUIRED`) until S1-S3 land; outside callers (benches, acceptance tests, the S8 facade)
-  move onto it then.
+* Typed wiring (NGR i): `<App>Application(DataSources, ServiceWiring wiring)` constructs every service with its
+  callees and calls the generated `sppWire(wiring)` of each service whose APP rules take runtime resources (null:
+  unwired). The application implements `GeneratedApplication` (`services()` by deployment name, `requestType()`); a
+  host installs those services as they are (`LocalGeneratedServiceRuntime.install(application)`: A-433 check +
+  registration) and cannot substitute or decorate them. The former `UnaryOperator<Service> deploy` constructor and
+  `LocalGeneratedServiceRuntime.deploy` are deleted.
+* Hosts not compiled against the generated code (spptest, APP examples, `GeneratedApp.install(name)`) load the generated
+  index `com.servpp.generated.SppApplications` (`GeneratedApplications`: application names, domains, one typed
+  constructor call each) once at boot; services are no longer discovered from `META-INF/spp/services.properties` or
+  `catalogs.txt` (deleted).
 
 ## 8. S7 compile-time deployment and catalogs (S7a, 12-12)
 

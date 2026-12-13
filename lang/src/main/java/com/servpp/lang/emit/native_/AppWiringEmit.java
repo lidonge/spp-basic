@@ -250,18 +250,6 @@ public final class AppWiringEmit {
         }
         appendServicesAndRoutes(out, domains, nodes, order, basePackage, problems);
         out.append("    }\n\n");
-        out.append("    /**\n     * Transitional (NGR S7): {@code deploy} receives every constructed service before it is passed to its callers,\n")
-           .append("     * so the generic runtime can still decorate it while slices S1-S5 replace those decorations with emitted code.\n")
-           .append("     * Identity in the final state, when this constructor is removed.\n     */\n");
-        out.append("    public ").append(className).append("(DataSources dataSources, java.util.function.UnaryOperator<com.servpp.service.Service> deploy) {\n");
-        out.append("        this.dataSources = dataSources;\n");
-        appendCatalogRegistrations(out, domains, basePackage);
-        for (var node : order) {
-            out.append("        this.").append(node.field()).append(" = (").append(node.fieldType()).append(") deploy.apply(new ").append(node.simple()).append('(')
-                    .append(String.join(", ", node.dependencies.stream().map(Node::argument).toList())).append("));\n");
-        }
-        appendServicesAndRoutes(out, domains, nodes, order, basePackage, new ArrayList<>());
-        out.append("    }\n\n");
         if (transactionSource != null)
             out.append("    /** The DataSource of the application's transaction resource").append(transactionResource == null ? "" : " " + transactionResource)
                     .append(". */\n    public javax.sql.DataSource transactionDataSource() { return dataSources.").append(transactionSource).append("; }\n\n");

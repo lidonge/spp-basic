@@ -13,7 +13,8 @@ public class BankDepositHttpTest {
         try (var demo = new BankDepositTestSupport()) {
             BankDepositTransactionTest.open(demo);
             var application = new com.servpp.bankdeposit.generated.BankDepositApplication(
-                    new com.servpp.bankdeposit.generated.BankDepositApplication.DataSources(), demo.runtime::deploy);
+                    new com.servpp.bankdeposit.generated.BankDepositApplication.DataSources(), demo.runtime.wiring());
+            demo.runtime.install(application);
             var previousStore = com.servpp.service.idempotency.BusinessIdempotencyManager.requestStore();
             boolean coordinated = com.servpp.service.idempotency.BusinessIdempotencyManager.isAvailable();
             // This HTTP test verifies APP's five-second business-key window, independently
