@@ -935,7 +935,7 @@ public class JdbcObjectSnapshotStore {
             if (value instanceof Map<?, ?> map) {
                 return map.get(name);
             }
-            if (value instanceof ObjectSnapshotParticipant.TransactionSnapshotEvidence evidence) {
+            if (value instanceof SnapshotWrites.TransactionSnapshotEvidence evidence) {
                 return switch (name) {
                     case "globalSerialNumber" -> evidence.globalSerialNumber();
                     case "traceId" -> evidence.traceId();

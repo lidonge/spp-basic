@@ -23,6 +23,14 @@ public final class SnapshotWrites {
         void configureSnapshotWrites(SnapshotWrites writes);
     }
 
+    /** The stored evidence of a {@code snapshot(transaction)} rule. */
+    public record TransactionSnapshotEvidence(String globalSerialNumber, String transactionId, String resourceId, String phase,
+                                              long capturedAtEpochMillis) {
+        public String traceId() {
+            return globalSerialNumber;
+        }
+    }
+
     private final String resourceId;
     private final Supplier<ObjectRepository> repositories;
     private final RepositoryHydratingServiceProxy.RoleIdentityResolver roleIdentities;
@@ -62,7 +70,7 @@ public final class SnapshotWrites {
                 ? BusinessTraceContext.currentGlobalSerialNumber().orElse(null) : context.getGlobalSerialNumber();
         if (serial == null || serial.isBlank())
             throw new IllegalStateException("Object snapshot TransactionSnapshot requires a current business trace id.");
-        var evidence = new ObjectSnapshotParticipant.TransactionSnapshotEvidence(serial, context == null ? null : context.getId(),
+        var evidence = new TransactionSnapshotEvidence(serial, context == null ? null : context.getId(),
                 resourceId, phase, System.currentTimeMillis());
         save(repository, "TransactionSnapshot", evidence, serial);
     }

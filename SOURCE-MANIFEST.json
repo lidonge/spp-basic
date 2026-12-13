@@ -259,11 +259,6 @@
       "bytes": 445
     },
     {
-      "path": "appframe/src/main/java/com/servpp/service/repository/ObjectSnapshotParticipant.java",
-      "sha256": "512779db40f35e069579f548cdc41c97f7edbbec6ca861f04f6438bfb4a2916c",
-      "bytes": 13197
-    },
-    {
       "path": "appframe/src/main/java/com/servpp/service/repository/ObjectSnapshotRule.java",
       "sha256": "d7c5c6a85b9e49927bd70f5340b69b4063de3cb4729df45d876923ad7ce90791",
       "bytes": 8060
@@ -502,11 +497,6 @@
       "path": "appframe/src/main/java/com/servpp/service/runtime/MaterializedRolePerformers.java",
       "sha256": "7fdb0fcf5fc93b953fcd0c9094c18e3cfe44e523ee80f9a99d9cd8c0aa4eee7e",
       "bytes": 6006
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/ObjectSnapshotPlan.java",
-      "sha256": "387760b03829d0d30211e94bfd090a9ed3e773135a82fede88fae138887248c1",
-      "bytes": 7648
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ParticipantCollections.java",

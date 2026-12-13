@@ -1270,17 +1270,41 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals(0, store.findAll().size());
     }
 
+    /**
+     * What a generated update does for its APP snapshot rules (InterceptEmit.snapshotBody): one SnapshotWrites call per
+     * rule on the update's LocalTx repository, BEFORE rules ahead of the body, AFTER rules after it, COMMIT rules just
+     * before the transaction commits.
+     */
+    private static SnapshotWrites snapshotWrites(JdbcObjectSnapshotStore store,
+                                                 RepositoryHydratingServiceProxy.RoleIdentityResolver roleIdentities,
+                                                 java.util.function.Function<String, Object> currentObjects) {
+        return new SnapshotWrites("commerce", () -> new JdbcObjectRepository(store, new ObjectMapper()),
+                roleIdentities, currentObjects);
+    }
+
+    private interface SnapshotBody { void run(com.servpp.service.ngr.LocalTx tx, ObjectRepository repository); }
+
+    private static void runInLocalTx(JdbcObjectSnapshotStore store, SnapshotWrites writes, SnapshotBody body) {
+        try (var tx = com.servpp.service.ngr.LocalTx.begin(store.getDataSource())) {
+            body.run(tx, writes.on(tx));
+            tx.commit();
+        } catch (java.sql.SQLException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     @Test
-    public void participantPersistsArgumentAndResolvedObjectAfterExecute() {
+    public void snapshotWritesPersistArgumentAndCurrentObjectAfterBody() {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
         SnapshotObject account = new SnapshotObject("C-1", "account");
         SnapshotObject order = new SnapshotObject("SO-1", "order");
-        ObjectSnapshotParticipant participant = new ObjectSnapshotParticipant("commerce", store)
-                .argument(0, "CreditAccount", SnapshotObject::id)
-                .object("SalesOrder", arguments -> order, SnapshotObject::id);
+        SnapshotWrites writes = snapshotWrites(store, null, Map.of("SalesOrder", order)::get);
+        Object[] arguments = { account };
 
-        participant.setArguments(new Object[] { account });
-        participant.afterExecute(null);
+        runInLocalTx(store, writes, (tx, repository) -> {
+            writes.argument(repository, "CreditAccount", account, arguments, "id");
+            writes.current(repository, "SalesOrder", "id", arguments, "id");
+        });
 
         assertEquals(2, store.findAll().size());
         assertEquals("CreditAccount", store.findAll().get(0).objectType());
@@ -1290,37 +1314,15 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void participantPersistsDeclaredSnapshotRules() {
-        JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
-        SnapshotObject account = new SnapshotObject("C-1", "account");
-        SnapshotObject order = new SnapshotObject("SO-1", "order");
-        ObjectSnapshotParticipant participant = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(
-                        ObjectSnapshotRule.argument(0, "CreditAccount", "id"),
-                        ObjectSnapshotRule.current("SalesOrder", "id")),
-                        Map.of("SalesOrder", order)::get);
-
-        participant.setArguments(new Object[] { account });
-        participant.afterExecute(null);
-
-        assertEquals(2, store.findAll().size());
-        assertEquals("CreditAccount", store.findAll().get(0).objectType());
-        assertEquals("C-1", store.findAll().get(0).objectId());
-        assertEquals("SalesOrder", store.findAll().get(1).objectType());
-        assertEquals("SO-1", store.findAll().get(1).objectId());
-    }
-
-    @Test
-    public void participantPersistsArgumentSnapshotRulesWithNestedObjectIdPath() {
+    public void snapshotWritesPersistArgumentWithNestedObjectIdPath() {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), value -> writeJson(value));
         NestedSnapshotObject account =
                 new NestedSnapshotObject("CA-1", new SnapshotObject("C-NESTED", "customer"));
-        ObjectSnapshotParticipant participant = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(ObjectSnapshotRule.argument(0, "CreditAccount", "customer.id")),
-                        type -> null);
+        SnapshotWrites writes = snapshotWrites(store, null, type -> null);
+        Object[] arguments = { account };
 
-        participant.setArguments(new Object[] { account });
-        participant.afterExecute(null);
+        runInLocalTx(store, writes, (tx, repository) ->
+                writes.argument(repository, "CreditAccount", account, arguments, "customer.id"));
 
         ObjectSnapshot snapshot = store.find("CreditAccount", "C-NESTED").orElseThrow();
         assertTrue(snapshot.payloadJson(), snapshot.payloadJson().contains("\"id\":\"CA-1\""));
@@ -1329,7 +1331,7 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void participantPersistsArgumentSnapshotRulesWithCompositeObjectIdPaths() {
+    public void snapshotWritesPersistArgumentWithCompositeObjectIdPaths() {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), value -> writeJson(value));
         AppDdlStore storeRef = new AppDdlStore();
         storeRef.name = "MAIN";
@@ -1339,12 +1341,11 @@ public class JdbcObjectSnapshotStoreTest {
         inventory.store = storeRef;
         inventory.goods = goods;
         inventory.safeQty = 10;
-        ObjectSnapshotParticipant participant = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(ObjectSnapshotRule.argument(0, "AppDdlInventory",
-                        List.of("store.name", "goods.skuId"))), type -> null);
+        SnapshotWrites writes = snapshotWrites(store, null, type -> null);
+        Object[] arguments = { inventory };
 
-        participant.setArguments(new Object[] { inventory });
-        participant.afterExecute(null);
+        runInLocalTx(store, writes, (tx, repository) ->
+                writes.argument(repository, "AppDdlInventory", inventory, arguments, "store.name", "goods.skuId"));
 
         String objectId = CompositeObjectId.encode(List.of("MAIN", "SKU-100"));
         ObjectSnapshot snapshot = store.find("AppDdlInventory", objectId).orElseThrow();
@@ -1353,7 +1354,7 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void participantResolvesSnapshotObjectIdFromRuntimeRolePerformers() {
+    public void snapshotWritesResolveObjectIdFromRuntimeRolePerformers() {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), value -> writeJson(value));
         AppDdlStore storeRef = new AppDdlStore();
         storeRef.name = "MAIN";
@@ -1361,8 +1362,8 @@ public class JdbcObjectSnapshotStoreTest {
         goods.skuId = "SKU-100";
         AppDdlInventory inventory = new AppDdlInventory();
         inventory.safeQty = 10;
-        ObjectSnapshotParticipant participant = new ObjectSnapshotParticipant("commerce", store)
-                .resolveRoleIdentities((roleType, arguments) -> "AppDdlInventory".equals(roleType)
+        SnapshotWrites writes = snapshotWrites(store,
+                (roleType, arguments) -> "AppDdlInventory".equals(roleType)
                         ? Optional.of(new RepositoryHydratingServiceProxy.RoleIdentity(
                                 roleType,
                                 List.of("store.name", "goods.skuId"),
@@ -1370,12 +1371,12 @@ public class JdbcObjectSnapshotStoreTest {
                                 List.of("store_name", "goods_skuid"),
                                 "PERFORMER",
                                 true))
-                        : Optional.empty())
-                .rules(List.of(ObjectSnapshotRule.argument(2, "AppDdlInventory",
-                        List.of("store.name", "goods.skuId"))), type -> null);
+                        : Optional.empty(),
+                type -> null);
+        Object[] arguments = { storeRef, goods, inventory };
 
-        participant.setArguments(new Object[] { storeRef, goods, inventory });
-        participant.afterExecute(null);
+        runInLocalTx(store, writes, (tx, repository) ->
+                writes.argument(repository, "AppDdlInventory", inventory, arguments, "store.name", "goods.skuId"));
 
         String objectId = CompositeObjectId.encode(List.of("MAIN", "SKU-100"));
         ObjectSnapshot snapshot = store.find("AppDdlInventory", objectId).orElseThrow();
@@ -1384,45 +1385,44 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void participantPersistsSnapshotRulesAtDeclaredTiming() {
+    public void snapshotWritesRunAtDeclaredTiming() throws Exception {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
         SnapshotObject account = new SnapshotObject("C-1", "account");
         SnapshotObject order = new SnapshotObject("SO-1", "order");
-        ObjectSnapshotParticipant participant = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(
-                        ObjectSnapshotRule.argument(0, "CreditAccount", "id",
-                                ObjectSnapshotRule.Timing.BEFORE),
-                        ObjectSnapshotRule.current("SalesOrder", "id",
-                                ObjectSnapshotRule.Timing.COMMIT)),
-                        Map.of("SalesOrder", order)::get);
+        SnapshotWrites writes = snapshotWrites(store, null, Map.of("SalesOrder", order)::get);
+        Object[] arguments = { account };
 
-        participant.setArguments(new Object[] { account });
-        participant.beforeExecute(null);
+        try (var tx = com.servpp.service.ngr.LocalTx.begin(store.getDataSource())) {
+            ObjectRepository repository = writes.on(tx);
+            // the generated $body: BEFORE rules, the business body, AFTER rules, COMMIT rules before the commit
+            writes.argument(repository, "CreditAccount", account, arguments, "id");
+            tx.beforeCommit(() -> writes.current(repository, "SalesOrder", "id", arguments, "id"));
 
-        assertEquals(1, store.findAll().size());
-        assertTrue(store.find("CreditAccount", "C-1").isPresent());
-        assertTrue(store.find("SalesOrder", "SO-1").isEmpty());
+            assertEquals(1, store.findAll().size());
+            assertTrue(store.find("CreditAccount", "C-1").isPresent());
+            assertTrue(store.find("SalesOrder", "SO-1").isEmpty());
 
-        participant.afterExecute(null);
+            // the body and the AFTER phase write nothing of the COMMIT rule
+            assertEquals(1, store.findAll().size());
+            assertTrue(store.find("SalesOrder", "SO-1").isEmpty());
 
-        assertEquals(1, store.findAll().size());
-        assertTrue(store.find("SalesOrder", "SO-1").isEmpty());
-
-        participant.commit(null);
+            tx.commit();
+        }
 
         assertEquals(2, store.findAll().size());
         assertTrue(store.find("SalesOrder", "SO-1").isPresent());
     }
 
     @Test
-    public void participantPersistsTransactionSnapshotRuleWithBusinessTraceId() {
+    public void snapshotWritesPersistTransactionSnapshotWithBusinessTraceId() {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
-        ObjectSnapshotParticipant participant = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(ObjectSnapshotRule.transaction()), type -> null);
+        SnapshotWrites writes = snapshotWrites(store, null, type -> null);
 
         BusinessTraceContext.execute("REQ-TX-100", () -> {
-            TransactionContext context = new TransactionContext(Map.of("commerce", TransactionMode.AT));
-            participant.afterExecute(context);
+            runInLocalTx(store, writes, (tx, repository) -> {
+                tx.attachQuantum(new TransactionContext(Map.of("commerce", TransactionMode.AT)));
+                writes.transaction(repository, tx, "AFTER");
+            });
             return null;
         });
 
@@ -1437,33 +1437,33 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void participantRejectsTransactionSnapshotRuleWithoutCurrentBusinessTraceId() {
+    public void snapshotWritesRejectTransactionSnapshotWithoutCurrentBusinessTraceId() {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
-        ObjectSnapshotParticipant participant = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(ObjectSnapshotRule.transaction()), type -> null);
+        SnapshotWrites writes = snapshotWrites(store, null, type -> null);
 
         IllegalStateException withoutContext = assertThrows(IllegalStateException.class,
-                () -> participant.afterExecute(null));
+                () -> runInLocalTx(store, writes, (tx, repository) -> writes.transaction(repository, null, "AFTER")));
         assertTrue(withoutContext.getMessage().contains(
                 "Object snapshot TransactionSnapshot requires a current business trace id"));
 
-        TransactionContext context = new TransactionContext(Map.of("commerce", TransactionMode.AT));
         IllegalStateException withoutContextTrace = assertThrows(IllegalStateException.class,
-                () -> participant.afterExecute(context));
+                () -> runInLocalTx(store, writes, (tx, repository) -> {
+                    tx.attachQuantum(new TransactionContext(Map.of("commerce", TransactionMode.AT)));
+                    writes.transaction(repository, tx, "AFTER");
+                }));
         assertTrue(withoutContextTrace.getMessage().contains(
                 "Object snapshot TransactionSnapshot requires a current business trace id"));
         assertTrue(store.findAll().isEmpty());
     }
 
     @Test
-    public void participantRejectsTransactionSnapshotRuleWithoutBusinessTraceId() {
+    public void snapshotWritesRejectTransactionSnapshotWithBlankBusinessTraceId() {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
-        ObjectSnapshotParticipant participant = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(ObjectSnapshotRule.transaction()), type -> null);
+        SnapshotWrites writes = snapshotWrites(store, null, type -> null);
 
         IllegalStateException error = assertThrows(IllegalStateException.class,
                 () -> BusinessTraceContext.execute("", () -> {
-                    participant.afterExecute(null);
+                    runInLocalTx(store, writes, (tx, repository) -> writes.transaction(repository, null, "AFTER"));
                     return null;
                 }));
         assertTrue(error.getMessage().contains(
@@ -1472,49 +1472,42 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void participantRejectsSnapshotRulesWithoutObjectId() {
+    public void snapshotWritesRejectArgumentWithoutObjectId() {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
-        ObjectSnapshotParticipant missingId = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(ObjectSnapshotRule.argument(0, "CreditAccount", "id")),
-                        type -> null);
+        SnapshotWrites writes = snapshotWrites(store, null, type -> null);
         MutableSnapshotObject account = new MutableSnapshotObject();
+        Object[] arguments = { account };
 
-        missingId.setArguments(new Object[] { account });
         IllegalStateException missingIdError = assertThrows(IllegalStateException.class,
-                () -> missingId.afterExecute(null));
+                () -> runInLocalTx(store, writes, (tx, repository) ->
+                        writes.argument(repository, "CreditAccount", account, arguments, "id")));
         assertTrue(missingIdError.getMessage().contains(
                 "Object snapshot CreditAccount requires a non-empty object id"));
 
-        ObjectSnapshotParticipant blankId = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(ObjectSnapshotRule.argument(0, "CreditAccount", "id")),
-                        type -> null);
         account.id = " ";
-        blankId.setArguments(new Object[] { account });
         IllegalStateException blankIdError = assertThrows(IllegalStateException.class,
-                () -> blankId.afterExecute(null));
+                () -> runInLocalTx(store, writes, (tx, repository) ->
+                        writes.argument(repository, "CreditAccount", account, arguments, "id")));
         assertTrue(blankIdError.getMessage().contains(
                 "Object snapshot CreditAccount requires a non-empty object id"));
         assertEquals(0, store.findAll().size());
     }
 
     @Test
-    public void participantRejectsSnapshotRulesWithoutObject() {
+    public void snapshotWritesRejectArgumentAndCurrentWithoutObject() {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
-        ObjectSnapshotParticipant missingArgument = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(ObjectSnapshotRule.argument(0, "CreditAccount", "id")),
-                        type -> null);
+        SnapshotWrites writes = snapshotWrites(store, null, type -> null);
+        Object[] arguments = { null };
 
-        missingArgument.setArguments(new Object[] { null });
         IllegalStateException missingArgumentError = assertThrows(IllegalStateException.class,
-                () -> missingArgument.afterExecute(null));
+                () -> runInLocalTx(store, writes, (tx, repository) ->
+                        writes.argument(repository, "CreditAccount", null, arguments, "id")));
         assertTrue(missingArgumentError.getMessage().contains(
                 "Object snapshot CreditAccount requires a non-null object"));
 
-        ObjectSnapshotParticipant missingCurrent = new ObjectSnapshotParticipant("commerce", store)
-                .rules(List.of(ObjectSnapshotRule.current("SalesOrder", "id")),
-                        type -> null);
         IllegalStateException missingCurrentError = assertThrows(IllegalStateException.class,
-                () -> missingCurrent.afterExecute(null));
+                () -> runInLocalTx(store, writes, (tx, repository) ->
+                        writes.current(repository, "SalesOrder", "id", arguments, "id")));
         assertTrue(missingCurrentError.getMessage().contains(
                 "Object snapshot SalesOrder requires a non-null object"));
         assertEquals(0, store.findAll().size());
