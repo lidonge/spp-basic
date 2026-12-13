@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
  *                                                                   rule-derived tests (+ unrecorded probes)
  * spp-testgen run      --demo DIR --examples-pom POM --domain D --application A --work DIR
  *                      [--jobs N] [--limit K] [--only M001,M002] [--maven-arg ARG]... [--timeout-minutes T]
+ *                      [--resume LOG]   (reuse mutant states from an interrupted run's output)
  *                                                                   generate, record, validate, mutate, report
  * </pre>
  */
@@ -159,8 +160,23 @@ public final class Main {
         kept.forEach(t -> covered.add(t.service));
         Map<String, String> status = new ConcurrentHashMap<>();
         Map<String, List<String>> killers = new ConcurrentHashMap<>();
+        // --resume LOG: reuse mutant states logged by an interrupted run of the same suite and mutant list
+        for (String resume : options.getOrDefault("resume", List.of())) {
+            var line = java.util.regex.Pattern.compile("^\\[testgen\\] (M\\d+) (killed \\(timeout\\)|killed|survived|stillborn) (M\\d+ .*)$");
+            for (String text : Files.readAllLines(Path.of(resume))) {
+                var m = line.matcher(text);
+                if (!m.matches()) continue;
+                var mutant = selected.stream().filter(x -> x.id().equals(m.group(1))).findFirst().orElse(null);
+                if (mutant == null || !mutant.describe().equals(m.group(3)))
+                    throw new IllegalStateException("resume log does not match the current mutants: " + text);
+                status.put(m.group(1), m.group(2));
+                if (m.group(2).startsWith("killed")) killers.putIfAbsent(m.group(1), List.of("(from resumed run)"));
+            }
+        }
+        log("mutants: %d selected, %d resumed", selected.size(), status.size());
         var pool = Executors.newFixedThreadPool(jobs);
         for (var mutant : selected) {
+            if (status.containsKey(mutant.id())) continue;
             pool.submit(() -> {
                 Path dir = work.resolve("mutants").resolve(mutant.id());
                 try {

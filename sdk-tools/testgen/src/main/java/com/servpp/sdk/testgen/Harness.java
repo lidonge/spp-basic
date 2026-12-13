@@ -68,7 +68,7 @@ final class Harness {
         var command = new ArrayList<String>(List.of("mvn", "--batch-mode", "-q"));
         command.addAll(mavenArgs);
         command.addAll(List.of("test", "-Dtest=com.servpp.spptest.generated.SppTest_*", "-Dsurefire.failIfNoSpecifiedTests=false",
-                "-Dsurefire.reportFormat=plain", "-DtrimStackTrace=true"));
+                "-Dsurefire.reportFormat=plain", "-DtrimStackTrace=true", "-DforkCount=1"));
         Process process = new ProcessBuilder(command).directory(project.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile()).start();
         if (!process.waitFor(timeoutMinutes, TimeUnit.MINUTES)) {
