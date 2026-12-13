@@ -47,6 +47,7 @@ public final class LocalTx implements AutoCloseable {
     private String id;
     private List<Runnable> restores;
     private com.servpp.service.transaction.TransactionContext quantum;
+    private List<Runnable> beforeCommit;
 
     private LocalTx(DataSource dataSource, Connection connection, boolean owner, java.util.Map<Object, Object> baselines,
                     LocalTx up) {
@@ -156,6 +157,24 @@ public final class LocalTx implements AutoCloseable {
         }
     }
 
+    /**
+     * Work that must run on this transaction just before it commits (generated commit-time snapshot writes): a joined
+     * boundary hands it to its owner; a joined boundary without an owner runs it when it commits.
+     */
+    public void beforeCommit(Runnable action) {
+        if (!owner && up != null) { up.beforeCommit(action); return; }
+        synchronized (this) {
+            if (beforeCommit == null) beforeCommit = new ArrayList<>(2);
+            beforeCommit.add(action);
+        }
+    }
+
+    private void runBeforeCommit() {
+        List<Runnable> pending;
+        synchronized (this) { pending = beforeCommit; beforeCommit = null; }
+        if (pending != null) for (Runnable action : pending) action.run();
+    }
+
     /** The restores registered so far on the owning boundaries this thread holds; {@link Mark#rewind} undoes later ones. */
     public static Mark mark() {
         List<LocalTx> owners = JdbcTransactionScope.currentOwners();
@@ -200,6 +219,7 @@ public final class LocalTx implements AutoCloseable {
 
     /** Commits the boundary (a joined boundary leaves the commit to its owner). */
     public void commit() throws SQLException {
+        runBeforeCommit();
         if (!owner) { committed = true; handUp(); return; }
         if (connection == null) { outcome = Outcome.COMMITTED; committed = true; handUp(); return; }
         ExampleJdbcFaults.beforeCommit(connection);
