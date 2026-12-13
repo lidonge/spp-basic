@@ -1226,8 +1226,13 @@ public final class TxEmit {
      */
     static void openLocalBlock(SppService self, StringBuilder java, List<String> objects, String tx, String q, String boundary,
                                boolean quantum, List<SppService> updates, int indent, String mode, boolean plan) {
+        openLocalBlock(self, java, objects, tx, q, boundary, quantum, updates, indent, mode, plan, true);
+    }
+
+    static void openLocalBlock(SppService self, StringBuilder java, List<String> objects, String tx, String q, String boundary,
+                               boolean quantum, List<SppService> updates, int indent, String mode, boolean plan, boolean framed) {
         boolean local = "LOCAL".equals(mode);
-        TxEmit.indent(self, java, indent).append(LB).append(plan ? ".localPlan(" : ".localBlock(").append(local && plan ? "" : MODE + mode + ", ").append("new Object[]{")
+        if (framed) TxEmit.indent(self, java, indent).append(LB).append(plan ? ".localPlan(" : ".localBlock(").append(local && plan ? "" : MODE + mode + ", ").append("new Object[]{")
                 .append(String.join(", ", objects)).append("}, () -> {\n");
         TxEmit.indent(self, java, indent + 4).append("try (com.servpp.service.ngr.LocalTx ").append(tx).append(" = ").append(boundary);
         if (quantum) {
@@ -1288,6 +1293,11 @@ public final class TxEmit {
     }
 
     static void appendLocalPlan(SppService self, StringBuilder java, List<IServiceBodyStatement> top, List<TxEntry> entries, int indent, String mode, boolean plan, boolean parallel) {
+        appendLocalPlan(self, java, top, entries, indent, mode, plan, parallel, true);
+    }
+
+    /** As above; {@code framed} false: only the LocalTx block (a stage of {@link #appendStagedGroup}, frames are the stage's). */
+    static void appendLocalPlan(SppService self, StringBuilder java, List<IServiceBodyStatement> top, List<TxEntry> entries, int indent, String mode, boolean plan, boolean parallel, boolean framed) {
         List<String> objects = new ArrayList<>();
         for (var statement : top) objects.addAll(entryObjects(self, statement));
         String tx = TxEmit.failureVariable(self, "$sppTx");
@@ -1303,7 +1313,7 @@ public final class TxEmit {
                 break;
             }
         List<SppService> updates = entries.stream().filter(entry -> !plainRead(self, entry.call())).map(entry -> entry.call().getCallee()).toList();
-        openLocalBlock(self, java, objects, tx, q, boundary, quantum, updates, indent, mode, plan);
+        openLocalBlock(self, java, objects, tx, q, boundary, quantum, updates, indent, mode, plan, framed);
         String resource = "LOCAL".equals(mode) ? null : first.getTransactionResourceIdLiteral();
         for (int index = 0; index < entries.size();)
             index = appendLocalEntries(self, java, entries, index, indent + 12, tx, quantum ? q : null, resource, mode, plan && parallel);
@@ -1313,7 +1323,7 @@ public final class TxEmit {
         TxEmit.indent(self, java, indent + 8).append("} catch (java.sql.SQLException | RuntimeException | Error $sppFailure) { ")
                 .append(tx).append(".fail($sppFailure); ").append(quantum ? q + ".fail($sppFailure); " : "").append("throw $sppFailure; }\n");
         TxEmit.indent(self, java, indent + 4).append("} catch (java.sql.SQLException $sppSql) { throw new IllegalStateException(\"Cannot execute repository transaction\", $sppSql); }\n");
-        TxEmit.indent(self, java, indent).append("});\n");
+        if (framed) TxEmit.indent(self, java, indent).append("});\n");
     }
 
     /**
@@ -1443,6 +1453,10 @@ public final class TxEmit {
             stageModes.add(independentEntry(entry) ? null : entryMode(self, entry));
         }
         readyStages(self, ready, stages, stageModes);
+        if (localStages(self, block, stages, stageModes)) {
+            appendLocalStages(self, java, block, top, stages, stageModes, objects, indent);
+            return;
+        }
         String stage = "com.servpp.service.transaction.ScenarioStages.Stage";
         TxEmit.indent(self, java, indent).append("com.servpp.service.transaction.ScenarioStages.run(com.servpp.service.transaction.TransactionPropagation.")
                 .append(block.getPropagation()).append(", ").append(block.isParallelOrdinaryUpdates()).append(", new Object[]{")
@@ -1483,6 +1497,49 @@ public final class TxEmit {
                 }
             }
             java.append("}, null)");
+        }
+        java.append(");\n");
+    }
+
+    /**
+     * Whether a staged block runs as generated LocalTx stages ({@link com.servpp.service.ngr.LocalBlocks#staged}): no
+     * independent nested block, every stage of a local mode (LOCAL, AT, XA, QUANTUM; SAGA/TCC stay on the old engine,
+     * which rejects them in Community) and made of plain LocalTx updates and reads with at least one update; LOCAL
+     * stages on one resource.
+     */
+    static boolean localStages(SppService self, TransactionBlock block, List<List<TxEntry>> stages, List<String> stageModes) {
+        if (!self.getTechnicalBindings().isEmpty() || "NESTED".equals(block.getPropagation())) return false;
+        for (int index = 0; index < stages.size(); index++) {
+            String mode = stageModes.get(index);
+            if (mode == null || !"LOCAL".equals(mode) && !LOCAL_TX_MODES.contains(mode)) return false;
+            String resource = null;
+            for (var entry : stages.get(index)) {
+                if (entry.opaque() || entry.call().getCallee() == null) return false;
+                if (plainRead(self, entry.call())) continue;
+                if (!plainUpdate(self, entry.call(), mode)) return false;
+                String own = entry.call().getCallee().getTransactionResourceIdLiteral();
+                if (resource == null) resource = own;
+                else if ("LOCAL".equals(mode) && !resource.equals(own)) return false;
+            }
+            if (resource == null) return false;
+        }
+        return true;
+    }
+
+    /** See {@link #localStages}: each stage is a LocalTx block; the runtime commits them in order and reverses on failure. */
+    static void appendLocalStages(SppService self, StringBuilder java, TransactionBlock block, List<IServiceBodyStatement> top,
+                                  List<List<TxEntry>> stages, List<String> stageModes, List<String> objects, int indent) {
+        TxEmit.indent(self, java, indent).append(LB).append(".staged(com.servpp.service.transaction.TransactionPropagation.")
+                .append(block.getPropagation()).append(", new Object[]{").append(String.join(", ", objects)).append("}");
+        for (int index = 0; index < stages.size(); index++) {
+            var members = stages.get(index);
+            String updates = members.stream().filter(entry -> !plainRead(self, entry.call()))
+                    .map(entry -> entry.call().getCallee().getFuncName()).distinct().collect(Collectors.joining(", "));
+            java.append(",\n");
+            TxEmit.indent(self, java, indent + 4).append("new ").append(LB).append(".Stage(").append(MODE).append(stageModes.get(index))
+                    .append(", new Service[]{").append(updates).append("}, () -> {\n");
+            appendLocalPlan(self, java, top, members, indent + 4, stageModes.get(index), true, block.isParallelOrdinaryUpdates(), false);
+            TxEmit.indent(self, java, indent + 4).append("})");
         }
         java.append(");\n");
     }

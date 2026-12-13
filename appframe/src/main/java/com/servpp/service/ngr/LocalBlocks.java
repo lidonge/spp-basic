@@ -250,6 +250,84 @@ public final class LocalBlocks {
                 com.servpp.service.runtime.ScheduledServices.bindWorker(inherited)))))));
     }
 
+    /**
+     * One stage of a generated staged block ({@link #staged}): its mode, the updates whose committed effects a later
+     * failure would have to compensate, and the emitted {@code try (LocalTx tx = ...)} body of the stage.
+     */
+    public record Stage(TransactionMode mode, Service[] updates, Runnable body) { }
+
+    private record Committed(Stage stage, String quantumPayload, TransactionContext context) { }
+
+    /**
+     * A source block whose calls use several local modes (e.g. AT and QUANTUM), staged by the generator: the quantum
+     * stage first, each stage a LocalTx block that commits on its own. If a later stage fails, the committed stages are
+     * reversed newest first: a quantum stage by reverse transfers of its committed boundary (rollback = reverse
+     * transfers); a committed local stage cannot be compensated in Community (no APP compensation rules) and makes the
+     * outcome UNKNOWN with COMMITTED_STAGE_COMPENSATION_REQUIRED, as before. Frames as the old staged engine.
+     */
+    public static void staged(TransactionPropagation propagation, Object[] objects, Stage... stages) {
+        TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
+            enterPlan(() -> {
+                if (propagation == TransactionPropagation.NESTED)
+                    throw new IllegalStateException("TRANSACTION_PLAN_NESTED_UNSUPPORTED");
+                SourceTransactionBoundary.execute(propagation, TransactionMode.SAGA, () -> runStages(stages));
+            });
+            return null;
+        }));
+    }
+
+    private static void runStages(Stage[] stages) {
+        List<Committed> completed = new ArrayList<>();
+        try {
+            for (Stage stage : stages) {
+                String[] evidence = {null};
+                TransactionContext[] context = {null};
+                SourceTransactionBoundary.executeStage(stage.mode(), () -> {
+                    openLocal(stage.mode(), stage.body());
+                    if (stage.mode() == TransactionMode.QUANTUM) {
+                        context[0] = LAST_CONTEXT.get();
+                        evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
+                    }
+                });
+                completed.add(new Committed(stage, evidence[0], context[0]));
+                com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "STAGE_COMMITTED", stage.mode().name(), evidence[0]);
+            }
+        } catch (RuntimeException | Error failure) {
+            // Startup seeds are technical preparation; an unknown outcome is not reversed blindly.
+            if (com.servpp.service.runtime.DatabaseInitializationContext.isActive()) throw failure;
+            if (TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNKNOWN) throw failure;
+            for (int index = completed.size() - 1; index >= 0; index--) {
+                Committed committed = completed.get(index);
+                try {
+                    TransactionOutcomes.observeIndependent(() -> reverse(committed));
+                    com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "REVERSED", committed.stage().mode().name());
+                } catch (RuntimeException | Error recovery) {
+                    if (recovery != failure) failure.addSuppressed(recovery);
+                    TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.UNKNOWN);
+                    com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "RECOVERY_REQUIRED", recovery.getMessage(), committed.quantumPayload());
+                }
+            }
+            if (!completed.isEmpty() && TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN)
+                com.servpp.service.transaction.TransactionFailureHandling.recordReversed(failure);
+            if (completed.isEmpty() && TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNREPORTED)
+                TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.ROLLED_BACK);
+            throw failure;
+        }
+    }
+
+    private static void reverse(Committed committed) {
+        if (committed.stage().mode() == TransactionMode.QUANTUM) {
+            if (committed.quantumPayload() == null) throw new IllegalStateException("QUANTUM_REVERSAL_EVIDENCE_REQUIRED");
+            QuantumBoundaries.reverseCommitted(QuantumStores.current(), committed.quantumPayload(), committed.context());
+            return;
+        }
+        List<com.servpp.service.transaction.SourceSagaCompensation.Call> calls = new ArrayList<>();
+        for (Service update : committed.stage().updates())
+            if (!com.servpp.service.transaction.SourceSagaCompensation.isIrreversible(update))
+                calls.add(new com.servpp.service.transaction.SourceSagaCompensation.Call(update.getName(), new Object[0]));
+        com.servpp.service.transaction.SourceSagaCompensation.compensate(false, calls);
+    }
+
     private static void openLocal(TransactionMode mode, Runnable body) {
         if (mode == TransactionMode.LOCAL && planActive() && JdbcTransactionScope.currentConnections().size() > 1) {
             var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");

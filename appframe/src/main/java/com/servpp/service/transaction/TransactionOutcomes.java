@@ -97,7 +97,7 @@ public final class TransactionOutcomes {
     }
 
     /** Independently committed Saga stages must not merge into the failed stage's outcome. */
-    static void observeIndependent(Runnable action) {
+    public static void observeIndependent(Runnable action) {
         Observation previous = CURRENT.get(); CURRENT.remove();
         try { observe(action); }
         finally { if (previous == null) CURRENT.remove(); else CURRENT.set(previous); }
