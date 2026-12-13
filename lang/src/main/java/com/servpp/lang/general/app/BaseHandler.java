@@ -23,6 +23,19 @@ public abstract class BaseHandler implements IHeaderHandler, IPrimaryHandler,
     @Override public void exitNumericPropertyCallExpr(AppParser.NumericPropertyCallExprContext ctx) { }
     @Override public void enterMemberExpr(AppParser.MemberExprContext ctx) { }
     @Override public void exitMemberExpr(AppParser.MemberExprContext ctx) { }
+    /** A deployment can declare missing numeric inputs on an unchanged upstream model. */
+    @Override public void enterNullableFields(AppParser.NullableFieldsContext ctx) {
+        for (var name : ctx.fields) {
+            String[] path = name.getText().split("\\.");
+            var field = path.length == 2 && getSppDomian().getSppClass(path[0]) instanceof com.servpp.lang.models.SppClass owner
+                    ? owner.getField(path[1]) : null;
+            if (field == null || !(field.defaultsToZero() || field.isNullableNumeric()))
+                logSppError(name, "Expected a scalar numeric field for nullable: " + name.getText());
+            else field.setNullableNumeric(true);
+        }
+    }
+    @Override public void exitNullableFields(AppParser.NullableFieldsContext ctx) { }
+
     @Override public void enterDecimalRepresentation(AppParser.DecimalRepresentationContext ctx) {
         try {
             boolean wide = switch (ctx.representation.getText()) {

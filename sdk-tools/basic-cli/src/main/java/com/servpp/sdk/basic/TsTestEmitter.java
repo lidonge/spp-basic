@@ -101,7 +101,7 @@ final class TsTestEmitter {
                                 facts.put(field.getName(), List.of(nested.getName() + (field.getArrayDimension() == 1 ? "[]" : "")));
                         } else if (field.getArrayDimension() == 0) {
                             Object fallback = switch (field.getType().getName()) {
-                                case "int", "long", "decimal", "BigDecimal" -> 0;
+                                case "int", "long", "decimal", "BigDecimal" -> field.isNullableNumeric() ? null : 0;
                                 case "String" -> "";
                                 case "boolean" -> false;
                                 default -> field.getType() instanceof SppEnum enumeration && !enumeration.getItems().isEmpty()
@@ -283,7 +283,7 @@ final class TsTestEmitter {
                 for (var field : participant.getSppFieldList()) {
                     if (field.getArrayDimension() != 0) continue;
                     String value = switch (field.getType().getName()) {
-                        case "int", "long", "decimal", "BigDecimal" -> "0";
+                        case "int", "long", "decimal", "BigDecimal" -> field.isNullableNumeric() ? null : "0";
                         case "boolean" -> "false";
                         case "String" -> quote("");
                         default -> null;

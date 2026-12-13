@@ -13,6 +13,7 @@ import org.springframework.beans.BeanWrapperImpl;
 
 public final class SppParticipants {
     private SppParticipants() { }
+    public interface OpenEnum { String code(); }
 
     public static <T> T view(IdentityHashMap<Object, Map<Class<?>, Object>> views, Object participant,
                       Class<T> type, Supplier<T> factory) {
@@ -45,7 +46,7 @@ public final class SppParticipants {
     }
 
     private static void checkpointFacts(Object value, Set<Object> seen, List<Runnable> restore) {
-        if (value == null || value instanceof Enum<?> || !seen.add(value)) return;
+        if (value == null || value instanceof Enum<?> || value instanceof OpenEnum || !seen.add(value)) return;
         if (value instanceof List<?> list) {
             checkpointList(list, seen, restore);
         } else if (value.getClass().isArray()) {
@@ -200,7 +201,7 @@ public final class SppParticipants {
     }
 
     private static Object copy(Object target, Object source, IdentityHashMap<Object, Object> copies) {
-        if (source == null || source == target || source instanceof Enum<?>) return source;
+        if (source == null || source == target || source instanceof Enum<?> || source instanceof OpenEnum) return source;
         Object seen = copies.get(source);
         if (seen != null) return seen;
         if (source instanceof List<?> list) return copyList(target, list, copies);

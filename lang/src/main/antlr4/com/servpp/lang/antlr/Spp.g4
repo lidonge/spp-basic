@@ -130,7 +130,7 @@ entityBodyDeclaration
 
 fieldDeclaration
     : ('business' '(' StringLiteral ')')?
-      (type variableDeclaratorId | 'String' '(' IntegerLiteral ')' (Identifier | nameKeyword) | entitytype variableDeclaratorId?) arrayModifiers? ';'
+      (type nullable='?'? variableDeclaratorId | 'String' '(' IntegerLiteral ')' (Identifier | nameKeyword) | entitytype variableDeclaratorId?) arrayModifiers? ';'
     ;
 
 arrayModifiers

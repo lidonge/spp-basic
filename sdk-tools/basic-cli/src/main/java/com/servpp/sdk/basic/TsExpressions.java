@@ -464,6 +464,9 @@ final class TsExpressions {
         if (!"null".equals(result) && numeric(field)) {
             result = compound ? arithmetic(operator, decimal(target), decimal(right)) : assignedDecimal(field, right);
             result = convert(field, result);
+            if (!compound && field instanceof SppField dest && dest.isNullableNumeric()
+                    && unparenthesized(right) instanceof Reference source && field(source) instanceof SppField fact && fact.isNullableNumeric())
+                result = value(source) + " == null ? null : " + result;
         }
         String projected = projectedValue(field, right, result);
         if (!projected.equals(result) && !target.getValue().contains(".")

@@ -62,10 +62,7 @@ public class SppEnum extends SppCompilationUnit{
     }
 
     public SppEnumItem getOtherItem() {
-        SppEnumItem explicit = getFallbackItem(SppEnumItem.Fallback.OTHER);
-        return explicit != null ? explicit : items.stream()
-                .filter(item -> item.getFallback() == null && "OTHER".equals(item.getName()))
-                .findFirst().orElse(null);
+        return getFallbackItem(SppEnumItem.Fallback.OTHER);
     }
 
     public SppEnumItem getFallbackItem(SppEnumItem.Fallback fallback) {

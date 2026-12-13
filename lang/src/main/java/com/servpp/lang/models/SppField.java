@@ -5,6 +5,16 @@ package com.servpp.lang.models;
  */
 public class SppField extends SppLocalVar {
     private SppClass parent;
+    private boolean nullableNumeric;
+
+    public boolean isNullableNumeric() { return nullableNumeric; }
+    public void setNullableNumeric(boolean nullable) { nullableNumeric = nullable; }
+
+    public boolean defaultsToZero() {
+        return !nullableNumeric && getArrayDimension() == 0
+                && com.servpp.lang.models.app.NumericBinding.isNumeric(getType().getName());
+    }
+
     private String arrayOrderKey;
     private boolean arrayUnique;
 
@@ -76,6 +86,7 @@ public class SppField extends SppLocalVar {
     @Override
     protected Object clone() throws CloneNotSupportedException {
         SppField field = new SppField(type,name,getArrayDimension(),index,isQuantum);
+        field.nullableNumeric = nullableNumeric;
         field.setArrayModifiers(arrayOrderKey, arrayUnique);
         field.inheritedThroughTakeAll = inheritedThroughTakeAll;
         field.borrowedStorageFact = borrowedStorageFact;

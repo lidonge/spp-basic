@@ -1,6 +1,7 @@
 # S++ 语法速查表 (authoritative syntax cheat sheet)
 
-Updated 2026-12-13 against spp-basic `ngr/main` @ 392a7070 plus `fix/decimal-unset-reads-zero` (the former "Coming soon" items, Date literals, enums with values, `s.isBlank`, set literals, `.empty`, filter `.length` and `.sum`, are available and listed in the tables above). Every example here was compiled with `spp-basic check` from a recent commit
+The 26.12 changes for A-464 cover nullable numeric fields and explicit enum fallbacks.
+Earlier examples were checked on 2026-12-13 on `ngr/main` at `392a7070` with `fix/decimal-unset-reads-zero`
 (inside a minimal domain; `Account` etc. stand for your own types). **Anything not on this sheet is unverified: do not guess; grep `docs/`
 or ask.** If a construct here stops compiling, fix this file (`docs/spp-cheatsheet.md`).
 Check: `java -jar sdk-tools/basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar check --source <dir>` (add `--environment <env>` for multi-domain
@@ -16,7 +17,7 @@ A domain = `.spp` (business) + `.app` (technical mapping) + `.phy` (facilities).
 | Role (fields come from its player when field-less) | `Role Origin short origin;` &nbsp; `Role View { String code; }` |
 | Contract (request / agreement facts) | `Contract Transfer short transfer { long amount; }` |
 | Reference (other domain's entity, read) | `Reference BillingAccount from cardbilling.BillingAccount { String accountId; }` |
-| Enum (`other` once: keeps raw code) | `Enum Rej { NOT_FOUND: "E01", BAD, ODD: other }` |
+| Enum | `Enum Reason { KNOWN, OTHER:"Other" }` gives `OTHER` no special meaning. In `Enum Rej { BAD, UNKNOWN: other, MISSING: null }`, unknown codes retain their raw text and null selects `MISSING`. With only `: other`, null selects that member too. |
 | Constant | `const int LIMIT = 10;` `const int NOT_FOUND = -1;` |
 | Check (`require`; never changes facts) | `atomic check present(Account) { require(account, Rej.NOT_FOUND); }` |
 | Calculate (changes in-memory facts) | `atomic calculate bump(Account) { account.balance += 1; }` |
@@ -86,8 +87,9 @@ Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), n
 | `decimal(15,2)`, `decimal(15,0,DOWN)`, `decimal(18,3)` (`BigDecimal` is `SPP_LEGACY_SYNTAX`) | declare scale and rounding on the field/local; plain `a / b` rounds once on assignment (default DOWN, with a warning) |
 | `Date` (no zone), `DateTime` | dates use operators (section 3). Literal `Date("2026-12-10")` or `Date(2026, 12, 10)` (an invalid day is a compile error when constant, `SPP_DATE_INVALID` rejection at run time); `const Date Cutoff = Date("2026-12-31");`; `isDate(y, m, d)` tests parts. Keep a date in a `Date` field: the 8-digit-int helpers `isGregorianDate dateYear dateMonth dateDay dateEpochDay addUtcMonths` are `SPP_LEGACY_SYNTAX` (use `d.year`, `d.month`, `d.day`, `d + n months`) |
 | `quantum long x` / `quantum decimal(16,0) x` | changed only by `->` |
+| Optional numeric fields | `int? count;` `long? quota;` `decimal(15,2)? amount;` preserve null in requests, stored rows and `xs += {...}`. A supplied zero is present. APP can declare `nullable Rate.amount, Rate.quota;` for an unchanged model. |
 | `T[]` | arrays of participants, numbers, Strings, enums |
-| Enum member / convert | `Rej.BAD`; `Rej(text)` maps a raw code to a member (unknown code gives the `other` member) |
+| Enum member / convert | `Rej.BAD` and `Rej(text)`. Without a fallback, an unknown code is invalid and a missing input field stays null. |
 | Enum with values | `Enum Period(int months, int days) { MONTHLY(1, 0), WEEKLY(0, 7) }`; `p.months` is that member's value (compile-time table, literals only; every member gives every value) |
 
 ## 3. Operators (there is no function library: text, dates and math are operators)
@@ -127,7 +129,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | Constant key | `findAccount by Selection, Pub.edition = CUR;` | positional keys |
 | Absent / present | `require(!payment, Rej.EXISTS);` `identify(account);` (scenario) | one-line presence checks |
 | Persist | `transaction { insertPayment; updateAccount; deleteAccount; }` | SQL, DB calls |
-| Null / default | `d == null`, `x != null` (also inside a filter: `xs[note != null]`, `xs[due == null]`); dates accept only `==` `!=`; unset `boolean` is `false`; an unset numeric (`long` `int` `BigDecimal`: left out of a request, or a stored row with no value) is `0`, so a field added later reads 0 in old data, and `xs[amount != null]` on a numeric is always true. Arithmetic reads 0 for any unset numeric (`long` `int` `decimal`), but a field of a `new Role()` that you never assigned still tests `f == null` as true: assign the fields you test, or build the element with `xs += {f: v}`; a list left out of a request (also a list inside a list element) is an empty list, never null: `for`, filters and `.length` just see no elements | |
+| Null / default | `x == null` and `x != null` also work in filters. For `decimal(15,2)? amount;`, `xs[amount != null]` includes zero and excludes missing amounts. An omitted ordinary numeric field defaults to 0. An unset boolean defaults to false. An omitted participant list is empty. | |
 | Call a calculate per element | `for (Item i : cart.items) { priceItem(i); }` (a call without an argument list binds only the caller's own parameters, by type; a loop variable is not a parameter, so pass it) | `priceItem;` inside the loop (`Calculation participant binding missing or ambiguous`) |
 | Total over two list levels | `for (Item i : cart.items) { cart.fees += i.details[kind == Kind.FEE].total.sum; }` (a projection reads a scalar field of a one-level array; `cart.items.details[..]` through an array-valued field is not supported) | `cart.items.details[kind == Kind.FEE].total.sum` |
 | Rejection code | `require(c, Rej.BAD)` or an enum value `require(c, req.code)` | `require(c, "BAD")` (rejected) |

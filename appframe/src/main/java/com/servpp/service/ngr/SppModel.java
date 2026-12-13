@@ -10,6 +10,9 @@ public interface SppModel {
     /** The declared property names, own and inherited, in declaration order. The array is shared; do not modify it. */
     String[] sppProperties();
 
+    /** A numeric field declared with ? retains a missing value on input. */
+    default boolean sppNullableNumeric(String property) { return false; }
+
     /** Calls the visitor with every property name and its current value, in declaration order. */
     void sppEach(java.util.function.BiConsumer<String, Object> visitor);
 

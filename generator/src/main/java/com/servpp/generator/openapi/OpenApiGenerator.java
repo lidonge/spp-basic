@@ -286,9 +286,6 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             String unmapped = "{{^vendorExtensions.x-spp-mapped-enum}}";
             String endMapped = "{{/vendorExtensions.x-spp-mapped-enum}}";
             String fallback = mapped + """
-                    {{#vendorExtensions.x-spp-enum-other-index}}
-                        if (allowOther || value == null) return values()[{{vendorExtensions.x-spp-enum-other-index}}];
-                    {{/vendorExtensions.x-spp-enum-other-index}}
                         throw new IllegalArgumentException("Unexpected value '" + value + "' for enum " + __ENUM_TYPE__.class.getSimpleName());
                     """ + endMapped + unmapped + original + endMapped;
             String aliases = """
@@ -326,11 +323,11 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                     """).formatted(enumType, nullSection, endNullSection);
             String mappedEnum = mapped + " implements com.servpp.service.runtime.WireMappedEnum" + endMapped;
             String factoryBody = mapped + """
-                        return $decode(value, true);
+                        return $decode(value);
                       }
 
                       public static __ENUM_TYPE__ fromCode(String value) {
-                        return $decode(value, false);
+                        return $decode(value);
                       }
 
                       public static __ENUM_TYPE__ fromUnmappedCode(String value) {
@@ -338,7 +335,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                         throw new IllegalArgumentException("Unexpected value '" + value + "' for enum " + __ENUM_TYPE__.class.getSimpleName());
                       }
 
-                      private static __ENUM_TYPE__ $decode(String value, boolean allowOther) {
+                      private static __ENUM_TYPE__ $decode(String value) {
                     """ + endMapped + "    ";
             String declaration = "public enum " + enumType;
             definition = definition.replace(original, aliases + fallback)
@@ -1549,6 +1546,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
             trackingExtension.modelExtensions().forEach(schema::addExtension);
         }
         List<SppField> fields = sppClass.getSppFieldList();
+        if (fields.stream().anyMatch(SppField::defaultsToZero)) schema.addExtension("x-spp-zero-fields", true);
+        if (fields.stream().anyMatch(SppField::isNullableNumeric)) schema.addExtension("x-spp-nullable-fields", true);
         for (SppField field : fields) {
             if (field.isSyntheticRolePerformer()) {
                 continue;
@@ -1562,6 +1561,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         boolean isArray = field.getArrayDimension() != 0;
         Schema prop = isArray ? new ArraySchema() : new Schema();
         prop.setName(field.getName());
+        if (field.isNullableNumeric()) prop.addExtension("x-spp-nullable-number", true);
+        if (field.defaultsToZero()) prop.addExtension("x-setter-extra-annotation",
+                "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
         if (propertyTracking) trackingExtension.propertyExtensions().forEach(prop::addExtension);
         if (field instanceof SppExtendField sppExtendField
                 && sppExtendField.getDefaultValue() != null

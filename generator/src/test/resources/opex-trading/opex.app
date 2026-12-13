@@ -1,4 +1,5 @@
 domain opex;
+nullable OrderRequest.quantity, OrderRequest.price, OrderRequest.budget;
 
 application opexApp {
     environment develop {

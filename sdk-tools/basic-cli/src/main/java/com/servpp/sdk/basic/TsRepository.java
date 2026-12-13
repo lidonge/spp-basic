@@ -436,9 +436,10 @@ final class TsRepository {
                 return read + " === null ? [] : readStoredJson(" + read + ", (input) => model.inputList(input, " + decode + "))";
             return read + " === null ? null : readStoredJson(" + read + ", " + decode + ")";
         }
-        if (numeric(column.field())) return read + " === null ? null : decimal(" + read + ")";
+        if (numeric(column.field())) return (column.field().isNullableNumeric() ? read + " === null ? null : " : "")
+                + "decimal(" + read + ")";
         if (column.field().getType() instanceof SppEnum enumeration)
-            return read + " as model." + enumeration.getName() + " | null";
+            return "model.read" + enumeration.getName() + "(" + read + ")";
         return read;
     }
 

@@ -1,4 +1,5 @@
 domain opexv11;
+nullable OrderRequest.quantity, OrderRequest.price, OrderRequest.budget;
 decimal default (32,14) as long128;
 decimal (18,10) as long;
 application opexv11App { deploy opexv11; }

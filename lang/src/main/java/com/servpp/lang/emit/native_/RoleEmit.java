@@ -347,6 +347,27 @@ public final class RoleEmit {
 
   @Override
   public String[] sppProperties() { return $SPP_PROPERTIES; }
+  {{#vendorExtensions.x-spp-zero-fields}}
+
+  @com.fasterxml.jackson.annotation.JsonCreator
+  public static {{classname}} $sppInput() {
+    return com.servpp.service.numeric.NumericDefaults.fillNumbers(new {{classname}}());
+  }
+  {{/vendorExtensions.x-spp-zero-fields}}
+  {{#vendorExtensions.x-spp-nullable-fields}}
+
+  @Override
+  public boolean sppNullableNumeric(String property) {
+    switch (property) {
+    {{#allVars}}
+    {{#vendorExtensions.x-spp-nullable-number}}
+      case "{{baseName}}": return true;
+    {{/vendorExtensions.x-spp-nullable-number}}
+    {{/allVars}}
+      default: return false;
+    }
+  }
+  {{/vendorExtensions.x-spp-nullable-fields}}
 
   @Override
   public Object sppGet(String property) {
