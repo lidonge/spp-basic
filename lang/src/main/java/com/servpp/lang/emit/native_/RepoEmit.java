@@ -120,16 +120,40 @@ public final class RepoEmit {
         return self.serviceType == IConstance.ServiceType.query && !self.returns.getSppLocalVarList().isEmpty();
     }
 
+    /**
+     * The APP query bindings of the service (NGR): one bound executor per binding, created when the service is built,
+     * and the repository the generated wiring hands over. {@link #queryBindingStatement} fills the results.
+     */
     public static String queryBindingsMethod(SppService self) {
         if (self.scopeItem == null || !self.scopeItem.hasQueryBindings())
             return "";
-        var method = new StringBuilder("    @Override\n    public java.util.List<com.servpp.service.query.QueryBinding> getQueryBindings() {\n        return java.util.List.of(\n");
+        var method = new StringBuilder();
         var rules = self.scopeItem.getQueryBindings();
         for (int i = 0; i < rules.size(); i++) {
             var rule = rules.get(i);
-            method.append("                new com.servpp.service.query.QueryBinding(\"").append(self.getFuncName()).append("\", \"").append(RoleEmit.escapeJava(self, rule.provider())).append("\", \"").append(RoleEmit.escapeJava(self, rule.reference())).append("\", ").append(rule.argumentIndex()).append(", \"").append(RoleEmit.escapeJava(self, rule.member())).append("\")").append(i < rules.size() - 1 ? ",\n" : "\n");
+            method.append("    private final com.servpp.service.query.BoundQuery $sppQuery").append(i)
+                    .append(" = new com.servpp.service.query.BoundQuery(new com.servpp.service.query.QueryBinding(\"").append(self.getFuncName()).append("\", \"").append(RoleEmit.escapeJava(self, rule.provider())).append("\", \"").append(RoleEmit.escapeJava(self, rule.reference())).append("\", ").append(rule.argumentIndex()).append(", \"").append(RoleEmit.escapeJava(self, rule.member())).append("\"));\n");
         }
-        return method.append("        );\n    }\n\n").toString();
+        method.append("    private java.util.function.Supplier<com.servpp.service.repository.ObjectRepository> $sppQueryRepository;\n");
+        method.append("    @Override public void configureQueryRepository(java.util.function.Supplier<com.servpp.service.repository.ObjectRepository> repository) { this.$sppQueryRepository = repository; }\n\n");
+        return method.toString();
+    }
+
+    /** Fills the bound query results before the (empty) body runs, where the repository reads would fill them. */
+    public static String queryBindingStatement(SppService self) {
+        if (self.scopeItem == null || !self.scopeItem.hasQueryBindings())
+            return "";
+        var j = new StringBuilder("\n        var $sppQueryParameters = com.servpp.service.query.BoundQuery.parameters(getServiceParameterNames(), new Object[]{ ")
+                .append(self.getParameterNamesJava()).append(" });\n");
+        var rules = self.scopeItem.getQueryBindings();
+        var parameters = self.serviceBody.getSppLocalVarList();
+        for (int i = 0; i < rules.size(); i++) {
+            var rule = rules.get(i);
+            j.append("        $sppQuery").append(i).append(".fill($sppQueryRepository, $sppQueryParameters, ")
+                    .append(parameters.get(rule.argumentIndex()).getName()).append(", ")
+                    .append(rule.collection()).append(", ").append(modelType(rule.rowClass())).append(".class);").append(i < rules.size() - 1 ? "\n" : "");
+        }
+        return j.toString();
     }
 
     public static String getObjectSnapshotRulesMethod(SppService self) {

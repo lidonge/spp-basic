@@ -871,6 +871,7 @@ public class SppService extends SppClass{
     }
 
     public String getRepositoryReadStatement() { return RepoEmit.repositoryReadStatement(this); }
+    public String getQueryBindingStatement() { return RepoEmit.queryBindingStatement(this); }
 
     public String getPersistencePreparationStatement() {
         return RepoEmit.getPersistencePreparationStatement(this);

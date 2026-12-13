@@ -224,10 +224,9 @@ public class GeneratedServiceRuntime {
     }
 
     private Service decorateQueryBindings(Service original, Service decorated) {
-        if (!(original instanceof com.servpp.service.query.QueryBindingProvider provider)) return decorated;
-        var bindings = provider.getQueryBindings();
-        if (bindings == null || bindings.isEmpty()) return decorated;
-        return com.servpp.service.query.QueryBindingServiceProxy.decorate(decorated, this::getRepository, bindings);
+        if (original instanceof com.servpp.service.query.QueryBindingProvider provider)
+            provider.configureQueryRepository(this::getRepository);
+        return decorated;
     }
 
     private Service decorateQuantumRoleIdentities(Service service) {

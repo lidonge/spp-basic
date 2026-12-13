@@ -556,7 +556,8 @@ public interface IScopeHandler extends IApplicationHandler {
             String text = binding.reference.getText();
             String reference = text.substring(1, text.length() - 1);
             item.getQueryBindings().add(new QueryBindingRule(binding.provider.getText(), reference,
-                    service.getServiceBody().getSppLocalVarList().indexOf(parameter), path.length == 1 ? "" : path[1]));
+                    service.getServiceBody().getSppLocalVarList().indexOf(parameter), path.length == 1 ? "" : path[1],
+                    (com.servpp.lang.models.SppClass) destination.getType(), destination.getArrayDimension() == 1));
         }
         item.getPendingQueryBindings().clear();
     }
