@@ -8,7 +8,7 @@ import java.util.Set;
 /**
  * The generated index of one generated project's applications (NGR): names, domains and one typed constructor call
  * per application. A host that is not compiled against the generated code (spptest, APP examples, the shared test
- * entry point) loads it once at boot by its fixed name ({@link #load()}); everything after that is generated code.
+ * entry point) loads it once at boot ({@link #load()}); everything after that is generated code.
  */
 public interface GeneratedApplications {
     /** Declared applications in declaration order: name to deployed domains. */
@@ -38,23 +38,29 @@ public interface GeneratedApplications {
         return found;
     }
 
-    /** The fixed name of the generated index class (one generated project per class loader). */
-    String INDEX_CLASS = "com.servpp.generated.SppApplications";
+    /** The one-line boot pointer the generator writes next to its catalogs: the name of the generated index class. */
+    String INDEX_RESOURCE = "META-INF/spp/application-index";
 
     /**
-     * The generated index on the classpath: the one class the generator writes at a fixed name, loaded once at boot
-     * (the way a launcher names a main class). Everything after this call is generated code.
+     * The generated index on the classpath: the generator writes {@code <basePackage>.SppApplications} and names it in
+     * {@link #INDEX_RESOURCE} (like a launcher's main-class entry); it is loaded once at boot. Everything after this
+     * call is generated code.
      */
     static GeneratedApplications load() {
         ClassLoader loader = Thread.currentThread().getContextClassLoader();
         if (loader == null) loader = GeneratedApplications.class.getClassLoader();
+        String name;
+        try (var input = loader.getResourceAsStream(INDEX_RESOURCE)) {
+            if (input == null) throw new IllegalStateException(
+                    "APP_GENERATED_APPLICATIONS_MISSING: no " + INDEX_RESOURCE + " on the classpath (regenerate the S++ sources)");
+            name = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+        } catch (java.io.IOException failure) {
+            throw new IllegalStateException("APP_GENERATED_APPLICATIONS_UNREADABLE: " + INDEX_RESOURCE, failure);
+        }
         try {
-            return (GeneratedApplications) Class.forName(INDEX_CLASS, true, loader).getConstructor().newInstance();
-        } catch (ClassNotFoundException missing) {
-            throw new IllegalStateException("APP_GENERATED_APPLICATIONS_MISSING: no generated application index "
-                    + INDEX_CLASS + " on the classpath", missing);
-        } catch (ReflectiveOperationException failure) {
-            throw new IllegalStateException("APP_GENERATED_APPLICATIONS_INVALID: " + INDEX_CLASS, failure);
+            return (GeneratedApplications) Class.forName(name, true, loader).getConstructor().newInstance();
+        } catch (ReflectiveOperationException | ClassCastException failure) {
+            throw new IllegalStateException("APP_GENERATED_APPLICATIONS_INVALID: " + name, failure);
         }
     }
 }

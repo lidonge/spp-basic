@@ -211,8 +211,8 @@ snapshot payload" check (needs APP queryService reference-only mode).
   registration) and cannot substitute or decorate them. The former `UnaryOperator<Service> deploy` constructor and
   `LocalGeneratedServiceRuntime.deploy` are deleted.
 * Hosts not compiled against the generated code (spptest, APP examples, `GeneratedApp.install(name)`) load the generated
-  index `com.servpp.generated.SppApplications` (`GeneratedApplications`: application names, domains, one typed
-  constructor call each) once at boot; services are no longer discovered from `META-INF/spp/services.properties` or
+  index `<basePackage>.SppApplications` (`GeneratedApplications`: application names, domains, one typed constructor
+  call each), named by the one-line boot pointer `META-INF/spp/application-index`, once at boot; services are no longer discovered from `META-INF/spp/services.properties` or
   `catalogs.txt` (deleted).
 
 ## 8. S7 compile-time deployment and catalogs (S7a, 12-12)

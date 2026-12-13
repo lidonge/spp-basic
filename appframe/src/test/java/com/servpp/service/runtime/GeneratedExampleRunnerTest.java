@@ -76,7 +76,7 @@ public class GeneratedExampleRunnerTest {
             return null;
         }
     }
-    /** Stands in for the generated application and its index (com.servpp.generated.SppApplications in test sources). */
+    /** Stands in for the generated application and its index (named by META-INF/spp/application-index). */
     public static class Fixture implements GeneratedApplication {
         private final java.util.Map<String, Service> services = new java.util.LinkedHashMap<>();
         Fixture() { for (Service service : java.util.List.of(new Sample(), new Setup(), new Resume())) services.put(service.getName(), service); }
@@ -95,6 +95,7 @@ public class GeneratedExampleRunnerTest {
     private Result run(boolean fail, String... arguments) throws Exception {
         Path root = Files.createTempDirectory("spp-runner-catalog");
         Path catalogs = root.resolve("META-INF/spp"); Files.createDirectories(catalogs);
+        Files.writeString(catalogs.resolve("application-index"), Index.class.getName() + "\n");
         Files.writeString(catalogs.resolve("examples.properties"), "example.count=1\nexample.0.service=sample\nexample.0.request=" + Request.class.getName() + "\nexample.0.participants=facts\n");
         Path output = root.resolve("output.txt");
         var command = new java.util.ArrayList<String>();
@@ -133,6 +134,7 @@ public class GeneratedExampleRunnerTest {
     private Result restart(boolean failSetup, boolean failResume) throws Exception {
         Path root = Files.createTempDirectory("spp-restart-catalog");
         Path catalogs = root.resolve("META-INF/spp"); Files.createDirectories(catalogs);
+        Files.writeString(catalogs.resolve("application-index"), Index.class.getName() + "\n");
         Files.writeString(catalogs.resolve("examples.properties"), "example.count=1\nexample.0.service=setup\nexample.0.request=" + Request.class.getName()
             + "\nexample.0.participants=facts\nexample.0.restart.service=resume\nexample.0.restart.request=" + Request.class.getName()
             + "\nexample.0.restart.participants=facts\nexample.0.restart.datasourceProperty=example.fixture.url\n");
