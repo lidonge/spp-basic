@@ -1172,7 +1172,8 @@ public final class TxEmit {
     /**
      * A LOCAL source block with checks, branches or other statements that are not calls (NGR LocalTx (d4)): it runs on
      * a LocalTx when every call it can reach is a plain LocalTx update on one resource, a check, or a read that needs
-     * no block of its own, and it holds no nested transaction block, parallel group, failure handler or try block. The
+     * no block of its own, and it holds no parallel group, failure handler or try block (nested blocks are emitted as
+     * blocks of their own: a REQUIRED one joins this block at run time, REQUIRES_NEW / NESTED commit on their own). The
      * statements are emitted as before (a failing check still breaks its bare block and rejects the transaction);
      * only the updates become {@code $body(tx, ...)} calls on the block's LocalTx. Returns the updates, or null.
      */
@@ -1235,8 +1236,9 @@ public final class TxEmit {
                 if (!localStatements(self, branch.getThenStatements(), updates, reads, mode) || !localStatements(self, branch.getElseStatements(), updates, reads, mode)) return false;
             } else if (statement instanceof ExecuteBlock group) {
                 if (!"Serial".equals(group.getUpperType()) || !localStatements(self, group.getExecuteCallList(), updates, reads, mode)) return false;
-            } else if (statement instanceof TransactionBlock nested && !"REQUIRED".equals(nested.getPropagation())) {
-                // An independent nested block (REQUIRES_NEW / NESTED) is emitted as a block of its own.
+            } else if (statement instanceof TransactionBlock) {
+                // A nested block is emitted as a block of its own: REQUIRES_NEW / NESTED commit on their own, a
+                // REQUIRED one joins this block at run time (its frames and LocalTx join the open ones).
             } else return false;
         }
         return true;

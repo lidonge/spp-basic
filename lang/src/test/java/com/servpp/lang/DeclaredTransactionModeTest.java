@@ -57,7 +57,11 @@ public class DeclaredTransactionModeTest {
         SppDomain domain = compile("Enum Fault { INVALID } atomic update write(Values v); atomic check valid(Values v) { require(v.amount > 0, Fault.INVALID); } Scenario save(Values v) { transaction { write(v); transaction { valid(v); } } }");
         bind(domain, "domain rules; scope { local { quantum resource(store) write; valid; save; } }");
         assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
-        assertFalse(((SppService) domain.getSppClass("Save")).getScenarioBodyJava().contains("TransactionMode.AT"));
+        String java = ((SppService) domain.getSppClass("Save")).getScenarioBodyJava();
+        assertFalse(java, java.contains("TransactionMode.AT"));
+        // The checked inner block is emitted inside the LocalTx block and joins it at run time.
+        assertFalse(java, java.contains("ScenarioTx"));
+        assertTrue(java, java.indexOf("LocalBlocks.localBlock(com.servpp.service.transaction.TransactionMode.QUANTUM") != java.lastIndexOf("LocalBlocks.localBlock(com.servpp.service.transaction.TransactionMode.QUANTUM"));
     }
 
     @Test public void transactionRejectsSubscenario() throws Exception {
