@@ -134,6 +134,63 @@ public final class LocalBlocks {
                 })));
     }
 
+    /**
+     * Whether a hand-written caller's single update ({@link #single}) can run on a LocalTx: a LocalTx-bodied update of
+     * the declared mode without quantum constraints or hosted push, and no ScenarioTx block is open to join.
+     */
+    public static boolean singleApplies(Service service) {
+        return com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof LocalTxBody
+                && service instanceof com.servpp.service.transaction.TransactionalService transactional
+                && transactional.getTransactionMode() == com.servpp.service.transaction.DeclaredTransactionContext.currentMode()
+                && !(service instanceof com.servpp.service.transaction.QuantumConstraintProvider)
+                && !com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service)
+                && com.servpp.service.transaction.ScenarioTx.current() == null;
+    }
+
+    /**
+     * One update called by a hand-written caller (a spptest of one atomic update, a scheduled service) inside the
+     * declared transaction it opened: it joins the open quantum frame of that mode, else runs as a transaction of its
+     * own on a LocalTx (the update's repository data source, or the quantum journal's) with a quantum frame when it may
+     * move quantum or carries bounds. {@code body} calls the update's interface method, which joins the LocalTx. The
+     * facts are read from the callee because no generator planned the call. See {@link #singleApplies}.
+     */
+    public static void single(Service service, List<QuantumInvocationBounds.Bound> bounds, boolean quantumUpdate, Runnable body) {
+        var transactional = (com.servpp.service.transaction.TransactionalService) service;
+        TransactionMode mode = transactional.getTransactionMode();
+        String resource = transactional.getTransactionResourceId();
+        boolean ids = service instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider metadata
+                && !metadata.getQuantumAttributeIds().isEmpty();
+        int flags = quantumUpdate ? QUANTUM_UPDATE : ids ? 0 : ORDINARY_UPDATE;
+        Quantum open = FRAME.get();
+        if (open != null && open.mode == mode) {
+            QuantumBoundaries.enlist(open.context, resource, mode);
+            open.call(service, flags, bounds, body);
+            return;
+        }
+        boolean quantum = quantumUpdate || com.servpp.service.transaction.ScenarioTx.mayTransferQuantum(service)
+                || QuantumInvocationBounds.hasLimits(bounds == null ? QuantumInvocationBounds.current() : bounds);
+        boolean writes = com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(service) != null;
+        openLocal(mode, () -> {
+            try (LocalTx tx = writes ? LocalTx.forService(service) : quantumTx();
+                 Quantum q = quantum ? quantum(tx, mode, new String[]{resource}) : null) {
+                try {
+                    if (q != null) q.call(service, flags, bounds, body);
+                    else QuantumInvocationBounds.execute(bounds == null ? QuantumInvocationBounds.current() : bounds, body);
+                    SourceTransactionBoundary.assertCommittable();
+                    if (q != null) q.commit();
+                    tx.commit();
+                } catch (java.sql.SQLException | RuntimeException | Error failure) {
+                    com.servpp.service.transaction.TransactionFailureHandling.recordOrigin(failure, service.getName(), resource, "EXECUTION");
+                    tx.fail(failure);
+                    if (q != null) q.fail(failure);
+                    throw failure;
+                }
+            } catch (java.sql.SQLException sql) {
+                throw new IllegalStateException("Cannot execute repository transaction", sql);
+            }
+        });
+    }
+
     private static void openLocal(TransactionMode mode, Runnable body) {
         if (mode == TransactionMode.LOCAL && planActive() && JdbcTransactionScope.currentConnections().size() > 1) {
             var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
