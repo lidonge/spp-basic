@@ -965,6 +965,12 @@ public final class TxEmit {
         else if (block.isSourcePlan()) flatten(self, top, entries);
         else for (var statement : top) entries.add(new TxEntry(statement, statement instanceof SppServiceCall call && !isCheckCall(self, call) ? call : null));
         String mode = block.getDeclaredMode();
+        if (tccBlock(self, block, entries)) {
+            // TCC is an Enterprise transaction coordinator (Seata/DTM): the Community generator refuses it
+            // (DistEmit.communityDiagnostics); code generated without that check fails clearly, never runs it locally.
+            TxEmit.indent(self, java, indent).append("if (true) throw ").append(LB).append(".enterpriseOnly(").append(MODE).append("TCC);\n");
+            return;
+        }
         if (block.isSourcePlan()) {
             Set<String> modes = new LinkedHashSet<>();
             for (var entry : entries) if (!entry.opaque() && isUpdate(self, entry.call())) modes.add(planMode(self, entry.call()));
@@ -998,6 +1004,7 @@ public final class TxEmit {
                 }
             }
             // A declared block of an app without a transactions policy: the same LocalTx forms, outside a source plan.
+            if ("SAGA".equals(mode) && !checks && sagaStages(self, java, block, top, entries, indent)) return;
             boolean localTx = "LOCAL".equals(mode) || LOCAL_TX_MODES.contains(mode);
             if (localTx && !checks && plainLocal(self, block, entries, mode)) {
                 appendLocalPlan(self, java, top, entries, indent, mode, false, false);
@@ -1101,7 +1108,7 @@ public final class TxEmit {
             var callee = call.getCallee();
             if (callee == null) return false;
             if (plainRead(self, call)) continue;
-            if (!plainUpdate(self, call, mode)) return false;
+            if (!localUpdate(self, call, mode)) return false;
             if (resource == null) resource = callee.getTransactionResourceIdLiteral();
             // A LOCAL plan is one resource; the other modes enlist several (each data source its own connection).
             else if ("LOCAL".equals(mode) && !resource.equals(callee.getTransactionResourceIdLiteral())) return false;
@@ -1110,20 +1117,14 @@ public final class TxEmit {
     }
 
     /**
-     * Propagations a LocalTx block takes: REQUIRED, REQUIRES_NEW (own boundary, suspended caller) and NESTED without
-     * quantum (a savepoint of the caller's connection; a nested quantum frame would join the caller's context).
+     * Propagations a LocalTx block takes: REQUIRED, REQUIRES_NEW (own boundary, suspended caller) and NESTED (a
+     * savepoint of the caller's connection; a NESTED block that moves quantum opens a quantum frame of its own, see
+     * {@link com.servpp.service.ngr.LocalBlocks#quantum(com.servpp.service.ngr.LocalTx,
+     * com.servpp.service.transaction.TransactionPropagation, com.servpp.service.transaction.TransactionMode, String[])}).
      */
     static boolean localPropagation(SppService self, TransactionBlock block, List<TxEntry> entries) {
         String propagation = block.getPropagation();
-        if ("REQUIRED".equals(propagation) || "REQUIRES_NEW".equals(propagation)) return true;
-        if (!"NESTED".equals(propagation)) return false;
-        for (var entry : entries) {
-            if (entry.opaque()) return false;
-            var call = entry.call();
-            if (call.getCallee() == null || mayTransfer(call.getCallee(), 0) || quantumUpdate(self, call) || !call.getQuantumBounds().isEmpty()
-                    || quantumAttributeIds(call.getCallee())) return false;
-        }
-        return true;
+        return "REQUIRED".equals(propagation) || "REQUIRES_NEW".equals(propagation) || "NESTED".equals(propagation);
     }
 
     /** Block modes besides LOCAL whose blocks run on a LocalTx (a data source per connection, see LocalTx#alongside). */
@@ -1184,6 +1185,26 @@ public final class TxEmit {
                 && call.getResultTarget() == null && (!managed(callee) || call.getSharedPlayerBindings().isEmpty());
     }
 
+    /**
+     * An update of the block's mode without a LocalTx body (it writes no repository: e.g. an update of quantum
+     * positions the generator has no straight quantum plan for). A LocalTx block calls it through its interface inside
+     * the block's frames (its quantum positions are tracked by the frame's {@code call}), restoring its arguments if the
+     * block fails, as its old argument participant did.
+     */
+    static boolean interfaceUpdate(SppService self, SppServiceCall call, String mode) {
+        var callee = call.getCallee();
+        return !callee.hasLocalTxBody() && "ATOMIC_UPDATE".equals(kind(callee)) && !writesRepository(callee)
+                && mode.equals(callee.getTransactionModeName()) && callee.getTechnicalBindings().isEmpty()
+                && callee.localServiceBinding == null && QuantumEmit.hostedPushGroup(callee) == null
+                && call.getBoundReadKeys().isEmpty() && call.getUniquePredicatePaths().isEmpty()
+                && call.getResultTarget() == null && call.getSharedPlayerBindings().isEmpty();
+    }
+
+    /** An update a LocalTx block of {@code mode} runs: as {@code $body(tx, ...)} or through its interface. */
+    static boolean localUpdate(SppService self, SppServiceCall call, String mode) {
+        return plainUpdate(self, call, mode) || interfaceUpdate(self, call, mode);
+    }
+
     /** The update runs APP after-schedules or validates quantum constraints after its body (LocalBlocks.managed/schedules). */
     static boolean managed(SppService callee) {
         return !getScheduleInterface(callee).isEmpty() || QuantumEmit.hasQuantumConstraints(callee);
@@ -1198,7 +1219,8 @@ public final class TxEmit {
     /**
      * A LOCAL source block with checks, branches or other statements that are not calls (NGR LocalTx (d4)): it runs on
      * a LocalTx when every call it can reach is a plain LocalTx update on one resource, a check, or a read that needs
-     * no block of its own, and it holds no nested transaction block, parallel group, failure handler or try block. The
+     * no block of its own, and it holds no parallel group, failure handler or try block (nested blocks are emitted as
+     * blocks of their own: a REQUIRED one joins this block at run time, REQUIRES_NEW / NESTED commit on their own). The
      * statements are emitted as before (a failing check still breaks its bare block and rejects the transaction);
      * only the updates become {@code $body(tx, ...)} calls on the block's LocalTx. Returns the updates, or null.
      */
@@ -1214,7 +1236,7 @@ public final class TxEmit {
                 var call = entry.call();
                 if (call.getCallee() == null) return null;
                 if (plainRead(self, call)) continue;
-                if (!plainUpdate(self, call, mode)) return null;
+                if (!localUpdate(self, call, mode)) return null;
                 updates.add(call);
             } else if (entry.joinedChecks()) {
                 var nested = (TransactionBlock) entry.statement();
@@ -1248,7 +1270,7 @@ public final class TxEmit {
                     var callee = call.getCallee();
                     if (callee == null || callee.getType() != IConstance.CompilationUnitType.atomicservice) return false;
                     if (!isCheckCall(self, call) && (callee.getServiceType() == IConstance.ServiceType.update || quantumUpdate(self, call))) {
-                        if (!plainUpdate(self, call, mode)) return false;
+                        if (!localUpdate(self, call, mode)) return false;
                         updates.add(call);
                     } else {
                         if (callee.localServiceBinding != null || !getScheduleInterface(callee).isEmpty())
@@ -1261,8 +1283,9 @@ public final class TxEmit {
                 if (!localStatements(self, branch.getThenStatements(), updates, reads, mode) || !localStatements(self, branch.getElseStatements(), updates, reads, mode)) return false;
             } else if (statement instanceof ExecuteBlock group) {
                 if (!"Serial".equals(group.getUpperType()) || !localStatements(self, group.getExecuteCallList(), updates, reads, mode)) return false;
-            } else if (statement instanceof TransactionBlock nested && !"REQUIRED".equals(nested.getPropagation())) {
-                // An independent nested block (REQUIRES_NEW / NESTED) is emitted as a block of its own.
+            } else if (statement instanceof TransactionBlock) {
+                // A nested block is emitted as a block of its own: REQUIRES_NEW / NESTED commit on their own, a
+                // REQUIRED one joins this block at run time (its frames and LocalTx join the open ones).
             } else return false;
         }
         return true;
@@ -1340,7 +1363,9 @@ public final class TxEmit {
         TxEmit.indent(self, java, indent + 4).append("try (com.servpp.service.ngr.LocalTx ").append(tx).append(" = ").append(boundary);
         if (quantum) {
             java.append(";\n").append(" ".repeat(indent + 9)).append(LB).append(".Quantum ").append(q).append(" = ").append(LB).append(".quantum(").append(tx);
-            if (local) java.append(", \"").append(SppSourcePosition.escapeJava(updates.get(0).getTransactionResourceIdLiteral())).append("\")");
+            if ("NESTED".equals(propagation)) java.append(", com.servpp.service.transaction.TransactionPropagation.NESTED, ").append(MODE).append(mode).append(", ")
+                    .append(stringArray(updates.stream().map(SppService::getTransactionResourceIdLiteral).distinct().toList())).append(")");
+            else if (local) java.append(", \"").append(SppSourcePosition.escapeJava(updates.get(0).getTransactionResourceIdLiteral())).append("\")");
             else {
                 Set<String> resources = new LinkedHashSet<>();
                 for (var update : updates) resources.add(update.getTransactionResourceIdLiteral());
@@ -1506,7 +1531,7 @@ public final class TxEmit {
         String restore = args.isEmpty() ? "" : tx + ".onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + args + ")); ";
         var position = self.sourceOf(call);
         String invocation;
-        if (plainRead(self, call)) invocation = restore + scenarioInvocation(self, call);
+        if (plainRead(self, call) || !callee.hasLocalTxBody()) invocation = restore + scenarioInvocation(self, call);
         else {
             if (call.getSharedPlayerBindings().isEmpty()) invocation = callee.getFuncName() + ".$body(" + bodyTx + (args.isEmpty() ? "" : ", " + args) + ");";
             else {
@@ -1617,20 +1642,19 @@ public final class TxEmit {
 
     /**
      * Whether a staged block runs as generated LocalTx stages ({@link com.servpp.service.ngr.LocalBlocks#staged}): no
-     * independent nested block, every stage of a local mode (LOCAL, AT, XA, QUANTUM; SAGA/TCC stay on the old engine,
-     * which rejects them in Community) and made of plain LocalTx updates and reads with at least one update; LOCAL
-     * stages on one resource.
+     * independent nested block, every stage of a local mode (LOCAL, AT, XA, QUANTUM) or SAGA (one stage per resource,
+     * committing on its own) and made of LocalTx updates and reads with at least one update; LOCAL stages on one
+     * resource. TCC never gets here ({@link #tccBlock}).
      */
     static boolean localStages(SppService self, TransactionBlock block, List<List<TxEntry>> stages, List<String> stageModes) {
-        if ("NESTED".equals(block.getPropagation())) return false;
         for (int index = 0; index < stages.size(); index++) {
             String mode = stageModes.get(index);
-            if (mode == null || !"LOCAL".equals(mode) && !LOCAL_TX_MODES.contains(mode)) return false;
+            if (mode == null || !"LOCAL".equals(mode) && !"SAGA".equals(mode) && !LOCAL_TX_MODES.contains(mode)) return false;
             String resource = null;
             for (var entry : stages.get(index)) {
                 if (entry.opaque() || entry.call().getCallee() == null) return false;
                 if (plainRead(self, entry.call())) continue;
-                if (!plainUpdate(self, entry.call(), mode)) return false;
+                if (!localUpdate(self, entry.call(), mode)) return false;
                 String own = entry.call().getCallee().getTransactionResourceIdLiteral();
                 if (resource == null) resource = own;
                 else if ("LOCAL".equals(mode) && !resource.equals(own)) return false;
@@ -1664,8 +1688,52 @@ public final class TxEmit {
         for (var entry : ready) groups.computeIfAbsent(planMode(self, entry.call()), ignored -> new ArrayList<>()).add(entry);
         var quantum = groups.remove("QUANTUM");
         if (quantum != null) { stages.add(quantum); stageModes.add("QUANTUM"); }
-        groups.forEach((mode, members) -> { stages.add(members); stageModes.add(mode); });
+        groups.forEach((mode, members) -> {
+            if (!"SAGA".equals(mode)) { stages.add(members); stageModes.add(mode); return; }
+            // A SAGA stage commits once per transaction resource.
+            Map<String, List<TxEntry>> byResource = new LinkedHashMap<>();
+            for (var entry : members)
+                byResource.computeIfAbsent(entry.call().getCallee().getTransactionResourceIdLiteral(), ignored -> new ArrayList<>()).add(entry);
+            byResource.values().forEach(group -> { stages.add(group); stageModes.add(mode); });
+        });
         ready.clear();
+    }
+
+    /** A block of TCC mode (declared, or an update of the block planned as TCC). */
+    static boolean tccBlock(SppService self, TransactionBlock block, List<TxEntry> entries) {
+        if ("TCC".equals(block.getDeclaredMode())) return true;
+        for (var entry : entries)
+            if (!entry.opaque() && entry.call().getCallee() != null && isUpdate(self, entry.call()) && "TCC".equals(planMode(self, entry.call())))
+                return true;
+        return false;
+    }
+
+    /**
+     * A declared SAGA block of an app without a transactions policy, emitted as generated stages
+     * ({@link com.servpp.service.ngr.LocalBlocks#staged}): its updates, one stage per transaction resource in call order,
+     * each committing on its own LocalTx; a later failure reverses committed stages (quantum by reverse transfers; a
+     * committed local stage needs APP compensation, an Enterprise feature: COMMITTED_STAGE_COMPENSATION_REQUIRED).
+     * Consecutive updates on one resource share a stage (calls keep their order). Only blocks of SAGA updates; returns
+     * whether it was emitted.
+     */
+    static boolean sagaStages(SppService self, StringBuilder java, TransactionBlock block, List<IServiceBodyStatement> top,
+                              List<TxEntry> entries, int indent) {
+        List<List<TxEntry>> stages = new ArrayList<>();
+        String last = null;
+        for (var entry : entries) {
+            if (entry.opaque() || entry.call().getCallee() == null || !localUpdate(self, entry.call(), "SAGA")) return false;
+            String resource = entry.call().getCallee().getTransactionResourceIdLiteral();
+            if (!resource.equals(last)) stages.add(new ArrayList<>());
+            stages.get(stages.size() - 1).add(entry);
+            last = resource;
+        }
+        if (stages.isEmpty()) return false;
+        List<String> objects = new ArrayList<>();
+        for (var statement : top) objects.addAll(entryObjects(self, statement));
+        List<String> modes = new ArrayList<>();
+        for (int index = 0; index < stages.size(); index++) modes.add("SAGA");
+        appendLocalStages(self, java, block, top, stages, modes, objects, indent);
+        return true;
     }
 
     /** The runtime validation of a declared block without a transaction policy, decided here. */
