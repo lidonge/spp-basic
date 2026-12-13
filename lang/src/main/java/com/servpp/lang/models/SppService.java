@@ -644,12 +644,12 @@ public class SppService extends SppClass{
     public String getTechnicalScenarioClose() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioClose(this); }
     /**
      * Whether the update's body runs on the caller's LocalTx as {@code $body(tx, ...)}: a writing update, or a quantum
-     * update that is not hosted-push (its positions book into the block's quantum context carried on the tx).
+     * update (its positions book into the block's quantum context carried on the tx). A hosted-push update's $body
+     * hands the call to QService first when its group is bound (see {@link #hostedPushBody}).
      */
     public boolean hasLocalTxBody() {
-        // A hosted-push update keeps its entry: when bound, its body runs in QService without argument snapshots.
         return hasPersistenceRules() || "ATOMIC_UPDATE".equals(getGeneratedServiceKindLiteral()) && QuantumEmit.straight(this)
-                && QuantumEmit.hostedPushGroup(this) == null || localTxDelegate() || memoryUpdate();
+                || localTxDelegate() || memoryUpdate();
     }
 
     /**
@@ -661,6 +661,14 @@ public class SppService extends SppClass{
         return "ATOMIC_UPDATE".equals(getGeneratedServiceKindLiteral()) && !hasPersistenceRules() && localServiceBinding == null
                 && !isDeclaredQuantumService() && getQuantumServiceAttributes().isEmpty() && !quantumParticipantGraph
                 && QuantumEmit.hostedPushGroup(this) == null && !hasObjectSnapshotRules();
+    }
+
+    /**
+     * A hosted-push quantum update: its $body registers no argument restore. When the group is bound the call commits
+     * in QService (a local rollback cannot undo it); run locally its request-data undo is the quantum graph's.
+     */
+    public boolean hostedPushBody() {
+        return hasLocalTxBody() && !hasPersistenceRules() && QuantumEmit.hostedPushGroup(this) != null;
     }
 
     /**

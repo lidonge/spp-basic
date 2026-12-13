@@ -984,7 +984,7 @@ public final class TxEmit {
                 appendLocalPlan(self, java, top, entries, indent, mode, true, block.isParallelOrdinaryUpdates());
                 return;
             }
-            List<SppServiceCall> localUpdates = localTx ? localBlockUpdates(self, block, top, entries, checks, mode) : null;
+            LocalCalls localUpdates = localTx ? localBlockUpdates(self, block, top, entries, checks, mode) : null;
             if (localUpdates != null) {
                 appendLocalBlock(self, java, top, entries, localUpdates, checks, indent, mode, true);
                 return;
@@ -1003,7 +1003,7 @@ public final class TxEmit {
                 appendLocalPlan(self, java, top, entries, indent, mode, false, false);
                 return;
             }
-            List<SppServiceCall> localUpdates = localTx ? localBlockUpdates(self, block, top, entries, checks, mode) : null;
+            LocalCalls localUpdates = localTx ? localBlockUpdates(self, block, top, entries, checks, mode) : null;
             if (localUpdates != null) {
                 appendLocalBlock(self, java, top, entries, localUpdates, checks, indent, mode, false);
                 return;
@@ -1093,7 +1093,7 @@ public final class TxEmit {
      * quantum (or carries call-site bounds) also opens the quantum frame on the tx ({@link #quantumLocal}).
      */
     static boolean plainLocal(SppService self, TransactionBlock block, List<TxEntry> entries, String mode) {
-        if (!localPropagation(self, block, entries) || entries.isEmpty() || !self.getTechnicalBindings().isEmpty()) return false;
+        if (!localPropagation(self, block, entries) || entries.isEmpty()) return false;
         String resource = null;
         for (var entry : entries) {
             if (entry.opaque()) return false;
@@ -1129,15 +1129,24 @@ public final class TxEmit {
     /** Block modes besides LOCAL whose blocks run on a LocalTx (a data source per connection, see LocalTx#alongside). */
     static final Set<String> LOCAL_TX_MODES = Set.of("AT", "XA", "QUANTUM");
 
-    /** A writing update of the block's mode a LocalTx block runs as {@code $body(tx, ...)}. */
+    /**
+     * A writing update of the block's mode a LocalTx block runs as {@code $body(tx, ...)}. An update with APP
+     * after-schedules or quantum constraints runs them through {@link #managed} (not for a role passed to a parameter
+     * of its player: the projected arguments are not the call's); a hosted-push update hands itself to QService in its
+     * $body when its group is bound.
+     */
     static boolean plainUpdate(SppService self, SppServiceCall call, String mode) {
         var callee = call.getCallee();
         return callee.hasLocalTxBody() && "ATOMIC_UPDATE".equals(kind(callee))
                 && mode.equals(callee.getTransactionModeName()) && callee.getTechnicalBindings().isEmpty()
                 && (callee.localServiceBinding == null || plainProvider(callee, mode))
                 && call.getBoundReadKeys().isEmpty() && call.getUniquePredicatePaths().isEmpty()
-                && call.getResultTarget() == null && getScheduleInterface(callee).isEmpty()
-                && !QuantumEmit.hasQuantumConstraints(callee) && QuantumEmit.hostedPushGroup(callee) == null;
+                && call.getResultTarget() == null && (!managed(callee) || call.getSharedPlayerBindings().isEmpty());
+    }
+
+    /** The update runs APP after-schedules or validates quantum constraints after its body (LocalBlocks.managed/schedules). */
+    static boolean managed(SppService callee) {
+        return !getScheduleInterface(callee).isEmpty() || QuantumEmit.hasQuantumConstraints(callee);
     }
 
     /** The LocalTx block whose statements are being emitted (updates inside branches and checked bodies join it). */
@@ -1153,9 +1162,9 @@ public final class TxEmit {
      * statements are emitted as before (a failing check still breaks its bare block and rejects the transaction);
      * only the updates become {@code $body(tx, ...)} calls on the block's LocalTx. Returns the updates, or null.
      */
-    static List<SppServiceCall> localBlockUpdates(SppService self, TransactionBlock block, List<IServiceBodyStatement> top,
-                                                  List<TxEntry> entries, boolean checks, String mode) {
-        if (!localPropagation(self, block, entries) || !self.getTechnicalBindings().isEmpty())
+    static LocalCalls localBlockUpdates(SppService self, TransactionBlock block, List<IServiceBodyStatement> top,
+                                        List<TxEntry> entries, boolean checks, String mode) {
+        if (!localPropagation(self, block, entries))
             return null;
         List<SppServiceCall> updates = new ArrayList<>(), reads = new ArrayList<>();
         if (checks) {
@@ -1172,13 +1181,22 @@ public final class TxEmit {
                 if (!localStatements(self, self.transactionStatementsInSourceOrder(nested), updates, reads, mode)) return null;
             } else if (!localStatements(self, List.of(entry.statement()), updates, reads, mode)) return null;
         }
-        if (updates.isEmpty()) return null;
         // Updates naming another resource run on the block's LocalTx only if their repository shares its data
-        // source (checked at the call, LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE otherwise).
-        // A read of quantum positions keeps its block unless the block opens the quantum frame anyway.
-        boolean quantum = updates.stream().anyMatch(call -> mayTransfer(call.getCallee(), 0) || quantumUpdate(self, call) || !call.getQuantumBounds().isEmpty());
-        if (!quantum && reads.stream().anyMatch(call -> quantumAttributeIds(call.getCallee()))) return null;
-        return updates;
+        // source (checked at the call, LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE otherwise). A block of reads and
+        // checks only runs on a LocalTx too; a read of quantum positions opens the quantum frame (see LocalCalls).
+        return new LocalCalls(updates, reads);
+    }
+
+    /**
+     * The updates and the reads/checks of a LocalTx block. It opens the quantum frame when an update may transfer or a
+     * call carries bounds, or a read declares quantum positions (the old block opened the quantum access scope for
+     * it: its reads see the journal's transaction).
+     */
+    record LocalCalls(List<SppServiceCall> updates, List<SppServiceCall> reads) {
+        boolean quantum(SppService self) {
+            return updates.stream().anyMatch(call -> mayTransfer(call.getCallee(), 0) || quantumUpdate(self, call) || !call.getQuantumBounds().isEmpty())
+                    || reads.stream().anyMatch(call -> quantumAttributeIds(call.getCallee()) || !call.getQuantumBounds().isEmpty());
+        }
     }
 
     /** Statements a LocalTx block can emit as they are; collects the updates and the reads/checks they call. */
@@ -1193,7 +1211,7 @@ public final class TxEmit {
                         if (!plainUpdate(self, call, mode)) return false;
                         updates.add(call);
                     } else {
-                        if (callee.localServiceBinding != null || !callee.getTechnicalBindings().isEmpty() || !getScheduleInterface(callee).isEmpty())
+                        if (callee.localServiceBinding != null || !getScheduleInterface(callee).isEmpty())
                             return false;
                         reads.add(call);
                     }
@@ -1212,22 +1230,27 @@ public final class TxEmit {
 
     /** See {@link #localBlockUpdates}. */
     static void appendLocalBlock(SppService self, StringBuilder java, List<IServiceBodyStatement> top, List<TxEntry> entries,
-                                 List<SppServiceCall> updates, boolean checks, int indent, String mode, boolean plan) {
+                                 LocalCalls calls, boolean checks, int indent, String mode, boolean plan) {
         List<String> objects = new ArrayList<>();
         if (checks) objects.addAll(self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).toList());
         else for (var statement : top) objects.addAll(entryObjects(self, statement));
         String tx = TxEmit.failureVariable(self, "$sppTx");
         String q = tx.replace("$sppTx", "$sppQ");
-        boolean quantum = updates.stream().anyMatch(call -> mayTransfer(call.getCallee(), 0) || quantumUpdate(self, call) || !call.getQuantumBounds().isEmpty());
-        String boundary = LB + ".quantumTx()";
+        var updates = calls.updates();
+        boolean quantum = calls.quantum(self);
+        // No writing update: the quantum journal's boundary (the old block's quantum access scope), except for a LOCAL
+        // block that moves no quantum (a plain JDBC block opened no transaction for its reads).
+        String boundary = "LOCAL".equals(mode) && !quantum && updates.isEmpty() ? "com.servpp.service.ngr.LocalTx.detached()" : LB + ".quantumTx()";
         for (var update : updates)
             if (writesRepository(update.getCallee())) {
                 boundary = "com.servpp.service.ngr.LocalTx.forService(" + update.getCallee().getFuncName() + ")";
                 break;
             }
-        openLocalBlock(self, java, objects, tx, q, boundary, quantum, updates.stream().map(SppServiceCall::getCallee).toList(), indent, mode, plan);
+        // The resources the quantum frame enlists: the updates', else the reads' (a block of reads only).
+        var enlisted = (updates.isEmpty() ? calls.reads() : updates).stream().map(SppServiceCall::getCallee).toList();
+        openLocalBlock(self, java, objects, tx, q, boundary, quantum, enlisted, indent, mode, plan);
         LocalBlock previous = LOCAL_BLOCK.get();
-        String resource = updates.get(0).getCallee().getTransactionResourceIdLiteral();
+        String resource = enlisted.isEmpty() ? null : enlisted.get(0).getTransactionResourceIdLiteral();
         LOCAL_BLOCK.set(new LocalBlock(tx, quantum ? q : null, resource, mode));
         try {
             boolean parallel = plan && entries.stream().anyMatch(entry -> entry.statement() != null && insideParallelTransaction(self, entry.statement()));
@@ -1302,9 +1325,9 @@ public final class TxEmit {
     static boolean plainRead(SppService self, SppServiceCall call) {
         var callee = call.getCallee();
         String kind = kind(callee);
+        // A technical binding of the read runs in its interface method; a read of quantum positions opens the frame.
         return ("ATOMIC_QUERY".equals(kind) || "ATOMIC_CALCULATE".equals(kind))
-                && callee.localServiceBinding == null && callee.getTechnicalBindings().isEmpty()
-                && !quantumAttributeIds(callee) && !quantumUpdate(self, call) && call.getQuantumBounds().isEmpty()
+                && callee.localServiceBinding == null && !quantumUpdate(self, call) && call.getQuantumBounds().isEmpty()
                 && getScheduleInterface(callee).isEmpty();
     }
 
@@ -1454,9 +1477,18 @@ public final class TxEmit {
             if (position != null)
                 invocation = "com.servpp.service.trace.ExecutionTrace.at(\"" + position.id() + "\", () -> { " + invocation + " });";
         }
+        // Constraints are validated under the call-site bounds right after the body, the schedules run after it.
+        boolean managed = !plainRead(self, call) && managed(callee);
+        String arguments = "new Object[]{" + args + "}";
+        if (managed && QuantumEmit.hasQuantumConstraints(callee))
+            invocation = LB + ".managed(" + callee.getFuncName() + ", " + arguments + ", () -> { " + invocation + " });";
+        else if (managed)
+            invocation = "com.servpp.service.runtime.ScheduledServices.managedCall(" + callee.getFuncName() + ", () -> { " + invocation + " });";
         if (q != null)
             invocation = q + ".call(" + callee.getFuncName() + ", " + callFlags(self, call) + ", "
                     + (call.getQuantumBounds().isEmpty() ? "null" : QuantumEmit.quantumBoundsExpression(self, call)) + ", () -> { " + invocation + " });";
+        if (managed && !getScheduleInterface(callee).isEmpty())
+            invocation = invocation + " " + LB + ".schedules(" + callee.getFuncName() + ", " + arguments + ");";
         TxEmit.indent(self, java, indent).append("try {\n");
         TxEmit.indent(self, java, indent + 4).append(SppSourcePosition.wrap(position, invocation));
         if (java.charAt(java.length() - 1) != '\n') java.append('\n');
@@ -1547,7 +1579,7 @@ public final class TxEmit {
      * stages on one resource.
      */
     static boolean localStages(SppService self, TransactionBlock block, List<List<TxEntry>> stages, List<String> stageModes) {
-        if (!self.getTechnicalBindings().isEmpty() || "NESTED".equals(block.getPropagation())) return false;
+        if ("NESTED".equals(block.getPropagation())) return false;
         for (int index = 0; index < stages.size(); index++) {
             String mode = stageModes.get(index);
             if (mode == null || !"LOCAL".equals(mode) && !LOCAL_TX_MODES.contains(mode)) return false;

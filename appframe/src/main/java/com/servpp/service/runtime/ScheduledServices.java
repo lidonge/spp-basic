@@ -100,7 +100,7 @@ public interface ScheduledServices {
         // A LocalTx-bodied target runs on a LocalTx (joining the open quantum frame of its mode); others keep the old block.
         Runnable scheduled = () -> {
             if (com.servpp.service.ngr.LocalBlocks.singleApplies(service))
-                com.servpp.service.ngr.LocalBlocks.single(service, com.servpp.service.transaction.QuantumInvocationBounds.current(),
+                com.servpp.service.ngr.LocalBlocks.single(service, arguments, com.servpp.service.transaction.QuantumInvocationBounds.current(),
                         service instanceof QuantumService, () -> call.accept(service));
             else com.servpp.service.transaction.ScenarioTx.execute(false,
                     com.servpp.service.transaction.ScenarioTx.Call.of(service, arguments,
