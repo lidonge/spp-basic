@@ -944,6 +944,20 @@ public final class TxEmit {
     }
 
     public static void appendTransactionGroup(SppService self, StringBuilder java, TransactionBlock block, int indent, boolean execute) {
+        // A block emitted inside a LocalTx block's statements opens its own boundary: its updates never use the
+        // enclosing block's tx variable directly (a REQUIRED one joins it at run time).
+        LocalBlock enclosing = LOCAL_BLOCK.get();
+        String outerPropagation = PROPAGATION.get();
+        LOCAL_BLOCK.remove();
+        PROPAGATION.set(block.getPropagation());
+        try { appendTransactionGroupBody(self, java, block, indent, execute); }
+        finally {
+            if (enclosing == null) LOCAL_BLOCK.remove(); else LOCAL_BLOCK.set(enclosing);
+            if (outerPropagation == null) PROPAGATION.remove(); else PROPAGATION.set(outerPropagation);
+        }
+    }
+
+    static void appendTransactionGroupBody(SppService self, StringBuilder java, TransactionBlock block, int indent, boolean execute) {
         var top = self.transactionStatementsInSourceOrder(block);
         boolean checks = TxEmit.containsChecks(self, top);
         List<TxEntry> entries = new ArrayList<>();
@@ -1079,7 +1093,7 @@ public final class TxEmit {
      * quantum (or carries call-site bounds) also opens the quantum frame on the tx ({@link #quantumLocal}).
      */
     static boolean plainLocal(SppService self, TransactionBlock block, List<TxEntry> entries, String mode) {
-        if (!"REQUIRED".equals(block.getPropagation()) || entries.isEmpty() || !self.getTechnicalBindings().isEmpty()) return false;
+        if (!localPropagation(self, block, entries) || entries.isEmpty() || !self.getTechnicalBindings().isEmpty()) return false;
         String resource = null;
         for (var entry : entries) {
             if (entry.opaque()) return false;
@@ -1093,6 +1107,23 @@ public final class TxEmit {
             else if ("LOCAL".equals(mode) && !resource.equals(callee.getTransactionResourceIdLiteral())) return false;
         }
         return resource != null;
+    }
+
+    /**
+     * Propagations a LocalTx block takes: REQUIRED, REQUIRES_NEW (own boundary, suspended caller) and NESTED without
+     * quantum (a savepoint of the caller's connection; a nested quantum frame would join the caller's context).
+     */
+    static boolean localPropagation(SppService self, TransactionBlock block, List<TxEntry> entries) {
+        String propagation = block.getPropagation();
+        if ("REQUIRED".equals(propagation) || "REQUIRES_NEW".equals(propagation)) return true;
+        if (!"NESTED".equals(propagation)) return false;
+        for (var entry : entries) {
+            if (entry.opaque()) return false;
+            var call = entry.call();
+            if (call.getCallee() == null || mayTransfer(call.getCallee(), 0) || quantumUpdate(self, call) || !call.getQuantumBounds().isEmpty()
+                    || quantumAttributeIds(call.getCallee())) return false;
+        }
+        return true;
     }
 
     /** Block modes besides LOCAL whose blocks run on a LocalTx (a data source per connection, see LocalTx#alongside). */
@@ -1111,6 +1142,8 @@ public final class TxEmit {
 
     /** The LocalTx block whose statements are being emitted (updates inside branches and checked bodies join it). */
     record LocalBlock(String tx, String q, String resource, String mode) { }
+    /** The propagation of the transaction block whose LocalTx form is being emitted (REQUIRED when unset). */
+    private static final ThreadLocal<String> PROPAGATION = new ThreadLocal<>();
     private static final ThreadLocal<LocalBlock> LOCAL_BLOCK = new ThreadLocal<>();
 
     /**
@@ -1122,7 +1155,7 @@ public final class TxEmit {
      */
     static List<SppServiceCall> localBlockUpdates(SppService self, TransactionBlock block, List<IServiceBodyStatement> top,
                                                   List<TxEntry> entries, boolean checks, String mode) {
-        if (!"REQUIRED".equals(block.getPropagation()) || !self.getTechnicalBindings().isEmpty())
+        if (!localPropagation(self, block, entries) || !self.getTechnicalBindings().isEmpty())
             return null;
         List<SppServiceCall> updates = new ArrayList<>(), reads = new ArrayList<>();
         if (checks) {
@@ -1170,6 +1203,8 @@ public final class TxEmit {
                 if (!localStatements(self, branch.getThenStatements(), updates, reads, mode) || !localStatements(self, branch.getElseStatements(), updates, reads, mode)) return false;
             } else if (statement instanceof ExecuteBlock group) {
                 if (!"Serial".equals(group.getUpperType()) || !localStatements(self, group.getExecuteCallList(), updates, reads, mode)) return false;
+            } else if (statement instanceof TransactionBlock nested && !"REQUIRED".equals(nested.getPropagation())) {
+                // An independent nested block (REQUIRES_NEW / NESTED) is emitted as a block of its own.
             } else return false;
         }
         return true;
@@ -1232,7 +1267,11 @@ public final class TxEmit {
     static void openLocalBlock(SppService self, StringBuilder java, List<String> objects, String tx, String q, String boundary,
                                boolean quantum, List<SppService> updates, int indent, String mode, boolean plan, boolean framed) {
         boolean local = "LOCAL".equals(mode);
-        if (framed) TxEmit.indent(self, java, indent).append(LB).append(plan ? ".localPlan(" : ".localBlock(").append(local && plan ? "" : MODE + mode + ", ").append("new Object[]{")
+        String propagation = PROPAGATION.get();
+        boolean required = propagation == null || "REQUIRED".equals(propagation);
+        if (framed) TxEmit.indent(self, java, indent).append(LB).append(plan ? ".localPlan(" : ".localBlock(")
+                .append(required ? "" : "com.servpp.service.transaction.TransactionPropagation." + propagation + ", ")
+                .append(local && plan && required ? "" : MODE + mode + ", ").append("new Object[]{")
                 .append(String.join(", ", objects)).append("}, () -> {\n");
         TxEmit.indent(self, java, indent + 4).append("try (com.servpp.service.ngr.LocalTx ").append(tx).append(" = ").append(boundary);
         if (quantum) {

@@ -115,9 +115,19 @@ public final class LocalBlocks {
      * transactions, one connection per data source, see {@link LocalTx#alongside}); same frames, declared {@code mode}.
      */
     public static void localPlan(TransactionMode mode, Object[] objects, Runnable body) {
+        localPlan(TransactionPropagation.REQUIRED, mode, objects, body);
+    }
+
+    /**
+     * A source block of {@code propagation} run on a LocalTx. REQUIRES_NEW: the boundary suspends the caller's JDBC
+     * connections and quantum frame, so the block opens its own LocalTx and commits on its own (an enclosing failure
+     * does not undo it). NESTED: the block runs inside a savepoint of the caller's connection; its failure undoes only
+     * its own restores and rows. Neither joins an open block of the same mode.
+     */
+    public static void localPlan(TransactionPropagation propagation, TransactionMode mode, Object[] objects, Runnable body) {
         TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
-            enterPlan(() -> SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, mode,
-                    () -> openLocal(mode, body)));
+            enterPlan(() -> SourceTransactionBoundary.execute(propagation, mode,
+                    () -> openLocal(mode, propagation == TransactionPropagation.REQUIRED, body)));
             return null;
         }));
     }
@@ -127,9 +137,14 @@ public final class LocalBlocks {
      * source-plan depth (frames in the order the old unplanned block opened them).
      */
     public static void localBlock(TransactionMode mode, Object[] objects, Runnable body) {
-        TransactionOutcomes.observe(() -> SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, mode,
+        localBlock(TransactionPropagation.REQUIRED, mode, objects, body);
+    }
+
+    /** As {@link #localBlock(TransactionMode, Object[], Runnable)} for {@code propagation} (see {@link #localPlan}). */
+    public static void localBlock(TransactionPropagation propagation, TransactionMode mode, Object[] objects, Runnable body) {
+        TransactionOutcomes.observe(() -> SourceTransactionBoundary.execute(propagation, mode,
                 () -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
-                    openLocal(mode, body);
+                    openLocal(mode, propagation == TransactionPropagation.REQUIRED, body);
                     return null;
                 })));
     }
@@ -170,7 +185,7 @@ public final class LocalBlocks {
         boolean quantum = quantumUpdate || com.servpp.service.transaction.ScenarioTx.mayTransferQuantum(service)
                 || QuantumInvocationBounds.hasLimits(bounds == null ? QuantumInvocationBounds.current() : bounds);
         boolean writes = com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(service) != null;
-        openLocal(mode, () -> {
+        openLocal(mode, true, () -> {
             try (LocalTx tx = writes ? LocalTx.forService(service) : quantumTx();
                  Quantum q = quantum ? quantum(tx, mode, new String[]{resource}) : null) {
                 try {
@@ -283,7 +298,7 @@ public final class LocalBlocks {
                 String[] evidence = {null};
                 TransactionContext[] context = {null};
                 SourceTransactionBoundary.executeStage(stage.mode(), () -> {
-                    openLocal(stage.mode(), stage.body());
+                    openLocal(stage.mode(), true, stage.body());
                     if (stage.mode() == TransactionMode.QUANTUM) {
                         context[0] = LAST_CONTEXT.get();
                         evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
@@ -328,7 +343,7 @@ public final class LocalBlocks {
         com.servpp.service.transaction.SourceSagaCompensation.compensate(false, calls);
     }
 
-    private static void openLocal(TransactionMode mode, Runnable body) {
+    private static void openLocal(TransactionMode mode, boolean join, Runnable body) {
         if (mode == TransactionMode.LOCAL && planActive() && JdbcTransactionScope.currentConnections().size() > 1) {
             var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
             SourceTransactionBoundary.markRollbackOnly(failure);
@@ -336,7 +351,7 @@ public final class LocalBlocks {
         }
         var parent = com.servpp.service.transaction.ScenarioTx.current();
         Quantum open = FRAME.get();
-        if (open != null && open.mode == mode || parent != null && parent.mode() == mode) {
+        if (join && (open != null && open.mode == mode || parent != null && parent.mode() == mode)) {
             try { body.run(); }
             catch (RuntimeException | Error failure) { SourceTransactionBoundary.markRollbackOnly(failure); throw failure; }
             return;
