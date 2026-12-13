@@ -31,6 +31,7 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | dcf82038 | LocalTx step b0 (614ed350): LocalTx is the one JDBC transaction, JdbcTransactionScope.execute delegates; epyc gate 20/0/3 | +45 |
 | 0a88773a | LocalTx slice 1c (5eaa896a): writing atomics emit `$body(LocalTx $sppTx, ...)`, repositories bound to tx.connection(); epyc gate 20/0/3 | +75 |
 | 54b31d8e | LocalTx step 2 (bf119f7c): writing updates register ArgumentRestore on their LocalTx, mark/rewind for failing blocks and savepoints, LocalTxRestoreTest (+4); epyc gate 20/0/3 | +124 |
+| c2edbed5 | LocalTx step 3 (ede9cb41): plain LOCAL blocks emitted as `try (LocalTx)` + `callee.$body(tx, ...)` (petstore 14 blocks; 27 ScenarioTx.run left); epyc gate 20/0/3 | +49 |
 
 Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: TransactionParticipantProxy, QueryBindingServiceProxy, META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).
