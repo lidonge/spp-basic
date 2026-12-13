@@ -215,7 +215,8 @@ public final class InterceptEmit {
         // A writing service's body runs on the caller's LocalTx: $body(tx, ...); the interface method joins the open one.
         String call = writes ? "com.servpp.service.repository.RepositoryWrites.joined(this.$sppRepositorySupplier, $sppTx -> $body($sppTx"
                 + (names.isBlank() ? "" : ", " + names) + "))" : "$sppBody_" + func + "(" + names + ")";
-        String body = writes ? "    public void $body(com.servpp.service.ngr.LocalTx $sppTx" + (signature.isBlank() ? "" : ", " + signature) + ") {\n"
+        String body = writes ? writingBodyMembers(service) + "    public void $body(com.servpp.service.ngr.LocalTx $sppTx" + (signature.isBlank() ? "" : ", " + signature) + ") {\n"
+                + (names.isBlank() ? "" : "        $sppTx.onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + names + "));\n")
                 : "    private void $sppBody_" + func + "(" + signature + ") {\n";
         if (service.getTechnicalBindings().isEmpty()) {
             if (!writes && !"ATOMIC_UPDATE".equals(service.getGeneratedServiceKindLiteral())) return "";
@@ -224,6 +225,17 @@ public final class InterceptEmit {
         return "        $sppTechnical.invoke(getName(), GeneratedServiceKind." + service.getGeneratedServiceKindLiteral() + ", new Object[]{" + names
                 + "}, () -> { " + call + "; return null; });\n    }\n\n" + body;
     }
+    /**
+     * A writing update restores its arguments through the restore its $body registers on the LocalTx (passed up to the
+     * owning transaction), so a scenario block must not snapshot them again: its participant is a no-op (a graph update
+     * already declares one).
+     */
+    private static String writingBodyMembers(SppService service) {
+        if (QuantumEmit.straight(service) && QuantumEmit.graph(service)) return "";
+        return "    @Override public com.servpp.service.transaction.TransactionParticipant getTransactionParticipant() {\n"
+                + "        return com.servpp.service.transaction.TransactionParticipant.noop(getTransactionResourceId());\n    }\n\n";
+    }
+
     public static String atomicExecuteEntry(SppService service) {
         if (service.getTechnicalBindings().isEmpty()) return "";
         return "        return $sppTechnical.invoke(getName(), GeneratedServiceKind." + service.getGeneratedServiceKindLiteral()

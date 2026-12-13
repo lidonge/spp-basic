@@ -35,9 +35,9 @@ public final class RepositoryWrites {
         return repository;
     }
 
-    /** The bound repository of a generated update on the caller's transaction ({@code tx} null: a non-JDBC repository). */
+    /** The bound repository of a generated update on the caller's transaction (no connection: a non-JDBC repository). */
     public static ObjectRepository open(Supplier<ObjectRepository> supplier, LocalTx tx) {
-        if (tx == null) return open(supplier);
+        if (tx == null || tx.connection() == null) return open(supplier);
         if (supplier == null || supplier.get() == null) throw new IllegalStateException("PERSISTENCE_REPOSITORY_NOT_BOUND");
         ObjectRepository repository = supplier.get().on(tx.connection());
         repository.verifyWriteTransaction();
@@ -50,8 +50,8 @@ public final class RepositoryWrites {
      */
     public static void joined(Supplier<ObjectRepository> supplier, Consumer<LocalTx> body) {
         ObjectRepository repository = open(supplier);
-        if (!(repository.transactionResourceIdentity() instanceof DataSource dataSource)) { body.accept(null); return; }
-        try (LocalTx tx = LocalTx.begin(dataSource)) {
+        try (LocalTx tx = repository.transactionResourceIdentity() instanceof DataSource dataSource
+                ? LocalTx.begin(dataSource) : LocalTx.detached()) {
             body.accept(tx);
             tx.commit();
         } catch (SQLException failure) {

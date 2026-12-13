@@ -366,6 +366,7 @@ public final class ScenarioTx {
             return;
         }
         var queryBaselines = com.servpp.service.repository.RepositoryParticipantSnapshots.checkpoint();
+        var restores = com.servpp.service.ngr.LocalTx.mark();
         var modifiedProperties = com.servpp.service.runtime.PropertyChanges.checkpoint(queryBaselines.keySet());
         var manager = manager();
         TransactionContext context = new TransactionContext(plan.resourceModes(), manager.getQuantumJournalStore());
@@ -385,6 +386,7 @@ public final class ScenarioTx {
         } catch (RuntimeException | Error failure) {
             tx.rollbackNested(failure);
             try {
+                restores.rewind(failure);
                 tx.rollback(failure);
                 QuantumGraph.finishRings(context, false);
             } finally {

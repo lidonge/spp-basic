@@ -26,14 +26,20 @@ import java.util.UUID;
  * then the owner's). Until every reader takes the connection from the handle, the owner also publishes its connection
  * as the thread's connection of the data source ({@link JdbcTransactionScope#currentConnection}).
  *
- * <p>Closing without commit rolls back, restores the repository read baselines and runs the registered restores in
- * reverse order; the outcome is recorded on the data source (and on the failure passed to {@link #fail}). Follow-ups
+ * <p>Closing without commit rolls back, runs the registered restores in reverse order and restores the repository read
+ * baselines; the outcome is recorded on the data source (and on the failure passed to {@link #fail}). Follow-ups
  * registered with {@link JdbcTransactionScope#afterCommit} run after a commit, once the connection is released.
+ *
+ * <p>Restores always belong to the owning boundary: a joined boundary hands them to its owner, and an owner that commits
+ * inside an open scenario block hands them up to that block (its undo runs them if the block fails). An enclosing
+ * nested block or savepoint undoes only the restores registered after its {@link #mark()}.
  */
 public final class LocalTx implements AutoCloseable {
     private final DataSource dataSource;
     private final Connection connection;
     private final boolean owner;
+    /** The owning boundary a joined one hands its restores to (null: owner, or joined to a caller-owned connection). */
+    private final LocalTx up;
     private final java.util.Map<Object, Object> baselines;
     private boolean autoCommit = true, ready, bound, commitAttempted, committed, closed;
     private Outcome outcome = Outcome.UNREPORTED;
@@ -41,22 +47,25 @@ public final class LocalTx implements AutoCloseable {
     private String id;
     private List<Runnable> restores;
 
-    private LocalTx(DataSource dataSource, Connection connection, boolean owner, java.util.Map<Object, Object> baselines) {
+    private LocalTx(DataSource dataSource, Connection connection, boolean owner, java.util.Map<Object, Object> baselines,
+                    LocalTx up) {
         this.dataSource = dataSource; this.connection = connection; this.owner = owner; this.baselines = baselines;
+        this.up = up;
     }
 
     /** Opens a boundary on {@code dataSource}, or joins the one this thread already holds on it. */
     public static LocalTx begin(DataSource dataSource) throws SQLException {
         var open = JdbcTransactionScope.currentConnection(dataSource);
-        if (open.isPresent()) return new LocalTx(dataSource, open.get(), false, null);
+        if (open.isPresent())
+            return new LocalTx(dataSource, open.get(), false, null, JdbcTransactionScope.currentOwner(dataSource));
         JdbcTransactionScope.requireNewResourceAllowed();
         var baselines = RepositoryParticipantSnapshots.checkpoint();
-        LocalTx tx = new LocalTx(dataSource, dataSource.getConnection(), true, baselines);
+        LocalTx tx = new LocalTx(dataSource, dataSource.getConnection(), true, baselines, null);
         try {
             tx.autoCommit = tx.connection.getAutoCommit();
             tx.connection.setAutoCommit(false);
             tx.ready = true;
-            JdbcTransactionScope.bind(dataSource, tx.connection);
+            JdbcTransactionScope.bind(dataSource, tx);
             tx.bound = true;
         } catch (SQLException | RuntimeException | Error failure) {
             tx.fail(failure);
@@ -66,6 +75,15 @@ public final class LocalTx implements AutoCloseable {
         return tx;
     }
 
+    /**
+     * A boundary of a repository that is not JDBC-backed (test repositories): no connection, only the restores of the
+     * request data written in it.
+     */
+    public static LocalTx detached() {
+        return new LocalTx(null, null, true, null, null);
+    }
+
+    /** The JDBC connection, or null for a {@link #detached()} boundary. */
     public Connection connection() { return connection; }
 
     public DataSource dataSource() { return dataSource; }
@@ -78,13 +96,57 @@ public final class LocalTx implements AutoCloseable {
 
     /** Per-request data restore run if the boundary does not commit (e.g. request write-backs of booked values). */
     public void onRollback(Runnable restore) {
-        if (restores == null) restores = new ArrayList<>(4);
-        restores.add(restore);
+        if (!owner && up != null) { up.onRollback(restore); return; }
+        synchronized (this) {
+            if (restores == null) restores = new ArrayList<>(4);
+            restores.add(restore);
+        }
+    }
+
+    /** The restores registered so far on the owning boundaries this thread holds; {@link Mark#rewind} undoes later ones. */
+    public static Mark mark() {
+        List<LocalTx> owners = JdbcTransactionScope.currentOwners();
+        if (owners.isEmpty()) return Mark.NONE;
+        int[] sizes = new int[owners.size()];
+        for (int i = 0; i < sizes.length; i++) sizes[i] = owners.get(i).restoreCount();
+        return new Mark(owners.toArray(LocalTx[]::new), sizes);
+    }
+
+    private synchronized int restoreCount() { return restores == null ? 0 : restores.size(); }
+
+    /** A position in the restores of the open owning boundaries (a nested block or savepoint undoes back to it). */
+    public record Mark(LocalTx[] owners, int[] sizes) {
+        static final Mark NONE = new Mark(new LocalTx[0], new int[0]);
+
+        /** Runs (newest first) and drops the restores registered after this mark; failures are added to {@code cause}. */
+        public void rewind(Throwable cause) {
+            for (int i = owners.length - 1; i >= 0; i--) {
+                List<Runnable> later;
+                synchronized (owners[i]) {
+                    List<Runnable> all = owners[i].restores;
+                    if (all == null || all.size() <= sizes[i]) continue;
+                    later = new ArrayList<>(all.subList(sizes[i], all.size()));
+                    all.subList(sizes[i], all.size()).clear();
+                }
+                runRestores(later, cause);
+            }
+        }
+    }
+
+    private static void runRestores(List<Runnable> restores, Throwable cause) {
+        for (int i = restores.size() - 1; i >= 0; i--) {
+            try { restores.get(i).run(); }
+            catch (RuntimeException | Error restoreFailure) {
+                if (cause != null) { if (restoreFailure != cause) cause.addSuppressed(restoreFailure); }
+                else throw restoreFailure;
+            }
+        }
     }
 
     /** Commits the boundary (a joined boundary leaves the commit to its owner). */
     public void commit() throws SQLException {
-        if (!owner) { committed = true; return; }
+        if (!owner) { committed = true; handUp(); return; }
+        if (connection == null) { outcome = Outcome.COMMITTED; committed = true; handUp(); return; }
         ExampleJdbcFaults.beforeCommit(connection);
         commitAttempted = true;
         ExampleJdbcFaults.commit(connection);
@@ -94,6 +156,15 @@ public final class LocalTx implements AutoCloseable {
         // Only commits inside a declared business transaction are request-stage evidence.
         if (DeclaredTransactionContext.currentMode() != null) ScenarioCommitEvidence.committed();
         ExampleJdbcFaults.afterCommit(connection);
+        handUp();
+    }
+
+    /** A committed owner inside an open scenario block hands its restores to that block's undo. */
+    private void handUp() {
+        List<Runnable> pending;
+        synchronized (this) { pending = restores; restores = null; }
+        if (pending != null && !pending.isEmpty())
+            com.servpp.service.transaction.ScenarioTx.onRollback(cause -> runRestores(pending, cause));
     }
 
     public boolean committed() { return committed; }
@@ -106,7 +177,7 @@ public final class LocalTx implements AutoCloseable {
         if (failure != null) return;
         failure = cause;
         rollback();
-        if (owner) TransactionOutcomes.record(cause, outcome);
+        if (owner && connection != null) TransactionOutcomes.record(cause, outcome);
     }
 
     private void rollback() {
@@ -120,16 +191,10 @@ public final class LocalTx implements AutoCloseable {
                 if (failure != null && rollbackFailure != failure) failure.addSuppressed(rollbackFailure);
             }
         }
-        if (owner) RepositoryParticipantSnapshots.restore(baselines);
-        if (restores != null)
-            for (int i = restores.size() - 1; i >= 0; i--) {
-                try { restores.get(i).run(); }
-                catch (RuntimeException | Error restoreFailure) {
-                    if (failure != null) { if (restoreFailure != failure) failure.addSuppressed(restoreFailure); }
-                    else throw restoreFailure;
-                }
-            }
-        restores = null;
+        List<Runnable> pending;
+        synchronized (this) { pending = restores; restores = null; }
+        try { if (pending != null) runRestores(pending, failure); }
+        finally { if (owner && baselines != null) RepositoryParticipantSnapshots.restore(baselines); }
     }
 
     @Override
@@ -138,6 +203,10 @@ public final class LocalTx implements AutoCloseable {
         closed = true;
         if (!owner) {
             if (!committed) rollback();
+            return;
+        }
+        if (connection == null) {
+            if (failure == null && !committed) rollback();
             return;
         }
         Throwable cleanup = null;
