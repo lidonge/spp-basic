@@ -1101,7 +1101,7 @@ public final class TxEmit {
             var callee = call.getCallee();
             if (callee == null) return false;
             if (plainRead(self, call)) continue;
-            if (!plainUpdate(self, call, mode)) return false;
+            if (!localUpdate(self, call, mode)) return false;
             if (resource == null) resource = callee.getTransactionResourceIdLiteral();
             // A LOCAL plan is one resource; the other modes enlist several (each data source its own connection).
             else if ("LOCAL".equals(mode) && !resource.equals(callee.getTransactionResourceIdLiteral())) return false;
@@ -1144,6 +1144,26 @@ public final class TxEmit {
                 && call.getResultTarget() == null && (!managed(callee) || call.getSharedPlayerBindings().isEmpty());
     }
 
+    /**
+     * An update of the block's mode without a LocalTx body (it writes no repository: e.g. an update of quantum
+     * positions the generator has no straight quantum plan for). A LocalTx block calls it through its interface inside
+     * the block's frames (its quantum positions are tracked by the frame's {@code call}), restoring its arguments if the
+     * block fails, as its old argument participant did.
+     */
+    static boolean interfaceUpdate(SppService self, SppServiceCall call, String mode) {
+        var callee = call.getCallee();
+        return !callee.hasLocalTxBody() && "ATOMIC_UPDATE".equals(kind(callee)) && !writesRepository(callee)
+                && mode.equals(callee.getTransactionModeName()) && callee.getTechnicalBindings().isEmpty()
+                && callee.localServiceBinding == null && QuantumEmit.hostedPushGroup(callee) == null
+                && call.getBoundReadKeys().isEmpty() && call.getUniquePredicatePaths().isEmpty()
+                && call.getResultTarget() == null && call.getSharedPlayerBindings().isEmpty();
+    }
+
+    /** An update a LocalTx block of {@code mode} runs: as {@code $body(tx, ...)} or through its interface. */
+    static boolean localUpdate(SppService self, SppServiceCall call, String mode) {
+        return plainUpdate(self, call, mode) || interfaceUpdate(self, call, mode);
+    }
+
     /** The update runs APP after-schedules or validates quantum constraints after its body (LocalBlocks.managed/schedules). */
     static boolean managed(SppService callee) {
         return !getScheduleInterface(callee).isEmpty() || QuantumEmit.hasQuantumConstraints(callee);
@@ -1174,7 +1194,7 @@ public final class TxEmit {
                 var call = entry.call();
                 if (call.getCallee() == null) return null;
                 if (plainRead(self, call)) continue;
-                if (!plainUpdate(self, call, mode)) return null;
+                if (!localUpdate(self, call, mode)) return null;
                 updates.add(call);
             } else if (entry.joinedChecks()) {
                 var nested = (TransactionBlock) entry.statement();
@@ -1208,7 +1228,7 @@ public final class TxEmit {
                     var callee = call.getCallee();
                     if (callee == null || callee.getType() != IConstance.CompilationUnitType.atomicservice) return false;
                     if (!isCheckCall(self, call) && (callee.getServiceType() == IConstance.ServiceType.update || quantumUpdate(self, call))) {
-                        if (!plainUpdate(self, call, mode)) return false;
+                        if (!localUpdate(self, call, mode)) return false;
                         updates.add(call);
                     } else {
                         if (callee.localServiceBinding != null || !getScheduleInterface(callee).isEmpty())
@@ -1463,7 +1483,7 @@ public final class TxEmit {
         String restore = args.isEmpty() ? "" : tx + ".onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + args + ")); ";
         var position = self.sourceOf(call);
         String invocation;
-        if (plainRead(self, call)) invocation = restore + scenarioInvocation(self, call);
+        if (plainRead(self, call) || !callee.hasLocalTxBody()) invocation = restore + scenarioInvocation(self, call);
         else {
             if (call.getSharedPlayerBindings().isEmpty()) invocation = callee.getFuncName() + ".$body(" + bodyTx + (args.isEmpty() ? "" : ", " + args) + ");";
             else {
@@ -1587,7 +1607,7 @@ public final class TxEmit {
             for (var entry : stages.get(index)) {
                 if (entry.opaque() || entry.call().getCallee() == null) return false;
                 if (plainRead(self, entry.call())) continue;
-                if (!plainUpdate(self, entry.call(), mode)) return false;
+                if (!localUpdate(self, entry.call(), mode)) return false;
                 String own = entry.call().getCallee().getTransactionResourceIdLiteral();
                 if (resource == null) resource = own;
                 else if ("LOCAL".equals(mode) && !resource.equals(own)) return false;

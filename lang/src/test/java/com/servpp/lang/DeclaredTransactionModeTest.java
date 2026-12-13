@@ -39,8 +39,10 @@ public class DeclaredTransactionModeTest {
         assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
         var save = (SppService) domain.getSppClass("Save");
         String java = save.getScenarioBodyJava() + save.getTransactionPlanMembers();
-        for (String propagation : new String[]{"REQUIRED", "NESTED", "REQUIRES_NEW"})
+        for (String propagation : new String[]{"NESTED", "REQUIRES_NEW"})
             assertTrue(java, java.contains("TransactionPropagation." + propagation));
+        // The REQUIRED block is a LocalTx block of the APP mode.
+        assertTrue(java, java.contains("LocalBlocks.localBlock(com.servpp.service.transaction.TransactionMode.QUANTUM"));
     }
 
     @Test public void independentBoundaryMayUseDifferentAppStrategy() throws Exception {
