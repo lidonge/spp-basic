@@ -141,6 +141,13 @@ public final class SppParticipants {
         return target;
     }
 
+    public static <S, T> T projected(S source, T target, Map<String, String> fields,
+                                     java.util.function.BiConsumer<S, T> calculate) {
+        projectInto(source, target, fields);
+        if (source != null && target != null) calculate.accept(source, target);
+        return target;
+    }
+
     public static <T> T assign(T target, T source, Set<Object> confirmation) {
         if (source == null && target != null) {
             if (confirmation.contains(target)) confirmation.remove(target);

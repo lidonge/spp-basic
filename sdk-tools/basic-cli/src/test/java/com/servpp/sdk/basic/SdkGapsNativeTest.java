@@ -16,6 +16,7 @@ import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -69,13 +70,17 @@ public class SdkGapsNativeTest {
         return source;
     }
 
-    /** Spring and TypeScript have no APP role provider plays at all, so a played-role update cannot slip through them. */
-    @Test public void springRefusesAPlayedRoleAndSoItsUpdate() throws Exception {
-        var failure = assertThrows(com.servpp.sdk.CompilationException.class, () -> Main.run(new String[]{"build", "--target",
-                "spring-mybatis", "--source", playSource().toString(), "--out",
-                temporary.getRoot().toPath().resolve("spring-play").toString(), "--package", "ex.gaps", "--group-id", "ex",
-                "--environment", "testing"}));
-        assertTrue(failure.getMessage(), failure.getMessage().contains("does not support APP role provider play Peer"));
+    @Test public void springReadsAndUpdatesOnlyTheMappedPlayerFacts() throws Exception {
+        var output = temporary.getRoot().toPath().resolve("spring-play");
+        Main.run(new String[]{"build", "--target", "spring-mybatis", "--source", playSource().toString(),
+                "--out", output.toString(), "--package", "ex.gaps", "--group-id", "ex", "--environment", "testing"});
+        String store = Files.readString(output.resolve("src/main/java/ex/gaps/gaph/PeerStore.java"));
+        assertTrue(store, store.contains("holderMapper.findById("));
+        assertTrue(store, store.contains("holderMapper.findForUpdate("));
+        assertTrue(store, store.contains("PERSISTENCE_VERSION_CONFLICT"));
+        assertTrue(store, store.contains("Map.entry(\"balance\", \"balance\")"));
+        assertFalse(store, store.contains("Map.entry(\"tier\""));
+        assertTrue(store, store.contains("holderMapper.update("));
     }
 
     /** A played role shows part of its player's row: TypeScript reads the whole row and writes back only the mapped facts. */

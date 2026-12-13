@@ -34,7 +34,8 @@ final class SpringTestEmitter {
     private final Map<String, FixtureContext> fixtures = new LinkedHashMap<>();
     private String file;
     private Map<String, JsonNode> caseValues = Map.of();
-    private final Set<String> privateScenarios = new LinkedHashSet<>();
+    private record Entry(SpringDomainEmitter target, String domain, String name) { }
+    private final Set<Entry> privateScenarios = new LinkedHashSet<>();
 
     SpringTestEmitter(SpringProjectEmitter project, SpringDomainEmitter emitter, SppDomain domain, String pkg,
                       Map<String, SpringDomainEmitter.Table> tables) {
@@ -107,7 +108,7 @@ final class SpringTestEmitter {
             for (int suffix = 2; testClasses.containsKey(testName); suffix++)
                 testName = suiteName + stem + suffix + "Test";
             var java = new StringBuilder();
-            String scenario;
+            Entry scenario;
             try {
                 if (test.getStart().getText().equals("unit")) {
                     int priorCount = count;
@@ -137,7 +138,7 @@ final class SpringTestEmitter {
                     switch (statement) {
                         case LocaleContext next -> locale = readString(next.STRING().getText());
                         case RequestContext request -> {
-                            String name = request.qualified() == null ? scenario : scenario(request.qualified());
+                            Entry name = request.qualified() == null ? scenario : scenario(request.qualified());
                             if (journal && project.hasTransfers())
                                 line(java, 2, "journalStart = db.queryForObject("
                                         + quote("SELECT COALESCE(MAX(\"ID\"), 0) FROM " + SpringProjectEmitter.JOURNAL) + ", Long.class);");
@@ -276,12 +277,13 @@ final class SpringTestEmitter {
         line(java, 1, "static class TestScenarioEndpoint {");
         line(java, 2, "private final org.springframework.context.ApplicationContext context;");
         line(java, 2, "TestScenarioEndpoint(org.springframework.context.ApplicationContext context) { this.context = context; }");
-        for (String name : privateScenarios) {
-            String service = SpringDomainEmitter.scenarioClass(name);
-            var scenario = emitter.namedScenario(name);
+        for (var entry : privateScenarios) {
+            String name = entry.name();
+            String service = project.basePackage() + "." + entry.domain() + "." + SpringDomainEmitter.scenarioClass(name);
+            var scenario = entry.target().namedScenario(name);
             String request = service + "." + upper(name) + "Request";
-            line(java, 2, "@org.springframework.web.bind.annotation.PostMapping(" + quote(emitter.webPath(name, null)) + ")");
-            line(java, 2, "java.util.Map<String, Object> " + name + "(@org.springframework.web.bind.annotation.RequestBody "
+            line(java, 2, "@org.springframework.web.bind.annotation.PostMapping(" + quote(entry.target().webPath(name, null)) + ")");
+            line(java, 2, "java.util.Map<String, Object> " + entry.domain() + "_" + name + "(@org.springframework.web.bind.annotation.RequestBody "
                     + request + " request) {");
             String args = scenario.getServiceBody().getSppLocalVarList().stream()
                     .map(participant -> "request." + participant.getParticipantWireName() + "()")
@@ -297,7 +299,7 @@ final class SpringTestEmitter {
         String[] parts = qualified.split("\\.", 2);
         var target = parts.length == 2 ? project.providerDomain(parts[0]) : null;
         if (target == null || domain.getName().equals(parts[0]) || target.unitService(parts[1]) == null
-                || !project.isLocalProvider(parts[0], parts[1]))
+                || !project.sharesApplication(domain.getName(), parts[0]))
             throw limitation(fake, "unknown cross-domain fake " + qualified);
         var body = object(fake.object());
         boolean quantum = target.unitService(parts[1]).isDeclaredQuantumService();
@@ -309,8 +311,8 @@ final class SpringTestEmitter {
     private int emitUnit(StringBuilder java, TestContext test, int count) throws IOException, CompilationException {
         String name = localName(test.qualified());
         var service = emitter.unitService(name);
-        if (service == null || service.hasLocalServiceBinding() || service.isDeclaredQuantumService()
-                || !Set.of(ServiceType.check, ServiceType.calculate).contains(service.getServiceType())
+        if (service == null || service.hasLocalServiceBinding()
+                || !service.isDeclaredQuantumService() && !Set.of(ServiceType.check, ServiceType.calculate).contains(service.getServiceType())
                 && !(service.isImplicitParticipantCrud() && service.getServiceType() == ServiceType.update))
             throw limitation(test, "unit dispatch for " + name);
         var formals = service.getServiceBody().getSppLocalVarList();
@@ -398,6 +400,10 @@ final class SpringTestEmitter {
                     + service.getFuncName() + "(work, true, "
                     + arguments + "))";
         }
+        if (service.isDeclaredQuantumService()) {
+            line(javaCase, 2, owner + ".Move move = null;");
+            invoke = "move = " + invoke;
+        }
         String business = project.basePackage() + ".BusinessException";
         line(javaCase, 2, business + " rejected = null;");
         line(javaCase, 2, "try { " + invoke + "; } catch (" + business + " failure) { rejected = failure; }");
@@ -409,6 +415,19 @@ final class SpringTestEmitter {
                     line(javaCase, 2, "assertNotNull(rejected);");
                     if (rejected.ID() != null)
                         line(javaCase, 2, "assertEquals(" + quote(rejected.ID().getText()) + ", rejected.getMessage());");
+                }
+                case TransferContext transfer when service.isDeclaredQuantumService() -> {
+                    var from = transfer.reference(0);
+                    var to = transfer.reference(1);
+                    if (from.key() == null || to.key() == null || !value(transfer.value()).isNumber())
+                        throw limitation(transfer, "nonliteral unit transfer");
+                    line(javaCase, 2, "assertNotNull(move);");
+                    line(javaCase, 2, "assertEquals(" + quote(from.identifier().getText() + "." + from.path().getText()) + ", move.from());");
+                    line(javaCase, 2, "assertEquals(" + quote(key(from.key()).asText()) + ", move.fromKey());");
+                    line(javaCase, 2, "assertEquals(" + quote(to.identifier().getText() + "." + to.path().getText()) + ", move.to());");
+                    line(javaCase, 2, "assertEquals(" + quote(key(to.key()).asText()) + ", move.toKey());");
+                    line(javaCase, 2, "assertEquals(0, new BigDecimal(" + quote(value(transfer.value()).asText())
+                            + ").compareTo(move.amount()));");
                 }
                 case CompareContext comparison when comparison.reference().key() != null -> compare(javaCase, comparison, false);
                 default -> throw limitation(step, "unit test statement " + step.getStart().getText());
@@ -442,9 +461,11 @@ final class SpringTestEmitter {
                 + quote(amount.asText()) + ")) == 0));");
     }
 
-    private boolean emitRequest(StringBuilder java, String name, String locale, RequestContext request,
+    private boolean emitRequest(StringBuilder java, Entry entry, String locale, RequestContext request,
                                 boolean previousProjected, Map<JsonNode, String> replyValues)
             throws IOException, CompilationException {
+        var emitter = entry.target();
+        String name = entry.name();
         var operation = emitter.webOperation(name);
         var participants = object(request.object(), replyValues);
         String previousRoot = previousProjected ? "" : "/participants";
@@ -534,14 +555,20 @@ final class SpringTestEmitter {
         }
     }
 
-    private String scenario(QualifiedContext reference) throws CompilationException {
-        String name = localName(reference);
-        if (!domain.getRuleBlock().getWebServiceNames().contains(name)) {
-            if (emitter.namedScenario(name) == null || emitter.webOperation(name) != null)
+    private Entry scenario(QualifiedContext reference) throws CompilationException {
+        String[] parts = reference.getText().split("\\.", 2);
+        String owner = parts.length == 1 ? domain.getName() : parts[0];
+        String name = parts[parts.length - 1];
+        var target = project.providerDomain(owner);
+        if (target == null || target != emitter && !project.sharesApplication(domain.getName(), owner))
+            throw limitation(reference, "scenario outside the test application " + reference.getText());
+        var entry = new Entry(target, owner, name);
+        if (!target.isWebScenario(name)) {
+            if (target.namedScenario(name) == null || target.webOperation(name) != null)
                 throw limitation(reference, "unknown or projected non-web test scenario " + name);
-            privateScenarios.add(name);
+            privateScenarios.add(entry);
         }
-        return name;
+        return entry;
     }
 
     private String localName(QualifiedContext reference) {
@@ -569,6 +596,10 @@ final class SpringTestEmitter {
             names.add(column.name());
             args.add(bindKey(column, key, given));
         }
+        // A later given replaces the whole fixture row, including facts omitted in the new image.
+        String where = names.stream().map(name -> name + " = ?").collect(Collectors.joining(" AND "));
+        line(java, 2, "db.update(" + quote("DELETE FROM " + table.name() + " WHERE " + where)
+                + ", " + String.join(", ", args) + ");");
         var snapshots = SpringDomainEmitter.fixtureSnapshots(table);
         for (var field : fields.entrySet()) {
             String snapshot = snapshots.get(field.getKey());
