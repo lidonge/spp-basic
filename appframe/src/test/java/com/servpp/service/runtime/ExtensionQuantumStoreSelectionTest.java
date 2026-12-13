@@ -3,7 +3,7 @@ package com.servpp.service.runtime;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.extension.MissingQuantumStoreAdapter;
 import com.servpp.service.extension.QuantumStoreAdapterFactory;
-import com.servpp.service.transaction.DefaultTransactionManager;
+import com.servpp.service.ngr.QuantumStores;
 import com.servpp.service.transaction.QuantumAccessAdapter;
 import com.servpp.service.transaction.QuantumEntanglementBoundary;
 import com.servpp.service.transaction.TransactionContext;
@@ -30,9 +30,9 @@ import static org.junit.Assert.assertTrue;
 public class ExtensionQuantumStoreSelectionTest {
     private QuantumAccessAdapter previous;
 
-    @Before public void remember() { previous = DefaultTransactionManager.getInstance().getQuantumAccessAdapter(); }
+    @Before public void remember() { previous = QuantumStores.process().getQuantumAccessAdapter(); }
 
-    @After public void restore() { DefaultTransactionManager.getInstance().setQuantumAccessAdapter(previous); }
+    @After public void restore() { QuantumStores.process().setQuantumAccessAdapter(previous); }
 
     @Test
     public void severalStoresOfOneExtensionFactoryInstallThroughTheFactory() throws Exception {
@@ -41,7 +41,7 @@ public class ExtensionQuantumStoreSelectionTest {
                 + "quantumStore.orders.attributes=Order.qty\n"
                 + "quantumStore.stock.adapter=testSettlement\n"
                 + "quantumStore.stock.attributes=Stock.qty\n");
-        QuantumAccessAdapter installed = DefaultTransactionManager.getInstance().getQuantumAccessAdapter();
+        QuantumAccessAdapter installed = QuantumStores.process().getQuantumAccessAdapter();
         assertTrue(String.valueOf(installed), installed instanceof RecordingAdapter);
         assertEquals("orders", ((RecordingAdapter) installed).store);
     }
@@ -53,7 +53,7 @@ public class ExtensionQuantumStoreSelectionTest {
                 + "quantumStore.orders.attributes=Order.qty\n"
                 + "quantumStore.stock.adapter=closedSettlement\n"
                 + "quantumStore.stock.attributes=Stock.qty\n");
-        QuantumAccessAdapter installed = DefaultTransactionManager.getInstance().getQuantumAccessAdapter();
+        QuantumAccessAdapter installed = QuantumStores.process().getQuantumAccessAdapter();
         assertTrue(String.valueOf(installed), installed instanceof MissingQuantumStoreAdapter);
         UnsupportedOperationException failure = assertThrows(UnsupportedOperationException.class,
                 () -> installed.commit(new TransactionContext(java.util.Map.of()), new QuantumEntanglementBoundary("orders", java.util.List.of("orders"))));
@@ -63,14 +63,14 @@ public class ExtensionQuantumStoreSelectionTest {
 
     @Test
     public void mixedStoreKindsKeepTheirPreviousSelection() throws Exception {
-        QuantumAccessAdapter before = DefaultTransactionManager.getInstance().getQuantumAccessAdapter();
+        QuantumAccessAdapter before = QuantumStores.process().getQuantumAccessAdapter();
         load("quantumStores=orders,stock\n"
                 + "quantumStore.orders.adapter=testSettlement\n"
                 + "quantumStore.orders.attributes=Order.qty\n"
                 + "quantumStore.stock.adapter=closedSettlement\n"
                 + "quantumStore.stock.attributes=Stock.qty\n");
-        assertNotNull(DefaultTransactionManager.getInstance().getQuantumAccessAdapter());
-        assertSame(before, DefaultTransactionManager.getInstance().getQuantumAccessAdapter());
+        assertNotNull(QuantumStores.process().getQuantumAccessAdapter());
+        assertSame(before, QuantumStores.process().getQuantumAccessAdapter());
     }
 
     @Test
@@ -84,7 +84,7 @@ public class ExtensionQuantumStoreSelectionTest {
         method.setAccessible(true);
         Object ledger = method.invoke(runtime);
         assertTrue(String.valueOf(ledger), ledger instanceof RecordingLedger);
-        assertSame(DefaultTransactionManager.getInstance().getQuantumAccessAdapter(), ((RecordingLedger) ledger).installed);
+        assertSame(QuantumStores.process().getQuantumAccessAdapter(), ((RecordingLedger) ledger).installed);
     }
 
     private static java.util.Properties properties(String text) {
