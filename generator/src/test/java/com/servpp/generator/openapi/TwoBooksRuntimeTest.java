@@ -2,9 +2,7 @@ package com.servpp.generator.openapi;
 
 import com.servpp.service.AtomicService;
 import com.servpp.service.runtime.GeneratedServiceEntry;
-import com.servpp.service.scenario.IExecutor;
 import com.servpp.service.server.DefaultServiceContainer;
-import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.SourceTransactionBoundary;
 import com.servpp.service.transaction.TransactionMode;
 import com.servpp.service.transaction.TransactionPropagation;
@@ -58,7 +56,7 @@ public class TwoBooksRuntimeTest {
             var source = new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver",
                     "jdbc:h2:mem:books_" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null);
             jdbc = new com.servpp.service.transaction.JdbcQuantumJournalStore(source);
-            DefaultTransactionManager.getInstance().setQuantumJournalStore(jdbc);
+            com.servpp.service.ngr.QuantumStores.process().setQuantumJournalStore(jdbc);
             jdbc.seedCurrentValue("books", "MarketAccount.cash", "BASEQUOTE", BigDecimal.ZERO);
         }
 
@@ -213,13 +211,9 @@ public class TwoBooksRuntimeTest {
         private static void execute(String name, Object... arguments) {
             var service = service(name);
             GeneratedServiceEntry.inTestScenario(() -> {
+                // One quantum update in a declared QUANTUM transaction, as a generated single call runs it (NGR).
                 SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, TransactionMode.QUANTUM,
-                        () -> DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-                            @Override public AtomicService getService() { return service; }
-                            @Override public Object[] getArguments() { return arguments; }
-                            @Override public boolean isQuantumUpdate() { return true; }
-                            @Override public void execute() { invoke(service, name, arguments); }
-                        })));
+                        () -> com.servpp.service.ngr.LocalBlocks.single(service, arguments, null, true, () -> invoke(service, name, arguments)));
                 return null;
             });
         }

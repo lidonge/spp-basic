@@ -95,15 +95,19 @@ public final class LocalBlocks {
     public static void independently(Runnable action) {
         Quantum frame = FRAME.get();
         FRAME.remove();
-        try { com.servpp.service.transaction.ScenarioTx.independently(action); }
-        finally { set(FRAME, frame); }
+        TransactionContext last = LAST_CONTEXT.get();
+        LAST_CONTEXT.remove();
+        try { action.run(); }
+        finally { set(FRAME, frame); set(LAST_CONTEXT, last); }
     }
 
-    /** Undo for a rollback of the enclosing block: the open quantum frame's, else the open ScenarioTx block's. */
+    /**
+     * Undo for a rollback of the enclosing block: the open quantum frame's. Without a frame the enclosing LocalTx holds
+     * the request restores (LocalTx#onRollback); nothing else keeps an undo list.
+     */
     public static void onRollback(Consumer<Throwable> action) {
         Quantum frame = FRAME.get();
         if (frame != null) frame.root().undo.add(action);
-        else com.servpp.service.transaction.ScenarioTx.onRollback(action);
     }
 
     /**
@@ -241,12 +245,9 @@ public final class LocalBlocks {
             if (after != null) after.run();
             return;
         }
-        boolean quantum = quantumUpdate || com.servpp.service.transaction.ScenarioTx.mayTransferQuantum(service)
+        boolean quantum = quantumUpdate || mayTransfer(service, 0)
                 || QuantumInvocationBounds.hasLimits(bounds == null ? QuantumInvocationBounds.current() : bounds);
         boolean writes = com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(service) != null;
-        // Joining an open ScenarioTx block without a frame: its pending local quantum settles before an ordinary update.
-        var parent = com.servpp.service.transaction.ScenarioTx.current();
-        if (!quantum && (flags & ORDINARY_UPDATE) != 0 && parent != null && parent.mode() == mode) parent.settleLocalQuantum();
         openLocal(mode, true, () -> {
             try (LocalTx tx = writes ? LocalTx.forService(service) : quantumTx();
                  Quantum q = quantum ? quantum(tx, mode, resource == null ? new String[0] : new String[]{resource}) : null) {
@@ -422,15 +423,27 @@ public final class LocalBlocks {
         return update instanceof LocalTxBody || update instanceof com.servpp.service.repository.RepositoryWriteRuleProvider;
     }
 
+    /** Whether a hand-written caller's service can take part in a quantum transfer (read from the callee). */
+    private static boolean mayTransfer(Service service, int depth) {
+        if (service == null || depth > 8) return false;
+        if (service instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider metadata
+                && (!metadata.getQuantumAttributeIds().isEmpty() || metadata.hasQuantumTransfers())) return true;
+        if (service instanceof com.servpp.service.transaction.TransactionalService transactional
+                && transactional.getTransactionMode() == TransactionMode.QUANTUM) return true;
+        if (service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider delegate)
+            return mayTransfer(com.servpp.service.server.DefaultServiceContainer.getInstance()
+                    .getService(delegate.getLocalDelegateServiceName()), depth + 1);
+        return false;
+    }
+
     private static void openLocal(TransactionMode mode, boolean join, Runnable body) {
         if (mode == TransactionMode.LOCAL && planActive() && JdbcTransactionScope.currentConnections().size() > 1) {
             var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
             SourceTransactionBoundary.markRollbackOnly(failure);
             throw failure;
         }
-        var parent = com.servpp.service.transaction.ScenarioTx.current();
         Quantum open = FRAME.get();
-        if (join && (open != null && open.mode == mode || parent != null && parent.mode() == mode)) {
+        if (join && open != null && open.mode == mode) {
             try { body.run(); }
             catch (RuntimeException | Error failure) { SourceTransactionBoundary.markRollbackOnly(failure); throw failure; }
             return;
@@ -463,7 +476,7 @@ public final class LocalBlocks {
      * their positions into its context (carried on the LocalTx), {@link Quantum#commit} validates conservation and
      * settles the journal on the LocalTx's connection before the LocalTx commits; on failure the LocalTx reverses the
      * request data (rollback = reverse transfers, nothing pending) and {@link Quantum#fail} reverses the boundary.
-     * Inside an open frame (or an open LOCAL ScenarioTx block) it joins that context and leaves validation and
+     * Inside an open frame of its mode it joins that context and leaves validation and
      * settlement to it.
      */
     public static Quantum quantum(LocalTx tx, String resource) throws java.sql.SQLException {
@@ -480,13 +493,7 @@ public final class LocalBlocks {
         if (frame != null && frame.mode == mode) {
             for (String resource : resources) QuantumBoundaries.enlist(frame.context, resource, mode);
             tx.attachQuantum(frame.context);
-            return new Quantum(frame.context, frame, null, null, mode, null);
-        }
-        var parent = com.servpp.service.transaction.ScenarioTx.current();
-        if (parent != null && parent.mode() == mode) {
-            for (String resource : resources) QuantumBoundaries.enlist(parent.context(), resource, mode);
-            tx.attachQuantum(parent.context());
-            return new Quantum(parent.context(), null, parent, null, mode, null);
+            return new Quantum(frame.context, frame, null, mode, null);
         }
         return own(tx, mode, resources, false);
     }
@@ -522,7 +529,7 @@ public final class LocalBlocks {
         TransactionContext context = QuantumBoundaries.newContext(mode, resources);
         TransactionContext previousLast = LAST_CONTEXT.get();
         LAST_CONTEXT.set(context);
-        var own = new Quantum(context, null, null, journal, mode, frame);
+        var own = new Quantum(context, null, journal, mode, frame);
         if (nested) { own.nested = true; own.previousLast = previousLast; }
         FRAME.set(own);
         tx.attachQuantum(context);
@@ -532,9 +539,8 @@ public final class LocalBlocks {
     /** See {@link #quantum}. */
     public static final class Quantum implements AutoCloseable {
         private final TransactionContext context;
-        /** Joined frames: the frame or the ScenarioTx block that owns the context (both null: this frame owns it). */
+        /** Joined frames: the frame that owns the context (null: this frame owns it). */
         private final Quantum parentFrame;
-        private final com.servpp.service.transaction.ScenarioTx parentTx;
         private final LocalTx journal;
         private final TransactionMode mode;
         /** The frame of another mode this own frame was opened inside (restored when it pops). */
@@ -546,16 +552,15 @@ public final class LocalBlocks {
         private boolean nested;
         private TransactionContext previousLast;
 
-        private Quantum(TransactionContext context, Quantum parentFrame, com.servpp.service.transaction.ScenarioTx parentTx,
-                        LocalTx journal, TransactionMode mode, Quantum outer) {
-            this.context = context; this.parentFrame = parentFrame; this.parentTx = parentTx; this.journal = journal;
+        private Quantum(TransactionContext context, Quantum parentFrame, LocalTx journal, TransactionMode mode, Quantum outer) {
+            this.context = context; this.parentFrame = parentFrame; this.journal = journal;
             this.mode = mode; this.outer = outer;
-            boolean own = parentFrame == null && parentTx == null;
+            boolean own = parentFrame == null;
             this.tracked = own ? Collections.synchronizedList(new ArrayList<>()) : null;
             this.undo = own ? Collections.synchronizedList(new ArrayList<>()) : null;
         }
 
-        private boolean own() { return parentFrame == null && parentTx == null; }
+        private boolean own() { return parentFrame == null; }
 
         private Quantum root() { return parentFrame == null ? this : parentFrame.root(); }
 
@@ -564,8 +569,7 @@ public final class LocalBlocks {
         /** One update of the block, under its call-site bounds (null: the bounds in force). */
         public void call(Service service, int flags, List<QuantumInvocationBounds.Bound> bounds, Runnable body) {
             if ((flags & ORDINARY_UPDATE) != 0) {
-                if (parentTx != null) parentTx.settleLocalQuantum();
-                else QuantumBoundaries.settleLocal(context, root().tracked);
+                QuantumBoundaries.settleLocal(context, root().tracked);
             }
             List<QuantumInvocationBounds.Bound> callBounds = bounds == null ? QuantumInvocationBounds.current() : bounds;
             if (com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service)) {
@@ -594,8 +598,7 @@ public final class LocalBlocks {
 
         /** Settles pending local quantum, then whether prepared ordinary updates may be batched ({@link #parallel}). */
         boolean batchable() {
-            if (parentTx != null) parentTx.settleLocalQuantum();
-            else QuantumBoundaries.settleLocal(context, root().tracked);
+            QuantumBoundaries.settleLocal(context, root().tracked);
             return QuantumBoundaries.batchable(context);
         }
 
