@@ -46,6 +46,7 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | 028d7f33 | LocalTx e-d6 (10d75306): engine tests ported to the b2 generated forms; +15 tests, -32 deleted, each with a named replacement in 10d75306; no .spp changes | +0 |
 | 37020786 | test fix: SourceTransactionPropagationTest restores the quantum access adapter (leak made DeclaredTransactionGroupTest fail on the Mac after d6 changed test order) | 0 |
 | 0edd54c5 | ngr/community-xa-multids (7beeb1b9, A-452): Community XA/AT block over more than one data source is an error; +9 tests, no .spp changes; epyc gate (d6 + fix + xa) 20/0/3 incl. opex-replay 14 | +16 |
+| 97be86c2 | LocalTx b4 (22583c7d): QUANTUM-mode/NESTED quantum/checked-nested blocks on LocalTx, TCC fails clearly (Enterprise only), SAGA blocks as generated LocalTx stages; generated ScenarioTx emissions 0. Behaviour change: declared SAGA blocks without a transactions policy now fail with COMMITTED_STAGE_COMPENSATION_REQUIRED (UNKNOWN) instead of leaving earlier updates silently committed. Conflict: b4 deletes SourceTransactionPropagationTest (took the deletion; 37020786 fix goes with it). +11/-3 tests, removals ported to LocalBlocksStagedTest; no .spp changes; epyc gate 20/0/3 incl. opex-replay 14 | +41 |
 
 Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: TransactionParticipantProxy, QueryBindingServiceProxy, META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).
