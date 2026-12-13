@@ -13,23 +13,28 @@ public class LocalTxQuantumFrameEmitTest {
     private static SppDomain compile() throws Exception { return compile("", null); }
 
     private static SppDomain compile(String appExtra, String phy) throws Exception {
+        return compile("mode: LOCAL; resource: records;", appExtra, phy);
+    }
+
+    private static SppDomain compile(String transactions, String appExtra, String phy) throws Exception {
         var project = new SppProject();
         var source = Files.createTempFile("localtx-frame", ".spp");
         var app = Files.createTempFile("localtx-frame", ".app");
         var phyFile = Files.createTempFile("localtx-frame", ".phy");
         try {
             Files.writeString(source, "domain demo; Role Account { String code; quantum decimal available; quantum decimal reserved; decimal amount; } "
-                    + "atomic update save(Account account); "
+                    + "atomic update save(Account account); atomic update note(Account account); "
                     + "quantum update hold(Account account) { account.available -> account.reserved : account.amount; } "
                     + "Scenario plain(Account account) { transaction { save(account); } } "
                     + "Scenario moving(Account account) { transaction { hold(account); } } "
                     + "atomic calculate measure(Account account) { account.amount = account.amount + 1; } "
-                    + "Scenario reading(Account account) { transaction { measure(account); } }");
+                    + "Scenario reading(Account account) { transaction { measure(account); } } "
+                    + "Scenario mixed(Account account) { transaction { save(account); hold(account); note(account); } }");
             new SppCompiler(source.toFile(), project).compile();
             project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
-            Files.writeString(app, "domain demo; application demoapp { environment develop { deploy demo; transactions { mode: LOCAL; resource: records; } } } tables roles { table ACCOUNTS(Account) { primarykey(Account.code); } } "
+            Files.writeString(app, "domain demo; application demoapp { environment develop { deploy demo; transactions { " + transactions + " } } } tables roles { table ACCOUNTS(Account) { primarykey(Account.code); } } "
                     + "quantumStore ledgerStore { attribute Account.available; attribute Account.reserved; } "
-                    + "scope { local { persist account update keys (code) save; quantum resource(ledger, Account.available, Account.reserved) hold; } } " + appExtra);
+                    + "scope { local { persist account update keys (code) save; persist account update keys (code) note; quantum resource(ledger, Account.available, Account.reserved) hold; } } " + appExtra);
             new AppCompiler(app.toFile(), project).compile();
             if (phy != null) {
                 Files.writeString(phyFile, "domain demo; " + phy);
@@ -86,5 +91,18 @@ public class LocalTxQuantumFrameEmitTest {
         assertFalse(java, java.contains("LocalBlocks.quantum("));
         assertFalse(java, java.contains("LocalBlocks.Quantum "));
         assertFalse(java, java.contains("ScenarioTx.run("));
+    }
+
+    /**
+     * Was AutomaticTransactionUpdatesTest.quantumCompletesBeforeReadyOrdinaryUpdates: in a batching AT block the
+     * generator places the ready quantum update first, then batches the ordinary updates after it.
+     */
+    @Test public void batchingBlockRunsTheReadyQuantumUpdateBeforeTheBatch() throws Exception {
+        String java = java(compile("mode: AT; resource: records; ordinaryUpdates: PARALLEL;", "", null), "Mixed");
+        assertTrue(java, java.contains("com.servpp.service.ngr.LocalTx "));
+        assertFalse(java, java.contains("ScenarioTx."));
+        int quantum = java.indexOf("hold.$body("), batch = java.indexOf("LocalBlocks.parallel(");
+        assertTrue(java, quantum >= 0 && batch > quantum);
+        assertTrue(java, java.indexOf("save.$body(") > batch && java.indexOf("note.$body(") > batch);
     }
 }
