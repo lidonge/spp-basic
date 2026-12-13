@@ -652,6 +652,11 @@ public class SppService extends SppClass{
                 && QuantumEmit.hostedPushGroup(this) == null;
     }
 
+    /** Marks the handler interface so the runtime checks the callee's PHY backend at install (local JDBC only). */
+    public String getLocalTxBodyMarker() {
+        return hasLocalTxBody() ? ", com.servpp.service.ngr.LocalTxBody" : "";
+    }
+
     /** A writing update runs on the caller's LocalTx: $body(tx, ...); hand-written implementations join it through the interface method. */
     public String getLocalTxBodyDeclaration() {
         if (!hasLocalTxBody()) return "";

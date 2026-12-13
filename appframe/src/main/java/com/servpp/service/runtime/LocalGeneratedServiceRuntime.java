@@ -979,6 +979,7 @@ public class LocalGeneratedServiceRuntime {
         applyCatalogRepositoryAdapters(physicalRuntimeCatalog);
         applyRequestIdempotencyAdapter(physicalRuntimeCatalog.configuration());
         applyCatalogAppDdlSchemas();
+        requireLocalJdbcBackends();
         refreshFrameworkIdempotencyBypassServices();
         return physicalRuntimeCatalog;
     }
@@ -2079,6 +2080,10 @@ public class LocalGeneratedServiceRuntime {
     }
 
     private Service decoratePhysicalBackendParticipant(Service service) {
+        if (originalService(service) instanceof com.servpp.service.ngr.LocalTxBody) {
+            requireLocalJdbcBackend(service);
+            return service;
+        }
         if (!(service instanceof TransactionalService)
                 || (service instanceof ScopeMetadataProvider metadata && !metadata.requiresPhysicalBackendBinding())) {
             return service;
@@ -2090,6 +2095,30 @@ public class LocalGeneratedServiceRuntime {
             return new ChainedTransactionParticipant(
                     participant.getResourceId(), participant, physicalParticipant);
         });
+    }
+
+    /**
+     * A callee whose body runs on the caller's LocalTx has no participant protocol, so its PHY backend is checked once,
+     * at install: it must resolve to the local JDBC adapter (whose transaction hooks are empty). Any other adapter, or
+     * a binding that does not resolve, fails startup.
+     */
+    private void requireLocalJdbcBackend(Service service) {
+        resolveExecutablePhysicalBackend(service).ifPresent(resolved -> {
+            if (!(resolved.adapter() instanceof LocalJdbcPhysicalBackendAdapter)) {
+                PhysicalBackendAssignment assignment = resolved.assignment();
+                throw new IllegalStateException("Service " + service.getName()
+                        + " runs on the local JDBC transaction (LocalTx) but " + assignment.transactionKind() + " "
+                        + assignment.targetName() + " is bound to physical backend " + assignment.backendName()
+                        + " adapter " + assignment.adapterImplementationType()
+                        + "; only the localJdbc backend is supported for it.");
+            }
+        });
+    }
+
+    private void requireLocalJdbcBackends() {
+        for (Service service : registeredGeneratedServices) {
+            if (originalService(service) instanceof com.servpp.service.ngr.LocalTxBody) requireLocalJdbcBackend(service);
+        }
     }
 
     private Optional<PhysicalBackendTransactionParticipant.ResolvedBackend> resolveExecutablePhysicalBackend(
