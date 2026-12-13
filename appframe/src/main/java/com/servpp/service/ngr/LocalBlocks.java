@@ -191,6 +191,65 @@ public final class LocalBlocks {
         });
     }
 
+    /**
+     * One prepared ordinary update of a LocalTx block batched by {@link #parallel}: the callee and its arguments (the
+     * scheduler keeps updates of the same objects or stored rows apart), the business numbering to assign on the
+     * caller's thread first, and the emitted call of its {@code $body(tx, ...)}.
+     */
+    public record Update(Service service, Object[] arguments, Runnable prepare, Runnable body) { }
+
+    /**
+     * Consecutive prepared ordinary updates of a LocalTx block whose APP asks {@code ordinaryUpdates: PARALLEL}: the
+     * update scheduler runs disjoint ones concurrently and joins all of them before the block goes on (no fixed order;
+     * the block's LocalTx and frames are carried to each worker). With pending or settled local quantum in the block's
+     * quantum frame {@code q} they run one by one, in order. A failure of any update fails the block after all joined.
+     */
+    public static void parallel(Quantum q, Update... updates) {
+        if (q != null && !q.batchable()) {
+            for (Update update : updates) {
+                if (update.prepare() != null) update.prepare().run();
+                update.body().run();
+            }
+            return;
+        }
+        var work = new ArrayList<com.servpp.service.transaction.UpdateSchedulingProvider.Work>(updates.length);
+        for (Update update : updates)
+            work.add(new com.servpp.service.transaction.UpdateSchedulingProvider.Work(update.arguments(),
+                    update.prepare() == null ? () -> { } : update.prepare(), () -> bindWorker(update.body()), writtenRows(update)));
+        com.servpp.service.transaction.UpdateScheduling.executePrepared(work);
+    }
+
+    /** Stored rows the update writes, so a delete and a re-insert of the same row are never run concurrently. */
+    private static java.util.Set<String> writtenRows(Update update) {
+        if (update.service() instanceof com.servpp.service.repository.RepositoryWriteRuleProvider writer)
+            return writer.repositoryFootprint(update.arguments());
+        return java.util.Set.of();
+    }
+
+    /**
+     * Carries the request state of the caller's thread to a worker of {@link #parallel}: declared mode, invocation
+     * header, quantum stores, startup preparation, plan depth / quantum frame, JDBC connections and owners, transaction
+     * boundary, current objects, participant identity, example fault hooks and scheduled-service state.
+     */
+    public static Runnable bindWorker(Runnable action) {
+        var declared = com.servpp.service.transaction.DeclaredTransactionContext.currentMode();
+        var header = com.servpp.service.runtime.InvocationContext.current();
+        var stores = QuantumStores.current();
+        boolean initialization = com.servpp.service.runtime.DatabaseInitializationContext.isActive();
+        Runnable inherited = bindThreadState(() -> {
+            Runnable run = () -> com.servpp.service.transaction.DeclaredTransactionContext.execute(declared, () ->
+                    com.servpp.service.runtime.InvocationContext.with(header, () -> { action.run(); return null; }));
+            QuantumStores.with(stores, () -> {
+                if (initialization) com.servpp.service.runtime.DatabaseInitializationContext.execute(run); else run.run();
+            });
+        });
+        return JdbcTransactionScope.bindWorker(SourceTransactionBoundary.bind(
+                com.servpp.service.repository.CurrentObjectContext.bind(
+                com.servpp.service.runtime.ParticipantIdentity.bind(
+                com.servpp.service.runtime.ExampleServiceFaults.bind(com.servpp.service.runtime.ExampleJdbcFaults.bind(
+                com.servpp.service.runtime.ScheduledServices.bindWorker(inherited)))))));
+    }
+
     private static void openLocal(TransactionMode mode, Runnable body) {
         if (mode == TransactionMode.LOCAL && planActive() && JdbcTransactionScope.currentConnections().size() > 1) {
             var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
@@ -332,6 +391,13 @@ public final class LocalBlocks {
             if (service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider delegate)
                 track(com.servpp.service.server.DefaultServiceContainer.getInstance()
                         .getService(delegate.getLocalDelegateServiceName()), depth + 1);
+        }
+
+        /** Settles pending local quantum, then whether prepared ordinary updates may be batched ({@link #parallel}). */
+        boolean batchable() {
+            if (parentTx != null) parentTx.settleLocalQuantum();
+            else QuantumBoundaries.settleLocal(context, root().tracked);
+            return QuantumBoundaries.batchable(context);
         }
 
         /** Conservation, then the boundary settles (journal rows on the LocalTx's connection); the LocalTx commits next. */

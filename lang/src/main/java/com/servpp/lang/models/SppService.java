@@ -649,7 +649,18 @@ public class SppService extends SppClass{
     public boolean hasLocalTxBody() {
         // A hosted-push update keeps its entry: when bound, its body runs in QService without argument snapshots.
         return hasPersistenceRules() || "ATOMIC_UPDATE".equals(getGeneratedServiceKindLiteral()) && QuantumEmit.straight(this)
-                && QuantumEmit.hostedPushGroup(this) == null || localTxDelegate();
+                && QuantumEmit.hostedPushGroup(this) == null || localTxDelegate() || memoryUpdate();
+    }
+
+    /**
+     * An update that writes no repository and moves no quantum (e.g. an implicit update of a role without an APP
+     * scope): its body runs on the caller's LocalTx too, which only holds the restore of its arguments (NGR LocalTx b2).
+     * Called through its interface it runs as before (no LocalTx; its default argument participant inside a block).
+     */
+    public boolean memoryUpdate() {
+        return "ATOMIC_UPDATE".equals(getGeneratedServiceKindLiteral()) && !hasPersistenceRules() && localServiceBinding == null
+                && !isDeclaredQuantumService() && getQuantumServiceAttributes().isEmpty() && !quantumParticipantGraph
+                && QuantumEmit.hostedPushGroup(this) == null && !hasObjectSnapshotRules();
     }
 
     /**

@@ -17,7 +17,9 @@ public class DeclaredTransactionModeTest {
             var save = (SppService) domain.getSppClass("Save");
             String generated = save.getScenarioBodyJava() + save.getTransactionPlanMembers();
             assertTrue(generated, generated.contains("TransactionMode." + mode.toUpperCase(java.util.Locale.ROOT)));
-            assertTrue(generated, generated.contains("TransactionPropagation.REQUIRED"));
+            // A REQUIRED block runs on a LocalTx (AT, QUANTUM), else on a REQUIRED plan.
+            assertTrue(generated, generated.contains("TransactionPropagation.REQUIRED") || generated.contains("LocalBlocks.localBlock("));
+            assertTrue(mode + generated, !mode.equals("tcc") && !mode.equals("saga") || !generated.contains("LocalBlocks.local"));
         }
     }
 

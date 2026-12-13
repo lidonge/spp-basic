@@ -36,6 +36,9 @@ public class ScenarioFailureGenerationTest {
                     final String name;Action(String name){this.name=name;}
                     public String getName(){return name;}public Object execute(Object... args){return null;}
                     public void write(Values values){events.add("write");writes++;throw original;}
+                    // The generated block runs the update on its LocalTx (NGR): the restore runs if it fails.
+                    public void $body(com.servpp.service.ngr.LocalTx tx, Values values){events.add(name+" begin");int before=writes;
+                        tx.onRollback(()->{events.add(name+" rollback");writes=before;if(rollbackFails)throw secondary;});write(values);}
                     public TransactionParticipant getTransactionParticipant(){return new TransactionParticipant(){
                         int before;
                         public String getResourceId(){return name;}

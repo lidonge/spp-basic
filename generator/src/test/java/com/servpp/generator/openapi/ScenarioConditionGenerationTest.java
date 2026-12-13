@@ -51,6 +51,10 @@ public class ScenarioConditionGenerationTest {
                         public void pending(Values v) { events.add("pending"); }
                         public void rejected(Values v) { events.add("rejected"); }
                         public void write(Values v) { events.add("write"); if(v.fail)throw new IllegalStateException("injected"); }
+                        // The generated block runs the update on its LocalTx (NGR): the restore runs if it fails.
+                        public void $body(com.servpp.service.ngr.LocalTx tx, Values v) {
+                            events.add("begin"); tx.beforeCommit(() -> events.add("commit")); tx.onRollback(() -> events.add("rollback")); write(v);
+                        }
                         public TransactionParticipant getTransactionParticipant() {
                             return new TransactionParticipant() {
                                 public String getResourceId() { return name; }

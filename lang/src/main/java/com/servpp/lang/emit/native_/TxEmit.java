@@ -185,13 +185,16 @@ public final class TxEmit {
             if (statements != null)
                 for (int index = 0; index < statements.size(); ) {
                     var statement = statements.get(index);
-                    if (statement instanceof SppServiceCall call && LOCAL_BLOCK.get() == null && TxEmit.insideParallelTransaction(self, statement) && TxEmit.preparedOrdinaryUpdate(self, call)) {
+                    if (statement instanceof SppServiceCall call && TxEmit.insideParallelTransaction(self, statement) && TxEmit.preparedOrdinaryUpdate(self, call)) {
                         var batch = new ArrayList<SppServiceCall>();
                         while (index < statements.size() && statements.get(index) instanceof SppServiceCall next && TxEmit.preparedOrdinaryUpdate(self, next)) {
                             batch.add(next);
                             index++;
                         }
-                        if (batch.size() > 1) {
+                        LocalBlock local = LOCAL_BLOCK.get();
+                        if (batch.size() > 1 && local != null)
+                            appendLocalParallel(self, java, batch, indent + 4, local.tx(), local.q(), local.resource(), local.mode());
+                        else if (batch.size() > 1) {
                             TxEmit.indent(self, java, indent + 4).append(TX).append(".updateParallel(\n");
                             for (int member = 0; member < batch.size(); member++) {
                                 if (member > 0)
@@ -961,10 +964,10 @@ public final class TxEmit {
             mode = modes.isEmpty() ? "AT" : modes.iterator().next();
             if (block.isParallelOrdinaryUpdates() && !"LOCAL".equals(mode)) entries = quantumFirst(self, entries);
             // AT / XA / QUANTUM blocks of the Community build are local JDBC transactions as well (A-433: a LocalTx
-            // body bound to another PHY adapter fails at install); their prepared-update batching keeps ScenarioTx.
-            boolean localTx = "LOCAL".equals(mode) || LOCAL_TX_MODES.contains(mode) && !block.isParallelOrdinaryUpdates();
+            // body bound to another PHY adapter fails at install); prepared-update batching is LocalBlocks.parallel.
+            boolean localTx = "LOCAL".equals(mode) || LOCAL_TX_MODES.contains(mode);
             if (localTx && !checks && plainLocal(self, block, entries, mode)) {
-                appendLocalPlan(self, java, top, entries, indent, mode, true);
+                appendLocalPlan(self, java, top, entries, indent, mode, true, block.isParallelOrdinaryUpdates());
                 return;
             }
             List<SppServiceCall> localUpdates = localTx ? localBlockUpdates(self, block, top, entries, checks, mode) : null;
@@ -983,7 +986,7 @@ public final class TxEmit {
             // A declared block of an app without a transactions policy: the same LocalTx forms, outside a source plan.
             boolean localTx = "LOCAL".equals(mode) || LOCAL_TX_MODES.contains(mode);
             if (localTx && !checks && plainLocal(self, block, entries, mode)) {
-                appendLocalPlan(self, java, top, entries, indent, mode, false);
+                appendLocalPlan(self, java, top, entries, indent, mode, false, false);
                 return;
             }
             List<SppServiceCall> localUpdates = localTx ? localBlockUpdates(self, block, top, entries, checks, mode) : null;
@@ -1119,7 +1122,7 @@ public final class TxEmit {
      */
     static List<SppServiceCall> localBlockUpdates(SppService self, TransactionBlock block, List<IServiceBodyStatement> top,
                                                   List<TxEntry> entries, boolean checks, String mode) {
-        if (!"REQUIRED".equals(block.getPropagation()) || block.isParallelOrdinaryUpdates() || !self.getTechnicalBindings().isEmpty())
+        if (!"REQUIRED".equals(block.getPropagation()) || !self.getTechnicalBindings().isEmpty())
             return null;
         List<SppServiceCall> updates = new ArrayList<>(), reads = new ArrayList<>();
         if (checks) {
@@ -1133,7 +1136,7 @@ public final class TxEmit {
                 updates.add(call);
             } else if (entry.joinedChecks()) {
                 var nested = (TransactionBlock) entry.statement();
-                if (nested.isParallelOrdinaryUpdates() || !localStatements(self, self.transactionStatementsInSourceOrder(nested), updates, reads, mode)) return null;
+                if (!localStatements(self, self.transactionStatementsInSourceOrder(nested), updates, reads, mode)) return null;
             } else if (!localStatements(self, List.of(entry.statement()), updates, reads, mode)) return null;
         }
         if (updates.isEmpty()) return null;
@@ -1192,11 +1195,16 @@ public final class TxEmit {
         String resource = updates.get(0).getCallee().getTransactionResourceIdLiteral();
         LOCAL_BLOCK.set(new LocalBlock(tx, quantum ? q : null, resource, mode));
         try {
+            boolean parallel = plan && entries.stream().anyMatch(entry -> entry.statement() != null && insideParallelTransaction(self, entry.statement()));
             if (checks) appendOpaque(self, java, null, top, indent + 12);
-            else for (var entry : entries) {
-                if (!entry.opaque()) appendLocalCall(self, java, entry.call(), indent + 12, tx, quantum ? q : null, true, resource, mode);
-                else if (entry.joinedChecks()) appendOpaque(self, java, null, self.transactionStatementsInSourceOrder((TransactionBlock) entry.statement()), indent + 12);
-                else appendOpaque(self, java, entry.statement(), null, indent + 12);
+            else for (int index = 0; index < entries.size();) {
+                var entry = entries.get(index);
+                if (!entry.opaque()) index = appendLocalEntries(self, java, entries, index, indent + 12, tx, quantum ? q : null, resource, mode, parallel);
+                else {
+                    if (entry.joinedChecks()) appendOpaque(self, java, null, self.transactionStatementsInSourceOrder((TransactionBlock) entry.statement()), indent + 12);
+                    else appendOpaque(self, java, entry.statement(), null, indent + 12);
+                    index++;
+                }
             }
         } finally {
             if (previous == null) LOCAL_BLOCK.remove(); else LOCAL_BLOCK.set(previous);
@@ -1279,7 +1287,7 @@ public final class TxEmit {
         return false;
     }
 
-    static void appendLocalPlan(SppService self, StringBuilder java, List<IServiceBodyStatement> top, List<TxEntry> entries, int indent, String mode, boolean plan) {
+    static void appendLocalPlan(SppService self, StringBuilder java, List<IServiceBodyStatement> top, List<TxEntry> entries, int indent, String mode, boolean plan, boolean parallel) {
         List<String> objects = new ArrayList<>();
         for (var statement : top) objects.addAll(entryObjects(self, statement));
         String tx = TxEmit.failureVariable(self, "$sppTx");
@@ -1297,7 +1305,8 @@ public final class TxEmit {
         List<SppService> updates = entries.stream().filter(entry -> !plainRead(self, entry.call())).map(entry -> entry.call().getCallee()).toList();
         openLocalBlock(self, java, objects, tx, q, boundary, quantum, updates, indent, mode, plan);
         String resource = "LOCAL".equals(mode) ? null : first.getTransactionResourceIdLiteral();
-        for (var entry : entries) appendLocalCall(self, java, entry.call(), indent + 12, tx, quantum ? q : null, true, resource, mode);
+        for (int index = 0; index < entries.size();)
+            index = appendLocalEntries(self, java, entries, index, indent + 12, tx, quantum ? q : null, resource, mode, plan && parallel);
         TxEmit.indent(self, java, indent + 12).append("com.servpp.service.transaction.SourceTransactionBoundary.assertCommittable();\n");
         if (quantum) TxEmit.indent(self, java, indent + 12).append(q).append(".commit();\n");
         TxEmit.indent(self, java, indent + 12).append(tx).append(".commit();\n");
@@ -1305,6 +1314,57 @@ public final class TxEmit {
                 .append(tx).append(".fail($sppFailure); ").append(quantum ? q + ".fail($sppFailure); " : "").append("throw $sppFailure; }\n");
         TxEmit.indent(self, java, indent + 4).append("} catch (java.sql.SQLException $sppSql) { throw new IllegalStateException(\"Cannot execute repository transaction\", $sppSql); }\n");
         TxEmit.indent(self, java, indent).append("});\n");
+    }
+
+    /**
+     * The call entry at {@code index} of a LocalTx block, or with {@code parallel} (APP {@code ordinaryUpdates:
+     * PARALLEL} on a source block) the run of consecutive prepared ordinary updates starting there as one
+     * {@link com.servpp.service.ngr.LocalBlocks#parallel} batch. Returns the index after what was emitted.
+     */
+    static int appendLocalEntries(SppService self, StringBuilder java, List<TxEntry> entries, int index, int indent, String tx, String q,
+                                  String resource, String mode, boolean parallel) {
+        List<SppServiceCall> batch = new ArrayList<>();
+        if (parallel)
+            for (int next = index; next < entries.size() && !entries.get(next).opaque() && preparedOrdinaryUpdate(self, entries.get(next).call()); next++)
+                batch.add(entries.get(next).call());
+        if (batch.size() < 2) {
+            appendLocalCall(self, java, entries.get(index).call(), indent, tx, q, true, resource, mode);
+            return index + 1;
+        }
+        appendLocalParallel(self, java, batch, indent, tx, q, resource, mode);
+        return index + batch.size();
+    }
+
+    /**
+     * Consecutive prepared ordinary updates of a LocalTx block batched by the update scheduler: each runs its
+     * {@code $body(tx, ...)} on a worker (business numbers assigned first, on the caller's thread); all of them finish
+     * before the block goes on, in no fixed order.
+     */
+    static void appendLocalParallel(SppService self, StringBuilder java, List<SppServiceCall> batch, int indent, String tx, String q,
+                                    String resource, String mode) {
+        TxEmit.indent(self, java, indent).append(LB).append(".parallel(").append(q == null ? "null" : q);
+        for (var call : batch) {
+            var callee = call.getCallee();
+            String numbers = numbering(self, call);
+            java.append(",\n");
+            TxEmit.indent(self, java, indent + 4).append("new ").append(LB).append(".Update(").append(callee.getFuncName())
+                    .append(", new Object[]{ ").append(joinScenarioArguments(self, call)).append(" }, ")
+                    .append(numbers.isEmpty() ? "null" : "() -> {" + numbers + " }").append(", () -> {\n");
+            appendLocalCall(self, java, call, indent + 8, tx, q, false, resource, mode);
+            TxEmit.indent(self, java, indent + 4).append("})");
+        }
+        java.append(");\n");
+    }
+
+    /** The business numbers a prepared update's arguments draw before it runs (statements on one line). */
+    static String numbering(SppService self, SppServiceCall call) {
+        var callee = call.getCallee();
+        var numbers = new StringBuilder();
+        if (preparedOrdinaryUpdate(self, call) && callee.getScopeItem() != null)
+            for (var number : callee.getScopeItem().getBusinessNumbers())
+                numbers.append(" com.servpp.service.runtime.BusinessNumbering.assign(").append(call.getSppParameterList().get(number.target().argumentIndex()).getNameCall())
+                        .append(", \"").append(number.target().getObjectIdPath()).append("\", \"").append(number.prefix()).append("\");");
+        return numbers.toString();
     }
 
     /**

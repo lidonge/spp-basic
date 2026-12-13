@@ -7,7 +7,7 @@ public final class SourceTransactionBoundary {
     private static final ThreadLocal<Frame> CURRENT = new ThreadLocal<>();
     private SourceTransactionBoundary() { }
     private static final class Frame { volatile Throwable rollbackCause; }
-    static Runnable bind(Runnable action) {
+    public static Runnable bind(Runnable action) {
         var captured = CURRENT.get();
         return () -> {
             var previous = CURRENT.get();

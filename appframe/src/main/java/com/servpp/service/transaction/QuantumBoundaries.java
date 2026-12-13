@@ -73,6 +73,14 @@ public final class QuantumBoundaries {
     }
 
     /** Settles pending local quantum on the JDBC journal before an ordinary update of a LOCAL block. */
+    /**
+     * Whether prepared ordinary updates of a block may be batched by the update scheduler: no quantum record settled
+     * in the block and no created position pending (else they run one by one, as the old engine did).
+     */
+    public static boolean batchable(TransactionContext context) {
+        return context.settledQuantumRecords() == 0 && !CreatedQuantumPositions.hasPending(context);
+    }
+
     public static void settleLocal(TransactionContext context, Collection<Service> tracked) {
         if (CreatedQuantumPositions.hasPending(context)) return;
         var adapter = manager().getQuantumAccessAdapter();
