@@ -22,6 +22,8 @@ public final class JdbcTransactionScope {
     }
 
     private static final ThreadLocal<Map<DataSource, Connection>> CURRENT = new ThreadLocal<>();
+    /** The owning {@link LocalTx} of each bound connection it published (joined boundaries hand restores to it). */
+    private static final ThreadLocal<Map<DataSource, LocalTx>> OWNERS = new ThreadLocal<>();
     private static final ThreadLocal<java.util.Set<Connection>> NESTED_RESOURCES = new ThreadLocal<>();
     private static void requireNestedResource(Connection connection) {
         var resources = NESTED_RESOURCES.get();
@@ -32,18 +34,21 @@ public final class JdbcTransactionScope {
     /** A borrowed connection is never committed by a worker; JDBC access shares one owner lock. */
     public static Runnable bindWorker(Runnable action) {
         var shared = CURRENT.get();
+        var owners = OWNERS.get();
         var nested = NESTED_RESOURCES.get();
         var followups = AFTER_COMMIT.get();
         return () -> {
             Runnable bound = () -> {
                 var previous = CURRENT.get(); var previousNested = NESTED_RESOURCES.get();
-                var previousFollowups = AFTER_COMMIT.get();
+                var previousFollowups = AFTER_COMMIT.get(); var previousOwners = OWNERS.get();
                 if (shared == null) CURRENT.remove(); else CURRENT.set(shared);
+                if (owners == null) OWNERS.remove(); else OWNERS.set(owners);
                 if (nested == null) NESTED_RESOURCES.remove(); else NESTED_RESOURCES.set(nested);
                 AFTER_COMMIT.set(followups);
                 try { action.run(); }
                 finally {
                     if (previous == null) CURRENT.remove(); else CURRENT.set(previous);
+                    if (previousOwners == null) OWNERS.remove(); else OWNERS.set(previousOwners);
                     if (previousNested == null) NESTED_RESOURCES.remove(); else NESTED_RESOURCES.set(previousNested);
                     AFTER_COMMIT.set(previousFollowups);
                 }
@@ -72,11 +77,13 @@ public final class JdbcTransactionScope {
 
     public static void suspend(Runnable action) {
         Map<DataSource, Connection> previous = CURRENT.get();
+        var owners = OWNERS.get();
         var resources = NESTED_RESOURCES.get();
-        CURRENT.remove(); NESTED_RESOURCES.remove();
+        CURRENT.remove(); OWNERS.remove(); NESTED_RESOURCES.remove();
         try { action.run(); }
         finally {
             if (previous == null) CURRENT.remove(); else CURRENT.set(previous);
+            if (owners == null) OWNERS.remove(); else OWNERS.set(owners);
             if (resources == null) NESTED_RESOURCES.remove(); else NESTED_RESOURCES.set(resources);
         }
     }
@@ -84,6 +91,7 @@ public final class JdbcTransactionScope {
     /** All resources must already belong to the enclosing JDBC boundary. */
     public static void withSavepoints(Runnable action) {
         var baselines = com.servpp.service.repository.RepositoryParticipantSnapshots.checkpoint();
+        var restores = LocalTx.mark();
         Map<Connection, java.sql.Savepoint> points = new IdentityHashMap<>();
         Map<Connection,Integer> callbacks = new IdentityHashMap<>();
         for (var entry : AFTER_COMMIT.get().entrySet()) callbacks.put(entry.getKey(),entry.getValue().size());
@@ -96,6 +104,7 @@ public final class JdbcTransactionScope {
             action.run();
         } catch (SQLException | RuntimeException | Error failure) {
             primary = failure;
+            restores.rewind(failure);
             com.servpp.service.repository.RepositoryParticipantSnapshots.restore(baselines);
             AFTER_COMMIT.get().forEach((connection,actions) -> {
                 int retained = callbacks.getOrDefault(connection,0);
@@ -173,16 +182,36 @@ public final class JdbcTransactionScope {
     }
 
     /** Publishes the connection a {@link LocalTx} owns as this thread's connection of {@code dataSource}. */
-    public static void bind(DataSource dataSource, Connection connection) {
+    public static void bind(DataSource dataSource, LocalTx owner) {
         Map<DataSource, Connection> scope = CURRENT.get();
         if (scope == null) { scope = new IdentityHashMap<>(); CURRENT.set(scope); }
-        scope.put(dataSource, connection);
+        scope.put(dataSource, owner.connection());
+        Map<DataSource, LocalTx> owners = OWNERS.get();
+        if (owners == null) { owners = new IdentityHashMap<>(); OWNERS.set(owners); }
+        owners.put(dataSource, owner);
+    }
+
+    /** The {@link LocalTx} that owns this thread's connection of {@code dataSource} (null: none, or caller-owned). */
+    public static LocalTx currentOwner(DataSource dataSource) {
+        Map<DataSource, LocalTx> owners = OWNERS.get();
+        return owners == null ? null : owners.get(dataSource);
+    }
+
+    /** The distinct owning boundaries this thread holds. */
+    public static java.util.List<LocalTx> currentOwners() {
+        Map<DataSource, LocalTx> owners = OWNERS.get();
+        if (owners == null) return java.util.List.of();
+        var unique = java.util.Collections.newSetFromMap(new IdentityHashMap<LocalTx, Boolean>());
+        unique.addAll(owners.values());
+        return java.util.List.copyOf(unique);
     }
 
     /** Withdraws it again; returns the follow-ups registered on it (run by the owner only after a commit). */
     public static java.util.List<Runnable> unbind(DataSource dataSource, Connection connection) {
         Map<DataSource, Connection> scope = CURRENT.get();
         if (scope != null) { scope.remove(dataSource); if (scope.isEmpty()) CURRENT.remove(); }
+        Map<DataSource, LocalTx> owners = OWNERS.get();
+        if (owners != null) { owners.remove(dataSource); if (owners.isEmpty()) OWNERS.remove(); }
         var followUps = AFTER_COMMIT.get().remove(connection);
         if (AFTER_COMMIT.get().isEmpty()) AFTER_COMMIT.remove();
         return followUps;
