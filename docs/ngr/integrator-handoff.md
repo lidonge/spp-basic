@@ -43,6 +43,9 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | 1533665f | LocalTx P0 + b1 + c1 (9ac7091b): APP scope snapshot rules written by the generated $body (ScopeSnapshotWritesTest); AT/XA/QUANTUM and unplanned blocks on LocalTx (LocalTx.alongside); spptest atomic updates + scheduled services on LocalTx; 12 files +654/-77, no .spp changes, +4 tests, none deleted; epyc gate 20/0/3 incl. opex-replay 14 | +306 |
 | c24bfc1f | LocalTx b2 (d37c0c07): generated LocalBlocks.parallel for prepared-update batching; staged mixed-mode blocks as generated LocalTx stages; REQUIRES_NEW/NESTED and nested independent blocks on LocalTx; 18 files +739/-53, no .spp changes, +13 tests, none deleted; epyc gate 20/0/3 incl. opex-replay 14 | +167 |
 | d3903924 | LocalTx b2/b3/c2 (746d3624): hosted-push quantum updates, schedules and constraints on LocalTx; read-only, quantum-read and technical-bound blocks on LocalTx; hand-written single updates join an open block; 8 files +201/-39, no .spp changes, +3 tests, none deleted; epyc gate 20/0/3 incl. opex-replay 14 | +55 |
+| 028d7f33 | LocalTx e-d6 (10d75306): engine tests ported to the b2 generated forms; +15 tests, -32 deleted, each with a named replacement in 10d75306; no .spp changes | +0 |
+| 37020786 | test fix: SourceTransactionPropagationTest restores the quantum access adapter (leak made DeclaredTransactionGroupTest fail on the Mac after d6 changed test order) | 0 |
+| 0edd54c5 | ngr/community-xa-multids (7beeb1b9, A-452): Community XA/AT block over more than one data source is an error; +9 tests, no .spp changes; epyc gate (d6 + fix + xa) 20/0/3 incl. opex-replay 14 | +16 |
 
 Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: TransactionParticipantProxy, QueryBindingServiceProxy, META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).
