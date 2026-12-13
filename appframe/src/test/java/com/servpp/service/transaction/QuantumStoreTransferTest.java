@@ -120,6 +120,23 @@ public class QuantumStoreTransferTest {
         assertEquals(0, stores.getQuantumJournalStore().findByTransactionId(context.getId()).size());
     }
 
+    /**
+     * A transfer always has two endpoints: the compiler rejects a quantum resource with fewer than two quantum
+     * attributes (lang AppSemanticsTest "must declare at least two distinct quantum attributes"), and the emitted
+     * {@code $q.conserve()} rejects a group that booked only one position, restoring the request object.
+     */
+    @Test
+    public void oneSidedTransferIsRejectedAndRestoresTheRequestObject() {
+        QuantumStores stores = new QuantumStores();
+        Balance source = new Balance(100);
+        IllegalStateException error = assertThrows(IllegalStateException.class,
+                () -> transfer(stores, new Leg("source.amount", source, -30)));
+        assertEquals("quantum group transfer must contain at least two quantum attributes", error.getMessage());
+        assertEquals(100, source.value());
+        TransactionContext context = QuantumStores.lastContext();
+        assertEquals(0, stores.getQuantumJournalStore().findByTransactionId(context.getId()).size());
+    }
+
     @Test
     public void sagaLogRecorderCapturesTheLastBoundary() {
         InMemorySagaLogStore log = new InMemorySagaLogStore();

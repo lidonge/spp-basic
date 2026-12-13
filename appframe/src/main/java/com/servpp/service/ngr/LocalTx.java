@@ -190,8 +190,10 @@ public final class LocalTx implements AutoCloseable {
         for (int i = restores.size() - 1; i >= 0; i--) {
             try { restores.get(i).run(); }
             catch (RuntimeException | Error restoreFailure) {
-                if (cause != null) { if (restoreFailure != cause) cause.addSuppressed(restoreFailure); }
-                else throw restoreFailure;
+                if (cause == null) throw restoreFailure;
+                // Request objects may now hold values the database never committed: the outcome is not a clean rollback.
+                TransactionOutcomes.record(cause, Outcome.UNKNOWN);
+                if (restoreFailure != cause) cause.addSuppressed(restoreFailure);
             }
         }
     }
