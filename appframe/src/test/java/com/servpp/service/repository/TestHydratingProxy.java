@@ -21,7 +21,6 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import com.servpp.service.repository.RepositoryHydratingServiceProxy.*;
 
-import com.servpp.service.DelegatingService;
 import com.servpp.service.Service;
 import com.servpp.service.runtime.LocalDomainServices;
 import com.servpp.service.runtime.ScopeMetadataProvider;
@@ -45,7 +44,6 @@ public final class TestHydratingProxy {
                                    List<HydrationRule> rules, RoleIdentityResolver roleIdentityResolver) {
         Set<Class<?>> interfaces = collectInterfaces(delegate.getClass());
         interfaces.add(Service.class);
-        interfaces.add(DelegatingService.class);
         List<String> serviceParameterNames = delegate instanceof ScopeMetadataProvider provider
                 ? provider.getServiceParameterNames()
                 : List.of();
@@ -83,9 +81,6 @@ public final class TestHydratingProxy {
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
             if (method.getDeclaringClass() == Object.class) {
                 return invokeObject(proxy, method, args);
-            }
-            if ("getDelegateService".equals(method.getName()) && method.getParameterCount() == 0) {
-                return delegate;
             }
             var provider = ExecutionTrace.active() ? TraceSite.provider(delegate) : null;
             if (provider != null && (method.getName().equals("execute") || ruleFor(method) != null)) {
@@ -152,7 +147,7 @@ public final class TestHydratingProxy {
             if (request == null || serviceParameterNames == null || serviceParameterNames.isEmpty()) {
                 return invokeDelegate(method, args);
             }
-            if (com.servpp.service.runtime.GeneratedServiceEntry.originalService(delegate) instanceof com.servpp.service.ngr.RoleAttaching roles) roles.sppAttachRoles(request);
+            if (delegate instanceof com.servpp.service.ngr.RoleAttaching roles) roles.sppAttachRoles(request);
             Object[] businessArgs = businessArguments(request);
             List<ResponseWrite> responseWrites = new ArrayList<>();
             for (HydrationRule declaration : rules) {

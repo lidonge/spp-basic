@@ -1,6 +1,5 @@
 package com.servpp.service.trace;
 
-import com.servpp.service.DelegatingService;
 import com.servpp.service.Service;
 import com.servpp.service.runtime.GeneratedServiceKind;
 import java.util.Base64;
@@ -19,11 +18,6 @@ public record TraceSite(String name, GeneratedServiceKind kind, String source, L
     }
 
     public static Provider provider(Service service) {
-        while (service instanceof DelegatingService wrapper) {
-            Service next = wrapper.getDelegateService();
-            if (next == null || next == service) break;
-            service = next;
-        }
         return service instanceof Provider value ? value : null;
     }
 

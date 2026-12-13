@@ -24,7 +24,6 @@ import javax.sql.DataSource;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import static com.servpp.service.runtime.GeneratedServiceEntry.originalService;
 import com.servpp.service.Service;
 import com.servpp.service.idempotency.BusinessIdempotencyManager;
 import com.servpp.service.idempotency.JdbcBusinessIdempotencyStore;
@@ -2017,7 +2016,7 @@ public class LocalGeneratedServiceRuntime {
 
     /** Install-time check of a generated service (A-433): a LocalTx body needs the local JDBC backend. */
     private void checkInstalledService(Service service) {
-        if (originalService(service) instanceof com.servpp.service.ngr.LocalTxBody) requireLocalJdbcBackend(service);
+        if (service instanceof com.servpp.service.ngr.LocalTxBody) requireLocalJdbcBackend(service);
     }
 
     /**
@@ -2040,7 +2039,7 @@ public class LocalGeneratedServiceRuntime {
 
     private void requireLocalJdbcBackends() {
         for (Service service : registeredGeneratedServices) {
-            if (originalService(service) instanceof com.servpp.service.ngr.LocalTxBody) requireLocalJdbcBackend(service);
+            if (service instanceof com.servpp.service.ngr.LocalTxBody) requireLocalJdbcBackend(service);
         }
     }
 
@@ -2938,7 +2937,7 @@ public class LocalGeneratedServiceRuntime {
     }
 
     private void rememberGeneratedServiceWithoutRefresh(Service service) {
-        if (originalService(service) instanceof com.servpp.service.repository.TableRegistry.Provider provider) useTables(provider.sppTables());
+        if (service instanceof com.servpp.service.repository.TableRegistry.Provider provider) useTables(provider.sppTables());
         registeredGeneratedServices.removeIf(item -> item.getName().equals(service.getName()));
         registeredGeneratedServices.add(service);
         registeredServicesVersion++;
@@ -2950,7 +2949,7 @@ public class LocalGeneratedServiceRuntime {
     }
 
     private GeneratedServiceMetadata describeGeneratedServiceInstalled(Service service) {
-        Service original = originalService(service);
+        Service original = service;
         TransactionalService transactional = service instanceof TransactionalService value ? value : null;
         ObjectSnapshotRuleProvider objectSnapshotRuleProvider =
                 service instanceof ObjectSnapshotRuleProvider value ? value : null;
@@ -3052,7 +3051,7 @@ public class LocalGeneratedServiceRuntime {
         if (service == null) {
             throw new IllegalStateException("Generated S++ service is not registered: " + serviceName);
         }
-        if (originalService(service) instanceof com.servpp.service.ngr.RoleAttaching roles) roles.sppAttachRoles(request);
+        if (service instanceof com.servpp.service.ngr.RoleAttaching roles) roles.sppAttachRoles(request);
 
         return GeneratedServiceEntry.dispatch(service, () -> CurrentObjectContext.withObjects(new Object[] { request }, () -> service.execute(request)));
     }

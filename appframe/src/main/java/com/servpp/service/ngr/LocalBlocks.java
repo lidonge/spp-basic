@@ -142,7 +142,7 @@ public final class LocalBlocks {
     }
 
     private static Object[] roleAttached(Service service, Object[] arguments) {
-        if (com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof RoleAttaching roles)
+        if (service instanceof RoleAttaching roles)
             for (Object argument : arguments) roles.sppAttachRoles(argument);
         return arguments;
     }
@@ -235,7 +235,7 @@ public final class LocalBlocks {
                 && kind.getGeneratedServiceKind() == com.servpp.service.runtime.GeneratedServiceKind.ATOMIC_UPDATE;
         int flags = quantumUpdate ? QUANTUM_UPDATE : ids || !update ? 0 : ORDINARY_UPDATE;
         Runnable restore = arguments == null || arguments.length == 0
-                || com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof LocalTxBody
+                || service instanceof LocalTxBody
                 ? null : ArgumentRestore.capture(arguments);
         Quantum open = FRAME.get();
         if (open != null && open.mode == mode) {

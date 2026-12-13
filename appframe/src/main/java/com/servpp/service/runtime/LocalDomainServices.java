@@ -358,7 +358,7 @@ public final class LocalDomainServices {
                 return;
             }
             if (tx != null) {
-                try (var ignored = GeneratedServiceEntry.hydration(query)) { ((com.servpp.service.ngr.LocalTxBody) GeneratedServiceEntry.originalService(service)).$bodyOf(tx, projected); }
+                try (var ignored = GeneratedServiceEntry.hydration(query)) { ((com.servpp.service.ngr.LocalTxBody) service).$bodyOf(tx, projected); }
                 return;
             }
             try (var ignored = GeneratedServiceEntry.hydration(query)) { call.$call(projected); }
@@ -373,7 +373,7 @@ public final class LocalDomainServices {
         for (int index = 0; index < participants.length; index++) copyFacts(participants[index], projected[index], participantTypes[index], facts[index], identities[index], existing[index], query);
     }
     private static void requireLocalTxProvider(com.servpp.service.ngr.LocalTx tx, Service service, String qualifiedService) {
-        if (!(GeneratedServiceEntry.originalService(service) instanceof com.servpp.service.ngr.LocalTxBody))
+        if (!(service instanceof com.servpp.service.ngr.LocalTxBody))
             throw new IllegalStateException("LOCAL_PROVIDER_NOT_LOCAL_TX: " + qualifiedService);
         if (tx.dataSource() != null && com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(service)
                 instanceof javax.sql.DataSource dataSource && dataSource != tx.dataSource()) {

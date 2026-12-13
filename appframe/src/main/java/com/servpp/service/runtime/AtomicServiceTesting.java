@@ -11,7 +11,7 @@ public final class AtomicServiceTesting {
     public static Object invokeAtomic(LocalGeneratedServiceRuntime runtime, String name, Object request) {
         runtime.install();
         Service service = DefaultServiceContainer.getInstance().getService(name);
-        Service original = GeneratedServiceEntry.originalService(service);
+        Service original = service;
         if (!(original instanceof GeneratedServiceKindProvider provider)
                 || !isAtomic(provider.getGeneratedServiceKind())) {
             throw new IllegalArgumentException("Expected a registered local generated atomic service: " + name);

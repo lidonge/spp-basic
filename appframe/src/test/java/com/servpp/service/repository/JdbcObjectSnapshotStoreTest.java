@@ -27,7 +27,6 @@ import org.h2.jdbcx.JdbcDataSource;
 import org.junit.Test;
 
 import com.servpp.service.AtomicService;
-import com.servpp.service.DelegatingService;
 import com.servpp.service.QuantumService;
 import com.servpp.service.Scenario;
 import com.servpp.service.Service;
@@ -308,7 +307,6 @@ public class JdbcObjectSnapshotStoreTest {
         Service service = TestHydratingProxy.decorate(delegate, repository,
                 List.of(new HydrationRule("querySnapshot", 0,
                         "SnapshotObject", "id", "snapshotObject")));
-        assertSame(delegate, ((DelegatingService) service).getDelegateService());
 
         MutableSnapshotObject query = new MutableSnapshotObject();
         query.id = "C-1";
@@ -845,7 +843,7 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals(1, services.size());
         assertSame(runtime.getIdempotencyStore(), BusinessIdempotencyManager.getStore());
         Service service = DefaultServiceContainer.getInstance().getService("querySnapshot");
-        assertTrue(originalService(service) instanceof SnapshotQueryService);
+        assertTrue(service instanceof SnapshotQueryService);
         MutableSnapshotObject query = new MutableSnapshotObject();
         query.id = "C-1";
         TestQueryResponse response = ((TestQuery) service).querySnapshot(query);
@@ -1526,18 +1524,6 @@ public class JdbcObjectSnapshotStoreTest {
     private static Service wired(GeneratedServiceRuntime runtime, ReadingSnapshotQueryService service) {
         service.sppWire(runtime.wiring());
         return runtime.install(service);
-    }
-
-    private Service originalService(Service service) {
-        Service current = service;
-        while (current instanceof DelegatingService delegatingService) {
-            Service delegate = delegatingService.getDelegateService();
-            if (delegate == null || delegate == current) {
-                return current;
-            }
-            current = delegate;
-        }
-        return current;
     }
 
     private static String writeJson(Object value) {

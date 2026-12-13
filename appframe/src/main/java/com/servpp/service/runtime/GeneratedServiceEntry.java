@@ -1,6 +1,5 @@
 package com.servpp.service.runtime;
 
-import com.servpp.service.DelegatingService;
 import com.servpp.service.Service;
 import com.servpp.service.Scenario;
 import java.util.function.Supplier;
@@ -13,26 +12,21 @@ public final class GeneratedServiceEntry {
     private GeneratedServiceEntry() { }
 
     public static boolean hasHostedPushBinding(Service service) {
-        return originalService(service) instanceof com.servpp.service.transaction.HostedPushBinding.GeneratedService hosted
+        return service instanceof com.servpp.service.transaction.HostedPushBinding.GeneratedService hosted
                 && hosted.hasHostedPushBinding();
     }
 
-    public static Service originalService(Service service) {
-        Service current = service;
-        while (current instanceof DelegatingService delegatingService) {
-            Service delegate = delegatingService.getDelegateService();
-            if (delegate == null || delegate == current) {
-                return current;
-            }
-            current = delegate;
-        }
-        return current;
-    }
+    /**
+     * The service itself: nothing wraps a generated service any more (NGR). Kept only for spp-distributed's
+     * DomainServiceProtocol until its next pin; Basic code does not call it.
+     */
+    @Deprecated(forRemoval = true)
+    public static Service originalService(Service service) { return service; }
 
     static <T> T dispatch(Service service, Supplier<T> action) {
         if (ACTIVE.get() != null || ENTRY.get() != null)
             throw new IllegalStateException("P0-b: a service cannot start another scenario. Invoke it from the front end.");
-        Service entry = originalService(service);
+        Service entry = service;
         if (!(entry instanceof Scenario) && !(entry instanceof GeneratedServiceKindProvider kind
                 && kind.getGeneratedServiceKind() == GeneratedServiceKind.SCENARIO))
             throw new IllegalStateException("P0-b: front-end entries must be scenarios. Call the atomic service from its scenario.");

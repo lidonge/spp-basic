@@ -80,7 +80,7 @@ public interface ScheduledServices {
             return;
         }
         Service previous = Invocation.MANAGED.get();
-        Invocation.MANAGED.set(GeneratedServiceEntry.originalService(service));
+        Invocation.MANAGED.set(service);
         try { call.run(); }
         finally { if (previous == null) Invocation.MANAGED.remove(); else Invocation.MANAGED.set(previous); }
     }

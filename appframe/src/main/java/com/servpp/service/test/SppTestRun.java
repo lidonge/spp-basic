@@ -191,11 +191,7 @@ public final class SppTestRun implements AutoCloseable {
     /** The generated seed write of {@code entity}: an insert rule of argument 0 without projection or version. */
     private com.servpp.service.repository.RepositoryWrites.Seed findInsertRule(String entity) {
         for (Service registered : app.runtime.getRegisteredGeneratedServices()) {
-            Service service = registered;
-            while (service instanceof com.servpp.service.DelegatingService wrapper
-                    && wrapper.getDelegateService() != null && wrapper.getDelegateService() != service)
-                service = wrapper.getDelegateService();
-            if (!(service instanceof com.servpp.service.repository.RepositoryWrites.SeedProvider provider)) continue;
+            if (!(registered instanceof com.servpp.service.repository.RepositoryWrites.SeedProvider provider)) continue;
             for (var seed : provider.repositorySeeds()) if (seed.type().equalsIgnoreCase(entity)) return seed;
         }
         return null;
