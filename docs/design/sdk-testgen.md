@@ -115,7 +115,28 @@ generated tests, so it needs no oracle; the two are complementary (a difftest is
 
 ## 5. Pilot: petstore, domain `petshop`
 
-RESULTS_PLACEHOLDER
+Run on epyc (2× AMD EPYC 7571), 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
+
+- Model: 94 atomic services in `petshop`; 186 candidate tests; 180 pass on the current build and are kept:
+  102 boundary (22 checks), 2 conservation (`transferWalletFunds`), 76 recorded calculation tests (38 calculates).
+  Services covered: 61 of 94.
+- 6 rule-derived conservation tests dropped (the current build disagrees): `payOrderFunds`, `refundCancellationFunds`,
+  `refundReturnFunds` move funds of `Merchant`, whose APP table has a platform primary key (`merchantRowId`) that a
+  unit test cannot supply (the runner rejects the field: it is not a participant fact). This is a runner gap, not a
+  business defect: unit tests of quantum updates need the runner to assign technical identity itself.
+- Not generated (30 services, reasons in the report): checks with loops or locals (4), participant identity
+  (`checkCart`, `checkOrderOwner`, `checkNewCustomer`), quantum updates over `StockLine[]` (6), calculates over
+  participant collections or with no scalar output.
+- Mutation analysis: 243 mutants, 0 stillborn.
+  - **Inside services with generated tests: 119 of 125 killed = 95.2%.** The 6 survivors are `+=`→`-=` over a
+    participant collection the profile leaves empty (5) and one literal in `priceLine` (`2`→`3`), i.e. the inputs
+    never reach that code: collection inputs are the next step.
+  - Over every mutant of the domain: 119 of 243 = 49.0%; the other 118 survivors sit in the 33 services without
+    generated tests (scenario-level and collection logic), which functional tests (gap 1) are meant to cover.
+  - By operator (killed/survived): ROR 34/28, RCR 29/13, RQD 29/13, CRP 18/22, LCR 4/4, CNG 2/17, AOR 1/21,
+    QTD 1/3, QTA 1/3.
+- Cost: one scratch build plus test run is about 50 s; 243 mutants took about 3 h at 4–8 parallel builds on a busy
+  machine (`--jobs 4 -T 2`, one surefire fork each, under `heavy.sh`). `--resume LOG` continues an interrupted run.
 
 ## 6. Gaps and next steps
 
