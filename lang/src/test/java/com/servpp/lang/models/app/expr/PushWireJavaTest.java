@@ -98,6 +98,7 @@ public class PushWireJavaTest {
         assertTrue(unit.contains("case 0: return \"Z,Z?,I,I?,J,D8.6?,D18.10,D19.2?,D38.0,D40.5?,S1,S20K,S10K?,S255?,E[BUY|SELL],E[GTC|IOC|FOK]?\";"));
         assertTrue(unit.contains("case \"second\": return 1;"));
         assertFalse("no runtime field table", unit.contains("schema.get(") || unit.contains("kind()"));
+        assertFalse("hosted bytecode policy: no VarHandle, no catch", unit.contains("VarHandle") || unit.contains("catch"));
         assertEquals("protobuf groups keep the protobuf codec", "", PushWireJava.unitMembers(group("protobuf", everyKind())));
         var array = new ArrayList<>(everyKind());
         array.set(0, input("a.flag", "boolean", "dimensions", 1));
