@@ -243,20 +243,7 @@ public interface PushEncoding {
                         int size = (int) INT.get(payload, at);
                         at += Integer.BYTES;
                         if (size < 0 || size > payload.length - at || !present && size != 0) throw invalid();
-                        if (present) {
-                            String text = field.interned().get(payload, at, size);
-                            if (text != null) {
-                                if (size > field.length()) throw invalid();
-                                values[i] = text;
-                            } else {
-                                try {
-                                    text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload, at, size)).toString();
-                                } catch (CharacterCodingException malformed) {
-                                    throw invalid();
-                                }
-                                values[i] = field.string(text);
-                            }
-                        }
+                        if (present) values[i] = text(field, payload, at, size);
                         at += size;
                         continue;
                     }
@@ -303,6 +290,24 @@ public interface PushEncoding {
             }
             if (at != payload.length) throw invalid();
             return values;
+        }
+
+        /**
+         * A present string field of {@code size} bytes at {@code offset} (already within the payload): ASCII through the
+         * field's cache, anything else as checked UTF-8. Shared with the generated decoders ({@link PushWire.Vector}).
+         */
+        static String text(Field field, byte[] payload, int offset, int size) {
+            String text = field.interned().get(payload, offset, size);
+            if (text != null) {
+                if (size > field.length()) throw invalid();
+                return text;
+            }
+            try {
+                text = StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(payload, offset, size)).toString();
+            } catch (CharacterCodingException malformed) {
+                throw invalid();
+            }
+            return field.string(text);
         }
 
         private static final java.lang.invoke.VarHandle INT =
