@@ -151,8 +151,6 @@ public final class PushWireJava {
     }
 
     private static void body(StringBuilder out, List<Service> services) {
-        out.append("private static final java.lang.invoke.VarHandle PW_I = java.lang.invoke.MethodHandles.byteArrayViewVarHandle(int[].class, java.nio.ByteOrder.BIG_ENDIAN);\n");
-        out.append("private static final java.lang.invoke.VarHandle PW_J = java.lang.invoke.MethodHandles.byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.BIG_ENDIAN);\n");
         for (int k = 0; k < services.size(); k++) {
             var inputs = services.get(k).inputs();
             for (int i = 0; i < inputs.size(); i++) {
@@ -181,9 +179,8 @@ public final class PushWireJava {
         if (lane) out.append("private static void pw_lane").append(k).append("(byte[] p, int at, Object[] v, long[] w, com.servpp.hosted.spi.PushWire x) {\n");
         else out.append("private static Object[] pw_vector").append(k).append("(byte[] p, int at, long[] w, com.servpp.hosted.spi.PushWire x) {\n")
                 .append("final Object[] v = new Object[").append(inputs.size()).append("];\n");
-        out.append("final int n = p.length;\ntry {\n");
+        out.append("final int n = p.length;\n");
         for (int i = 0; i < inputs.size(); i++) field(out, k, i, inputs.get(i), lane);
-        out.append("} catch (ArrayIndexOutOfBoundsException truncated) {\n").append(BAD).append("\n}\n");
         out.append("if (at != n) ").append(BAD).append('\n');
         if (!lane) out.append("return v;\n");
         out.append("}\n");
@@ -191,9 +188,10 @@ public final class PushWireJava {
 
     private static void field(StringBuilder out, int k, int i, Input input, boolean lane) {
         out.append("{ // ").append(i).append(' ').append(input.path()).append(' ').append(input.layout()).append('\n');
-        if (input.nullable()) out.append("final int f = p[at++];\nif ((f & ~1) != 0) ").append(BAD).append('\n');
+        // Explicit bounds before every read (the interpreted decoder's truncation catch, without a catch).
+        if (input.nullable()) out.append("if (at >= n) ").append(BAD).append("\nfinal int f = p[at++];\nif ((f & ~1) != 0) ").append(BAD).append('\n');
         if (input.kind() == Kind.STRING) {
-            out.append("final int s = (int) PW_I.get(p, at);\nat += 4;\n");
+            out.append("if (at + 4 > n) ").append(BAD).append("\nfinal int s = com.servpp.hosted.spi.PushWire.i32(p, at);\nat += 4;\n");
             out.append("if (s < 0 || s > n - at) ").append(BAD).append('\n');
             String call = (input.key() ? "x.key(" : "x.text(") + i + ", p, at, s, " + input.length() + ")";
             if (input.nullable()) {
@@ -223,9 +221,9 @@ public final class PushWireJava {
     private static void zero(StringBuilder out, int width) {
         switch (width) {
             case 1 -> out.append("if (p[at] != 0) ");
-            case 4 -> out.append("if ((int) PW_I.get(p, at) != 0) ");
-            case 8 -> out.append("if ((long) PW_J.get(p, at) != 0L) ");
-            case 16 -> out.append("if ((long) PW_J.get(p, at) != 0L || (long) PW_J.get(p, at + 8) != 0L) ");
+            case 4 -> out.append("if (com.servpp.hosted.spi.PushWire.i32(p, at) != 0) ");
+            case 8 -> out.append("if (com.servpp.hosted.spi.PushWire.i64(p, at) != 0L) ");
+            case 16 -> out.append("if (com.servpp.hosted.spi.PushWire.i64(p, at) != 0L || com.servpp.hosted.spi.PushWire.i64(p, at + 8) != 0L) ");
             default -> out.append("for (int z = at; z < at + ").append(width).append("; z++) if (p[z] != 0) ");
         }
         out.append(BAD).append('\n');
@@ -235,18 +233,18 @@ public final class PushWireJava {
         String value = "v[" + i + "]";
         switch (input.kind()) {
             case BOOLEAN -> out.append("final int b = p[at];\nif ((b & ~1) != 0) ").append(BAD).append('\n')
-                    .append(value).append(" = b != 0 ? Boolean.TRUE : Boolean.FALSE;\n");
+                    .append(value).append(" = Boolean.valueOf(b != 0);\n");
             case INTEGER -> {
-                if (lane) out.append("w[").append(2 * i).append("] = (int) PW_I.get(p, at);\n")
+                if (lane) out.append("w[").append(2 * i).append("] = com.servpp.hosted.spi.PushWire.i32(p, at);\n")
                         .append(value).append(" = com.servpp.hosted.spi.PushWire.INT;\n");
-                else out.append(value).append(" = Integer.valueOf((int) PW_I.get(p, at));\n");
+                else out.append(value).append(" = Integer.valueOf(com.servpp.hosted.spi.PushWire.i32(p, at));\n");
             }
             case LONG -> {
-                if (lane) out.append("w[").append(2 * i).append("] = (long) PW_J.get(p, at);\n")
+                if (lane) out.append("w[").append(2 * i).append("] = com.servpp.hosted.spi.PushWire.i64(p, at);\n")
                         .append(value).append(" = com.servpp.hosted.spi.PushWire.LONG;\n");
-                else out.append(value).append(" = Long.valueOf((long) PW_J.get(p, at));\n");
+                else out.append(value).append(" = Long.valueOf(com.servpp.hosted.spi.PushWire.i64(p, at));\n");
             }
-            case ENUM -> out.append("final int o = (int) PW_I.get(p, at);\nif (o < 0 || o >= ")
+            case ENUM -> out.append("final int o = com.servpp.hosted.spi.PushWire.i32(p, at);\nif (o < 0 || o >= ")
                     .append(input.members().size()).append(") ").append(BAD).append('\n')
                     .append(value).append(" = PW_E").append(k).append('_').append(i).append("[o];\n");
             case DECIMAL -> {
@@ -258,14 +256,14 @@ public final class PushWireJava {
                 }
                 String bound = "1" + "0".repeat(Math.min(precision, 18)) + "L";
                 if (precision <= 18) {
-                    out.append("final long lo = (long) PW_J.get(p, at);\n")
+                    out.append("final long lo = com.servpp.hosted.spi.PushWire.i64(p, at);\n")
                             .append("if (lo > -").append(bound).append(" && lo < ").append(bound).append(") {\n");
                 } else {
-                    out.append("final long hi = (long) PW_J.get(p, at), lo = (long) PW_J.get(p, at + 8);\n")
+                    out.append("final long hi = com.servpp.hosted.spi.PushWire.i64(p, at), lo = com.servpp.hosted.spi.PushWire.i64(p, at + 8);\n")
                             .append("if (hi == lo >> 63 && lo > -").append(bound).append(" && lo < ").append(bound).append(") {\n");
                 }
                 out.append("w[").append(2 * i).append("] = lo;\nw[").append(2 * i + 1).append("] = lo >> 63;\n")
-                        .append(value).append(" = com.servpp.hosted.spi.PushEncoding.WORD;\n} else ").append(wide);
+                        .append(value).append(" = com.servpp.hosted.spi.PushWire.WORD;\n} else ").append(wide);
             }
             case STRING -> throw new IllegalStateException();
         }

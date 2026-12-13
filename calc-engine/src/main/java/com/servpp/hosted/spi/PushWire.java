@@ -29,7 +29,21 @@ public interface PushWire {
     /** A present decimal that is not held as a word: wider than 38 digits or outside its declared range. */
     Object decimal(int input, byte[] p, int at, PushDecimal type);
 
+    /** A narrow decimal held in words[2i] / words[2i+1] ({@link PushEncoding#WORD}). */
+    Object WORD = PushEncoding.WORD;
+
     static IllegalArgumentException invalid() { return new IllegalArgumentException("PUSH_ENCODING_INVALID"); }
+
+    /** Big-endian int at p[at] (the caller checked the bounds); the hosted bytecode policy admits no VarHandle. */
+    static int i32(byte[] p, int at) { return (int) I32.get(p, at); }
+
+    /** Big-endian long at p[at] (the caller checked the bounds). */
+    static long i64(byte[] p, int at) { return (long) I64.get(p, at); }
+
+    java.lang.invoke.VarHandle I32 =
+            java.lang.invoke.MethodHandles.byteArrayViewVarHandle(int[].class, java.nio.ByteOrder.BIG_ENDIAN);
+    java.lang.invoke.VarHandle I64 =
+            java.lang.invoke.MethodHandles.byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.BIG_ENDIAN);
 
     /** The values {@link PushEncoding.Binary#decodeVector} gives for strings and decimals, for one service schema. */
     final class Vector implements PushWire {
