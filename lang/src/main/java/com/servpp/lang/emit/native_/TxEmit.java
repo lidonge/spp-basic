@@ -755,6 +755,7 @@ public final class TxEmit {
     // block can move quantum) is taken here; the emitted code hands the result to ScenarioTx as constants.
 
     private static final String TX = "com.servpp.service.transaction.ScenarioTx";
+    private static final String LB = "com.servpp.service.ngr.LocalBlocks";
     private static final String MODE = "com.servpp.service.transaction.TransactionMode.";
     private static final Map<SppService, String[]> EMITTED = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
     private static final ThreadLocal<StringBuilder> PLAN_MEMBERS = new ThreadLocal<>();
@@ -1160,15 +1161,15 @@ public final class TxEmit {
         String tx = TxEmit.failureVariable(self, "$sppTx");
         String q = tx.replace("$sppTx", "$sppQ");
         boolean quantum = updates.stream().anyMatch(call -> mayTransfer(call.getCallee(), 0) || quantumUpdate(self, call) || !call.getQuantumBounds().isEmpty());
-        String boundary = TX + ".quantumTx()";
+        String boundary = LB + ".quantumTx()";
         for (var update : updates)
             if (writesRepository(update.getCallee())) {
                 boundary = "com.servpp.service.ngr.LocalTx.forService(" + update.getCallee().getFuncName() + ")";
                 break;
             }
-        TxEmit.indent(self, java, indent).append(TX).append(".localPlan(new Object[]{").append(String.join(", ", objects)).append("}, () -> {\n");
+        TxEmit.indent(self, java, indent).append(LB).append(".localPlan(new Object[]{").append(String.join(", ", objects)).append("}, () -> {\n");
         TxEmit.indent(self, java, indent + 4).append("try (com.servpp.service.ngr.LocalTx ").append(tx).append(" = ").append(boundary);
-        if (quantum) java.append(";\n").append(" ".repeat(indent + 9)).append(TX).append(".Quantum ").append(q).append(" = ").append(TX)
+        if (quantum) java.append(";\n").append(" ".repeat(indent + 9)).append(LB).append(".Quantum ").append(q).append(" = ").append(LB)
                 .append(".quantum(").append(tx).append(", \"").append(SppSourcePosition.escapeJava(updates.get(0).getCallee().getTransactionResourceIdLiteral())).append("\")");
         java.append(") {\n");
         TxEmit.indent(self, java, indent + 8).append("try {\n");
@@ -1247,15 +1248,15 @@ public final class TxEmit {
         var first = entries.stream().filter(entry -> !plainRead(self, entry.call())).findFirst().orElseThrow().call().getCallee();
         // The boundary is the repository's of the first writing update; a block of quantum updates only runs on the
         // quantum journal's (its rows are the only ones written).
-        String boundary = TX + ".quantumTx()";
+        String boundary = LB + ".quantumTx()";
         for (var entry : entries)
             if (writesRepository(entry.call().getCallee())) {
                 boundary = "com.servpp.service.ngr.LocalTx.forService(" + entry.call().getCallee().getFuncName() + ")";
                 break;
             }
-        TxEmit.indent(self, java, indent).append(TX).append(".localPlan(new Object[]{").append(String.join(", ", objects)).append("}, () -> {\n");
+        TxEmit.indent(self, java, indent).append(LB).append(".localPlan(new Object[]{").append(String.join(", ", objects)).append("}, () -> {\n");
         TxEmit.indent(self, java, indent + 4).append("try (com.servpp.service.ngr.LocalTx ").append(tx).append(" = ").append(boundary);
-        if (quantum) java.append(";\n").append(" ".repeat(indent + 9)).append(TX).append(".Quantum ").append(q).append(" = ").append(TX)
+        if (quantum) java.append(";\n").append(" ".repeat(indent + 9)).append(LB).append(".Quantum ").append(q).append(" = ").append(LB)
                 .append(".quantum(").append(tx).append(", \"").append(SppSourcePosition.escapeJava(first.getTransactionResourceIdLiteral())).append("\")");
         java.append(") {\n");
         TxEmit.indent(self, java, indent + 8).append("try {\n");

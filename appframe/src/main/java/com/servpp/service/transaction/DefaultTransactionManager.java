@@ -25,13 +25,15 @@ public class DefaultTransactionManager {
     }
 
     TransactionContext activeContext() {
+        TransactionContext frame = com.servpp.service.ngr.LocalBlocks.activeQuantumContext();
+        if (frame != null) return frame;
         ScenarioTx tx = ScenarioTx.current();
         return tx == null ? null : tx.context();
     }
 
     /** Undo the running service registers for a rollback of the open block. */
     public void onRollback(java.util.function.Consumer<Throwable> undo) {
-        ScenarioTx.onRollback(undo);
+        com.servpp.service.ngr.LocalBlocks.onRollback(undo);
     }
 
     public static TransactionContext getLastContext() {
@@ -106,19 +108,21 @@ public class DefaultTransactionManager {
 
     /** Suspend undo enlistment: independently committed work must not join outer undo. */
     public void executeIndependently(Runnable action) {
-        ScenarioTx.independently(action);
+        com.servpp.service.ngr.LocalBlocks.independently(action);
     }
 
     public boolean isExecutingTransaction() {
-        return ScenarioTx.current() != null;
+        return ScenarioTx.current() != null || com.servpp.service.ngr.LocalBlocks.activeQuantumContext() != null;
     }
 
     Optional<BigDecimal> pendingLocalQuantumValue(JdbcQuantumJournalStore store, String attributeId, String objectId) {
+        TransactionContext activeContext = com.servpp.service.ngr.LocalBlocks.activeQuantumContext();
         ScenarioTx active = ScenarioTx.current();
-        if (active == null || active.mode() != TransactionMode.LOCAL
-                || !(active.context().getQuantumJournalStore() instanceof JdbcQuantumJournalStore owner)
+        if (activeContext == null && active != null && active.mode() == TransactionMode.LOCAL) activeContext = active.context();
+        if (activeContext == null
+                || !(activeContext.getQuantumJournalStore() instanceof JdbcQuantumJournalStore owner)
                 || owner.getDataSource() != store.getDataSource() || !owner.getValueTable().equals(store.getValueTable()))
             return Optional.empty();
-        return com.servpp.service.ngr.QuantumCall.pendingValue(active.context(), attributeId, objectId);
+        return com.servpp.service.ngr.QuantumCall.pendingValue(activeContext, attributeId, objectId);
     }
 }

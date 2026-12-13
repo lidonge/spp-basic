@@ -101,7 +101,7 @@ public interface ScheduledServices {
                 com.servpp.service.transaction.ScenarioTx.Call.of(service, arguments,
                         com.servpp.service.transaction.QuantumInvocationBounds.current(), null, false,
                         service instanceof QuantumService, null, () -> { }, () -> call.accept(service)));
-        if (com.servpp.service.transaction.ScenarioTx.current() == null && service instanceof QuantumService)
+        if (com.servpp.service.transaction.ScenarioTx.current() == null && com.servpp.service.ngr.LocalBlocks.activeQuantumContext() == null && service instanceof QuantumService)
             SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, service.getTransactionMode(), scheduled);
         else scheduled.run();
     }

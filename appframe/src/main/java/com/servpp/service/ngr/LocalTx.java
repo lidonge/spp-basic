@@ -217,7 +217,7 @@ public final class LocalTx implements AutoCloseable {
         List<Runnable> pending;
         synchronized (this) { pending = restores; restores = null; }
         if (pending != null && !pending.isEmpty())
-            com.servpp.service.transaction.ScenarioTx.onRollback(cause -> runRestores(pending, cause));
+            LocalBlocks.onRollback(cause -> runRestores(pending, cause));
     }
 
     public boolean committed() { return committed; }
