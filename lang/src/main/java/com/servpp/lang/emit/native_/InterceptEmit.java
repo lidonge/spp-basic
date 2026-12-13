@@ -220,6 +220,8 @@ public final class InterceptEmit {
         String body = writes ? writingBodyMembers(service) + "    public void $body(com.servpp.service.ngr.LocalTx $sppTx" + (signature.isBlank() ? "" : ", " + signature) + ") {\n"
                 + (names.isBlank() ? "" : "        $sppTx.onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + names + "));\n")
                 : "    private void $sppBody_" + func + "(" + signature + ") {\n";
+        if (writes && service.hasObjectSnapshotRules() && (service.hasPersistenceRules() || !service.localTxDelegate()))
+            body = snapshotBody(service, body);
         if (service.hasPersistenceRules() || !service.localTxDelegate()) { /* writing / quantum update: above */ }
         else {
             // A delegate called through its interface (outside a LocalTx block) keeps the old provider path (no tx) and
@@ -236,13 +238,66 @@ public final class InterceptEmit {
                 + "}, () -> { " + call + "; return null; });\n    }\n\n" + body;
     }
     /**
+     * The APP scope snapshot rules of a LocalTx-bodied update, written by its $body (NGR; formerly a participant
+     * decoration that converted LocalTx blocks never ran): BEFORE rules ahead of the business body, AFTER rules after
+     * it, COMMIT rules just before the transaction commits; AFTER_COMMIT rules at both points, as before. The business
+     * body moves to {@code $sppSnapshotBody}.
+     */
+    private static String snapshotBody(SppService service, String body) {
+        String names = service.getParameterNamesJava(), signature = service.getParameterSignatureJava();
+        List<String> parameters = names.isBlank() ? List.of() : java.util.Arrays.stream(names.split(",")).map(String::trim).toList();
+        var before = new StringBuilder(); var after = new StringBuilder(); var commit = new StringBuilder();
+        for (var rule : service.getScopeItem().getObjectSnapshotRules()) {
+            String write = snapshotWrite(rule, parameters);
+            switch (rule.timing()) {
+                case before -> before.append("        ").append(write.replace("$PHASE", "BEFORE")).append("\n");
+                case after -> after.append("        ").append(write.replace("$PHASE", "AFTER")).append("\n");
+                case commit -> commit.append("            ").append(write.replace("$PHASE", "COMMIT")).append("\n");
+                case afterCommit -> {
+                    after.append("        ").append(write.replace("$PHASE", "AFTER")).append("\n");
+                    commit.append("            ").append(write.replace("$PHASE", "COMMIT")).append("\n");
+                }
+            }
+        }
+        var java = new StringBuilder(body);
+        java.append("        if (this.$sppSnapshots == null) throw new IllegalStateException(\"SNAPSHOT_WRITES_NOT_CONFIGURED: \" + getName());\n");
+        java.append("        final com.servpp.service.repository.ObjectRepository $sppSnapshotRepository = this.$sppSnapshots.on($sppTx);\n");
+        java.append("        final Object[] $sppSnapshotArguments = new Object[]{").append(names).append("};\n");
+        java.append(before);
+        java.append("        $sppSnapshotBody($sppTx").append(names.isBlank() ? "" : ", " + names).append(");\n");
+        java.append(after);
+        if (!commit.isEmpty()) java.append("        $sppTx.beforeCommit(() -> {\n").append(commit).append("        });\n");
+        java.append("    }\n\n    private void $sppSnapshotBody(com.servpp.service.ngr.LocalTx $sppTx").append(signature.isBlank() ? "" : ", " + signature).append(") {\n");
+        return java.toString();
+    }
+
+    private static String snapshotWrite(com.servpp.lang.models.app.ObjectSnapshotRule rule, List<String> parameters) {
+        String paths = rule.objectIdPaths().stream().map(path -> "\"" + SppSourcePosition.escapeJava(path) + "\"").collect(Collectors.joining(", "));
+        return switch (rule.source()) {
+            case argument -> "this.$sppSnapshots.argument($sppSnapshotRepository, \"" + rule.getObjectType() + "\", "
+                    + parameters.get(rule.argumentIndex()) + ", $sppSnapshotArguments, " + paths + ");";
+            case current -> "this.$sppSnapshots.current($sppSnapshotRepository, \"" + rule.getObjectType() + "\", \""
+                    + SppSourcePosition.escapeJava(rule.objectIdPaths().get(0)) + "\", $sppSnapshotArguments, " + paths + ");";
+            case transaction -> "this.$sppSnapshots.transaction($sppSnapshotRepository, $sppTx, \"$PHASE\");";
+        };
+    }
+
+    /** Members of a LocalTx-bodied update with snapshot rules: the resolvers the runtime hands it at install. */
+    public static String snapshotMembers(SppService service) {
+        if (!service.hasLocalTxBody() || !service.hasObjectSnapshotRules()
+                || !service.hasPersistenceRules() && service.localTxDelegate()) return "";
+        return "    private com.servpp.service.repository.SnapshotWrites $sppSnapshots;\n"
+                + "    @Override public void configureSnapshotWrites(com.servpp.service.repository.SnapshotWrites writes) { this.$sppSnapshots = writes; }\n\n";
+    }
+
+    /**
      * A writing update restores its arguments through the restore its $body registers on the LocalTx (passed up to the
      * owning transaction), so a scenario block must not snapshot them again: its participant is a no-op (a graph update
      * already declares one).
      */
     private static String writingBodyMembers(SppService service) {
-        if (QuantumEmit.straight(service) && QuantumEmit.graph(service)) return "";
-        return "    @Override public com.servpp.service.transaction.TransactionParticipant getTransactionParticipant() {\n"
+        if (QuantumEmit.straight(service) && QuantumEmit.graph(service)) return snapshotMembers(service);
+        return snapshotMembers(service) + "    @Override public com.servpp.service.transaction.TransactionParticipant getTransactionParticipant() {\n"
                 + "        return com.servpp.service.transaction.TransactionParticipant.noop(getTransactionResourceId());\n    }\n\n";
     }
 

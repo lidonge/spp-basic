@@ -499,9 +499,15 @@ public final class SppTestRun implements AutoCloseable {
                         com.servpp.service.transaction.SourceTransactionBoundary.execute(
                                 com.servpp.service.transaction.TransactionPropagation.REQUIRED,
                                 ((com.servpp.service.transaction.TransactionalService) service).getTransactionMode(),
-                                () -> com.servpp.service.transaction.ScenarioTx.update(com.servpp.service.transaction.ScenarioTx.Call.of(
-                                        service, participants, com.servpp.service.transaction.QuantumInvocationBounds.current(),
-                                        null, false, false, null, () -> { }, () -> service.execute(request))));
+                                () -> {
+                                    // A LocalTx-bodied update runs on a LocalTx of its own (NGR); others keep the old block.
+                                    if (com.servpp.service.ngr.LocalBlocks.singleApplies(service))
+                                        com.servpp.service.ngr.LocalBlocks.single(service, com.servpp.service.transaction.QuantumInvocationBounds.current(),
+                                                false, () -> service.execute(request));
+                                    else com.servpp.service.transaction.ScenarioTx.update(com.servpp.service.transaction.ScenarioTx.Call.of(
+                                            service, participants, com.servpp.service.transaction.QuantumInvocationBounds.current(),
+                                            null, false, false, null, () -> { }, () -> service.execute(request)));
+                                });
                         return null;
                     });
                 } else {

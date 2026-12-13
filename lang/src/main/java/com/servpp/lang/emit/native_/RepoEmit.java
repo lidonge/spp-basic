@@ -53,6 +53,7 @@ public final class RepoEmit {
         }
         if (self.hasObjectSnapshotRules()) {
             interfaces.append(", ObjectSnapshotRuleProvider");
+            if (!InterceptEmit.snapshotMembers(self).isEmpty()) interfaces.append(", com.servpp.service.repository.SnapshotWrites.Aware");
         }
         if (self.hasRepositoryHydrationRules()) {
             interfaces.append(", RepositoryHydrationRuleProvider, com.servpp.service.repository.RepositoryReadsAware");
