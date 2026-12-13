@@ -1,85 +1,78 @@
 package com.servpp.service.transaction;
-import com.servpp.service.Service;
+
 import com.servpp.service.jdbc.JdbcTransactionScope;
-import com.servpp.service.repository.*;
-import com.servpp.service.runtime.QuantumServiceMetadataProvider;
-import com.servpp.service.scenario.*;
+import com.servpp.service.ngr.EmittedBlock;
+import com.servpp.service.ngr.LocalTx;
+import com.servpp.service.ngr.QuantumStores;
 import org.h2.jdbcx.JdbcDataSource;
 import org.junit.Test;
-import java.util.*;
+
+import java.util.UUID;
+
 import static org.junit.Assert.*;
 
 /**
- * A LOCAL transaction that touches only ordinary repository rows is a plain JDBC transaction on the repository
- * datasource, even when the installed quantum journal lives on another (bootstrap) datasource. A LOCAL transaction in
- * which a quantum transfer participates still requires the journal to share the JDBC resource.
+ * A LOCAL block that touches only ordinary repository rows is a plain JDBC transaction on the repository data source,
+ * even when the installed quantum journal lives on another (bootstrap) data source. A LOCAL block that moves quantum
+ * still requires the journal to share the JDBC resource. Runs the emitted LocalTx block shape ({@link EmittedBlock}).
  */
 public class LocalTransactionWithoutQuantumTest {
     @Test public void ordinaryLocalUpdateCommitsWithoutSharedJournal() throws Exception { verify(false, false, false); }
     @Test public void ordinaryLocalUpdateRollsBackOnFailingCheck() throws Exception { verify(true, false, false); }
     @Test public void quantumLocalStillRequiresSharedJdbcResource() throws Exception { verify(false, true, false); }
-    @Test public void queryServiceWithoutRepositoryScopeDoesNotEnterQuantumScope() throws Exception { verify(false, false, true); }
+    @Test public void readBeforeTheWritesDoesNotOpenTheJournalDataSource() throws Exception { verify(false, false, true); }
 
-    private void verify(boolean failure, boolean quantum, boolean withQueryService) throws Exception {
+    private void verify(boolean failure, boolean quantum, boolean withRead) throws Exception {
         String url = "jdbc:h2:mem:localtx_" + UUID.randomUUID() + ";DB_CLOSE_DELAY=-1";
         var source = new JdbcDataSource(); source.setURL(url);
         var bootstrap = new JdbcDataSource(); bootstrap.setURL(url);   // same database, different resource
         try (var c = source.getConnection(); var s = c.createStatement()) { s.execute("create table facts(id int primary key)"); }
-        var repository = new TestRepository(new JdbcObjectSnapshotStore(source, value -> "{}"), new com.fasterxml.jackson.databind.ObjectMapper());
-        var manager = DefaultTransactionManager.getInstance();
-        var previousAdapter = manager.getQuantumAccessAdapter(); var previousStore = manager.getQuantumJournalStore();
+        var stores = QuantumStores.process();
+        var previousAdapter = stores.getQuantumAccessAdapter(); var previousStore = stores.getQuantumJournalStore();
         var journal = new JdbcQuantumJournalStore(bootstrap);
-        manager.setQuantumJournalStore(journal);
-        manager.setQuantumAccessAdapter(SettlementQuantumAccessAdapter.journal(journal));
-        class Writer implements Service, TransactionalService, RepositoryWriteRuleProvider, QuantumServiceMetadataProvider {
-            public String getName() { return "local.write"; } public Object execute(Object... args) { return null; }
-            public String getTransactionResourceId() { return "ordinary"; } public TransactionMode getTransactionMode() { return TransactionMode.LOCAL; }
+        stores.setQuantumStores(journal, SettlementQuantumAccessAdapter.journal(journal));
+        var writer = new com.servpp.service.repository.RepositoryWriteRuleProvider() {
             public java.util.Set<String> repositoryFootprint(Object[] arguments) { return java.util.Set.of(); }
-            public void configureRepositoryWrites(java.util.function.Supplier<ObjectRepository> supplier) { }
-            public void executeInRepositoryScope(Runnable work) { repository.executeInTransaction(work); }
-            public List<String> getQuantumAttributeIds() { return quantum ? List.of("Account.balance") : List.of(); }
-        }
-        var writer = new Writer();
-        // A hydration/query service: no repository scope of its own, so no reason to open the journal datasource.
-        Service query = new Service() { public String getName() { return "local.query"; } public Object execute(Object... args) { return null; } };
-        IExecutor opaque = new IExecutor() {
-            public Service getService() { return null; }
-            public List<Service> getRepositoryScopeServices() { return withQueryService ? List.of(query, writer) : List.of(writer); }
-            public TransactionMode getTransactionModeHint() { return TransactionMode.LOCAL; }
-            public void execute() {
-                for (int id = 1; id <= 2; id++) { final int value = id;
-                    SourceTransactionUpdates.execute(new IExecutor() { public Service getService() { return writer; } public void execute() {
-                        var c = JdbcTransactionScope.currentConnection(source).orElseThrow();
-                        try (var s = c.prepareStatement("insert into facts values(?)")) { s.setInt(1, value); s.executeUpdate(); }
-                        catch (java.sql.SQLException e) { throw new IllegalStateException(e); }
-                        if (value == 2 && failure) throw new IllegalStateException("SYNTHETIC_CHECK_FAILURE");
-                    } });
-                }
-            }
+            public void configureRepositoryWrites(java.util.function.Supplier<com.servpp.service.repository.ObjectRepository> s) { }
+            public Object getRepositoryTransactionResource() { return source; }
         };
-        ITransactionGroup boundary = new ITransactionGroup() {
-            public TransactionMode getDeclaredTransactionMode() { return TransactionMode.LOCAL; }
-            public boolean usesSourceTransactionPlan() { return true; }
-            public IExecutor[] getServices() { return new IExecutor[] { opaque }; }
+        var connections = new java.util.ArrayList<java.sql.Connection>();
+        EmittedBlock.Body body = tx -> {
+            // A plain read runs on the caller's thread without a transaction of its own.
+            if (withRead) assertTrue(JdbcTransactionScope.currentConnection(bootstrap).isEmpty());
+            for (int id = 1; id <= 2; id++) {
+                write(tx, id);
+                connections.add(tx.connection());
+                if (id == 2 && failure) throw new IllegalStateException("SYNTHETIC_CHECK_FAILURE");
+            }
         };
         try {
             int expected = 2;
             if (quantum) {
-                assertEquals("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE",
-                        assertThrows(IllegalStateException.class, boundary::execute).getMessage());
+                assertEquals("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE", assertThrows(IllegalStateException.class,
+                        () -> EmittedBlock.local(new Object[0], writer, "ordinary", body)).getMessage());
                 expected = 0;
             } else if (failure) {
-                assertEquals("SYNTHETIC_CHECK_FAILURE", assertThrows(IllegalStateException.class, boundary::execute).getMessage());
+                assertEquals("SYNTHETIC_CHECK_FAILURE", assertThrows(IllegalStateException.class,
+                        () -> EmittedBlock.local(new Object[0], writer, null, body)).getMessage());
                 expected = 0;
-            } else boundary.execute();
+            } else {
+                EmittedBlock.local(new Object[0], writer, null, body);
+                assertSame(connections.get(0), connections.get(1));
+            }
             try (var c = source.getConnection(); var s = c.createStatement(); var rows = s.executeQuery("select count(*) from facts")) {
                 rows.next(); assertEquals(expected, rows.getInt(1));
             }
             assertTrue(JdbcTransactionScope.currentConnections().isEmpty());
         } finally {
-            manager.setQuantumJournalStore(previousStore); manager.setQuantumAccessAdapter(previousAdapter);
-            DefaultTransactionManager.clearLastContext();
+            stores.setQuantumStores(previousStore, previousAdapter);
+            QuantumStores.clearLastContext();
             try (var c = source.getConnection(); var s = c.createStatement()) { s.execute("shutdown"); }
         }
+    }
+
+    private static void write(LocalTx tx, int value) {
+        try (var s = tx.connection().prepareStatement("insert into facts values(?)")) { s.setInt(1, value); s.executeUpdate(); }
+        catch (java.sql.SQLException e) { throw new IllegalStateException(e); }
     }
 }

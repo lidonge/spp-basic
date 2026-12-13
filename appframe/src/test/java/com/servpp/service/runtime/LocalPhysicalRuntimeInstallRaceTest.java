@@ -12,7 +12,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import com.servpp.service.transaction.DefaultTransactionManager;
+import com.servpp.service.ngr.QuantumStores;
 import com.servpp.service.transaction.QuantumAccessAdapter;
 import com.servpp.service.transaction.QuantumEntanglementBoundary;
 import com.servpp.service.transaction.QuantumJournalStore;
@@ -29,13 +29,13 @@ public class LocalPhysicalRuntimeInstallRaceTest {
 
     @Before
     public void save() {
-        savedJournal = DefaultTransactionManager.getInstance().getQuantumJournalStore();
-        savedAdapter = DefaultTransactionManager.getInstance().getQuantumAccessAdapter();
+        savedJournal = QuantumStores.process().getQuantumJournalStore();
+        savedAdapter = QuantumStores.process().getQuantumAccessAdapter();
     }
 
     @After
     public void restore() {
-        DefaultTransactionManager.getInstance().setQuantumStores(savedJournal, savedAdapter);
+        QuantumStores.process().setQuantumStores(savedJournal, savedAdapter);
     }
 
     private static final class RemoteAdapter implements QuantumAccessAdapter {
@@ -51,7 +51,7 @@ public class LocalPhysicalRuntimeInstallRaceTest {
         RemoteAdapter remote = new RemoteAdapter();
         runtime.setQuantumAccessAdapter(remote);
         runtime.install();
-        DefaultTransactionManager manager = DefaultTransactionManager.getInstance();
+        QuantumStores manager = QuantumStores.process();
         assertSame(remote, manager.getQuantumAccessAdapter());
 
         AtomicBoolean stop = new AtomicBoolean();

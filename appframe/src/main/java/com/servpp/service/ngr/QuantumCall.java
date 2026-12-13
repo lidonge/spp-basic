@@ -52,7 +52,7 @@ public final class QuantumCall {
         if (context == null) context = QuantumStores.lastContext();
         if (context == null || context.getQuantumEntanglementBoundary() == null)
             throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
-        var manager = QuantumStores.process();
+        var manager = QuantumStores.current();
         JdbcQuantumJournalStore jdbc = context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore s
                 && manager.getQuantumAccessAdapter().locksRepositoryRows() ? s : null;
         return new QuantumCall(context, jdbc, tx);
@@ -361,7 +361,7 @@ public final class QuantumCall {
      * the transaction resource); transfers between them aggregate. It needs the local journal; one runs at a time.
      */
     public void graph(String group, java.util.function.Consumer<QuantumGraph> walk) {
-        var adapter = QuantumStores.process().getQuantumAccessAdapter();
+        var adapter = QuantumStores.current().getQuantumAccessAdapter();
         if (!(adapter instanceof com.servpp.service.transaction.SettlementQuantumAccessAdapter settlement)
                 || !(settlement.getService() instanceof com.servpp.service.transaction.JournalQuantumSettlement journal)
                 || journal.getJournalStore() != context.getQuantumJournalStore())
