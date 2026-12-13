@@ -1004,6 +1004,7 @@ public final class TxEmit {
                 }
             }
             // A declared block of an app without a transactions policy: the same LocalTx forms, outside a source plan.
+            if ("SAGA".equals(mode) && !checks && sagaStages(self, java, block, top, entries, indent)) return;
             boolean localTx = "LOCAL".equals(mode) || LOCAL_TX_MODES.contains(mode);
             if (localTx && !checks && plainLocal(self, block, entries, mode)) {
                 appendLocalPlan(self, java, top, entries, indent, mode, false, false);
@@ -1598,14 +1599,14 @@ public final class TxEmit {
 
     /**
      * Whether a staged block runs as generated LocalTx stages ({@link com.servpp.service.ngr.LocalBlocks#staged}): no
-     * independent nested block, every stage of a local mode (LOCAL, AT, XA, QUANTUM; SAGA/TCC stay on the old engine,
-     * which rejects them in Community) and made of plain LocalTx updates and reads with at least one update; LOCAL
-     * stages on one resource.
+     * independent nested block, every stage of a local mode (LOCAL, AT, XA, QUANTUM) or SAGA (one stage per resource,
+     * committing on its own) and made of LocalTx updates and reads with at least one update; LOCAL stages on one
+     * resource. TCC never gets here ({@link #tccBlock}).
      */
     static boolean localStages(SppService self, TransactionBlock block, List<List<TxEntry>> stages, List<String> stageModes) {
         for (int index = 0; index < stages.size(); index++) {
             String mode = stageModes.get(index);
-            if (mode == null || !"LOCAL".equals(mode) && !LOCAL_TX_MODES.contains(mode)) return false;
+            if (mode == null || !"LOCAL".equals(mode) && !"SAGA".equals(mode) && !LOCAL_TX_MODES.contains(mode)) return false;
             String resource = null;
             for (var entry : stages.get(index)) {
                 if (entry.opaque() || entry.call().getCallee() == null) return false;
@@ -1644,7 +1645,14 @@ public final class TxEmit {
         for (var entry : ready) groups.computeIfAbsent(planMode(self, entry.call()), ignored -> new ArrayList<>()).add(entry);
         var quantum = groups.remove("QUANTUM");
         if (quantum != null) { stages.add(quantum); stageModes.add("QUANTUM"); }
-        groups.forEach((mode, members) -> { stages.add(members); stageModes.add(mode); });
+        groups.forEach((mode, members) -> {
+            if (!"SAGA".equals(mode)) { stages.add(members); stageModes.add(mode); return; }
+            // A SAGA stage commits once per transaction resource.
+            Map<String, List<TxEntry>> byResource = new LinkedHashMap<>();
+            for (var entry : members)
+                byResource.computeIfAbsent(entry.call().getCallee().getTransactionResourceIdLiteral(), ignored -> new ArrayList<>()).add(entry);
+            byResource.values().forEach(group -> { stages.add(group); stageModes.add(mode); });
+        });
         ready.clear();
     }
 
@@ -1655,6 +1663,34 @@ public final class TxEmit {
             if (!entry.opaque() && entry.call().getCallee() != null && isUpdate(self, entry.call()) && "TCC".equals(planMode(self, entry.call())))
                 return true;
         return false;
+    }
+
+    /**
+     * A declared SAGA block of an app without a transactions policy, emitted as generated stages
+     * ({@link com.servpp.service.ngr.LocalBlocks#staged}): its updates, one stage per transaction resource in call order,
+     * each committing on its own LocalTx; a later failure reverses committed stages (quantum by reverse transfers; a
+     * committed local stage needs APP compensation, an Enterprise feature: COMMITTED_STAGE_COMPENSATION_REQUIRED).
+     * Consecutive updates on one resource share a stage (calls keep their order). Only blocks of SAGA updates; returns
+     * whether it was emitted.
+     */
+    static boolean sagaStages(SppService self, StringBuilder java, TransactionBlock block, List<IServiceBodyStatement> top,
+                              List<TxEntry> entries, int indent) {
+        List<List<TxEntry>> stages = new ArrayList<>();
+        String last = null;
+        for (var entry : entries) {
+            if (entry.opaque() || entry.call().getCallee() == null || !localUpdate(self, entry.call(), "SAGA")) return false;
+            String resource = entry.call().getCallee().getTransactionResourceIdLiteral();
+            if (!resource.equals(last)) stages.add(new ArrayList<>());
+            stages.get(stages.size() - 1).add(entry);
+            last = resource;
+        }
+        if (stages.isEmpty()) return false;
+        List<String> objects = new ArrayList<>();
+        for (var statement : top) objects.addAll(entryObjects(self, statement));
+        List<String> modes = new ArrayList<>();
+        for (int index = 0; index < stages.size(); index++) modes.add("SAGA");
+        appendLocalStages(self, java, block, top, stages, modes, objects, indent);
+        return true;
     }
 
     /** The runtime validation of a declared block without a transaction policy, decided here. */

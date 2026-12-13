@@ -17,11 +17,28 @@ public class DeclaredTransactionModeTest {
             var save = (SppService) domain.getSppClass("Save");
             String generated = save.getScenarioBodyJava() + save.getTransactionPlanMembers();
             assertTrue(generated, generated.contains("TransactionMode." + mode.toUpperCase(java.util.Locale.ROOT)));
-            // A REQUIRED block runs on a LocalTx (AT, QUANTUM), else on a REQUIRED plan.
-            assertTrue(generated, generated.contains("TransactionPropagation.REQUIRED") || generated.contains("LocalBlocks.localBlock(")
-                    || mode.equals("tcc") && generated.contains("LocalBlocks.enterpriseOnly(com.servpp.service.transaction.TransactionMode.TCC)") && !generated.contains("ScenarioTx"));
-            assertTrue(mode + generated, !mode.equals("tcc") && !mode.equals("saga") || !generated.contains("LocalBlocks.local"));
+            // Every strategy is generated code (NGR): AT/QUANTUM run on a LocalTx block, SAGA as generated stages
+            // committing on their own, TCC (Enterprise, refused by the Community generator) fails clearly at run time.
+            assertFalse(generated, generated.contains("ScenarioTx") || generated.contains("ScenarioStages"));
+            switch (mode) {
+                case "tcc" -> assertTrue(generated, generated.contains("LocalBlocks.enterpriseOnly(com.servpp.service.transaction.TransactionMode.TCC)")
+                        && !generated.contains("LocalBlocks.local"));
+                case "saga" -> assertTrue(generated, generated.contains("LocalBlocks.staged(com.servpp.service.transaction.TransactionPropagation.REQUIRED")
+                        && generated.contains("LocalBlocks.Stage(com.servpp.service.transaction.TransactionMode.SAGA") && !generated.contains("LocalBlocks.local"));
+                default -> assertTrue(generated, generated.contains("LocalBlocks.localBlock("));
+            }
         }
+    }
+
+    @Test public void sagaBlockCommitsOneStagePerResource() throws Exception {
+        SppDomain domain = compile("atomic update first(Values v); atomic update second(Values v); atomic update third(Values v); Scenario save(Values v) { transaction { first(v); second(v); third(v); } }");
+        bind(domain, "domain rules; scope { local { saga resource(one) first; saga resource(one) second; saga resource(two) third; save; } }");
+        assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
+        String java = ((SppService) domain.getSppClass("Save")).getScenarioBodyJava();
+        // first and second share resource one: one stage, one LocalTx; third commits in a stage of its own.
+        assertEquals(java, 2, java.split("LocalBlocks.Stage\\(com.servpp.service.transaction.TransactionMode.SAGA", -1).length - 1);
+        assertTrue(java, java.contains("first.$body($sppTx0, v)") && java.contains("second.$body($sppTx0, v)") && java.contains("third.$body($sppTx1, v)"));
+        assertFalse(java, java.contains("ScenarioTx") || java.contains("ScenarioStages"));
     }
 
     @Test public void incompatibleAppStrategiesAreRejectedBeforeGeneration() throws Exception {
