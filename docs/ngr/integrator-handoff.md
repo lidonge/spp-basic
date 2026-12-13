@@ -37,6 +37,7 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | c8260a18 | LocalTx d4–d6 (96c9304e): LOCAL blocks with checks/branches, shared-data-source updates, ngr.ParallelGroup; 7 files +291/-78, no .spp changes, no tests deleted (appframe 536, +2); epyc gate 20/0/3 incl. opex-replay 14 (13+1 recorded) | +25 |
 | 78c432d3 | spp-basic PR #7 perf/pg-demo-latency (2cdd2c97): fewer PostgreSQL round trips per LOCAL quantum txn; 8 files +231/-17, no .spp changes, +4 tests (PostgresRoundTripTest, 2 skip without PG); epyc gate 20/0/3 incl. opex-replay 14 | +130 |
 | 56492bbf | LocalTx slice (a) (d6842342): LocalTx block frames move from ScenarioTx to ngr.LocalBlocks (+QuantumBoundaries); 9 files +436/-234, no .spp changes, no tests deleted; epyc gate 20/0/3 incl. opex-replay 14 | +201 |
+| 609ba21d | LocalTx e-d1 (d93fa3d3): quantum store moves to ngr.QuantumStores; 19 files +195/-136, no .spp changes, no tests deleted; integration fix in the merge: PR #7 findCurrentValues now calls QuantumStores.pendingLocalQuantumValue (first gate failed to compile); epyc gate 20/0/3 incl. opex-replay 14 | +59 |
 
 Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: TransactionParticipantProxy, QueryBindingServiceProxy, META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).
