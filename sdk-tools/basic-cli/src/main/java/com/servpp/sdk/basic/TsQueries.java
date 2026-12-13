@@ -20,7 +20,9 @@ final class TsQueries {
     private final Map<SppService, List<TsMappedQueries.Mapped>> mapped = new LinkedHashMap<>();
     private final int[] mappedCounter = {0};
 
-    private record Argument(SpringDomainEmitter.Column column, SppLocalVar formal, String property, Op op, boolean tuple) { }
+    /** {@code constant} is the S++ literal of a named business constant the column is compared with (no argument is read), else null. */
+    private record Argument(SpringDomainEmitter.Column column, SppLocalVar formal, String property, Op op, boolean tuple,
+                            String constant) { }
     private record Query(SppService service, String name, SpringDomainEmitter.Table table, List<Argument> inputs,
                          SppLocalVar formal, String member, SppClass result, boolean collection,
                          Map<String, String> fields, RepositoryHydrationRule rule, boolean hydrate) { }
@@ -81,6 +83,16 @@ final class TsQueries {
         var arguments = new ArrayList<Argument>();
         for (var key : rule.keyTargets()) {
             var column = table.column(key.getRepositoryObjectIdPath());
+            if (key.isConstant()) {
+                var named = service.getDeclaringDomain().getConstants().values().stream()
+                        .filter(constant -> constant.getJavaValue().equals(key.constant())
+                                && constant.getType().getName().equals(column == null ? null : column.field().getType().getName()))
+                        .findFirst().orElse(null);
+                if (column == null || column.field().isQuantum() || named == null || key.op() == Op.IN)
+                    throw unsupported("constant predicate " + key.getObjectIdPath() + " of " + context);
+                arguments.add(new Argument(column, null, key.getObjectIdPath(), key.op(), key.tuple(), named.getLiteral()));
+                continue;
+            }
             var input = formals.get(key.argumentIndex());
             String property = key.getObjectIdPath();
             var value = property.equals("@value") ? input
@@ -90,7 +102,7 @@ final class TsQueries {
                     || !value.getType().getName().equals(column.field().getType().getName())
                     || input.getArrayDimension() != 0 && !property.equals("@value"))
                 throw unsupported("predicate " + property + " of " + context);
-            arguments.add(new Argument(column, input, property, key.op(), key.tuple()));
+            arguments.add(new Argument(column, input, property, key.op(), key.tuple(), null));
         }
         if (collection && service.getScopeItem().isOptionalRepository())
             throw unsupported("optional collection result of " + context);
@@ -196,8 +208,9 @@ final class TsQueries {
         var tupleKeys = new ArrayList<String>();
         Op tupleOp = null;
         for (var input : query.inputs()) {
-            String value = variable(input.formal().getName());
-            if (!input.property().equals("@value")) value += "?." + input.property().replace(".", "?.");
+            String value = input.constant() != null ? TsExpressions.literal(input.constant())
+                    : variable(input.formal().getName());
+            if (input.constant() == null && !input.property().equals("@value")) value += "?." + input.property().replace(".", "?.");
             String key = "$key" + (predicates.size() + tupleValues.size());
             String column = input.column().name();
             boolean requireNonblank = isString(input) && repository.blankKey(table, input.column()) == null;
@@ -214,12 +227,12 @@ final class TsQueries {
             }
             String raw = "$value" + (predicates.size() + tupleValues.size());
             ts.append("  const ").append(raw).append(" = ")
-                    .append(repository.keyValue(table, input.column(), value + " ?? null")).append(";\n");
+                    .append(repository.keyValue(table, input.column(), input.constant() != null ? value : value + " ?? null")).append(";\n");
             String missing = raw + " == null" + (requireNonblank ? " || " + raw + ".trim() === ''" : "");
-            if (!rule.queryForm() && !rule.appDdlInferred())
+            if (!rule.queryForm() && !rule.appDdlInferred() && input.constant() == null)
                 ts.append("  if (").append(missing).append(") throw new Rejection(")
                         .append(quote(input.property() + " is required for repository query")).append(");\n");
-            ts.append("  const ").append(key).append(" = ").append(missing).append(" ? null : ")
+            ts.append("  const ").append(key).append(" = ").append(input.constant() != null ? "" : missing + " ? null : ")
                     .append(encodeValue(table, input.column(), raw, false)).append(";\n");
             if (input.op() != Op.EQ) order.put(input.column().name(), rule.descending() ? "desc" : "asc");
             if (input.tuple()) {
@@ -229,7 +242,9 @@ final class TsQueries {
                 if (tupleOp != null && tupleOp != input.op()) throw unsupported("mixed tuple operators in " + query.name());
                 tupleOp = input.op();
             } else {
-                predicates.add(".where((eb) => " + key + " === null ? sql<boolean>`false` : eb("
+                predicates.add(input.constant() != null
+                        ? ".where((eb) => eb(" + column + ", '" + operator(input.op()) + "', " + key + "))"
+                        : ".where((eb) => " + key + " === null ? sql<boolean>`false` : eb("
                         + column + ", '" + operator(input.op()) + "', " + key + "))");
             }
         }

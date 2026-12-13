@@ -2346,8 +2346,9 @@ final class SpringDomainEmitter {
         }
     }
 
+    /** {@code constant} is the Java value of a named business constant the column is compared with (no argument is read), else null. */
     private record QueryInput(int argument, String property, Column column, ForeignKey association,
-                              RepositoryHydrationRule.Op operation, boolean tuple) { }
+                              RepositoryHydrationRule.Op operation, boolean tuple, String constant) { }
     private record RepositoryQuery(Table table, String method, int result, String resultMember, boolean collection,
                                    RepositoryHydrationRule rule, List<QueryInput> inputs,
                                    SppClass resultType, SharedPlayerBinding projection, boolean identityBatch) { }
@@ -2448,6 +2449,12 @@ final class SpringDomainEmitter {
         var args = new ArrayList<String>();
         var adapters = call.getSharedPlayerBindings();
         for (var input : query.inputs()) {
+            if (input.constant() != null) {
+                String argument = "$queryKey" + args.size();
+                line(java, 3, "var " + argument + " = " + canonicalKey(query.table(), input.column(), input.constant()) + ";");
+                args.add(argument);
+                continue;
+            }
             int index = input.argument();
             String root = actuals.get(index).getName();
             String argument = "$queryKey" + args.size();
@@ -2605,11 +2612,18 @@ final class SpringDomainEmitter {
         boolean collection = resultField.isParticipantCollection();
         final int resultIndex = result;
         boolean identityBatch = collection && !binding.queryForm() && member.isEmpty() && !binding.keyTargets().isEmpty()
-                && binding.keyTargets().stream().allMatch(key -> key.argumentIndex() == resultIndex);
+                && binding.keyTargets().stream().allMatch(key -> !key.isConstant() && key.argumentIndex() == resultIndex);
         if (collection && scope.isOptionalRepository() && !identityBatch)
             throw unsupported("optional collection APP query result on " + name);
         var inputs = new ArrayList<QueryInput>();
         for (var key : binding.keyTargets()) {
+            if (key.isConstant()) {
+                var constantColumn = table.column(key.getRepositoryObjectIdPath());
+                if (constantColumn == null || constantColumn.field().isQuantum() || key.op() == RepositoryHydrationRule.Op.IN)
+                    throw unsupported("constant APP query predicate on " + name);
+                inputs.add(new QueryInput(-1, key.getObjectIdPath(), constantColumn, null, key.op(), key.tuple(), key.constant()));
+                continue;
+            }
             int index = key.argumentIndex();
             String property = key.getObjectIdPath();
             var column = table.column(key.getRepositoryObjectIdPath());
@@ -2626,7 +2640,7 @@ final class SpringDomainEmitter {
                     .findFirst().orElse(null);
             if (column.property().contains(".") && (association == null || !tables.containsKey(association.targetModel())))
                 throw unsupported("nested APP query path without a mapped foreign key on " + name + ": " + column.property());
-            inputs.add(new QueryInput(index, property, column, association, key.op(), key.tuple()));
+            inputs.add(new QueryInput(index, property, column, association, key.op(), key.tuple(), null));
         }
         String method = "select" + upper(plainName(name)) + (ordinal == 0 ? "" : ordinal + 1);
         return new RepositoryQuery(table, method, result, member, collection, binding, inputs, resultType, projection, identityBatch);
