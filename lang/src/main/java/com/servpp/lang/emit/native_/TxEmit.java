@@ -722,7 +722,7 @@ public final class TxEmit {
             }
             if (serviceCall.getCallee().getType() == IConstance.CompilationUnitType.atomicservice && (serviceCall.getCallee().getServiceType() == IConstance.ServiceType.update || TxEmit.quantumUpdate(self, serviceCall)) && TxEmit.insideDeclaredTransaction(self, statement)) {
                 LocalBlock local = LOCAL_BLOCK.get();
-                if (local != null) appendLocalCall(self, java, serviceCall, indent, local.tx(), local.q(), false);
+                if (local != null) appendLocalCall(self, java, serviceCall, indent, local.tx(), local.q(), false, local.resource());
                 else TxEmit.indent(self, java, indent).append(TX).append(".update(").append(callExpression(self, serviceCall, indent)).append(");\n");
             } else {
                 TxEmit.indent(self, java, indent).append(TxEmit.scenarioInvocation(self, serviceCall)).append(";\n");
@@ -1086,7 +1086,7 @@ public final class TxEmit {
     }
 
     /** The LocalTx block whose statements are being emitted (updates inside branches and checked bodies join it). */
-    record LocalBlock(String tx, String q) { }
+    record LocalBlock(String tx, String q, String resource) { }
     private static final ThreadLocal<LocalBlock> LOCAL_BLOCK = new ThreadLocal<>();
 
     /**
@@ -1116,8 +1116,8 @@ public final class TxEmit {
             } else if (!localStatements(self, List.of(entry.statement()), updates, reads)) return null;
         }
         if (updates.isEmpty()) return null;
-        String resource = updates.get(0).getCallee().getTransactionResourceIdLiteral();
-        for (var update : updates) if (!resource.equals(update.getCallee().getTransactionResourceIdLiteral())) return null;
+        // Updates naming another resource run on the block's LocalTx only if their repository shares its data
+        // source (checked at the call, LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE otherwise).
         // A read of quantum positions keeps its block unless the block opens the quantum frame anyway.
         boolean quantum = updates.stream().anyMatch(call -> mayTransfer(call.getCallee(), 0) || quantumUpdate(self, call) || !call.getQuantumBounds().isEmpty());
         if (!quantum && reads.stream().anyMatch(call -> quantumAttributeIds(call.getCallee()))) return null;
@@ -1173,11 +1173,12 @@ public final class TxEmit {
         java.append(") {\n");
         TxEmit.indent(self, java, indent + 8).append("try {\n");
         LocalBlock previous = LOCAL_BLOCK.get();
-        LOCAL_BLOCK.set(new LocalBlock(tx, quantum ? q : null));
+        String resource = updates.get(0).getCallee().getTransactionResourceIdLiteral();
+        LOCAL_BLOCK.set(new LocalBlock(tx, quantum ? q : null, resource));
         try {
             if (checks) appendOpaque(self, java, null, top, indent + 12);
             else for (var entry : entries) {
-                if (!entry.opaque()) appendLocalCall(self, java, entry.call(), indent + 12, tx, quantum ? q : null, true);
+                if (!entry.opaque()) appendLocalCall(self, java, entry.call(), indent + 12, tx, quantum ? q : null, true, resource);
                 else if (entry.joinedChecks()) appendOpaque(self, java, null, self.transactionStatementsInSourceOrder((TransactionBlock) entry.statement()), indent + 12);
                 else appendOpaque(self, java, entry.statement(), null, indent + 12);
             }
@@ -1275,7 +1276,14 @@ public final class TxEmit {
      * entry; an update inside a branch or checked body never did).
      */
     static void appendLocalCall(SppService self, StringBuilder java, SppServiceCall call, int indent, String tx, String q, boolean numbering) {
+        appendLocalCall(self, java, call, indent, tx, q, numbering, null);
+    }
+
+    /** As above; an update naming another resource than {@code resource} (non-null) checks it shares the LocalTx's data source. */
+    static void appendLocalCall(SppService self, StringBuilder java, SppServiceCall call, int indent, String tx, String q, boolean numbering, String resource) {
         var callee = call.getCallee();
+        String bodyTx = resource != null && !plainRead(self, call) && !resource.equals(callee.getTransactionResourceIdLiteral())
+                ? tx + ".shared(" + callee.getFuncName() + ")" : tx;
         if (numbering && preparedOrdinaryUpdate(self, call) && callee.getScopeItem() != null)
             for (var number : callee.getScopeItem().getBusinessNumbers())
                 TxEmit.indent(self, java, indent).append("com.servpp.service.runtime.BusinessNumbering.assign(")
@@ -1287,14 +1295,14 @@ public final class TxEmit {
         String invocation;
         if (plainRead(self, call)) invocation = restore + scenarioInvocation(self, call);
         else {
-            if (call.getSharedPlayerBindings().isEmpty()) invocation = callee.getFuncName() + ".$body(" + tx + (args.isEmpty() ? "" : ", " + args) + ");";
+            if (call.getSharedPlayerBindings().isEmpty()) invocation = callee.getFuncName() + ".$body(" + bodyTx + (args.isEmpty() ? "" : ", " + args) + ");";
             else {
                 // A role passed to a parameter of its player: the update runs on the projected role arguments,
                 // the caller's own arguments are restored if the block fails.
                 String receiver = callee.getFuncName() + ".$body";
                 invocation = restore + SharedPlayerBinding.invocation(receiver, call.getSppParameterList().stream().map(SppParameter::getNameCall).toList(),
                         callee.getServiceBody().getSppLocalVarList(), call.getSharedPlayerBindings(), false)
-                        .replace("$sppRoleArgs -> " + receiver + "(", "$sppRoleArgs -> " + receiver + "(" + tx + ", ") + ";";
+                        .replace("$sppRoleArgs -> " + receiver + "(", "$sppRoleArgs -> " + receiver + "(" + bodyTx + ", ") + ";";
             }
             if (position != null)
                 invocation = "com.servpp.service.trace.ExecutionTrace.at(\"" + position.id() + "\", () -> { " + invocation + " });";
