@@ -42,6 +42,10 @@ final class TsRepository {
     private boolean versioned(Table table) { return !table.hasQuantum() && !snapshotTables.contains(table.model().getName()); }
     private String revisionExpression(Table table) { return snapshotTables.contains(table.model().getName()) ? "xmin::text" : "spp_version::text"; }
 
+    SppDomain domain() {
+        return domain;
+    }
+
     String domainName() {
         return domain.getName();
     }

@@ -20,7 +20,7 @@ final class TsQueries {
     private final Map<SppService, List<TsMappedQueries.Mapped>> mapped = new LinkedHashMap<>();
     private final int[] mappedCounter = {0};
 
-    private record Argument(SpringDomainEmitter.Column column, SppLocalVar formal, String property, Op op, boolean tuple) { }
+    private record Argument(SpringDomainEmitter.Column column, SppLocalVar formal, String property, Op op, boolean tuple, String constant) { }
     private record Query(SppService service, String name, SpringDomainEmitter.Table table, List<Argument> inputs,
                          SppLocalVar formal, String member, SppClass result, boolean collection,
                          Map<String, String> fields, RepositoryHydrationRule rule, boolean hydrate) { }
@@ -81,6 +81,16 @@ final class TsQueries {
         var arguments = new ArrayList<Argument>();
         for (var key : rule.keyTargets()) {
             var column = table.column(key.getRepositoryObjectIdPath());
+            if (key.isConstant()) {
+                // a named business constant: its literal is bound as a query parameter, never concatenated
+                var named = repository.domain().getConstants().values().stream()
+                        .filter(candidate -> candidate.getJavaValue().equals(key.constant())).findFirst().orElse(null);
+                if (column == null || column.field().isQuantum() || key.tuple() || named == null
+                        || !named.getType().getName().equals(column.field().getType().getName()))
+                    throw unsupported("predicate @constant of " + context);
+                arguments.add(new Argument(column, null, "@constant", key.op(), false, TsExpressions.literal(named.getLiteral())));
+                continue;
+            }
             var input = formals.get(key.argumentIndex());
             String property = key.getObjectIdPath();
             var value = property.equals("@value") ? input
@@ -90,7 +100,7 @@ final class TsQueries {
                     || !value.getType().getName().equals(column.field().getType().getName())
                     || input.getArrayDimension() != 0 && !property.equals("@value"))
                 throw unsupported("predicate " + property + " of " + context);
-            arguments.add(new Argument(column, input, property, key.op(), key.tuple()));
+            arguments.add(new Argument(column, input, property, key.op(), key.tuple(), null));
         }
         if (collection && service.getScopeItem().isOptionalRepository())
             throw unsupported("optional collection result of " + context);
@@ -196,6 +206,14 @@ final class TsQueries {
         var tupleKeys = new ArrayList<String>();
         Op tupleOp = null;
         for (var input : query.inputs()) {
+            if (input.constant() != null) {
+                String key = "$key" + (predicates.size() + tupleValues.size());
+                ts.append("  const ").append(key).append(" = ").append(encodeValue(table, input.column(),
+                        repository.keyValue(table, input.column(), input.constant()), false)).append(";\n");
+                if (input.op() != Op.EQ) order.put(input.column().name(), rule.descending() ? "desc" : "asc");
+                predicates.add(".where((eb) => eb(" + input.column().name() + ", '" + operator(input.op()) + "', " + key + "))");
+                continue;
+            }
             String value = variable(input.formal().getName());
             if (!input.property().equals("@value")) value += "?." + input.property().replace(".", "?.");
             String key = "$key" + (predicates.size() + tupleValues.size());
