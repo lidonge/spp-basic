@@ -46,7 +46,7 @@ public class CosIdSerialEngineTest {
         for (int i = 0; i < pairs.length; i += 2) config.put(pairs[i], pairs[i + 1]);
         return new RecordInterceptors.Binding("serial.r", SerialValueService.class.getName(), config);
     }
-    static void insert(Row row, String field, RecordInterceptors.Binding binding) { RecordInterceptors.insert(row, "Row", field, binding); }
+    static void insert(Row row, String field, RecordInterceptors.Binding binding) { RecordInterceptors.insert(row, "Row", field, binding, () -> construct(binding), null); }
 
     @Test public void segmentModeIssuesIncreasingNumbersPerScopeFromTheJdbcRangeStore() {
         var binding = binding(segment("cosid_scope", "10"), "scope", "branch", "format", "{branch}-{seq:3}");
@@ -129,5 +129,10 @@ public class CosIdSerialEngineTest {
 
     private static SerialRequest request(String counter) {
         return new SerialRequest("r", counter, Map.of(), Optional.<LocalDate>empty(), 1, Long.MAX_VALUE, false, Optional.empty());
+    }
+    /** Test stand-in for the constructor reference the generator emits for the bound implementation. */
+    static com.servpp.service.technical.TechnicalService construct(RecordInterceptors.Binding binding) {
+        try { return (com.servpp.service.technical.TechnicalService) Class.forName(binding.implementation()).getConstructor().newInstance(); }
+        catch (ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
     }
 }

@@ -72,6 +72,7 @@ public final class TechnicalServices {
                 .collect(Collectors.joining(", "));
         return "com.servpp.service.technical.RecordInterceptors.insert(" + argument + ", " + quote(value.entity()) + ", "
                 + quote(value.field()) + ", new com.servpp.service.technical.RecordInterceptors.Binding("
-                + quote(value.service()) + ", " + quote(value.implementation()) + ", java.util.Map.ofEntries(" + config + ")), this.$sppRepositorySupplier);";
+                + quote(value.service()) + ", " + quote(value.implementation()) + ", java.util.Map.ofEntries(" + config + ")), "
+                + value.implementation().replace('$', '.') + "::new, this.$sppRepositorySupplier);";
     }
 }

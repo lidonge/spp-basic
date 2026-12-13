@@ -165,6 +165,12 @@ snapshot payload" check (needs APP queryService reference-only mode).
 - [x] S6 e4917de4 + S7 00d9e717 (owner aa77c0d947936f6a1): TCC/remote/catalog runtime deleted; JDBC/failure/idempotency reflection removed.
 - [ ] LocalTx switch + LocalGeneratedServiceRuntime remnants (owner ab4c9e5a2f341445d for step 1 a-d; slice 1 by a5c8c4f6f98133966; branch ngr/s8-localtx): QueryBindingServiceProxy (TransactionParticipantProxy deleted in ngr/s10-no-proxy),
       META-INF/spp reads, GeneratedExampleRunner setters, S3-writes role remnants).
+- [x] ngr/s11-no-reflect (ngr-h): QueryBindingServiceProxy deleted (query bindings emitted: BoundQuery fields + fill
+      after requireAtomicCaller); GeneratedServiceRuntime.decorate chain replaced by generated `sppWire(ServiceWiring)`
+      + `install()` (install-time A-433 check only); per-call reflection replaced by generated `GeneratedCall`
+      (`$call`/`$parameterTypes`) and `SppModel` reads/writes; record interceptors constructed by generated
+      constructor references. Left: META-INF/spp catalog reads (install/tooling), SppTestRun request building
+      (spptest tooling), config-bound class loading at startup (see the s11 commit table).
 - [x] S3-1 coverage gap (12 tests), restored by S3 stage 2.
 - [x] A-414 downstream: spp-credit-card main e36cf088 (cardadapters in spp/pro/src), spp-distributed b1ae6d5
       (ngr-compat + web-entry + S1 qservice-client test port); gate workarounds dropped.
