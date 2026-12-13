@@ -3,8 +3,6 @@ package com.servpp.service.runtime;
 import com.servpp.service.extension.DistributedExtensions;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -88,7 +86,7 @@ public class LocalGeneratedServiceRuntime {
                 .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
         this.generatedServiceRuntime.resolveRepositoryRoleIdentities(this::resolveRepositoryRoleIdentity);
-        this.generatedServiceRuntime.decorateServices(this::decorateRuntimeService);
+        this.generatedServiceRuntime.checkInstalledServices(this::checkInstalledService);
         this.physicalBackendRegistry = createPhysicalBackendRegistry(physicalRuntimeCatalog);
     }
 
@@ -1365,56 +1363,14 @@ public class LocalGeneratedServiceRuntime {
     private static final Map<String, String[]> PATH_SEGMENTS = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** One way of reading a property: a public no-argument method, or a (possibly inherited) declared field. */
-    private interface PropertyRead { Object read(Object value) throws ReflectiveOperationException; }
-
-    private static final ClassValue<Map<String, PropertyRead[]>> PROPERTY_READS = new ClassValue<>() {
-        @Override protected Map<String, PropertyRead[]> computeValue(Class<?> type) {
-            return new java.util.concurrent.ConcurrentHashMap<>();
-        }
-    };
-
-    /** The same lookups, in the same order, as an uncached read: getX(), x(), then the field up the hierarchy. */
-    private static PropertyRead[] propertyReads(Class<?> type, String property) {
-        List<PropertyRead> reads = new ArrayList<>();
-        for (String methodName : List.of("get" + Character.toUpperCase(property.charAt(0)) + property.substring(1),
-                property)) {
-            try {
-                Method method = type.getMethod(methodName);
-                if (method.getParameterCount() == 0) {
-                    reads.add(method::invoke);
-                }
-            } catch (ReflectiveOperationException ignored) {
-                // not a method: next
-            }
-        }
-        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
-            try {
-                Field field = current.getDeclaredField(property);
-                field.setAccessible(true);
-                reads.add(field::get);
-            } catch (ReflectiveOperationException ignored) {
-                // not declared here: superclass
-            }
-        }
-        return reads.toArray(new PropertyRead[0]);
-    }
-
+    /** A role/key path segment, read through the generated model (NGR: no reflective getter or field lookup). */
     private Object readProperty(Object value, String property) {
-        Class<?> type = value.getClass();
-        Map<String, PropertyRead[]> perClass = PROPERTY_READS.get(type);
-        PropertyRead[] reads = perClass.get(property);
-        if (reads == null) {
-            reads = propertyReads(type, property);
-            perClass.put(property, reads);
+        if (!(value instanceof com.servpp.service.ngr.SppModel model)) return null;
+        try {
+            return model.sppGet(property);
+        } catch (IllegalArgumentException undefined) {
+            return null;
         }
-        for (PropertyRead read : reads) {
-            try {
-                return read.read(value);
-            } catch (ReflectiveOperationException ignored) {
-                // Fall through to the next way of reading it.
-            }
-        }
-        return null;
     }
 
 
@@ -1471,9 +1427,7 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private Service decorateRuntimeService(Service service) {
-        return decoratePhysicalBackendParticipant(service);
-    }
+
 
 
 
@@ -2077,9 +2031,9 @@ public class LocalGeneratedServiceRuntime {
         }
     }
 
-    private Service decoratePhysicalBackendParticipant(Service service) {
+    /** Install-time check of a generated service (A-433): a LocalTx body needs the local JDBC backend. */
+    private void checkInstalledService(Service service) {
         if (originalService(service) instanceof com.servpp.service.ngr.LocalTxBody) requireLocalJdbcBackend(service);
-        return service;
     }
 
     /**
@@ -3042,7 +2996,6 @@ public class LocalGeneratedServiceRuntime {
                 sagaTransactionCallProvider == null
                         ? List.of()
                         : List.copyOf(sagaTransactionCallProvider.getSagaTransactionCallServiceNames()),
-                serviceParameterTypes(original),
                 scopeMetadataProvider == null
                         ? List.of()
                         : List.copyOf(scopeMetadataProvider.getServiceParameterNames()),
@@ -3100,9 +3053,6 @@ public class LocalGeneratedServiceRuntime {
         return "appHeader." + fieldName;
     }
 
-    private List<String> serviceParameterTypes(Service service) {
-        return GeneratedServiceSignatures.parameters(service);
-    }
 
     private String nullToBlank(String value) {
         return value == null ? "" : value;

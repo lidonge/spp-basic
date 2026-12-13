@@ -698,6 +698,20 @@ public class SppService extends SppClass{
                 + getFuncName() + "(" + names + "); }\n"
                 + "\t@SuppressWarnings(\"unchecked\") @Override default void $bodyOf(com.servpp.service.ngr.LocalTx $sppTx, Object[] $sppArgs) { $body($sppTx" + casts + "); }\n";
     }
+    /** Every atomic handler interface: the typed array entry and the parameter type constants (NGR, no reflection). */
+    public String getGeneratedCallDeclaration() {
+        var parameters = serviceBody.getSppLocalVarList();
+        String casts = java.util.stream.IntStream.range(0, parameters.size())
+                .mapToObj(index -> "(" + parameters.get(index).getServiceJavaType() + ") $sppArgs[" + index + "]")
+                .collect(java.util.stream.Collectors.joining(", "));
+        String types = parameters.stream().map(parameter -> parameter.isParticipantCollection()
+                        ? "com.servpp.service.ngr.SppTypes.list(" + parameter.getJavaType() + ".class)"
+                        : parameter.getJavaType() + parameter.getArrayString() + ".class")
+                .collect(java.util.stream.Collectors.joining(", "));
+        return "\tjava.lang.reflect.Type[] $SPP_PARAMETER_TYPES = { " + types + " };\n"
+                + "\t@SuppressWarnings(\"unchecked\") @Override default void $call(Object[] $sppArgs) { " + getFuncName() + "(" + casts + "); }\n"
+                + "\t@Override default java.lang.reflect.Type[] $parameterTypes() { return $SPP_PARAMETER_TYPES; }\n";
+    }
     public String getTechnicalAtomicBodyEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicBodyEntry(this); }
     public String getTechnicalAtomicExecuteEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicExecuteEntry(this); }
 
@@ -871,6 +885,9 @@ public class SppService extends SppClass{
     }
 
     public String getRepositoryReadStatement() { return RepoEmit.repositoryReadStatement(this); }
+    public String getQueryBindingStatement() { return RepoEmit.queryBindingStatement(this); }
+    public String getWiringInterface() { return RepoEmit.wiringInterface(this); }
+    public String getWiringMethod() { return RepoEmit.wiringMethod(this); }
 
     public String getPersistencePreparationStatement() {
         return RepoEmit.getPersistencePreparationStatement(this);

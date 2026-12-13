@@ -19,7 +19,7 @@ public class LocalDomainCollectionFactsTest {
         public void setLines(List<Line> value) { lines = value; }
     }
     public interface Provider extends Service { void complete(Document document); }
-    public static class ProviderService implements Provider {
+    public static class ProviderService implements Provider, com.servpp.service.ngr.GeneratedCall { @SuppressWarnings("unchecked") @Override public void $call(Object[] a) { complete((Document) a[0]); } @Override public java.lang.reflect.Type[] $parameterTypes() { return new java.lang.reflect.Type[]{ Document.class }; }
         public String getName() { return "collectionProvider.complete"; }
         public Object execute(Object... arguments) { complete((Document)arguments[0]); return null; }
         public void complete(Document document) { document.getLines().get(0).setNumber("LINE-1"); }

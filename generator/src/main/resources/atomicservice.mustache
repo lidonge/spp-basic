@@ -6,6 +6,6 @@ import com.servpp.service.QuantumService;
 {{#serviceBody.sppLocalVarList}}
 {{#type.type}}import {{type.packageName}}.{{type.name}};{{/type.type}}
 {{/serviceBody.sppLocalVarList}}
-public interface {{name}} extends {{serviceInterfaceName}}{{localTxBodyMarker}} {
+public interface {{name}} extends {{serviceInterfaceName}}{{localTxBodyMarker}}, com.servpp.service.ngr.GeneratedCall {
 	public {{atomicReturnType}} {{funcName}}({{parameterSignatureJava}});
-{{localTxBodyDeclaration}}}
+{{localTxBodyDeclaration}}{{generatedCallDeclaration}}}

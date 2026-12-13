@@ -9,7 +9,7 @@ import static org.junit.Assert.*;
 public class TechnicalHydrationTest {
     public static class Doc extends com.servpp.service.ngr.TestModel { private String name; public String getName() { return name; } public void setName(String v) { name = v; } }
     public interface Find extends Service { void find(Doc doc); }
-    public static class Finder implements Find {
+    public static class Finder implements Find, com.servpp.service.ngr.GeneratedCall { @SuppressWarnings("unchecked") @Override public void $call(Object[] a) { find((Doc) a[0]); } @Override public java.lang.reflect.Type[] $parameterTypes() { return new java.lang.reflect.Type[]{ Doc.class }; }
         int calls;
         public String getName() { return "hydration.find"; }
         public Object execute(Object... args) { find((Doc) args[0]); return null; }

@@ -61,7 +61,7 @@ public class SerialRuntimeTest {
         return new RecordInterceptors.Binding("serial.r", SerialValueService.class.getName(), config);
     }
     static void insert(Row row, String field, RecordInterceptors.Binding binding) {
-        RecordInterceptors.insert(row, "Row", field, binding);
+        RecordInterceptors.insert(row, "Row", field, binding, () -> construct(binding), null);
     }
 
     @Test public void rangeWrapAndFormatAreAppliedToTheEnginesRawNumber() {
@@ -268,5 +268,10 @@ public class SerialRuntimeTest {
         catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().startsWith("CONTEXT_IDENTIFIER_UNKNOWN")); }
         try { new ContextValueService().configure(Map.of("name", "sessionToken")); fail(); }
         catch (IllegalArgumentException expected) { assertTrue(expected.getMessage().startsWith("CONTEXT_IDENTIFIER_UNKNOWN")); }
+    }
+    /** Test stand-in for the constructor reference the generator emits for the bound implementation. */
+    static com.servpp.service.technical.TechnicalService construct(RecordInterceptors.Binding binding) {
+        try { return (com.servpp.service.technical.TechnicalService) Class.forName(binding.implementation()).getConstructor().newInstance(); }
+        catch (ReflectiveOperationException failure) { throw new IllegalStateException(failure); }
     }
 }

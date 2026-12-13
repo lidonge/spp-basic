@@ -17,7 +17,7 @@ public class ParticipantRelationshipViewCacheTest {
         public List<Row> getRows() { return rows; }
         public void setRows(List<Row> value) { rows = value; }
     }
-    public static class RowFinder implements Service {
+    public static class RowFinder implements Service, com.servpp.service.ngr.GeneratedCall { @SuppressWarnings("unchecked") @Override public void $call(Object[] a) { findRow((Row) a[0]); } @Override public java.lang.reflect.Type[] $parameterTypes() { return new java.lang.reflect.Type[]{ Row.class }; }
         final com.servpp.service.repository.JdbcObjectRepository repository;
         RowFinder(com.servpp.service.repository.JdbcObjectRepository repository) { this.repository = repository; }
         public String getName() { return "privateRows.findRow"; }
@@ -77,7 +77,7 @@ public class ParticipantRelationshipViewCacheTest {
         public Consumer.Account getSecond(){return second;} public void setSecond(Consumer.Account value){second=value;}
         public Consumer.Account getThird(){return third;} public void setThird(Consumer.Account value){third=value;}
     }
-    public static class Finder implements Service {
+    public static class Finder implements Service, com.servpp.service.ngr.GeneratedCall { @SuppressWarnings("unchecked") @Override public void $call(Object[] a) { findAccount((Owner.Account) a[0]); } @Override public java.lang.reflect.Type[] $parameterTypes() { return new java.lang.reflect.Type[]{ Owner.Account.class }; }
         int calls;
         public void findAccount(Owner.Account account){calls++;account.setName("loaded");ParticipantIdentity.confirm(account,true);}
         public String getName(){return "cacheViews.findAccount";}

@@ -41,7 +41,7 @@ public class RolePerformerArgumentsTest {
     }
     public interface Insert extends Service { void insert(Person person); }
     public interface Save extends Service { void save(Owner.Holder holder); }
-    public static class Writer implements Insert {
+    public static class Writer implements Insert, com.servpp.service.ngr.GeneratedCall { @SuppressWarnings("unchecked") @Override public void $call(Object[] a) { insert((Person) a[0]); } @Override public java.lang.reflect.Type[] $parameterTypes() { return new java.lang.reflect.Type[]{ Person.class }; }
         String identity;
         public String getName() { return "owner.insert"; }
         public Object execute(Object... args) { insert((Person)args[0]);return null; }
@@ -50,7 +50,7 @@ public class RolePerformerArgumentsTest {
             person.setEmail("stored@example.test");
         }
     }
-    public static class Saver implements Save {
+    public static class Saver implements Save, com.servpp.service.ngr.GeneratedCall { @SuppressWarnings("unchecked") @Override public void $call(Object[] a) { save((Owner.Holder) a[0]); } @Override public java.lang.reflect.Type[] $parameterTypes() { return new java.lang.reflect.Type[]{ Owner.Holder.class }; }
         Object seen;
         public String getName() { return "owner.save"; }
         public Object execute(Object... args) { save((Owner.Holder)args[0]);return null; }

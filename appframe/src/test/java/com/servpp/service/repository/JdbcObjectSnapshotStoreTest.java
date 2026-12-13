@@ -669,7 +669,7 @@ public class JdbcObjectSnapshotStoreTest {
         repository.save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
         GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(store, repository, type -> null);
 
-        Service service = runtime.decorate(new ReadingSnapshotQueryService());
+        Service service = runtime.install(new ReadingSnapshotQueryService());
         MutableSnapshotObject query = new MutableSnapshotObject();
         query.id = "C-1";
 
@@ -685,7 +685,7 @@ public class JdbcObjectSnapshotStoreTest {
         repository.save("SnapshotObject", "C-1", stored("C-1", "Alice"));
         GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(store, repository, type -> null);
 
-        Service service = runtime.decorate(new ReadingSnapshotQueryService());
+        Service service = runtime.install(new ReadingSnapshotQueryService());
         MutableSnapshotObject query = new MutableSnapshotObject();
         query.id = "C-1";
 
@@ -701,7 +701,7 @@ public class JdbcObjectSnapshotStoreTest {
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
         InMemoryObjectRepository repository = new InMemoryObjectRepository();
         GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(store, repository, type -> null);
-        Service service = runtime.decorate(new ReadingSnapshotQueryService());
+        Service service = runtime.install(new ReadingSnapshotQueryService());
 
         JdbcObjectSnapshotStore installedStore = new JdbcObjectSnapshotStore(h2DataSource(),
                 value -> writeJson(value), "spp_object_snapshot_runtime");
@@ -809,7 +809,7 @@ public class JdbcObjectSnapshotStoreTest {
                 GeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
         runtime.getObjectRepository().save("SnapshotObject", "C-1", new SnapshotObject("C-1", "Alice"));
 
-        Service service = runtime.decorate(new ReadingSnapshotQueryService());
+        Service service = runtime.install(new ReadingSnapshotQueryService());
         MutableSnapshotObject query = new MutableSnapshotObject();
         query.id = "C-1";
         TestQueryResponse response = ((TestQuery) service).querySnapshot(query);
@@ -2108,13 +2108,14 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     /** Reads its participant in its own body, as a generated service does (emitted plan, typed key reader). */
-    public static class ReadingSnapshotQueryService extends SnapshotQueryService implements RepositoryReadsAware {
+    public static class ReadingSnapshotQueryService extends SnapshotQueryService implements RepositoryReadsAware, GeneratedWiring {
         private static final HydrationRule READ = new HydrationRule("querySnapshot", 0, "SnapshotObject", "id", "@participant:0:", null, true, "APP_DDL_PRIMARY_KEY");
         private static final List<RepositoryReads.Plan> READS = List.of(new RepositoryReads.Plan(READ,
                 List.of(a -> a == null ? null : ((MutableSnapshotObject) a).id), null, null));
         private RepositoryReads reads;
 
         @Override public void configureRepositoryReads(RepositoryReads reads) { this.reads = reads; }
+        @Override public void sppWire(ServiceWiring wiring) { configureRepositoryReads(wiring.reads()); }
         @Override public RepositoryReads repositoryReads() { return reads; }
         @Override public List<HydrationRule> getRepositoryHydrationRules() { return List.of(READ); }
 

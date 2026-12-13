@@ -34,7 +34,7 @@ public class ParticipantRoleSnapshotTest {
         }
     }
     public interface Query extends Service { void findProduct(Product product); }
-    public static class Provider implements Query {
+    public static class Provider implements Query, com.servpp.service.ngr.GeneratedCall { @SuppressWarnings("unchecked") @Override public void $call(Object[] a) { findProduct((Product) a[0]); } @Override public java.lang.reflect.Type[] $parameterTypes() { return new java.lang.reflect.Type[]{ Product.class }; }
         public String getName() { return "catalog.findProduct"; }
         public Object execute(Object... arguments) { findProduct((Product)arguments[0]); return null; }
         public void findProduct(Product product) {

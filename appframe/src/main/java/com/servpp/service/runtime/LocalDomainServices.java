@@ -4,8 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Service;
 import com.servpp.service.repository.BlankReadKeys;
 import com.servpp.service.server.DefaultServiceContainer;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -281,22 +279,10 @@ public final class LocalDomainServices {
         PropertyChanges.clean(participant);
     }
 
-    private record ProviderKey(Class<?> type, String name, int count) { }
-    private static final java.util.concurrent.ConcurrentHashMap<ProviderKey, java.util.Optional<Method>> PROVIDER_METHODS =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    /** The provider method of a service class; the declared methods of a class do not change, so each lookup is made once. */
-    private static Method providerMethod(Class<?> type, String name, int count) {
-        return PROVIDER_METHODS.computeIfAbsent(new ProviderKey(type, name, count),
-                key -> java.util.Optional.ofNullable(findProviderMethod(key.type(), key.name(), key.count()))).orElse(null);
-    }
-
-    private static Method findProviderMethod(Class<?> type, String name, int count) {
-        for (Class<?> contract : type.getInterfaces()) {
-            Method declared = findProviderMethod(contract, name, count);
-            if (declared != null) return declared;
-        }
-        return java.util.Arrays.stream(type.getDeclaredMethods()).filter(candidate -> candidate.getName().equals(name) && candidate.getParameterCount() == count).findFirst().orElse(null);
+    /** The generated typed entry of a provider (NGR): no method lookup, no reflective invoke. */
+    private static com.servpp.service.ngr.GeneratedCall providerCall(Service service, String qualifiedService, int count) {
+        if (service instanceof com.servpp.service.ngr.GeneratedCall call && call.$parameterTypes().length == count) return call;
+        throw new IllegalStateException("LOCAL_PROVIDER_METHOD_MISSING: " + qualifiedService);
     }
     /**
      * Serves a call the generated direct path would make from the fake a test installed on {@link CrossDomainHook}:
@@ -307,10 +293,7 @@ public final class LocalDomainServices {
         if (fake == null) throw new IllegalStateException("LOCAL_FAKE_MISSING: " + qualifiedService);
         Service service = DefaultServiceContainer.getInstance().getService(qualifiedService);
         if (service == null) throw new IllegalStateException("LOCAL_PROVIDER_NOT_DEPLOYED: " + qualifiedService);
-        String name = qualifiedService.substring(qualifiedService.lastIndexOf('.') + 1);
-        Method method = providerMethod(service.getClass(), name, views.length);
-        if (method == null) throw new IllegalStateException("LOCAL_PROVIDER_METHOD_MISSING: " + qualifiedService);
-        Type[] types = method.getGenericParameterTypes();
+        Type[] types = providerCall(service, qualifiedService, views.length).$parameterTypes();
         var names = service instanceof ScopeMetadataProvider metadata
                 ? metadata.getServiceParameterNames() : java.util.List.<String>of();
         var provider = com.servpp.service.trace.TraceSite.provider(service);
@@ -343,10 +326,8 @@ public final class LocalDomainServices {
         if (participants.length != facts.length) throw new IllegalArgumentException("LOCAL_SERVICE_PARTICIPANT_MAPPING_REQUIRED");
         Service service = DefaultServiceContainer.getInstance().getService(qualifiedService);
         if (service == null) throw new IllegalStateException("LOCAL_PROVIDER_NOT_DEPLOYED: " + qualifiedService);
-        String name = qualifiedService.substring(qualifiedService.lastIndexOf('.') + 1);
-        Method method = providerMethod(service.getClass(), name, participants.length);
-        if (method == null) throw new IllegalStateException("LOCAL_PROVIDER_METHOD_MISSING: " + qualifiedService);
-        Type[] types = method.getGenericParameterTypes();
+        var call = providerCall(service, qualifiedService, participants.length);
+        Type[] types = call.$parameterTypes();
         Object[] projected = new Object[participants.length];
         for (int index = 0; index < participants.length; index++) {
             if (participants[index] == null) throw new IllegalArgumentException("LOCAL_SERVICE_PARTICIPANT_REQUIRED");
@@ -380,13 +361,7 @@ public final class LocalDomainServices {
                 try (var ignored = GeneratedServiceEntry.hydration(query)) { ((com.servpp.service.ngr.LocalTxBody) GeneratedServiceEntry.originalService(service)).$bodyOf(tx, projected); }
                 return;
             }
-            try (var ignored = GeneratedServiceEntry.hydration(query)) { method.invoke(service, projected); }
-            catch (InvocationTargetException failure) {
-                Throwable cause = failure.getCause();
-                if (cause instanceof RuntimeException runtime) throw runtime;
-                if (cause instanceof Error error) throw error;
-                throw new IllegalStateException("LOCAL_PROVIDER_FAILED", cause);
-            } catch (ReflectiveOperationException failure) { throw new IllegalStateException("LOCAL_PROVIDER_INVOCATION_FAILED", failure); }
+            try (var ignored = GeneratedServiceEntry.hydration(query)) { call.$call(projected); }
         });
         var bounds = com.servpp.service.transaction.QuantumInvocationBounds.project(participants, projected);
         if (tx != null) {

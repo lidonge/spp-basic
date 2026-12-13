@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.Service;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.server.DefaultServiceContainer;
-import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -83,7 +82,8 @@ public final class GeneratedExampleRunner {
                 if (service instanceof ScopeMetadataProvider metadata && metadata.getInputHeaderName() != null) {
                     Object header = initializeProperty(request, "appHeader");
                     if (metadata.hasIdempotencyKeyField()) {
-                        setter(header, metadata.getIdempotencyKeyFieldName()).invoke(header, name + ":" + UUID.randomUUID());
+                        var headerModel = (com.servpp.service.ngr.SppModel) header;
+                        headerModel.sppSet(property(headerModel, metadata.getIdempotencyKeyFieldName()), name + ":" + UUID.randomUUID());
                     }
                 }
                 try (var fault = ExampleServiceFaults.activate(examples.getProperty(prefix + "fault.service"),
@@ -115,18 +115,22 @@ public final class GeneratedExampleRunner {
         if (failures != 0) throw new IllegalStateException("APP examples failed: " + failures);
     }
 
-    private static Object initializeProperty(Object owner, String name) throws ReflectiveOperationException {
-        Method setter = setter(owner, name);
-        Object value = setter.getParameterTypes()[0].getConstructor().newInstance();
-        setter.invoke(owner, value);
+    private static Object initializeProperty(Object owner, String name) {
+        var model = (com.servpp.service.ngr.SppModel) owner;
+        String property = property(model, name);
+        Object value = model.sppNewFact(property);
+        if (value == null) throw new IllegalStateException("EXAMPLE_PARTICIPANT_NOT_A_MODEL: " + owner.getClass().getName() + "." + name);
+        model.sppSet(property, value);
         return value;
     }
 
-    private static Method setter(Object owner, String name) throws NoSuchMethodException {
-        String methodName = "set" + Character.toUpperCase(name.charAt(0)) + name.substring(1);
-        for (Method method : owner.getClass().getMethods()) {
-            if (method.getName().equals(methodName) && method.getParameterCount() == 1) return method;
-        }
-        throw new NoSuchMethodException(owner.getClass().getName() + "." + methodName);
+    /** The declared property a setter-style name denotes (first letter case-insensitive, as set + Name was). */
+    private static String property(com.servpp.service.ngr.SppModel model, String name) {
+        for (String property : model.sppProperties())
+            if (property.equals(name)) return property;
+        for (String property : model.sppProperties())
+            if (property.length() == name.length() && Character.toUpperCase(property.charAt(0)) == Character.toUpperCase(name.charAt(0))
+                    && property.substring(1).equals(name.substring(1))) return property;
+        throw new IllegalStateException("EXAMPLE_PROPERTY_UNKNOWN: " + model.getClass().getName() + "." + name);
     }
 }
