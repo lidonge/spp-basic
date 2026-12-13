@@ -605,6 +605,11 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
 
     private void upsertValues(Connection connection, TransactionContext context, QuantumEntanglementBoundary boundary,
                               List<QuantumConservationRecord> records) throws SQLException {
+        // On PostgreSQL the conditional writes of consecutive positions that this transaction has not read as absent
+        // go out as one statement (see settleRun); the records are still decided in their own order.
+        boolean batched = records.size() > 1 && postgres(connection);
+        List<QuantumConservationRecord> run = batched ? new ArrayList<>() : null;
+        java.util.Set<String> runPositions = batched ? new java.util.HashSet<>() : null;
         for (QuantumConservationRecord record : records) {
             // One conditional write carries the before-value check and the bounds, so a position costs one
             // statement; the diagnostic read runs only when the write matched no row. Text storage compares the
@@ -612,8 +617,87 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             // spelling of the same number falls through to the checked (numeric) path below, as before.
             // A position this transaction already read as absent skips the conditional write, which could only match
             // no row; the checked path below decides it exactly as it would after a write that matched none.
-            if (!absentPositions(context).contains(record.getAttributeId() + '\u0000'
-                    + normalizeObjectId(record.getObjectId())) && settleExisting(connection, context, boundary, record)) continue;
+            String position = record.getAttributeId() + '\u0000' + normalizeObjectId(record.getObjectId());
+            boolean absent = absentPositions(context).contains(position);
+            if (batched) {
+                // A position met twice in one run is a later leg on a changed value: it waits for the earlier one.
+                if (absent || runPositions.contains(position)) { settleRun(connection, context, boundary, run); runPositions.clear(); }
+                if (!absent) {
+                    // The run's earlier records are decided first, as the capacity check of a record comes after them.
+                    try { if (!textDecimals) checkStorageCapacity(record); }
+                    catch (IllegalStateException capacity) { settleRun(connection, context, boundary, run); runPositions.clear(); throw capacity; }
+                    run.add(record); runPositions.add(position);
+                    continue;
+                }
+            } else if (!absent && settleExisting(connection, context, boundary, record)) continue;
+            boolean exists = verifyBeforeValue(connection, record);
+            settleValue(connection, context, boundary, record, exists);
+        }
+        if (batched) settleRun(connection, context, boundary, run);
+    }
+
+    private static void checkStorageCapacity(QuantumConservationRecord record) {
+        if (record.getAfterValue().setScale(12, java.math.RoundingMode.UNNECESSARY).precision() > 38)
+            throw new IllegalStateException("QUANTUM_DECIMAL_STORAGE_CAPACITY_EXCEEDED");
+    }
+
+    private volatile Boolean postgres;
+
+    private boolean postgres(Connection connection) throws SQLException {
+        Boolean known = postgres;
+        if (known == null) postgres = known = "PostgreSQL".equals(connection.getMetaData().getDatabaseProductName());
+        return known;
+    }
+
+    private static final String RUN_ROW = "(?, ?, ?, ?::numeric, ?, ?, ?::numeric, ?::numeric, ?::numeric)";
+    /** Text storage compares the stored text with the before-value's plain text, as the single conditional write does. */
+    private static final String RUN_ROW_TEXT = "(?, ?, ?, ?::numeric, ?, ?, ?::text, ?::numeric, ?::numeric)";
+
+    /**
+     * The conditional writes of the positions of one run (all different) as one statement. Every position whose row
+     * matched is settled; each that did not goes through the checked path in record order, which decides it exactly
+     * as after a single conditional write that matched no row. The positions are independent rows, so the writes of
+     * the matched ones do not depend on the order in which the unmatched ones are decided.
+     */
+    private void settleRun(Connection connection, TransactionContext context, QuantumEntanglementBoundary boundary,
+                           List<QuantumConservationRecord> run) throws SQLException {
+        if (run.isEmpty()) return;
+        List<QuantumConservationRecord> pending = new ArrayList<>(run);
+        run.clear();
+        if (pending.size() == 1) {
+            if (settleExisting(connection, context, boundary, pending.get(0))) return;
+        } else {
+            java.util.Set<String> matched = new java.util.HashSet<>();
+            String sql = "update " + valueTable + " t set group_id = v.g, boundary_service_id = v.b, transaction_id = v.x, current_value = v.a"
+                    + " from (values " + String.join(", ", java.util.Collections.nCopies(pending.size(), textDecimals ? RUN_ROW_TEXT : RUN_ROW))
+                    + ") as v(g, b, x, a, at, ob, bef, mn, mx)"
+                    + " where t.attribute_id = v.at and t.object_id = v.ob and t.current_value = v.bef"
+                    + " and (v.mn is null or v.a >= v.mn) and (v.mx is null or v.a <= v.mx)"
+                    + " returning t.attribute_id, t.object_id";
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                int index = 1;
+                for (QuantumConservationRecord record : pending) {
+                    statement.setString(index++, record.getGroupId());
+                    statement.setString(index++, boundary.getServiceId());
+                    statement.setString(index++, context.getId());
+                    statement.setBigDecimal(index++, record.getAfterValue());
+                    statement.setString(index++, record.getAttributeId());
+                    statement.setString(index++, normalizeObjectId(record.getObjectId()));
+                    if (textDecimals) statement.setString(index++, record.getBeforeValue().toPlainString());
+                    else statement.setBigDecimal(index++, record.getBeforeValue());
+                    if (record.getMinimum() != null) statement.setBigDecimal(index++, record.getMinimum());
+                    else statement.setNull(index++, java.sql.Types.NUMERIC);
+                    if (record.getMaximum() != null) statement.setBigDecimal(index++, record.getMaximum());
+                    else statement.setNull(index++, java.sql.Types.NUMERIC);
+                }
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) matched.add(rows.getString(1) + '\u0000' + rows.getString(2));
+                }
+            }
+            if (matched.size() == pending.size()) return;
+            pending.removeIf(record -> matched.contains(record.getAttributeId() + '\u0000' + normalizeObjectId(record.getObjectId())));
+        }
+        for (QuantumConservationRecord record : pending) {
             boolean exists = verifyBeforeValue(connection, record);
             settleValue(connection, context, boundary, record, exists);
         }

@@ -244,11 +244,11 @@ public class JdbcObjectRepository implements ObjectRepository {
             saveRoleRelationships(objectType,objectId,value);
             if (quantumFacts != null) quantumFacts.initialize(objectType, objectId, value);
             if (mapped(objectType) && ops(objectType).versioned())
-                RepositoryParticipantSnapshots.loaded(value, root, new ObjectSnapshot(objectType, objectId, null, null, "0"));
+                RepositoryParticipantSnapshots.loadedByInsert(value, root, new ObjectSnapshot(objectType, objectId, null, null, "0"));
             // The snapshot just written: its revision is known, no read back (only the revision is kept).
             else if (savedRevision != null)
-                RepositoryParticipantSnapshots.loaded(value, root, new ObjectSnapshot(objectType, objectId, null, null, savedRevision));
-            else stored(objectType, objectId).ifPresent(snapshot -> RepositoryParticipantSnapshots.loaded(value, root, snapshot));
+                RepositoryParticipantSnapshots.loadedByInsert(value, root, new ObjectSnapshot(objectType, objectId, null, null, savedRevision));
+            else stored(objectType, objectId).ifPresent(snapshot -> RepositoryParticipantSnapshots.loadedByInsert(value, root, snapshot));
             acknowledgeAfterCommit(value);
         } else if (com.servpp.service.runtime.DatabaseInitializationContext.isActive() && quantumFacts != null) {
             quantumFacts.initialize(objectType, objectId, value);

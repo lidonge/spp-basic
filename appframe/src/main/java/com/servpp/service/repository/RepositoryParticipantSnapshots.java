@@ -132,7 +132,23 @@ public final class RepositoryParticipantSnapshots {
         result.put(revision.objectType() + ":" + revision.objectId(), revision);
         return Map.copyOf(result);
     }
+    /** The baseline an insert has just made, so the {@code remember} that follows it in the generated write can reuse its facts. */
+    private static final ThreadLocal<Object[]> INSERTED = new ThreadLocal<>();
+    /** {@link #loaded} for the row an insert has just written: its facts are the participant's own, as {@code remember} would copy them. */
+    public static void loadedByInsert(Object participant, ObjectRepository repository, ObjectSnapshot snapshot) {
+        loaded(participant, repository, snapshot);
+        INSERTED.set(new Object[] { participant, CURRENT.get().get(participant) });
+    }
     public static void remember(Object participant,ObjectRepository repository,String objectType,String objectId) {
+        Object[] inserted = INSERTED.get();
+        if (inserted != null) {
+            INSERTED.remove();
+            // Same participant, baseline untouched since the insert wrote it: the copy it holds is the copy remember would make.
+            if (inserted[0] == participant && participant != null && inserted[1] instanceof Baseline data && CURRENT.get().get(participant) == data) {
+                put(participant,new Baseline(data.facts(),repository.platformFacts(objectType,objectId),data.revisions()));
+                return;
+            }
+        }
         if(participant!=null) put(participant,new Baseline(ParticipantCopies.copy(participant),repository.platformFacts(objectType,objectId),
                 CURRENT.get().get(participant) instanceof Baseline data ? data.revisions() : Map.of()));
     }
