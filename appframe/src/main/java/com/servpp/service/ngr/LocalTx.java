@@ -76,6 +76,15 @@ public final class LocalTx implements AutoCloseable {
     }
 
     /**
+     * The boundary of a generated writing update's repository (emitted plain LOCAL blocks): on its JDBC data source, or
+     * {@link #detached()} when the repository is not JDBC-backed.
+     */
+    public static LocalTx forService(Object service) throws SQLException {
+        return service instanceof com.servpp.service.repository.RepositoryWriteRuleProvider writer
+                && writer.getRepositoryTransactionResource() instanceof DataSource dataSource ? begin(dataSource) : detached();
+    }
+
+    /**
      * A boundary of a repository that is not JDBC-backed (test repositories): no connection, only the restores of the
      * request data written in it.
      */

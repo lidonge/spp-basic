@@ -642,6 +642,13 @@ public class SppService extends SppClass{
     public String getTechnicalFrameMembers() { return com.servpp.lang.emit.native_.InterceptEmit.frameMembers(this); }
     public String getTechnicalScenarioOpen() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioOpen(this); }
     public String getTechnicalScenarioClose() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioClose(this); }
+    /** A writing update runs on the caller's LocalTx: $body(tx, ...); hand-written implementations join it through the interface method. */
+    public String getLocalTxBodyDeclaration() {
+        if (!hasPersistenceRules()) return "";
+        String signature = getParameterSignatureJava(), names = getParameterNamesJava();
+        return "\tdefault void $body(com.servpp.service.ngr.LocalTx $sppTx" + (signature.isBlank() ? "" : ", " + signature) + ") { "
+                + getFuncName() + "(" + names + "); }\n";
+    }
     public String getTechnicalAtomicBodyEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicBodyEntry(this); }
     public String getTechnicalAtomicExecuteEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicExecuteEntry(this); }
 
