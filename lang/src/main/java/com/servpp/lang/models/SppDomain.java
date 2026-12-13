@@ -84,6 +84,7 @@ public class SppDomain {
         }
         return errors;
     }
+    /** PHY localJdbc transactionCoordinator value (a name, not a class: the old manager is deleted by NGR). */
     private static final String DEFAULT_TRANSACTION_MANAGER =
             "com.servpp.service.transaction.DefaultTransactionManager";
     private static final String JDBC_BUSINESS_IDEMPOTENCY_STORE =

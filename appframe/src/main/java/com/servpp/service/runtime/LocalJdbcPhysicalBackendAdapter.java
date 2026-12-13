@@ -13,7 +13,10 @@ import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.transaction.JdbcSagaLogStore;
 
 public class LocalJdbcPhysicalBackendAdapter implements PhysicalBackendAdapter {
-    /** The only supported transactionCoordinator value: the local quantum store of the process (a config name). */
+    /**
+     * The only supported transactionCoordinator value: the local quantum store of the process. A PHY config value
+     * kept verbatim for existing APP/PHY files; no class of that name exists since NGR deleted the old manager.
+     */
     static final String TRANSACTION_COORDINATOR = "com.servpp.service.transaction.DefaultTransactionManager";
     private final LocalPhysicalRuntime runtime;
     private final Map<String, String> declaredConfiguration;
