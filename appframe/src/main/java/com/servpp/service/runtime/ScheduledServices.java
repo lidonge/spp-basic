@@ -20,7 +20,7 @@ public interface ScheduledServices {
         return new Scope();
     }
 
-    static Runnable bindWorker(Runnable action) {
+    public static Runnable bindWorker(Runnable action) {
         var scope = Invocation.SCOPE.get();
         if (scope == null) return action;
         return () -> {

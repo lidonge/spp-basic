@@ -222,10 +222,11 @@ public final class InterceptEmit {
                 : "    private void $sppBody_" + func + "(" + signature + ") {\n";
         if (writes && service.hasObjectSnapshotRules() && (service.hasPersistenceRules() || !service.localTxDelegate()))
             body = snapshotBody(service, body);
-        if (service.hasPersistenceRules() || !service.localTxDelegate()) { /* writing / quantum update: above */ }
+        if (service.hasPersistenceRules() || !service.localTxDelegate() && !service.memoryUpdate()) { /* writing / quantum update: above */ }
         else {
             // A delegate called through its interface (outside a LocalTx block) keeps the old provider path (no tx) and
-            // its default argument participant; on a LocalTx its restore goes on the tx.
+            // its default argument participant; on a LocalTx its restore goes on the tx. So does an update that writes
+            // nothing (no restore is taken outside a transaction block).
             call = "$body(null" + (names.isBlank() ? "" : ", " + names) + ")";
             body = "    public void $body(com.servpp.service.ngr.LocalTx $sppTx" + (signature.isBlank() ? "" : ", " + signature) + ") {\n"
                     + (names.isBlank() ? "" : "        if ($sppTx != null) $sppTx.onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + names + "));\n");

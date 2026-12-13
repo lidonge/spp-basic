@@ -7,7 +7,7 @@ public final class SourceTransactionBoundary {
     private static final ThreadLocal<Frame> CURRENT = new ThreadLocal<>();
     private SourceTransactionBoundary() { }
     private static final class Frame { volatile Throwable rollbackCause; }
-    static Runnable bind(Runnable action) {
+    public static Runnable bind(Runnable action) {
         var captured = CURRENT.get();
         return () -> {
             var previous = CURRENT.get();
@@ -53,7 +53,7 @@ public final class SourceTransactionBoundary {
         finally { if (previous == null) CURRENT.remove(); else CURRENT.set(previous); }
     }
     /** A Saga stage commits separately; it cannot inherit a surrounding JDBC connection. */
-    static void executeStage(TransactionMode mode, Runnable action) {
+    public static void executeStage(TransactionMode mode, Runnable action) {
         executeIndependent(() -> TransactionOutcomes.observeIndependent(() -> execute(TransactionPropagation.REQUIRED,mode,action)));
     }
 

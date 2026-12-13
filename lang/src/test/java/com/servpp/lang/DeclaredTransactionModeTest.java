@@ -17,7 +17,9 @@ public class DeclaredTransactionModeTest {
             var save = (SppService) domain.getSppClass("Save");
             String generated = save.getScenarioBodyJava() + save.getTransactionPlanMembers();
             assertTrue(generated, generated.contains("TransactionMode." + mode.toUpperCase(java.util.Locale.ROOT)));
-            assertTrue(generated, generated.contains("TransactionPropagation.REQUIRED"));
+            // A REQUIRED block runs on a LocalTx (AT, QUANTUM), else on a REQUIRED plan.
+            assertTrue(generated, generated.contains("TransactionPropagation.REQUIRED") || generated.contains("LocalBlocks.localBlock("));
+            assertTrue(mode + generated, !mode.equals("tcc") && !mode.equals("saga") || !generated.contains("LocalBlocks.local"));
         }
     }
 
@@ -65,8 +67,11 @@ public class DeclaredTransactionModeTest {
         bind(domain,"domain rules; scope { local { at resource(store) first; second; separate; save; } }");
         assertTrue(domain.validateDeclaredTransactionGroups().toString(),domain.validateDeclaredTransactionGroups().isEmpty());
         String generated=((SppService)domain.getSppClass("Save")).getScenarioBodyJava();
-        assertTrue(generated,generated.contains("new Service[]{first, second}"));
-        assertFalse(generated,generated.contains("first, second, separate"));
+        // The writers of the serial group run on the block LocalTx; the REQUIRES_NEW block opens its own.
+        assertTrue(generated,generated.contains("first.$body($sppTx0, v)") && generated.contains("second.$body($sppTx0"));
+        assertTrue(generated,generated.contains("LocalBlocks.localBlock(com.servpp.service.transaction.TransactionPropagation.REQUIRES_NEW"));
+        assertTrue(generated,generated.contains("separate.$body($sppTx1, v)"));
+        assertFalse(generated,generated.contains("separate.$body($sppTx0"));
     }
 
     private void bind(SppDomain domain, String source) throws Exception {

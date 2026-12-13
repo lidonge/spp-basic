@@ -115,9 +115,19 @@ public final class LocalBlocks {
      * transactions, one connection per data source, see {@link LocalTx#alongside}); same frames, declared {@code mode}.
      */
     public static void localPlan(TransactionMode mode, Object[] objects, Runnable body) {
+        localPlan(TransactionPropagation.REQUIRED, mode, objects, body);
+    }
+
+    /**
+     * A source block of {@code propagation} run on a LocalTx. REQUIRES_NEW: the boundary suspends the caller's JDBC
+     * connections and quantum frame, so the block opens its own LocalTx and commits on its own (an enclosing failure
+     * does not undo it). NESTED: the block runs inside a savepoint of the caller's connection; its failure undoes only
+     * its own restores and rows. Neither joins an open block of the same mode.
+     */
+    public static void localPlan(TransactionPropagation propagation, TransactionMode mode, Object[] objects, Runnable body) {
         TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
-            enterPlan(() -> SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, mode,
-                    () -> openLocal(mode, body)));
+            enterPlan(() -> SourceTransactionBoundary.execute(propagation, mode,
+                    () -> openLocal(mode, propagation == TransactionPropagation.REQUIRED, body)));
             return null;
         }));
     }
@@ -127,9 +137,14 @@ public final class LocalBlocks {
      * source-plan depth (frames in the order the old unplanned block opened them).
      */
     public static void localBlock(TransactionMode mode, Object[] objects, Runnable body) {
-        TransactionOutcomes.observe(() -> SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, mode,
+        localBlock(TransactionPropagation.REQUIRED, mode, objects, body);
+    }
+
+    /** As {@link #localBlock(TransactionMode, Object[], Runnable)} for {@code propagation} (see {@link #localPlan}). */
+    public static void localBlock(TransactionPropagation propagation, TransactionMode mode, Object[] objects, Runnable body) {
+        TransactionOutcomes.observe(() -> SourceTransactionBoundary.execute(propagation, mode,
                 () -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
-                    openLocal(mode, body);
+                    openLocal(mode, propagation == TransactionPropagation.REQUIRED, body);
                     return null;
                 })));
     }
@@ -170,7 +185,7 @@ public final class LocalBlocks {
         boolean quantum = quantumUpdate || com.servpp.service.transaction.ScenarioTx.mayTransferQuantum(service)
                 || QuantumInvocationBounds.hasLimits(bounds == null ? QuantumInvocationBounds.current() : bounds);
         boolean writes = com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(service) != null;
-        openLocal(mode, () -> {
+        openLocal(mode, true, () -> {
             try (LocalTx tx = writes ? LocalTx.forService(service) : quantumTx();
                  Quantum q = quantum ? quantum(tx, mode, new String[]{resource}) : null) {
                 try {
@@ -191,7 +206,144 @@ public final class LocalBlocks {
         });
     }
 
-    private static void openLocal(TransactionMode mode, Runnable body) {
+    /**
+     * One prepared ordinary update of a LocalTx block batched by {@link #parallel}: the callee and its arguments (the
+     * scheduler keeps updates of the same objects or stored rows apart), the business numbering to assign on the
+     * caller's thread first, and the emitted call of its {@code $body(tx, ...)}.
+     */
+    public record Update(Service service, Object[] arguments, Runnable prepare, Runnable body) { }
+
+    /**
+     * Consecutive prepared ordinary updates of a LocalTx block whose APP asks {@code ordinaryUpdates: PARALLEL}: the
+     * update scheduler runs disjoint ones concurrently and joins all of them before the block goes on (no fixed order;
+     * the block's LocalTx and frames are carried to each worker). With pending or settled local quantum in the block's
+     * quantum frame {@code q} they run one by one, in order. A failure of any update fails the block after all joined.
+     */
+    public static void parallel(Quantum q, Update... updates) {
+        if (q != null && !q.batchable()) {
+            for (Update update : updates) {
+                if (update.prepare() != null) update.prepare().run();
+                update.body().run();
+            }
+            return;
+        }
+        var work = new ArrayList<com.servpp.service.transaction.UpdateSchedulingProvider.Work>(updates.length);
+        for (Update update : updates)
+            work.add(new com.servpp.service.transaction.UpdateSchedulingProvider.Work(update.arguments(),
+                    update.prepare() == null ? () -> { } : update.prepare(), () -> bindWorker(update.body()), writtenRows(update)));
+        com.servpp.service.transaction.UpdateScheduling.executePrepared(work);
+    }
+
+    /** Stored rows the update writes, so a delete and a re-insert of the same row are never run concurrently. */
+    private static java.util.Set<String> writtenRows(Update update) {
+        if (update.service() instanceof com.servpp.service.repository.RepositoryWriteRuleProvider writer)
+            return writer.repositoryFootprint(update.arguments());
+        return java.util.Set.of();
+    }
+
+    /**
+     * Carries the request state of the caller's thread to a worker of {@link #parallel}: declared mode, invocation
+     * header, quantum stores, startup preparation, plan depth / quantum frame, JDBC connections and owners, transaction
+     * boundary, current objects, participant identity, example fault hooks and scheduled-service state.
+     */
+    public static Runnable bindWorker(Runnable action) {
+        var declared = com.servpp.service.transaction.DeclaredTransactionContext.currentMode();
+        var header = com.servpp.service.runtime.InvocationContext.current();
+        var stores = QuantumStores.current();
+        boolean initialization = com.servpp.service.runtime.DatabaseInitializationContext.isActive();
+        Runnable inherited = bindThreadState(() -> {
+            Runnable run = () -> com.servpp.service.transaction.DeclaredTransactionContext.execute(declared, () ->
+                    com.servpp.service.runtime.InvocationContext.with(header, () -> { action.run(); return null; }));
+            QuantumStores.with(stores, () -> {
+                if (initialization) com.servpp.service.runtime.DatabaseInitializationContext.execute(run); else run.run();
+            });
+        });
+        return JdbcTransactionScope.bindWorker(SourceTransactionBoundary.bind(
+                com.servpp.service.repository.CurrentObjectContext.bind(
+                com.servpp.service.runtime.ParticipantIdentity.bind(
+                com.servpp.service.runtime.ExampleServiceFaults.bind(com.servpp.service.runtime.ExampleJdbcFaults.bind(
+                com.servpp.service.runtime.ScheduledServices.bindWorker(inherited)))))));
+    }
+
+    /**
+     * One stage of a generated staged block ({@link #staged}): its mode, the updates whose committed effects a later
+     * failure would have to compensate, and the emitted {@code try (LocalTx tx = ...)} body of the stage.
+     */
+    public record Stage(TransactionMode mode, Service[] updates, Runnable body) { }
+
+    private record Committed(Stage stage, String quantumPayload, TransactionContext context) { }
+
+    /**
+     * A source block whose calls use several local modes (e.g. AT and QUANTUM), staged by the generator: the quantum
+     * stage first, each stage a LocalTx block that commits on its own. If a later stage fails, the committed stages are
+     * reversed newest first: a quantum stage by reverse transfers of its committed boundary (rollback = reverse
+     * transfers); a committed local stage cannot be compensated in Community (no APP compensation rules) and makes the
+     * outcome UNKNOWN with COMMITTED_STAGE_COMPENSATION_REQUIRED, as before. Frames as the old staged engine.
+     */
+    public static void staged(TransactionPropagation propagation, Object[] objects, Stage... stages) {
+        TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
+            enterPlan(() -> {
+                if (propagation == TransactionPropagation.NESTED)
+                    throw new IllegalStateException("TRANSACTION_PLAN_NESTED_UNSUPPORTED");
+                SourceTransactionBoundary.execute(propagation, TransactionMode.SAGA, () -> runStages(stages));
+            });
+            return null;
+        }));
+    }
+
+    private static void runStages(Stage[] stages) {
+        List<Committed> completed = new ArrayList<>();
+        try {
+            for (Stage stage : stages) {
+                String[] evidence = {null};
+                TransactionContext[] context = {null};
+                SourceTransactionBoundary.executeStage(stage.mode(), () -> {
+                    openLocal(stage.mode(), true, stage.body());
+                    if (stage.mode() == TransactionMode.QUANTUM) {
+                        context[0] = LAST_CONTEXT.get();
+                        evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
+                    }
+                });
+                completed.add(new Committed(stage, evidence[0], context[0]));
+                com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "STAGE_COMMITTED", stage.mode().name(), evidence[0]);
+            }
+        } catch (RuntimeException | Error failure) {
+            // Startup seeds are technical preparation; an unknown outcome is not reversed blindly.
+            if (com.servpp.service.runtime.DatabaseInitializationContext.isActive()) throw failure;
+            if (TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNKNOWN) throw failure;
+            for (int index = completed.size() - 1; index >= 0; index--) {
+                Committed committed = completed.get(index);
+                try {
+                    TransactionOutcomes.observeIndependent(() -> reverse(committed));
+                    com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "REVERSED", committed.stage().mode().name());
+                } catch (RuntimeException | Error recovery) {
+                    if (recovery != failure) failure.addSuppressed(recovery);
+                    TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.UNKNOWN);
+                    com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "RECOVERY_REQUIRED", recovery.getMessage(), committed.quantumPayload());
+                }
+            }
+            if (!completed.isEmpty() && TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN)
+                com.servpp.service.transaction.TransactionFailureHandling.recordReversed(failure);
+            if (completed.isEmpty() && TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNREPORTED)
+                TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.ROLLED_BACK);
+            throw failure;
+        }
+    }
+
+    private static void reverse(Committed committed) {
+        if (committed.stage().mode() == TransactionMode.QUANTUM) {
+            if (committed.quantumPayload() == null) throw new IllegalStateException("QUANTUM_REVERSAL_EVIDENCE_REQUIRED");
+            QuantumBoundaries.reverseCommitted(QuantumStores.current(), committed.quantumPayload(), committed.context());
+            return;
+        }
+        List<com.servpp.service.transaction.SourceSagaCompensation.Call> calls = new ArrayList<>();
+        for (Service update : committed.stage().updates())
+            if (!com.servpp.service.transaction.SourceSagaCompensation.isIrreversible(update))
+                calls.add(new com.servpp.service.transaction.SourceSagaCompensation.Call(update.getName(), new Object[0]));
+        com.servpp.service.transaction.SourceSagaCompensation.compensate(false, calls);
+    }
+
+    private static void openLocal(TransactionMode mode, boolean join, Runnable body) {
         if (mode == TransactionMode.LOCAL && planActive() && JdbcTransactionScope.currentConnections().size() > 1) {
             var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
             SourceTransactionBoundary.markRollbackOnly(failure);
@@ -199,7 +351,7 @@ public final class LocalBlocks {
         }
         var parent = com.servpp.service.transaction.ScenarioTx.current();
         Quantum open = FRAME.get();
-        if (open != null && open.mode == mode || parent != null && parent.mode() == mode) {
+        if (join && (open != null && open.mode == mode || parent != null && parent.mode() == mode)) {
             try { body.run(); }
             catch (RuntimeException | Error failure) { SourceTransactionBoundary.markRollbackOnly(failure); throw failure; }
             return;
@@ -332,6 +484,13 @@ public final class LocalBlocks {
             if (service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider delegate)
                 track(com.servpp.service.server.DefaultServiceContainer.getInstance()
                         .getService(delegate.getLocalDelegateServiceName()), depth + 1);
+        }
+
+        /** Settles pending local quantum, then whether prepared ordinary updates may be batched ({@link #parallel}). */
+        boolean batchable() {
+            if (parentTx != null) parentTx.settleLocalQuantum();
+            else QuantumBoundaries.settleLocal(context, root().tracked);
+            return QuantumBoundaries.batchable(context);
         }
 
         /** Conservation, then the boundary settles (journal rows on the LocalTx's connection); the LocalTx commits next. */

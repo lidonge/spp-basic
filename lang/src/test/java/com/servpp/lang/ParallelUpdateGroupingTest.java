@@ -6,7 +6,10 @@ import java.util.List;
 import org.junit.Test;
 import static org.junit.Assert.*;
 
-/** Automatic parallel updates group only unannotated contiguous update runs; checks, calculations and explicit groups are boundaries. */
+/**
+ * Automatic parallel updates group only unannotated contiguous update runs; checks, calculations and explicit groups are
+ * boundaries. A run is one generated {@code LocalBlocks.parallel} batch of the block's LocalTx (NGR LocalTx b2).
+ */
 public class ParallelUpdateGroupingTest {
     private static final String WARNING = "SPP_PARALLEL_UPDATES_INTERLEAVED";
     private SppDomain parse(String body, String configuration) throws Exception {
@@ -46,12 +49,22 @@ public class ParallelUpdateGroupingTest {
         }
     }
 
+    private static final String BATCH = "com.servpp.service.ngr.LocalBlocks.parallel(";
+    private static int batches(String java) { int count = 0; for (int at = java.indexOf(BATCH); at >= 0; at = java.indexOf(BATCH, at + 1)) count++; return count; }
+    /** The code after the batch that holds {@code member} (its closing {@code }));}). */
+    private static String afterBatch(String java, String member) { return java.substring(java.indexOf("}));", at(java, member))); }
+    private static void localTx(String java) {
+        assertTrue(java, java.contains("com.servpp.service.ngr.LocalTx "));
+        assertFalse(java, java.contains("ScenarioTx."));
+    }
+
     @Test public void checkAndCalculationBetweenUpdatesSplitTheRunAndWarn() throws Exception {
         var domain = parse("transaction { updateFirst; valid; updateSecond; derive; updateThird; updateFourth; }", "ordinaryUpdates: PARALLEL;");
         String java = java(domain);
-        assertEquals(java, 1, java.split("updateParallel", -1).length - 1);
-        ordered(java, "Call(updateFirst,", "valid.valid(", "Call(updateSecond,", "derive.derive(",
-                "updateParallel(", "Call(updateThird,", "Call(updateFourth,");
+        localTx(java);
+        assertEquals(java, 1, batches(java));
+        ordered(java, "updateFirst.$body(", "valid.valid(", "updateSecond.$body(", "derive.derive(",
+                BATCH, "updateThird.$body(", "updateFourth.$body(");
         var warnings = interleaved(domain);
         assertEquals(warnings.toString(), 2, warnings.size());
         assertTrue(warnings.toString(), warnings.stream().anyMatch(w -> w.contains("check valid between updates updateFirst and updateSecond")));
@@ -59,21 +72,27 @@ public class ParallelUpdateGroupingTest {
     }
     @Test public void checksAndCalculationsOutsideTheRunKeepItParallelWithoutWarning() throws Exception {
         var domain = parse("transaction { valid; updateFirst; updateSecond; derive; }", "ordinaryUpdates: PARALLEL;");
-        ordered(java(domain), "valid.valid(", "updateParallel(", "Call(updateFirst,", "Call(updateSecond,", "derive.derive(");
+        String java = java(domain);
+        localTx(java);
+        assertEquals(java, 1, batches(java));
+        ordered(java, "valid.valid(", BATCH, "updateFirst.$body(", "updateSecond.$body(", "derive.derive(");
         assertTrue(interleaved(domain).isEmpty());
     }
     @Test public void serialPolicyDoesNotWarn() throws Exception {
         var domain = parse("transaction { updateFirst; valid; updateSecond; }", "");
-        assertFalse(java(domain).contains("updateParallel("));
+        String java = java(domain);
+        localTx(java);
+        assertEquals(java, 0, batches(java));
         assertTrue(interleaved(domain).isEmpty());
     }
     @Test public void explicitSerialGroupIsNeverParallelisedAndBoundsTheAutomaticRun() throws Exception {
         var domain = parse("transaction { updateFirst; updateSecond; serial { updateThird; updateFourth; } }", "ordinaryUpdates: PARALLEL;");
         String java = java(domain);
-        assertFalse(java, java.contains("updateParallel("));
-        String group = java.substring(at(java, "Call(updateSecond,"));
-        ordered(group, ".opaque(() -> {", "ScenarioTx.update(",
-                "Call(updateThird,", "ScenarioTx.update(", "Call(updateFourth,");
+        localTx(java);
+        assertEquals(java, 1, batches(java));
+        ordered(java, BATCH, "updateFirst.$body(", "updateSecond.$body(");
+        String group = afterBatch(java, "updateSecond.$body(");
+        ordered(group, "updateThird.$body(", "updateFourth.$body(");
         assertTrue(interleaved(domain).isEmpty());
     }
     @Test public void explicitParallelGroupRunsConcurrentlyWithoutTheAppRequest() throws Exception {
@@ -87,9 +106,9 @@ public class ParallelUpdateGroupingTest {
     @Test public void mixedExplicitGroupAutomaticRunAndCheckBarrier() throws Exception {
         var domain = parse("transaction { updateFirst; updateSecond; serial { updateThird; } valid; updateFourth; }", "ordinaryUpdates: PARALLEL;");
         String java = java(domain);
-        assertEquals(java, 1, java.split("updateParallel", -1).length - 1);
-        ordered(java, "updateParallel(", "Call(updateFirst,", "Call(updateSecond,",
-                "ScenarioTx.update(", "Call(updateThird,", "valid.valid(", "Call(updateFourth,");
+        localTx(java);
+        assertEquals(java, 1, batches(java));
+        ordered(java, BATCH, "updateFirst.$body(", "updateSecond.$body(", "updateThird.$body(", "valid.valid(", "updateFourth.$body(");
         assertTrue(interleaved(domain).isEmpty());
     }
 }
