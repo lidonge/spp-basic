@@ -37,7 +37,7 @@ public class LocalDomainPrivateIdentityTest {
     public interface Complete extends Service {void complete(Provider.Document document);}
     public interface Read extends Service {void read(List<Provider.Document> documents);}
     private static String identity(Object value){return RepositoryParticipantSnapshots.objectIdentity(value,"Account").orElseThrow();}
-    public static class Completer implements Complete {
+    public static class Completer implements Complete, com.servpp.service.ngr.GeneratedCall { @SuppressWarnings("unchecked") @Override public void $call(Object[] a) { complete((Provider.Document) a[0]); } @Override public java.lang.reflect.Type[] $parameterTypes() { return new java.lang.reflect.Type[]{ Provider.Document.class }; }
         String seen;
         boolean replaceOwner;
         String replacementIdentity;
@@ -53,7 +53,7 @@ public class LocalDomainPrivateIdentityTest {
             }
         }
     }
-    public static class Reader implements Read {
+    public static class Reader implements Read, com.servpp.service.ngr.GeneratedCall { @SuppressWarnings("unchecked") @Override public void $call(Object[] a) { read((List<Provider.Document>) a[0]); } @Override public java.lang.reflect.Type[] $parameterTypes() { return new java.lang.reflect.Type[]{ com.servpp.service.ngr.SppTypes.list(Provider.Document.class) }; }
         String returned;
         public String getName(){return "private.read";}
         @SuppressWarnings("unchecked") public Object execute(Object... args){read((List<Provider.Document>)args[0]);return null;}
