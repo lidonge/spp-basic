@@ -2,9 +2,6 @@ package com.servpp.service.repository;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.Array;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -29,7 +26,7 @@ public class GeneratedServiceRuntime {
     private ObjectRepository objectRepository;
     private final Function<String, Object> currentObjectResolver;
 
-    private Function<Service, Service> serviceDecorator = Function.identity();
+    private java.util.function.Consumer<Service> installCheck = service -> { };
     private RepositoryHydratingServiceProxy.RoleIdentityResolver roleIdentityResolver =
             RepositoryHydratingServiceProxy.RoleIdentityResolver.none();
 
@@ -86,8 +83,9 @@ public class GeneratedServiceRuntime {
                 + objectRepository.getClass().getName());
     }
 
-    public GeneratedServiceRuntime decorateServices(Function<Service, Service> serviceDecorator) {
-        this.serviceDecorator = serviceDecorator == null ? Function.identity() : serviceDecorator;
+    /** A check every installed service must pass (the local runtime's PHY backend check, A-433); it never wraps. */
+    public GeneratedServiceRuntime checkInstalledServices(java.util.function.Consumer<Service> installCheck) {
+        this.installCheck = installCheck == null ? service -> { } : installCheck;
         return this;
     }
 
@@ -106,9 +104,9 @@ public class GeneratedServiceRuntime {
 
 
     public Service register(DefaultServiceContainer services, Service service) {
-        Service decorated = decorate(service);
-        services.registerService(service.getName(), decorated);
-        return decorated;
+        install(service);
+        services.registerService(service.getName(), service);
+        return service;
     }
 
     public List<Service> registerFromProperties(DefaultServiceContainer services, String resourceName) {
@@ -204,55 +202,19 @@ public class GeneratedServiceRuntime {
         visiting.remove(name); visited.add(name); ordered.add(definition);
     }
 
-    public Service decorate(Service service) {
-        if (service instanceof RepositoryWriteRuleProvider writer) {
-            writer.configureRepositoryWrites(this::getRepository);
-        }
-        Service decorated = decorateRepositoryHydration(service);
-        decorated = decorateQueryBindings(service, decorated);
-        decorated = decorateQuantumRoleIdentities(decorated);
-        decorated = decorateObjectSnapshots(decorated);
-        decorated = serviceDecorator.apply(decorated);
-        return decorated;
-    }
-
-    /** A generated service runs its repository reads in its own body; it gets them here. */
-    private Service decorateRepositoryHydration(Service service) {
-        if (service instanceof RepositoryReadsAware reads)
-            reads.configureRepositoryReads(new RepositoryReads(this::getRepository, roleIdentityResolver));
-        return service;
-    }
-
-    private Service decorateQueryBindings(Service original, Service decorated) {
-        if (original instanceof com.servpp.service.query.QueryBindingProvider provider)
-            provider.configureQueryRepository(this::getRepository);
-        return decorated;
-    }
-
-    private Service decorateQuantumRoleIdentities(Service service) {
+    /**
+     * Installs a generated service (NGR): its generated {@code sppWire} takes the resources its APP rules need, the
+     * install check runs, and the service itself is returned. Nothing wraps or decorates it.
+     */
+    public Service install(Service service) {
+        if (service instanceof GeneratedWiring wired)
+            wired.sppWire(new ServiceWiring(this::getRepository, roleIdentityResolver, currentObjectResolver));
         com.servpp.service.ngr.QuantumCall.bindPerformerLookup((type, id) -> {
             boolean lock = com.servpp.service.ngr.QuantumStores.process().getQuantumAccessAdapter().locksRepositoryRows();
             if (getRepository() instanceof JdbcObjectRepository jdbc && jdbc.versionedRowExists(type, id, lock)) return true;
             return lock ? getSnapshotStore().findForUpdate(type, id).isPresent() : getSnapshotStore().find(type, id).isPresent();
         });
-        return service;
-    }
-
-    private Service decorateObjectSnapshots(Service service) {
-        if (!(service instanceof ObjectSnapshotRuleProvider provider)
-                || !(service instanceof TransactionalService)) {
-            return service;
-        }
-        List<ObjectSnapshotRule> rules = provider.getObjectSnapshotRules();
-        if (rules == null || rules.isEmpty()) {
-            return service;
-        }
-        TransactionalService transactionalService = (TransactionalService) service;
-        // A generated update writes its snapshots in its own $body (NGR): it only gets the resolvers here. The
-        // generator refuses snapshot rules on any other service (SPP_SNAPSHOT_RULES_NEED_LOCALTX_BODY).
-        if (service instanceof SnapshotWrites.Aware aware)
-            aware.configureSnapshotWrites(new SnapshotWrites(transactionalService.getTransactionResourceId(),
-                    this::getRepository, roleIdentityResolver, currentObjectResolver));
+        installCheck.accept(service);
         return service;
     }
 
@@ -289,46 +251,6 @@ public class GeneratedServiceRuntime {
         }
         int index = typeName.lastIndexOf('.');
         return index < 0 ? typeName : typeName.substring(index + 1);
-    }
-
-    private static Object readPath(Object value, String path) {
-        Object current = value;
-        if (path == null || path.isBlank()) {
-            return current;
-        }
-        for (String property : path.split("\\.")) {
-            if (current == null) {
-                return null;
-            }
-            current = readProperty(current, property);
-        }
-        return current;
-    }
-
-    private static Object readProperty(Object value, String property) {
-        Class<?> type = value.getClass();
-        String accessorSuffix = Character.toUpperCase(property.charAt(0)) + property.substring(1);
-        for (String methodName : List.of("get" + accessorSuffix, "is" + accessorSuffix, property)) {
-            try {
-                Method method = type.getMethod(methodName);
-                if (method.getParameterCount() == 0) {
-                    return method.invoke(value);
-                }
-            } catch (ReflectiveOperationException ignored) {
-                // Try the next JavaBean style before falling back to field access.
-            }
-        }
-        Class<?> current = type;
-        while (current != null && current != Object.class) {
-            try {
-                Field field = current.getDeclaredField(property);
-                field.setAccessible(true);
-                return field.get(value);
-            } catch (ReflectiveOperationException ignored) {
-                current = current.getSuperclass();
-            }
-        }
-        throw new IllegalStateException("Cannot read property " + property + " from " + type.getName());
     }
 
     private static String toJson(ObjectMapper objectMapper, Object value) {

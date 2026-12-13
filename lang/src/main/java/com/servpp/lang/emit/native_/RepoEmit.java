@@ -65,6 +65,25 @@ public final class RepoEmit {
         return interfaces.toString();
     }
 
+    /** The install-time wiring of the service's APP rules (NGR): exactly the resources it uses, no runtime decoration. */
+    public static String wiringInterface(SppService self) {
+        return wiringLines(self).isEmpty() ? "" : ", com.servpp.service.repository.GeneratedWiring";
+    }
+
+    public static String wiringMethod(SppService self) {
+        String lines = wiringLines(self);
+        return lines.isEmpty() ? "" : "    @Override public void sppWire(com.servpp.service.repository.ServiceWiring wiring) {\n" + lines + "    }\n\n";
+    }
+
+    private static String wiringLines(SppService self) {
+        var j = new StringBuilder();
+        if (self.hasPersistenceRules()) j.append("        configureRepositoryWrites(wiring.repository());\n");
+        if (self.hasRepositoryHydrationRules()) j.append("        configureRepositoryReads(wiring.reads());\n");
+        if (self.scopeItem != null && self.scopeItem.hasQueryBindings()) j.append("        configureQueryRepository(wiring.repository());\n");
+        if (self.hasObjectSnapshotRules()) j.append("        configureSnapshotWrites(wiring.snapshots(getTransactionResourceId()));\n");
+        return j.toString();
+    }
+
     public static String getPersistenceInterface(SppService self) {
         if (!self.hasPersistenceRules()) return "";
         return ", com.servpp.service.repository.RepositoryWriteRuleProvider"

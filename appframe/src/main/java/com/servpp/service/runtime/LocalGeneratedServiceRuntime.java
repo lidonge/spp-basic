@@ -88,7 +88,7 @@ public class LocalGeneratedServiceRuntime {
                 .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
         this.generatedServiceRuntime.resolveRepositoryRoleIdentities(this::resolveRepositoryRoleIdentity);
-        this.generatedServiceRuntime.decorateServices(this::decorateRuntimeService);
+        this.generatedServiceRuntime.checkInstalledServices(this::checkInstalledService);
         this.physicalBackendRegistry = createPhysicalBackendRegistry(physicalRuntimeCatalog);
     }
 
@@ -1471,9 +1471,7 @@ public class LocalGeneratedServiceRuntime {
 
 
 
-    private Service decorateRuntimeService(Service service) {
-        return decoratePhysicalBackendParticipant(service);
-    }
+
 
 
 
@@ -2077,9 +2075,9 @@ public class LocalGeneratedServiceRuntime {
         }
     }
 
-    private Service decoratePhysicalBackendParticipant(Service service) {
+    /** Install-time check of a generated service (A-433): a LocalTx body needs the local JDBC backend. */
+    private void checkInstalledService(Service service) {
         if (originalService(service) instanceof com.servpp.service.ngr.LocalTxBody) requireLocalJdbcBackend(service);
-        return service;
     }
 
     /**

@@ -20,7 +20,7 @@ import {{basePackage}}.{{domainName}}.model.{{type.name}};{{/type.type}}
 {{#defaultPersistenceClass}}import {{basePackage}}.{{domainName}}.mapper.{{defaultPersistenceClass.name}}Mapper;{{/defaultPersistenceClass}}
 {{#defaultPersistenceClass}}import org.springframework.beans.factory.annotation.Autowired;{{/defaultPersistenceClass}}
 
-public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{persistenceInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}{{hostedPushInterface}}, com.servpp.service.trace.TraceSite.Provider, com.servpp.service.repository.TableRegistry.Provider {
+public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, GeneratedServiceKindProvider{{quantumServiceMetadataInterface}}{{objectSnapshotInterface}}{{calculationMetadataInterface}}{{persistenceInterface}}{{wiringInterface}}{{localDelegateMetadataInterface}}{{scheduleInterface}}{{hostedPushInterface}}, com.servpp.service.trace.TraceSite.Provider, com.servpp.service.repository.TableRegistry.Provider {
     private static final com.servpp.service.repository.TableRegistry $SPP_TABLES = new {{basePackage}}.{{domainName}}.repo.{{repositoryTablesClass}}();
     @Override public com.servpp.service.repository.TableRegistry sppTables() { return $SPP_TABLES; }
 {{roleAttachMethod}}
@@ -63,7 +63,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 {{calculationAssignmentsMethod}}
 {{objectSnapshotRulesMethod}}
 {{persistenceRuleMethods}}
-{{localDelegateMetadataMethod}}
+{{wiringMethod}}{{localDelegateMetadataMethod}}
     @Override
 	public void {{funcName}}({{parameterSignatureJava}}){
 {{technicalAtomicBodyEntry}}{{testProbeEntry}}        com.servpp.service.runtime.GeneratedServiceEntry.requireAtomicCaller();{{queryBindingStatement}}
