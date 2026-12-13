@@ -1129,6 +1129,46 @@ public final class TxEmit {
     /** Block modes besides LOCAL whose blocks run on a LocalTx (a data source per connection, see LocalTx#alongside). */
     static final Set<String> LOCAL_TX_MODES = Set.of("AT", "XA", "QUANTUM");
 
+    static final Set<String> XA_AT_MODES = Set.of("AT", "XA");
+
+    /**
+     * Community has no two-phase commit: an XA or AT block runs as one local JDBC transaction. When PHY resolves the
+     * updates' resources to more than one data source the block is rejected here (SPP_XA_MULTI_DATASOURCE); what PHY
+     * does not resolve is checked at the call by {@code LocalTx.alongside(service, mode)}.
+     */
+    static void requireSingleDataSource(SppService self, List<SppService> updates, String mode) {
+        if (!XA_AT_MODES.contains(mode)) return;
+        Map<String, String> sources = new LinkedHashMap<>();   // data source key -> first resource on it
+        for (var update : updates) {
+            String resource = update.getTransactionResourceIdLiteral();
+            String key = dataSourceKey(update.getDeclaringDomain(), resource);
+            if (key != null) sources.putIfAbsent(key, resource);
+        }
+        if (sources.size() > 1)
+            throw new IllegalStateException("SPP_XA_MULTI_DATASOURCE: " + self.getFuncName() + " declares a " + mode
+                    + " block that updates " + sources.size() + " data sources (resources " + String.join(", ", sources.values())
+                    + "). The Community build runs " + mode + " as one local transaction and has no two-phase commit across"
+                    + " databases: use the Enterprise transaction coordinator (Seata/DTM), or merge the resources into a single data source.");
+    }
+
+    /** The PHY connection a resource id resolves to (its at/xa binding, else the domain's only connection), or null. */
+    static String dataSourceKey(SppDomain domain, String resource) {
+        if (domain == null || domain.getRuleBlock() == null) return null;
+        String only = null; int connections = 0;
+        for (var backend : domain.getRuleBlock().getAppPhysicalBackends()) {
+            var config = backend.getConfiguration();
+            if (config.get("datasourceUrl") == null) continue;
+            String key = String.join("\u0000", java.util.Arrays.asList(config.get("driverClassName"), config.get("datasourceUrl"),
+                    config.get("username"), config.get("user"), config.get("password"), config.get("schema")));
+            for (var binding : backend.getBindings())
+                if ((binding.getKind() == com.servpp.lang.models.app.AppPhysicalBinding.Kind.at
+                        || binding.getKind() == com.servpp.lang.models.app.AppPhysicalBinding.Kind.xa)
+                        && !binding.isAllTargets() && resource.equals(binding.getTargetName())) return key;
+            if (!key.equals(only)) { only = key; connections++; }
+        }
+        return connections == 1 ? only : null;
+    }
+
     /**
      * A writing update of the block's mode a LocalTx block runs as {@code $body(tx, ...)}. An update with APP
      * after-schedules or quantum constraints runs them through {@link #managed} (not for a role passed to a parameter
@@ -1248,6 +1288,7 @@ public final class TxEmit {
             }
         // The resources the quantum frame enlists: the updates', else the reads' (a block of reads only).
         var enlisted = (updates.isEmpty() ? calls.reads() : updates).stream().map(SppServiceCall::getCallee).toList();
+        requireSingleDataSource(self, updates.stream().map(SppServiceCall::getCallee).toList(), mode);
         openLocalBlock(self, java, objects, tx, q, boundary, quantum, enlisted, indent, mode, plan);
         LocalBlock previous = LOCAL_BLOCK.get();
         String resource = enlisted.isEmpty() ? null : enlisted.get(0).getTransactionResourceIdLiteral();
@@ -1375,6 +1416,7 @@ public final class TxEmit {
                 break;
             }
         List<SppService> updates = entries.stream().filter(entry -> !plainRead(self, entry.call())).map(entry -> entry.call().getCallee()).toList();
+        requireSingleDataSource(self, updates, mode);
         openLocalBlock(self, java, objects, tx, q, boundary, quantum, updates, indent, mode, plan, framed);
         String resource = "LOCAL".equals(mode) ? null : first.getTransactionResourceIdLiteral();
         for (int index = 0; index < entries.size();)
@@ -1453,7 +1495,8 @@ public final class TxEmit {
     static void appendLocalCall(SppService self, StringBuilder java, SppServiceCall call, int indent, String tx, String q, boolean numbering, String resource, String mode) {
         var callee = call.getCallee();
         String bodyTx = resource != null && !plainRead(self, call) && !resource.equals(callee.getTransactionResourceIdLiteral())
-                ? tx + ("LOCAL".equals(mode) ? ".shared(" : ".alongside(") + callee.getFuncName() + ")" : tx;
+                ? tx + ("LOCAL".equals(mode) ? ".shared(" : ".alongside(") + callee.getFuncName()
+                + (XA_AT_MODES.contains(mode) ? ", \"" + mode + "\"" : "") + ")" : tx;
         if (numbering && preparedOrdinaryUpdate(self, call) && callee.getScopeItem() != null)
             for (var number : callee.getScopeItem().getBusinessNumbers())
                 TxEmit.indent(self, java, indent).append("com.servpp.service.runtime.BusinessNumbering.assign(")

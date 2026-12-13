@@ -154,6 +154,22 @@ public final class LocalTx implements AutoCloseable {
         }
     }
 
+    /**
+     * As {@link #alongside(Object)} for a block of {@code mode}. The Community build has no two-phase commit, so an XA
+     * or AT block whose update sits on another data source than this boundary fails (SPP_XA_MULTI_DATASOURCE) instead
+     * of committing the data sources one after the other.
+     */
+    public LocalTx alongside(Object service, String mode) {
+        if (("XA".equals(mode) || "AT".equals(mode)) && service instanceof com.servpp.service.Service generated
+                && com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(generated) instanceof DataSource other
+                && other != dataSource)
+            throw new IllegalStateException("SPP_XA_MULTI_DATASOURCE: " + generated.getName() + " in a " + mode
+                    + " block updates a second data source. The Community build runs " + mode
+                    + " as one local transaction and has no two-phase commit across databases: use the Enterprise"
+                    + " transaction coordinator (Seata/DTM), or merge the resources into a single data source.");
+        return alongside(service);
+    }
+
     private synchronized List<LocalTx> siblingsNewestFirst() {
         if (siblings == null) return List.of();
         List<LocalTx> result = new ArrayList<>(siblings);

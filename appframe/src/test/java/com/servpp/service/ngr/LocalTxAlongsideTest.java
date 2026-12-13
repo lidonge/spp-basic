@@ -88,4 +88,37 @@ public class LocalTxAlongsideTest {
         assertEquals(0, count(second));
         assertEquals(List.of("alongside", "block"), restored);
     }
+
+    @Test public void anXaOrAtBlockRefusesASecondDataSource() throws SQLException {
+        DataSource first = h2("xa1"), second = h2("xa2");
+        for (String mode : new String[]{"XA", "AT"})
+            try (LocalTx tx = LocalTx.begin(first)) {
+                var failure = org.junit.Assert.assertThrows(IllegalStateException.class, () -> tx.alongside(new Writer(second), mode));
+                org.junit.Assert.assertTrue(failure.getMessage(), failure.getMessage().startsWith("SPP_XA_MULTI_DATASOURCE: test.write in a " + mode + " block"));
+                org.junit.Assert.assertTrue(failure.getMessage(), failure.getMessage().contains("Seata/DTM"));
+            }
+        assertEquals(0, count(second));
+    }
+
+    @Test public void anXaOrAtBlockOnOneDataSourceRunsOnItsOwnTx() throws SQLException {
+        DataSource first = h2("xa3");
+        for (String mode : new String[]{"XA", "AT"})
+            try (LocalTx tx = LocalTx.begin(first)) {
+                assertSame(tx, tx.alongside(new Writer(first), mode));
+                assertSame(tx, tx.alongside(new Writer(null), mode));
+                insert(tx, 1);
+                tx.commit();
+            }
+        assertEquals(2, count(first));
+    }
+
+    @Test public void aQuantumBlockStillTakesASecondDataSource() throws SQLException {
+        DataSource first = h2("q1"), second = h2("q2");
+        try (LocalTx tx = LocalTx.begin(first)) {
+            LocalTx other = tx.alongside(new Writer(second), "QUANTUM");
+            insert(other, 1);
+            tx.commit();
+        }
+        assertEquals(1, count(second));
+    }
 }
