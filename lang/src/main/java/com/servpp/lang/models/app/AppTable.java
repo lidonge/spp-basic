@@ -40,6 +40,11 @@ public class AppTable extends Annotation implements INamedObject{
     public void setConcurrency(String value) { concurrency = value; }
     public boolean isVersioned() { return !"snapshot".equals(concurrency); }
 
+    private String readCache;
+    /** {@code invocation} or null (default): rows read by primary key are reused within one invocation (APP key {@code readCache}). */
+    public String getReadCache() { return readCache; }
+    public void setReadCache(String value) { readCache = value; }
+
     private boolean independentIdentity;
     private String performerTable;
     public boolean isIndependentIdentity() { return independentIdentity; }

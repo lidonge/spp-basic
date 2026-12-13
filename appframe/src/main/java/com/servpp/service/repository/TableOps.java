@@ -234,6 +234,9 @@ public abstract class TableOps {
     }
 
     /** The row of a primary key (the key values in key order), read with the emitted select of that shape. */
+    /** APP key {@code readCache: invocation}: rows read by primary key may be reused within one invocation (default: never). */
+    public boolean readCached() { return false; }
+
     public final List<Row> rowsByKey(Connection connection, List<?> keyValues, boolean locked) {
         var parameters = new ArrayList<Object>(keyValues.size());
         for (int i = 0; i < keyValues.size(); i++) parameters.add(columnValue(keys()[i], RowValues.query(keyValues.get(i))));
@@ -534,6 +537,7 @@ public abstract class TableOps {
     }
 
     public final long updateChanged(Connection connection, String objectId, Object value, Set<String> paths, Long expectedVersion) {
+        ReadIdentityCache.invalidate(name());
         boolean versioned = versioned() && expectedVersion != null;
         var assignments = new ArrayList<NativeUpdate.Value>();
         for (int i = 0; i < columns().length; i++) {
@@ -570,6 +574,7 @@ public abstract class TableOps {
      * no version was expected (the caller inserts, at version 0); a version that no longer matches is a conflict.
      */
     public final boolean updateVersioned(Connection connection, String objectId, Object value, Long expectedVersion) {
+        ReadIdentityCache.invalidate(name());
         try {
             List<Object> keyValues = primaryKeyValues(objectId, value);
             if (keyValues.isEmpty()) return true;
@@ -621,6 +626,7 @@ public abstract class TableOps {
     }
 
     public final void delete(Connection connection, String objectId, Object original) {
+        ReadIdentityCache.invalidate(name());
         List<Object> keyValues = primaryKeyValues(objectId, original);
         if (keyValues.size() != keys().length || keyValues.isEmpty()) throw new IllegalStateException("PERSISTENCE_DELETE_NATIVE_KEY_MISSING");
         try (PreparedStatement statement = connection.prepareStatement("delete from " + identifier(name()) + " where " + wherePrimaryKeys())) {
@@ -661,6 +667,7 @@ public abstract class TableOps {
     }
 
     private void save(Connection connection, String objectId, Object value, boolean replace, Map<String, Object> lockedColumns) {
+        ReadIdentityCache.invalidate(name());
         try {
             List<Object> primaryKeyValues = new ArrayList<>();
             List<String> decoded = decodeObjectId(objectId);
@@ -770,6 +777,7 @@ public abstract class TableOps {
     // ----- platform columns
 
     public final void adjustPlatformColumn(Connection connection, String objectId, Object value, String columnName, BigDecimal delta) {
+        ReadIdentityCache.invalidate(name());
         if (!(value != null || objectId != null && !objectId.isBlank()) || columnName == null || delta == null
                 || BigDecimal.ZERO.compareTo(delta) == 0) return;
         int column = index(columnName);
@@ -791,6 +799,7 @@ public abstract class TableOps {
     }
 
     public final void writePlatformColumn(Connection connection, String objectId, Object value, String columnName, Object columnValue) {
+        ReadIdentityCache.invalidate(name());
         if (!(value != null || objectId != null && !objectId.isBlank()) || columnName == null) return;
         int column = index(columnName);
         if (column < 0 || objectBacked()[column]) return;
@@ -810,6 +819,7 @@ public abstract class TableOps {
     }
 
     public final void compareVersion(Connection connection, String objectId, Object value, String columnName, Object expectedVersion) {
+        ReadIdentityCache.invalidate(name());
         int column = index(columnName);
         if (column < 0 || objectBacked()[column]) throw new IllegalStateException("PLATFORM_VERSION_COLUMN_REQUIRED");
         if (!(expectedVersion instanceof Number)) throw new IllegalStateException("PERSISTENCE_VERSION_REQUIRED");

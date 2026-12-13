@@ -69,6 +69,7 @@ public record RowImage(String table, List<String> keyColumns, List<Object> keyVa
 
     /** Deletes every row of the predicate (the object did not exist before the stage). */
     void deleteAll(Connection connection) throws SQLException {
+        ReadIdentityCache.invalidateAll();
         try (PreparedStatement statement = connection.prepareStatement("delete from " + table + " where " + where(keyColumns))) {
             RowValues.bind(statement, keyValues, 1);
             statement.executeUpdate();
@@ -80,6 +81,7 @@ public record RowImage(String table, List<String> keyColumns, List<Object> keyVa
      * refer to it stay), otherwise the current rows are deleted and these inserted.
      */
     void putBack(Connection connection, RowImage current) throws SQLException {
+        ReadIdentityCache.invalidateAll();
         if (rows.size() == 1 && current.rows.size() == 1) {
             Map<String, Object> row = rows.get(0);
             List<String> assignments = new ArrayList<>();

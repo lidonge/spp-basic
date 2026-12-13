@@ -727,7 +727,16 @@ public class JdbcObjectRepository implements ObjectRepository {
         List<String> keys = table.keyColumns().size() == 1 ? List.of(id)
                 : CompositeObjectId.decode(id, table.keyColumns().size());
         if (keys.isEmpty()) return Optional.empty();
-        return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
+        if (!table.readCached() || quantumFacts != null && quantumFacts.attributes().containsKey(type))
+            return reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
+        // APP key readCache: invocation. A row read by key is kept for the rest of the scenario invocation.
+        if (!locked) {
+            var cached = ReadIdentityCache.get(table.name(), keys);
+            if (cached != null) return Optional.of(cached);
+        }
+        var row = reading(connection -> table.rowsByKey(connection, keys, locked)).stream().findFirst();
+        if (row.isPresent()) ReadIdentityCache.put(table.name(), keys, row.get());
+        return row;
     }
 
     private <T> List<T> physicalValues(String type, List<String> paths, List<?> values, Class<T> model,

@@ -40,11 +40,11 @@ public final class ParticipantIdentity {
     public static Runnable bind(Runnable action) {
         var shared = CURRENT.get();
         Runnable boundAction = GeneratedServiceEntry.bind(com.servpp.service.trace.ExecutionTrace.bind(action));
-        return com.servpp.service.transaction.BusinessTraceContext.bind(com.servpp.service.transaction.ScenarioCommitEvidence.bind(LocalDomainServices.bindScope(com.servpp.service.repository.RepositoryParticipantSnapshots.bind(() -> { var previous=CURRENT.get(); CURRENT.set(shared); try { boundAction.run(); } finally { CURRENT.set(previous); } }))));
+        return com.servpp.service.transaction.BusinessTraceContext.bind(com.servpp.service.transaction.ScenarioCommitEvidence.bind(LocalDomainServices.bindScope(com.servpp.service.repository.RepositoryParticipantSnapshots.bind(com.servpp.service.repository.ReadIdentityCache.bind(() -> { var previous=CURRENT.get(); CURRENT.set(shared); try { boundAction.run(); } finally { CURRENT.set(previous); } })))));
     }
     public static void execute(Runnable action) {
         var previous = CURRENT.get(); CURRENT.set(newScope());
-        try { LocalDomainServices.executeScope(() -> com.servpp.service.repository.RepositoryParticipantSnapshots.execute(action)); } finally { CURRENT.set(previous); }
+        try { LocalDomainServices.executeScope(() -> com.servpp.service.repository.RepositoryParticipantSnapshots.execute(() -> com.servpp.service.repository.ReadIdentityCache.execute(action))); } finally { CURRENT.set(previous); }
     }
     /** A position in the walked graph; the text is built only when a visitor asks for it. */
     private static final class Path {

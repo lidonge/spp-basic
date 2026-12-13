@@ -332,6 +332,7 @@ public final class LocalTx implements AutoCloseable {
         if (owner && ready) {
             outcome = Outcome.UNKNOWN;
             try {
+                com.servpp.service.repository.ReadIdentityCache.invalidateAll();
                 connection.rollback();
                 if (!commitAttempted) outcome = Outcome.ROLLED_BACK;
             } catch (SQLException | RuntimeException | Error rollbackFailure) {
