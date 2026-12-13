@@ -1,6 +1,6 @@
 # S++ 语法速查表 (authoritative syntax cheat sheet)
 
-Updated 2026-12-10 against spp-basic `main` @ c3a9e44 plus the SDK gap fixes 1bfcc666. Every example here was compiled with `spp-basic check` from that commit
+Updated 2026-12-13 against spp-basic `ngr/main` @ 392a7070 plus `fix/decimal-unset-reads-zero` (the former "Coming soon" items, Date literals, enums with values, `s.isBlank`, set literals, `.empty`, filter `.length` and `.sum`, are available and listed in the tables above). Every example here was compiled with `spp-basic check` from a recent commit
 (inside a minimal domain; `Account` etc. stand for your own types). **Anything not on this sheet is unverified: do not guess; grep `docs/`
 or ask.** If a construct here stops compiling, fix this file (`docs/spp-cheatsheet.md`).
 Check: `java -jar sdk-tools/basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar check --source <dir>` (add `--environment <env>` for multi-domain
@@ -127,7 +127,7 @@ no slice). Write a space in `s<i> == t`. `#s` rejects `SPP_TEXT_NOT_NUMBER` unle
 | Constant key | `findAccount by Selection, Pub.edition = CUR;` | positional keys |
 | Absent / present | `require(!payment, Rej.EXISTS);` `identify(account);` (scenario) | one-line presence checks |
 | Persist | `transaction { insertPayment; updateAccount; deleteAccount; }` | SQL, DB calls |
-| Null / default | `d == null`, `x != null` (also inside a filter: `xs[note != null]`, `xs[due == null]`); dates accept only `==` `!=`; unset `boolean` is `false`; an unset numeric (`long` `int` `BigDecimal`: left out of a request, or a stored row with no value) is `0`, so a field added later reads 0 in old data, and `xs[amount != null]` on a numeric is always true; a list left out of a request (also a list inside a list element) is an empty list, never null: `for`, filters and `.length` just see no elements | |
+| Null / default | `d == null`, `x != null` (also inside a filter: `xs[note != null]`, `xs[due == null]`); dates accept only `==` `!=`; unset `boolean` is `false`; an unset numeric (`long` `int` `BigDecimal`: left out of a request, or a stored row with no value) is `0`, so a field added later reads 0 in old data, and `xs[amount != null]` on a numeric is always true. Arithmetic reads 0 for any unset numeric (`long` `int` `decimal`), but a field of a `new Role()` that you never assigned still tests `f == null` as true: assign the fields you test, or build the element with `xs += {f: v}`; a list left out of a request (also a list inside a list element) is an empty list, never null: `for`, filters and `.length` just see no elements | |
 | Call a calculate per element | `for (Item i : cart.items) { priceItem(i); }` (a call without an argument list binds only the caller's own parameters, by type; a loop variable is not a parameter, so pass it) | `priceItem;` inside the loop (`Calculation participant binding missing or ambiguous`) |
 | Total over two list levels | `for (Item i : cart.items) { cart.fees += i.details[kind == Kind.FEE].total.sum; }` (a projection reads a scalar field of a one-level array; `cart.items.details[..]` through an array-valued field is not supported) | `cart.items.details[kind == Kind.FEE].total.sum` |
 | Rejection code | `require(c, Rej.BAD)` or an enum value `require(c, req.code)` | `require(c, "BAD")` (rejected) |
@@ -197,9 +197,3 @@ Names are escaped for the target (Java, TypeScript) and quoted for SQL, so `limi
 | `String transactionId;`, `int version;` (warning) | `business("..") String transactionId;` or move to APP/PHY |
 | scenario `view` next to `Role View` | names differing only in first-letter case clash: rename |
 | aggregate as calculate over found rows | `atomic query` + APP `query .. using mybatis` |
-
-## 9. Coming soon (NOT YET AVAILABLE; do not write until this box is removed)
-
-State at the A-369 part 4b branch. Not yet in this branch (part 4a): Date literals, App.g4 legacy forms, encoding builtins, enums with values, `s.isBlank`.
-
-A-369 done so far: `.one` terminator and no `pick`, `Scenario name = calculate;` alias, participants only by short name, positional `xs[i]`, `Scenario` serial default, `quantum update`, decimal-only type, member math, `+=` append, UPPER_SNAKE enum members (compiler rejects PascalCase members), filter `==` only (`[a = b]` is `SPP_LEGACY_SYNTAX`), minimal literals, no bit operators/`++`/`--`. Keywords used as names (A-367) are never flagged.

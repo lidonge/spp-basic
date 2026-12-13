@@ -693,7 +693,7 @@ public final class NumericJavaRenderer {
                 }
                 String compound = assignment.getAssocOperation();
                 if (compound != null && !compound.isBlank()) {
-                    value = adapter == null ? arithmetic(compound, decimal(left), value)
+                    value = adapter == null ? arithmetic(compound, operand(left), right instanceof Reference ? operand(right) : value)
                             : adapterCall(adapter) + "." + arithmeticMethod(compound) + "(" + adapted(left, adapter) + ", " + value + ")";
                 }
                 String converted = assignmentValue(value, adapter, target);
@@ -752,7 +752,7 @@ public final class NumericJavaRenderer {
                 if (adapter != null) {
                     return adapterCall(adapter) + ".compare(" + adapted(left, adapter) + ", " + adapted(right, adapter) + ") " + operator + " 0";
                 }
-                return "(" + decimal(left) + ").compareTo(" + decimal(right) + ") " + operator + " 0";
+                return "(" + operand(left) + ").compareTo(" + operand(right) + ") " + operator + " 0";
             }
             if (numeric(operation)) { return decimal(operation); }
             if ("(".equals(operator)) { return "(" + expression(right) + ")"; }
@@ -909,6 +909,22 @@ public final class NumericJavaRenderer {
         return false;
     }
 
+    /**
+     * A numeric operand of arithmetic or a comparison: an unset (null) field reads 0 for every numeric type, decimal
+     * included, exactly like long/int. A plain copy (assignment of the bare field) keeps null and does not use this.
+     */
+    private String operand(IExpression expression) {
+        if (expression instanceof Reference reference && !(startValues != null && startValues.containsKey(reference.getValue()))) {
+            var field = resolve(reference);
+            String value = reference.getExpr();
+            if (field.getNumericAdapter() == null && "java.math.BigDecimal".equals(field.getJavaType()) && value.endsWith(")")) {
+                String decimal = NUMBERS + ".decimal(" + value + ")";
+                return checked() ? checkedStorage(decimal, field) : decimal;
+            }
+        }
+        return decimal(expression);
+    }
+
     private String decimal(IExpression expression) {
         if (!numeric(expression)) { throw new IllegalArgumentException("PHY numeric operand must be a number."); }
         if (expression instanceof ArrayExpression array) {
@@ -941,7 +957,7 @@ public final class NumericJavaRenderer {
             String value = decimal(operation.getRight());
             return "-".equals(operator) ? "(" + value + ").negate()" : value;
         }
-        return arithmetic(operator, decimal(operation.getLeft()), decimal(operation.getRight()));
+        return arithmetic(operator, operand(operation.getLeft()), operand(operation.getRight()));
     }
 
     private String arithmetic(String operator, String left, String right) {
@@ -1010,7 +1026,7 @@ public final class NumericJavaRenderer {
                 : integralRepresentation(target.getJavaType()) ? target.getDeclaredNumericScale() : null;
         if (scale == null) return null;
         String mode = "java.math.RoundingMode." + (declaredMode == null ? "DOWN" : declaredMode.name());
-        return NUMBERS + ".divideRounded(" + decimal(division.getLeft()) + ", " + decimal(division.getRight()) + ", " + scale + ", " + mode + ")";
+        return NUMBERS + ".divideRounded(" + operand(division.getLeft()) + ", " + operand(division.getRight()) + ", " + scale + ", " + mode + ")";
     }
 
     private String assignmentValue(String value, String adapter, SppLocalVar target) {

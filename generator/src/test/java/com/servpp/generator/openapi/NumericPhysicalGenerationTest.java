@@ -43,6 +43,15 @@ public class NumericPhysicalGenerationTest {
     }
 
     @Test
+    public void unsetDecimalFieldReadsZeroInArithmetic() throws Exception {
+        SppDomain domain = compile(BUSINESS, "amount.a = amount.b + 5;", "numeric double as BigDecimal;");
+        assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
+        // b is never assigned (null): a decimal field reads 0 exactly like an int/long field does.
+        assertEquals(0, new BigDecimal("5").compareTo((BigDecimal) execute(service(domain).getJavaStatements().get(0).getJavaStatement(),
+                "java.math.BigDecimal", "java.math.BigDecimal", null, 2)));
+    }
+
+    @Test
     public void comparisonsCompoundAssignmentAndParenthesesUseNumericSemantics() throws Exception {
         SppDomain domain = compile(BUSINESS,
                 "amount.a += -(amount.b * amount.c) + 5;", "numeric double as BigDecimal;");
