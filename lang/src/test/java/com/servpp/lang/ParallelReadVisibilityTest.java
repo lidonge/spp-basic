@@ -60,4 +60,29 @@ public class ParallelReadVisibilityTest {
         int commit = java.indexOf("$sppTx0.commit()"), group = java.indexOf("ParallelGroup.concurrently(");
         assertTrue(java, commit > 0 && group > commit);
     }
+
+    /** XA staged-mixed ("commit last"): LocalBlocks.staged commits its shared LocalTx before it returns, i.e. before the parallel group. */
+    @Test public void parallelReadsAfterAnXaStagedMixedBlockRunAfterItsSharedCommit() throws Exception {
+        var project = new SppProject();
+        var source = Files.createTempFile("par-vis-xa", ".spp");
+        var app = Files.createTempFile("par-vis-xa", ".app");
+        try {
+            Files.writeString(source, "domain rules; Role Values { quantum decimal amount; } Role Other { int n; } atomic update first(Values v); "
+                    + "atomic update second(Values v); quantum update change(Values v) { v.amount += 1; } "
+                    + "Scenario save(Values v, Other o) { transaction { first(v); second(v); change(v); } parallel { findValues; findOther; } }");
+            new SppCompiler(source.toFile(), project).compile();
+            project.getSppDomainMap().values().forEach(SppDomain::dealEntityToRoleMaps);
+            Files.writeString(app, "domain rules; transactions { default at resource one; } scope { local { at resource(one) first; "
+                    + "at resource(one) second; quantum resource(ledger, Values.amount) change; save; } } phy { "
+                    + "backend b1 { adapter localJdbc; at one; config datasourceUrl = \"jdbc:h2:mem:one\"; config driverClassName = \"org.h2.Driver\"; } }");
+            new AppCompiler(app.toFile(), project).compile();
+        } finally { Files.deleteIfExists(source); Files.deleteIfExists(app); }
+        var domain = project.getDomain("rules");
+        for (String name : new String[]{"First", "Second", "Change", "Save"})
+            ((SppService) domain.getSppClass(name)).setDeploymentTransactionMode("XA");
+        assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
+        String java = ((SppService) domain.getSppClass("Save")).getScenarioBodyJava();
+        int staged = java.indexOf("LocalBlocks.staged("), group = java.indexOf("ParallelGroup.concurrently(");
+        assertTrue(java, staged >= 0 && group > staged);
+    }
 }
