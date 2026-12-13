@@ -30,6 +30,7 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | ef2f310e | LocalTx step 1a (979e0234): TableOps statements take the caller's Connection (no JdbcTransactionScope reads); epyc gate 20/0/3 | -16 |
 | dcf82038 | LocalTx step b0 (614ed350): LocalTx is the one JDBC transaction, JdbcTransactionScope.execute delegates; epyc gate 20/0/3 | +45 |
 | 0a88773a | LocalTx slice 1c (5eaa896a): writing atomics emit `$body(LocalTx $sppTx, ...)`, repositories bound to tx.connection(); epyc gate 20/0/3 | +75 |
+| 54b31d8e | LocalTx step 2 (bf119f7c): writing updates register ArgumentRestore on their LocalTx, mark/rewind for failing blocks and savepoints, LocalTxRestoreTest (+4); epyc gate 20/0/3 | +124 |
 
 Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: TransactionParticipantProxy, QueryBindingServiceProxy, META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).
@@ -62,8 +63,10 @@ overwrote each other's appframe.
 ## In flight (integrator v4, 2026-12-12 night)
 
 * Gates run only through `~/sppj/heavy.sh -- ~/sppj/ngr-gate.sh <checkout> /ssd/sppj/work/ngr-int/out-<name>` (log next to it);
-  never bypass heavy.sh or raise its -n. Two epyc checkouts: `~/sppj/work/ngr-gate-main` and the worktree
+  never bypass heavy.sh or raise its -n. Merge confirmations go ONLY to the lead, never to slice owners (messages wake finished agents).
+  Launch gates on main2 with `/ssd/sppj/work/ngr-int/ngr-launch.sh <name>` (refuses if main2 is in use; the log gets a
+  HEAVY_EXIT= line to wait on). Two epyc checkouts: `~/sppj/work/ngr-gate-main` and the worktree
   `/ssd/sppj/work/ngr-gate-main2`. Never move a checkout while a gate (running or queued) points at it; a queued heavy
   job builds whatever the checkout holds when its slot frees.
-* Next: LocalTx step (b) and later (owner ac88a7fc9eaef591c for steps 2, 3, c, d; order in /ssd/sppj/work/ngr-localtx-RESUME.md on epyc), then removing the LocalGeneratedServiceRuntime remnants (33 forbidden-pattern hits, 6 false
+* Next: LocalTx step (b) and later (owner a4eff7bbfa0b9d8cf, via the lead; order in /ssd/sppj/work/ngr-localtx-RESUME.md on epyc), then removing the LocalGeneratedServiceRuntime remnants (33 forbidden-pattern hits, 6 false
   positives); spp-basic main merge after the freeze.
