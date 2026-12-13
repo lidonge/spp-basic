@@ -218,7 +218,7 @@ public final class InterceptEmit {
                 : "com.servpp.service.ngr.LocalTx.detached(";
         String call = writes ? open + "$sppTx -> $body($sppTx" + (names.isBlank() ? "" : ", " + names) + "))" : "$sppBody_" + func + "(" + names + ")";
         String body = writes ? writingBodyMembers(service) + "    public void $body(com.servpp.service.ngr.LocalTx $sppTx" + (signature.isBlank() ? "" : ", " + signature) + ") {\n"
-                + (names.isBlank() ? "" : "        $sppTx.onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + names + "));\n")
+                + (names.isBlank() || service.hostedPushBody() ? "" : "        $sppTx.onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + names + "));\n")
                 : "    private void $sppBody_" + func + "(" + signature + ") {\n";
         if (writes && service.hasObjectSnapshotRules() && (service.hasPersistenceRules() || !service.localTxDelegate()))
             body = snapshotBody(service, body);

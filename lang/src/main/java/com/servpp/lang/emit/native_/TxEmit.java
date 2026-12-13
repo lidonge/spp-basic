@@ -1129,15 +1129,24 @@ public final class TxEmit {
     /** Block modes besides LOCAL whose blocks run on a LocalTx (a data source per connection, see LocalTx#alongside). */
     static final Set<String> LOCAL_TX_MODES = Set.of("AT", "XA", "QUANTUM");
 
-    /** A writing update of the block's mode a LocalTx block runs as {@code $body(tx, ...)}. */
+    /**
+     * A writing update of the block's mode a LocalTx block runs as {@code $body(tx, ...)}. An update with APP
+     * after-schedules or quantum constraints runs them through {@link #managed} (not for a role passed to a parameter
+     * of its player: the projected arguments are not the call's); a hosted-push update hands itself to QService in its
+     * $body when its group is bound.
+     */
     static boolean plainUpdate(SppService self, SppServiceCall call, String mode) {
         var callee = call.getCallee();
         return callee.hasLocalTxBody() && "ATOMIC_UPDATE".equals(kind(callee))
                 && mode.equals(callee.getTransactionModeName()) && callee.getTechnicalBindings().isEmpty()
                 && (callee.localServiceBinding == null || plainProvider(callee, mode))
                 && call.getBoundReadKeys().isEmpty() && call.getUniquePredicatePaths().isEmpty()
-                && call.getResultTarget() == null && getScheduleInterface(callee).isEmpty()
-                && !QuantumEmit.hasQuantumConstraints(callee) && QuantumEmit.hostedPushGroup(callee) == null;
+                && call.getResultTarget() == null && (!managed(callee) || call.getSharedPlayerBindings().isEmpty());
+    }
+
+    /** The update runs APP after-schedules or validates quantum constraints after its body (LocalBlocks.managed/schedules). */
+    static boolean managed(SppService callee) {
+        return !getScheduleInterface(callee).isEmpty() || QuantumEmit.hasQuantumConstraints(callee);
     }
 
     /** The LocalTx block whose statements are being emitted (updates inside branches and checked bodies join it). */
@@ -1454,9 +1463,18 @@ public final class TxEmit {
             if (position != null)
                 invocation = "com.servpp.service.trace.ExecutionTrace.at(\"" + position.id() + "\", () -> { " + invocation + " });";
         }
+        // Constraints are validated under the call-site bounds right after the body, the schedules run after it.
+        boolean managed = !plainRead(self, call) && managed(callee);
+        String arguments = "new Object[]{" + args + "}";
+        if (managed && QuantumEmit.hasQuantumConstraints(callee))
+            invocation = LB + ".managed(" + callee.getFuncName() + ", " + arguments + ", () -> { " + invocation + " });";
+        else if (managed)
+            invocation = "com.servpp.service.runtime.ScheduledServices.managedCall(" + callee.getFuncName() + ", () -> { " + invocation + " });";
         if (q != null)
             invocation = q + ".call(" + callee.getFuncName() + ", " + callFlags(self, call) + ", "
                     + (call.getQuantumBounds().isEmpty() ? "null" : QuantumEmit.quantumBoundsExpression(self, call)) + ", () -> { " + invocation + " });";
+        if (managed && !getScheduleInterface(callee).isEmpty())
+            invocation = invocation + " " + LB + ".schedules(" + callee.getFuncName() + ", " + arguments + ");";
         TxEmit.indent(self, java, indent).append("try {\n");
         TxEmit.indent(self, java, indent + 4).append(SppSourcePosition.wrap(position, invocation));
         if (java.charAt(java.length() - 1) != '\n') java.append('\n');

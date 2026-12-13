@@ -101,6 +101,33 @@ public final class LocalBlocks {
         else com.servpp.service.transaction.ScenarioTx.onRollback(action);
     }
 
+    // ------------------------------------------------------------------------------------------- managed updates
+
+    /**
+     * The body of an update with APP after-schedules or quantum constraints, called by a LocalTx block (inside its
+     * call-site bounds): the body runs as the schedules' managed trigger, then the constraints are validated. A
+     * hosted-push update bound to QService validated them there.
+     */
+    public static void managed(Service service, Object[] arguments, Runnable body) {
+        com.servpp.service.runtime.ScheduledServices.managedCall(service, body);
+        if (service instanceof com.servpp.service.transaction.QuantumConstraintProvider constraints
+                && !com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service))
+            constraints.validateQuantumConstraints(roleAttached(service, arguments));
+    }
+
+    /** The APP after-schedules of an update a LocalTx block called (after its bounds); QService runs a bound group's. */
+    public static void schedules(Service service, Object[] arguments) {
+        if (service instanceof com.servpp.service.runtime.ScheduledServices schedules
+                && !com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service))
+            schedules.runScheduledServices(roleAttached(service, arguments));
+    }
+
+    private static Object[] roleAttached(Service service, Object[] arguments) {
+        if (com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof RoleAttaching roles)
+            for (Object argument : arguments) roles.sppAttachRoles(argument);
+        return arguments;
+    }
+
     // ------------------------------------------------------------------------------------------- blocks
 
     /**
@@ -151,15 +178,28 @@ public final class LocalBlocks {
 
     /**
      * Whether a hand-written caller's single update ({@link #single}) can run on a LocalTx: a LocalTx-bodied update of
-     * the declared mode without quantum constraints or hosted push, and no ScenarioTx block is open to join.
+     * the declared mode, and no ScenarioTx block is open to join. Quantum constraints are validated and a bound
+     * hosted-push update goes to QService as in a generated block ({@link #managed}, {@link Quantum#call}).
      */
     public static boolean singleApplies(Service service) {
         return com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof LocalTxBody
                 && service instanceof com.servpp.service.transaction.TransactionalService transactional
                 && transactional.getTransactionMode() == com.servpp.service.transaction.DeclaredTransactionContext.currentMode()
-                && !(service instanceof com.servpp.service.transaction.QuantumConstraintProvider)
-                && !com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service)
                 && com.servpp.service.transaction.ScenarioTx.current() == null;
+    }
+
+    /**
+     * As {@link #single(Service, List, boolean, Runnable)} with the call's {@code arguments}: an update with quantum
+     * constraints runs its body as the schedules' managed trigger, validates them under the bounds, then runs its
+     * schedules inside the transaction (as a generated block does); other updates run their schedules from the body.
+     */
+    public static void single(Service service, Object[] arguments, List<QuantumInvocationBounds.Bound> bounds,
+                              boolean quantumUpdate, Runnable body) {
+        if (!(service instanceof com.servpp.service.transaction.QuantumConstraintProvider)) {
+            single(service, bounds, quantumUpdate, body);
+            return;
+        }
+        single(service, bounds, quantumUpdate, () -> managed(service, arguments, body), () -> schedules(service, arguments));
     }
 
     /**
@@ -170,6 +210,11 @@ public final class LocalBlocks {
      * facts are read from the callee because no generator planned the call. See {@link #singleApplies}.
      */
     public static void single(Service service, List<QuantumInvocationBounds.Bound> bounds, boolean quantumUpdate, Runnable body) {
+        single(service, bounds, quantumUpdate, body, null);
+    }
+
+    private static void single(Service service, List<QuantumInvocationBounds.Bound> bounds, boolean quantumUpdate, Runnable body,
+                               Runnable after) {
         var transactional = (com.servpp.service.transaction.TransactionalService) service;
         TransactionMode mode = transactional.getTransactionMode();
         String resource = transactional.getTransactionResourceId();
@@ -180,6 +225,7 @@ public final class LocalBlocks {
         if (open != null && open.mode == mode) {
             QuantumBoundaries.enlist(open.context, resource, mode);
             open.call(service, flags, bounds, body);
+            if (after != null) after.run();
             return;
         }
         boolean quantum = quantumUpdate || com.servpp.service.transaction.ScenarioTx.mayTransferQuantum(service)
@@ -191,6 +237,7 @@ public final class LocalBlocks {
                 try {
                     if (q != null) q.call(service, flags, bounds, body);
                     else QuantumInvocationBounds.execute(bounds == null ? QuantumInvocationBounds.current() : bounds, body);
+                    if (after != null) after.run();
                     SourceTransactionBoundary.assertCommittable();
                     if (q != null) q.commit();
                     tx.commit();
@@ -467,6 +514,11 @@ public final class LocalBlocks {
                 else QuantumBoundaries.settleLocal(context, root().tracked);
             }
             List<QuantumInvocationBounds.Bound> callBounds = bounds == null ? QuantumInvocationBounds.current() : bounds;
+            if (com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service)) {
+                // A bound hosted-push update books in QService (bounds travel with the call): nothing local to track.
+                QuantumInvocationBounds.execute(callBounds, body);
+                return;
+            }
             boolean limits = QuantumInvocationBounds.hasLimits(callBounds);
             if (limits && !QuantumBoundaries.supportsInvocationBounds())
                 throw new IllegalStateException("QUANTUM_INVOCATION_BOUNDS_UNSUPPORTED");
