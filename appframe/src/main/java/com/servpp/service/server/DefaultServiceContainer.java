@@ -4,13 +4,8 @@ import com.servpp.ILogable;
 import com.servpp.service.Service;
 import org.slf4j.Logger;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.lang.reflect.InvocationTargetException;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -25,23 +20,10 @@ public class DefaultServiceContainer implements IServiceContainer {
         }
     };
 
+    /** The process container; it holds what the generated application registers and never discovers services itself. */
     public static DefaultServiceContainer getInstance(){
         synchronized (DefaultServiceContainer.class) {
-            if (instance == null) {
-                DefaultServiceContainer candidate = new DefaultServiceContainer();
-                InputStream stream = DefaultServiceContainer.class.getResourceAsStream("/services.properties");
-                if (stream == null) {
-                    instance = candidate;
-                    return instance;
-                }
-                try (InputStream services = stream) {
-                    candidate.loadFromProperties(services);
-                } catch (IOException | ReflectiveOperationException e) {
-                    throw new IllegalStateException("Failed to load generated services from /services.properties.", e);
-                }
-                instance = candidate;
-            }
-
+            if (instance == null) instance = new DefaultServiceContainer();
         }
         return instance;
     }
@@ -56,40 +38,10 @@ public class DefaultServiceContainer implements IServiceContainer {
         }
     }
 
-    void loadFromProperties(InputStream stream) throws IOException, ReflectiveOperationException {
-        Properties properties = new Properties();
-        properties.load(stream);
-        List<LoadedService> loadedServices = new ArrayList<>();
-        for (String key : properties.stringPropertyNames()) {
-            String className = properties.getProperty(key);
-            loadedServices.add(new LoadedService(key, className, instantiate(className)));
-        }
-        for (LoadedService loadedService : loadedServices) {
-            registerService(loadedService.name(), loadedService.service());
-            logable.getLogger().info("Service {} loaded,class is {}.",
-                    loadedService.name(), loadedService.className());
-        }
-    }
-
-    private Service instantiate(String className) throws ReflectiveOperationException {
-        try {
-            return construct(Class.forName(className), this);
-        } catch (InvocationTargetException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof RuntimeException runtimeException) {
-                throw runtimeException;
-            }
-            if (cause instanceof Error error) {
-                throw error;
-            }
-            throw e;
-        }
-    }
-
     /**
-     * Transitional (NGR S7): builds a generated service through its constructor, passing the callees already
-     * registered in {@code services} (generated scenario services take their callees as constructor parameters; the
-     * generated {@code <App>Application} wires them directly). Deleted with this container.
+     * Test helper only (no runtime caller): builds a generated service through its constructor, passing the callees
+     * already registered in {@code services}. Generated code constructs services in {@code <App>Application}; this
+     * stays for compiler tests and spp-distributed's OpexV011HostedPushTest until they boot the application.
      */
     public static Service construct(Class<?> type, DefaultServiceContainer services) throws ReflectiveOperationException {
         var constructors = type.getConstructors();
@@ -133,6 +85,4 @@ public class DefaultServiceContainer implements IServiceContainer {
         serviceMap.clear();
     }
 
-    private record LoadedService(String name, String className, Service service) {
-    }
 }
