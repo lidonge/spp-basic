@@ -167,7 +167,7 @@ public final class Main {
                 var m = line.matcher(text);
                 if (!m.matches()) continue;
                 var mutant = selected.stream().filter(x -> x.id().equals(m.group(1))).findFirst().orElse(null);
-                if (mutant == null || !mutant.describe().equals(m.group(3)))
+                if (mutant == null || !mutant.describe().split("\n")[0].equals(m.group(3)))   // originals may span lines
                     throw new IllegalStateException("resume log does not match the current mutants: " + text);
                 status.put(m.group(1), m.group(2));
                 if (m.group(2).startsWith("killed")) killers.putIfAbsent(m.group(1), List.of("(from resumed run)"));
