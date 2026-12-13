@@ -120,15 +120,7 @@ public final class TxEmit {
         if (self.serviceBody == null || self.serviceBody.getSppServiceCallList() == null) {
             return "";
         }
-        var members = new StringBuilder();
-        PLAN_MEMBERS.set(members);
-        try {
-            String body = scenarioBody(self);
-            EMITTED.put(self, new String[]{body, members.toString()});
-            return body;
-        } finally {
-            PLAN_MEMBERS.remove();
-        }
+        return scenarioBody(self);
     }
 
     static String scenarioBody(SppService self) {
@@ -194,15 +186,9 @@ public final class TxEmit {
                         LocalBlock local = LOCAL_BLOCK.get();
                         if (batch.size() > 1 && local != null)
                             appendLocalParallel(self, java, batch, indent + 4, local.tx(), local.q(), local.resource(), local.mode());
-                        else if (batch.size() > 1) {
-                            TxEmit.indent(self, java, indent + 4).append(TX).append(".updateParallel(\n");
-                            for (int member = 0; member < batch.size(); member++) {
-                                if (member > 0)
-                                    java.append(",\n");
-                                TxEmit.indent(self, java, indent + 8).append(callExpression(self, batch.get(member), indent + 8));
-                            }
-                            java.append(");\n");
-                        } else
+                        else if (batch.size() > 1)
+                            throw unsupported(self, "parallel prepared updates outside a LocalTx block");
+                        else
                             TxEmit.appendScenarioStatement(self, java, batch.get(0), indent + 4);
                     } else {
                         // A transparent body leaves the enclosing block on failure, so what follows the if/guard is skipped too.
@@ -726,7 +712,7 @@ public final class TxEmit {
             if (serviceCall.getCallee().getType() == IConstance.CompilationUnitType.atomicservice && (serviceCall.getCallee().getServiceType() == IConstance.ServiceType.update || TxEmit.quantumUpdate(self, serviceCall)) && TxEmit.insideDeclaredTransaction(self, statement)) {
                 LocalBlock local = LOCAL_BLOCK.get();
                 if (local != null) appendLocalCall(self, java, serviceCall, indent, local.tx(), local.q(), false, local.resource(), local.mode());
-                else TxEmit.indent(self, java, indent).append(TX).append(".update(").append(callExpression(self, serviceCall, indent)).append(");\n");
+                else throw unsupported(self, "update " + serviceCall.getCallee().getFuncName() + " outside a LocalTx block");
             } else {
                 TxEmit.indent(self, java, indent).append(TxEmit.scenarioInvocation(self, serviceCall)).append(";\n");
             }
@@ -755,23 +741,18 @@ public final class TxEmit {
     // ------------------------------------------------------------------------------------------------------------
     // NGR S2: explicit transaction blocks. Every decision the generic transaction manager used to take per request
     // (flattening of nested REQUIRED blocks, quantum-first order, resource/mode map, repository scopes, whether the
-    // block can move quantum) is taken here; the emitted code hands the result to ScenarioTx as constants.
+    // block can move quantum) is taken here; the emitted code is a generated LocalTx form (no generic engine).
 
-    private static final String TX = "com.servpp.service.transaction.ScenarioTx";
     private static final String LB = "com.servpp.service.ngr.LocalBlocks";
-    private static final String MODE = "com.servpp.service.transaction.TransactionMode.";
-    private static final Map<SppService, String[]> EMITTED = java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
-    private static final ThreadLocal<StringBuilder> PLAN_MEMBERS = new ThreadLocal<>();
 
     /**
-     * The static plan constants of the scenario's transaction blocks (class members). The template places this hook
-     * after the scenario body, so it returns the constants of the body rendered last (the plan names match).
+     * NGR (owner 12-12): every transaction block is a generated LocalTx form; one that none of them covers is a
+     * generation error, never a generic-engine fallback.
      */
-    public static String getTransactionPlanMembers(SppService self) {
-        if (!EMITTED.containsKey(self)) getScenarioBodyJava(self);
-        String[] emitted = EMITTED.get(self);
-        return emitted == null ? "" : emitted[1];
+    static IllegalStateException unsupported(SppService self, String what) {
+        return new IllegalStateException("NGR_TRANSACTION_FORM_UNSUPPORTED: " + what + " in " + self.getDomainName() + "." + self.getFuncName() + " has no generated LocalTx form");
     }
+    private static final String MODE = "com.servpp.service.transaction.TransactionMode.";
 
     /** One entry of a transaction block: a call site (callee non-null) or an opaque statement. */
     record TxEntry(IServiceBodyStatement statement, SppServiceCall call, boolean joinedChecks) {
@@ -818,30 +799,6 @@ public final class TxEmit {
         return flags;
     }
 
-    /** The emitted ScenarioTx.Call of a call site. */
-    public static String callExpression(SppService self, SppServiceCall call, int indent) {
-        var callee = call.getCallee();
-        var java = new StringBuilder("new ").append(TX).append(".Call(").append(callee.getFuncName()).append(", \"")
-                .append(SppSourcePosition.escapeJava(callee.getTransactionResourceIdLiteral())).append("\", ").append(MODE)
-                .append(callee.getTransactionModeName()).append(", ").append(callFlags(self, call)).append(", new Object[]{ ")
-                .append(TxEmit.joinScenarioArguments(self, call)).append(" }, ");
-        java.append(call.getQuantumBounds().isEmpty() ? "null" : QuantumEmit.quantumBoundsExpression(self, call)).append(", ");
-        java.append(call.getSharedPlayerBindings().isEmpty() ? "null"
-                : SharedPlayerBinding.roleArguments(callee.getServiceBody().getSppLocalVarList(), call.getSharedPlayerBindings())).append(", ");
-        if (preparedOrdinaryUpdate(self, call)) {
-            var numbers = new StringBuilder();
-            if (callee.getScopeItem() != null)
-                for (var number : callee.getScopeItem().getBusinessNumbers())
-                    numbers.append(" com.servpp.service.runtime.BusinessNumbering.assign(").append(call.getSppParameterList().get(number.target().argumentIndex()).getNameCall()).append(", \"").append(number.target().getObjectIdPath()).append("\", \"").append(number.prefix()).append("\");");
-            java.append("() -> {").append(numbers).append(" }, ");
-        } else java.append("null, ");
-        java.append("() -> {\n");
-        TxEmit.indent(self, java, indent + 4).append(SppSourcePosition.wrap(self.sourceOf(call), TxEmit.scenarioInvocation(self, call) + ";"));
-        if (java.charAt(java.length() - 1) != '\n') java.append('\n');
-        TxEmit.indent(self, java, indent).append("})");
-        return java.toString();
-    }
-
     /** Old executor argument lists: what the block publishes as its current objects. */
     static List<String> entryObjects(SppService self, IServiceBodyStatement statement) {
         if (statement instanceof SppServiceCall call) {
@@ -851,23 +808,6 @@ public final class TxEmit {
         if (statement instanceof ExecuteBlock group && !(group instanceof ConditionalBlock) && "Serial".equals(group.getUpperType()))
             return self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).toList();
         return List.of();
-    }
-
-    /** Repository scope services of one opaque entry, in the order the runtime opened them (one per callee name). */
-    static List<SppService> entryScopeCallees(SppService self, TxEntry entry, List<IServiceBodyStatement> top) {
-        var statement = entry.statement();
-        List<IServiceBodyStatement> body;
-        if (statement == null) body = top;
-        else if (entry.joinedChecks()) body = self.transactionStatementsInSourceOrder((TransactionBlock) statement);
-        else if (statement instanceof TransactionBlock) return List.of();
-        else if (statement instanceof ExecuteBlock group && !(group instanceof ConditionalBlock))
-            body = "Serial".equals(group.getUpperType()) ? group.getExecuteCallList() : List.of();
-        else body = List.of(statement);
-        List<SppService> callees = new ArrayList<>();
-        collectScopeCallees(self, body, callees);
-        Map<String, SppService> unique = new LinkedHashMap<>();
-        for (var callee : callees) unique.putIfAbsent(callee.getFuncName(), callee);
-        return new ArrayList<>(unique.values());
     }
 
     static void collectScopeCallees(SppService self, List<IServiceBodyStatement> statements, List<SppService> callees) {
@@ -1016,81 +956,7 @@ public final class TxEmit {
                 return;
             }
         }
-        // Resources the context starts with, and those it enlists when it joins an enclosing block of the same mode.
-        List<String> resources = new ArrayList<>(), resourceModes = new ArrayList<>(), joins = new ArrayList<>(), joinModes = new ArrayList<>();
-        StringBuilder quantum = new StringBuilder();
-        boolean mayTransfer = false;
-        List<String> scopes = new ArrayList<>();
-        for (var entry : entries) {
-            String resource = "unknown", entryMode = "AT";
-            if (!entry.opaque()) {
-                var callee = entry.call().getCallee();
-                resource = callee.getTransactionResourceIdLiteral();
-                entryMode = callee.getTransactionModeName();
-                if ("LOCAL".equals(entryMode) || "QUANTUM".equals(entryMode)) { joins.add(resource); joinModes.add(entryMode); }
-                mayTransfer |= quantumUpdate(self, entry.call()) || mayTransfer(callee, 0)
-                        || modeHint(self, entry.call()) && "QUANTUM".equals(entryMode);
-                if (!entry.call().getQuantumBounds().isEmpty())
-                    quantum.append(" || com.servpp.service.transaction.QuantumInvocationBounds.hasLimits(").append(QuantumEmit.quantumBoundsExpression(self, entry.call())).append(")");
-                scopes.add(callee.getFuncName());
-                int flags = callFlags(self, entry.call());
-                if ("LOCAL".equals(mode) && (flags & 16) != 0 && (flags & 2) == 0) continue;
-            } else {
-                for (var callee : entryScopeCallees(self, entry, top)) {
-                    scopes.add(callee.getFuncName());
-                    mayTransfer |= mayTransfer(callee, 0);
-                }
-            }
-            resources.add(resource); resourceModes.add(entryMode);
-        }
-        boolean defaultBounds = entries.stream().anyMatch(entry -> entry.opaque() || entry.call().getQuantumBounds().isEmpty());
-        String quantumExpression = mayTransfer ? "true"
-                : ((defaultBounds ? "com.servpp.service.transaction.QuantumInvocationBounds.hasLimits(com.servpp.service.transaction.QuantumInvocationBounds.current())" : "false") + quantum);
-        List<String> objects = new ArrayList<>();
-        if (checks) objects.addAll(self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).toList());
-        else for (var statement : top) objects.addAll(entryObjects(self, statement));
-        String plan = TxEmit.failureVariable(self, "$sppPlan"), tx = plan.replace("$sppPlan", "$sppTx");
-        var members = PLAN_MEMBERS.get();
-        if (members != null)
-            members.append("    private static final ").append(TX).append(".Plan ").append(plan).append(" = new ").append(TX).append(".Plan(")
-                    .append("com.servpp.service.transaction.TransactionPropagation.").append(block.getPropagation()).append(", ")
-                    .append(mode == null ? "null" : MODE + mode).append(", ").append(block.isSourcePlan()).append(", ")
-                    .append(block.isSourcePlan() && block.isParallelOrdinaryUpdates()).append(",\n            ")
-                    .append(stringArray(resources)).append(", ").append(modeArray(resourceModes)).append(",\n            ")
-                    .append(stringArray(joins)).append(", ").append(modeArray(joinModes)).append(");\n");
-        TxEmit.indent(self, java, indent).append(TX).append(".run(").append(plan).append(", ").append(quantumExpression)
-                .append(", new Service[]{").append(String.join(", ", scopes)).append("}, new Object[]{")
-                .append(String.join(", ", objects)).append("}, ").append(tx).append(" -> {\n");
-        if (checks) {
-            TxEmit.indent(self, java, indent + 4).append(tx).append(".opaque(() -> {\n");
-            appendFreshBlock(self, java, top, indent + 8);
-            TxEmit.indent(self, java, indent + 4).append("});\n");
-        } else {
-            boolean parallel = block.isSourcePlan() && block.isParallelOrdinaryUpdates();
-            for (int index = 0; index < entries.size();) {
-                var entry = entries.get(index);
-                if (parallel && !entry.opaque() && preparedOrdinaryUpdate(self, entry.call())) {
-                    TxEmit.indent(self, java, indent + 4).append(tx).append(".parallel(");
-                    boolean first = true;
-                    while (index < entries.size() && !entries.get(index).opaque() && preparedOrdinaryUpdate(self, entries.get(index).call())) {
-                        if (!first) java.append(",\n").append(" ".repeat(indent + 8));
-                        java.append(callExpression(self, entries.get(index).call(), indent + 8));
-                        first = false; index++;
-                    }
-                    java.append(");\n");
-                    continue;
-                }
-                if (!entry.opaque()) TxEmit.indent(self, java, indent + 4).append(tx).append(".call(").append(callExpression(self, entry.call(), indent + 4)).append(");\n");
-                else {
-                    TxEmit.indent(self, java, indent + 4).append(tx).append(".opaque(() -> {\n");
-                    if (entry.joinedChecks()) appendFreshBlock(self, java, self.transactionStatementsInSourceOrder((TransactionBlock) entry.statement()), indent + 8);
-                    else appendExecutorBody(self, java, entry.statement(), indent + 8);
-                    TxEmit.indent(self, java, indent + 4).append("});\n");
-                }
-                index++;
-            }
-        }
-        TxEmit.indent(self, java, indent).append("});\n");
+        throw unsupported(self, "transaction block (mode " + mode + ", propagation " + block.getPropagation() + (checks ? ", checks" : "") + ")");
     }
 
     /**
@@ -1160,9 +1026,24 @@ public final class TxEmit {
                 && call.getResultTarget() == null && call.getSharedPlayerBindings().isEmpty();
     }
 
+    /**
+     * An update of the block's mode bound to technical services (APP {@code intercept services}): a LocalTx block calls
+     * it through its interface, where the generated technical frame runs; its repository write joins the block's
+     * LocalTx (a LocalTx body restores its own arguments), its quantum positions are tracked by the frame's call. The
+     * old engine called the same interface method inside its block.
+     */
+    static boolean technicalUpdate(SppService self, SppServiceCall call, String mode) {
+        var callee = call.getCallee();
+        return !callee.getTechnicalBindings().isEmpty() && "ATOMIC_UPDATE".equals(kind(callee))
+                && mode.equals(callee.getTransactionModeName()) && callee.localServiceBinding == null
+                && QuantumEmit.hostedPushGroup(callee) == null
+                && call.getBoundReadKeys().isEmpty() && call.getUniquePredicatePaths().isEmpty()
+                && call.getResultTarget() == null && (!managed(callee) || call.getSharedPlayerBindings().isEmpty());
+    }
+
     /** An update a LocalTx block of {@code mode} runs: as {@code $body(tx, ...)} or through its interface. */
     static boolean localUpdate(SppService self, SppServiceCall call, String mode) {
-        return plainUpdate(self, call, mode) || interfaceUpdate(self, call, mode);
+        return plainUpdate(self, call, mode) || interfaceUpdate(self, call, mode) || technicalUpdate(self, call, mode);
     }
 
     /** The update runs APP after-schedules or validates quantum constraints after its body (LocalBlocks.managed/schedules). */
@@ -1344,7 +1225,7 @@ public final class TxEmit {
     }
 
     /**
-     * A query or calculate of a LocalTx block (a check keeps the ScenarioTx block: its result decides the block): called through its interface inside the block (its reads join the
+     * A query or calculate of a LocalTx block (a check decides the block): called through its interface inside the block (its reads join the
      * block's connection), its arguments restored if the block fails, as its old argument participant did.
      */
     static boolean plainRead(SppService self, SppServiceCall call) {
@@ -1489,7 +1370,11 @@ public final class TxEmit {
         var position = self.sourceOf(call);
         String invocation;
         if (plainRead(self, call) || !callee.hasLocalTxBody()) invocation = restore + scenarioInvocation(self, call);
-        else {
+        else if (!callee.getTechnicalBindings().isEmpty()) {
+            // Through the interface (technical frame); another resource is checked / opened first so the write joins it.
+            invocation = (bodyTx.equals(tx) ? "" : bodyTx + "; ") + (call.getSharedPlayerBindings().isEmpty() ? "" : restore)
+                    + scenarioInvocation(self, call);
+        } else {
             if (call.getSharedPlayerBindings().isEmpty()) invocation = callee.getFuncName() + ".$body(" + bodyTx + (args.isEmpty() ? "" : ", " + args) + ");";
             else {
                 // A role passed to a parameter of its player: the update runs on the projected role arguments,
@@ -1553,48 +1438,7 @@ public final class TxEmit {
             appendLocalStages(self, java, block, top, stages, stageModes, objects, indent);
             return;
         }
-        String stage = "com.servpp.service.transaction.ScenarioStages.Stage";
-        TxEmit.indent(self, java, indent).append("com.servpp.service.transaction.ScenarioStages.run(com.servpp.service.transaction.TransactionPropagation.")
-                .append(block.getPropagation()).append(", ").append(block.isParallelOrdinaryUpdates()).append(", new Object[]{")
-                .append(String.join(", ", objects)).append("}");
-        for (int index = 0; index < stages.size(); index++) {
-            var members = stages.get(index);
-            java.append(",\n");
-            if (stageModes.get(index) == null) {
-                TxEmit.indent(self, java, indent + 4).append(stage).append(".independent(() -> {\n");
-                appendExecutorBody(self, java, members.get(0).statement(), indent + 8);
-                TxEmit.indent(self, java, indent + 4).append("})");
-                continue;
-            }
-            boolean mayTransfer = false;
-            List<String> scopes = new ArrayList<>();
-            for (var entry : members) {
-                if (!entry.opaque()) {
-                    scopes.add(entry.call().getCallee().getFuncName());
-                    mayTransfer |= quantumUpdate(self, entry.call()) || mayTransfer(entry.call().getCallee(), 0)
-                            || modeHint(self, entry.call()) && "QUANTUM".equals(entry.call().getCallee().getTransactionModeName());
-                } else for (var callee : entryScopeCallees(self, entry, top)) {
-                    scopes.add(callee.getFuncName());
-                    mayTransfer |= mayTransfer(callee, 0);
-                }
-            }
-            TxEmit.indent(self, java, indent + 4).append("new ").append(stage).append("(").append(MODE).append(stageModes.get(index))
-                    .append(", ").append(mayTransfer).append(", new Service[]{").append(String.join(", ", scopes))
-                    .append("}, new ").append(TX).append(".Call[]{");
-            for (int member = 0; member < members.size(); member++) {
-                var entry = members.get(member);
-                java.append(member == 0 ? "\n" : ",\n");
-                if (!entry.opaque()) TxEmit.indent(self, java, indent + 8).append(callExpression(self, entry.call(), indent + 8));
-                else {
-                    TxEmit.indent(self, java, indent + 8).append(TX).append(".opaqueCall(() -> {\n");
-                    if (entry.joinedChecks()) appendFreshBlock(self, java, self.transactionStatementsInSourceOrder((TransactionBlock) entry.statement()), indent + 12);
-                    else appendExecutorBody(self, java, entry.statement(), indent + 12);
-                    TxEmit.indent(self, java, indent + 8).append("})");
-                }
-            }
-            java.append("}, null)");
-        }
-        java.append(");\n");
+        throw unsupported(self, "staged block (modes " + stageModes + ")");
     }
 
     /**
@@ -1712,10 +1556,6 @@ public final class TxEmit {
 
     static String stringArray(List<String> values) {
         return "new String[]{" + values.stream().map(value -> "\"" + SppSourcePosition.escapeJava(value) + "\"").collect(Collectors.joining(", ")) + "}";
-    }
-
-    static String modeArray(List<String> values) {
-        return "new com.servpp.service.transaction.TransactionMode[]{" + values.stream().map(value -> MODE + value).collect(Collectors.joining(", ")) + "}";
     }
 
     /** A block body in a new Java method/lambda boundary: outer block labels cannot be crossed. */
