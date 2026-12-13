@@ -17,7 +17,7 @@ public interface GeneratedApplications {
     /** Constructs application {@code name}; every service is built and wired by the generated code. */
     GeneratedApplication boot(String name, ServiceWiring wiring);
 
-    /** True when the generator wrote per-domain catalogs (META-INF/spp/domains/DOMAIN/): several domains or declared applications. */
+    /** True when the generator wrote per-domain catalogs (catalog folders domains/DOMAIN/): several domains or declared applications. */
     boolean domainCatalogs();
 
     /** The deployment names of every generated service of the project, in every domain (test diagnostics only). */

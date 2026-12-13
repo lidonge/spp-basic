@@ -345,6 +345,14 @@ public final class SppTestRun implements AutoCloseable {
         throw fail("Service " + qualified + " is not deployed with generated service metadata", null, null);
     }
 
+    /**
+     * Test tooling, outside the request path (NGR i-4): maps the literal data of a {@code request} statement onto the
+     * generated request type, the way the HTTP adapter maps JSON (Jackson binding and bean metadata of the model).
+     * The request type comes from the booted application ({@link com.servpp.service.runtime.GeneratedApplication#requestType}),
+     * the service runs through its generated code. Emitting typed builders per service from the spptest lowering
+     * would remove this binding but touches every lowered test; it is not needed for the runtime rule (no metadata
+     * reflection in the service path).
+     */
     private Object buildRequest(String qualified, Map<String, Object> participants) {
         Class<?> type = app.application.requestType(qualified);
         if (type == null) throw fail("no generated request type for " + qualified, null, null);
