@@ -15,6 +15,10 @@ public final class RoleBoundArguments {
     }
     private RoleBoundArguments() { }
     public static void invoke(String service, Object[] participants, Class<?>[] participantTypes, Adapter[] adapters, boolean query) {
+        invoke(null, service, participants, participantTypes, adapters, query);
+    }
+    /** As above; a delegate on a LocalTx ({@code tx} not null) runs the provider's {@code $body} on the same tx. */
+    public static void invoke(com.servpp.service.ngr.LocalTx tx, String service, Object[] participants, Class<?>[] participantTypes, Adapter[] adapters, boolean query) {
         Object[] views = new Object[participants.length];
         for (int i = 0; i < views.length; i++) views[i] = views(participants[i], adapters[i]);
         String[][] facts = Arrays.stream(adapters).map(Adapter::facts).toArray(String[][]::new);
@@ -24,7 +28,7 @@ public final class RoleBoundArguments {
         for (int i = 0; i < existing.length; i++) existing[i] = adapters[i].existing();
         var bounds = QuantumInvocationBounds.project(participants, views);
         TransactionQueryReads.project(participants, views, () -> QuantumInvocationBounds.execute(bounds,
-                () -> LocalDomainServices.invoke(service, views, types, facts, identities, existing, query)));
+                () -> LocalDomainServices.invoke(tx, service, views, types, facts, identities, existing, query)));
         for (int i = 0; i < views.length; i++) if (adapters[i].mapper() != null)
             merge(participants[i], views[i], participantTypes[i], adapters[i], query);
     }

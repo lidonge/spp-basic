@@ -649,15 +649,36 @@ public class SppService extends SppClass{
     public boolean hasLocalTxBody() {
         // A hosted-push update keeps its entry: when bound, its body runs in QService without argument snapshots.
         return hasPersistenceRules() || "ATOMIC_UPDATE".equals(getGeneratedServiceKindLiteral()) && QuantumEmit.straight(this)
-                && QuantumEmit.hostedPushGroup(this) == null;
+                && QuantumEmit.hostedPushGroup(this) == null || localTxDelegate();
+    }
+
+    /**
+     * A local-provider delegate update whose provider runs on a LocalTx: its {@code $body(tx, ...)} projects the
+     * arguments and calls the provider's {@code $body(tx, ...)} on the same LocalTx (NGR LocalTx (d)).
+     */
+    public boolean localTxDelegate() {
+        return localServiceBinding != null && localServiceProvider != null && localServiceProvider != this
+                && "ATOMIC_UPDATE".equals(getGeneratedServiceKindLiteral())
+                && "ATOMIC_UPDATE".equals(localServiceProvider.getGeneratedServiceKindLiteral())
+                && localServiceProvider.hasLocalTxBody();
+    }
+
+    /** Marks the handler interface so the runtime checks the callee's PHY backend at install (local JDBC only). */
+    public String getLocalTxBodyMarker() {
+        return hasLocalTxBody() ? ", com.servpp.service.ngr.LocalTxBody" : "";
     }
 
     /** A writing update runs on the caller's LocalTx: $body(tx, ...); hand-written implementations join it through the interface method. */
     public String getLocalTxBodyDeclaration() {
         if (!hasLocalTxBody()) return "";
         String signature = getParameterSignatureJava(), names = getParameterNamesJava();
+        var parameters = serviceBody.getSppLocalVarList();
+        String casts = java.util.stream.IntStream.range(0, parameters.size())
+                .mapToObj(index -> ", (" + parameters.get(index).getServiceJavaType() + ") $sppArgs[" + index + "]")
+                .collect(java.util.stream.Collectors.joining());
         return "\tdefault void $body(com.servpp.service.ngr.LocalTx $sppTx" + (signature.isBlank() ? "" : ", " + signature) + ") { "
-                + getFuncName() + "(" + names + "); }\n";
+                + getFuncName() + "(" + names + "); }\n"
+                + "\t@SuppressWarnings(\"unchecked\") @Override default void $bodyOf(com.servpp.service.ngr.LocalTx $sppTx, Object[] $sppArgs) { $body($sppTx" + casts + "); }\n";
     }
     public String getTechnicalAtomicBodyEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicBodyEntry(this); }
     public String getTechnicalAtomicExecuteEntry() { return com.servpp.lang.emit.native_.InterceptEmit.atomicExecuteEntry(this); }

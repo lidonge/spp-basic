@@ -6,6 +6,6 @@ import com.servpp.service.QuantumService;
 {{#serviceBody.sppLocalVarList}}
 {{#type.type}}import {{type.packageName}}.{{type.name}};{{/type.type}}
 {{/serviceBody.sppLocalVarList}}
-public interface {{name}} extends {{serviceInterfaceName}} {
+public interface {{name}} extends {{serviceInterfaceName}}{{localTxBodyMarker}} {
 	public {{atomicReturnType}} {{funcName}}({{parameterSignatureJava}});
 {{localTxBodyDeclaration}}}

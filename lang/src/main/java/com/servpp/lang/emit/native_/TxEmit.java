@@ -1058,16 +1058,46 @@ public final class TxEmit {
             if (entry.opaque()) return false;
             var call = entry.call();
             var callee = call.getCallee();
-            if (callee == null || !callee.hasLocalTxBody() || !"ATOMIC_UPDATE".equals(kind(callee))
+            if (callee == null) return false;
+            if (plainRead(self, call)) continue;
+            if (!callee.hasLocalTxBody() || !"ATOMIC_UPDATE".equals(kind(callee))
                     || !"LOCAL".equals(callee.getTransactionModeName()) || !callee.getTechnicalBindings().isEmpty()
-                    || callee.localServiceBinding != null || !call.getSharedPlayerBindings().isEmpty()
+                    || callee.localServiceBinding != null && !plainProvider(callee)
                     || !call.getBoundReadKeys().isEmpty() || !call.getUniquePredicatePaths().isEmpty()
                     || call.getResultTarget() != null || !getScheduleInterface(callee).isEmpty()
                     || QuantumEmit.hasQuantumConstraints(callee) || QuantumEmit.hostedPushGroup(callee) != null) return false;
             if (resource == null) resource = callee.getTransactionResourceIdLiteral();
             else if (!resource.equals(callee.getTransactionResourceIdLiteral())) return false;
         }
-        return true;
+        return resource != null;
+    }
+
+    /**
+     * A query or calculate of a LocalTx block (a check keeps the ScenarioTx block: its result decides the block): called through its interface inside the block (its reads join the
+     * block's connection), its arguments restored if the block fails, as its old argument participant did.
+     */
+    static boolean plainRead(SppService self, SppServiceCall call) {
+        var callee = call.getCallee();
+        String kind = kind(callee);
+        return ("ATOMIC_QUERY".equals(kind) || "ATOMIC_CALCULATE".equals(kind))
+                && callee.localServiceBinding == null && callee.getTechnicalBindings().isEmpty()
+                && !quantumAttributeIds(callee) && !quantumUpdate(self, call) && call.getQuantumBounds().isEmpty()
+                && getScheduleInterface(callee).isEmpty();
+    }
+
+    /** A delegate's local provider runs on the block's LocalTx: a plain LocalTx update itself. */
+    static boolean plainProvider(SppService delegate) {
+        if (!delegate.localTxDelegate()) return false;
+        var provider = delegate.getLocalServiceProvider();
+        return "LOCAL".equals(provider.getTransactionModeName()) && provider.getTechnicalBindings().isEmpty()
+                && provider.localServiceBinding == null && getScheduleInterface(provider).isEmpty()
+                && !QuantumEmit.hasQuantumConstraints(provider) && QuantumEmit.hostedPushGroup(provider) == null;
+    }
+
+    /** The update (or the provider it delegates to) writes repository rows: the block's boundary is its data source. */
+    static boolean writesRepository(SppService callee) {
+        return callee.hasPersistenceRules() || callee.localServiceBinding != null && callee.getLocalServiceProvider() != null
+                && callee.getLocalServiceProvider().hasPersistenceRules();
     }
 
     /** Whether a LocalTx block moves quantum: an update that may transfer or a call with call-site bounds. */
@@ -1084,12 +1114,12 @@ public final class TxEmit {
         String tx = TxEmit.failureVariable(self, "$sppTx");
         boolean quantum = quantumLocal(self, entries);
         String q = tx.replace("$sppTx", "$sppQ");
-        var first = entries.get(0).call().getCallee();
+        var first = entries.stream().filter(entry -> !plainRead(self, entry.call())).findFirst().orElseThrow().call().getCallee();
         // The boundary is the repository's of the first writing update; a block of quantum updates only runs on the
         // quantum journal's (its rows are the only ones written).
         String boundary = TX + ".quantumTx()";
         for (var entry : entries)
-            if (entry.call().getCallee().hasPersistenceRules()) {
+            if (writesRepository(entry.call().getCallee())) {
                 boundary = "com.servpp.service.ngr.LocalTx.forService(" + entry.call().getCallee().getFuncName() + ")";
                 break;
             }
@@ -1108,10 +1138,23 @@ public final class TxEmit {
                             .append(call.getSppParameterList().get(number.target().argumentIndex()).getNameCall()).append(", \"")
                             .append(number.target().getObjectIdPath()).append("\", \"").append(number.prefix()).append("\");\n");
             String args = call.getSppParameterList().stream().map(SppParameter::getNameCall).collect(Collectors.joining(", "));
-            String invocation = callee.getFuncName() + ".$body(" + tx + (args.isEmpty() ? "" : ", " + args) + ");";
+            String restore = args.isEmpty() ? "" : tx + ".onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + args + ")); ";
             var position = self.sourceOf(call);
-            if (position != null)
-                invocation = "com.servpp.service.trace.ExecutionTrace.at(\"" + position.id() + "\", () -> { " + invocation + " });";
+            String invocation;
+            if (plainRead(self, call)) invocation = restore + scenarioInvocation(self, call);
+            else {
+                if (call.getSharedPlayerBindings().isEmpty()) invocation = callee.getFuncName() + ".$body(" + tx + (args.isEmpty() ? "" : ", " + args) + ");";
+                else {
+                    // A role passed to a parameter of its player: the update runs on the projected role arguments,
+                    // the caller's own arguments are restored if the block fails.
+                    String receiver = callee.getFuncName() + ".$body";
+                    invocation = restore + SharedPlayerBinding.invocation(receiver, call.getSppParameterList().stream().map(SppParameter::getNameCall).toList(),
+                            callee.getServiceBody().getSppLocalVarList(), call.getSharedPlayerBindings(), false)
+                            .replace("$sppRoleArgs -> " + receiver + "(", "$sppRoleArgs -> " + receiver + "(" + tx + ", ") + ";";
+                }
+                if (position != null)
+                    invocation = "com.servpp.service.trace.ExecutionTrace.at(\"" + position.id() + "\", () -> { " + invocation + " });";
+            }
             if (quantum)
                 invocation = q + ".call(" + callee.getFuncName() + ", " + callFlags(self, call) + ", "
                         + (call.getQuantumBounds().isEmpty() ? "null" : QuantumEmit.quantumBoundsExpression(self, call)) + ", () -> { " + invocation + " });";
