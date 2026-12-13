@@ -1012,7 +1012,8 @@ public class SppDomain {
                     var plan = new java.util.ArrayList<String>();
                     if (modes.remove("QUANTUM")) plan.add("QUANTUM"); plan.addAll(modes);
                     warnings.add("Scenario " + scene.getFuncName() + " mixed transaction: Saga stages " + String.join(" -> ",plan)
-                            + "; quantum commits first; prepared updates may be reordered; REQUIRES_NEW is an independent barrier.");
+                            + "; quantum commits first; LOCAL/XA share one local transaction that commits last; prepared updates"
+                            + " may be reordered; REQUIRES_NEW is an independent barrier.");
                 }
                 if (ruleBlock.isParallelOrdinaryUpdates()) interleavedUpdateWarnings(scene,block.getTransactionCallList(),warnings);
             }

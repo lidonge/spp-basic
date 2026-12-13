@@ -31,8 +31,8 @@ import org.junit.Test;
  * later stage's failure puts back the rows the committed stages' generated writes found (inserts deleted, updates and
  * deletes restored), newest stage first, on a LocalTx of their own; the failure is then a clean rollback. A row written
  * by someone else after the stage committed makes the compensation fail (UNKNOWN, with the reason); writes of
- * irreversible services are left to the business fail path; writes without row images and other modes' stages still
- * need compensation they cannot get.
+ * irreversible services are left to the business fail path; writes without row images still need compensation they
+ * cannot get. AT stages of mixed-mode blocks use the same images: StagedMixedModeTest.
  */
 public class SagaStageCompensationTest {
     /** A generated update (LocalTx body): its writes record row images. */
@@ -240,16 +240,5 @@ public class SagaStageCompensationTest {
                 failing("LATER")));
         assertTrue(failure.getSuppressed()[0].getMessage(), failure.getSuppressed()[0].getMessage().startsWith("COMMITTED_STAGE_COMPENSATION_REQUIRED: Item:M"));
         assertSame(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
-    }
-
-    @Test
-    public void committedStagesOfOtherModesAreNotCompensated() throws Exception {
-        // Mixed-mode staged blocks (non-SAGA) keep reporting the compensation they need (unchanged by A-453).
-        var failure = assertThrows(IllegalStateException.class, () -> sagas(
-                stage(TransactionMode.AT, SAVE, r -> write(r, "upsert", "A", 9)),
-                failing("LATER")));
-        assertTrue(failure.getSuppressed()[0].getMessage().startsWith("COMMITTED_STAGE_COMPENSATION_REQUIRED: saveItems"));
-        assertSame(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
-        assertTrue(payload("A").contains("9"));
     }
 }

@@ -1461,7 +1461,9 @@ public final class TxEmit {
 
     /**
      * A source block whose calls use several transaction modes: stages fixed here (ready updates grouped by mode with
-     * the quantum stage first, every other call a stage of its own, independent nested blocks between segments).
+     * the quantum stage first, every other call a stage of its own, independent nested blocks between segments). At run
+     * time the LOCAL and XA stages share one LocalTx per data source committed after the others, and committed AT / SAGA
+     * stages are compensated by row images ({@link com.servpp.service.ngr.LocalBlocks#staged}).
      */
     static void appendStagedGroup(SppService self, StringBuilder java, TransactionBlock block, List<IServiceBodyStatement> top,
                                   List<TxEntry> entries, int indent) {
@@ -1508,7 +1510,11 @@ public final class TxEmit {
         return true;
     }
 
-    /** See {@link #localStages}: each stage is a LocalTx block; the runtime commits them in order and reverses on failure. */
+    /**
+     * See {@link #localStages}: each stage is a LocalTx block; the runtime commits them in order (LOCAL / XA stages on
+     * one shared LocalTx, last) and reverses on failure. A stage's updates on more than one data source are rejected
+     * for XA / AT by {@link #appendLocalPlan} (A-452); the runtime also rejects LOCAL / XA stages on two data sources.
+     */
     static void appendLocalStages(SppService self, StringBuilder java, TransactionBlock block, List<IServiceBodyStatement> top,
                                   List<List<TxEntry>> stages, List<String> stageModes, List<String> objects, int indent) {
         TxEmit.indent(self, java, indent).append(LB).append(".staged(com.servpp.service.transaction.TransactionPropagation.")
@@ -1556,7 +1562,7 @@ public final class TxEmit {
      * A declared SAGA block of an app without a transactions policy, emitted as generated stages
      * ({@link com.servpp.service.ngr.LocalBlocks#staged}): its updates, one stage per transaction resource in call order,
      * each committing on its own LocalTx; a later failure reverses committed stages (quantum by reverse transfers; a
-     * committed local stage needs APP compensation, an Enterprise feature: COMMITTED_STAGE_COMPENSATION_REQUIRED).
+     * committed local stage by automatic technical compensation from row images, A-453).
      * Consecutive updates on one resource share a stage (calls keep their order). Only blocks of SAGA updates; returns
      * whether it was emitted.
      */

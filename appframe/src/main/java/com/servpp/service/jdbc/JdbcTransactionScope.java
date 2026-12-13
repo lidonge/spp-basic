@@ -88,6 +88,17 @@ public final class JdbcTransactionScope {
         }
     }
 
+    /**
+     * Runs {@code action} with only {@code owners} bound as this thread's connections (the others suspended): boundaries
+     * opened in it on those data sources join them. The bindings are dropped again afterwards; the owners stay open.
+     */
+    public static void resume(java.util.Collection<LocalTx> owners, Runnable action) {
+        suspend(() -> {
+            for (LocalTx owner : owners) bind(owner.dataSource(), owner);
+            action.run();
+        });
+    }
+
     /** All resources must already belong to the enclosing JDBC boundary. */
     public static void withSavepoints(Runnable action) {
         var baselines = com.servpp.service.repository.RepositoryParticipantSnapshots.checkpoint();

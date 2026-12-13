@@ -14,12 +14,14 @@ import java.util.Map;
 import javax.sql.DataSource;
 
 /**
- * Automatic technical compensation of a committed local SAGA stage in Community (NGR, A-453; Saga = automatic
- * technical compensation, A-205 keeps the in-process Saga in Basic). While a SAGA stage of {@link LocalBlocks#staged}
- * runs, every generated repository write first calls {@link #beforeWrite} (emitted at the write site): the object's
- * stored rows are read under the row lock (the first time the stage touches the object) and read again just before the
- * stage commits. If a later stage fails, {@link #compensate} puts the earlier rows back, newest object first, on a
- * LocalTx of its own per data source, and only while the rows are still exactly as the stage committed them.
+ * Automatic technical compensation of a committed local SAGA or AT stage in Community (NGR, A-453; Saga = automatic
+ * technical compensation, A-205 keeps the in-process Saga in Basic; an AT stage of a mixed-mode staged block uses the
+ * same row images, as Seata AT does with its before/after images and dirty-write check). While such a stage of
+ * {@link LocalBlocks#staged} runs, every generated repository write first calls {@link #beforeWrite} (emitted at the
+ * write site): the object's stored rows are read under the row lock (the first time the stage touches the object) and
+ * read again just before the stage commits. If a later stage fails, {@link #compensate} puts the earlier rows back,
+ * newest object first, on a LocalTx of its own per data source, and only while the rows are still exactly as the stage
+ * committed them (else SAGA_COMPENSATION_CONFLICT / AT_COMPENSATION_CONFLICT: the outcome is UNKNOWN).
  *
  * <p>Not compensated technically: writes of services APP marks {@code irreversible} (they keep the business
  * {@code fail} path), and writes or calls this stage cannot restore (a repository without row images, a service whose
@@ -32,8 +34,14 @@ public final class SagaStageImages {
     private final Map<String, WriteImage> images = new LinkedHashMap<>();
     private final List<String> uncompensable = new ArrayList<>();
     private final Map<Connection, List<WriteImage>> pendingAfter = new IdentityHashMap<>();
+    /** SAGA or AT: names the conflict ({@code <mode>_COMPENSATION_CONFLICT}). */
+    private final String mode;
 
-    /** Emitted before each generated repository write of an update body; does nothing outside a SAGA stage. */
+    SagaStageImages() { this(com.servpp.service.transaction.TransactionMode.SAGA); }
+
+    SagaStageImages(com.servpp.service.transaction.TransactionMode mode) { this.mode = mode.name(); }
+
+    /** Emitted before each generated repository write of an update body; does nothing outside a SAGA / AT stage. */
     public static void beforeWrite(LocalTx tx, Object service, ObjectRepository repository, String objectType, String objectId,
                                    Object value) {
         SagaStageImages stage = CURRENT.get();
@@ -87,7 +95,7 @@ public final class SagaStageImages {
     /**
      * Puts back the rows the committed stage wrote: newest object first, one LocalTx per data source (newest data source
      * first). Fails with COMMITTED_STAGE_COMPENSATION_REQUIRED when a write had no image, with
-     * SAGA_COMPENSATION_CONFLICT when a row changed after the stage committed; a failure rolls that LocalTx back.
+     * {@code <mode>_COMPENSATION_CONFLICT} when a row changed after the stage committed; a failure rolls that LocalTx back.
      */
     synchronized void compensate() {
         if (!uncompensable.isEmpty())
@@ -101,7 +109,7 @@ public final class SagaStageImages {
             Collections.reverse(newestFirst);
             try (LocalTx tx = LocalTx.begin(source)) {
                 try {
-                    for (WriteImage image : newestFirst) image.restore(tx.connection());
+                    for (WriteImage image : newestFirst) image.restore(tx.connection(), mode);
                     tx.commit();
                 } catch (SQLException | RuntimeException | Error failure) {
                     tx.fail(failure);
