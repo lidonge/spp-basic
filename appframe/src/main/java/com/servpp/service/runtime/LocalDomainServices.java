@@ -332,6 +332,14 @@ public final class LocalDomainServices {
     }
 
     public static void invoke(String qualifiedService, Object[] participants, Class<?>[] participantTypes, String[][] facts, String[][] identities, boolean[] existing, boolean query) {
+        invoke(null, qualifiedService, participants, participantTypes, facts, identities, existing, query);
+    }
+
+    /**
+     * As above. With a LocalTx (a delegate run in a LocalTx block) the provider's {@code $body} runs on that tx: it
+     * must be a LocalTx provider on the same JDBC data source.
+     */
+    public static void invoke(com.servpp.service.ngr.LocalTx tx, String qualifiedService, Object[] participants, Class<?>[] participantTypes, String[][] facts, String[][] identities, boolean[] existing, boolean query) {
         if (participants.length != facts.length) throw new IllegalArgumentException("LOCAL_SERVICE_PARTICIPANT_MAPPING_REQUIRED");
         Service service = DefaultServiceContainer.getInstance().getService(qualifiedService);
         if (service == null) throw new IllegalStateException("LOCAL_PROVIDER_NOT_DEPLOYED: " + qualifiedService);
@@ -368,6 +376,10 @@ public final class LocalDomainServices {
                 fakeCall(service, fake, qualifiedService, projected, query, types);
                 return;
             }
+            if (tx != null) {
+                try (var ignored = GeneratedServiceEntry.hydration(query)) { ((com.servpp.service.ngr.LocalTxBody) GeneratedServiceEntry.originalService(service)).$bodyOf(tx, projected); }
+                return;
+            }
             try (var ignored = GeneratedServiceEntry.hydration(query)) { method.invoke(service, projected); }
             catch (InvocationTargetException failure) {
                 Throwable cause = failure.getCause();
@@ -377,7 +389,12 @@ public final class LocalDomainServices {
             } catch (ReflectiveOperationException failure) { throw new IllegalStateException("LOCAL_PROVIDER_INVOCATION_FAILED", failure); }
         });
         var bounds = com.servpp.service.transaction.QuantumInvocationBounds.project(participants, projected);
-        if (com.servpp.service.transaction.ScenarioTx.current() != null) {
+        if (tx != null) {
+            requireLocalTxProvider(tx, service, qualifiedService);
+            // The provider books on its projected arguments: the call-site bounds follow them there.
+            com.servpp.service.transaction.QuantumInvocationBounds.execute(bounds,
+                    () -> com.servpp.service.repository.TransactionQueryReads.project(participants, projected, action));
+        } else if (com.servpp.service.transaction.ScenarioTx.current() != null) {
             Runnable invocation = () -> com.servpp.service.transaction.ScenarioTx.execute(false,
                     com.servpp.service.transaction.ScenarioTx.Call.of(service, projected, bounds, null, false, false, null, () -> { },
                             () -> com.servpp.service.repository.TransactionQueryReads.project(participants, projected, action)));
@@ -388,6 +405,17 @@ public final class LocalDomainServices {
         } else com.servpp.service.repository.TransactionQueryReads.project(participants, projected, action);
         for (int index = 0; index < participants.length; index++) copyFacts(participants[index], projected[index], participantTypes[index], facts[index], identities[index], existing[index], query);
     }
+    private static void requireLocalTxProvider(com.servpp.service.ngr.LocalTx tx, Service service, String qualifiedService) {
+        if (!(GeneratedServiceEntry.originalService(service) instanceof com.servpp.service.ngr.LocalTxBody))
+            throw new IllegalStateException("LOCAL_PROVIDER_NOT_LOCAL_TX: " + qualifiedService);
+        if (tx.dataSource() != null && com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(service)
+                instanceof javax.sql.DataSource dataSource && dataSource != tx.dataSource()) {
+            var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
+            com.servpp.service.transaction.SourceTransactionBoundary.markRollbackOnly(failure);
+            throw failure;
+        }
+    }
+
     /** Complete an identified role through its owning domain, without replacing the role instance. */
     public static void hydrateRole(String provider, Object participant, Class<?> roleType, String[] facts) {
         if (participant instanceof Iterable<?> collection) {

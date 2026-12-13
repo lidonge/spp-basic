@@ -20,6 +20,10 @@ import com.servpp.service.repository.JdbcObjectSnapshotStoreTest;
 public class LocalTxBodyBackendCheckTest {
 
     public static class LocalTxAtService extends JdbcObjectSnapshotStoreTest.PhysicalAtService implements LocalTxBody {
+        @Override
+        public void $bodyOf(com.servpp.service.ngr.LocalTx tx, Object[] arguments) {
+            execute(arguments);
+        }
     }
 
     public static class ExternalAdapter implements PhysicalBackendAdapter {

@@ -81,8 +81,10 @@ public final class LocalTx implements AutoCloseable {
      * {@link #detached()} when the repository is not JDBC-backed.
      */
     public static LocalTx forService(Object service) throws SQLException {
-        return service instanceof com.servpp.service.repository.RepositoryWriteRuleProvider writer
-                && writer.getRepositoryTransactionResource() instanceof DataSource dataSource ? begin(dataSource) : detached();
+        Object resource = service instanceof com.servpp.service.Service generated
+                ? com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(generated) // delegates: the provider's
+                : service instanceof com.servpp.service.repository.RepositoryWriteRuleProvider writer ? writer.getRepositoryTransactionResource() : null;
+        return resource instanceof DataSource dataSource ? begin(dataSource) : detached();
     }
 
     /**

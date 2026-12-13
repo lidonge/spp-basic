@@ -1060,7 +1060,7 @@ public final class TxEmit {
             var callee = call.getCallee();
             if (callee == null || !callee.hasLocalTxBody() || !"ATOMIC_UPDATE".equals(kind(callee))
                     || !"LOCAL".equals(callee.getTransactionModeName()) || !callee.getTechnicalBindings().isEmpty()
-                    || callee.localServiceBinding != null || !call.getSharedPlayerBindings().isEmpty()
+                    || callee.localServiceBinding != null && !plainProvider(callee) || !call.getSharedPlayerBindings().isEmpty()
                     || !call.getBoundReadKeys().isEmpty() || !call.getUniquePredicatePaths().isEmpty()
                     || call.getResultTarget() != null || !getScheduleInterface(callee).isEmpty()
                     || QuantumEmit.hasQuantumConstraints(callee) || QuantumEmit.hostedPushGroup(callee) != null) return false;
@@ -1068,6 +1068,21 @@ public final class TxEmit {
             else if (!resource.equals(callee.getTransactionResourceIdLiteral())) return false;
         }
         return true;
+    }
+
+    /** A delegate's local provider runs on the block's LocalTx: a plain LocalTx update itself. */
+    static boolean plainProvider(SppService delegate) {
+        if (!delegate.localTxDelegate()) return false;
+        var provider = delegate.getLocalServiceProvider();
+        return "LOCAL".equals(provider.getTransactionModeName()) && provider.getTechnicalBindings().isEmpty()
+                && provider.localServiceBinding == null && getScheduleInterface(provider).isEmpty()
+                && !QuantumEmit.hasQuantumConstraints(provider) && QuantumEmit.hostedPushGroup(provider) == null;
+    }
+
+    /** The update (or the provider it delegates to) writes repository rows: the block's boundary is its data source. */
+    static boolean writesRepository(SppService callee) {
+        return callee.hasPersistenceRules() || callee.localServiceBinding != null && callee.getLocalServiceProvider() != null
+                && callee.getLocalServiceProvider().hasPersistenceRules();
     }
 
     /** Whether a LocalTx block moves quantum: an update that may transfer or a call with call-site bounds. */
@@ -1089,7 +1104,7 @@ public final class TxEmit {
         // quantum journal's (its rows are the only ones written).
         String boundary = TX + ".quantumTx()";
         for (var entry : entries)
-            if (entry.call().getCallee().hasPersistenceRules()) {
+            if (writesRepository(entry.call().getCallee())) {
                 boundary = "com.servpp.service.ngr.LocalTx.forService(" + entry.call().getCallee().getFuncName() + ")";
                 break;
             }

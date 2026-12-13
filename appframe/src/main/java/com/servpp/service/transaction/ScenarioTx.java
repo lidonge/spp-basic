@@ -336,8 +336,17 @@ public final class ScenarioTx {
             if (own != null && ((flags & QUANTUM_UPDATE) != 0 || limits
                     || service instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider metadata
                         && !metadata.getQuantumAttributeIds().isEmpty()))
-                own.tracked.add(service);
+                track(own, service, 0);
             QuantumInvocationBounds.execute(callBounds, body);
+        }
+
+        /** A delegate's local provider is the service that books the positions (settlement failure origin). */
+        private static void track(ScenarioTx block, Service service, int depth) {
+            if (service == null || depth > 8) return;
+            block.tracked.add(service);
+            if (service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider delegate)
+                track(block, com.servpp.service.server.DefaultServiceContainer.getInstance()
+                        .getService(delegate.getLocalDelegateServiceName()), depth + 1);
         }
 
         /** Conservation, then the boundary settles (journal rows on the LocalTx's connection); the LocalTx commits next. */
