@@ -192,18 +192,6 @@ public final class LocalBlocks {
     }
 
     /**
-     * Whether a hand-written caller's single update ({@link #single}) can run on a LocalTx: a LocalTx-bodied update of
-     * the declared mode. Inside an open ScenarioTx block of that mode it joins the block (connection, quantum context,
-     * undo), as an emitted LocalTx block nested in it does. Quantum constraints are validated and a bound hosted-push
-     * update goes to QService as in a generated block ({@link #managed}, {@link Quantum#call}).
-     */
-    public static boolean singleApplies(Service service) {
-        return com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof LocalTxBody
-                && service instanceof com.servpp.service.transaction.TransactionalService transactional
-                && transactional.getTransactionMode() == com.servpp.service.transaction.DeclaredTransactionContext.currentMode();
-    }
-
-    /**
      * As {@link #single(Service, List, boolean, Runnable)} with the call's {@code arguments}: an update with quantum
      * constraints runs its body as the schedules' managed trigger, validates them under the bounds, then runs its
      * schedules inside the transaction (as a generated block does); other updates run their schedules from the body.
@@ -211,10 +199,10 @@ public final class LocalBlocks {
     public static void single(Service service, Object[] arguments, List<QuantumInvocationBounds.Bound> bounds,
                               boolean quantumUpdate, Runnable body) {
         if (!(service instanceof com.servpp.service.transaction.QuantumConstraintProvider)) {
-            single(service, bounds, quantumUpdate, body);
+            single(service, arguments, bounds, quantumUpdate, body, null);
             return;
         }
-        single(service, bounds, quantumUpdate, () -> managed(service, arguments, body), () -> schedules(service, arguments));
+        single(service, arguments, bounds, quantumUpdate, () -> managed(service, arguments, body), () -> schedules(service, arguments));
     }
 
     /**
@@ -222,23 +210,33 @@ public final class LocalBlocks {
      * declared transaction it opened: it joins the open quantum frame of that mode, else runs as a transaction of its
      * own on a LocalTx (the update's repository data source, or the quantum journal's) with a quantum frame when it may
      * move quantum or carries bounds. {@code body} calls the update's interface method, which joins the LocalTx. The
-     * facts are read from the callee because no generator planned the call. See {@link #singleApplies}.
+     * facts are read from the callee because no generator planned the call. Inside an open declared transaction the
+     * call takes that transaction's mode (an update of another mode or a scheduled calculate joins it, as the old engine's
+     * block did); outside one, the callee's. A callee without a LocalTx body (a calculate, an update writing no
+     * repository) has its {@code arguments} restored if the transaction fails; a LocalTx body restores its own.
      */
     public static void single(Service service, List<QuantumInvocationBounds.Bound> bounds, boolean quantumUpdate, Runnable body) {
-        single(service, bounds, quantumUpdate, body, null);
+        single(service, null, bounds, quantumUpdate, body, null);
     }
 
-    private static void single(Service service, List<QuantumInvocationBounds.Bound> bounds, boolean quantumUpdate, Runnable body,
-                               Runnable after) {
-        var transactional = (com.servpp.service.transaction.TransactionalService) service;
-        TransactionMode mode = transactional.getTransactionMode();
-        String resource = transactional.getTransactionResourceId();
+    private static void single(Service service, Object[] arguments, List<QuantumInvocationBounds.Bound> bounds, boolean quantumUpdate,
+                               Runnable body, Runnable after) {
+        var transactional = service instanceof com.servpp.service.transaction.TransactionalService t ? t : null;
+        TransactionMode declared = com.servpp.service.transaction.DeclaredTransactionContext.currentMode();
+        TransactionMode mode = declared != null ? declared : transactional != null ? transactional.getTransactionMode() : TransactionMode.AT;
+        String resource = transactional != null ? transactional.getTransactionResourceId() : null;
         boolean ids = service instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider metadata
                 && !metadata.getQuantumAttributeIds().isEmpty();
-        int flags = quantumUpdate ? QUANTUM_UPDATE : ids ? 0 : ORDINARY_UPDATE;
+        boolean update = service instanceof com.servpp.service.runtime.GeneratedServiceKindProvider kind
+                && kind.getGeneratedServiceKind() == com.servpp.service.runtime.GeneratedServiceKind.ATOMIC_UPDATE;
+        int flags = quantumUpdate ? QUANTUM_UPDATE : ids || !update ? 0 : ORDINARY_UPDATE;
+        Runnable restore = arguments == null || arguments.length == 0
+                || com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof LocalTxBody
+                ? null : ArgumentRestore.capture(arguments);
         Quantum open = FRAME.get();
         if (open != null && open.mode == mode) {
-            QuantumBoundaries.enlist(open.context, resource, mode);
+            if (resource != null) QuantumBoundaries.enlist(open.context, resource, mode);
+            if (restore != null) open.root().undo.add(cause -> restore.run());
             open.call(service, flags, bounds, body);
             if (after != null) after.run();
             return;
@@ -251,8 +249,9 @@ public final class LocalBlocks {
         if (!quantum && (flags & ORDINARY_UPDATE) != 0 && parent != null && parent.mode() == mode) parent.settleLocalQuantum();
         openLocal(mode, true, () -> {
             try (LocalTx tx = writes ? LocalTx.forService(service) : quantumTx();
-                 Quantum q = quantum ? quantum(tx, mode, new String[]{resource}) : null) {
+                 Quantum q = quantum ? quantum(tx, mode, resource == null ? new String[0] : new String[]{resource}) : null) {
                 try {
+                    if (restore != null) tx.onRollback(restore);
                     if (q != null) q.call(service, flags, bounds, body);
                     else QuantumInvocationBounds.execute(bounds == null ? QuantumInvocationBounds.current() : bounds, body);
                     if (after != null) after.run();
