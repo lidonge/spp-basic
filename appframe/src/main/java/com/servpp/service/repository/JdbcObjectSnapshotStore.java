@@ -39,6 +39,7 @@ public class JdbcObjectSnapshotStore {
     private final String deleteOneSql;
     private final String insertOneSql;
     private final String rewriteOneSql;
+    private final String upsertOneSql;
     private final String insertTransactionHistorySql;
     private final String archiveTransactionHistoryBeforeSql;
     private final String archiveTransactionHistoryByResourceBeforeSql;
@@ -134,6 +135,16 @@ public class JdbcObjectSnapshotStore {
                 update %s
                    set payload_json = ?, updated_at = ?, revision_token = ?, composite_key = ?
                  where object_type = ? and object_id = ?
+                """.formatted(this.tableName);
+        // PostgreSQL: the snapshot of an object that was just inserted is written in one statement (same final row as
+        // rewrite-else-insert; the primary key is (object_type, object_id)).
+        this.upsertOneSql = """
+                insert into %s (
+                    object_type, object_id, payload_json, updated_at, revision_token, composite_key
+                ) values (?, ?, ?, ?, ?, ?)
+                on conflict (object_type, object_id) do update
+                   set payload_json = excluded.payload_json, updated_at = excluded.updated_at,
+                       revision_token = excluded.revision_token, composite_key = excluded.composite_key
                 """.formatted(this.tableName);
         this.insertTransactionHistorySql = """
                 insert into %s (
@@ -770,10 +781,38 @@ public class JdbcObjectSnapshotStore {
         }
     }
 
-    void save(Connection connection, String objectType, String objectId, Object value) throws SQLException {
+    /** Writes the snapshot of one object; returns the revision token it stored. */
+    String save(Connection connection, String objectType, String objectId, Object value) throws SQLException {
+        return save(connection, objectType, objectId, value, false);
+    }
+
+    /**
+     * As {@link #save(Connection, String, String, Object)} for an object whose table row this transaction has just
+     * inserted, so its snapshot is normally absent: on PostgreSQL one upsert statement instead of a rewrite that
+     * matches nothing followed by an insert. The stored row is the same.
+     */
+    String saveInserted(Connection connection, String objectType, String objectId, Object value) throws SQLException {
+        return save(connection, objectType, objectId, value, true);
+    }
+
+    private String save(Connection connection, String objectType, String objectId, Object value, boolean inserted) throws SQLException {
         String payloadJson = serializer.apply(value);
         Timestamp updatedAt = Timestamp.from(Instant.now());
         String revision = UUID.randomUUID().toString();
+        if (inserted && SqlDialect.isPostgres(connection)) {
+            try (PreparedStatement upsert = connection.prepareStatement(upsertOneSql)) {
+                upsert.setString(1, objectType);
+                upsert.setString(2, objectId);
+                upsert.setString(3, payloadJson);
+                upsert.setTimestamp(4, updatedAt);
+                upsert.setString(5, revision);
+                upsert.setString(6, CompositeObjectId.lookupKey(objectId));
+                upsert.executeUpdate();
+            }
+            if (TRANSACTION_SNAPSHOT_TYPE.equals(objectType))
+                saveTransactionHistory(connection, objectType, objectId, value, payloadJson, updatedAt);
+            return revision;
+        }
         // Rewrite the row in place and insert only when it is absent: the same final row as delete + insert (every
         // column is written), one statement instead of two for an existing snapshot.
         int rewritten;
@@ -801,6 +840,7 @@ public class JdbcObjectSnapshotStore {
                 saveTransactionHistory(connection, objectType, objectId, value, payloadJson, updatedAt);
             }
         }
+        return revision;
     }
 
     private void saveTransactionHistory(Connection connection, String objectType, String objectId,

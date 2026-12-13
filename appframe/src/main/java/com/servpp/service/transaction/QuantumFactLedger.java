@@ -12,6 +12,16 @@ public interface QuantumFactLedger {
     /** The committed value of one quantum, or empty when it was never opened. */
     Optional<BigDecimal> findCurrentValue(String attributeId, String objectId);
 
+    /**
+     * The committed values of several quantums of one object (absent ones are missing from the map): the same values
+     * as {@link #findCurrentValue} per attribute; a ledger may read them together.
+     */
+    default java.util.Map<String, BigDecimal> findCurrentValues(java.util.List<String> attributeIds, String objectId) {
+        java.util.Map<String, BigDecimal> values = new java.util.HashMap<>();
+        for (String attributeId : attributeIds) findCurrentValue(attributeId, objectId).ifPresent(value -> values.put(attributeId, value));
+        return values;
+    }
+
     /** Opens a quantum at zero when absent; never overwrites a traded value. */
     void initializeZeroValueIfAbsent(String attributeId, String objectId);
 

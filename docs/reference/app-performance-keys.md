@@ -144,7 +144,10 @@ tables entities {
 
 `concurrency: snapshot` keeps the previous behaviour for tables that other systems also write: the snapshot image in
 `spp_object_snapshot` is compared with the row, so a write by any other system is detected even when it does not touch a
-version column. Use it only for such tables; it costs 4 more statements per written row.
+version column. Use it only for such tables; it costs more statements per written row: an update reads the row under lock
+and its snapshot and rewrites the snapshot (3 more); an insert writes the snapshot (1 more on PostgreSQL, one upsert;
+elsewhere 2, a rewrite that matches nothing and an insert). The snapshot read under the lock is reused by the rest of the
+same update, and an inserted snapshot is not read back.
 
 Targets: native (this key); Spring keeps its revision column `SPP_REVISION`; the TypeScript target uses `spp_version`
 and, for `concurrency: snapshot` tables, PostgreSQL's own `xmin`, which every writer advances.
