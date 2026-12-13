@@ -47,6 +47,9 @@ public final class LocalTx implements AutoCloseable {
     private String id;
     private List<Runnable> restores;
     private com.servpp.service.transaction.TransactionContext quantum;
+    /** Boundaries on the other data sources of a non-LOCAL block ({@link #alongside}); they hand their restores here. */
+    private List<LocalTx> siblings;
+    private LocalTx restoreTo;
     private List<Runnable> beforeCommit;
 
     private LocalTx(DataSource dataSource, Connection connection, boolean owner, java.util.Map<Object, Object> baselines,
@@ -125,6 +128,39 @@ public final class LocalTx implements AutoCloseable {
         return this;
     }
 
+    /**
+     * This boundary, or for an update of an AT / XA / QUANTUM block whose repository is on another JDBC data source a
+     * boundary on that data source (opened, or joined when the thread holds one, once per data source). It commits
+     * just before this one, rolls back and closes with it; its restores belong to this boundary. No two-phase commit:
+     * as before, each data source commits on its own connection.
+     */
+    public LocalTx alongside(Object service) {
+        Object resource = service instanceof com.servpp.service.Service generated
+                ? com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(generated) : null;
+        if (!(resource instanceof DataSource other) || other == dataSource) return this;
+        synchronized (this) {
+            if (siblings != null) for (LocalTx sibling : siblings) if (sibling.dataSource == other) return sibling;
+        }
+        try {
+            LocalTx sibling = begin(other);
+            sibling.restoreTo = this;
+            synchronized (this) {
+                if (siblings == null) siblings = new ArrayList<>(2);
+                siblings.add(sibling);
+            }
+            return sibling;
+        } catch (SQLException failure) {
+            throw new IllegalStateException("Cannot execute repository transaction", failure);
+        }
+    }
+
+    private synchronized List<LocalTx> siblingsNewestFirst() {
+        if (siblings == null) return List.of();
+        List<LocalTx> result = new ArrayList<>(siblings);
+        java.util.Collections.reverse(result);
+        return result;
+    }
+
     /** The JDBC connection, or null for a {@link #detached()} boundary. */
     public Connection connection() { return connection; }
 
@@ -150,6 +186,7 @@ public final class LocalTx implements AutoCloseable {
 
     /** Per-request data restore run if the boundary does not commit (e.g. request write-backs of booked values). */
     public void onRollback(Runnable restore) {
+        if (restoreTo != null) { restoreTo.onRollback(restore); return; }
         if (!owner && up != null) { up.onRollback(restore); return; }
         synchronized (this) {
             if (restores == null) restores = new ArrayList<>(4);
@@ -162,6 +199,7 @@ public final class LocalTx implements AutoCloseable {
      * boundary hands it to its owner; a joined boundary without an owner runs it when it commits.
      */
     public void beforeCommit(Runnable action) {
+        if (restoreTo != null) { restoreTo.beforeCommit(action); return; }
         if (!owner && up != null) { up.beforeCommit(action); return; }
         synchronized (this) {
             if (beforeCommit == null) beforeCommit = new ArrayList<>(2);
@@ -220,6 +258,7 @@ public final class LocalTx implements AutoCloseable {
     /** Commits the boundary (a joined boundary leaves the commit to its owner). */
     public void commit() throws SQLException {
         runBeforeCommit();
+        for (LocalTx sibling : siblingsNewestFirst()) sibling.commit();
         if (!owner) { committed = true; handUp(); return; }
         if (connection == null) { outcome = Outcome.COMMITTED; committed = true; handUp(); return; }
         ExampleJdbcFaults.beforeCommit(connection);
@@ -251,6 +290,7 @@ public final class LocalTx implements AutoCloseable {
     public void fail(Throwable cause) {
         if (failure != null) return;
         failure = cause;
+        for (LocalTx sibling : siblingsNewestFirst()) sibling.fail(cause);
         rollback();
         if (owner && connection != null) TransactionOutcomes.record(cause, outcome);
     }
@@ -276,6 +316,25 @@ public final class LocalTx implements AutoCloseable {
     public void close() throws SQLException {
         if (closed) return;
         closed = true;
+        Throwable siblingCleanup = null;
+        for (LocalTx sibling : siblingsNewestFirst()) {
+            try { sibling.close(); }
+            catch (SQLException | RuntimeException | Error closeFailure) {
+                if (failure != null) { if (failure != closeFailure) failure.addSuppressed(closeFailure); }
+                else siblingCleanup = merge(siblingCleanup, closeFailure);
+            }
+        }
+        try { closeOwn(); }
+        catch (SQLException | RuntimeException | Error own) {
+            if (siblingCleanup != null && siblingCleanup != own) own.addSuppressed(siblingCleanup);
+            throw own;
+        }
+        if (siblingCleanup instanceof SQLException sql) throw sql;
+        if (siblingCleanup instanceof RuntimeException runtime) throw runtime;
+        if (siblingCleanup != null) throw (Error) siblingCleanup;
+    }
+
+    private void closeOwn() throws SQLException {
         if (!owner) {
             if (!committed) rollback();
             return;

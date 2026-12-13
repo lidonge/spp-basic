@@ -108,22 +108,41 @@ public final class LocalBlocks {
      * {@code $body(tx, ...)}; this keeps only the request frames the callees still read and the undo of the request
      * data if the block fails inside an enclosing transaction.
      */
-    public static void localPlan(Object[] objects, Runnable body) {
+    public static void localPlan(Object[] objects, Runnable body) { localPlan(TransactionMode.LOCAL, objects, body); }
+
+    /**
+     * A source block of another mode run on a LocalTx (AT, XA, QUANTUM: Community runs them as local JDBC
+     * transactions, one connection per data source, see {@link LocalTx#alongside}); same frames, declared {@code mode}.
+     */
+    public static void localPlan(TransactionMode mode, Object[] objects, Runnable body) {
         TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
-            enterPlan(() -> SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, TransactionMode.LOCAL,
-                    () -> openLocal(body)));
+            enterPlan(() -> SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, mode,
+                    () -> openLocal(mode, body)));
             return null;
         }));
     }
 
-    private static void openLocal(Runnable body) {
-        if (planActive() && JdbcTransactionScope.currentConnections().size() > 1) {
+    /**
+     * A declared block of an app without a transactions policy run on a LocalTx: as {@link #localPlan} without the
+     * source-plan depth (frames in the order the old unplanned block opened them).
+     */
+    public static void localBlock(TransactionMode mode, Object[] objects, Runnable body) {
+        TransactionOutcomes.observe(() -> SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, mode,
+                () -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
+                    openLocal(mode, body);
+                    return null;
+                })));
+    }
+
+    private static void openLocal(TransactionMode mode, Runnable body) {
+        if (mode == TransactionMode.LOCAL && planActive() && JdbcTransactionScope.currentConnections().size() > 1) {
             var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
             SourceTransactionBoundary.markRollbackOnly(failure);
             throw failure;
         }
         var parent = com.servpp.service.transaction.ScenarioTx.current();
-        if (FRAME.get() != null || parent != null && parent.mode() == TransactionMode.LOCAL) {
+        Quantum open = FRAME.get();
+        if (open != null && open.mode == mode || parent != null && parent.mode() == mode) {
             try { body.run(); }
             catch (RuntimeException | Error failure) { SourceTransactionBoundary.markRollbackOnly(failure); throw failure; }
             return;
@@ -160,17 +179,26 @@ public final class LocalBlocks {
      * settlement to it.
      */
     public static Quantum quantum(LocalTx tx, String resource) throws java.sql.SQLException {
+        return quantum(tx, TransactionMode.LOCAL, new String[]{resource});
+    }
+
+    /**
+     * As {@link #quantum(LocalTx, String)} for a block of {@code mode} enlisting {@code resources}. Outside LOCAL the
+     * journal may sit on another data source: it then settles on a connection of its own, committed just before the
+     * block's (as the old access scope did); a LOCAL block refuses that.
+     */
+    public static Quantum quantum(LocalTx tx, TransactionMode mode, String[] resources) throws java.sql.SQLException {
         Quantum frame = FRAME.get();
-        if (frame != null) {
-            QuantumBoundaries.enlist(frame.context, resource);
+        if (frame != null && frame.mode == mode) {
+            for (String resource : resources) QuantumBoundaries.enlist(frame.context, resource, mode);
             tx.attachQuantum(frame.context);
-            return new Quantum(frame.context, frame, null, null);
+            return new Quantum(frame.context, frame, null, null, mode, null);
         }
         var parent = com.servpp.service.transaction.ScenarioTx.current();
-        if (parent != null && parent.mode() == TransactionMode.LOCAL) {
-            QuantumBoundaries.enlist(parent.context(), resource);
+        if (parent != null && parent.mode() == mode) {
+            for (String resource : resources) QuantumBoundaries.enlist(parent.context(), resource, mode);
             tx.attachQuantum(parent.context());
-            return new Quantum(parent.context(), null, parent, null);
+            return new Quantum(parent.context(), null, parent, null, mode, null);
         }
         LocalTx journal = null;
         // The local journal settles inside the repository transaction: on the LocalTx's own connection.
@@ -178,14 +206,17 @@ public final class LocalBlocks {
         if (journalSource != null) {
             if (tx.connection() == null) journal = LocalTx.begin(journalSource);
             else if (journalSource != tx.dataSource()) {
-                var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
-                SourceTransactionBoundary.markRollbackOnly(failure);
-                throw failure;
+                if (mode != TransactionMode.LOCAL) journal = LocalTx.begin(journalSource);
+                else {
+                    var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
+                    SourceTransactionBoundary.markRollbackOnly(failure);
+                    throw failure;
+                }
             }
         }
-        TransactionContext context = QuantumBoundaries.newLocalContext(resource);
+        TransactionContext context = QuantumBoundaries.newContext(mode, resources);
         LAST_CONTEXT.set(context);
-        var own = new Quantum(context, null, null, journal);
+        var own = new Quantum(context, null, null, journal, mode, frame);
         FRAME.set(own);
         tx.attachQuantum(context);
         return own;
@@ -198,13 +229,17 @@ public final class LocalBlocks {
         private final Quantum parentFrame;
         private final com.servpp.service.transaction.ScenarioTx parentTx;
         private final LocalTx journal;
+        private final TransactionMode mode;
+        /** The frame of another mode this own frame was opened inside (restored when it pops). */
+        private final Quantum outer;
         private final List<Service> tracked;
         private final List<Consumer<Throwable>> undo;
         private boolean popped;
 
         private Quantum(TransactionContext context, Quantum parentFrame, com.servpp.service.transaction.ScenarioTx parentTx,
-                        LocalTx journal) {
+                        LocalTx journal, TransactionMode mode, Quantum outer) {
             this.context = context; this.parentFrame = parentFrame; this.parentTx = parentTx; this.journal = journal;
+            this.mode = mode; this.outer = outer;
             boolean own = parentFrame == null && parentTx == null;
             this.tracked = own ? Collections.synchronizedList(new ArrayList<>()) : null;
             this.undo = own ? Collections.synchronizedList(new ArrayList<>()) : null;
@@ -271,7 +306,7 @@ public final class LocalBlocks {
         private void pop() {
             if (popped) return;
             popped = true;
-            FRAME.remove();
+            set(FRAME, outer);
         }
 
         @Override

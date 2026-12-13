@@ -52,7 +52,16 @@ public final class QuantumBoundaries {
         return new TransactionContext(resources, manager().getQuantumJournalStore());
     }
 
+    /** A context of a block of {@code mode} on {@code resources} with the current journal store. */
+    public static TransactionContext newContext(TransactionMode mode, String[] resources) {
+        Map<String, TransactionMode> map = new LinkedHashMap<>();
+        for (String resource : resources) map.put(resource, mode);
+        return new TransactionContext(map, manager().getQuantumJournalStore());
+    }
+
     public static void enlist(TransactionContext context, String resource) { context.enlistResource(resource, TransactionMode.LOCAL); }
+
+    public static void enlist(TransactionContext context, String resource, TransactionMode mode) { context.enlistResource(resource, mode); }
 
     public static boolean supportsInvocationBounds() { return manager().getQuantumAccessAdapter().supportsInvocationBounds(); }
 
