@@ -62,4 +62,11 @@ public class LocalBlocksStagedTest {
                 new LocalBlocks.Stage(TransactionMode.AT, new Service[]{SAVE}, () -> { })));
         assertEquals("TRANSACTION_PLAN_NESTED_UNSUPPORTED", failure.getMessage());
     }
+
+    @Test
+    public void tccBlocksFailClearlyInCommunity() {
+        // The generator refuses TCC in Community (DistEmit.communityDiagnostics); code generated without that check throws.
+        var failure = LocalBlocks.enterpriseOnly(TransactionMode.TCC);
+        assertTrue(failure.getMessage(), failure.getMessage().startsWith("TRANSACTION_MODE_REQUIRES_ENTERPRISE: TCC"));
+    }
 }

@@ -18,7 +18,8 @@ public class DeclaredTransactionModeTest {
             String generated = save.getScenarioBodyJava() + save.getTransactionPlanMembers();
             assertTrue(generated, generated.contains("TransactionMode." + mode.toUpperCase(java.util.Locale.ROOT)));
             // A REQUIRED block runs on a LocalTx (AT, QUANTUM), else on a REQUIRED plan.
-            assertTrue(generated, generated.contains("TransactionPropagation.REQUIRED") || generated.contains("LocalBlocks.localBlock("));
+            assertTrue(generated, generated.contains("TransactionPropagation.REQUIRED") || generated.contains("LocalBlocks.localBlock(")
+                    || mode.equals("tcc") && generated.contains("LocalBlocks.enterpriseOnly(com.servpp.service.transaction.TransactionMode.TCC)") && !generated.contains("ScenarioTx"));
             assertTrue(mode + generated, !mode.equals("tcc") && !mode.equals("saga") || !generated.contains("LocalBlocks.local"));
         }
     }

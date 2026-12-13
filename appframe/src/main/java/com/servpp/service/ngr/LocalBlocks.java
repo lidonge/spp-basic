@@ -101,6 +101,16 @@ public final class LocalBlocks {
         else com.servpp.service.transaction.ScenarioTx.onRollback(action);
     }
 
+    /**
+     * The failure of a block whose transaction mode needs the S++ Enterprise transaction coordinator (TCC through
+     * Seata/DTM). The Community generator refuses such blocks; code generated without that check throws this instead of
+     * running the block as a local transaction.
+     */
+    public static IllegalStateException enterpriseOnly(TransactionMode mode) {
+        return new IllegalStateException("TRANSACTION_MODE_REQUIRES_ENTERPRISE: " + mode
+                + " transactions need the S++ Enterprise transaction coordinator (Seata/DTM); the Community build does not run them");
+    }
+
     // ------------------------------------------------------------------------------------------- managed updates
 
     /**

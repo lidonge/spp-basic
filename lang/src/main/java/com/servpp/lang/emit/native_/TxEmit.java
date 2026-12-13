@@ -965,6 +965,12 @@ public final class TxEmit {
         else if (block.isSourcePlan()) flatten(self, top, entries);
         else for (var statement : top) entries.add(new TxEntry(statement, statement instanceof SppServiceCall call && !isCheckCall(self, call) ? call : null));
         String mode = block.getDeclaredMode();
+        if (tccBlock(self, block, entries)) {
+            // TCC is an Enterprise transaction coordinator (Seata/DTM): the Community generator refuses it
+            // (DistEmit.communityDiagnostics); code generated without that check fails clearly, never runs it locally.
+            TxEmit.indent(self, java, indent).append("if (true) throw ").append(LB).append(".enterpriseOnly(").append(MODE).append("TCC);\n");
+            return;
+        }
         if (block.isSourcePlan()) {
             Set<String> modes = new LinkedHashSet<>();
             for (var entry : entries) if (!entry.opaque() && isUpdate(self, entry.call())) modes.add(planMode(self, entry.call()));
@@ -1640,6 +1646,15 @@ public final class TxEmit {
         if (quantum != null) { stages.add(quantum); stageModes.add("QUANTUM"); }
         groups.forEach((mode, members) -> { stages.add(members); stageModes.add(mode); });
         ready.clear();
+    }
+
+    /** A block of TCC mode (declared, or an update of the block planned as TCC). */
+    static boolean tccBlock(SppService self, TransactionBlock block, List<TxEntry> entries) {
+        if ("TCC".equals(block.getDeclaredMode())) return true;
+        for (var entry : entries)
+            if (!entry.opaque() && entry.call().getCallee() != null && isUpdate(self, entry.call()) && "TCC".equals(planMode(self, entry.call())))
+                return true;
+        return false;
     }
 
     /** The runtime validation of a declared block without a transaction policy, decided here. */
