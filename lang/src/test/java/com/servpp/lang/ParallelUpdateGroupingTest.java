@@ -103,6 +103,20 @@ public class ParallelUpdateGroupingTest {
     @Test public void explicitParallelGroupIsNotAcceptedInsideATransaction() {
         assertThrows(Exception.class, () -> parse("transaction { parallel { updateFirst; updateSecond; } }", "ordinaryUpdates: PARALLEL;"));
     }
+    /**
+     * Was AutomaticTransactionUpdatesTest.conditionalBodyEnlistsConcurrentWritesInItsLocalBoundary, which ran a parallel
+     * batch inside a conditional body by hand on the old engine. The generator never produces that shape: an if-body
+     * is a serial block, so its updates run one by one, each on the enclosing block's own LocalTx (they commit or roll
+     * back with the block). Batches inside a block are pinned by LocalTxBlockSchedulingTest.
+     */
+    @Test public void conditionalBodyUpdatesRunOnTheBlockLocalTx() throws Exception {
+        String java = java(parse("transaction { if (first.amount > 0) { updateFirst; updateSecond; } }", "ordinaryUpdates: PARALLEL;"));
+        localTx(java);
+        assertEquals(java, 0, batches(java));
+        ordered(java, "com.servpp.ngr.LocalTx $sppTx0".replace("com.servpp.ngr", "com.servpp.service.ngr"), "if (",
+                "updateFirst.$body($sppTx0", "updateSecond.$body($sppTx0", "$sppTx0.commit();");
+    }
+
     @Test public void mixedExplicitGroupAutomaticRunAndCheckBarrier() throws Exception {
         var domain = parse("transaction { updateFirst; updateSecond; serial { updateThird; } valid; updateFourth; }", "ordinaryUpdates: PARALLEL;");
         String java = java(domain);
