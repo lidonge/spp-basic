@@ -187,7 +187,7 @@ public class BasicCompilerTest {
         Path library = output.resolve("src/main/java/com/servpp/generated/routing");
         String fallback = Files.readString(library.resolve("model/Route.java"));
         assertTrue(fallback.contains("OTHER(\"fallback\")"));
-        assertTrue(fallback.contains("return values()[1];"));
+        assertFalse(fallback.contains("return values()[1];"));
         assertTrue(fallback.contains("fromCode(String value)"));
         String strict = Files.readString(library.resolve("model/StrictRoute.java"));
         assertTrue(strict.contains("Unexpected value"));
@@ -228,6 +228,7 @@ public class BasicCompilerTest {
                 """);
         var compiler = javax.tools.ToolProvider.getSystemJavaCompiler();
         assertEquals(0, compiler.run(null, null, null, "--release", "25", "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")), "-d", classes.toString(),
+                library.resolve("model/Route.java").toString(),
                 library.resolve("model/Completion.java").toString(),
                 library.resolve("model/Kind.java").toString(),
                 library.resolve("model/MemberNamedKind.java").toString(),
@@ -239,6 +240,11 @@ public class BasicCompilerTest {
             var classify = accountClass.getMethod("classify", String.class);
             assertEquals("known", classify.invoke(null, "KNOWN"));
             assertEquals(" XY901 ", classify.invoke(null, " XY901 "));
+            var route = loader.loadClass("com.servpp.generated.routing.model.Route");
+            assertNull(mapper.readValue("null", route));
+            assertSame(route.getField("OTHER").get(null), mapper.readValue("\"fallback\"", route));
+            assertThrows(com.fasterxml.jackson.databind.JsonMappingException.class,
+                    () -> mapper.readValue("\"unrecognized\"", route));
             var completionClass = loader.loadClass("com.servpp.generated.routing.model.Completion");
             var kind = completionClass.getMethod("kind");
             Object missing = mapper.readValue("null", completionClass);

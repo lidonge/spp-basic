@@ -49,6 +49,7 @@ ruleBlock
     | pushdownCheck
     | schedule
     | decimalRepresentation
+    | nullableFields
     | hostedSetting
     ;
 
@@ -57,6 +58,10 @@ ruleBlock
 hostedSetting
     : {"hosted".equals(getCurrentToken().getText()) && ".".equals(_input.LT(2).getText())}?
       keys+=Identifier ('.' keys+=Identifier)+ '=' (values+=~';')+ ';'
+    ;
+
+nullableFields
+    : {"nullable".equals(getCurrentToken().getText())}? Identifier fields+=qualifiedName (',' fields+=qualifiedName)* ';'
     ;
 
 decimalRepresentation

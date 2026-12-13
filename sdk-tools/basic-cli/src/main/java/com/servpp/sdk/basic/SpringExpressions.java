@@ -1,5 +1,6 @@
 package com.servpp.sdk.basic;
 
+import com.servpp.lang.models.SppField;
 import com.servpp.lang.models.SppLocalVar;
 import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppEnum;
@@ -148,7 +149,12 @@ final class SpringExpressions {
         if (number && Set.of("short", "int", "long", "BigInteger").contains(field.getType().getName())
                 && usesTextNumber(right))
             result = "SppText.integral(" + result + ")";
-        return number ? convertNumber(field, result) : result;
+        if (!number) return result;
+        String converted = convertNumber(field, result);
+        if (field instanceof SppField dest && dest.isNullableNumeric()
+                && unparenthesized(right) instanceof Reference source && field(source) instanceof SppField fact && fact.isNullableNumeric())
+            return value(source) + " == null ? null : " + converted;
+        return converted;
     }
 
     private String dateDivision(OperationExpression operation) throws CompilationException {

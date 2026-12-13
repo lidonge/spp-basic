@@ -40,7 +40,7 @@ public final class DecimalJson {
         return copy.configure(stripZeros, false);
     }
 
-    /** A participant read from a request has zero in every numeric fact the request leaves out. */
+    /** Apply the generated field defaults to request participants, preserving nullable numbers. */
     private static final class NumericDefaultsModifier extends BeanDeserializerModifier {
         @Override public JsonDeserializer<?> modifyDeserializer(DeserializationConfig config, BeanDescription description,
                                                                 JsonDeserializer<?> deserializer) {

@@ -577,6 +577,15 @@ final class SpringDomainEmitter {
             String property = javaName(field.getName());
             String initial = field.getArrayDimension() == 0 && "boolean".equals(field.getType().getName())
                     ? " = false" : "";
+            if (field.defaultsToZero()) {
+                initial = " = " + switch (entry.getValue()) {
+                    case "Integer" -> "0";
+                    case "Long" -> "0L";
+                    case "BigDecimal" -> "BigDecimal.ZERO";
+                    default -> throw unsupported("numeric default for " + entry.getValue());
+                };
+                line(java, 1, "@com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.SKIP)");
+            }
             line(java, 1, "private " + entry.getValue() + " " + property + initial + ";");
         }
         var table = tables.get(model.getName());
@@ -642,8 +651,10 @@ final class SpringDomainEmitter {
         boolean decodeJsonNull = missing != null && missing.getFallback() != null;
         if (decodeJsonNull)
             line(java, 0, "@com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = " + name + ".CodeDeserializer.class)");
-        if (open) emitOpenEnum(java, enumeration, name);
-        else {
+        if (open) {
+            project.domainUtility("SppParticipants", false);
+            emitOpenEnum(java, enumeration, name);
+        } else {
             line(java, 0, "public enum " + name + " {");
             java.append(members).append(";\n\n");
             line(java, 1, "private final String code;");
@@ -659,11 +670,11 @@ final class SpringDomainEmitter {
         java.append('\n');
         if (!open) {
             line(java, 1, "@com.fasterxml.jackson.annotation.JsonCreator");
-            line(java, 1, "public static " + name + " fromValue(String code) { return decode(code, true); }");
+            line(java, 1, "public static " + name + " fromValue(String code) { return decode(code); }");
         }
-        line(java, 1, "public static " + name + " fromCode(String code) { return decode(code, false); }");
+        line(java, 1, "public static " + name + " fromCode(String code) { return decode(code); }");
         java.append('\n');
-        line(java, 1, "private static " + name + " decode(String code, boolean allowOther) {");
+        line(java, 1, "private static " + name + " decode(String code) {");
         if (missing != null) line(java, 2, "if (code == null) return " + identifier(missing.getName()) + ";");
         else line(java, 2, "if (code == null) throw new IllegalArgumentException(" + quote("Missing " + name + " code") + ");");
         line(java, 2, "return switch (code) {");
@@ -671,11 +682,6 @@ final class SpringDomainEmitter {
         String invalid = "throw new IllegalArgumentException(" + quote("Unknown " + name + " code ") + " + code);";
         if (open) {
             line(java, 3, "default -> new " + name + "(" + identifier(enumeration.getOtherItem().getName()) + ".member, code);");
-        } else if (enumeration.getOtherItem() != null) {
-            line(java, 3, "default -> {");
-            line(java, 4, "if (allowOther) yield " + identifier(enumeration.getOtherItem().getName()) + ";");
-            line(java, 4, invalid);
-            line(java, 3, "}");
         } else line(java, 3, "default -> " + invalid);
         line(java, 2, "};");
         line(java, 1, "}");
@@ -691,7 +697,7 @@ final class SpringDomainEmitter {
                         @Override
                         public %1$s deserialize(com.fasterxml.jackson.core.JsonParser parser,
                                 com.fasterxml.jackson.databind.DeserializationContext context) throws java.io.IOException {
-                            return decode(context.readValue(parser, String.class), true);
+                            return decode(context.readValue(parser, String.class));
                         }
                     }
                 """.formatted(name));
@@ -720,11 +726,11 @@ final class SpringDomainEmitter {
                         }
 
                         private %1$s fromStoredCode(String code) {
-                            return code == null ? null : decode(code, true);
+                            return %2$sdecode(code);
                         }
                     }
                 }
-                """.formatted(name));
+                """.formatted(name, missing == null ? "code == null ? null : " : ""));
         project.javaFile(pkg, name, java.toString());
     }
 
@@ -732,7 +738,7 @@ final class SpringDomainEmitter {
         var members = new ArrayList<String>();
         for (var item : enumeration.getItems()) members.add(identifier(item.getName()));
         String kind = name.equals("Kind") || members.contains("Kind") ? "$Kind" : "Kind";
-        line(java, 0, "public final class " + name + " {");
+        line(java, 0, "public final class " + name + " implements " + project.basePackage() + ".SppParticipants.OpenEnum {");
         line(java, 1, "public enum " + kind + " { " + String.join(", ", members) + " }");
         java.append('\n');
         for (int index = 0; index < members.size(); index++) {

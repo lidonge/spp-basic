@@ -388,9 +388,6 @@ final class TsNestEmitter {
         ts.append("  }\n");
         if (enumeration.preservesUnknownWireValues())
             ts.append("  if (typeof input === 'string') return input;\n");
-        else if (enumeration.getOtherItem() != null)
-            ts.append("  if (!classify && typeof input === 'string') return ").append(name).append(".")
-                    .append(enumeration.getOtherItem().getName()).append(";\n");
         ts.append("  throw new $SppRejection('INVALID_REQUEST');\n}\n\n");
         if (enumeration.preservesUnknownWireValues()) {
             ts.append("export function member").append(name).append("(value: ").append(name).append(" | null) {\n")
@@ -427,6 +424,7 @@ final class TsNestEmitter {
     static String decode(SppLocalVar field, String value, String qualifier) throws CompilationException {
         if (field.getArrayDimension() == 1)
             return qualifier + "inputList(" + value + ", (item) => " + decodeScalar(field, "item", qualifier) + ")";
+        if (field instanceof SppField fact && fact.defaultsToZero()) value = "(" + value + " ?? 0)";
         return decodeScalar(field, value, qualifier);
     }
 

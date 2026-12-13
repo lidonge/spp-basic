@@ -594,6 +594,8 @@ public final class NumericJavaRenderer {
             String value = "new " + construction.getJavaType() + (construction.isCollection()
                     ? "[] {" + construction.getElements().stream().map(this::expression).collect(java.util.stream.Collectors.joining(", ")) + "}"
                     : "()");
+            if (!construction.isCollection())
+                value = "com.servpp.service.numeric.NumericDefaults.fillNumbers(" + value + ")";
             if (service.usesQuantumParticipantGraph() && !construction.isCollection()) {
                 String created = com.servpp.lang.emit.native_.QuantumEmit.graphCreated(service, construction.getJavaType(), value);
                 if (created != null) return created;
@@ -700,6 +702,9 @@ public final class NumericJavaRenderer {
                 if (reference.getValue().contains(".") && "short".equals(target.getJavaType())) {
                     converted = "(int) (" + converted + ")";
                 }
+                if (compound == null && target instanceof SppField dest && dest.isNullableNumeric()
+                        && right instanceof Reference source && resolve(source) instanceof SppField fact && fact.isNullableNumeric())
+                    converted = source.getExpr() + " == null ? null : " + converted;
                 return reference.getValue().contains(".")
                         ? NameUtil.getNameCall(referenceName(reference), true) + "(" + converted + ")"
                         : referenceName(reference) + " = " + converted;

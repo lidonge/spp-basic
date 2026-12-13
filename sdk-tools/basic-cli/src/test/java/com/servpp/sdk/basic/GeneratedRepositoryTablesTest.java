@@ -53,7 +53,9 @@ public class GeneratedRepositoryTablesTest {
             Contract Agreement short agreement, agreements { String receipt; Account holder; }
             Contract Registration short registration, registrations { Account buyer; int extensions; }
             Contract Extension short extension, extensions { Registration trial; int number; int months; }
-            Role Evidence short evidence, evidences { String code; decimal(40,25) decimalValue; decimal(45,0) integerValue; }
+            Role Evidence short evidence, evidences { String code; decimal(40,25) decimalValue; decimal(45,0) integerValue;
+                int countValue; int? optionalCount; decimal(12,2)? optionalAmount;
+            }
             Role Failure short failure, failures { String reason; String cause; }
             Role Record short record, records { String code; String reason; Failure[] attempts; }
             Role Fact short fact, facts { String code; String groupName; }
@@ -155,6 +157,38 @@ public class GeneratedRepositoryTablesTest {
         assertEquals(new BigInteger("999999999999999999999999999999999999999999"),
                 RowValues.of("999999999999999999999999999999999999999999", BigInteger.class));
         assertThrows(ArithmeticException.class, () -> RowValues.of("1.5", BigInteger.class));
+    }
+
+    @Test public void missingNumbersFollowTheirDeclarationsOnTheWireAndInStoredRows() throws Exception {
+        var repository = generate(false);
+        Class<?> type = model("Evidence");
+        for (var mapper : List.of(json, com.servpp.service.interfaces.DecimalJson.configure(json))) {
+            for (String input : List.of("{}", "{\"countValue\":null,\"decimalValue\":null,\"optionalCount\":null,\"optionalAmount\":null}")) {
+                Object value = mapper.readValue(input, type);
+                assertMissingNumbers(value);
+                var output = mapper.valueToTree(value);
+                assertTrue(output.required("optionalAmount").isNull());
+                assertTrue(output.required("optionalCount").isNull());
+                assertTrue(output.required("decimalValue").isNumber());
+                assertTrue(output.required("countValue").isNumber());
+            }
+            Object supplied = mapper.readValue("{\"optionalCount\":0,\"optionalAmount\":2.50}", type);
+            assertEquals(0, get(supplied, "optionalCount"));
+            assertEquals(new BigDecimal("2.50"), get(supplied, "optionalAmount"));
+        }
+        sql("insert into EVIDENCE (code) values ('missing')");
+        assertMissingNumbers(repository.require("Evidence", "missing", type));
+        sql("insert into EVIDENCE (code, optionalCount, optionalAmount) values ('given', 0, 2.50)");
+        Object stored = repository.require("Evidence", "given", type);
+        assertEquals(0, get(stored, "optionalCount"));
+        assertEquals(0, new BigDecimal("2.50").compareTo((BigDecimal) get(stored, "optionalAmount")));
+    }
+
+    private void assertMissingNumbers(Object value) throws Exception {
+        assertEquals(0, get(value, "countValue"));
+        assertEquals(BigDecimal.ZERO, get(value, "decimalValue"));
+        assertNull(get(value, "optionalCount"));
+        assertNull(get(value, "optionalAmount"));
     }
 
     // ----- nested private identities (was IndependentRoleAssociationTest)

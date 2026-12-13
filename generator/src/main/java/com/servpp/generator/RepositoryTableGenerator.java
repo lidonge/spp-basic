@@ -136,6 +136,15 @@ public final class RepositoryTableGenerator {
             return null;
         }
 
+        private String readColumn(SppField field) {
+            String type = javaType(field);
+            String read = "RowValues.of(v, " + type + ".class)";
+            if (field.isNullableNumeric()) return "v == null ? null : " + read;
+            if (field.getType() instanceof SppEnum en && en.getMissingItem() != null)
+                return "v == null ? " + type + ".fromValue(null) : " + read;
+            return read;
+        }
+
         private boolean isAssociation(SppField field) {
             return field.getType() instanceof SppClass cls && builtin(field.getJavaType()) == null && builtin(cls.getName()) == null;
         }
@@ -281,7 +290,7 @@ public final class RepositoryTableGenerator {
             if (plain) {
                 var field = steps.get(0).field();
                 if (isAssociation(field)) return code.append("        // an association is not set from a column\n").toString();
-                code.append("        m.set").append(accessor(field)).append("(RowValues.of(v, ").append(javaType(field)).append(".class));\n");
+                code.append("        m.set").append(accessor(field)).append("(").append(readColumn(field)).append(");\n");
                 return code.toString();
             }
             String current = "m";
@@ -301,8 +310,7 @@ public final class RepositoryTableGenerator {
                 } else {
                     String type = javaType(step.field());
                     if (type == null) return code.append("        // fact type not set from a column\n").toString();
-                    code.append("        ").append(current).append(".set").append(accessor(step.field())).append("(RowValues.of(v, ")
-                            .append(type).append(".class));\n");
+                    code.append("        ").append(current).append(".set").append(accessor(step.field())).append("(").append(readColumn(step.field())).append(");\n");
                 }
             }
             return code.toString();

@@ -415,7 +415,8 @@ public final class SppTestRun implements AutoCloseable {
             Object defaultValue = null;
             if (Number.class.isAssignableFrom(field) || field == int.class || field == long.class
                     || field == double.class || field == float.class || field == short.class || field == byte.class)
-                defaultValue = BigDecimal.ZERO;
+                // Generated participants apply their own field-specific defaults during decoding.
+                defaultValue = com.servpp.service.ngr.SppModel.class.isAssignableFrom(participant) ? null : BigDecimal.ZERO;
             else if (field == Boolean.class || field == boolean.class) defaultValue = false;
             else if (field == String.class) defaultValue = "";
             if (defaultValue != null) defaults.put(property.getName(), defaultValue);
