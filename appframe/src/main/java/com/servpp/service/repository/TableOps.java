@@ -608,6 +608,18 @@ public abstract class TableOps {
                 + " where " + wherePrimaryKeys() + (checked ? " and " + VERSION_COLUMN + " = ?" : "");
     }
 
+    /**
+     * The row of {@code objectId} (keys from {@code value} first, as the writes take them) read under the row lock, for
+     * SAGA stage compensation (A-453); null for a table without a primary key or an object without its key values.
+     */
+    public final RowImage rowImage(Connection connection, String objectId, Object value) {
+        List<Object> keyValues = primaryKeyValues(objectId, value);
+        if (keys().length == 0 || keyValues.size() != keys().length) return null;
+        List<String> keyColumns = new ArrayList<>();
+        for (String key : keys()) keyColumns.add(identifier(key));
+        return RowImage.read(connection, identifier(name()), keyColumns, keyValues);
+    }
+
     public final void delete(Connection connection, String objectId, Object original) {
         List<Object> keyValues = primaryKeyValues(objectId, original);
         if (keyValues.size() != keys().length || keyValues.isEmpty()) throw new IllegalStateException("PERSISTENCE_DELETE_NATIVE_KEY_MISSING");

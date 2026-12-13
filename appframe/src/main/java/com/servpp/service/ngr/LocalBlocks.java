@@ -53,13 +53,18 @@ public final class LocalBlocks {
         Integer depth = PLAN_DEPTH.get();
         TransactionContext last = LAST_CONTEXT.get();
         Quantum frame = FRAME.get();
+        SagaStageImages stage = SagaStageImages.current();
         return () -> {
             Integer previousDepth = PLAN_DEPTH.get();
             TransactionContext previousLast = LAST_CONTEXT.get();
             Quantum previousFrame = FRAME.get();
-            set(PLAN_DEPTH, depth); set(LAST_CONTEXT, last); set(FRAME, frame);
+            SagaStageImages previousStage = SagaStageImages.current();
+            set(PLAN_DEPTH, depth); set(LAST_CONTEXT, last); set(FRAME, frame); SagaStageImages.set(stage);
             try { action.run(); }
-            finally { set(PLAN_DEPTH, previousDepth); set(LAST_CONTEXT, previousLast); set(FRAME, previousFrame); }
+            finally {
+                set(PLAN_DEPTH, previousDepth); set(LAST_CONTEXT, previousLast); set(FRAME, previousFrame);
+                SagaStageImages.set(previousStage);
+            }
         };
     }
 
@@ -331,14 +336,18 @@ public final class LocalBlocks {
      */
     public record Stage(TransactionMode mode, Service[] updates, Runnable body) { }
 
-    private record Committed(Stage stage, String quantumPayload, TransactionContext context) { }
+    private record Committed(Stage stage, String quantumPayload, TransactionContext context, SagaStageImages images) { }
 
     /**
      * A source block whose calls use several local modes (e.g. AT and QUANTUM), staged by the generator: the quantum
      * stage first, each stage a LocalTx block that commits on its own. If a later stage fails, the committed stages are
      * reversed newest first: a quantum stage by reverse transfers of its committed boundary (rollback = reverse
-     * transfers); a committed local stage cannot be compensated in Community (no APP compensation rules) and makes the
-     * outcome UNKNOWN with COMMITTED_STAGE_COMPENSATION_REQUIRED, as before. Frames as the old staged engine.
+     * transfers); a committed SAGA stage by automatic technical compensation ({@link SagaStageImages}: the rows its
+     * generated writes found are put back on a LocalTx of its own; irreversible calls are left to the business fail
+     * path), and the failure is then a clean rollback; a committed local stage of another mode (mixed-mode blocks) is
+     * not compensated and makes the outcome UNKNOWN with COMMITTED_STAGE_COMPENSATION_REQUIRED, as before. A
+     * compensation that fails makes the outcome UNKNOWN with the reason suppressed on the failure. Frames as the old
+     * staged engine.
      */
     public static void staged(TransactionPropagation propagation, Object[] objects, Stage... stages) {
         TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
@@ -357,24 +366,27 @@ public final class LocalBlocks {
             for (Stage stage : stages) {
                 String[] evidence = {null};
                 TransactionContext[] context = {null};
+                SagaStageImages images = stage.mode() == TransactionMode.SAGA ? new SagaStageImages() : null;
                 SourceTransactionBoundary.executeStage(stage.mode(), () -> {
-                    openLocal(stage.mode(), true, stage.body());
+                    SagaStageImages.run(images, () -> openLocal(stage.mode(), true, stage.body()));
                     if (stage.mode() == TransactionMode.QUANTUM) {
                         context[0] = LAST_CONTEXT.get();
                         evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
                     }
                 });
-                completed.add(new Committed(stage, evidence[0], context[0]));
+                completed.add(new Committed(stage, evidence[0], context[0], images));
                 com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "STAGE_COMMITTED", stage.mode().name(), evidence[0]);
             }
         } catch (RuntimeException | Error failure) {
             // Startup seeds are technical preparation; an unknown outcome is not reversed blindly.
             if (com.servpp.service.runtime.DatabaseInitializationContext.isActive()) throw failure;
             if (TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNKNOWN) throw failure;
+            boolean compensated = false;
             for (int index = completed.size() - 1; index >= 0; index--) {
                 Committed committed = completed.get(index);
                 try {
                     TransactionOutcomes.observeIndependent(() -> reverse(committed));
+                    compensated |= committed.images() != null;
                     com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "REVERSED", committed.stage().mode().name());
                 } catch (RuntimeException | Error recovery) {
                     if (recovery != failure) failure.addSuppressed(recovery);
@@ -384,7 +396,8 @@ public final class LocalBlocks {
             }
             if (!completed.isEmpty() && TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN)
                 com.servpp.service.transaction.TransactionFailureHandling.recordReversed(failure);
-            if (completed.isEmpty() && TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNREPORTED)
+            // Nothing committed, or every committed SAGA stage compensated: a clean rollback.
+            if ((completed.isEmpty() || compensated) && TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNREPORTED)
                 TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.ROLLED_BACK);
             throw failure;
         }
@@ -398,9 +411,16 @@ public final class LocalBlocks {
         }
         List<com.servpp.service.transaction.SourceSagaCompensation.Call> calls = new ArrayList<>();
         for (Service update : committed.stage().updates())
-            if (!com.servpp.service.transaction.SourceSagaCompensation.isIrreversible(update))
+            if (!com.servpp.service.transaction.SourceSagaCompensation.isIrreversible(update)
+                    && (committed.images() == null || !imaged(update)))
                 calls.add(new com.servpp.service.transaction.SourceSagaCompensation.Call(update.getName(), new Object[0]));
         com.servpp.service.transaction.SourceSagaCompensation.compensate(false, calls);
+        if (committed.images() != null) committed.images().compensate();
+    }
+
+    /** A generated update whose repository writes record their row images ({@link SagaStageImages#beforeWrite}). */
+    private static boolean imaged(Service update) {
+        return update instanceof LocalTxBody || update instanceof com.servpp.service.repository.RepositoryWriteRuleProvider;
     }
 
     private static void openLocal(TransactionMode mode, boolean join, Runnable body) {

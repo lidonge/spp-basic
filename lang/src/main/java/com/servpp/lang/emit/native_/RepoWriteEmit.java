@@ -157,6 +157,11 @@ final class RepoWriteEmit {
         canonicalize(j, indent, write, cls, value);
         if (expectedId != null) j.append(indent).append(RW).append(".sameIdentity(").append(expectedId).append(", ").append(id).append(");\n");
         String type = str(write.type());
+        // Inside an update body ($sppTx open; not the spptest seed writes): a SAGA stage records the object's stored rows
+        // first, for automatic technical compensation if a later stage fails (A-453). Outside a SAGA stage it does nothing.
+        if ("$sppRepo".equals(repo))
+            j.append(indent).append("com.servpp.service.ngr.SagaStageImages.beforeWrite($sppTx, this, ").append(repo).append(", ")
+                    .append(type).append(", ").append(id).append(", ").append(value).append(");\n");
         switch (operation(write.operation())) {
             case "INSERT_IF_ABSENT" -> j.append(indent).append(repo).append(".insertIfAbsent(").append(type).append(", ").append(id).append(", ").append(value).append(");\n");
             case "INSERT" -> j.append(indent).append(repo).append(".insert(").append(type).append(", ").append(id).append(", ").append(value).append(");\n")

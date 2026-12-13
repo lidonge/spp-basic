@@ -5,9 +5,11 @@ import com.servpp.service.repository.RepositoryWriteRuleProvider;
 import java.util.List;
 
 /**
- * Recovery contract of a committed SAGA stage. Community generates no APP compensation rules (NGR S6: they are a
- * generation-time diagnostic), so a committed non-quantum stage that a later stage fails cannot be compensated and
- * reports COMMITTED_STAGE_COMPENSATION_REQUIRED; quantum stages are reversed by reverse transfers.
+ * Recovery contract of a committed stage. Community generates no APP compensation rules (NGR S6: they are a
+ * generation-time diagnostic): a committed SAGA stage is compensated technically from the row images its generated
+ * writes recorded ({@link com.servpp.service.ngr.SagaStageImages}, A-453); a call it cannot restore (not irreversible,
+ * writes not generated) and a committed local stage of another mode report COMMITTED_STAGE_COMPENSATION_REQUIRED;
+ * quantum stages are reversed by reverse transfers.
  */
 public final class SourceSagaCompensation {
     public record Call(String service, Object[] arguments) {

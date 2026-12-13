@@ -22,6 +22,12 @@ public final class JdbcRoleRelationshipStore {
 
     public static String column(String performer) { return "spp_performer_" + performer; }
 
+    /** The performer-link table of role {@code type}, or null when the role keeps no links. */
+    public String performerTable(String type) {
+        var role = catalog.roleStorage().get(type);
+        return role == null || role.performerTable().isBlank() ? null : role.performerTable();
+    }
+
     /** Writes the role links of {@code value} on the caller's transaction connection. */
     public void save(Connection connection, String type, String identity, Object value) {
         var role = catalog.roleStorage().get(type);
