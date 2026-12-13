@@ -5,23 +5,23 @@
   "files": [
     {
       "path": ".gitignore",
-      "sha256": "da80037417e429a8499ba48292fdc1f89fff19dea80a72fb32a309aff6d1faaf",
-      "bytes": 327
+      "sha256": "35b42615b1e74a25c62462a7c475268732f36f1f1a78177e0897c1bff3c62b3b",
+      "bytes": 346
     },
     {
       "path": "AGENTS.md",
-      "sha256": "ff4233eeba49f631191c7b7fba873cd44da9a297cb6246c7b8ea81ee8e86dbc5",
-      "bytes": 1209
+      "sha256": "154294754343203af3189daba5ea21ce91e4082476d85cdf559f241f7fd73f36",
+      "bytes": 1456
     },
     {
       "path": "CONTRIBUTING.md",
-      "sha256": "6c8aaa2c95aef7d327264f001810cfb4aca232f8121e439ff0cfb11f0c3f9e8d",
-      "bytes": 2546
+      "sha256": "a4bde5f8c63f847989eaac3dc0144cd0a377e5e8cbe441ee49a7147b9024d4ac",
+      "bytes": 3846
     },
     {
       "path": "EXTENSION-CONTRACTS.md",
-      "sha256": "dbe9c47975b337dce79e1176dd3cbd15ec999dc6839646f12e8e75699a520b9c",
-      "bytes": 7629
+      "sha256": "de3c65fbe761ea87eed70644f6f60a02b23eccc75e6fbdae088855b26814daed",
+      "bytes": 12907
     },
     {
       "path": "LICENSE",
@@ -35,18 +35,18 @@
     },
     {
       "path": "README.md",
-      "sha256": "5614bc4d609f0d11729c38866f278e3809f3c9cb040d448defb551153214ac8f",
-      "bytes": 3245
+      "sha256": "7357c32aa4bd6230bffcfbc6eaa4025c119e0e471484a21bd6903f7a0a84e646",
+      "bytes": 6937
     },
     {
       "path": "THIRD-PARTY.md",
-      "sha256": "4de89c43db5e2dfa8805ac95bb558cc7bedca5e2e9b8bcdc13c4b46d74aa7051",
-      "bytes": 2050
+      "sha256": "48fecd32773992aab80216f844b009d42abf6cc14cb652e10834f46283d8b0a5",
+      "bytes": 4989
     },
     {
       "path": "appframe/pom.xml",
-      "sha256": "6dfaacd35c9da026693e5544d97d3b9cdd4ec8e9d6676577993417769dbd69d9",
-      "bytes": 1602
+      "sha256": "2e62bda1e773b892c78f475bb1817f39f07a20526b897bed6e943a4f223a2adc",
+      "bytes": 3342
     },
     {
       "path": "appframe/src/main/java/com/servpp/ILogable.java",
@@ -57,11 +57,6 @@
       "path": "appframe/src/main/java/com/servpp/service/AtomicService.java",
       "sha256": "c7e1da97c90240234a7c0988ea7a9dd3136913087fd746e8cfddb293ee85b7c4",
       "bytes": 809
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/DelegatingService.java",
-      "sha256": "1db6e77d81f1212ba33556d3bad0783297844605e76f202fb3484de7852775da",
-      "bytes": 102
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/Entity.java",
@@ -100,8 +95,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/idempotency/BusinessIdempotencyManager.java",
-      "sha256": "94bfb209b7a62cc770a8a9789d38e20aae0428f0231994a37b3f65b0d67f8f84",
-      "bytes": 6604
+      "sha256": "63cf4f9e4e5bb3e0ad738bdce08105857d2ed7baacd1b40c43bb4ab4ad3f041f",
+      "bytes": 6054
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/idempotency/BusinessIdempotencyStore.java",
@@ -155,13 +150,13 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/jdbc/DriverManagerJdbcDataSource.java",
-      "sha256": "010023e9cb5b44afa6e29d17e4d4ea93e101d07b34c6b21b32649c3981acaf57",
-      "bytes": 3482
+      "sha256": "2bd0bf3627f67f78faf94278f206c7f6fe7a3207a674345739aec4e723419e07",
+      "bytes": 5177
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/jdbc/JdbcTransactionScope.java",
-      "sha256": "11919ac99ed5f6b71f8d88f64e17a38e8fb76bfa3bd52cc563fb358179fc0205",
-      "bytes": 12455
+      "sha256": "2c9cd94d3bdc6ebbdda5e15d8a227da131ee3afbc1cd14c62fb46e558e2975f2",
+      "bytes": 11933
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/numeric/DecimalNumericAdapter.java",
@@ -175,13 +170,13 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/numeric/ExactNumbers.java",
-      "sha256": "528535939eaeb2b2494daab472d6a5a8daca0e501ed1dc15ce577ab5eed591e6",
-      "bytes": 2130
+      "sha256": "42e47738a8943829286121409329ec8259fd57e7c5941cfae99751d9cab6c725",
+      "bytes": 3440
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/numeric/NumericAdapter.java",
-      "sha256": "a6f746d1e959ead1cdc55ddc51adb2f95b7e08c5daf7f3f6b4d9fc24b6428e4b",
-      "bytes": 1408
+      "sha256": "88e974f9bec46fced729c669ec2757ce17c3a6e78a24b34907d88f4ed6950476",
+      "bytes": 1813
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/numeric/NumericAdapters.java",
@@ -190,13 +185,13 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/CompositeObjectId.java",
-      "sha256": "528157fed3eb17fbb77163ae86b148f0049e7aed223f804e871b1480605af931",
-      "bytes": 1926
+      "sha256": "7a3c8661ae024a155d0b27a22185189197f06bf806b9bfa5b8d58bb754b06cbf",
+      "bytes": 2267
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/CurrentObjectContext.java",
-      "sha256": "c01ea31bb23540fc2ad6229b7b5261125c1ae92b63457cb93250afb26e66b519",
-      "bytes": 8040
+      "sha256": "565f2ff130a136a04b05e82372a51f6e9d190c3921405b42299c9c9ab388c407",
+      "bytes": 5403
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/ExactBaselineFactsDeserializer.java",
@@ -205,38 +200,38 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/GeneratedServiceRuntime.java",
-      "sha256": "7efdc822ec803e066363d6458728f9824015872f0182182b48477d25fe85da24",
-      "bytes": 27964
+      "sha256": "1265e5d36955fe5d2493965c44f61ebd5e8f20abc491e427369d51f43f49e69c",
+      "bytes": 6419
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/JdbcObjectRepository.java",
-      "sha256": "a7118e67ae9a118c30aaab02adb29c72c49efe98e9f1cafd0ad69325b378dbe5",
-      "bytes": 29055
+      "sha256": "2bdf4dce4b5a2dc1f6e97aaaceb22bffa2fbd78b317d1c3deb14017db15156ed",
+      "bytes": 49489
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/JdbcObjectSnapshotStore.java",
-      "sha256": "17c36f4236557f5431bca6e07c47ef6b9509231162c707b46e2529136d8fd09d",
-      "bytes": 43202
+      "sha256": "10a40a0bc82fd18843611165cf0cb1fde6656c701bb479586c218e34b8eb3199",
+      "bytes": 48876
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/JdbcQuantumOpeningTasks.java",
-      "sha256": "e602383d27c2903662c4ab7a1f90c55ce8ecbc094d8952b7ae636c4e9e51cc24",
-      "bytes": 4486
+      "sha256": "2fb95abbd1cab18b5af0f002b303a265f3c6141328b6709c2353304406c3040a",
+      "bytes": 4468
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/JdbcRoleRelationshipStore.java",
-      "sha256": "8b111d6aff17eda6d1649ad8e04bc92f061d845fb2008ceb23fcf0895b5eaf22",
-      "bytes": 9796
+      "sha256": "de5211c9c860c9a5f266c44a51eb868b5f8a34791ee888593d5b785b02b15811",
+      "bytes": 10130
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/JsonObjectSnapshotRepository.java",
-      "sha256": "750321c13b9769ed962168633f471bc24f15e6741ae89cf1be0bf9a585006b41",
-      "bytes": 5433
+      "sha256": "50edd838c7ba5694185eeb20fc212b5e9157467a0698b303429dd1901775620a",
+      "bytes": 5473
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/NativeUpdate.java",
-      "sha256": "8c285bf66c57c4ce1f44320aa0d9dea332f1c47d1fe3b6e5851e9bc6584db3c3",
-      "bytes": 1885
+      "sha256": "1819f76303d3556e6718dca07af51b61d00000fc942c72f48e5b2a819f8ca041",
+      "bytes": 2588
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/NativeUpdateExecutor.java",
@@ -245,13 +240,13 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/ObjectPropertyAccess.java",
-      "sha256": "5ce1b5bd09698ef3a0be0e636a86ce74b0ae16af31c715534d8fce9230000719",
-      "bytes": 2583
+      "sha256": "afae933adad019f52f409e90c685218caef5d6b6888551431264aef3b374e640",
+      "bytes": 1724
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/ObjectRepository.java",
-      "sha256": "21e4cd34060627a3b4dc58d58e052b416b429ef84db506d8018be219dd3e52b0",
-      "bytes": 8616
+      "sha256": "19f1a4bd1af6612aec0786c15d7aac16cad7567c9899e3e140e07332c64c0481",
+      "bytes": 8748
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/ObjectSnapshot.java",
@@ -270,18 +265,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/ParticipantSnapshotJson.java",
-      "sha256": "07c5d9e6c83c4070df8fda2d5bfc6b0323c664e016d3c03f72e7074aed0f232a",
-      "bytes": 1036
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/repository/ParticipantStorageFacts.java",
-      "sha256": "26b47a107404bb53bfa85ee67d8457a715cd02301ee5e55ac56ddaa21ffa6e7f",
-      "bytes": 4965
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/repository/ParticipantStorageKeys.java",
-      "sha256": "687a4bb0000756a3b4038ff4dd83225c847ebb744de4f9c475823c775c570f6e",
-      "bytes": 2407
+      "sha256": "2e86a2f1c6a7d8e919035223f378ea379852163c3be213128eb2b1217c1436c8",
+      "bytes": 2049
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/ParticipantStoredIdentities.java",
@@ -290,8 +275,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/ParticipantUpdatePatch.java",
-      "sha256": "3d3dc245687075f17a0e2ed8637cce962a3e970fdbbeceb3208081046016939b",
-      "bytes": 2754
+      "sha256": "2f9ab09a89e5f2c258d65d6096885f5b3f6cc6bfa06926cc518b810b07d9e69c",
+      "bytes": 2909
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/QuantumOpeningRecoveryException.java",
@@ -300,13 +285,13 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/QuantumRepositoryFacts.java",
-      "sha256": "66f1f42d798cf36bb020968b172ed848c2a99d359b985aa6483a9c37c13e5365",
-      "bytes": 8813
+      "sha256": "31cf845e2e1f9438f88c44a463a54519f71963b81d8221e0fb137c4503ff0d63",
+      "bytes": 7487
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/RepositoryHydratingServiceProxy.java",
-      "sha256": "d90b81c514232fba78abff2ff1650194472487e4253817ca8d85fde1fea27bde",
-      "bytes": 38240
+      "sha256": "f9f1e9b51ab7899ba0e58a3f3458df32e4bcd6a89ac1f6b40a9efc3e8cd041bd",
+      "bytes": 14007
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/RepositoryHydrationRuleProvider.java",
@@ -315,38 +300,23 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/RepositoryParticipantSnapshots.java",
-      "sha256": "b286ce25fd9ae5fd47d2b60bed95f4769b3f3a072d54662efb0e135fef7c6af4",
-      "bytes": 11894
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/repository/RepositoryWriteRule.java",
-      "sha256": "7f14d28df37af5697fead5b7fdc3b9ef5a01a7d10c29baa0dd72b748594f7250",
-      "bytes": 770
+      "sha256": "afced48f2cde913e1b6c42ad24f38bd66029d6c45222bcbb2e5d7cb0b8d8e32f",
+      "bytes": 14341
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/RepositoryWriteRuleProvider.java",
-      "sha256": "9c20b417dd7cca02bfac0b40e889b991535d6e4dc51b96c4ec2221e9870ebf3f",
-      "bytes": 3195
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/repository/RepositoryWriteSession.java",
-      "sha256": "935746fb03f043e21e8401b5a71d178254e15971b789f3119e0dcd5a61548682",
-      "bytes": 12309
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/repository/SnapshotAwareTransactionParticipant.java",
-      "sha256": "53870ac2a504401cd4fba15d2b6de9586bde2cd41f0d90d75a88104158fafd59",
-      "bytes": 3006
+      "sha256": "ebb4284b55d26950de7b41cd4fc8c118de52557a22aee68cdee1dfa52adf3dc9",
+      "bytes": 3287
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/repository/TransactionQueryReads.java",
-      "sha256": "c2f18e3dd4e78b58d76a2698641a703630fe6ee1163ec1ef5516a1fd2011ff77",
-      "bytes": 2264
+      "sha256": "b3854b4a628968cd4bd3162576c366fdf8622858ea715982d1c385d3f1075db8",
+      "bytes": 2378
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/AppDdlCatalog.java",
-      "sha256": "16a948088373604de17748a4c0ec9c0b2822eb84a1e15921a9de81b6df5d625f",
-      "bytes": 23660
+      "sha256": "63e2118608c70d0d0fdbf6b20fc0e017a46e66d4a5320a4c0b216ecd41b0677e",
+      "bytes": 25953
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/AppSemanticMigrationPlan.java",
@@ -355,13 +325,13 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/BusinessChecks.java",
-      "sha256": "bbf99e7015eda5f904162dab718f06b484663af6b4f496df353aeee3c1d04fab",
-      "bytes": 3502
+      "sha256": "8d99a75ec8a3842e4e73327147783e6a982b3ea51d0776e6814c3ec47b69352f",
+      "bytes": 4646
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/BusinessNumbering.java",
-      "sha256": "34054362a19c447635d17a02b4058c3e17158febfee2c46220c15e78daf6cb30",
-      "bytes": 1229
+      "sha256": "7b0b20e0612bebbf2861a472540b3ca1af80c5af5c74196e7f0ee3b688e4755d",
+      "bytes": 984
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/CalculationAssignment.java",
@@ -382,16 +352,6 @@
       "path": "appframe/src/main/java/com/servpp/service/runtime/DatabaseInitializationContext.java",
       "sha256": "9d7c6b8e98da64938322ec996536c7c131c7ee1944cce9e6921c8e0ebbb5e3af",
       "bytes": 635
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/DerivedBusinessFactPlan.java",
-      "sha256": "42b81b87fddf7f5eba2349e611d62926a324de4e0f7e7182a3d58107bbe4a6e1",
-      "bytes": 1078
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/DerivedCalculationPlan.java",
-      "sha256": "ead5931f60a75c83257d7d94f2d8f9ab894af6119e4b6b6fdc94373f4fe736dc",
-      "bytes": 1608
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/DomainRpcContext.java",
@@ -415,28 +375,23 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ExampleServiceBarrier.java",
-      "sha256": "02c83c49dde58f7c63f14aaf17783abf2090a4563acb5637b47446ca30e418db",
-      "bytes": 2895
+      "sha256": "91b6c86614ede629798d4fbc93f2853efab20d17718f4187b697e42402047bda",
+      "bytes": 4724
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ExampleServiceFaults.java",
-      "sha256": "7e7fc317c973369c2a1d219e3d500ead803f49782f9a5e1bf40adcdf63e2e3bb",
-      "bytes": 5664
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/GeneratedAppSemanticMigrationSummary.java",
-      "sha256": "9c4e3e7f4a9f2f690087aa5b55574c5db6899159e045fa3b20fbf67af1781cdf",
-      "bytes": 1270
+      "sha256": "eb166d229185262d36788fc54dcb0fc74b44dcf5dcf605282922afd7a38a9a04",
+      "bytes": 3688
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/GeneratedApplicationDeployment.java",
-      "sha256": "bb253f024dbc8f59f646fde14b806b9f4a2e057551902869e02117ca9b7d5784",
-      "bytes": 6077
+      "sha256": "5a49d5cc6e8d0c07f9e88b7bdd4220104400c189b52e19be7ccc3bb39b6e7d16",
+      "bytes": 5653
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/GeneratedExampleRunner.java",
-      "sha256": "fa4a566a3441b432b5a67708b22bed38575a26d6c033fa3719f184bfca6859d2",
-      "bytes": 8075
+      "sha256": "96483d80ff685118aec6abdb986e1c7bab6eedd9f0e60c563bdbf760b2f90c88",
+      "bytes": 8386
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/GeneratedServiceKind.java",
@@ -445,13 +400,13 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/GeneratedServiceKindProvider.java",
-      "sha256": "c769f60b6c3b1ed212107d9b9c9f512d8772f7b4b54191d40e86aebef91555fa",
-      "bytes": 206
+      "sha256": "27c7e2f8fb1f3e97cd281000c345fba659eb1a8e26100f1bf6121b8127bf5015",
+      "bytes": 139
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/GeneratedServiceMetadata.java",
-      "sha256": "cc797d76e0317b9686dc9397286d0bd3acd862546e30ceccd6a14a65f6e7014c",
-      "bytes": 2339
+      "sha256": "9e4743acca5a5855c5801e250b7f84deab73594c6b776d927a584bad2fae21c4",
+      "bytes": 1767
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/IdempotencyPlan.java",
@@ -460,33 +415,33 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/InternationalizedConstants.java",
-      "sha256": "73d58d26be36398bce2d38c99164b44ed933d4a4c75e9d38dbbc7eb3760c9b9d",
-      "bytes": 2206
+      "sha256": "0845f843fbe6d0c894c8d00ed2d7a87da7d891cbfedd723310fff24d3c2dbda7",
+      "bytes": 1045
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/InvocationContext.java",
-      "sha256": "22b7cc610274b2fef930f7822d1a8b3f3aca8d8a99406af976dafd7eefa0c3bb",
-      "bytes": 1601
+      "sha256": "3515ad44bbb398cd0eb1dcbdf0dfab53defee75d65633115c7c50ba1b3ca4365",
+      "bytes": 3276
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/LocalDomainServices.java",
-      "sha256": "db884d9a8df061d95de8e869f71ce49009da052b1767f1c39a9844bbb70af845",
-      "bytes": 17930
+      "sha256": "b3fb663b362125d5b7164e15f3a7b124714619fe3fcacf2ee71502d4be87ada2",
+      "bytes": 30876
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/LocalGeneratedServiceRuntime.java",
-      "sha256": "ac98d53a05210ee19f86716a5a2dd029e7f742f9dca08e656e6b484e895697f5",
-      "bytes": 1692816
+      "sha256": "b3c1b2579a8d862418d8fb2195245107717d388da06fca5dc38ff0dbbc93782d",
+      "bytes": 112913
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/LocalJdbcPhysicalBackendAdapter.java",
-      "sha256": "0d2337c984e742cfdd2757df686d9c12aae33d4794067f26a8d7aa2191a213ea",
-      "bytes": 7390
+      "sha256": "1122974d786ebd2fc970992ed1b61e138621d2f100d47ea4abd47cf074c7089f",
+      "bytes": 6433
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/LocalPhysicalRuntime.java",
-      "sha256": "926b37d804d2394dc614e023a981b651dde5fb00f9f9d174b82fd35f189ce6ba",
-      "bytes": 6697
+      "sha256": "5ed56fb8fae51b3d7ce2d12fa9282e38723d5a11fe16298a1aee3cbc0cb54009",
+      "bytes": 3846
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/LocalServiceDelegateProvider.java",
@@ -495,53 +450,48 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/MaterializedRolePerformers.java",
-      "sha256": "7fdb0fcf5fc93b953fcd0c9094c18e3cfe44e523ee80f9a99d9cd8c0aa4eee7e",
-      "bytes": 6006
+      "sha256": "816840e4126aa25aaf012852dbd9ed43daf2f80f41f188699208199b8f6794df",
+      "bytes": 1546
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ParticipantCollections.java",
-      "sha256": "c76547e012cd3901bfe2dff769c4425bff29638c20ffefb0b9d10798f8e1cae6",
-      "bytes": 2086
+      "sha256": "44296a63cd61ac4e5d9dcf9eaba484ab3d36a6dd96dee358c31290e37debe188",
+      "bytes": 20459
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ParticipantCopies.java",
-      "sha256": "d6d3015b075b328eb6ab5f4a9adbfafe2f474b3254f85d1d5dafcd602378f79d",
-      "bytes": 4014
+      "sha256": "a2abb3b918d54564166a5f20f0ce37dc03b8ac023032b139be3f7655e0e67374",
+      "bytes": 3899
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ParticipantFacts.java",
-      "sha256": "c38f5e8bf8f05fc64a2b16a7295e4c81b11802987c0f3e922d49967877a283b6",
-      "bytes": 12102
+      "sha256": "39c7d2d71db5d6e35599d68d59dcfcf9effb8b32f287b9f53ec0e3703ed91af1",
+      "bytes": 10200
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ParticipantIdentity.java",
-      "sha256": "afdf54dda0a6e0df9f3d34f7f35983716d49846d3a8548d8f048a01bdbd750b2",
-      "bytes": 4088
+      "sha256": "798408235d8b1f6bb938f2371fd820b4f81600afe334d2f469c980604c150b9f",
+      "bytes": 5184
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ParticipantRelationshipQueries.java",
-      "sha256": "1004dee7b1fb0002dae9bb0d899e2fd59120d7af1d5faf45ac221229664a869f",
-      "bytes": 4097
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/ParticipantRolePersistence.java",
-      "sha256": "0bd5e086442cad4973bad700143a81786f677359b7b96a1179b7195e8d6d4708",
-      "bytes": 1204
+      "sha256": "dc614ee27f1fbb4208ec21561777a0a75081b87306e717b18bb1c8d17b6918af",
+      "bytes": 3770
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ParticipantRoleQueries.java",
-      "sha256": "f6230a7a280aef1844fe527d2c7fbb21348188f10b4aae01b461bfa067b30333",
-      "bytes": 3044
+      "sha256": "2c5d13786e818eb78a37daee1e5adb9825ce6502d13eabea014f53abda0c064b",
+      "bytes": 4224
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/PhysicalBackendAdapter.java",
-      "sha256": "5ddbaaaf5e59c7edba25fff7fed826c23d84d557938172622998eea51a7dbb80",
-      "bytes": 2966
+      "sha256": "7d2970b3623ddf900e872a0e354cf17214de52672aba6ede9e8f18522f725594",
+      "bytes": 1623
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/PhysicalBackendAssignment.java",
-      "sha256": "b3d92edb931982506721fb994ae07150cf81f6bc18910c5479a25b15002bbed5",
-      "bytes": 1941
+      "sha256": "8d5a09e3c66e9fa04c296b6786d00f1420d636e0c8d74738914f4a343674f1cc",
+      "bytes": 3242
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/PhysicalBackendPlan.java",
@@ -550,8 +500,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/PhysicalBackendRegistry.java",
-      "sha256": "8807cdfaf603dc1cbf444769b5348bb68aad1166691d049551435c997a8119f9",
-      "bytes": 17095
+      "sha256": "f0864c005bf74c179b7954c3394c6f4355aa38cfc294692567a699c320f95a2e",
+      "bytes": 17731
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/PhysicalQuantumPlan.java",
@@ -560,8 +510,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/PhysicalRuntimeCatalog.java",
-      "sha256": "bf94bb68599817004c8fe93ebf79a143ea16ef5f8510abcc1529ae772adfad7b",
-      "bytes": 28506
+      "sha256": "ac9c5710abd8a1344a5dd131d3d5aad052ea894f6a1e25a35c6a725f9010dedb",
+      "bytes": 28581
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/PropertyChangeProvider.java",
@@ -575,18 +525,18 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/QuantumServiceMetadataProvider.java",
-      "sha256": "b42324cbcc8e2b21ba029b6259f37501dae1787c12281f0ebb00aad5fb03e1ff",
-      "bytes": 156
+      "sha256": "0d2bf763693bce862efa73455bc51907bbd1d32c2cf9f241f56f62da48279985",
+      "bytes": 217
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/RemoteServiceIngress.java",
-      "sha256": "5c797a9d83c556aa8d2ecedb9722f53b40305025a69d6ef4bf28d07c973ba383",
-      "bytes": 905
+      "sha256": "d5748b15e7b70c67589d5e5b147f9a3ad2b09abd3bc143b15d99a67ff0070773",
+      "bytes": 1400
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/RoleBoundArguments.java",
-      "sha256": "1237830626ca0720d4407efc1cf3c599225f37e7429fe3306b2ccd52e08c679c",
-      "bytes": 6670
+      "sha256": "8263b10cd24b9998771133147ff1ea101fb23f3cd1d140cfa94bd1c8da3daebd",
+      "bytes": 6451
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/RoleIdentityContext.java",
@@ -605,8 +555,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/RolePerformerArguments.java",
-      "sha256": "9b3857ebac082590b5868f0059109d84b1a7dad6d677e729408b3e46fd0204de",
-      "bytes": 2528
+      "sha256": "3350fafa284ab284dbd41470ec1bc0b6a18bacafccd669f36dbf9aced118c6ec",
+      "bytes": 2083
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/SagaTransactionCallProvider.java",
@@ -614,39 +564,29 @@
       "bytes": 165
     },
     {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/ScenarioContractContextPlan.java",
-      "sha256": "380c471c7db55492e22dcc8a0f04d5cbac626dfa92b20a1a7e301585d8927d56",
-      "bytes": 5228
-    },
-    {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ScopeMetadataProvider.java",
-      "sha256": "4748f8dc827221ff62e44ea17fcfeb36bdfc4ce5d65a775d158f031767190e91",
-      "bytes": 1487
+      "sha256": "58b81471f949cd2ce84c479b9a1ce8489dd420731f4a6a45f054144b8848903f",
+      "bytes": 1898
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/ServiceInvocationScope.java",
-      "sha256": "cb501d70ca6c499baf2c0fb20f7a84c1e909778bcbcc8926ccda1e769bd73ea6",
-      "bytes": 1686
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/ServiceParticipantRoleOnlyMigrationActionPlan.java",
-      "sha256": "4740b653cd5e483306bf6d9107ac1a38c199090aa68f992b045f61ff86e8dd80",
-      "bytes": 2186
+      "sha256": "b6947402f833c6332efd392c52f2fd3f47a54051a167d82f8fee095e12774055",
+      "bytes": 1438
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/runtime/TechnicalCallHeaders.java",
-      "sha256": "c2ec8e88c990eb020b6085206b9df81a53eb06efda45e1859bcbfbe219261f53",
-      "bytes": 1830
+      "sha256": "46b46c55630dd5e84002e21c7115ed0dc759c85a69f4089442942010348206b2",
+      "bytes": 1359
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/scenario/IExecutor.java",
-      "sha256": "33d8825a1f671250eea5e7feab7cc1be31acec52ba102b3d76974861ffe34cc3",
-      "bytes": 1036
+      "sha256": "ca55261a3cf69796601e666ce4770481e1ceea53895b2e1c17546055c371006c",
+      "bytes": 1244
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/server/DefaultServiceContainer.java",
-      "sha256": "523a39dbed3ec31d8748a9693eb0bd3737a568a2c265c0f6863c0630a2c013e1",
-      "bytes": 3880
+      "sha256": "e30e3c28e1ba5f2fc26adc4db75e75106f47d95dfed23234ec97e6d6a5a951ea",
+      "bytes": 3506
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/server/IServiceContainer.java",
@@ -655,8 +595,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/technical/TechnicalCall.java",
-      "sha256": "c551eb97c9ab3215fa58e9a8401caa91382fca131db8f852442306425842b4ec",
-      "bytes": 5833
+      "sha256": "6c8149ca1fc70ce19601dc0030d9950b5112861bc45cdfa65b202263846bdeb1",
+      "bytes": 5462
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/technical/TechnicalInvocation.java",
@@ -670,8 +610,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/technical/UpdateFieldPlans.java",
-      "sha256": "0d607d5bd1cf4e61f4550b865500f73759de89b4607aaab2b98f47ec262aa3bb",
-      "bytes": 1540
+      "sha256": "afb3b216e92020292a858e42427343e979fd9c4fa7802174fe7cc1520ffc8315",
+      "bytes": 1547
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/ArgumentAwareTransactionParticipant.java",
@@ -685,18 +625,13 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/BusinessTransactionRejection.java",
-      "sha256": "6f6c2a182c4e0cdfd874218e8c6f73ba3ab4458449be58f7f410863cea96fea4",
-      "bytes": 261
+      "sha256": "1d1a70b1ede049bcd5cac00d3c11b1413214e280e15d68af6e98cc3b40cd1bfc",
+      "bytes": 355
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/DeclaredTransactionContext.java",
       "sha256": "23beac05127fd0a380948449f856ed29067de55dba0aca5789618bd6053bda6d",
       "bytes": 704
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/transaction/DefaultTransactionManager.java",
-      "sha256": "b756aa3629d67d57f3984b5580044cefa228d1315a793a0b7ca435e9c0d01d6b",
-      "bytes": 23856
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/FailureReasonProvider.java",
@@ -715,23 +650,23 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/JdbcQuantumJournalStore.java",
-      "sha256": "a4762a67cf4e6a54373fe3d353c3eae23f731e7d375fe7ed12584d48c94156fb",
-      "bytes": 28532
+      "sha256": "c750e32ff161627dfbfe3b01301b8349c5cbd8edbaacfbde3e460f3c067abb0e",
+      "bytes": 41613
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/JdbcSagaLogStore.java",
-      "sha256": "f3a1f727158f0cafedb74af2893df7896764649836df6903e32225b2819415b2",
-      "bytes": 6882
+      "sha256": "5ebcbcdfe14ab807507f9c2af1a86a10b990a0b356f579c14669aa43b8331a08",
+      "bytes": 7059
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/ObjectSnapshotTransactionParticipant.java",
-      "sha256": "564104b99a39d8f1a17d660a491a1185e4b0c7b8c5676ae4da033457d3434e7b",
-      "bytes": 7477
+      "sha256": "250ace6417c7fea0db6fd1fce885ede0139d5c3fc68eb9b523495e7fa6e64f3f",
+      "bytes": 1315
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/QuantumAccessAdapter.java",
-      "sha256": "d016f2402e0b10b8c88f3fe809f8522d60c8d2b9832d5f2c80096cda7a0ffbd4",
-      "bytes": 811
+      "sha256": "4b0dccd5c71f1be1cc660311e062be856f5f8c541610887285b266237a3aad32",
+      "bytes": 1528
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/QuantumAttributeValue.java",
@@ -745,8 +680,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/QuantumBoundaryPayloadCodec.java",
-      "sha256": "b8c1cfbf03674b406b36c8a1c660fb90c669b82d6e2364e236ff491ab31b211f",
-      "bytes": 6493
+      "sha256": "ce962cda2621c9d5a2850f6d039bf400268bbdec7cb446e2795a3307d30aafb3",
+      "bytes": 6921
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/QuantumConservationRecord.java",
@@ -765,13 +700,13 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/QuantumEntanglementBoundary.java",
-      "sha256": "228a08855bccb80636cacd9055664d67bfb1e7ab6db6a702098e92b81b910ec1",
-      "bytes": 3370
+      "sha256": "e839ea22b0549ec5c8a1527c8435a84f762a09989dd828e41e7777b9ca30f5ba",
+      "bytes": 4913
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/QuantumInvocationBounds.java",
-      "sha256": "e93e0cf3f9e4c185ff5d986c1c135d2de8af3307c9e203e431c4321f4e808c39",
-      "bytes": 4758
+      "sha256": "0e204d82a83aa2064d0a5f42d08a793b95354504ae44393da2fb3ebfc6e4e2a8",
+      "bytes": 6017
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/QuantumJournalEntry.java",
@@ -790,18 +725,18 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/QuantumParticipantResults.java",
-      "sha256": "ccd6c83d40b60a93d2184739378942ba147489d84fe3180d8fe1f96333e2c101",
-      "bytes": 2297
+      "sha256": "7a7d34d565de2022beb68c6e25667ed31a63f0a352b8e813874924130b34cc1e",
+      "bytes": 2903
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/QuantumServiceOutcomeException.java",
-      "sha256": "1acba8650c6f717b076a976b6af607dc3f5686ad54a168e80f6113c648a745b6",
-      "bytes": 685
+      "sha256": "22ef55e49b5813bb1e5009bfb21d49f0134ded11758511c9b78d36342201d2d5",
+      "bytes": 793
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/SagaExecutionContext.java",
-      "sha256": "41dc8304062364f43092e042751fb3a46d6b799f93827972d7064449afe806f4",
-      "bytes": 3201
+      "sha256": "94c66873342b241903dcbfd35c1d16f66cb133ff3b011c878b8f73efbeb20750",
+      "bytes": 3686
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/SagaExecutionScope.java",
@@ -820,8 +755,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/SagaLogRecorder.java",
-      "sha256": "ddc91634f4ddac18071fb7dc0ac61161e7760288868e190f56e741dfc04ac021",
-      "bytes": 1221
+      "sha256": "4a0a525e12a439e9ce0ff00d9e9406daab5c47f94f7b2841edd720e03205e81b",
+      "bytes": 1229
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/SagaLogStore.java",
@@ -834,39 +769,34 @@
       "bytes": 681
     },
     {
-      "path": "appframe/src/main/java/com/servpp/service/transaction/SagaTransactionGroupManager.java",
-      "sha256": "624af7ca93ccf3021488685196c1800b3dc3c0c90ee40b80b3684b0feb643ebc",
-      "bytes": 2319
-    },
-    {
       "path": "appframe/src/main/java/com/servpp/service/transaction/ScenarioCommitEvidence.java",
       "sha256": "598d909e03c1774548d784ad8a87e64e1dd4942eb2614da1d5e4a0b2a7269dbd",
       "bytes": 1392
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/ScenarioResults.java",
-      "sha256": "56ff7143e8fdec91edf66e66b8f9ae11c8bfa16da1b53ec1667dc9f92a321b8a",
-      "bytes": 2173
+      "sha256": "89073308c449240dbb026a4b4177f2ea1b575070fbe7c662169da950fcbc0bf5",
+      "bytes": 1352
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/SourceSagaCompensation.java",
-      "sha256": "2a66e545b886b7658232fa46738b130f4478bd1aba01a9c3d0f07aa96fb08e08",
-      "bytes": 5035
+      "sha256": "3af6042ab138a086f8eb3004ce115be1701937e4d6457974a810d639dd81c64b",
+      "bytes": 1368
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/SourceTransactionBoundary.java",
-      "sha256": "ef7c2e2f58915fea9402118bdecc6461de8e00f282e7035085b7c02d7d1fd7da",
-      "bytes": 6155
+      "sha256": "8e62191d288efed4cd1ba4a877fd04161f6ea9119c47d51068910c875af02a23",
+      "bytes": 6446
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/TransactionContext.java",
-      "sha256": "a142bb6cb1f686b6cc0d7e377ce8355963eb440d9413784e6f1b153e9dbcd891",
-      "bytes": 4385
+      "sha256": "db69ac6c4f112730e4fb7059973c51dbfa5b39ca48a374fe4266f27e780b6eb4",
+      "bytes": 6932
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/TransactionFailureHandling.java",
-      "sha256": "54031aae4018711a60981f3eb8ed755088ce9c5f25c0f64974cda4e80da953cf",
-      "bytes": 6299
+      "sha256": "2ec4189584fc0cb100f6d20e2a926e918e12f0d965c8e312e70022ac5cd25e31",
+      "bytes": 6306
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/TransactionMode.java",
@@ -875,8 +805,8 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/TransactionOutcomes.java",
-      "sha256": "1bd71731403ea4a43fefa80c82dfac581b4b44657e7d1458af82e2908d83777e",
-      "bytes": 4512
+      "sha256": "6aa556462adfe11547aae736ac44dc165c5fae9fe5f872f4549fed94e3195557",
+      "bytes": 5285
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/TransactionParticipant.java",
@@ -895,13 +825,13 @@
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/UpdateScheduling.java",
-      "sha256": "c0b3f4a7d70f4a339e13707899f2a4a56dcf7b19d542463dfd959ef47988035a",
-      "bytes": 2476
+      "sha256": "6c6dac381d798a261c19cf4329222f2e45384857d7d1f6973cadc14037f35bd6",
+      "bytes": 1068
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/UpdateSchedulingProvider.java",
-      "sha256": "41f12f4a9ae802693a8191cc521cb870379786c4ce2ff4e6bc8acc3cbc9783b4",
-      "bytes": 765
+      "sha256": "c89ee479ede5cc776b8b4591b39bc1ad0912c7ba6721d2ae4a3df03ee9646ba3",
+      "bytes": 1413
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/idempotency/BasicRequestBoundaryTest.java",
@@ -910,13 +840,13 @@
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/jdbc/TransactionOutcomeEvidenceTest.java",
-      "sha256": "b330e54564eb5dcb6a4c33ba1fd02b7625c6ef699dd333c3d22dc93bd93a9866",
-      "bytes": 9070
+      "sha256": "c08ced136e6ff986c24b94a7edb1eebe8b9c44e2cc02e40e096b14b3adf7b6b4",
+      "bytes": 8944
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/numeric/ExactNumbersTest.java",
-      "sha256": "0141ed6c23f9352e29c50cde3536a7284ef62bbc9cdceb539953722dd1be0223",
-      "bytes": 1581
+      "sha256": "8b0d311d165c935955ba4610e51988b6a212f1c9a94625d2c47f7ba1196f7a39",
+      "bytes": 3305
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/AssociationIndexSchemaTest.java",
@@ -925,93 +855,83 @@
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/DatabaseInitializationTest.java",
-      "sha256": "abe3035f5c4c71ae41e15d05d09b2b2b447ce2525d4e7b6af5674c7604803651",
-      "bytes": 4389
-    },
-    {
-      "path": "appframe/src/test/java/com/servpp/service/repository/GeneratedScenarioRegistrationTest.java",
-      "sha256": "13b9a58db3ad5c2d11a06f35c182dad4c988847e64abf658e24a094a97dd47da",
-      "bytes": 2870
+      "sha256": "19b810320afd75f084beef84848bf345406433e32ed054e7d57a182041757d73",
+      "bytes": 4424
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/IndependentEntityStorageTest.java",
-      "sha256": "3b5707953490168d0f1f1584caff8bf2d40ae3b695070f9d02b77a03efa2bd6e",
-      "bytes": 7466
+      "sha256": "658d4275f631ec11534fe3f5ab6a5bf3375529cd386dac9e7c9552d93a8a5b71",
+      "bytes": 7476
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/IndependentRoleStorageTest.java",
-      "sha256": "139db12211df4418e42a3f1b24ca37ffbdc006282783c4c193c8193913883a74",
-      "bytes": 13681
+      "sha256": "da5368e72cf1ba12b1cc007b321078c878239c9ef2d2464dbd10e3ea7a4229c5",
+      "bytes": 13695
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/JdbcObjectSnapshotStoreTest.java",
-      "sha256": "462ed680aec7d11aa710f183d8272113b48ee6c87f9942e2b0255b540d5cbd84",
-      "bytes": 599112
+      "sha256": "deec8125182486e036534862a3143d9f04373d72dd6d3765b5ef65b5af784f64",
+      "bytes": 132906
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/JdbcOrdinaryRevisionTest.java",
-      "sha256": "cbe8d7fa3598ecfd4b28d23aaf5425906d0a9cb5abba544e43c773bcd6639d05",
-      "bytes": 5132
+      "sha256": "2aabc54c4ada6b7fe784a4b2c57e711c4cd4fcede2e3888ffad49c0f09382a96",
+      "bytes": 5155
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/LockedRepositoryQueryTest.java",
-      "sha256": "9ba3837bb836c42ed5e415af2f689b7fdac98baf222fb5ccc2553c46c7f2a878",
-      "bytes": 5232
+      "sha256": "cac63797b42f5ad8f87af8f89a04c2605ab7bb69b37256e41442ea482385e931",
+      "bytes": 7696
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/ObjectPropertyAccessTest.java",
-      "sha256": "44a65954a95bf025be34798bc28ff758ce9c255030e1262c42d5763e5ad1efd4",
-      "bytes": 984
+      "sha256": "cda4d452cb5f785a82d95428143856d26911f10867646c29f5e6350f97eb4a90",
+      "bytes": 1025
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/OptionalRepositoryQueryTest.java",
-      "sha256": "61c50324e94fe350a93aee539d9a71f3d783c9dd46cf3570a4869acb944c12f6",
-      "bytes": 6319
+      "sha256": "d40feaca89062c1b78440db4a5a54a0a613be6f720f4e6ac0f96b64c195ad1d3",
+      "bytes": 6296
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/ParticipantStorageFactsTest.java",
-      "sha256": "85dc1c13b5b8c1c51a75242e844bb9dc14bb971d603ed08ab696d905d13e5ca9",
-      "bytes": 3121
+      "sha256": "cc1b4a94569750a9d747059fdc5275101cfac163d85f149a8f048b98a2be3fe7",
+      "bytes": 3553
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/ParticipantStorageSnapshotTest.java",
-      "sha256": "91332ffda85c5aa1a6d5b89bb7c583a266d04fe6352da7a12778a8ee9d13bbe8",
-      "bytes": 2123
+      "sha256": "1f92f854f95d7402c4a71393c0bd4165152e828d110f37e46eb4153abafc4f77",
+      "bytes": 2408
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/QuantumOpeningRecoveryTest.java",
-      "sha256": "c6950dd88a134fff7b47a746c5d2b6eebbd20b7f5b3e6a14b8f34dd8a74bf139",
-      "bytes": 13138
+      "sha256": "0a5935442cea12831a6188ca21d1010188bc13656b275007d01947a64cf75291",
+      "bytes": 13173
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/QuantumParticipantSnapshotTest.java",
-      "sha256": "5c8a6c81316676838683efdb1ef86bf3e2d9f7f1cdbca6b9ba52196bb09d60a3",
-      "bytes": 3233
+      "sha256": "9f31b53b3380b4e65a0db4c3b3c1e9f1fa7d2688a8df457899e8dcf393c8518f",
+      "bytes": 5431
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/RepositoryDeleteDdlTest.java",
-      "sha256": "7e7d0cdc748fff3b067ceea372467a75ec5ca38feda070012837aaaa49f50116",
-      "bytes": 7044
+      "sha256": "cbc1252a33e793d016c9b308982860d85cc90d5c4ea57a351b2f26657296a6fe",
+      "bytes": 12106
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/RepositoryParticipantIdentityTest.java",
-      "sha256": "de842008d2e55bae3950c7df37f3d9bd74fa83529031ac7a759c03b5fc674c3f",
-      "bytes": 2026
+      "sha256": "685b84b23bfe5b68b3943004a33098bc6065d6eba0b792186e4d4201749efde9",
+      "bytes": 2108
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/RepositoryScalarCriteriaTest.java",
-      "sha256": "11381acbecf57dea6e2451a81f9aac23c3fa023fc829cec11344d1409e660c3f",
-      "bytes": 8407
+      "sha256": "bc38a987f07e77d240e0b547c49f9fa20d0b85089b386dbfdf464c63cf6f43fa",
+      "bytes": 9350
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/repository/RepositoryStorageIdentityQueryTest.java",
-      "sha256": "f86fc97d1015b02eed781c3c66183448158092c8cc61634e757253263955f108",
-      "bytes": 4214
-    },
-    {
-      "path": "appframe/src/test/java/com/servpp/service/repository/RepositoryWriteSessionTest.java",
-      "sha256": "6e0bdc923376af17b8ccaf40f5f56a8b16f7d8805df30c41592fa2489a46a132",
-      "bytes": 19055
+      "sha256": "ae9c1777c0546dba5a2d73df66cdd318d86a24d2617dc6687df5cdb4c88bb729",
+      "bytes": 4212
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/AppDdlCatalogTest.java",
@@ -1025,28 +945,28 @@
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/BulkGeneratedServiceRegistrationTest.java",
-      "sha256": "070df3a577feede532a46e50fc049029f298d1eb73e241b3219980ec2f1d8bc9",
-      "bytes": 3008
+      "sha256": "3e87cda3cf59fb1881becd2e30a71ac68b695885f42e9f508838a589012fd8e8",
+      "bytes": 3068
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ExampleEvidenceWriterTest.java",
-      "sha256": "4b33a6349e84a0d4bcbcb2ee49be37d6896306bbc27ba304b2b3ada0b3f2f6cf",
-      "bytes": 3175
+      "sha256": "61ea49fa10a72ab5824d8067677768a73505a9d9d1d4a044e0d11f4786ab31ec",
+      "bytes": 3216
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ExampleJdbcFaultsTest.java",
-      "sha256": "2567a0b33090a82ba8d86e665da6400a9572e1002b0aae7a251b55be3785190f",
-      "bytes": 5481
+      "sha256": "403f00ccb7ac28a5974a9158cf538bc68c66f601ca4f9b3cc4d6a41585b212a3",
+      "bytes": 5697
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ExampleServiceBarrierTest.java",
-      "sha256": "8c8a3ad26b1547a48c194dbb407a143e23a776337beb50f99ab71afb0c29831b",
-      "bytes": 2632
+      "sha256": "5726adc56b46af9b4fa73458b9e49fbab03a863a3173be821189eafcb4d7994a",
+      "bytes": 2778
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ExampleServiceFaultsTest.java",
-      "sha256": "b213e3107cb2294c00ac508b5f03bc60998a995b17bc8dd0096948cd5a7227ac",
-      "bytes": 6222
+      "sha256": "71c254859fd2009a943732512ece0eb9bd556e4516d93cdf7171aaaf156d72c1",
+      "bytes": 6307
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/GeneratedApplicationDeploymentMergeTest.java",
@@ -1055,58 +975,58 @@
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/GeneratedExampleRunnerTest.java",
-      "sha256": "ac9d726b05f6d583990f3f16b7e309baef44b5638806bc8608f83f54d21a6fdb",
-      "bytes": 11709
+      "sha256": "c3f6678a1a2ae05b55e16b30232f5cf71fa8d5fb6e5a2e254e1d099f6c782a39",
+      "bytes": 13043
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/LocalDomainCollectionFactsTest.java",
-      "sha256": "214eec07abd6d9b6a3e1c4bfc69edeb6e4dc014dc17311fe1a59fe343cbffebe",
-      "bytes": 2098
+      "sha256": "285de3d7458b0e776c93b0204fc30c10004ef35391b3be2ea6f1380808c9a7b3",
+      "bytes": 2439
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/LocalDomainPrivateIdentityTest.java",
-      "sha256": "a610b19bd115c24c4ef244a6cbeb1fa3db6e87855507f2244d40bf697e8f042d",
-      "bytes": 6865
+      "sha256": "fabab744a33a8de16cfb2e21b7a501437ba18dcbe42815e4875ade5820377a51",
+      "bytes": 7705
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/LocalGeneratedServiceRuntimeTest.java",
-      "sha256": "e422f1e59d850addcc624f395f759f52c3683691a1bd8a952d458d5ec782d294",
-      "bytes": 50128
+      "sha256": "65eadc6dbc8ff3ba4d16abcb3278309ee00b0276e1c6c4e7983ad5e0ecc839c6",
+      "bytes": 5725
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ParticipantAssignmentIdentityTest.java",
-      "sha256": "61d40efec4098a042e6f7cfc3c1059b67036015151a1283f9f8b6112ab0cb0c9",
-      "bytes": 2059
+      "sha256": "205afc69f7d87e5d3e1ff2bd7f09463f5562f2ebd712beb827b2ba888090ef03",
+      "bytes": 2141
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ParticipantCollectionsTest.java",
-      "sha256": "3fd6f2cea5b756ef069b776bdb8473b11285063f96f724c1c4edd96e882efb23",
-      "bytes": 1359
+      "sha256": "d3ec228604ba08e923de5b5294c25b7ca75f39927d1cfd382ab477dfab4904e9",
+      "bytes": 4006
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ParticipantCopiesTest.java",
-      "sha256": "80e1c6a4afee538a9b815b957ae5bd05e8464fa8967af07abc15d7671fb3a68e",
-      "bytes": 1408
+      "sha256": "4319f5069d9ce44513f6b0c42aa1a5e8dc8b4f58615f7ce489ef237f264c8f30",
+      "bytes": 1449
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ParticipantFactsTest.java",
-      "sha256": "7e0b51427c1b9ae4dff53f480b511e671337ad033ff27bdb2fbb8d33365a8ccc",
-      "bytes": 5071
+      "sha256": "c15e5e7f1f60c0b781cd62a99a7fcf9b418bd981e911b8eada3d21797c5119f1",
+      "bytes": 5938
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ParticipantRelationshipSnapshotTest.java",
-      "sha256": "0693fff039c6b7ae292e646c6f66ef7950c74403cc68901b9a91eb556cc862f4",
-      "bytes": 2065
+      "sha256": "06ba3f2237194f6d22cab98906698fceb0c8e9419f88be204ed764fe9f1c24b2",
+      "bytes": 2314
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ParticipantRelationshipViewCacheTest.java",
-      "sha256": "fb7a8ff25c2ef8c8d7d5f5eb4ec8c6e26c9566ddb0f47b900a4fd4358c2dfbb3",
-      "bytes": 6462
+      "sha256": "b2b09ed6e038e2936aaa118331378be123bc429531b77a7b0fa3b38676f993f2",
+      "bytes": 7443
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ParticipantRoleSnapshotTest.java",
-      "sha256": "c74423078d90173a0a1fcc2138167dcc26346d2ec3121315df274b1179c293e5",
-      "bytes": 3012
+      "sha256": "837d3edd80d7b7c682967b34efb3b6e06898fee4bf4b02a5fda6331b4ff6d176",
+      "bytes": 3365
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/PhysicalDataSourceSharingTest.java",
@@ -1120,18 +1040,18 @@
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/RolePerformerAlternativesTest.java",
-      "sha256": "a4006b58f104d7cebcacf3b53f1a9eda69a2a0f55e79cc465872378fa2cf6bf1",
-      "bytes": 4170
+      "sha256": "69809e78d1b3f3d3b484dce666492f46495a4ecb00e5b8fe6ef966f3a080f729",
+      "bytes": 7346
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/RolePerformerArgumentsTest.java",
-      "sha256": "c7120a8c1bca187cf4a3bca96df8653ba459555484b152f45b91df341a2310f3",
-      "bytes": 5577
+      "sha256": "7b52e72fdd738f7473dabfadc0bf7bb5f103758d3726f675b85a1940606974a5",
+      "bytes": 8256
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/runtime/ServiceInvocationScopeTest.java",
-      "sha256": "dfb726ec3d3a8551ed15ae0e7c88627add4318b96636e8958f3eabfa85f8aa8a",
-      "bytes": 2174
+      "sha256": "343f5a818473936c4eea5a3bf7cc9c710ea69aa8c00460ba87dd9f95fcbb3038",
+      "bytes": 2727
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/scenario/IParallelExecuteGroupTest.java",
@@ -1140,38 +1060,28 @@
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/scenario/ScenarioSuppressedFactsTest.java",
-      "sha256": "37a840e0c5948665894b5bd64282c986abd58a550c92242b4db00fba781caf42",
-      "bytes": 1801
+      "sha256": "43282882f88906d671caf19d5ccf63d09731396bc09d5ced8c3f08b0ca2d2357",
+      "bytes": 1477
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/server/DefaultServiceContainerTest.java",
-      "sha256": "065871377550a3f539892c297f1bf4963fb70acaf887f136c8756a5684159274",
-      "bytes": 2439
+      "sha256": "74582316c1d93a0f10493ece885bf74bc60acd8ccbe1c7ecefe4843831b9949f",
+      "bytes": 925
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/technical/TechnicalCoordinationTest.java",
-      "sha256": "2ac9053b2c3a7fd1ce010a9e5cc4cbc74d117bdb471ef69206f728f965f6f4a8",
-      "bytes": 8978
+      "sha256": "e550b5232bcee28e38e6ab11b0dc2cbe15d824355abaf881b4ce6291eb4c1e6c",
+      "bytes": 9140
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/transaction/ArraySnapshotTransactionTest.java",
-      "sha256": "2ffbd992aeedfa844bc911c53af4f4ba175061a8b40c008f3dde604f3c9691a6",
-      "bytes": 2201
+      "sha256": "8ab4b0e2a29165d82235584d5187326857144a9ffe32e35431f0d00dc31f3daa",
+      "bytes": 2242
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/transaction/BasicUpdateSchedulingTest.java",
-      "sha256": "b6a1e25a825139492409a579e2a9273642d073f09ca6a347826743175a5fd182",
-      "bytes": 2801
-    },
-    {
-      "path": "appframe/src/test/java/com/servpp/service/transaction/DeclaredTransactionGroupTest.java",
-      "sha256": "fadfbb5d21de457f8a36693ddc8f613632bff6822a27eea99c8d4221b90c2072",
-      "bytes": 9665
-    },
-    {
-      "path": "appframe/src/test/java/com/servpp/service/transaction/DefaultTransactionManagerTest.java",
-      "sha256": "b0fdbcbc72d243eb4d43c53160978ffd600ec9fb8e78c5ae7dc5c7115f424b76",
-      "bytes": 75116
+      "sha256": "5e76599f6772175930aa9012a64abe505b86063a672abbaaeac347de8dca3ad3",
+      "bytes": 2681
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/transaction/ExactQuantumDecimalStorageTest.java",
@@ -1185,8 +1095,8 @@
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/transaction/OpaqueRepositoryScopeTest.java",
-      "sha256": "8306a336ba2c0d9e58e3076ccc0f94a0b56fb08a195a43650ecd76b627e3a7ab",
-      "bytes": 4920
+      "sha256": "951f3755f3cabd34fc4a16eff431e94b348be02a3c00cb973e167aea36e3c196",
+      "bytes": 4748
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/transaction/QuantumDeltaReversalTest.java",
@@ -1199,14 +1109,9 @@
       "bytes": 3620
     },
     {
-      "path": "appframe/src/test/java/com/servpp/service/transaction/SourceTransactionPropagationTest.java",
-      "sha256": "9446668d32978f70a57c973df2fa7177a00f31edb2fa635ea1e7124300fec7d6",
-      "bytes": 20333
-    },
-    {
       "path": "appframe/src/test/java/com/servpp/service/transaction/TransactionFailureHandlingTest.java",
-      "sha256": "d12836a3de44903a479e1060d3802053b71947e2cd21b09ad3d1cfe2353ebb2e",
-      "bytes": 11327
+      "sha256": "1176e653508ece05fed29939805f594355588eb35698c4ae54fb3a89e27cfb00",
+      "bytes": 7057
     },
     {
       "path": "generator-api/pom.xml",
@@ -1220,13 +1125,13 @@
     },
     {
       "path": "generator/pom.xml",
-      "sha256": "f3982e78173ae7c6c67b95f372e0a89efb90e85be22200ac7b09f4c0ffc0208e",
-      "bytes": 4557
+      "sha256": "e8061b63bb01947324a42603485172493960edb4441974e00a5474b6fbc3178d",
+      "bytes": 5464
     },
     {
       "path": "generator/src/main/java/com/servpp/generator/GeneratorUtil.java",
-      "sha256": "96500532b36372a2cf0582d0647af2fc2e25045eb9a7e05d11fb00d3d600df64",
-      "bytes": 18963
+      "sha256": "ad90d89e389b8366d5224eb3eb22e5edd8cc7bf5bf57f125ddc08641c5e4cc79",
+      "bytes": 37501
     },
     {
       "path": "generator/src/main/java/com/servpp/generator/MybatisGenerator.java",
@@ -1240,8 +1145,8 @@
     },
     {
       "path": "generator/src/main/java/com/servpp/generator/db/DDLGenerator.java",
-      "sha256": "66f3b0ad06e45fbb6aafb8795a19a12189f3645471eee765434768aa33d3d314",
-      "bytes": 73064
+      "sha256": "1ff964d3b76f10c2c289ae3209d9f48b01791745a4cba04d982ed6bba41ae543",
+      "bytes": 74288
     },
     {
       "path": "generator/src/main/java/com/servpp/generator/db/DbColumn.java",
@@ -1310,13 +1215,13 @@
     },
     {
       "path": "generator/src/main/java/com/servpp/generator/openapi/MustacheClassWriter.java",
-      "sha256": "7a8c3a2e7446ddba0e1d62e086d7349898bba720b4c967f4600c40e41ad930e2",
-      "bytes": 8938
+      "sha256": "23d92e708417f3c7a148cd99e418e43cf5d9de1efcf48074cb2e7934401ec262",
+      "bytes": 9301
     },
     {
       "path": "generator/src/main/java/com/servpp/generator/openapi/OpenApiGenerator.java",
-      "sha256": "1649ce1426bdbc23706757d4a80e09dbd45649ce68abbe6e05a04406bc372dfa",
-      "bytes": 78514
+      "sha256": "9fdf7d474588717976cc2f9b6d5032c6bbe45e3f00063ac427a3e9bc3ffe224b",
+      "bytes": 97972
     },
     {
       "path": "generator/src/main/java/com/servpp/generator/util/NamedArray.java",
@@ -1325,18 +1230,18 @@
     },
     {
       "path": "generator/src/main/resources/JavaSpring/methodBody.mustache",
-      "sha256": "e9919ebd4ff06e9c9b36338fbca72427ca87de0538522f0452f94aee44c98e4c",
-      "bytes": 1496
+      "sha256": "9678fd2f5e63d62c7bb7450ee9a100e08c7a92e85ef07c1b82a0d2bb021bcbdd",
+      "bytes": 1451
     },
     {
       "path": "generator/src/main/resources/atomicservice.mustache",
-      "sha256": "290dc11079d68338cea15f008e7d527e9839cae5f571c3b2a850e74f60025777",
-      "bytes": 494
+      "sha256": "f1dee61125abda47b61d9309ff5bececab1c41ac11ed20b87c3e07de6d35f50a",
+      "bytes": 518
     },
     {
       "path": "generator/src/main/resources/ddl.mustache",
-      "sha256": "12099010b1c0f75104d6428a34e6c65729a69683663f1e30c62274000cf309cf",
-      "bytes": 1158
+      "sha256": "62866f51cb68d2c88ca98790cfef29dd7be3ec06019d0e2856ba5b1051dcb75d",
+      "bytes": 1249
     },
     {
       "path": "generator/src/main/resources/mustache/mybatis/column.mustache",
@@ -1400,23 +1305,23 @@
     },
     {
       "path": "generator/src/main/resources/rolemapper.mustache",
-      "sha256": "9c6e61ec8780b84ef810d4fdd50ce348cc6eaa7f9daf71abf35a33386dff44e2",
-      "bytes": 1913
+      "sha256": "7b27a5daf85079ab5ac78ba752ce82a5f9f8d5ac8f4ef83bf96f414f43fb0ab6",
+      "bytes": 2519
     },
     {
       "path": "generator/src/main/resources/scenario.mustache",
-      "sha256": "0e21a5c400a59b77c5f836c17717b67156f41acb68056689abc3da4b1667c477",
-      "bytes": 1064
+      "sha256": "eb7dbbf7109a450fbbc51f8722c6ff34cc7b8a996089c6e6192314f4a66fdce1",
+      "bytes": 442
     },
     {
       "path": "generator/src/main/resources/scenarioservice.mustache",
-      "sha256": "2891fd7aaa26cbdfb06abac5e457588f5dbc56cb76f17c3e4df0cb7e8c510347",
-      "bytes": 4840
+      "sha256": "6d40f3e10170650c79a135f0fa35f6010ccbe952c5d03971a23b354f748cfb75",
+      "bytes": 4929
     },
     {
       "path": "generator/src/main/resources/service.mustache",
-      "sha256": "bf6d117195d2411969e5429ad68af8d187306fb7598078278d2aa5d34512ec31",
-      "bytes": 4935
+      "sha256": "ae1493986b50af28bf1d98dba59345512228bdcc94cda53bba9314b15c5233fb",
+      "bytes": 6069
     },
     {
       "path": "generator/src/main/resources/servicesprop.mustache",
@@ -1430,83 +1335,83 @@
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/CrossDomainStorageGenerationTest.java",
-      "sha256": "c352d779d20bffedecd21570b4a66faf1e892fc1986a1403fdf95cfbd4115781",
-      "bytes": 6146
+      "sha256": "a24c2a7b762d09ef46b2e20f125e3501a4d3e0e064e4670d5481dc296fd079ae",
+      "bytes": 6159
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/EntityIdentityGenerationBoundaryTest.java",
-      "sha256": "9ff3327a7c92674c07ef101e56a6028396f286c6b15b0094253cc4dce40c838d",
-      "bytes": 6237
+      "sha256": "dd837356a0e4eb58af8e57479f2af6f6c43eb012ed5624ed6a165e3e5d40ec20",
+      "bytes": 6235
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/GeneratorUtilValidationTest.java",
-      "sha256": "a1afb3995e582d890088a0d47ea1e2ac718f0fd1db9229d45ae870d95e630b27",
-      "bytes": 73495
+      "sha256": "424c4997a1b5a998c6f23266fd791f492a8c7b892b487938d1a1c796ad032d39",
+      "bytes": 72789
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/IndependentRoleContactQueryGenerationTest.java",
-      "sha256": "5949caa0a38edcfbddf691ef95c00bcda006bc9ffaa156ca27159797e1699b5a",
-      "bytes": 3439
+      "sha256": "f752c38cb5f773fa808b597b251927e2bbe589cb1fdc6e6086f12c71b2b7f5f0",
+      "bytes": 3479
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/RolePerformerCallGenerationTest.java",
-      "sha256": "f8ab92d4d521bb2885554f74ae539778c577931613286b722b77b00ee561e105",
-      "bytes": 5591
+      "sha256": "91f0cfbac9f9b49f320f141ccefd532f70191bfe92e3ea29379e3432993e7e7d",
+      "bytes": 5599
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/db/DDLGeneratorTest.java",
-      "sha256": "11fc1ff2f7ab8e1aeeada889cf75ed863b1293ebc6e529a04ab9e60a1aaa39e6",
-      "bytes": 45946
+      "sha256": "7de1fe72520e7db0d4a72a6827fbc154db909d04c0b4c3d71496fabee236f918",
+      "bytes": 45962
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/AppDdlPropertiesGeneratorTest.java",
-      "sha256": "b981ad3d7fb282ea5a0403b668ef782857b54aa347236a19fa7d831078de33d3",
-      "bytes": 6551
+      "sha256": "e9b4bf42e020b74d9e3b54629cb99302109a0e0752f66d4309244850668130ab",
+      "bytes": 6552
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/BusinessCalculationGenerationTest.java",
-      "sha256": "78d164bdaa8ac61476fec868ab79c3beb69587c43db15713c9f0b8f9b3287791",
-      "bytes": 25727
+      "sha256": "4c1454df5ead2d3456636ec7b8268e9450ddae560c3da9f267809c4ec8640bcb",
+      "bytes": 35718
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/EmptyCatchGenerationTest.java",
-      "sha256": "2761fc3d441a3cdc7e80fa6f4529b103432e0acf83dcfe7f15b66c07e61e8e8f",
-      "bytes": 1902
+      "sha256": "8eb2b2e1a5fe511d367ff7ed4f450d968d9161d1b002816da904dff8f857bd73",
+      "bytes": 1895
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/ExampleCatalogGenerationTest.java",
-      "sha256": "6019e5c5ba6a01a41a9cca4eee01520f33ba3e6d77cb8389446f2387222b6c8b",
-      "bytes": 4089
+      "sha256": "7d1ae1e0198e1b161b6cfaccf342b485d7429a326a6eef8d90c8e3429aa2869f",
+      "bytes": 5607
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/NumericPhysicalGenerationTest.java",
-      "sha256": "a0b63d64d69443d9b795d57abe841cf6f300da210422eb8ef2451e3e24e9372f",
-      "bytes": 16365
+      "sha256": "87fa3239bc0530db14563125c45e8aa4548ff1645eb171b2c4c03aba6aba9aa7",
+      "bytes": 17608
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/ParticipantConstructionGenerationTest.java",
-      "sha256": "0d228ae7e670f55b8b1d4c65c283155dd6ed743fe9885332b1c652d36b11a0bf",
-      "bytes": 4220
+      "sha256": "a4fe8394874b2eb37360483cc8b4dddca2c2c03e514cad16a66d46db98ff4f65",
+      "bytes": 3929
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/ParticipantFactsGenerationTest.java",
-      "sha256": "095af0de9a24a199aeeed2b101435f8c6c545f56fadf790933ce92b9f96848d7",
-      "bytes": 5650
+      "sha256": "04a69b029dad5f7e9ca739be450a775d4409d42c5aaae093155fa4958fc2bcb1",
+      "bytes": 5720
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/PersistenceGenerationTest.java",
-      "sha256": "0fba17c0e5db525f67f0e81b236bf2a8ac63652b6db743e6f3ba8fe114d69ce6",
-      "bytes": 6835
+      "sha256": "04465d717f99ce5407e47582daf65a164e3d6f0bc1210a70651dd12544453026",
+      "bytes": 9443
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/PhysicalRuntimePropertiesGeneratorTest.java",
-      "sha256": "d7e0125c7e29c91674480ed3abd2c41218e37a9879107f80fd5baf4f25f313cd",
-      "bytes": 25380
+      "sha256": "e70c6e7bd4ee3a25b29c29e01f63a5e9e5eed17adbc84923dc7fa72b13bb8fc5",
+      "bytes": 22988
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/PropertyTrackingGenerationTest.java",
-      "sha256": "9cef3f96c1b729d60adfac383fa2d2c16efb0193d6029f0d27759965f19a5473",
-      "bytes": 7409
+      "sha256": "3297793e8e56f608cfe4f21131c43817e9068151a9a54a596f78a8a1ce1fc7e4",
+      "bytes": 8194
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/RoleCompositionGenerationTest.java",
@@ -1515,23 +1420,23 @@
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/ScenarioCollectionGenerationTest.java",
-      "sha256": "defa42fd66661bb41fc04c53c67ac8e23434c67a48fa55d4627447832b80a88a",
-      "bytes": 8673
+      "sha256": "85e9d14e095f51ebe711e7319ed184bdef1f5297dcf7a774ac8fc920bf16fb1c",
+      "bytes": 9536
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/ScenarioConditionGenerationTest.java",
-      "sha256": "a71cc3eb4eae74f059eeef2b53bf507f95d80b748b6fa4ea97e5d6fed4ebb4d9",
-      "bytes": 5295
+      "sha256": "5d2b927a25c04ec572f2ee1d297a3eebc28c99add416ba6701f620a247310a44",
+      "bytes": 5790
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/ScenarioFailureGenerationTest.java",
-      "sha256": "526a85bd24f777379e98a09f33466eab0c56555b0c0507cd250a5a9b0d0e9e04",
-      "bytes": 4334
+      "sha256": "3cc6079139fa6156ebf247e7e31918087b847c9df0bda75e10bc44b72704753c",
+      "bytes": 4708
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/ScenarioResultGenerationTest.java",
-      "sha256": "325adb509ed434fb80d85ec18f66b36c08eb02c76dbc5ffbf653e5b4f708fb56",
-      "bytes": 3967
+      "sha256": "974f6d876999956f63131186eeec7c99b9a2cc2ad486d9c839758ff10a88c834",
+      "bytes": 4001
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/SharedParticipantGraphGenerationTest.java",
@@ -1540,33 +1445,33 @@
     },
     {
       "path": "generator/src/test/java/com/servpp/generator/openapi/SystemServicesGenerationTest.java",
-      "sha256": "403d9984f21d0bbb57984263b2ab86c3a55cbf732e28840a7d598044ade288da",
-      "bytes": 10279
+      "sha256": "dc982cb391c65c4a2d753f179eefb38fa366512cd0881ec5d8b57fea77d77f36",
+      "bytes": 9991
     },
     {
       "path": "lang/pom.xml",
-      "sha256": "04c43e31845ae4642e10cdc77965dd0ad694207a47884b4fde84a5b9d2982ab9",
-      "bytes": 3154
+      "sha256": "ce0b1f770c82b88abf68bf6135ed87508f2f06fa8890e81a2296029ff9a683e0",
+      "bytes": 3463
     },
     {
       "path": "lang/src/main/antlr4/com/servpp/lang/antlr/App.g4",
-      "sha256": "4bf8f4371fe512e0c96c0f499d36b55bc26b924936b269170568ebeffa9040e5",
-      "bytes": 15282
+      "sha256": "8f01cb0597c9678976770a3388f59bb1240ef6b2051e53465819105f2c664cb2",
+      "bytes": 26242
     },
     {
       "path": "lang/src/main/antlr4/com/servpp/lang/antlr/Base.g4",
-      "sha256": "16174e4f39472f0aa52c2f58f3b4125b88154a063522ee0ec725d3ebb4381f86",
-      "bytes": 5064
+      "sha256": "5c86dc3f9d3a7c073859a9c72a229f426a821d149b6e21b8d51fa9fc39e51059",
+      "bytes": 6056
     },
     {
       "path": "lang/src/main/antlr4/com/servpp/lang/antlr/JavaExpr.g4",
-      "sha256": "551432201e3686963ea962c9cbd6f4731166bb3445375543c89ee6ab075b5035",
-      "bytes": 1579
+      "sha256": "65c94436fa5ec746dc120dadd7d9bef234bc7db239955b263d259180b131963b",
+      "bytes": 5076
     },
     {
       "path": "lang/src/main/antlr4/com/servpp/lang/antlr/Spp.g4",
-      "sha256": "41264993c4025744a40db2d1529dd307211d233634d6fce9766e90ab878d40cc",
-      "bytes": 5622
+      "sha256": "cc2b9b33ea31f0c370cca50dda5b402a2d6a387f7f7d7822fb9c423cc731c2f0",
+      "bytes": 11238
     },
     {
       "path": "lang/src/main/java/com/servpp/ILogable.java",
@@ -1575,13 +1480,13 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/AntlrCompiler.java",
-      "sha256": "ab52f381ba960bad88b16eb4eb9c0e03c7ca2167c13e75be3ff297be376f272b",
-      "bytes": 2335
+      "sha256": "26ed79784f2ddfa03cc95c7b5de62893b98d4ea76fe61b4d02334ac70eaf4bfd",
+      "bytes": 3163
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/AppCompiler.java",
-      "sha256": "83b0deeb1f6d0b6e156a75acab9c1dbdef2c0b5b652382ce160bc6c0eda43c93",
-      "bytes": 1809
+      "sha256": "cf9a45ac313cf5656404c73131cb3d57d5fec2c3689a1be912f9fe76aa62114a",
+      "bytes": 6112
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/CompilationResources.java",
@@ -1590,8 +1495,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/SppCompiler.java",
-      "sha256": "238a9f299077e42fa576ff4d7a6d40c22b53d91042f027144efca5b4d532dd73",
-      "bytes": 1473
+      "sha256": "17b0b6b8ad81a0320e3a0c16d01ebb7d11de4615f1ecd0d74b639d9c8197faed",
+      "bytes": 9358
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/BaseClassGenerator.java",
@@ -1600,8 +1505,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/BaseHandler.java",
-      "sha256": "0854be287c148435e290a860c59d1e2bff73923c4bd826814d6996108a9543a5",
-      "bytes": 4644
+      "sha256": "283eb2a6c6383ce219a37a2ed369b2ed796e75470aecf1e053160f940425056b",
+      "bytes": 10337
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/CompilationUnitHandler.java",
@@ -1610,13 +1515,13 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/GeneratorErrorListener.java",
-      "sha256": "90eb387af63899682b96da93f107f668a781f68453745a348455dd7a70d9cfd7",
-      "bytes": 1709
+      "sha256": "d8c60e00bd574801d03a56bf081ba2ee6ade18892a48e4b7e53f563427cb4ba6",
+      "bytes": 2470
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IActasHandler.java",
-      "sha256": "270c4b266ee0cb0d921ced948cf7bed638cfdeae28a3935b79bebdaee83a9f49",
-      "bytes": 4006
+      "sha256": "8e03165e0113283030e8a38e704e3b90c5228c3d074714935270743c32fb14b4",
+      "bytes": 4358
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IAntlrParserExecutor.java",
@@ -1625,28 +1530,28 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IAtomicServiceHandler.java",
-      "sha256": "e6ebb3e4facb35ba2fa442a177947405d1a76002f371e2b99c21fbba7f4bc03e",
-      "bytes": 2136
+      "sha256": "52cda46d9f6d44a98fb48b9df2ae2328dc7ee1d2f83bd78b96635bbe998aebc7",
+      "bytes": 2690
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/ICalculationListener.java",
-      "sha256": "0f7199ef9b2ef5d7d4cc41fcc634f20a8ed9b22481a9f8a91f282fde8ffb5e39",
-      "bytes": 5557
+      "sha256": "1262f3f5ccb0f7dda2aa4fefa25a69f3b88a4fc3019df75f74f593cd80474086",
+      "bytes": 9899
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/ICompilationUnitHandler.java",
-      "sha256": "74fa9f64b16de2e6b98b88854edc262d025cd2705f2f4396a319ed2e49b8bf6f",
-      "bytes": 3647
+      "sha256": "6cb661e28f97cd63077f960cb43a45b2e89d9259ceef1852e4e0be5d2e99799f",
+      "bytes": 4156
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IConstance.java",
-      "sha256": "83072b2fabe09580e42e55d76a84c9c45b34fdee49d5a105c1bff1adad7b8d56",
-      "bytes": 1159
+      "sha256": "456a6f0ab11cefea4cc650bc34defeed6c172e0529bc7c64c4b1e5911121ced0",
+      "bytes": 1180
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IEntityBodyHandler.java",
-      "sha256": "5c2065fe1037f8f137a2ccd264ec66bacecf13e5b555f8931210e59ac864dd4d",
-      "bytes": 4008
+      "sha256": "ad198789ffeaa3b0c452b5c4c907f8950013be3bed3a2fe5c25cb7732934841c",
+      "bytes": 4869
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IEntityHandler.java",
@@ -1655,13 +1560,13 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IEnumHandler.java",
-      "sha256": "06df6fa471b0abda76016889d99f489c512367420064bee14a6e063f825c84eb",
-      "bytes": 1448
+      "sha256": "44d258973ba2396ad5f3a328d92ee7fe7ba2ce98bbbee248248755519db16f73",
+      "bytes": 5935
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IFileGenerator.java",
-      "sha256": "9a9077846f8a7ecdaaa722f4230136bed353692a78a06ee37e2e417959385716",
-      "bytes": 3835
+      "sha256": "e21dde12f7b9fd321d1a11d896ad5a140ef891bce1537c7d89888475cd7e63be",
+      "bytes": 3913
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IRoleHandler.java",
@@ -1670,18 +1575,18 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IScenarioHandler.java",
-      "sha256": "9ddc9abd4a84e605b25a6ff828ed880eb6b4230445d7b0d4a0bcd380cd395130",
-      "bytes": 13362
+      "sha256": "a2ee600f29f910cd3597d3dda5962ede718e52a56dadd790b9aecc9674eb9807",
+      "bytes": 15052
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/IServiceDefinitionHandler.java",
-      "sha256": "1b27892a1f8ccfd81707841c4f12e5730e837ba2d35ecca39112d2868512c3f9",
-      "bytes": 2535
+      "sha256": "5b4943deef2e03debead730b8f2274d09a679efa72917f3fb851f2603eb09248",
+      "bytes": 3106
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/ISppErrorLogger.java",
-      "sha256": "29f0b66acfda39f5c6724e6ac5f89b7d829e065f71e040f3f584e05c19211f72",
-      "bytes": 660
+      "sha256": "3a85dfea53e592c4cd40f9db6b179965b5ce1da860f007e12935ce97cd32d716",
+      "bytes": 872
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/NameUtil.java",
@@ -1695,8 +1600,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/SppGeneralHandler.java",
-      "sha256": "22c843632475f0f3ce701ab57ab8adba8c585c240cb6a470c0dde746d5e28a66",
-      "bytes": 648
+      "sha256": "5a31a958528ab230ac8acbc09840eb50328a43200f8f2e56fb0a39516477ea71",
+      "bytes": 1202
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/AppGeneralHandler.java",
@@ -1705,8 +1610,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/BaseHandler.java",
-      "sha256": "77f2994decd34e533144fb1faad358cb1c5ae20f89893784642e2cd876007868",
-      "bytes": 31045
+      "sha256": "bde4e9daeb46c3de497d503780481936506fe7284ba46554c58850efb93fbd29",
+      "bytes": 50956
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/BracketOperation.java",
@@ -1715,8 +1620,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/IAnnotateHandler.java",
-      "sha256": "55fc74ee10ff06120f71fdfdf7a02626ed0da04a26656dc585446675cae5b762",
-      "bytes": 5923
+      "sha256": "652ab81d64ff91ab4f2e7d50afbffce1978b167b50bcf09d86107b2bdfcc4e05",
+      "bytes": 6117
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/IApplicationHandler.java",
@@ -1725,8 +1630,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/IHeaderHandler.java",
-      "sha256": "ff05bd8239ab7cae914b4afccdc95b2f610b1c83b3a04ce17190b40587443a4f",
-      "bytes": 4156
+      "sha256": "9993a7950c9a9c3b7acb9cd212839ea328b9cf1f4bbabea8e599831d5f8ef77e",
+      "bytes": 4144
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/IMapperHandler.java",
@@ -1735,8 +1640,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/IPhyHandler.java",
-      "sha256": "8335d65e264138799cec11504a5a43a95b72fde05986fad9e82076df9be02b1f",
-      "bytes": 13381
+      "sha256": "8103dbcbbdfaf8efc013085afa33a2a3403359bd41da2669c90e07a6aa323d52",
+      "bytes": 14252
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/IPrimaryHandler.java",
@@ -1745,8 +1650,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/IQuantumStoreHandler.java",
-      "sha256": "294ba92ac2df2068f30168769f01aa767a8a8a54f9b0ff9f79d6b7aae99fc680",
-      "bytes": 934
+      "sha256": "a9b67896e73f98d88dd45f788d72ebb7cdfb0188acd8f18e1d7baa4dc8af8a6e",
+      "bytes": 1938
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/IRecursionProcess.java",
@@ -1755,18 +1660,18 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/IScopeHandler.java",
-      "sha256": "4a080c35bf76429ff4ec993813079dca0da63401372a56e4b5b278f667b1b059",
-      "bytes": 108477
+      "sha256": "9528211dc6f2896f59c21d70df2dfcab9f2e289da504e818bd9e7d53daa61e15",
+      "bytes": 129452
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/IServicesHandler.java",
-      "sha256": "02d4f5a124c17764296e2561a74a8c3d82209e0b0c48d7d6400785248dcc7139",
-      "bytes": 8973
+      "sha256": "2e739518ec58a452f7f4c90f7e72e6607f697967092d7b1a9e35a20713cd9c3c",
+      "bytes": 14682
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/ITablesHandler.java",
-      "sha256": "9a8a3ed1a6779dc87f2b2e956147361775ab4915db9e9505399c5cf95e4f5a0e",
-      "bytes": 24703
+      "sha256": "b642dda08e6b5953592e420e507787b81eb3f9cfd24b0b8a71a67464ee2a4d44",
+      "bytes": 26677
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/RequestDuration.java",
@@ -1775,8 +1680,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/RuleBlockHandler.java",
-      "sha256": "18f60a39f8b0d1d3dbcb19e400f4017fc09457c04a0c2efbc2aa029aef3224da",
-      "bytes": 1831
+      "sha256": "3da49922239ff493a13bde146115071d3d1db0bc1baf52fb732b9531da433759",
+      "bytes": 2043
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/app/SemanticException.java",
@@ -1785,13 +1690,13 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/expr/BusinessCalculationCompiler.java",
-      "sha256": "fc7a8019917d5c76090dfda82b4d39f1a1cf71c537f06d3ebae1134454182fe5",
-      "bytes": 12806
+      "sha256": "a0f8ceebeaf8b581dfd9fa41c62ffa3410f79336f0a2b962434648bbbcd065cc",
+      "bytes": 48561
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/general/expr/IJavaExprHandler.java",
-      "sha256": "5ecfb000dec7d18327b30acd577a1ca9f3160785924bf1a5e98242a689380152",
-      "bytes": 9649
+      "sha256": "990f7c230c3eb7711611796be9d4bf201b401a725a03c086716576f697aef534",
+      "bytes": 9811
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/Annotation.java",
@@ -1805,13 +1710,13 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/DeploymentEnvironmentPlanner.java",
-      "sha256": "246284dc23b33ee56c46ac9e82b110ee372ea03d1cd42abf26f052b04a9fc3f6",
-      "bytes": 14949
+      "sha256": "9c65e3b59e724c71f3ce49f2e645254eeebe97804e6537416d3492eee481bbf2",
+      "bytes": 57624
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/DomainDeploymentValidator.java",
-      "sha256": "46035c64a0a50335b18c697f765578747143605625df5a321e132215fea09540",
-      "bytes": 45741
+      "sha256": "815b88382291d995f67c393a3e19ba71cb34f1db9a917689a880ca418468b7ce",
+      "bytes": 49394
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/ErrorContent.java",
@@ -1845,13 +1750,13 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/ParticipantRoleBindings.java",
-      "sha256": "700a78be5227663c5deb8c46850399e38cafd1ff6124c81e85df29f7e9fe5c7b",
-      "bytes": 11020
+      "sha256": "6297d8ec359277060c9416bc086239eb1690fcae6c966c4fcc67fd3253792988",
+      "bytes": 11360
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/QuantumCallBound.java",
-      "sha256": "a243737870c2cd012fc8c8493f0a64883bc8745376701822d0583e95e8efb46d",
-      "bytes": 530
+      "sha256": "05a7eccdb99e98fdd7db9a45da7ceaa208f388b63cf1da165f27f3ee01cdffa5",
+      "bytes": 712
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/QuantumServiceAttribute.java",
@@ -1875,8 +1780,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppClass.java",
-      "sha256": "0500d0e937ddbde4ddfaf2663ffaac9ce14d53154a1ea4e7ea844ac73f010737",
-      "bytes": 6449
+      "sha256": "fd4ae935812e68916319f7543b730a4368325c72e2960eacb3f23a7a83cf45cb",
+      "bytes": 6854
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppCompilationUnit.java",
@@ -1885,33 +1790,33 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppConstant.java",
-      "sha256": "cb6171b6b533e115f39bf9e270bab33aef945af58392f8d01f6f5e4f97f5ac7c",
-      "bytes": 1061
+      "sha256": "1ba1c07316eb6153c34bf4830d6aff0236b8ca534a0a43a8b12229160689cb15",
+      "bytes": 4012
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppDefaultService.java",
-      "sha256": "71d4ae083616707cd4ffb6bc1a29711d3d3c1f9926fa664df46b0d8893e4f2d1",
-      "bytes": 763
+      "sha256": "36d70f176605113d1fa26b9b6a90cfaa80aef5c162b4ec060f3a584549b17172",
+      "bytes": 803
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppDomain.java",
-      "sha256": "603e391ba5a376bed4f025c89dab7a4dc9a9baa441369432f810a72db169c0e0",
-      "bytes": 545137
+      "sha256": "705f0c294fbad9279163c6949c773e8f782a7177d169dfc8c9748909bc748f5e",
+      "bytes": 610667
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppEnum.java",
-      "sha256": "45ddf2822d05cd582ee5cbec8ddf8c5bf720983b368e4dfa1e4a1d1bf863fdbc",
-      "bytes": 471
+      "sha256": "619b052376140cf27c44c6565786caa28a75f5d1390e9d5c613e033265e9d575",
+      "bytes": 2882
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppEnumItem.java",
-      "sha256": "6c8a6eef4cee49ad56aab194dfc888c034b50838b59abf3a29ab4b2d560567a0",
-      "bytes": 417
+      "sha256": "dba2ffd4195f7d0753777c61b40ef6e10d148dda4e1eb0f8643432c57266aa96",
+      "bytes": 1331
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppField.java",
-      "sha256": "571839a70c2e89eb8bf004f33dd02c5f17e0c31f91ceb934d9b2b2e0efe92644",
-      "bytes": 4225
+      "sha256": "2ff0e24ce2ffa1133cb3440c2a480b02e0255528e6d12a8b9c2fea21185fc7ea",
+      "bytes": 5695
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppLocalVar.java",
@@ -1920,13 +1825,13 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppParameter.java",
-      "sha256": "337801f87b2635efc4c33d6404618889baaa7d43f9f269e585f10d447ec95c0e",
-      "bytes": 4943
+      "sha256": "484ca890e701c10246720d85192e75f60aa950f79b3c1e2aa4511a9aec7064a3",
+      "bytes": 7006
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppProject.java",
-      "sha256": "4ba83f69cb82c3f8d205e0e21281a89fef260352be6a6b1bc32c36a0d07037f9",
-      "bytes": 710
+      "sha256": "d02f65ab66bdb51cf8868598db4ea1bb221173db16a9513337a14a451c76e1af",
+      "bytes": 1072
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppRoleField.java",
@@ -1935,23 +1840,23 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppRoleMapper.java",
-      "sha256": "cf92b2bdee9ca2755ec5240b112c687eeb9ec599e505302affd037c16b4c387e",
-      "bytes": 8582
+      "sha256": "c587fb794dc58ca2c407be2e7a0f10b3610850d9dedf5eb1f49f86447e79cc18",
+      "bytes": 18834
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppScenario.java",
-      "sha256": "dc3123f08d51c6be7c02d71e3ffea76a04a1594795bd98c7b95df7c4df2519b8",
-      "bytes": 973
+      "sha256": "bb6fd4114f0edc35c750b9db5902fd69d76c23ee415af71acbad522f1aebbca0",
+      "bytes": 1175
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppService.java",
-      "sha256": "ce4437eab9fabcd5c9ff8facbd1d02f2f6f59a1b1050d83341bda813b2838d62",
-      "bytes": 123120
+      "sha256": "df56f887d4cd2d5ace8e51b01ef85e7bd6f81c41c460de82d152313fe4fb767a",
+      "bytes": 66499
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppServiceCall.java",
-      "sha256": "05ac2de30ce633047e8517329a9b34c5a7944186fc34dd4aefc3971a94f46c00",
-      "bytes": 3646
+      "sha256": "7fdb47681baa9f8a7d58b4f0b14f24a8b92fbd3f03fcd2860ead004cd4d2206a",
+      "bytes": 6912
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/SppVarMaker.java",
@@ -1980,8 +1885,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/UnusedParticipantWarnings.java",
-      "sha256": "da4175f4a3da4ed9f240a9dd09cb12cc9a61224043c24338c5c0f65cd7ba1a26",
-      "bytes": 5762
+      "sha256": "19a5ede9ffea145641444b098e1abc3915909625c33d064b2c062b69e5f02357",
+      "bytes": 6773
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/AnnotationDefine.java",
@@ -2040,8 +1945,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/AppQuantumStore.java",
-      "sha256": "371f83cd420fc63406d708db2c9d30292c27994a172f8115c142ee5c070e20f9",
-      "bytes": 658
+      "sha256": "eee278de14130ef532ffa90098acd4d161cc55dfa0911252f964073828cae527",
+      "bytes": 975
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/AppQuantumStoreAdapter.java",
@@ -2080,8 +1985,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/AppTable.java",
-      "sha256": "5798bca14de7315ad0a49f49b065a507ee5b2b0cbc7876e5868d73ac149fd3a0",
-      "bytes": 3440
+      "sha256": "23b58e15ade06de557119c87f26d4e3c51aa6a1135b42f0bfebbac1070910e3c",
+      "bytes": 4407
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/AppTables.java",
@@ -2145,8 +2050,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/NumericBinding.java",
-      "sha256": "de249fdc48724bfdf3cb1ba410f9e77fa68362e369759bddfc0776dcdab76bf2",
-      "bytes": 3073
+      "sha256": "d309644e43e10ee13de020e55efea1184fb360d88a429cd3340ff996c44185f8",
+      "bytes": 3439
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/ObjectSnapshotRule.java",
@@ -2165,13 +2070,13 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/RepositoryHydrationRule.java",
-      "sha256": "2abe0035af1056706387f97331d02d9a4748a8717f195628f0de6ce7f9e69a64",
-      "bytes": 3748
+      "sha256": "e6d93d4d1669f1ce93dad9bc9dc46fc0385ba3eeb49d5b8741df7bfdcdc2f6c0",
+      "bytes": 6714
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/RuleBlock.java",
-      "sha256": "974d7fbef8213342753d155e127725c4424a49eae080bf472b6138c41ef4ab24",
-      "bytes": 15740
+      "sha256": "85bd356343cf6fce9ce4a4daccae03eafec29d5b0feb5c0f0bf7bfa834908fda",
+      "bytes": 26396
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/SQlType.java",
@@ -2185,8 +2090,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/ScopeItem.java",
-      "sha256": "a184e9c05c53cf73a7cf681a5e1113da6b02399b624a58c0148749c1d00c188a",
-      "bytes": 15013
+      "sha256": "c26e915102ce97a45e457752c829a6490a13346f4563f7f486080946faf8f39f",
+      "bytes": 17085
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/SppExtendField.java",
@@ -2205,8 +2110,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/TechnicalServices.java",
-      "sha256": "089bde56ca643bafce9a9d34ea36fab04087cc48d225fb99ca5ca226fdd9409f",
-      "bytes": 4614
+      "sha256": "4bb167e68ca509c0f8ba2901da2298b4a9601986757e458262f95bff40b07d75",
+      "bytes": 4891
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/ArithmeticExpression.java",
@@ -2220,8 +2125,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/AssignExpression.java",
-      "sha256": "98418883ee3491be4b131c4ed7901b1fbae41e2ad8d96fcee6737465577f1a81",
-      "bytes": 159
+      "sha256": "6b1a5add6b1efe2feb4039c62900c548965ca5f344f2d5f27aefa7b6b8297e61",
+      "bytes": 192
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/AssignOperation.java",
@@ -2235,23 +2140,23 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/BusinessCalculationValidator.java",
-      "sha256": "875944f03992d19055e866cb5dd83e27ce2acf8e5664f8f8f95721ac67674039",
-      "bytes": 31135
+      "sha256": "28cde7660b3f4364d3548c16c8b06815371aee1783e97e871aadfc81124b2070",
+      "bytes": 96215
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/CalculationControl.java",
-      "sha256": "4fc1271e7e02f77e088d6530adc62598d76acc65883144aac23bf0c0267f6bd9",
-      "bytes": 1203
+      "sha256": "e1361c17c5afc96752cf723dc7cbad7731e7fb9dc2350d73ca40c43855940718",
+      "bytes": 2000
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/CalculationFunction.java",
-      "sha256": "57fbcb88db3065e7a6e8453c17cbd2b3cda0de15c6e6217ecc116301a3307eb5",
-      "bytes": 760
+      "sha256": "b373379b027a0b4b3246811496289aaf9a63e2760abd2125d6dcadae26d3f567",
+      "bytes": 1531
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/CalculationReference.java",
-      "sha256": "a7ba083bacf47da205e93be8d7c92a7d3f78af5d46b943026166a2457f2412c8",
-      "bytes": 977
+      "sha256": "1a19322e6705565392ce654bdb85ddd510a5a4e8ca7c154d72ffbc0931b7734d",
+      "bytes": 2757
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/CalculationRule.java",
@@ -2260,8 +2165,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/CalculationServiceCall.java",
-      "sha256": "82bf27eb003fa6901bdc4b79b6daf1daccbcff9f6cea2ed51f7021c96ea4edc9",
-      "bytes": 1056
+      "sha256": "5ad52b302ee6e74d0eff9ddf8f2456a544409ad9710d073c4fe64d8a8b4c6206",
+      "bytes": 1246
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/ConditionalExpression.java",
@@ -2270,8 +2175,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/EnumValue.java",
-      "sha256": "237755ab045173d5b24df4adeb5da9d1e254b23736aef6238d2ef03fb012f0aa",
-      "bytes": 1137
+      "sha256": "83234f8e9b7ac81896270b85cc0022ad359ca7027b5d8cc3c651555f28cc39a3",
+      "bytes": 1290
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/Expression.java",
@@ -2345,13 +2250,13 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/NumericJavaRenderer.java",
-      "sha256": "8878236b33505d9996f65abba5f2bd49e70a1e29446781bd39bf9efacc170ea8",
-      "bytes": 39656
+      "sha256": "b2d21d252c5c2f5262e725fd73dd8d1abf12653754a6b3983ebdc70bef788592",
+      "bytes": 86599
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/OperationExpression.java",
-      "sha256": "e2d9295cec19b58013ae1088a3ec9fc371cf75634557a46d999d8f9d69f4a6b2",
-      "bytes": 1585
+      "sha256": "146cb5895c50d6c57f067a5889b09e7cddf33eefbffdbc9a982d0d1ca86779f6",
+      "bytes": 2879
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/ParticipantConstruction.java",
@@ -2370,8 +2275,8 @@
     },
     {
       "path": "lang/src/main/java/com/servpp/lang/models/app/expr/RequireStatement.java",
-      "sha256": "8fea5ee7218b33b3897338b150fe61a2474a0f377bbdf4493a6cd3086cbb4355",
-      "bytes": 1625
+      "sha256": "5b652e27ebfa2504cf9b39488007b3b8b336da54e9f2cf76396bf4d4b9cc5ace",
+      "bytes": 2556
     },
     {
       "path": "lang/src/main/resources/Java.g4",
@@ -2385,23 +2290,23 @@
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/AppSemanticsTest.java",
-      "sha256": "612bc39f7990b91a910e63b47c2874600e8777ce258c2663e227f66445a463d2",
-      "bytes": 708182
+      "sha256": "50586313d0ee99fbbfe2ae4180619b7c6299a2cdfdbf25b91fcc6c6c8901ae77",
+      "bytes": 723451
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/AutomaticUpdateSchedulingTest.java",
-      "sha256": "72dc176ef9894e4d2967cf074d2f4effecdd019bace68dc2a97238a32b568a67",
-      "bytes": 3556
+      "sha256": "693784db72f7052f66a170c05f8db345e9be335542605ce9401b5deaf23221ec",
+      "bytes": 3612
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/BusinessCalculationSemanticsTest.java",
-      "sha256": "8f4efcc41685c6798a7955f0af06585d38fdc6212af7a6a47b67eb5161d21473",
-      "bytes": 13790
+      "sha256": "f3a171deb819010eeb1744ffe8439bc3a9239a0756756e2f7a11a79df1a02ad5",
+      "bytes": 33492
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/BusinessIdempotencyDeclarationTest.java",
-      "sha256": "feebd0b129c469e6d5b0ea8828243fdc164845b1d9065377cde209e34debc398",
-      "bytes": 1825
+      "sha256": "9743413f30bcde62bcbfbc3059ea3b7c456ec6856a1afff1894cb41997ee769b",
+      "bytes": 1811
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/CompilationResourcesTest.java",
@@ -2410,63 +2315,63 @@
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/DeclaredTransactionModeTest.java",
-      "sha256": "97c2aee3fcdfff64339517c48820bc9630b5ba3d1c461b5127954f9617d567ee",
-      "bytes": 6271
+      "sha256": "0ad9af0013c32bd9639f36c76b11b14991eba7c24e2a5fc8f89df79854e60a81",
+      "bytes": 9554
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/DefaultLocalBindingTest.java",
-      "sha256": "c9d3b30f19cf1cfddf1c91be0ee8fa9a438d0d85e536e1ff96c144c0e9b2b6bd",
-      "bytes": 2989
+      "sha256": "c30eb8d2da9f47b93c02a30286009db6ce466d3b73606bd982806ec6d8d6db22",
+      "bytes": 3698
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ExampleDeclarationTest.java",
-      "sha256": "a24b005ca49afba873b7a5c7840b50e57e7b3459643127889f39ce55af7cff98",
-      "bytes": 6768
+      "sha256": "238dcfce0a611a4614d2b5f84451d9dbf6873bdb613614f12f8c130da463441c",
+      "bytes": 6754
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ForwardAtomicServiceTest.java",
-      "sha256": "547c617828077f55f48cb3724692299b3b7c44a81a8d9e820565f3bf805b083b",
-      "bytes": 1640
+      "sha256": "6688501d29f91a97ca308787ceffb1bdf9bbe432ff5317e03ffb360b8695b74e",
+      "bytes": 1633
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ImplicitParticipantCrudTest.java",
-      "sha256": "a27898c8ee2a80ab8a1b27c69df47634175ae460b6097036e483110e299cde18",
-      "bytes": 12920
+      "sha256": "809bc9c3f09a05e827e1573ac043f6691cacf341be8fffdb488eeb3bc132ddf0",
+      "bytes": 12850
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/OptionalRepositoryQuerySemanticsTest.java",
-      "sha256": "2231201a71cf7503485ce72287ba67eb02b75e2345d5c8ba45aa78f183fd9385",
-      "bytes": 3982
+      "sha256": "bd158ac72dbeae9d5ce3c9a74d1a9a14afefa517ccd23de019f9b65fa0e2d4bc",
+      "bytes": 3622
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ParticipantAppendTest.java",
-      "sha256": "84a8954d22a41521e3a1649b4582543b4f077204dc9062edc35b40aea13e3203",
-      "bytes": 1253
+      "sha256": "bfe902777903dea44dec0ae2389cf179cfa5d9ae4a20293ca563cc72b14ac4ab",
+      "bytes": 1665
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ParticipantConstructionTest.java",
-      "sha256": "11fffbd8543cd7fa59a486ed19e2d23bf915a51fce2fb8a6be4586442af44d3b",
-      "bytes": 2756
+      "sha256": "7a1f4f65cd3a7a5f35325f620c4de703952a5270916fbd3b5ccde2b4ac01b77b",
+      "bytes": 2798
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ParticipantCopySemanticsTest.java",
-      "sha256": "88360a68681a82485c5c390de5a1ce4e60eb4eb67f6f6085a63536d889cb10b0",
-      "bytes": 1543
+      "sha256": "2559ffcf579aa8836942cfd026316abce85fe15cc052bb6db1dd594fce784376",
+      "bytes": 1830
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ParticipantQueryBindingTest.java",
-      "sha256": "42d7b5ba50f9fbbb5549b7d7652aba415d17a17077d2dec8fbcca18cd1bc279b",
-      "bytes": 12772
+      "sha256": "d12481705b0793dc2300b597b145b2c6988d6c338ee01688187c16b41b93cce8",
+      "bytes": 12774
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/PersistenceDeclarationTest.java",
-      "sha256": "dddda68a6f5a1ea381a3b1371985e95bd09e9275a94fb539ac0fd54e0dc01843",
-      "bytes": 4731
+      "sha256": "f8ef0436294970164bc7e24b5652f85eee4112b8d49e37b0ce22842b71138c0b",
+      "bytes": 5833
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/PhysicalProfilesTest.java",
-      "sha256": "725434534addd6212244aec5a9d5fc4145e3520ec1e86f8865a244df7d86db52",
-      "bytes": 812
+      "sha256": "de1208bdb03041d343c884fb03bb3fa4688acfa6b669f8583d044233e7158431",
+      "bytes": 2338
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/PropertyTrackingPolicyTest.java",
@@ -2475,38 +2380,38 @@
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/RequestPolicyDeclarationTest.java",
-      "sha256": "229c036ecc1a8eb47802c36d07f56e5ff085844f3530baa97eab9cad92e2b66b",
-      "bytes": 5133
+      "sha256": "f7ad88b32d6931cccd7466df04b54fa666f0824ad5568f8ada38c1fe1be1b652",
+      "bytes": 5126
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/RoleCompositionTest.java",
-      "sha256": "3e4c9b791da92a85ade0c7f0fe121ddcab994e74368c85f4462596dbff4e8b57",
+      "sha256": "e894193d48fdcdcf152f51860cb0bcbbace75789f7672599e7fd0f6b93556ba1",
       "bytes": 8458
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/RoleMappedStorageTest.java",
-      "sha256": "0057eff8449042c73b1ddd157f59d27c3d3c90d67b4d42c325811681dc015e24",
-      "bytes": 4222
+      "sha256": "00eb02edb1f766f87497be054f2b6fcda4216180958488e90ebdb9583004c191",
+      "bytes": 4224
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ScenarioCompensationSemanticsTest.java",
-      "sha256": "f14f8027f6e601d7410160861e7da5545c203d6f379662bc17d969dbb5450f6f",
-      "bytes": 4576
+      "sha256": "4ca16a5b0c7ad6893ce52b226441f96b57a439f2a9bcecc59ae99779869b135e",
+      "bytes": 4522
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ScenarioConditionTest.java",
-      "sha256": "d2617427f41baaeaa7a48c40dd5263871bcbb84a5c2a2e60e32878c18a13dee6",
-      "bytes": 3718
+      "sha256": "d6a0b3e6f75ec9d6f3c49dbcbdba57aa68d0f24f96894ad2638a7c1b22af9cdf",
+      "bytes": 3684
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ScenarioFailureSemanticsTest.java",
-      "sha256": "e89004ba19f09ddedd6e5bb77f70db4ee4a581f36d043113b15e9f12a19b3ff7",
-      "bytes": 2480
+      "sha256": "92af51999c32a008f96742d1cd4786806dcd33d77722ede4b5d20f38067a1889",
+      "bytes": 7078
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/ScenarioResultBindingTest.java",
-      "sha256": "3d72c97f75b6e14640ba7282e506cf88cf854c7828eeea7771db53be540c0306",
-      "bytes": 2202
+      "sha256": "d2b0ecf19b33a3ead2b62c324b24e15f215cd370bbb3fb9cefc7602e62930200",
+      "bytes": 2203
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/SystemServicesPolicyTest.java",
@@ -2515,23 +2420,23 @@
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/TechnicalServicesTest.java",
-      "sha256": "994742e49e4a583b209ddc85f293bf5b599839f9d75fecb1e8e4f33c583bd480",
-      "bytes": 5420
+      "sha256": "3f32756011c92a706d7ea340d340522c2a9ba15324659a01476b53bd40d70d45",
+      "bytes": 5886
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/TransactionFailureHandlingTest.java",
-      "sha256": "fea3b05a5ff2fb2da5c01964b0d84dde238bc662505602e8a15932efe4e92ff9",
-      "bytes": 4827
+      "sha256": "0271abe521630ad9acee9865a26a119eeae0e9c2ff5fcf9319b777f419a53563",
+      "bytes": 4820
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/TransactionStorageV1Test.java",
-      "sha256": "5a26ec47a9270eac831a75235eceaade99048ace628ac21aaa5d0b273f22fd96",
-      "bytes": 5905
+      "sha256": "f1f8dbf6c38c92b68d01a8a126b89b09f767412d0d68ebd3689c2b8b61cc6834",
+      "bytes": 7642
     },
     {
       "path": "lang/src/test/java/com/servpp/lang/WebDeclarationTest.java",
-      "sha256": "23d24474374f669f85494b5cdcd920b658fb064d60e87dde5a3d15e3bc968385",
-      "bytes": 1308
+      "sha256": "0ff3ecb414c81eebd67192bf8f66785d1a5d78adc9e6db5cb9d8177c7f7a12a8",
+      "bytes": 1301
     },
     {
       "path": "lang/src/test/resources/app-semantics/invoice/invoice.app",
@@ -2540,8 +2445,8 @@
     },
     {
       "path": "lang/src/test/resources/app-semantics/invoice/invoice.spp",
-      "sha256": "58fd5fe3cb5a79ac288d7150172a4888621a81fc2850054749c9f7b7a6022efe",
-      "bytes": 1550
+      "sha256": "c1bc2ca81b6fa9eb78b6b982dec028edab8c421aec44117de5a6ec68859fb4ba",
+      "bytes": 1472
     },
     {
       "path": "licenses/ANTLR-Java-BSD.txt",
@@ -2555,23 +2460,23 @@
     },
     {
       "path": "pom.xml",
-      "sha256": "2722bc3b9e5159e37177c8adf6179f3385e848763caef811888211e976d4fb4b",
-      "bytes": 2520
+      "sha256": "1df6e3645d9069ff6b0706d852f7abd72ffb3bb5906fdf2b85e68da997dfaa1e",
+      "bytes": 4290
     },
     {
       "path": "sdk-tools/basic-cli/pom.xml",
-      "sha256": "7cb1a5df6b1182b65f20fe150c1f872b057c933b54a619649043ebf7c1b49c15",
-      "bytes": 1888
+      "sha256": "9b311fcb806e34196b8f84e90fb68483654de13d9d97a4cb364eb99a6f08d662",
+      "bytes": 3632
     },
     {
       "path": "sdk-tools/basic-cli/src/main/java/com/servpp/sdk/basic/BasicCompilerWorker.java",
-      "sha256": "4e0c86f6e84843f5fc842dcc35270b88c6c9a256724055c8469526957fe8a212",
-      "bytes": 5014
+      "sha256": "9d77f92bff8a16e01e8a92f1ac9501984584d7007c290aeb96cd6c484577e18d",
+      "bytes": 8221
     },
     {
       "path": "sdk-tools/basic-cli/src/main/java/com/servpp/sdk/basic/Main.java",
-      "sha256": "9947c9807543af929cc64285f5ada4a81574d2678fec7e8489664164a1df2283",
-      "bytes": 3490
+      "sha256": "17d35b299e2bd4984132c1eb868516590f81b1271244e554d5d7f26937e49f51",
+      "bytes": 9140
     },
     {
       "path": "sdk-tools/basic-cli/src/main/resources/spp-edition.json",
@@ -2580,12 +2485,12 @@
     },
     {
       "path": "sdk-tools/basic-cli/src/test/java/com/servpp/sdk/basic/BasicCompilerTest.java",
-      "sha256": "de93af9d99044ee0e60b459f1576a1fe2f4ace94031c2268faf8c81f7d1cfd8b",
-      "bytes": 3261
+      "sha256": "daebdb892f76b1433b6192f301751fdf0bced1c4bcd3cbf8beea96b1b69d8a97",
+      "bytes": 26430
     },
     {
       "path": "sdk-tools/compiler/pom.xml",
-      "sha256": "2e0a2424a1c8c91d775b8ac3828923c0a4730e17a4e93412a2b37578c839c70b",
+      "sha256": "77106690fb9a1b5f5774560abeea99fb466ba768dab3df12ef91f602cffbb829",
       "bytes": 1086
     },
     {
@@ -2595,8 +2500,8 @@
     },
     {
       "path": "sdk-tools/compiler/src/main/java/com/servpp/sdk/LocalCompiler.java",
-      "sha256": "c4b2727d6fec7916894722fdc6ef2a6a7bd55c0de69d04b8e952a77edad01f34",
-      "bytes": 10246
+      "sha256": "40e96db0d6c21076d74898529f4c94114bbf5c64a95c58a60efac3b2d9b76512",
+      "bytes": 12242
     },
     {
       "path": "sdk-tools/compiler/src/main/java/com/servpp/sdk/SourceSnapshot.java",
@@ -2605,22 +2510,22 @@
     },
     {
       "path": "sdk-tools/java-project/pom.xml",
-      "sha256": "bf1637b1d089087106acd50b94408db322f6e9983c5acb89b50ccc836289e4c7",
+      "sha256": "d7f99de1cd6bbce0bd99cb04f48c8ff941f52d2581b1ccd1987c3563b657b2a0",
       "bytes": 1033
     },
     {
       "path": "sdk-tools/java-project/src/main/java/com/servpp/sdk/JavaProjectWriter.java",
-      "sha256": "4ae10493e3f45c11a35069f02d6041945600267d1e174539adbac9f84ecff937",
-      "bytes": 8382
+      "sha256": "a85e1f1e5bfc76e8aa1eda147e57897b14c27627ac9657377d63a5d284516ecb",
+      "bytes": 9635
     },
     {
       "path": "sdk-tools/java-project/src/test/java/com/servpp/sdk/JavaProjectWriterTest.java",
-      "sha256": "126fc65c34c9933b58052a1864706abca8dcb36e3445f20cb16a1986af2ab779",
-      "bytes": 5941
+      "sha256": "760b6af056b5dd6536a383a296dd8450b53cca10ec77c4ec339d1d98ff974cd4",
+      "bytes": 6517
     },
     {
       "path": "sdk-tools/language-server/pom.xml",
-      "sha256": "258afa32d0710984d47f4c4b9827893115dcd4372449bdd5b468f76a0fe0296f",
+      "sha256": "187223b099f06a5cf2f4437717062a67d968ce914bb7b4cb89edcc59aa1363c2",
       "bytes": 2188
     },
     {
@@ -2640,13 +2545,13 @@
     },
     {
       "path": "sdk-tools/language-server/src/main/java/com/servpp/sdk/editor/EditorServer.java",
-      "sha256": "7c26238e5e1160b6ddf33d5795722b174e347d6f9e0323b8ba76af59c912862d",
-      "bytes": 13796
+      "sha256": "c35fe59edfae677dfa5bf10b4adf06498aa192508bdc450cfe7d1179e9a0f2ed",
+      "bytes": 14351
     },
     {
       "path": "sdk-tools/language-server/src/main/java/com/servpp/sdk/editor/ProjectAnalysis.java",
-      "sha256": "5b7ae0658a1b63811d30254b23901e63aefc98bee3602552630f27a00b010ead",
-      "bytes": 21447
+      "sha256": "e82851c9e929daae4f2c54aedaaa7d05955f197e764e7ff7e06914646b4ed25f",
+      "bytes": 24618
     },
     {
       "path": "sdk-tools/language-server/src/main/java/com/servpp/sdk/editor/SourceDocument.java",
@@ -2660,8 +2565,8 @@
     },
     {
       "path": "sdk-tools/language-server/src/main/java/com/servpp/sdk/editor/WorkspaceIndex.java",
-      "sha256": "2c8d9a3b19bd4f89cb27df329092db1ed3e21b93ce99c17471f1161ea8f40ec2",
-      "bytes": 9140
+      "sha256": "0044dc7e960b96d9c73aebf1129b4c75b50ba3bca5dfa2f6efab97c43996d786",
+      "bytes": 9270
     },
     {
       "path": "sdk-tools/language-server/src/test/java/com/servpp/sdk/editor/BoundedLspInputTest.java",
@@ -2670,28 +2575,28 @@
     },
     {
       "path": "sdk-tools/language-server/src/test/java/com/servpp/sdk/editor/DocumentAnalysisTest.java",
-      "sha256": "b10b44b2cdfa3cefb58f6179929b40404d496debb06eedcd765aad0b736a6d8e",
-      "bytes": 6421
+      "sha256": "dcc3543e6bd346d64cce035fb6561d83a7dd3a505b56a439a176f827171753e2",
+      "bytes": 6414
     },
     {
       "path": "sdk-tools/language-server/src/test/java/com/servpp/sdk/editor/EditorBenchmark.java",
-      "sha256": "57fdf886963a061130668b587cf58688c49ab5f853dbd875040a32e26977eb47",
-      "bytes": 5784
+      "sha256": "1a4534fe402b574bec87cf3d9fbcbcfbb236483e5b90b32d475997908c06e522",
+      "bytes": 5777
     },
     {
       "path": "sdk-tools/language-server/src/test/java/com/servpp/sdk/editor/EditorServerTest.java",
-      "sha256": "2e07f79a5378a8cf2f47b37d5a7b0b501e69b961a2149058c9c46cb7cf4ce79d",
-      "bytes": 7316
+      "sha256": "2ad1d967b3148b59955c69ec68449a08eb56687a4e335a3a82be4e2dc79c5012",
+      "bytes": 7302
     },
     {
       "path": "sdk-tools/language-server/src/test/java/com/servpp/sdk/editor/ProjectAnalysisTest.java",
-      "sha256": "c4f06cc7192d1b1e9ba4988fbb66f19122e1aa118199690a8ffaca625b999ccb",
-      "bytes": 15336
+      "sha256": "611187a5dd40271c9f503a5965fff56b36090981fcc3d253b37c0d8f6bd51960",
+      "bytes": 15310
     },
     {
       "path": "sdk-tools/language-server/src/test/java/com/servpp/sdk/editor/SourceDocumentTest.java",
-      "sha256": "ea0902bd9ec01be92d14a1e75ae79fb6bbfac676d3a57b8a0a5e86240ae34f49",
-      "bytes": 4025
+      "sha256": "665e7c9cb7f3e07de668d8ca9ec157f2de57b106988ead058b7a3f6976fe18f0",
+      "bytes": 4029
     },
     {
       "path": "sdk-tools/language-server/src/test/java/com/servpp/sdk/editor/WorkspaceIndexTest.java",
@@ -2700,13 +2605,13 @@
     },
     {
       "path": "sdk-tools/release/test-basic-vsix-integrity.mjs",
-      "sha256": "689b4a6f0932c3590b25514c9974c1e4a9a0d17bf61fcfcfeb2e75a42cbc785b",
-      "bytes": 1927
+      "sha256": "5ec38f6bbbaa3aab461f8a4c4f8780c1058b94c403d7b1b954d34da1f4b8e8d3",
+      "bytes": 3890
     },
     {
       "path": "sdk-tools/release/verify-vsix.mjs",
-      "sha256": "5ee897ac913c58a9d7052b3be82335e81c589b32d8439432703b0d94bcba47a3",
-      "bytes": 3502
+      "sha256": "92a3e22937e4f2edea8d69098025616b496f0b88d2c6d8d3ed0020b928bf5652",
+      "bytes": 3642
     },
     {
       "path": "sdk-tools/release/vsix-integrity.mjs",
@@ -2715,13 +2620,13 @@
     },
     {
       "path": "sdk-tools/samples/custom-services/README.md",
-      "sha256": "8ed09028d47b62c4679313196bc09a076b660543751c9031ce2f9b11bfd8a37b",
-      "bytes": 1804
+      "sha256": "b9b4b7e88a7ae7275ad8a01e54654bcc93e5c959541d4d1ea3112663c316abb8",
+      "bytes": 2005
     },
     {
       "path": "sdk-tools/samples/custom-services/pom.xml",
-      "sha256": "1891b395a955c5a3be21ea6182ff1ccad3700152891d951534e0e9f0e049a7d5",
-      "bytes": 4133
+      "sha256": "eb6e041e8205e84ad06fda3ccc16a5c079041ed42e59e65df2d6a9975e2d715b",
+      "bytes": 6441
     },
     {
       "path": "sdk-tools/samples/custom-services/src/main/java/example/technical/CallCounter.java",
@@ -2730,28 +2635,28 @@
     },
     {
       "path": "sdk-tools/samples/custom-services/src/main/spp/ledger.app",
-      "sha256": "02fbe2399af4c2fb190c00721c70c0459635e1f3caea9925cae6376e3d796570",
-      "bytes": 591
+      "sha256": "226602be5fbcc05ada0335acb7d67c11db0a3d63683eb1c20b42a79b17ec7174",
+      "bytes": 725
     },
     {
       "path": "sdk-tools/samples/custom-services/src/main/spp/ledger.phy",
-      "sha256": "fa9650af47db9e6c73b15231257c9c3d1ae22a86268661c47be2a25afdf557d8",
-      "bytes": 833
+      "sha256": "c1d99b8705678116a463c46904ae2cbb8ff42d32df8ed2671e3ade52d06c2f89",
+      "bytes": 1353
     },
     {
       "path": "sdk-tools/samples/custom-services/src/main/spp/ledger.spp",
-      "sha256": "400189ce677e1cd863bae84a7af3b5285727c8d8d8b0869c287506a441bf8ef8",
-      "bytes": 696
+      "sha256": "1f10fab7a0b833cb8ec44b8760479cb2d09570b4fc573ffd1868a7730cf8de0a",
+      "bytes": 1033
     },
     {
       "path": "sdk-tools/samples/custom-services/src/test/java/example/technical/BasicPersistenceTest.java",
-      "sha256": "6619f4a784a871568e72092e7cbbefdb5db079d756e9b10e2d273c41d6f02675",
-      "bytes": 5709
+      "sha256": "b95bcf5486b2c468ee25c4c80a377718aba3e11fa2824ef11300b44a304d919d",
+      "bytes": 7331
     },
     {
       "path": "sdk-tools/samples/custom-services/src/test/java/example/technical/CustomServiceTest.java",
-      "sha256": "3f4f80abadd7f262c2da363f8e6405aa4aaec4dfdd5fa44b61aafe396caf8f65",
-      "bytes": 1596
+      "sha256": "f98f681659c20cb10b80b43b0380b6e4b143ca1e49240d46559603777510c283",
+      "bytes": 1739
     },
     {
       "path": "sdk-tools/vscode/.vscodeignore",
@@ -2770,13 +2675,13 @@
     },
     {
       "path": "sdk-tools/vscode/README.basic.md",
-      "sha256": "8a613d83b596e48589a8ce0cf7288d9cc230af2741ce1a48da6ea7a0b5deeba7",
+      "sha256": "96a0c702864ca1d37b0fb64379e6135087efdb10aa5bdf0fd954114221fe0caf",
       "bytes": 1524
     },
     {
       "path": "sdk-tools/vscode/README.md",
-      "sha256": "8a613d83b596e48589a8ce0cf7288d9cc230af2741ce1a48da6ea7a0b5deeba7",
-      "bytes": 1524
+      "sha256": "f638038dbff74fe0cc5f527c7f1db62e0f20fa94c15db6100c603b7b929b6e89",
+      "bytes": 3305
     },
     {
       "path": "sdk-tools/vscode/language-configuration.json",
@@ -2785,13 +2690,13 @@
     },
     {
       "path": "sdk-tools/vscode/package-lock.json",
-      "sha256": "e359df55784c5d7abb4c987eef4438cd0b8e37d4ca4da8706347585646bffe71",
+      "sha256": "e85dd9593eefb280c5da32bd1816b059785abca169406822aa91ad9be926daa1",
       "bytes": 18590
     },
     {
       "path": "sdk-tools/vscode/package.json",
-      "sha256": "a76cac9347caea579e5db6038b5253169940165de5dd4328b5e751f3d2a30e23",
-      "bytes": 4412
+      "sha256": "c56073ae450aa0aad7486abdbc6f18538b549a309731f2cbd7026233dfadd5c5",
+      "bytes": 5917
     },
     {
       "path": "sdk-tools/vscode/snippets/spp.json",
@@ -2800,13 +2705,13 @@
     },
     {
       "path": "sdk-tools/vscode/src/extension.js",
-      "sha256": "09de860acb0de0550dd320cc70db6f0ef2f3fbb22ec6a20a7d3cf00848e91b37",
-      "bytes": 11508
+      "sha256": "f1812afb385f2f6b8fc02df58b4c469717a2ae48838a5da184920d280292331a",
+      "bytes": 12030
     },
     {
       "path": "sdk-tools/vscode/src/language-client.js",
-      "sha256": "5f3102f1bf4412635d2c974b0c0a7401297c5917884cd80fdd6c32f9d994f1b9",
-      "bytes": 9359
+      "sha256": "1684f770964578c4887f47a40ee9119340426a30d3f4d0fbe3ad6a902f64224f",
+      "bytes": 9358
     },
     {
       "path": "sdk-tools/vscode/src/language-runtime.js",
@@ -2815,13 +2720,13 @@
     },
     {
       "path": "sdk-tools/vscode/src/runner.js",
-      "sha256": "759bc6cd9031aeb893ef15dd563b352ae1b5f522a36900c0446508ae491a14b7",
-      "bytes": 5846
+      "sha256": "806425864c77dc81eba4ad8fc3abb3884bc44a29003ad9ad16769b940142df57",
+      "bytes": 6069
     },
     {
       "path": "sdk-tools/vscode/syntaxes/spp.tmLanguage.json",
-      "sha256": "200fca52b000b551b3c9266bc62d64fccce457c7effbe164d314aa1a5a5f7990",
-      "bytes": 5013
+      "sha256": "a4a0071a88d75f870dc350cc8f011c7536171dd56c45daff6377d8b53a44711d",
+      "bytes": 5768
     },
     {
       "path": "sdk-tools/vscode/test/cli-integration.js",
@@ -2835,13 +2740,13 @@
     },
     {
       "path": "sdk-tools/vscode/test/extension.test.js",
-      "sha256": "8ace73bf4c71977f1e382898761bae77e24c97dae55b40b0a02b4f1696fc5894",
-      "bytes": 11741
+      "sha256": "1464424ddd1abf1c54424cb1e3c96315fb70cab42a227449167ddac58dd85944",
+      "bytes": 12688
     },
     {
       "path": "sdk-tools/vscode/test/grammar.test.js",
-      "sha256": "19c340765c2445ec928cab31e2a85e73dd8e7941cc0d0ad3fb58ef16ecaa7da8",
-      "bytes": 5118
+      "sha256": "f49ace3a226c058ed4b90bbdb074653e834b91b567dcbf428fc7552347eedaac",
+      "bytes": 5554
     },
     {
       "path": "sdk-tools/vscode/test/host-suite.js",
@@ -2855,8 +2760,8 @@
     },
     {
       "path": "sdk-tools/vscode/test/package.test.js",
-      "sha256": "8442d5995eb34af0925dd1770b9f3e55ea0af40b82b3d67c669e6fe1bad7bd10",
-      "bytes": 8985
+      "sha256": "2e6abcc6093c4ddac3e24de5c0594eac48efa1aadcf6be41eecce4addec134bc",
+      "bytes": 10903
     },
     {
       "path": "sdk-tools/vscode/test/runner.test.js",
@@ -2870,8 +2775,8 @@
     },
     {
       "path": "sdk-tools/vscode/tools/package-vsix.js",
-      "sha256": "e4f62717365ea10ae02f31e9d46361c369df20be79a82b128dc8103e7a0fdc24",
-      "bytes": 10432
+      "sha256": "58eace932480fe12a5fafd8628771ff08cd11ab3b8312a312d27abad45a37d5a",
+      "bytes": 11470
     },
     {
       "path": "sdk-tools/vscode/tools/test-host.js",
@@ -2895,13 +2800,13 @@
     },
     {
       "path": "vendor/antlrmustache/README.md",
-      "sha256": "f084afd8350e6f34a63b06c9349eb5f19a3cf748148c5e1455c2b9a554fcd887",
-      "bytes": 11645
+      "sha256": "c1a7505862bd58de392714ba8224bb5697955c9883859c036a0386f322283daf",
+      "bytes": 11643
     },
     {
       "path": "vendor/antlrmustache/README.zh-CN.md",
-      "sha256": "bd2b63931b94f371c193081555ea8b3cdd7bf807e33430da418204883a35ffcb",
-      "bytes": 10940
+      "sha256": "b7bea6ede1bbfae5aa1f2d87dad6fceb69b9a074be73f4f071883204a5d17455",
+      "bytes": 10938
     },
     {
       "path": "vendor/antlrmustache/SPP-INTEGRATION.md",
@@ -2910,8 +2815,8 @@
     },
     {
       "path": "vendor/antlrmustache/multiexpr/pom.xml",
-      "sha256": "84a59def0aed4fbcd76468efed9933e51e1fe30ddbaefd8e1357982401bd4ced",
-      "bytes": 2999
+      "sha256": "74e13a05911fcdcc01d3b3ebc81c4b3b97cb04075d83313aba187f31a174999d",
+      "bytes": 2911
     },
     {
       "path": "vendor/antlrmustache/multiexpr/src/main/antlr4/com/servpp/multiexpr/antlr/MultiExpr.g4",
@@ -2985,8 +2890,8 @@
     },
     {
       "path": "vendor/antlrmustache/mustache/pom.xml",
-      "sha256": "68e9cde4e5b4ea160de1349cbb55ba1bfda5b23588e5728bfad01435f172dc49",
-      "bytes": 3677
+      "sha256": "9b0d690e6599e12c9788a9d56ff1e67916831a65873f1e03a5a5994cfd525359",
+      "bytes": 3589
     },
     {
       "path": "vendor/antlrmustache/mustache/src/main/antlr4/com/servpp/mustache/antlr/Mustache.g4",
@@ -3125,8 +3030,8 @@
     },
     {
       "path": "vendor/antlrmustache/pom.xml",
-      "sha256": "3e1046350dc4d71cdd4fbb5b65f29865b34c8b1d44e93878b6634292ad1b685d",
-      "bytes": 1402
+      "sha256": "30c692f0846e171d4bcd2aa327cc0d92e1a2d31d3218f24d2c143d89c79180e6",
+      "bytes": 2269
     }
   ]
 }
