@@ -180,6 +180,39 @@ public class OpexV011RuntimeTest {
         return HostedPushJava.generate(domain, "OrderBook", group).java();
     }
 
+    /**
+     * NGR LocalTx: the order scenarios call the hosted-push updates on a LocalTx block (their $body hands a bound call
+     * to QService and registers no argument restore), and the check-only openMarket block runs on a LocalTx too.
+     */
+    @Test public void hostedPushAndCheckOnlyBlocksRunOnLocalTx() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = copyFixture(root);
+        Path out = root.resolve("java");
+        GeneratorUtil.execute(source.toFile(), root.resolve("yaml").toFile(), out.toFile(), "generated", null, project -> { });
+        for (String scenario : List.of("SubmitBuy", "SubmitSell", "SubmitCancel", "OpenMarket")) {
+            String java = Files.readString(generated(out, "Simple" + scenario + ".java"));
+            assertFalse(scenario, java.contains("ScenarioTx"));
+            assertTrue(scenario, java.contains("com.servpp.service.ngr.LocalBlocks.localBlock("));
+        }
+        String submitBuy = Files.readString(generated(out, "SimpleSubmitBuy.java"));
+        assertTrue(submitBuy, submitBuy.contains("ScheduledServices.managedCall(recordBuy, () -> { "));
+        assertTrue(submitBuy, submitBuy.contains("recordBuy.$body($sppTx"));
+        assertTrue(submitBuy, submitBuy.contains("LocalBlocks.schedules(recordBuy, new Object[]{"));
+        for (String update : List.of("SimpleRecordBuy.java", "SimpleRecordSell.java", "SimpleCancelOrder.java", "SimpleReconcile.java")) {
+            String java = Files.readString(generated(out, update));
+            assertTrue(update, java.contains("public void $body(com.servpp.service.ngr.LocalTx $sppTx"));
+            assertTrue(update, java.contains("com.servpp.service.transaction.HostedPushBinding.invoke("));
+            assertFalse(update, java.contains("ArgumentRestore"));
+        }
+    }
+
+    private static Path generated(Path root, String file) throws Exception {
+        try (var files = Files.walk(root)) {
+            return files.filter(path -> path.getFileName().toString().equals(file)).findFirst()
+                    .orElseThrow(() -> new AssertionError("not generated: " + file));
+        }
+    }
+
     private Path copyFixture(Path root) throws Exception {
         Path source = Files.createDirectory(root.resolve("source"));
         for (String filename : List.of("opexv11.spp", "opexv11.app", "opexv11.phy")) {
