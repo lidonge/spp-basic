@@ -38,7 +38,7 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | 78c432d3 | spp-basic PR #7 perf/pg-demo-latency (2cdd2c97): fewer PostgreSQL round trips per LOCAL quantum txn; 8 files +231/-17, no .spp changes, +4 tests (PostgresRoundTripTest, 2 skip without PG); epyc gate 20/0/3 incl. opex-replay 14 | +130 |
 | 56492bbf | LocalTx slice (a) (d6842342): LocalTx block frames move from ScenarioTx to ngr.LocalBlocks (+QuantumBoundaries); 9 files +436/-234, no .spp changes, no tests deleted; epyc gate 20/0/3 incl. opex-replay 14 | +201 |
 
-Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: TransactionParticipantProxy, QueryBindingServiceProxy, META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
+Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: QueryBindingServiceProxy (TransactionParticipantProxy deleted in ngr/s10-no-proxy), META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).
 
 ## How a merge is done

@@ -99,11 +99,6 @@
       "bytes": 170
     },
     {
-      "path": "appframe/src/main/java/com/servpp/service/SourceScenarioService.java",
-      "sha256": "2aed493d40272d49c9863e43676e82f7c6e489dcae4b78c3abb41a35a0a01b8d",
-      "bytes": 1691
-    },
-    {
       "path": "appframe/src/main/java/com/servpp/service/idempotency/BusinessIdempotencyManager.java",
       "sha256": "94bfb209b7a62cc770a8a9789d38e20aae0428f0231994a37b3f65b0d67f8f84",
       "bytes": 6604
@@ -569,11 +564,6 @@
       "bytes": 17095
     },
     {
-      "path": "appframe/src/main/java/com/servpp/service/runtime/PhysicalBackendTransactionParticipant.java",
-      "sha256": "3dfd6f2a5f51d7127cba187705da6ff9cd033a6ecc173abf5af1b99420fe9f5c",
-      "bytes": 4057
-    },
-    {
       "path": "appframe/src/main/java/com/servpp/service/runtime/PhysicalQuantumPlan.java",
       "sha256": "662673a6dd057d578e6e1a4e319a412ab35d33440f815acc4ea8ab18cb8ba382",
       "bytes": 12243
@@ -707,11 +697,6 @@
       "path": "appframe/src/main/java/com/servpp/service/transaction/BusinessTransactionRejection.java",
       "sha256": "6f6c2a182c4e0cdfd874218e8c6f73ba3ab4458449be58f7f410863cea96fea4",
       "bytes": 261
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/transaction/ChainedTransactionParticipant.java",
-      "sha256": "2c05e0b2ec49a0d4d8ee94ddf0060cfaf8160e5e574c3968af3cb64b78f9526d",
-      "bytes": 4445
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/DeclaredTransactionContext.java",
@@ -907,11 +892,6 @@
       "path": "appframe/src/main/java/com/servpp/service/transaction/TransactionParticipant.java",
       "sha256": "15feccbc9cdb0bc0ec9bca49549644b3b7ae9a709401490e186e94399d300326",
       "bytes": 688
-    },
-    {
-      "path": "appframe/src/main/java/com/servpp/service/transaction/TransactionParticipantProxy.java",
-      "sha256": "b8d334312e675851394f4ba55f9f96084d44d29468fd81e97cf47324093a6218",
-      "bytes": 3659
     },
     {
       "path": "appframe/src/main/java/com/servpp/service/transaction/TransactionPropagation.java",
@@ -1227,11 +1207,6 @@
       "path": "appframe/src/test/java/com/servpp/service/transaction/QuantumStateWithConservationTest.java",
       "sha256": "2067af3394f8556e7df34a93290e4eb988a4b5e4f08e90332c15148001e46f62",
       "bytes": 3620
-    },
-    {
-      "path": "appframe/src/test/java/com/servpp/service/transaction/SourceScenarioParticipantTest.java",
-      "sha256": "94fe20cba5325dea500044512f6e31d57c3b6c745daf4e0ec3d03c4733670b83",
-      "bytes": 2884
     },
     {
       "path": "appframe/src/test/java/com/servpp/service/transaction/SourceTransactionPropagationTest.java",
