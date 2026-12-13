@@ -78,7 +78,7 @@ public class ParallelUpdateGroupingTest {
     }
     @Test public void explicitParallelGroupRunsConcurrentlyWithoutTheAppRequest() throws Exception {
         String java = java(parse("parallel { updateFirst; updateSecond; }", ""));
-        ordered(java, "ScenarioTx.concurrently(", "updateFirst.updateFirst(", "updateSecond.updateSecond(");
+        ordered(java, "ParallelGroup.concurrently(", "updateFirst.updateFirst(", "updateSecond.updateSecond(");
         assertFalse(java.contains("ScenarioTx.run("));
     }
     @Test public void explicitParallelGroupIsNotAcceptedInsideATransaction() {

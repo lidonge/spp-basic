@@ -108,6 +108,22 @@ public final class LocalTx implements AutoCloseable {
         }
     }
 
+    /**
+     * This boundary, for an update of the block that names another transaction resource: its repository must be on the
+     * same JDBC data source (a detached boundary takes no JDBC repository), else the LOCAL block fails as when its
+     * calls need a second connection.
+     */
+    public LocalTx shared(Object service) {
+        Object resource = service instanceof com.servpp.service.Service generated
+                ? com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(generated) : null;
+        if (resource instanceof DataSource other && other != dataSource) {
+            var failure = new IllegalStateException("LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE");
+            com.servpp.service.transaction.SourceTransactionBoundary.markRollbackOnly(failure);
+            throw failure;
+        }
+        return this;
+    }
+
     /** The JDBC connection, or null for a {@link #detached()} boundary. */
     public Connection connection() { return connection; }
 

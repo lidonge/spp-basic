@@ -185,7 +185,7 @@ public final class TxEmit {
             if (statements != null)
                 for (int index = 0; index < statements.size(); ) {
                     var statement = statements.get(index);
-                    if (statement instanceof SppServiceCall call && TxEmit.insideParallelTransaction(self, statement) && TxEmit.preparedOrdinaryUpdate(self, call)) {
+                    if (statement instanceof SppServiceCall call && LOCAL_BLOCK.get() == null && TxEmit.insideParallelTransaction(self, statement) && TxEmit.preparedOrdinaryUpdate(self, call)) {
                         var batch = new ArrayList<SppServiceCall>();
                         while (index < statements.size() && statements.get(index) instanceof SppServiceCall next && TxEmit.preparedOrdinaryUpdate(self, next)) {
                             batch.add(next);
@@ -721,7 +721,9 @@ public final class TxEmit {
                 return;
             }
             if (serviceCall.getCallee().getType() == IConstance.CompilationUnitType.atomicservice && (serviceCall.getCallee().getServiceType() == IConstance.ServiceType.update || TxEmit.quantumUpdate(self, serviceCall)) && TxEmit.insideDeclaredTransaction(self, statement)) {
-                TxEmit.indent(self, java, indent).append(TX).append(".update(").append(callExpression(self, serviceCall, indent)).append(");\n");
+                LocalBlock local = LOCAL_BLOCK.get();
+                if (local != null) appendLocalCall(self, java, serviceCall, indent, local.tx(), local.q(), false, local.resource());
+                else TxEmit.indent(self, java, indent).append(TX).append(".update(").append(callExpression(self, serviceCall, indent)).append(");\n");
             } else {
                 TxEmit.indent(self, java, indent).append(TxEmit.scenarioInvocation(self, serviceCall)).append(";\n");
             }
@@ -961,6 +963,11 @@ public final class TxEmit {
                 appendLocalPlan(self, java, top, entries, indent);
                 return;
             }
+            List<SppServiceCall> localUpdates = "LOCAL".equals(mode) ? localBlockUpdates(self, block, top, entries, checks) : null;
+            if (localUpdates != null) {
+                appendLocalBlock(self, java, top, entries, localUpdates, checks, indent);
+                return;
+            }
         } else if (!checks) {
             String conflict = unplannedConflict(self, block, entries);
             if (conflict != null) {
@@ -1060,16 +1067,139 @@ public final class TxEmit {
             var callee = call.getCallee();
             if (callee == null) return false;
             if (plainRead(self, call)) continue;
-            if (!callee.hasLocalTxBody() || !"ATOMIC_UPDATE".equals(kind(callee))
-                    || !"LOCAL".equals(callee.getTransactionModeName()) || !callee.getTechnicalBindings().isEmpty()
-                    || callee.localServiceBinding != null && !plainProvider(callee)
-                    || !call.getBoundReadKeys().isEmpty() || !call.getUniquePredicatePaths().isEmpty()
-                    || call.getResultTarget() != null || !getScheduleInterface(callee).isEmpty()
-                    || QuantumEmit.hasQuantumConstraints(callee) || QuantumEmit.hostedPushGroup(callee) != null) return false;
+            if (!plainUpdate(self, call)) return false;
             if (resource == null) resource = callee.getTransactionResourceIdLiteral();
             else if (!resource.equals(callee.getTransactionResourceIdLiteral())) return false;
         }
         return resource != null;
+    }
+
+    /** A writing LOCAL update a LocalTx block runs as {@code $body(tx, ...)}. */
+    static boolean plainUpdate(SppService self, SppServiceCall call) {
+        var callee = call.getCallee();
+        return callee.hasLocalTxBody() && "ATOMIC_UPDATE".equals(kind(callee))
+                && "LOCAL".equals(callee.getTransactionModeName()) && callee.getTechnicalBindings().isEmpty()
+                && (callee.localServiceBinding == null || plainProvider(callee))
+                && call.getBoundReadKeys().isEmpty() && call.getUniquePredicatePaths().isEmpty()
+                && call.getResultTarget() == null && getScheduleInterface(callee).isEmpty()
+                && !QuantumEmit.hasQuantumConstraints(callee) && QuantumEmit.hostedPushGroup(callee) == null;
+    }
+
+    /** The LocalTx block whose statements are being emitted (updates inside branches and checked bodies join it). */
+    record LocalBlock(String tx, String q, String resource) { }
+    private static final ThreadLocal<LocalBlock> LOCAL_BLOCK = new ThreadLocal<>();
+
+    /**
+     * A LOCAL source block with checks, branches or other statements that are not calls (NGR LocalTx (d4)): it runs on
+     * a LocalTx when every call it can reach is a plain LocalTx update on one resource, a check, or a read that needs
+     * no block of its own, and it holds no nested transaction block, parallel group, failure handler or try block. The
+     * statements are emitted as before (a failing check still breaks its bare block and rejects the transaction);
+     * only the updates become {@code $body(tx, ...)} calls on the block's LocalTx. Returns the updates, or null.
+     */
+    static List<SppServiceCall> localBlockUpdates(SppService self, TransactionBlock block, List<IServiceBodyStatement> top,
+                                                  List<TxEntry> entries, boolean checks) {
+        if (!"REQUIRED".equals(block.getPropagation()) || block.isParallelOrdinaryUpdates() || !self.getTechnicalBindings().isEmpty())
+            return null;
+        List<SppServiceCall> updates = new ArrayList<>(), reads = new ArrayList<>();
+        if (checks) {
+            if (!localStatements(self, top, updates, reads)) return null;
+        } else for (var entry : entries) {
+            if (!entry.opaque()) {
+                var call = entry.call();
+                if (call.getCallee() == null) return null;
+                if (plainRead(self, call)) continue;
+                if (!plainUpdate(self, call)) return null;
+                updates.add(call);
+            } else if (entry.joinedChecks()) {
+                var nested = (TransactionBlock) entry.statement();
+                if (nested.isParallelOrdinaryUpdates() || !localStatements(self, self.transactionStatementsInSourceOrder(nested), updates, reads)) return null;
+            } else if (!localStatements(self, List.of(entry.statement()), updates, reads)) return null;
+        }
+        if (updates.isEmpty()) return null;
+        // Updates naming another resource run on the block's LocalTx only if their repository shares its data
+        // source (checked at the call, LOCAL_TRANSACTION_REQUIRES_SHARED_JDBC_RESOURCE otherwise).
+        // A read of quantum positions keeps its block unless the block opens the quantum frame anyway.
+        boolean quantum = updates.stream().anyMatch(call -> mayTransfer(call.getCallee(), 0) || quantumUpdate(self, call) || !call.getQuantumBounds().isEmpty());
+        if (!quantum && reads.stream().anyMatch(call -> quantumAttributeIds(call.getCallee()))) return null;
+        return updates;
+    }
+
+    /** Statements a LocalTx block can emit as they are; collects the updates and the reads/checks they call. */
+    static boolean localStatements(SppService self, List<IServiceBodyStatement> statements, List<SppServiceCall> updates, List<SppServiceCall> reads) {
+        if (statements == null) return true;
+        for (var statement : statements) {
+            if (statement instanceof SppServiceCall call) {
+                if (call.getIdentityTarget() == null) {
+                    var callee = call.getCallee();
+                    if (callee == null || callee.getType() != IConstance.CompilationUnitType.atomicservice) return false;
+                    if (!isCheckCall(self, call) && (callee.getServiceType() == IConstance.ServiceType.update || quantumUpdate(self, call))) {
+                        if (!plainUpdate(self, call)) return false;
+                        updates.add(call);
+                    } else {
+                        if (callee.localServiceBinding != null || !callee.getTechnicalBindings().isEmpty() || !getScheduleInterface(callee).isEmpty())
+                            return false;
+                        reads.add(call);
+                    }
+                }
+                if (!localStatements(self, call.getGuardStatements(), updates, reads)) return false;
+            } else if (statement instanceof ConditionalBlock branch) {
+                if (!localStatements(self, branch.getThenStatements(), updates, reads) || !localStatements(self, branch.getElseStatements(), updates, reads)) return false;
+            } else if (statement instanceof ExecuteBlock group) {
+                if (!"Serial".equals(group.getUpperType()) || !localStatements(self, group.getExecuteCallList(), updates, reads)) return false;
+            } else return false;
+        }
+        return true;
+    }
+
+    /** See {@link #localBlockUpdates}. */
+    static void appendLocalBlock(SppService self, StringBuilder java, List<IServiceBodyStatement> top, List<TxEntry> entries,
+                                 List<SppServiceCall> updates, boolean checks, int indent) {
+        List<String> objects = new ArrayList<>();
+        if (checks) objects.addAll(self.serviceBody.getSppLocalVarList().stream().map(SppLocalVar::getName).toList());
+        else for (var statement : top) objects.addAll(entryObjects(self, statement));
+        String tx = TxEmit.failureVariable(self, "$sppTx");
+        String q = tx.replace("$sppTx", "$sppQ");
+        boolean quantum = updates.stream().anyMatch(call -> mayTransfer(call.getCallee(), 0) || quantumUpdate(self, call) || !call.getQuantumBounds().isEmpty());
+        String boundary = TX + ".quantumTx()";
+        for (var update : updates)
+            if (writesRepository(update.getCallee())) {
+                boundary = "com.servpp.service.ngr.LocalTx.forService(" + update.getCallee().getFuncName() + ")";
+                break;
+            }
+        TxEmit.indent(self, java, indent).append(TX).append(".localPlan(new Object[]{").append(String.join(", ", objects)).append("}, () -> {\n");
+        TxEmit.indent(self, java, indent + 4).append("try (com.servpp.service.ngr.LocalTx ").append(tx).append(" = ").append(boundary);
+        if (quantum) java.append(";\n").append(" ".repeat(indent + 9)).append(TX).append(".Quantum ").append(q).append(" = ").append(TX)
+                .append(".quantum(").append(tx).append(", \"").append(SppSourcePosition.escapeJava(updates.get(0).getCallee().getTransactionResourceIdLiteral())).append("\")");
+        java.append(") {\n");
+        TxEmit.indent(self, java, indent + 8).append("try {\n");
+        LocalBlock previous = LOCAL_BLOCK.get();
+        String resource = updates.get(0).getCallee().getTransactionResourceIdLiteral();
+        LOCAL_BLOCK.set(new LocalBlock(tx, quantum ? q : null, resource));
+        try {
+            if (checks) appendOpaque(self, java, null, top, indent + 12);
+            else for (var entry : entries) {
+                if (!entry.opaque()) appendLocalCall(self, java, entry.call(), indent + 12, tx, quantum ? q : null, true, resource);
+                else if (entry.joinedChecks()) appendOpaque(self, java, null, self.transactionStatementsInSourceOrder((TransactionBlock) entry.statement()), indent + 12);
+                else appendOpaque(self, java, entry.statement(), null, indent + 12);
+            }
+        } finally {
+            if (previous == null) LOCAL_BLOCK.remove(); else LOCAL_BLOCK.set(previous);
+        }
+        TxEmit.indent(self, java, indent + 12).append("com.servpp.service.transaction.SourceTransactionBoundary.assertCommittable();\n");
+        if (quantum) TxEmit.indent(self, java, indent + 12).append(q).append(".commit();\n");
+        TxEmit.indent(self, java, indent + 12).append(tx).append(".commit();\n");
+        TxEmit.indent(self, java, indent + 8).append("} catch (java.sql.SQLException | RuntimeException | Error $sppFailure) { ")
+                .append(tx).append(".fail($sppFailure); ").append(quantum ? q + ".fail($sppFailure); " : "").append("throw $sppFailure; }\n");
+        TxEmit.indent(self, java, indent + 4).append("} catch (java.sql.SQLException $sppSql) { throw new IllegalStateException(\"Cannot execute repository transaction\", $sppSql); }\n");
+        TxEmit.indent(self, java, indent).append("});\n");
+    }
+
+    /** A statement of a LocalTx block that is not a call: a failure inside it without an origin of its own is the block's. */
+    static void appendOpaque(SppService self, StringBuilder java, IServiceBodyStatement statement, List<IServiceBodyStatement> fresh, int indent) {
+        TxEmit.indent(self, java, indent).append("try {\n");
+        if (fresh != null) appendFreshBlock(self, java, fresh, indent + 4);
+        else appendExecutorBody(self, java, statement, indent + 4);
+        TxEmit.indent(self, java, indent).append("} catch (RuntimeException | Error $sppOpaqueFailure) { com.servpp.service.transaction.TransactionFailureHandling.recordOrigin($sppOpaqueFailure, \"\", \"unknown\", \"EXECUTION\"); throw $sppOpaqueFailure; }\n");
     }
 
     /**
@@ -1129,42 +1259,7 @@ public final class TxEmit {
                 .append(".quantum(").append(tx).append(", \"").append(SppSourcePosition.escapeJava(first.getTransactionResourceIdLiteral())).append("\")");
         java.append(") {\n");
         TxEmit.indent(self, java, indent + 8).append("try {\n");
-        for (var entry : entries) {
-            var call = entry.call();
-            var callee = call.getCallee();
-            if (preparedOrdinaryUpdate(self, call) && callee.getScopeItem() != null)
-                for (var number : callee.getScopeItem().getBusinessNumbers())
-                    TxEmit.indent(self, java, indent + 12).append("com.servpp.service.runtime.BusinessNumbering.assign(")
-                            .append(call.getSppParameterList().get(number.target().argumentIndex()).getNameCall()).append(", \"")
-                            .append(number.target().getObjectIdPath()).append("\", \"").append(number.prefix()).append("\");\n");
-            String args = call.getSppParameterList().stream().map(SppParameter::getNameCall).collect(Collectors.joining(", "));
-            String restore = args.isEmpty() ? "" : tx + ".onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + args + ")); ";
-            var position = self.sourceOf(call);
-            String invocation;
-            if (plainRead(self, call)) invocation = restore + scenarioInvocation(self, call);
-            else {
-                if (call.getSharedPlayerBindings().isEmpty()) invocation = callee.getFuncName() + ".$body(" + tx + (args.isEmpty() ? "" : ", " + args) + ");";
-                else {
-                    // A role passed to a parameter of its player: the update runs on the projected role arguments,
-                    // the caller's own arguments are restored if the block fails.
-                    String receiver = callee.getFuncName() + ".$body";
-                    invocation = restore + SharedPlayerBinding.invocation(receiver, call.getSppParameterList().stream().map(SppParameter::getNameCall).toList(),
-                            callee.getServiceBody().getSppLocalVarList(), call.getSharedPlayerBindings(), false)
-                            .replace("$sppRoleArgs -> " + receiver + "(", "$sppRoleArgs -> " + receiver + "(" + tx + ", ") + ";";
-                }
-                if (position != null)
-                    invocation = "com.servpp.service.trace.ExecutionTrace.at(\"" + position.id() + "\", () -> { " + invocation + " });";
-            }
-            if (quantum)
-                invocation = q + ".call(" + callee.getFuncName() + ", " + callFlags(self, call) + ", "
-                        + (call.getQuantumBounds().isEmpty() ? "null" : QuantumEmit.quantumBoundsExpression(self, call)) + ", () -> { " + invocation + " });";
-            TxEmit.indent(self, java, indent + 12).append("try {\n");
-            TxEmit.indent(self, java, indent + 16).append(SppSourcePosition.wrap(position, invocation));
-            if (java.charAt(java.length() - 1) != '\n') java.append('\n');
-            TxEmit.indent(self, java, indent + 12).append("} catch (RuntimeException | Error $sppCallFailure) { com.servpp.service.transaction.TransactionFailureHandling.recordOrigin($sppCallFailure, \"")
-                    .append(SppSourcePosition.escapeJava(callee.getDomainName() + "." + callee.getFuncName())).append("\", \"")
-                    .append(SppSourcePosition.escapeJava(callee.getTransactionResourceIdLiteral())).append("\", \"EXECUTION\"); throw $sppCallFailure; }\n");
-        }
+        for (var entry : entries) appendLocalCall(self, java, entry.call(), indent + 12, tx, quantum ? q : null, true);
         TxEmit.indent(self, java, indent + 12).append("com.servpp.service.transaction.SourceTransactionBoundary.assertCommittable();\n");
         if (quantum) TxEmit.indent(self, java, indent + 12).append(q).append(".commit();\n");
         TxEmit.indent(self, java, indent + 12).append(tx).append(".commit();\n");
@@ -1172,6 +1267,55 @@ public final class TxEmit {
                 .append(tx).append(".fail($sppFailure); ").append(quantum ? q + ".fail($sppFailure); " : "").append("throw $sppFailure; }\n");
         TxEmit.indent(self, java, indent + 4).append("} catch (java.sql.SQLException $sppSql) { throw new IllegalStateException(\"Cannot execute repository transaction\", $sppSql); }\n");
         TxEmit.indent(self, java, indent).append("});\n");
+    }
+
+    /**
+     * One call of a LocalTx block: an update runs as {@code $body(tx, ...)} (a quantum block wraps it in the frame's
+     * {@code call} with its call-site bounds), a plain read through its interface with its arguments restored if the
+     * block fails; failures record the call as their origin. {@code numbering}: assign business numbers first (a block
+     * entry; an update inside a branch or checked body never did).
+     */
+    static void appendLocalCall(SppService self, StringBuilder java, SppServiceCall call, int indent, String tx, String q, boolean numbering) {
+        appendLocalCall(self, java, call, indent, tx, q, numbering, null);
+    }
+
+    /** As above; an update naming another resource than {@code resource} (non-null) checks it shares the LocalTx's data source. */
+    static void appendLocalCall(SppService self, StringBuilder java, SppServiceCall call, int indent, String tx, String q, boolean numbering, String resource) {
+        var callee = call.getCallee();
+        String bodyTx = resource != null && !plainRead(self, call) && !resource.equals(callee.getTransactionResourceIdLiteral())
+                ? tx + ".shared(" + callee.getFuncName() + ")" : tx;
+        if (numbering && preparedOrdinaryUpdate(self, call) && callee.getScopeItem() != null)
+            for (var number : callee.getScopeItem().getBusinessNumbers())
+                TxEmit.indent(self, java, indent).append("com.servpp.service.runtime.BusinessNumbering.assign(")
+                        .append(call.getSppParameterList().get(number.target().argumentIndex()).getNameCall()).append(", \"")
+                        .append(number.target().getObjectIdPath()).append("\", \"").append(number.prefix()).append("\");\n");
+        String args = call.getSppParameterList().stream().map(SppParameter::getNameCall).collect(Collectors.joining(", "));
+        String restore = args.isEmpty() ? "" : tx + ".onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + args + ")); ";
+        var position = self.sourceOf(call);
+        String invocation;
+        if (plainRead(self, call)) invocation = restore + scenarioInvocation(self, call);
+        else {
+            if (call.getSharedPlayerBindings().isEmpty()) invocation = callee.getFuncName() + ".$body(" + bodyTx + (args.isEmpty() ? "" : ", " + args) + ");";
+            else {
+                // A role passed to a parameter of its player: the update runs on the projected role arguments,
+                // the caller's own arguments are restored if the block fails.
+                String receiver = callee.getFuncName() + ".$body";
+                invocation = restore + SharedPlayerBinding.invocation(receiver, call.getSppParameterList().stream().map(SppParameter::getNameCall).toList(),
+                        callee.getServiceBody().getSppLocalVarList(), call.getSharedPlayerBindings(), false)
+                        .replace("$sppRoleArgs -> " + receiver + "(", "$sppRoleArgs -> " + receiver + "(" + bodyTx + ", ") + ";";
+            }
+            if (position != null)
+                invocation = "com.servpp.service.trace.ExecutionTrace.at(\"" + position.id() + "\", () -> { " + invocation + " });";
+        }
+        if (q != null)
+            invocation = q + ".call(" + callee.getFuncName() + ", " + callFlags(self, call) + ", "
+                    + (call.getQuantumBounds().isEmpty() ? "null" : QuantumEmit.quantumBoundsExpression(self, call)) + ", () -> { " + invocation + " });";
+        TxEmit.indent(self, java, indent).append("try {\n");
+        TxEmit.indent(self, java, indent + 4).append(SppSourcePosition.wrap(position, invocation));
+        if (java.charAt(java.length() - 1) != '\n') java.append('\n');
+        TxEmit.indent(self, java, indent).append("} catch (RuntimeException | Error $sppCallFailure) { com.servpp.service.transaction.TransactionFailureHandling.recordOrigin($sppCallFailure, \"")
+                .append(SppSourcePosition.escapeJava(callee.getDomainName() + "." + callee.getFuncName())).append("\", \"")
+                .append(SppSourcePosition.escapeJava(callee.getTransactionResourceIdLiteral())).append("\", \"EXECUTION\"); throw $sppCallFailure; }\n");
     }
 
     /** A nested block that does not join (REQUIRES_NEW / NESTED, or any nested block of an unplanned block). */
@@ -1313,7 +1457,7 @@ public final class TxEmit {
     }
 
     static void appendConcurrently(SppService self, StringBuilder java, List<IServiceBodyStatement> statements, int indent) {
-        TxEmit.indent(self, java, indent).append(TX).append(".concurrently(");
+        TxEmit.indent(self, java, indent).append("com.servpp.service.ngr.ParallelGroup.concurrently(");
         if (statements != null)
             for (int i = 0; i < statements.size(); i++) {
                 java.append(i == 0 ? "() -> {\n" : ", () -> {\n");
