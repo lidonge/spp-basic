@@ -375,7 +375,8 @@ public final class BusinessCalculationValidator {
     private void rejectCall(CalculationServiceCall call, boolean query) {
         if (query && (loops > 0 || service.getServiceType() == IConstance.ServiceType.calculate)) {
             rule("data-access", call.sourceLocation, (loops > 0 ? "Query inside a loop" : "Calculate invokes a query")
-                    + ": " + call.name + ". Read the set with an array query in the scenario and loop in a calculate.");
+                    + ": " + call.name + ". Read the set with an array query in the scenario and loop in a calculate."
+                    + (loops > 0 ? " Leave query optimisation to APP/PHY." : ""));
         } else {
             rule("service-call", call.sourceLocation, "Calculate can only call calculate: " + call.name
                     + ". Call it from the scenario instead; scenarios are front-end entries.");

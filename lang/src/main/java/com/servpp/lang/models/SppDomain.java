@@ -416,6 +416,7 @@ public class SppDomain {
         errors.addAll(validateTransactionalIdempotencyHeaders());
         errors.addAll(validateCurrentSnapshotContexts());
         errors.addAll(validateEnabledStrictAppDeclarations());
+        errors.addAll(SinkPhyChecks.validate(this));
         pushdownArtifacts = PushdownCompiler.compile(this, errors);
         return errors;
     }
