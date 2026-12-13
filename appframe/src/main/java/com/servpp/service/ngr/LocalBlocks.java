@@ -178,14 +178,14 @@ public final class LocalBlocks {
 
     /**
      * Whether a hand-written caller's single update ({@link #single}) can run on a LocalTx: a LocalTx-bodied update of
-     * the declared mode, and no ScenarioTx block is open to join. Quantum constraints are validated and a bound
-     * hosted-push update goes to QService as in a generated block ({@link #managed}, {@link Quantum#call}).
+     * the declared mode. Inside an open ScenarioTx block of that mode it joins the block (connection, quantum context,
+     * undo), as an emitted LocalTx block nested in it does. Quantum constraints are validated and a bound hosted-push
+     * update goes to QService as in a generated block ({@link #managed}, {@link Quantum#call}).
      */
     public static boolean singleApplies(Service service) {
         return com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof LocalTxBody
                 && service instanceof com.servpp.service.transaction.TransactionalService transactional
-                && transactional.getTransactionMode() == com.servpp.service.transaction.DeclaredTransactionContext.currentMode()
-                && com.servpp.service.transaction.ScenarioTx.current() == null;
+                && transactional.getTransactionMode() == com.servpp.service.transaction.DeclaredTransactionContext.currentMode();
     }
 
     /**
@@ -231,6 +231,9 @@ public final class LocalBlocks {
         boolean quantum = quantumUpdate || com.servpp.service.transaction.ScenarioTx.mayTransferQuantum(service)
                 || QuantumInvocationBounds.hasLimits(bounds == null ? QuantumInvocationBounds.current() : bounds);
         boolean writes = com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(service) != null;
+        // Joining an open ScenarioTx block without a frame: its pending local quantum settles before an ordinary update.
+        var parent = com.servpp.service.transaction.ScenarioTx.current();
+        if (!quantum && (flags & ORDINARY_UPDATE) != 0 && parent != null && parent.mode() == mode) parent.settleLocalQuantum();
         openLocal(mode, true, () -> {
             try (LocalTx tx = writes ? LocalTx.forService(service) : quantumTx();
                  Quantum q = quantum ? quantum(tx, mode, new String[]{resource}) : null) {
