@@ -7,7 +7,7 @@ import com.servpp.service.scenario.TestTransactionBlocks;
 public final class SourceTransactionPlan {
     private SourceTransactionPlan() { }
 
-    static boolean isActive() { return ScenarioTx.planActive(); }
+    static boolean isActive() { return com.servpp.service.ngr.LocalBlocks.planActive(); }
 
     public static void execute(ITransactionGroup boundary) { TestTransactionBlocks.executePlan(boundary); }
 }

@@ -42,7 +42,7 @@ public final class ScenarioStages {
     /** Runs the staged block: {@code parallel} batches stages of prepared local updates. */
     public static void run(TransactionPropagation propagation, boolean parallel, Object[] objects, Stage... stages) {
         TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
-            ScenarioTx.enterPlan(() -> {
+            com.servpp.service.ngr.LocalBlocks.enterPlan(() -> {
                 if (propagation == TransactionPropagation.NESTED)
                     throw new IllegalStateException("TRANSACTION_PLAN_NESTED_UNSUPPORTED");
                 List<Stage> planned = captureStageBounds(stages);
@@ -164,7 +164,7 @@ public final class ScenarioStages {
             for (var next : batch) tasks.add(new UpdateSchedulingProvider.Work(
                     Arrays.stream(next.calls()).map(ScenarioTx.Call::arguments).filter(Objects::nonNull).flatMap(Arrays::stream).toArray(),
                     () -> { for (var call : next.calls()) if (call.prepare() != null) call.prepare().run(); },
-                    () -> ScenarioTx.bindPlan(ParticipantIdentity.bind(ExampleServiceFaults.bind(ExampleJdbcFaults.bind(
+                    () -> com.servpp.service.ngr.LocalBlocks.bindPlan(ParticipantIdentity.bind(ExampleServiceFaults.bind(ExampleJdbcFaults.bind(
                             com.servpp.service.repository.CurrentObjectContext.bind(() -> InvocationContext.with(header, () -> {
                                 executeStage(next, completed, false); return null;
                             })))))),
