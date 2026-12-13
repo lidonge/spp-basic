@@ -38,6 +38,7 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | 78c432d3 | spp-basic PR #7 perf/pg-demo-latency (2cdd2c97): fewer PostgreSQL round trips per LOCAL quantum txn; 8 files +231/-17, no .spp changes, +4 tests (PostgresRoundTripTest, 2 skip without PG); epyc gate 20/0/3 incl. opex-replay 14 | +130 |
 | 56492bbf | LocalTx slice (a) (d6842342): LocalTx block frames move from ScenarioTx to ngr.LocalBlocks (+QuantumBoundaries); 9 files +436/-234, no .spp changes, no tests deleted; epyc gate 20/0/3 incl. opex-replay 14 | +201 |
 | 609ba21d | LocalTx e-d1 (d93fa3d3): quantum store moves to ngr.QuantumStores; 19 files +195/-136, no .spp changes, no tests deleted; integration fix in the merge: PR #7 findCurrentValues now calls QuantumStores.pendingLocalQuantumValue (first gate failed to compile); epyc gate 20/0/3 incl. opex-replay 14 | +59 |
+| 1ca3220b | LocalTx e-d2..e-d3 (b683c9c4): LOCAL block and quantum store tests run the emitted LocalTx shape (ngr/EmittedBlock); DefaultTransactionManagerTest (27) replaced by QuantumStoreTransferTest (12) + TransactionParticipantProxyTest (2), deletions mapped in 0e28681d/b631853b; appframe 540 -> 526 tests; no .spp changes; epyc gate 20/0/3 incl. opex-replay 14 | 0 |
 
 Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: TransactionParticipantProxy, QueryBindingServiceProxy, META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).
