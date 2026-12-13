@@ -46,6 +46,7 @@ public final class LocalTx implements AutoCloseable {
     private Throwable failure;
     private String id;
     private List<Runnable> restores;
+    private com.servpp.service.transaction.TransactionContext quantum;
 
     private LocalTx(DataSource dataSource, Connection connection, boolean owner, java.util.Map<Object, Object> baselines,
                     LocalTx up) {
@@ -92,6 +93,19 @@ public final class LocalTx implements AutoCloseable {
         return new LocalTx(null, null, true, null, null);
     }
 
+    /**
+     * Runs the body of an update that writes no repository (a quantum update called outside a LocalTx block) on a
+     * detached boundary: its restores run if it fails, else join the open block's undo.
+     */
+    public static void detached(java.util.function.Consumer<LocalTx> body) {
+        try (LocalTx tx = detached()) {
+            body.accept(tx);
+            tx.commit();
+        } catch (SQLException failure) {
+            throw new IllegalStateException("PERSISTENCE_TRANSACTION_FAILED", failure);
+        }
+    }
+
     /** The JDBC connection, or null for a {@link #detached()} boundary. */
     public Connection connection() { return connection; }
 
@@ -102,6 +116,18 @@ public final class LocalTx implements AutoCloseable {
         if (id == null) id = UUID.randomUUID().toString();
         return id;
     }
+
+    /**
+     * The quantum transaction context of the block this boundary (or the boundary it joined) runs: quantum updates book
+     * their positions into it and their journal rows go on this connection. Null outside a quantum LOCAL block.
+     */
+    public com.servpp.service.transaction.TransactionContext quantumContext() {
+        if (quantum != null) return quantum;
+        return !owner && up != null ? up.quantumContext() : null;
+    }
+
+    /** Attaches the quantum context of the block (set by the block's quantum frame when it opens). */
+    public void attachQuantum(com.servpp.service.transaction.TransactionContext context) { this.quantum = context; }
 
     /** Per-request data restore run if the boundary does not commit (e.g. request write-backs of booked values). */
     public void onRollback(Runnable restore) {

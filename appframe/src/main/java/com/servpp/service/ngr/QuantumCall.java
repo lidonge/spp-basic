@@ -33,22 +33,30 @@ public final class QuantumCall {
     private final TransactionContext context;
     private final QuantumEntanglementBoundary boundary;
     private final JdbcQuantumJournalStore store;
+    private final LocalTx tx;
 
-    private QuantumCall(TransactionContext context, JdbcQuantumJournalStore store) {
-        this.context = context; this.boundary = context.getQuantumEntanglementBoundary(); this.store = store;
+    private QuantumCall(TransactionContext context, JdbcQuantumJournalStore store, LocalTx tx) {
+        this.context = context; this.boundary = context.getQuantumEntanglementBoundary(); this.store = store; this.tx = tx;
     }
 
     /** Interim bridge: the runtime's existence test (row lock) of a played performer, installed with the runtime. */
     public static void bindPerformerLookup(BiPredicate<String, String> lookup) { performerLookup = lookup; }
 
-    public static QuantumCall open() {
-        TransactionContext context = DefaultTransactionManager.getLastContext();
+    public static QuantumCall open() { return open(null); }
+
+    /**
+     * The quantum call of an update's {@code $body} on {@code tx}: it books into the context the block attached to the
+     * LocalTx (else the open block's), and its request-data restores run when the LocalTx does not commit.
+     */
+    public static QuantumCall open(LocalTx tx) {
+        TransactionContext context = tx == null ? null : tx.quantumContext();
+        if (context == null) context = DefaultTransactionManager.getLastContext();
         if (context == null || context.getQuantumEntanglementBoundary() == null)
             throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
         var manager = DefaultTransactionManager.getInstance();
         JdbcQuantumJournalStore jdbc = context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore s
                 && manager.getQuantumAccessAdapter().locksRepositoryRows() ? s : null;
-        return new QuantumCall(context, jdbc);
+        return new QuantumCall(context, jdbc, tx);
     }
 
     public boolean syncs() { return store != null; }
@@ -453,7 +461,8 @@ public final class QuantumCall {
 
     /** Undo for the request objects: the quantum properties return to what they held before the call, on rollback. */
     public void restoreOnRollback(Runnable restore) {
-        DefaultTransactionManager.getInstance().onRollback(cause -> restore.run());
+        if (tx != null) tx.onRollback(restore);
+        else DefaultTransactionManager.getInstance().onRollback(cause -> restore.run());
     }
 
     /**
