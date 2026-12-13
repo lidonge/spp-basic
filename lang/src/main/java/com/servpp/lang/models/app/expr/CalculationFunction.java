@@ -16,6 +16,8 @@ public final class CalculationFunction extends Expression {
     public IExpression substitute() { return lowered != null ? lowered : qualifiedReference; }
     /** {@code file:line:column} of the call, when it was written in source. */
     public String sourceLocation;
+    /** Set by the validator for {@code x in a}: the right side is an array (a field, a filtered projection a[c].f ...), not a String. */
+    public boolean membership;
 
     public CalculationFunction(String name, List<IExpression> arguments) {
         this.name = name;

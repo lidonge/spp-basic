@@ -887,7 +887,7 @@ public final class NumericJavaRenderer {
             case com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_SLICE -> TEXT + ".slice(" + expression(args.get(0)) + ", " + bound(args.get(1)) + ", " + bound(args.get(2)) + ")";
             default -> {
                 IExpression part = args.get(0), whole = args.get(1);
-                boolean array = whole instanceof Reference reference && resolve(reference) != null && resolve(reference).getArrayDimension() == 1
+                boolean array = function.membership || whole instanceof Reference reference && resolve(reference) != null && resolve(reference).getArrayDimension() == 1
                         || !(whole instanceof Reference) && whole.getReturnType() != null && !"String".equals(whole.getReturnType().getName());
                 yield array ? TEXT + ".member(" + expression(whole) + ", " + (numeric(part) ? decimal(part) : expression(part)) + ")"
                         : TEXT + ".contains(" + expression(whole) + ", " + expression(part) + ")";
