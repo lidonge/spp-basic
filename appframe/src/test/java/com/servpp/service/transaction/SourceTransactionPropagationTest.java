@@ -33,6 +33,8 @@ public class SourceTransactionPropagationTest {
         });
     }
 
+    @After public void restore() { DefaultTransactionManager.getInstance().setQuantumAccessAdapter(previous); }
+
     @Test public void pureSagaPlanCommitsPreparedLocalNodesTogether() throws Exception {
         var connections = new ArrayList<java.sql.Connection>();
         var store = new com.servpp.service.repository.JdbcObjectSnapshotStore(dataSource, value -> "{}");
