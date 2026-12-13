@@ -32,6 +32,11 @@ State of `ngr/main` (lidonge/spp-basic) and how to move it. Updated 2026-12-12 b
 | 0a88773a | LocalTx slice 1c (5eaa896a): writing atomics emit `$body(LocalTx $sppTx, ...)`, repositories bound to tx.connection(); epyc gate 20/0/3 | +75 |
 | 54b31d8e | LocalTx step 2 (bf119f7c): writing updates register ArgumentRestore on their LocalTx, mark/rewind for failing blocks and savepoints, LocalTxRestoreTest (+4); epyc gate 20/0/3 | +124 |
 | c2edbed5 | LocalTx step 3 (ede9cb41): plain LOCAL blocks emitted as `try (LocalTx)` + `callee.$body(tx, ...)` (petstore 14 blocks; 27 ScenarioTx.run left); epyc gate 20/0/3 | +49 |
+| 72f37153 | LocalTx step c (64995e68): quantum LOCAL blocks on the LocalTx (ScenarioTx.quantum frame, QuantumCall.open(LocalTx)); hosted-push updates excluded; epyc gate 20/0/3 incl. opex-replay 14 | +166 |
+| 35800876 | LocalTx d1–d3 (55573fd8): 12 files +282/-18, no .spp changes, no tests deleted (appframe 534, +5); epyc gate 20/0/3 incl. opex-replay 14 (13+1 recorded), qservice-push 32/0 | +82 |
+| c8260a18 | LocalTx d4–d6 (96c9304e): LOCAL blocks with checks/branches, shared-data-source updates, ngr.ParallelGroup; 7 files +291/-78, no .spp changes, no tests deleted (appframe 536, +2); epyc gate 20/0/3 incl. opex-replay 14 (13+1 recorded) | +25 |
+| 78c432d3 | spp-basic PR #7 perf/pg-demo-latency (2cdd2c97): fewer PostgreSQL round trips per LOCAL quantum txn; 8 files +231/-17, no .spp changes, +4 tests (PostgresRoundTripTest, 2 skip without PG); epyc gate 20/0/3 incl. opex-replay 14 | +130 |
+| 56492bbf | LocalTx slice (a) (d6842342): LocalTx block frames move from ScenarioTx to ngr.LocalBlocks (+QuantumBoundaries); 9 files +436/-234, no .spp changes, no tests deleted; epyc gate 20/0/3 incl. opex-replay 14 | +201 |
 
 Pending order (checklist in extension-points.md section 5): S2 LocalTx follow-up (then the LocalGeneratedServiceRuntime remnants: TransactionParticipantProxy, QueryBindingServiceProxy, META-INF/spp reads, S3-writes role remnants), then the spp-basic main merge (after the
 release freeze).

@@ -272,6 +272,43 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         }
     }
 
+    /** Several quantums of one object in one statement; this transaction's pending values first, as per attribute. */
+    @Override
+    public java.util.Map<String, BigDecimal> findCurrentValues(List<String> attributeIds, String objectId) {
+        if (attributeIds.size() < 2) return QuantumFactLedger.super.findCurrentValues(attributeIds, objectId);
+        String id = normalizeObjectId(objectId);
+        java.util.Map<String, BigDecimal> values = new java.util.HashMap<>();
+        List<String> stored = new ArrayList<>(attributeIds.size());
+        for (String attributeId : attributeIds) {
+            var pending = com.servpp.service.ngr.QuantumStores.pendingLocalQuantumValue(this, attributeId, id);
+            if (pending.isPresent()) values.put(attributeId, pending.get()); else stored.add(attributeId);
+        }
+        if (stored.isEmpty()) return values;
+        StringBuilder sql = new StringBuilder("select attribute_id, current_value from ").append(valueTable)
+                .append(" where object_id = ? and attribute_id in (");
+        for (int i = 0; i < stored.size(); i++) sql.append(i == 0 ? "?" : ", ?");
+        sql.append(")");
+        try {
+            Optional<Connection> current = JdbcTransactionScope.currentConnection(dataSource);
+            if (current.isPresent()) readValues(current.get(), sql.toString(), id, stored, values);
+            else try (Connection connection = dataSource.getConnection()) { readValues(connection, sql.toString(), id, stored, values); }
+            return values;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Cannot query quantum attribute values", e);
+        }
+    }
+
+    private static void readValues(Connection connection, String sql, String objectId, List<String> attributeIds,
+                                   java.util.Map<String, BigDecimal> values) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, objectId);
+            for (int i = 0; i < attributeIds.size(); i++) statement.setString(i + 2, attributeIds.get(i));
+            try (ResultSet resultSet = statement.executeQuery()) {
+                while (resultSet.next()) values.put(resultSet.getString(1), resultSet.getBigDecimal(2));
+            }
+        }
+    }
+
     public Optional<BigDecimal> findCurrentValueForUpdate(String attributeId) {
         return findCurrentValueForUpdate(attributeId, DEFAULT_OBJECT_ID);
     }
@@ -569,11 +606,13 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
     private void upsertValues(Connection connection, TransactionContext context, QuantumEntanglementBoundary boundary,
                               List<QuantumConservationRecord> records) throws SQLException {
         for (QuantumConservationRecord record : records) {
-            // Decimal storage: one conditional write carries the before-value check and the bounds, so a position
-            // costs one statement; the diagnostic read runs only when the write matched no row.
+            // One conditional write carries the before-value check and the bounds, so a position costs one
+            // statement; the diagnostic read runs only when the write matched no row. Text storage compares the
+            // stored text with the before-value's plain text: a match proves numeric equality, and any other
+            // spelling of the same number falls through to the checked (numeric) path below, as before.
             // A position this transaction already read as absent skips the conditional write, which could only match
             // no row; the checked path below decides it exactly as it would after a write that matched none.
-            if (!textDecimals && !absentPositions(context).contains(record.getAttributeId() + '\u0000'
+            if (!absentPositions(context).contains(record.getAttributeId() + '\u0000'
                     + normalizeObjectId(record.getObjectId())) && settleExisting(connection, context, boundary, record)) continue;
             boolean exists = verifyBeforeValue(connection, record);
             settleValue(connection, context, boundary, record, exists);
@@ -592,8 +631,10 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
 
     private boolean settleExisting(Connection connection, String transactionId, String boundaryServiceId,
                                    QuantumConservationRecord record) throws SQLException {
-        BigDecimal stored = record.getAfterValue().setScale(12, java.math.RoundingMode.UNNECESSARY);
-        if (stored.precision() > 38) throw new IllegalStateException("QUANTUM_DECIMAL_STORAGE_CAPACITY_EXCEEDED");
+        if (!textDecimals) {
+            BigDecimal stored = record.getAfterValue().setScale(12, java.math.RoundingMode.UNNECESSARY);
+            if (stored.precision() > 38) throw new IllegalStateException("QUANTUM_DECIMAL_STORAGE_CAPACITY_EXCEEDED");
+        }
         String sql = conditionalUpdate[(record.getMinimum() != null ? 1 : 0) + (record.getMaximum() != null ? 2 : 0)];
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, record.getGroupId());
@@ -602,7 +643,8 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
             statement.setBigDecimal(4, record.getAfterValue());
             statement.setString(5, record.getAttributeId());
             statement.setString(6, normalizeObjectId(record.getObjectId()));
-            statement.setBigDecimal(7, record.getBeforeValue());
+            if (textDecimals) statement.setString(7, record.getBeforeValue().toPlainString());
+            else statement.setBigDecimal(7, record.getBeforeValue());
             int index = 8;
             if (record.getMinimum() != null) {
                 statement.setBigDecimal(index++, record.getAfterValue());
