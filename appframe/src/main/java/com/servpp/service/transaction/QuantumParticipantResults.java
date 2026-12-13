@@ -19,7 +19,7 @@ public final class QuantumParticipantResults {
                 .computeIfAbsent(property, ignored -> new ArrayList<>()).add(new Destination(new Key(attribute,identity),writer));
     }
     public static void link(Object source, Object target, String property, Consumer<BigDecimal> writer) {
-        TransactionContext context = DefaultTransactionManager.getLastContext();
+        TransactionContext context = com.servpp.service.ngr.QuantumStores.lastContext();
         if (context == null || context.getQuantumEntanglementBoundary() == null) return;
         var values = of(context).destinations.get(source);
         if (values == null || !values.containsKey(property)) return;

@@ -114,7 +114,6 @@ public final class ScenarioTx {
     private static final ThreadLocal<ScenarioTx> CURRENT = new ThreadLocal<>();
     /** Shared with {@link com.servpp.service.ngr.LocalBlocks} (one last context per thread). */
     private static final ThreadLocal<TransactionContext> LAST_CONTEXT = com.servpp.service.ngr.LocalBlocks.lastContextHolder();
-    private static final ThreadLocal<DefaultTransactionManager> MANAGER = new ThreadLocal<>();
 
     private final TransactionContext context;
     private final List<Entry> executed;
@@ -129,19 +128,8 @@ public final class ScenarioTx {
 
     // ------------------------------------------------------------------------------------------- thread state
 
-    /** The store holder of this thread: the process one unless a hand-written caller runs its own instance. */
-    static DefaultTransactionManager manager() {
-        DefaultTransactionManager bound = MANAGER.get();
-        return bound == null ? DefaultTransactionManager.getInstance() : bound;
-    }
-
-    /** Runs {@code action} with {@code manager}'s journal store and access adapter. */
-    static void withManager(DefaultTransactionManager manager, Runnable action) {
-        DefaultTransactionManager previous = MANAGER.get();
-        if (manager == DefaultTransactionManager.getInstance()) MANAGER.remove(); else MANAGER.set(manager);
-        try { action.run(); }
-        finally { if (previous == null) MANAGER.remove(); else MANAGER.set(previous); }
-    }
+    /** The quantum store of this thread. */
+    static com.servpp.service.ngr.QuantumStores manager() { return com.servpp.service.ngr.QuantumStores.current(); }
 
     /** The open block on this thread, or null. */
     public static ScenarioTx current() { return CURRENT.get(); }
@@ -472,20 +460,19 @@ public final class ScenarioTx {
         ScenarioTx tx = this;
         var declared = DeclaredTransactionContext.currentMode();
         var header = com.servpp.service.runtime.InvocationContext.current();
-        var manager = MANAGER.get();
+        var stores = manager();
         boolean initialization = com.servpp.service.runtime.DatabaseInitializationContext.isActive();
         Runnable inherited = com.servpp.service.ngr.LocalBlocks.bindThreadState(() -> {
             var previousTx = CURRENT.get();
-            var previousManager = MANAGER.get();
             CURRENT.set(tx);
-            if (manager == null) MANAGER.remove(); else MANAGER.set(manager);
             Runnable run = () -> DeclaredTransactionContext.execute(declared, () ->
                     com.servpp.service.runtime.InvocationContext.with(header, () -> { action.run(); return null; }));
-            try { if (initialization) com.servpp.service.runtime.DatabaseInitializationContext.execute(run); else run.run(); }
-            finally {
-                if (previousTx == null) CURRENT.remove(); else CURRENT.set(previousTx);
-                if (previousManager == null) MANAGER.remove(); else MANAGER.set(previousManager);
+            try {
+                com.servpp.service.ngr.QuantumStores.with(stores, () -> {
+                    if (initialization) com.servpp.service.runtime.DatabaseInitializationContext.execute(run); else run.run();
+                });
             }
+            finally { if (previousTx == null) CURRENT.remove(); else CURRENT.set(previousTx); }
         });
         return JdbcTransactionScope.bindWorker(SourceTransactionBoundary.bind(
                 com.servpp.service.repository.CurrentObjectContext.bind(

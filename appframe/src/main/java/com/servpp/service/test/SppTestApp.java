@@ -115,7 +115,7 @@ public final class SppTestApp implements AutoCloseable {
     }
 
     private void cleanup() {
-        com.servpp.service.transaction.DefaultTransactionManager.clearLastContext();
+        com.servpp.service.ngr.QuantumStores.clearLastContext();
         DefaultServiceContainer.getInstance().clear();
         com.servpp.service.runtime.CrossDomainHook.clear();
         if (previousUrl == null) System.clearProperty(urlProperty); else System.setProperty(urlProperty, previousUrl);

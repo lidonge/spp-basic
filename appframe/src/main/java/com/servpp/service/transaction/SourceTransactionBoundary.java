@@ -18,7 +18,7 @@ public final class SourceTransactionBoundary {
 
     public static void requireQuantumExecution() {
         TransactionMode mode = DeclaredTransactionContext.currentMode();
-        if (CURRENT.get() == null || !DefaultTransactionManager.getInstance().isExecutingTransaction())
+        if (CURRENT.get() == null || !com.servpp.service.ngr.QuantumStores.isExecutingTransaction())
             throw new IllegalStateException("QUANTUM_SERVICE_REQUIRES_MANAGED_SOURCE_TRANSACTION");
         if (mode != TransactionMode.LOCAL && mode != TransactionMode.XA && mode != TransactionMode.AT && mode != TransactionMode.QUANTUM)
             throw new IllegalStateException("QUANTUM_CONSTRAINT_STRATEGY_UNSUPPORTED: " + mode);
@@ -49,7 +49,7 @@ public final class SourceTransactionBoundary {
 
     static void executeIndependent(Runnable action) {
         Frame previous = CURRENT.get(); CURRENT.remove();
-        try { JdbcTransactionScope.suspend(() -> DefaultTransactionManager.getInstance().executeIndependently(action)); }
+        try { JdbcTransactionScope.suspend(() -> com.servpp.service.ngr.QuantumStores.executeIndependently(action)); }
         finally { if (previous == null) CURRENT.remove(); else CURRENT.set(previous); }
     }
     /** A Saga stage commits separately; it cannot inherit a surrounding JDBC connection. */
@@ -85,7 +85,7 @@ public final class SourceTransactionBoundary {
             }
         };
         if (parent != null && propagation == TransactionPropagation.REQUIRES_NEW) {
-            try { JdbcTransactionScope.suspend(() -> DefaultTransactionManager.getInstance().executeIndependently(body)); }
+            try { JdbcTransactionScope.suspend(() -> com.servpp.service.ngr.QuantumStores.executeIndependently(body)); }
             catch (BusinessTransactionRejection rejected) { reportRejection(rejected); }
         } else if (parent != null && propagation == TransactionPropagation.NESTED) {
             try { JdbcTransactionScope.withSavepoints(body); }

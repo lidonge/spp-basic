@@ -140,7 +140,7 @@ public final class ScenarioStages {
         TransactionOutcomes.observeIndependent(() -> {
             if (committed.stage().mode() == TransactionMode.QUANTUM) {
                 if (committed.quantumPayload() == null) throw new IllegalStateException("QUANTUM_REVERSAL_EVIDENCE_REQUIRED");
-                ScenarioTx.manager().reverseCommittedQuantumBoundary(committed.quantumPayload(), committed.context());
+                QuantumBoundaries.reverseCommitted(ScenarioTx.manager(), committed.quantumPayload(), committed.context());
             } else SourceSagaCompensation.compensate(localResourceStage(committed.stage()), committed.compensation());
         });
     }
@@ -185,7 +185,7 @@ public final class ScenarioStages {
                 com.servpp.service.repository.RepositoryWriteRuleProvider.executeInRepositoryScope(stage.calls()[0].service(), action);
             else action.run();
             context[0] = ScenarioTx.lastContext();
-            evidence[0] = ScenarioTx.manager().committedQuantumBoundaryPayload().orElse(null);
+            evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
         });
         final List<SourceSagaCompensation.Call> recovery;
         try {

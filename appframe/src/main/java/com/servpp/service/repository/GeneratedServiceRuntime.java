@@ -23,7 +23,6 @@ import com.servpp.service.Scenario;
 import com.servpp.service.Service;
 import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.ChainedTransactionParticipant;
-import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.TransactionParticipantProxy;
 import com.servpp.service.transaction.TransactionalService;
 
@@ -235,7 +234,7 @@ public class GeneratedServiceRuntime {
 
     private Service decorateQuantumRoleIdentities(Service service) {
         com.servpp.service.ngr.QuantumCall.bindPerformerLookup((type, id) -> {
-            boolean lock = DefaultTransactionManager.getInstance().getQuantumAccessAdapter().locksRepositoryRows();
+            boolean lock = com.servpp.service.ngr.QuantumStores.process().getQuantumAccessAdapter().locksRepositoryRows();
             if (getRepository() instanceof JdbcObjectRepository jdbc && jdbc.versionedRowExists(type, id, lock)) return true;
             return lock ? getSnapshotStore().findForUpdate(type, id).isPresent() : getSnapshotStore().find(type, id).isPresent();
         });

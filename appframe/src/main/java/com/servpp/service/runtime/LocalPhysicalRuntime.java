@@ -6,7 +6,6 @@ import javax.sql.DataSource;
 
 import com.servpp.service.idempotency.BusinessIdempotencyManager;
 import com.servpp.service.idempotency.JdbcBusinessIdempotencyStore;
-import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import com.servpp.service.transaction.JdbcSagaLogStore;
 import com.servpp.service.transaction.QuantumAccessAdapter;
@@ -40,7 +39,7 @@ public class LocalPhysicalRuntime {
         requestStore = store; BusinessIdempotencyManager.setRequestStore(store);
     }
     public void install() {
-        DefaultTransactionManager.getInstance().setQuantumStores(quantumJournalStore, quantumAccessAdapter);
+        com.servpp.service.ngr.QuantumStores.process().setQuantumStores(quantumJournalStore, quantumAccessAdapter);
         BusinessIdempotencyManager.setStore(idempotencyStore);
         BusinessIdempotencyManager.setRequestStore(requestStore);
         SagaLogManager.setStore(sagaLogStore);
@@ -49,7 +48,7 @@ public class LocalPhysicalRuntime {
     public void clear() {
         install();
         BusinessIdempotencyManager.clear();
-        DefaultTransactionManager.clearLastContext();
+        com.servpp.service.ngr.QuantumStores.clearLastContext();
         quantumJournalStore.clear();
         sagaLogStore.clear();
     }
@@ -61,7 +60,7 @@ public class LocalPhysicalRuntime {
     public void setQuantumJournalStore(JdbcQuantumJournalStore quantumJournalStore) {
         this.quantumJournalStore = quantumJournalStore;
         this.quantumAccessAdapter = SettlementQuantumAccessAdapter.journal(quantumJournalStore);
-        DefaultTransactionManager.getInstance().setQuantumJournalStore(quantumJournalStore);
+        com.servpp.service.ngr.QuantumStores.process().setQuantumJournalStore(quantumJournalStore);
     }
 
     public QuantumAccessAdapter getQuantumAccessAdapter() {
@@ -70,7 +69,7 @@ public class LocalPhysicalRuntime {
 
     public void setQuantumAccessAdapter(QuantumAccessAdapter quantumAccessAdapter) {
         this.quantumAccessAdapter = Objects.requireNonNull(quantumAccessAdapter, "quantumAccessAdapter");
-        DefaultTransactionManager.getInstance().setQuantumAccessAdapter(quantumAccessAdapter);
+        com.servpp.service.ngr.QuantumStores.process().setQuantumAccessAdapter(quantumAccessAdapter);
     }
 
     public JdbcBusinessIdempotencyStore getIdempotencyStore() {

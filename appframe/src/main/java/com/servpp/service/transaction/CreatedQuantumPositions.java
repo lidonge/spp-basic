@@ -30,7 +30,7 @@ public final class CreatedQuantumPositions {
 
     /** Initialize a funded attribute at zero and bind its staged transfer to the inserted row's key. */
     public static boolean initialize(QuantumFactLedger ledger, String attributeId, String id, Object owner) {
-        TransactionContext context = DefaultTransactionManager.getInstance().activeContext();
+        TransactionContext context = com.servpp.service.ngr.QuantumStores.activeContext();
         CreatedQuantumPositions pending = context == null ? null : context.getAttribute(ATTRIBUTE);
         var row = pending == null ? null : pending.openings.get(owner);
         var record = row == null ? null : row.get(attributeId);

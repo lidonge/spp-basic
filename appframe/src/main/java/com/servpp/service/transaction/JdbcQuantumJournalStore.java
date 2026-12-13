@@ -257,7 +257,7 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
     }
 
     public Optional<BigDecimal> findCurrentValue(String attributeId, String objectId) {
-        var pending = DefaultTransactionManager.getInstance().pendingLocalQuantumValue(this, attributeId, normalizeObjectId(objectId));
+        var pending = com.servpp.service.ngr.QuantumStores.pendingLocalQuantumValue(this, attributeId, normalizeObjectId(objectId));
         if (pending.isPresent()) return pending;
         try {
             Optional<Connection> current = JdbcTransactionScope.currentConnection(dataSource);

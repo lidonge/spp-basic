@@ -14,7 +14,6 @@ import com.servpp.service.runtime.GeneratedServiceEntry;
 import com.servpp.service.runtime.ScheduledServices;
 import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.BusinessTransactionRejection;
-import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import java.lang.reflect.InvocationTargetException;
 import java.math.BigDecimal;

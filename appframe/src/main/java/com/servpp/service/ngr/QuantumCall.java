@@ -1,6 +1,5 @@
 package com.servpp.service.ngr;
 
-import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import com.servpp.service.transaction.QuantumConservationRecord;
 import com.servpp.service.transaction.QuantumEntanglementBoundary;
@@ -50,10 +49,10 @@ public final class QuantumCall {
      */
     public static QuantumCall open(LocalTx tx) {
         TransactionContext context = tx == null ? null : tx.quantumContext();
-        if (context == null) context = DefaultTransactionManager.getLastContext();
+        if (context == null) context = QuantumStores.lastContext();
         if (context == null || context.getQuantumEntanglementBoundary() == null)
             throw rejection("QUANTUM_TRANSFER_SETTLEMENT_REQUIRED");
-        var manager = DefaultTransactionManager.getInstance();
+        var manager = QuantumStores.process();
         JdbcQuantumJournalStore jdbc = context.getQuantumJournalStore() instanceof JdbcQuantumJournalStore s
                 && manager.getQuantumAccessAdapter().locksRepositoryRows() ? s : null;
         return new QuantumCall(context, jdbc, tx);
@@ -298,7 +297,7 @@ public final class QuantumCall {
     }
 
     public static boolean isCreated(Object owner) {
-        TransactionContext context = DefaultTransactionManager.getLastContext();
+        TransactionContext context = QuantumStores.lastContext();
         if (context == null) return false;
         java.util.Set<Object> created = context.getAttribute(CREATED);
         return created != null && created.contains(owner);
@@ -362,7 +361,7 @@ public final class QuantumCall {
      * the transaction resource); transfers between them aggregate. It needs the local journal; one runs at a time.
      */
     public void graph(String group, java.util.function.Consumer<QuantumGraph> walk) {
-        var adapter = DefaultTransactionManager.getInstance().getQuantumAccessAdapter();
+        var adapter = QuantumStores.process().getQuantumAccessAdapter();
         if (!(adapter instanceof com.servpp.service.transaction.SettlementQuantumAccessAdapter settlement)
                 || !(settlement.getService() instanceof com.servpp.service.transaction.JournalQuantumSettlement journal)
                 || journal.getJournalStore() != context.getQuantumJournalStore())
@@ -462,7 +461,7 @@ public final class QuantumCall {
     /** Undo for the request objects: the quantum properties return to what they held before the call, on rollback. */
     public void restoreOnRollback(Runnable restore) {
         if (tx != null) tx.onRollback(restore);
-        else DefaultTransactionManager.getInstance().onRollback(cause -> restore.run());
+        else QuantumStores.onRollback(cause -> restore.run());
     }
 
     /**
