@@ -51,6 +51,7 @@ public final class LocalTx implements AutoCloseable {
     private List<LocalTx> siblings;
     private LocalTx restoreTo;
     private List<Runnable> beforeCommit;
+    private List<Runnable> beforeCommitLast;
 
     private LocalTx(DataSource dataSource, Connection connection, boolean owner, java.util.Map<Object, Object> baselines,
                     LocalTx up) {
@@ -223,9 +224,24 @@ public final class LocalTx implements AutoCloseable {
         }
     }
 
+    /**
+     * Work that must see the transaction exactly as it commits: runs after every {@link #beforeCommit} action (the row
+     * images a SAGA stage reads just before it commits, {@link SagaStageImages}). Handed to the owner as those are.
+     */
+    public void beforeCommitLast(Runnable action) {
+        if (restoreTo != null) { restoreTo.beforeCommitLast(action); return; }
+        if (!owner && up != null) { up.beforeCommitLast(action); return; }
+        synchronized (this) {
+            if (beforeCommitLast == null) beforeCommitLast = new ArrayList<>(1);
+            beforeCommitLast.add(action);
+        }
+    }
+
     private void runBeforeCommit() {
         List<Runnable> pending;
         synchronized (this) { pending = beforeCommit; beforeCommit = null; }
+        if (pending != null) for (Runnable action : pending) action.run();
+        synchronized (this) { pending = beforeCommitLast; beforeCommitLast = null; }
         if (pending != null) for (Runnable action : pending) action.run();
     }
 

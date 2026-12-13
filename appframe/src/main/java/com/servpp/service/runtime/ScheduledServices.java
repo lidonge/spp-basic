@@ -97,17 +97,10 @@ public interface ScheduledServices {
         if (!handler.isInstance(target))
             throw new IllegalStateException("SCHEDULE_REQUIRES_LOCAL_SERVICE: " + domain + "." + name);
         T service = handler.cast(target);
-        // A LocalTx-bodied target runs on a LocalTx (joining the open quantum frame of its mode); others keep the old block.
-        Runnable scheduled = () -> {
-            if (com.servpp.service.ngr.LocalBlocks.singleApplies(service))
-                com.servpp.service.ngr.LocalBlocks.single(service, arguments, com.servpp.service.transaction.QuantumInvocationBounds.current(),
-                        service instanceof QuantumService, () -> call.accept(service));
-            else com.servpp.service.transaction.ScenarioTx.execute(false,
-                    com.servpp.service.transaction.ScenarioTx.Call.of(service, arguments,
-                            com.servpp.service.transaction.QuantumInvocationBounds.current(), null, false,
-                            service instanceof QuantumService, null, () -> { }, () -> call.accept(service)));
-        };
-        if (com.servpp.service.transaction.ScenarioTx.current() == null && com.servpp.service.ngr.LocalBlocks.activeQuantumContext() == null && service instanceof QuantumService)
+        // The target runs on a LocalTx (joining the open declared transaction / quantum frame), arguments restored on failure.
+        Runnable scheduled = () -> com.servpp.service.ngr.LocalBlocks.single(service, arguments,
+                com.servpp.service.transaction.QuantumInvocationBounds.current(), service instanceof QuantumService, () -> call.accept(service));
+        if (com.servpp.service.ngr.LocalBlocks.activeQuantumContext() == null && service instanceof QuantumService)
             SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, service.getTransactionMode(), scheduled);
         else scheduled.run();
     }

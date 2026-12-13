@@ -50,7 +50,6 @@ import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.scenario.IExecutor;
 import com.servpp.service.transaction.ArgumentAwareTransactionParticipant;
 import com.servpp.service.transaction.BusinessTraceContext;
-import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.TransactionContext;
 import com.servpp.service.transaction.TransactionMode;
 import com.servpp.service.transaction.TransactionParticipant;
@@ -657,7 +656,7 @@ public class JdbcObjectSnapshotStoreTest {
     }
 
     @Test
-    public void generatedRuntimeDecoratesRepositoryHydrationAndObjectSnapshots() {
+    public void generatedRuntimeDecoratesRepositoryHydration() {
         ObjectMapper objectMapper = new ObjectMapper();
         JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), value -> {
             try {
@@ -677,14 +676,6 @@ public class JdbcObjectSnapshotStoreTest {
         TestQueryResponse response = ((TestQuery) service).querySnapshot(query);
         assertEquals("Alice", query.name);
         assertEquals("Alice", response.snapshotObject.name);
-
-        ArgumentAwareTransactionParticipant participant =
-                (ArgumentAwareTransactionParticipant) ((TransactionalService) service).getTransactionParticipant();
-        participant.setArguments(new Object[] { query });
-        participant.afterExecute(null);
-
-        ObjectSnapshot snapshot = store.find("SnapshotObject", "C-1").orElseThrow();
-        assertEquals("{\"id\":\"C-1\",\"name\":\"Alice\"}", snapshot.payloadJson());
     }
 
     @Test
@@ -724,71 +715,6 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals("Alice", query.name);
         assertEquals("Alice", response.snapshotObject.name);
         assertTrue(repository.find("SnapshotObject", "C-1").isEmpty());
-    }
-
-    @Test
-    public void generatedRuntimePersistsSnapshotsThroughGenericObjectRepository() {
-        JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
-        InMemoryObjectRepository repository = new InMemoryObjectRepository();
-        GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(store, repository, type -> null);
-
-        Service service = runtime.decorate(new SnapshotQueryService());
-        MutableSnapshotObject query = new MutableSnapshotObject();
-        query.id = "C-2";
-        query.name = "Bob";
-        ArgumentAwareTransactionParticipant participant =
-                (ArgumentAwareTransactionParticipant) ((TransactionalService) service).getTransactionParticipant();
-
-        participant.setArguments(new Object[] { query });
-        participant.afterExecute(null);
-
-        assertSame(repository, runtime.getRepository());
-        assertTrue(store.findAll().isEmpty());
-        assertSame(query, repository.find("SnapshotObject", "C-2").orElseThrow());
-        assertSame(query, runtime.getRepository().require("SnapshotObject", "C-2", MutableSnapshotObject.class));
-    }
-
-    @Test
-    public void decoratedObjectSnapshotsUseLatestInstalledRepository() {
-        JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), Object::toString);
-        InMemoryObjectRepository repository = new InMemoryObjectRepository();
-        GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(store, repository, type -> null);
-        Service service = runtime.decorate(new SnapshotQueryService());
-        JdbcObjectSnapshotStore installedStore = new JdbcObjectSnapshotStore(h2DataSource(),
-                value -> writeJson(value), "spp_object_snapshot_runtime");
-        runtime.installJsonSnapshotRepository(installedStore, new ObjectMapper());
-        MutableSnapshotObject query = new MutableSnapshotObject();
-        query.id = "C-2";
-        query.name = "Bob";
-        ArgumentAwareTransactionParticipant participant =
-                (ArgumentAwareTransactionParticipant) ((TransactionalService) service).getTransactionParticipant();
-
-        participant.setArguments(new Object[] { query });
-        participant.afterExecute(null);
-
-        assertTrue(repository.find("SnapshotObject", "C-2").isEmpty());
-        assertEquals("Bob", runtime.getRepository()
-                .require("SnapshotObject", "C-2", MutableSnapshotObject.class).name);
-    }
-
-    @Test
-    public void decoratedObjectSnapshotsPersistRestoredArgumentsAfterRollback() {
-        JdbcObjectSnapshotStore store = new JdbcObjectSnapshotStore(h2DataSource(), value -> writeJson(value));
-        JsonObjectSnapshotRepository repository = new JsonObjectSnapshotRepository(store, new ObjectMapper());
-        GeneratedServiceRuntime runtime = new GeneratedServiceRuntime(store, repository, type -> null);
-        Service mutating = runtime.decorate(new MutatingSnapshotService());
-        MutableSnapshotObject object = new MutableSnapshotObject();
-        object.id = "C-ROLLBACK";
-        object.name = "original";
-
-        assertThrows(IllegalStateException.class, () -> DefaultTransactionManager.getInstance().execute(List.of(
-                executor((AtomicService) mutating, object),
-                executor(new FailingSnapshotService(), object)
-        )));
-
-        assertEquals("original", object.name);
-        ObjectSnapshot snapshot = store.find("SnapshotObject", "C-ROLLBACK").orElseThrow();
-        assertTrue(snapshot.payloadJson(), snapshot.payloadJson().contains("\"name\":\"original\""));
     }
 
 
@@ -861,39 +787,6 @@ public class JdbcObjectSnapshotStoreTest {
                         + " must be true when performerCount is 2, but was false"));
     }
 
-
-    @Test
-    public void transactionSnapshotEvidenceUsesTransactionResourceId() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        Service service = runtime.getGeneratedServiceRuntime().decorate(new TransactionSnapshotOnlyService());
-
-        BusinessTraceContext.execute("REQ-TX-RESOURCE", () -> {
-            new DefaultTransactionManager().execute(List.of(new IExecutor() {
-                @Override
-                public Service getService() {
-                    return service;
-                }
-
-                @Override
-                public void execute() {
-                    MutableSnapshotObject value = new MutableSnapshotObject();
-                    value.id = "SNAP-1";
-                    value.name = "resource";
-                    service.execute(value);
-                }
-            }));
-            return null;
-        });
-
-        List<ObjectSnapshot> resourceHistory =
-                runtime.getSnapshotStore().findTransactionHistory(null, "snapshotRelease", ObjectSnapshotRule.Timing.COMMIT.name());
-        assertEquals(1, resourceHistory.size());
-        assertEquals("REQ-TX-RESOURCE", resourceHistory.get(0).objectId());
-        assertTrue(resourceHistory.get(0).payloadJson().contains("\"resourceId\":\"snapshotRelease\""));
-        assertEquals(0, runtime.getSnapshotStore().findTransactionHistory(null, "transactionSnapshot",
-                ObjectSnapshotRule.Timing.COMMIT.name()).size());
-    }
 
 
     @Test
@@ -1113,44 +1006,6 @@ public class JdbcObjectSnapshotStoreTest {
                 "Generated physical runtime catalog backend declares duplicate value localJdbc"));
     }
 
-
-    @Test
-    public void invalidPhysicalBackendAssignmentFailsGeneratedServiceExecution() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("backends=externalTx\n"
-                        + "backend.externalTx.bindings=at:currentOrder\n")
-                        .getBytes(StandardCharsets.UTF_8)));
-        String properties = "saveCurrentOrder=" + PhysicalAtService.class.getName() + "\n";
-
-        runtime.registerGeneratedServices(DefaultServiceContainer.getInstance(),
-                new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8)));
-        Service saveCurrentOrder = DefaultServiceContainer.getInstance().getService("saveCurrentOrder");
-        MutableSnapshotObject order = new MutableSnapshotObject();
-        order.id = "SO-1";
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-                    @Override
-                    public Service getService() {
-                        return saveCurrentOrder;
-                    }
-
-                    @Override
-                    public Object[] getArguments() {
-                        return new Object[] { order };
-                    }
-
-                    @Override
-                    public void execute() {
-                        saveCurrentOrder.execute(order);
-                    }
-                })));
-
-        assertTrue(error.getMessage().contains(
-                "Physical backend externalTx has no registered adapter for at currentOrder"));
-    }
 
 
     @Test
@@ -1382,87 +1237,6 @@ public class JdbcObjectSnapshotStoreTest {
         assertEquals("Alice", response.snapshotObject.name);
     }
 
-
-    @Test
-    public void localGeneratedRuntimeResolvesCurrentSnapshotFromNestedObjectIdPath() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        DefaultServiceContainer services = DefaultServiceContainer.getInstance();
-        services.registerService("saveNestedCurrentOrder",
-                runtime.getGeneratedServiceRuntime().decorate(new NestedCurrentSnapshotService()));
-        services.registerService("nestedCurrentSnapshotScenario", new NestedCurrentSnapshotScenario());
-
-        runtime.executeGeneratedService("nestedCurrentSnapshotScenario",
-                new NestedSnapshotScenarioRequest(
-                        new NestedSnapshotObject("SO-CURRENT", new SnapshotObject("C-CURRENT", "customer")),
-                        new SnapshotObject(null, "account")));
-
-        ObjectSnapshot snapshot = runtime.getSnapshotStore()
-                .find("NestedSnapshotObject", "C-CURRENT")
-                .orElseThrow();
-        assertTrue(snapshot.payloadJson(), snapshot.payloadJson().contains("\"id\":\"SO-CURRENT\""));
-        assertTrue(snapshot.payloadJson(), snapshot.payloadJson().contains("\"id\":\"C-CURRENT\""));
-        assertEquals(1, runtime.getSnapshotStore().findAll().size());
-    }
-
-    @Test
-    public void localGeneratedRuntimeRejectsAmbiguousCurrentSnapshotContext() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        DefaultServiceContainer services = DefaultServiceContainer.getInstance();
-        services.registerService("saveCurrentOrder",
-                runtime.getGeneratedServiceRuntime().decorate(new CurrentSnapshotService()));
-        services.registerService("currentSnapshotScenario", new CurrentSnapshotScenario());
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.executeGeneratedService("currentSnapshotScenario",
-                        new SnapshotScenarioRequest(new SnapshotObject("SO-DRAFT", "draft-order"),
-                                new SnapshotObject("SO-CURRENT", "order"),
-                                new SnapshotObject(null, "account"))));
-
-        assertTrue(error.getMessage().contains(
-                "Current object context for SnapshotObject.id is ambiguous"));
-        assertTrue(runtime.getSnapshotStore().findAll().isEmpty());
-    }
-
-    @Test
-    public void localGeneratedRuntimeClearsCurrentSnapshotContextAfterFailure() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-        DefaultServiceContainer services = DefaultServiceContainer.getInstance();
-        services.registerService("saveCurrentOrder",
-                runtime.getGeneratedServiceRuntime().decorate(new CurrentSnapshotService()));
-        services.registerService("failingCurrentSnapshotScenario", new FailingCurrentSnapshotScenario());
-
-        SnapshotScenarioRequest request = new SnapshotScenarioRequest(new SnapshotObject(null, "wrong-order"),
-                new SnapshotObject("SO-LEAK", "order"),
-                new SnapshotObject(null, "account"));
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.executeGeneratedService("failingCurrentSnapshotScenario", request));
-        assertEquals("scenario failed", error.getMessage());
-
-        Service saveCurrentOrder = services.getService("saveCurrentOrder");
-        IllegalStateException missingCurrent = assertThrows(IllegalStateException.class,
-                () -> DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-                    @Override
-                    public Service getService() {
-                        return saveCurrentOrder;
-                    }
-
-                    @Override
-                    public Object[] getArguments() {
-                        return new Object[] { request.account() };
-                    }
-
-                    @Override
-                    public void execute() {
-                        saveCurrentOrder.execute(request.account());
-                    }
-                })));
-        assertTrue(missingCurrent.getMessage().contains(
-                "Object snapshot SnapshotObject requires a non-null object"));
-        assertTrue(runtime.getSnapshotStore().find("SnapshotObject", "SO-LEAK").isEmpty());
-    }
 
     @Test
     public void generatedRuntimeRegistersServicesFromProperties() {
@@ -2529,115 +2303,6 @@ public class JdbcObjectSnapshotStoreTest {
         @Override
         public GeneratedServiceKind getGeneratedServiceKind() {
             return GeneratedServiceKind.SCENARIO;
-        }
-    }
-
-    public static class CurrentSnapshotScenario implements Scenario {
-        private final Service saveCurrentOrder;
-
-        public CurrentSnapshotScenario() {
-            saveCurrentOrder = DefaultServiceContainer.getInstance().getService("saveCurrentOrder");
-        }
-
-        @Override
-        public Object execute(Object... role) {
-            SnapshotScenarioRequest request = (SnapshotScenarioRequest) role[0];
-            DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-                @Override
-                public Service getService() {
-                    return saveCurrentOrder;
-                }
-
-                @Override
-                public Object[] getArguments() {
-                    return new Object[] { request.account() };
-                }
-
-                @Override
-                public void execute() {
-                    saveCurrentOrder.execute(request.account());
-                }
-            }));
-            return null;
-        }
-
-        @Override
-        public String getName() {
-            return "currentSnapshotScenario";
-        }
-
-        @Override
-        public String startTransaction() {
-            return null;
-        }
-
-        @Override
-        public void endTransaction(String id) {
-        }
-    }
-
-    public static class FailingCurrentSnapshotScenario implements Scenario {
-        @Override
-        public Object execute(Object... role) {
-            throw new IllegalStateException("scenario failed");
-        }
-
-        @Override
-        public String getName() {
-            return "failingCurrentSnapshotScenario";
-        }
-
-        @Override
-        public String startTransaction() {
-            return null;
-        }
-
-        @Override
-        public void endTransaction(String id) {
-        }
-    }
-
-    public static class NestedCurrentSnapshotScenario implements Scenario {
-        private final Service saveNestedCurrentOrder;
-
-        public NestedCurrentSnapshotScenario() {
-            saveNestedCurrentOrder = DefaultServiceContainer.getInstance().getService("saveNestedCurrentOrder");
-        }
-
-        @Override
-        public Object execute(Object... role) {
-            NestedSnapshotScenarioRequest request = (NestedSnapshotScenarioRequest) role[0];
-            DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-                @Override
-                public Service getService() {
-                    return saveNestedCurrentOrder;
-                }
-
-                @Override
-                public Object[] getArguments() {
-                    return new Object[] { request.account() };
-                }
-
-                @Override
-                public void execute() {
-                    saveNestedCurrentOrder.execute(request.account());
-                }
-            }));
-            return null;
-        }
-
-        @Override
-        public String getName() {
-            return "nestedCurrentSnapshotScenario";
-        }
-
-        @Override
-        public String startTransaction() {
-            return null;
-        }
-
-        @Override
-        public void endTransaction(String id) {
         }
     }
 

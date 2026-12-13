@@ -36,7 +36,7 @@ public class XaMultiDataSourceTest {
 
     private static String generate(SppDomain domain) {
         var save = (SppService) domain.getSppClass("Save");
-        return save.getScenarioBodyJava() + save.getTransactionPlanMembers();
+        return save.getScenarioBodyJava();
     }
 
     private static List<SppService> updates(SppDomain domain) {

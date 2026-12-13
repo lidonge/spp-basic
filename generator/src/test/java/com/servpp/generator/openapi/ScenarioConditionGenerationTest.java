@@ -29,7 +29,6 @@ public class ScenarioConditionGenerationTest {
         SppDomain domain = project.getSppDomainMap().get("rules");
         assertTrue(domain.validateAppDeclarations().toString(), domain.validateAppDeclarations().isEmpty());
         String body = ((SppService)domain.getSppClass("Save")).getScenarioBodyJava();
-        String members = ((SppService)domain.getSppClass("Save")).getTransactionPlanMembers();
         Files.writeString(root.resolve("Fixture.java"), """
                 import com.servpp.service.*;
                 import com.servpp.service.scenario.*;
@@ -70,9 +69,8 @@ public class ScenarioConditionGenerationTest {
                         return List.copyOf(events);
                     }
                     public static List<String> events() { return List.copyOf(events); }
-                    %s
                 }
-                """.formatted(body, members));
+                """.formatted(body));
         Path classes = Files.createDirectory(root.resolve("classes"));
         assertEquals("Generated branch and transaction code must compile", 0,
                 ToolProvider.getSystemJavaCompiler().run(null,null,null,"-classpath",System.getProperty("java.class.path"),

@@ -2,15 +2,12 @@ package com.servpp.generator.openapi;
 
 import com.servpp.service.AtomicService;
 import com.servpp.service.runtime.GeneratedServiceEntry;
-import com.servpp.service.scenario.IExecutor;
 import com.servpp.service.server.DefaultServiceContainer;
-import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.SourceTransactionBoundary;
 import com.servpp.service.transaction.TransactionMode;
 import com.servpp.service.transaction.TransactionPropagation;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.file.Files;
-import java.util.List;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -63,15 +60,11 @@ public class ServiceScheduleRuntimeTest {
             var trigger = service(serviceName);
             var method = trigger.getClass().getMethod(methodName, type);
             GeneratedServiceEntry.inTestScenario(() -> {
-                SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, TransactionMode.LOCAL,
-                        () -> DefaultTransactionManager.getInstance().execute(List.of(new IExecutor() {
-                            @Override public AtomicService getService() { return trigger; }
-                            @Override public Object[] getArguments() { return new Object[]{model}; }
-                            @Override public void execute() {
-                                try { method.invoke(trigger, model); }
-                                catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
-                            }
-                        })));
+                // A scenario calls the trigger through its interface; its schedule joins the declared transaction (NGR).
+                SourceTransactionBoundary.execute(TransactionPropagation.REQUIRED, TransactionMode.LOCAL, () -> {
+                    try { method.invoke(trigger, model); }
+                    catch (ReflectiveOperationException failure) { throw new AssertionError(failure); }
+                });
                 return null;
             });
         }

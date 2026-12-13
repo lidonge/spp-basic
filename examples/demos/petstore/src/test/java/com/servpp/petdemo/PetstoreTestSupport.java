@@ -209,7 +209,7 @@ final class PetstoreTestSupport implements AutoCloseable {
 
     @Override public void close() {
         // Do not clear persistent stores: the restart probe must retain physical evidence.
-        com.servpp.service.transaction.DefaultTransactionManager.clearLastContext();
+        com.servpp.service.ngr.QuantumStores.clearLastContext();
         GeneratedApp.reset();
         if (previousUrl == null) System.clearProperty("spp.petstore.datasource-url");
         else System.setProperty("spp.petstore.datasource-url", previousUrl);

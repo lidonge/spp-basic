@@ -251,18 +251,12 @@ public class GeneratedServiceRuntime {
             return service;
         }
         TransactionalService transactionalService = (TransactionalService) service;
-        // A generated update writes its snapshots in its own $body (NGR): it only gets the resolvers here.
-        if (service instanceof SnapshotWrites.Aware aware) {
+        // A generated update writes its snapshots in its own $body (NGR): it only gets the resolvers here. The
+        // generator refuses snapshot rules on any other service (SPP_SNAPSHOT_RULES_NEED_LOCALTX_BODY).
+        if (service instanceof SnapshotWrites.Aware aware)
             aware.configureSnapshotWrites(new SnapshotWrites(transactionalService.getTransactionResourceId(),
                     this::getRepository, roleIdentityResolver, currentObjectResolver));
-            return service;
-        }
-        ObjectSnapshotParticipant snapshotParticipant =
-                new ObjectSnapshotParticipant(transactionalService.getTransactionResourceId(), this::getRepository)
-                        .resolveRoleIdentities(roleIdentityResolver)
-                        .rules(rules, currentObjectResolver);
-        return TransactionParticipantProxy.decorate(service, participant ->
-                new SnapshotAwareTransactionParticipant(participant, snapshotParticipant));
+        return service;
     }
 
 

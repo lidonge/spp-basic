@@ -7,7 +7,6 @@ import com.servpp.service.runtime.ExampleJdbcFaults;
 import com.servpp.service.repository.CompositeObjectId;
 import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.transaction.DeclaredTransactionContext;
-import com.servpp.service.transaction.DefaultTransactionManager;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
 import com.servpp.service.transaction.TransactionMode;
 import example.generated.ledger.model.ReadClaimByRequest;
@@ -81,8 +80,7 @@ public class CrossDomainQuantumTest {
                     "transfer", Map.of("amount", new BigDecimal("1.125"))), TransferFundsRequest.class);
             transferReadRole.setPlayed(read.getPlayed());
             runtime.execute("ledger.transferFunds", transferReadRole);
-            var manager = DefaultTransactionManager.getInstance();
-            String committed = manager.committedQuantumBoundaryPayload().orElseThrow();
+            String committed = com.servpp.service.transaction.QuantumBoundaries.committedPayload().orElseThrow();
             assertPositions(observer, "4.125", "-1.250");
             assertEquals(0, new BigDecimal("-1.250").compareTo(readClaimBy(runtime, mapper).getPlayed().getClaim()));
             assertEquals(2, observer.findAll().size());
@@ -113,10 +111,10 @@ public class CrossDomainQuantumTest {
             assertEquals(booked, observer.findCurrentValues());
             assertEquals(2, observer.findAll().size());
 
-            manager.reverseCommittedQuantumBoundary(committed);
+            com.servpp.service.transaction.QuantumBoundaries.reverseCommitted(com.servpp.service.ngr.QuantumStores.process(), committed, null);
             assertPositions(observer, "5.250", "-2.375");
             assertEquals(4, observer.findAll().size());
-            manager.reverseCommittedQuantumBoundary(committed);
+            com.servpp.service.transaction.QuantumBoundaries.reverseCommitted(com.servpp.service.ngr.QuantumStores.process(), committed, null);
             assertEquals(4, observer.findAll().size());
 
             // Deleting a performer leaves its ledger history. That history cannot play the role.

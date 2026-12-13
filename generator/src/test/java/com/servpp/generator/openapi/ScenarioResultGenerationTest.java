@@ -23,7 +23,6 @@ public class ScenarioResultGenerationTest {
         SppProject project=new SppProject();new SppCompiler(source.toFile(),project).compile();var domain=project.getSppDomainMap().get("rules");
         assertTrue(domain.validateAppDeclarations().toString(),domain.validateAppDeclarations().isEmpty());
         String body=((SppService)domain.getSppClass("Load")).getScenarioBodyJava();
-        String members = ((SppService)domain.getSppClass("Load")).getTransactionPlanMembers();
         Files.writeString(root.resolve("Fixture.java"),"""
             import com.servpp.service.*;
             import com.servpp.service.scenario.*;
@@ -58,9 +57,8 @@ public class ScenarioResultGenerationTest {
                     });
                     return valid[0];
                 }
-                %s
             }
-            """.formatted(body, members));
+            """.formatted(body));
         assertEquals(0,ToolProvider.getSystemJavaCompiler().run(null,null,null,"-classpath",System.getProperty("java.class.path"),"-d",root.toString(),root.resolve("Fixture.java").toString()));
         try(var loader=new URLClassLoader(new java.net.URL[]{root.toUri().toURL()},getClass().getClassLoader())) {
             var run=loader.loadClass("Fixture").getMethod("run",boolean.class);

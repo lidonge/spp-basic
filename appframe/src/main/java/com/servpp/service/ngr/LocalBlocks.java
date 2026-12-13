@@ -53,13 +53,18 @@ public final class LocalBlocks {
         Integer depth = PLAN_DEPTH.get();
         TransactionContext last = LAST_CONTEXT.get();
         Quantum frame = FRAME.get();
+        SagaStageImages stage = SagaStageImages.current();
         return () -> {
             Integer previousDepth = PLAN_DEPTH.get();
             TransactionContext previousLast = LAST_CONTEXT.get();
             Quantum previousFrame = FRAME.get();
-            set(PLAN_DEPTH, depth); set(LAST_CONTEXT, last); set(FRAME, frame);
+            SagaStageImages previousStage = SagaStageImages.current();
+            set(PLAN_DEPTH, depth); set(LAST_CONTEXT, last); set(FRAME, frame); SagaStageImages.set(stage);
             try { action.run(); }
-            finally { set(PLAN_DEPTH, previousDepth); set(LAST_CONTEXT, previousLast); set(FRAME, previousFrame); }
+            finally {
+                set(PLAN_DEPTH, previousDepth); set(LAST_CONTEXT, previousLast); set(FRAME, previousFrame);
+                SagaStageImages.set(previousStage);
+            }
         };
     }
 
@@ -90,15 +95,19 @@ public final class LocalBlocks {
     public static void independently(Runnable action) {
         Quantum frame = FRAME.get();
         FRAME.remove();
-        try { com.servpp.service.transaction.ScenarioTx.independently(action); }
-        finally { set(FRAME, frame); }
+        TransactionContext last = LAST_CONTEXT.get();
+        LAST_CONTEXT.remove();
+        try { action.run(); }
+        finally { set(FRAME, frame); set(LAST_CONTEXT, last); }
     }
 
-    /** Undo for a rollback of the enclosing block: the open quantum frame's, else the open ScenarioTx block's. */
+    /**
+     * Undo for a rollback of the enclosing block: the open quantum frame's. Without a frame the enclosing LocalTx holds
+     * the request restores (LocalTx#onRollback); nothing else keeps an undo list.
+     */
     public static void onRollback(Consumer<Throwable> action) {
         Quantum frame = FRAME.get();
         if (frame != null) frame.root().undo.add(action);
-        else com.servpp.service.transaction.ScenarioTx.onRollback(action);
     }
 
     /**
@@ -187,18 +196,6 @@ public final class LocalBlocks {
     }
 
     /**
-     * Whether a hand-written caller's single update ({@link #single}) can run on a LocalTx: a LocalTx-bodied update of
-     * the declared mode. Inside an open ScenarioTx block of that mode it joins the block (connection, quantum context,
-     * undo), as an emitted LocalTx block nested in it does. Quantum constraints are validated and a bound hosted-push
-     * update goes to QService as in a generated block ({@link #managed}, {@link Quantum#call}).
-     */
-    public static boolean singleApplies(Service service) {
-        return com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof LocalTxBody
-                && service instanceof com.servpp.service.transaction.TransactionalService transactional
-                && transactional.getTransactionMode() == com.servpp.service.transaction.DeclaredTransactionContext.currentMode();
-    }
-
-    /**
      * As {@link #single(Service, List, boolean, Runnable)} with the call's {@code arguments}: an update with quantum
      * constraints runs its body as the schedules' managed trigger, validates them under the bounds, then runs its
      * schedules inside the transaction (as a generated block does); other updates run their schedules from the body.
@@ -206,10 +203,10 @@ public final class LocalBlocks {
     public static void single(Service service, Object[] arguments, List<QuantumInvocationBounds.Bound> bounds,
                               boolean quantumUpdate, Runnable body) {
         if (!(service instanceof com.servpp.service.transaction.QuantumConstraintProvider)) {
-            single(service, bounds, quantumUpdate, body);
+            single(service, arguments, bounds, quantumUpdate, body, null);
             return;
         }
-        single(service, bounds, quantumUpdate, () -> managed(service, arguments, body), () -> schedules(service, arguments));
+        single(service, arguments, bounds, quantumUpdate, () -> managed(service, arguments, body), () -> schedules(service, arguments));
     }
 
     /**
@@ -217,37 +214,45 @@ public final class LocalBlocks {
      * declared transaction it opened: it joins the open quantum frame of that mode, else runs as a transaction of its
      * own on a LocalTx (the update's repository data source, or the quantum journal's) with a quantum frame when it may
      * move quantum or carries bounds. {@code body} calls the update's interface method, which joins the LocalTx. The
-     * facts are read from the callee because no generator planned the call. See {@link #singleApplies}.
+     * facts are read from the callee because no generator planned the call. Inside an open declared transaction the
+     * call takes that transaction's mode (an update of another mode or a scheduled calculate joins it, as the old engine's
+     * block did); outside one, the callee's. A callee without a LocalTx body (a calculate, an update writing no
+     * repository) has its {@code arguments} restored if the transaction fails; a LocalTx body restores its own.
      */
     public static void single(Service service, List<QuantumInvocationBounds.Bound> bounds, boolean quantumUpdate, Runnable body) {
-        single(service, bounds, quantumUpdate, body, null);
+        single(service, null, bounds, quantumUpdate, body, null);
     }
 
-    private static void single(Service service, List<QuantumInvocationBounds.Bound> bounds, boolean quantumUpdate, Runnable body,
-                               Runnable after) {
-        var transactional = (com.servpp.service.transaction.TransactionalService) service;
-        TransactionMode mode = transactional.getTransactionMode();
-        String resource = transactional.getTransactionResourceId();
+    private static void single(Service service, Object[] arguments, List<QuantumInvocationBounds.Bound> bounds, boolean quantumUpdate,
+                               Runnable body, Runnable after) {
+        var transactional = service instanceof com.servpp.service.transaction.TransactionalService t ? t : null;
+        TransactionMode declared = com.servpp.service.transaction.DeclaredTransactionContext.currentMode();
+        TransactionMode mode = declared != null ? declared : transactional != null ? transactional.getTransactionMode() : TransactionMode.AT;
+        String resource = transactional != null ? transactional.getTransactionResourceId() : null;
         boolean ids = service instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider metadata
                 && !metadata.getQuantumAttributeIds().isEmpty();
-        int flags = quantumUpdate ? QUANTUM_UPDATE : ids ? 0 : ORDINARY_UPDATE;
+        boolean update = service instanceof com.servpp.service.runtime.GeneratedServiceKindProvider kind
+                && kind.getGeneratedServiceKind() == com.servpp.service.runtime.GeneratedServiceKind.ATOMIC_UPDATE;
+        int flags = quantumUpdate ? QUANTUM_UPDATE : ids || !update ? 0 : ORDINARY_UPDATE;
+        Runnable restore = arguments == null || arguments.length == 0
+                || com.servpp.service.runtime.GeneratedServiceEntry.originalService(service) instanceof LocalTxBody
+                ? null : ArgumentRestore.capture(arguments);
         Quantum open = FRAME.get();
         if (open != null && open.mode == mode) {
-            QuantumBoundaries.enlist(open.context, resource, mode);
+            if (resource != null) QuantumBoundaries.enlist(open.context, resource, mode);
+            if (restore != null) open.root().undo.add(cause -> restore.run());
             open.call(service, flags, bounds, body);
             if (after != null) after.run();
             return;
         }
-        boolean quantum = quantumUpdate || com.servpp.service.transaction.ScenarioTx.mayTransferQuantum(service)
+        boolean quantum = quantumUpdate || mayTransfer(service, 0)
                 || QuantumInvocationBounds.hasLimits(bounds == null ? QuantumInvocationBounds.current() : bounds);
         boolean writes = com.servpp.service.repository.RepositoryWriteRuleProvider.transactionResource(service) != null;
-        // Joining an open ScenarioTx block without a frame: its pending local quantum settles before an ordinary update.
-        var parent = com.servpp.service.transaction.ScenarioTx.current();
-        if (!quantum && (flags & ORDINARY_UPDATE) != 0 && parent != null && parent.mode() == mode) parent.settleLocalQuantum();
         openLocal(mode, true, () -> {
             try (LocalTx tx = writes ? LocalTx.forService(service) : quantumTx();
-                 Quantum q = quantum ? quantum(tx, mode, new String[]{resource}) : null) {
+                 Quantum q = quantum ? quantum(tx, mode, resource == null ? new String[0] : new String[]{resource}) : null) {
                 try {
+                    if (restore != null) tx.onRollback(restore);
                     if (q != null) q.call(service, flags, bounds, body);
                     else QuantumInvocationBounds.execute(bounds == null ? QuantumInvocationBounds.current() : bounds, body);
                     if (after != null) after.run();
@@ -331,14 +336,18 @@ public final class LocalBlocks {
      */
     public record Stage(TransactionMode mode, Service[] updates, Runnable body) { }
 
-    private record Committed(Stage stage, String quantumPayload, TransactionContext context) { }
+    private record Committed(Stage stage, String quantumPayload, TransactionContext context, SagaStageImages images) { }
 
     /**
      * A source block whose calls use several local modes (e.g. AT and QUANTUM), staged by the generator: the quantum
      * stage first, each stage a LocalTx block that commits on its own. If a later stage fails, the committed stages are
      * reversed newest first: a quantum stage by reverse transfers of its committed boundary (rollback = reverse
-     * transfers); a committed local stage cannot be compensated in Community (no APP compensation rules) and makes the
-     * outcome UNKNOWN with COMMITTED_STAGE_COMPENSATION_REQUIRED, as before. Frames as the old staged engine.
+     * transfers); a committed SAGA stage by automatic technical compensation ({@link SagaStageImages}: the rows its
+     * generated writes found are put back on a LocalTx of its own; irreversible calls are left to the business fail
+     * path), and the failure is then a clean rollback; a committed local stage of another mode (mixed-mode blocks) is
+     * not compensated and makes the outcome UNKNOWN with COMMITTED_STAGE_COMPENSATION_REQUIRED, as before. A
+     * compensation that fails makes the outcome UNKNOWN with the reason suppressed on the failure. Frames as the old
+     * staged engine.
      */
     public static void staged(TransactionPropagation propagation, Object[] objects, Stage... stages) {
         TransactionOutcomes.observe(() -> com.servpp.service.repository.CurrentObjectContext.withObjects(objects, () -> {
@@ -357,24 +366,27 @@ public final class LocalBlocks {
             for (Stage stage : stages) {
                 String[] evidence = {null};
                 TransactionContext[] context = {null};
+                SagaStageImages images = stage.mode() == TransactionMode.SAGA ? new SagaStageImages() : null;
                 SourceTransactionBoundary.executeStage(stage.mode(), () -> {
-                    openLocal(stage.mode(), true, stage.body());
+                    SagaStageImages.run(images, () -> openLocal(stage.mode(), true, stage.body()));
                     if (stage.mode() == TransactionMode.QUANTUM) {
                         context[0] = LAST_CONTEXT.get();
                         evidence[0] = QuantumBoundaries.committedPayload().orElse(null);
                     }
                 });
-                completed.add(new Committed(stage, evidence[0], context[0]));
+                completed.add(new Committed(stage, evidence[0], context[0], images));
                 com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "STAGE_COMMITTED", stage.mode().name(), evidence[0]);
             }
         } catch (RuntimeException | Error failure) {
             // Startup seeds are technical preparation; an unknown outcome is not reversed blindly.
             if (com.servpp.service.runtime.DatabaseInitializationContext.isActive()) throw failure;
             if (TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNKNOWN) throw failure;
+            boolean compensated = false;
             for (int index = completed.size() - 1; index >= 0; index--) {
                 Committed committed = completed.get(index);
                 try {
                     TransactionOutcomes.observeIndependent(() -> reverse(committed));
+                    compensated |= committed.images() != null;
                     com.servpp.service.transaction.SagaLogManager.appendCurrentTrace("sourceTransactionPlan", "REVERSED", committed.stage().mode().name());
                 } catch (RuntimeException | Error recovery) {
                     if (recovery != failure) failure.addSuppressed(recovery);
@@ -384,7 +396,8 @@ public final class LocalBlocks {
             }
             if (!completed.isEmpty() && TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN)
                 com.servpp.service.transaction.TransactionFailureHandling.recordReversed(failure);
-            if (completed.isEmpty() && TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNREPORTED)
+            // Nothing committed, or every committed SAGA stage compensated: a clean rollback.
+            if ((completed.isEmpty() || compensated) && TransactionOutcomes.outcome(failure) == TransactionOutcomes.Outcome.UNREPORTED)
                 TransactionOutcomes.record(failure, TransactionOutcomes.Outcome.ROLLED_BACK);
             throw failure;
         }
@@ -398,9 +411,29 @@ public final class LocalBlocks {
         }
         List<com.servpp.service.transaction.SourceSagaCompensation.Call> calls = new ArrayList<>();
         for (Service update : committed.stage().updates())
-            if (!com.servpp.service.transaction.SourceSagaCompensation.isIrreversible(update))
+            if (!com.servpp.service.transaction.SourceSagaCompensation.isIrreversible(update)
+                    && (committed.images() == null || !imaged(update)))
                 calls.add(new com.servpp.service.transaction.SourceSagaCompensation.Call(update.getName(), new Object[0]));
         com.servpp.service.transaction.SourceSagaCompensation.compensate(false, calls);
+        if (committed.images() != null) committed.images().compensate();
+    }
+
+    /** A generated update whose repository writes record their row images ({@link SagaStageImages#beforeWrite}). */
+    private static boolean imaged(Service update) {
+        return update instanceof LocalTxBody || update instanceof com.servpp.service.repository.RepositoryWriteRuleProvider;
+    }
+
+    /** Whether a hand-written caller's service can take part in a quantum transfer (read from the callee). */
+    private static boolean mayTransfer(Service service, int depth) {
+        if (service == null || depth > 8) return false;
+        if (service instanceof com.servpp.service.runtime.QuantumServiceMetadataProvider metadata
+                && (!metadata.getQuantumAttributeIds().isEmpty() || metadata.hasQuantumTransfers())) return true;
+        if (service instanceof com.servpp.service.transaction.TransactionalService transactional
+                && transactional.getTransactionMode() == TransactionMode.QUANTUM) return true;
+        if (service instanceof com.servpp.service.runtime.LocalServiceDelegateProvider delegate)
+            return mayTransfer(com.servpp.service.server.DefaultServiceContainer.getInstance()
+                    .getService(delegate.getLocalDelegateServiceName()), depth + 1);
+        return false;
     }
 
     private static void openLocal(TransactionMode mode, boolean join, Runnable body) {
@@ -409,9 +442,8 @@ public final class LocalBlocks {
             SourceTransactionBoundary.markRollbackOnly(failure);
             throw failure;
         }
-        var parent = com.servpp.service.transaction.ScenarioTx.current();
         Quantum open = FRAME.get();
-        if (join && (open != null && open.mode == mode || parent != null && parent.mode() == mode)) {
+        if (join && open != null && open.mode == mode) {
             try { body.run(); }
             catch (RuntimeException | Error failure) { SourceTransactionBoundary.markRollbackOnly(failure); throw failure; }
             return;
@@ -444,7 +476,7 @@ public final class LocalBlocks {
      * their positions into its context (carried on the LocalTx), {@link Quantum#commit} validates conservation and
      * settles the journal on the LocalTx's connection before the LocalTx commits; on failure the LocalTx reverses the
      * request data (rollback = reverse transfers, nothing pending) and {@link Quantum#fail} reverses the boundary.
-     * Inside an open frame (or an open LOCAL ScenarioTx block) it joins that context and leaves validation and
+     * Inside an open frame of its mode it joins that context and leaves validation and
      * settlement to it.
      */
     public static Quantum quantum(LocalTx tx, String resource) throws java.sql.SQLException {
@@ -461,13 +493,7 @@ public final class LocalBlocks {
         if (frame != null && frame.mode == mode) {
             for (String resource : resources) QuantumBoundaries.enlist(frame.context, resource, mode);
             tx.attachQuantum(frame.context);
-            return new Quantum(frame.context, frame, null, null, mode, null);
-        }
-        var parent = com.servpp.service.transaction.ScenarioTx.current();
-        if (parent != null && parent.mode() == mode) {
-            for (String resource : resources) QuantumBoundaries.enlist(parent.context(), resource, mode);
-            tx.attachQuantum(parent.context());
-            return new Quantum(parent.context(), null, parent, null, mode, null);
+            return new Quantum(frame.context, frame, null, mode, null);
         }
         return own(tx, mode, resources, false);
     }
@@ -503,7 +529,7 @@ public final class LocalBlocks {
         TransactionContext context = QuantumBoundaries.newContext(mode, resources);
         TransactionContext previousLast = LAST_CONTEXT.get();
         LAST_CONTEXT.set(context);
-        var own = new Quantum(context, null, null, journal, mode, frame);
+        var own = new Quantum(context, null, journal, mode, frame);
         if (nested) { own.nested = true; own.previousLast = previousLast; }
         FRAME.set(own);
         tx.attachQuantum(context);
@@ -513,9 +539,8 @@ public final class LocalBlocks {
     /** See {@link #quantum}. */
     public static final class Quantum implements AutoCloseable {
         private final TransactionContext context;
-        /** Joined frames: the frame or the ScenarioTx block that owns the context (both null: this frame owns it). */
+        /** Joined frames: the frame that owns the context (null: this frame owns it). */
         private final Quantum parentFrame;
-        private final com.servpp.service.transaction.ScenarioTx parentTx;
         private final LocalTx journal;
         private final TransactionMode mode;
         /** The frame of another mode this own frame was opened inside (restored when it pops). */
@@ -527,16 +552,15 @@ public final class LocalBlocks {
         private boolean nested;
         private TransactionContext previousLast;
 
-        private Quantum(TransactionContext context, Quantum parentFrame, com.servpp.service.transaction.ScenarioTx parentTx,
-                        LocalTx journal, TransactionMode mode, Quantum outer) {
-            this.context = context; this.parentFrame = parentFrame; this.parentTx = parentTx; this.journal = journal;
+        private Quantum(TransactionContext context, Quantum parentFrame, LocalTx journal, TransactionMode mode, Quantum outer) {
+            this.context = context; this.parentFrame = parentFrame; this.journal = journal;
             this.mode = mode; this.outer = outer;
-            boolean own = parentFrame == null && parentTx == null;
+            boolean own = parentFrame == null;
             this.tracked = own ? Collections.synchronizedList(new ArrayList<>()) : null;
             this.undo = own ? Collections.synchronizedList(new ArrayList<>()) : null;
         }
 
-        private boolean own() { return parentFrame == null && parentTx == null; }
+        private boolean own() { return parentFrame == null; }
 
         private Quantum root() { return parentFrame == null ? this : parentFrame.root(); }
 
@@ -545,8 +569,7 @@ public final class LocalBlocks {
         /** One update of the block, under its call-site bounds (null: the bounds in force). */
         public void call(Service service, int flags, List<QuantumInvocationBounds.Bound> bounds, Runnable body) {
             if ((flags & ORDINARY_UPDATE) != 0) {
-                if (parentTx != null) parentTx.settleLocalQuantum();
-                else QuantumBoundaries.settleLocal(context, root().tracked);
+                QuantumBoundaries.settleLocal(context, root().tracked);
             }
             List<QuantumInvocationBounds.Bound> callBounds = bounds == null ? QuantumInvocationBounds.current() : bounds;
             if (com.servpp.service.runtime.GeneratedServiceEntry.hasHostedPushBinding(service)) {
@@ -575,8 +598,7 @@ public final class LocalBlocks {
 
         /** Settles pending local quantum, then whether prepared ordinary updates may be batched ({@link #parallel}). */
         boolean batchable() {
-            if (parentTx != null) parentTx.settleLocalQuantum();
-            else QuantumBoundaries.settleLocal(context, root().tracked);
+            QuantumBoundaries.settleLocal(context, root().tracked);
             return QuantumBoundaries.batchable(context);
         }
 

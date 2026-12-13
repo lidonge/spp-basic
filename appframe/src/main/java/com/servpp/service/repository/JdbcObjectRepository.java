@@ -97,6 +97,34 @@ public class JdbcObjectRepository implements ObjectRepository {
 
     @Override public ObjectRepository on(java.sql.Connection connection) { return new JdbcObjectRepository(root, connection); }
 
+    /**
+     * SAGA stage compensation (A-453): the object's rows as they are now, under the row lock: its table row (by primary
+     * key), its stored snapshot and its role links. Null (not restorable) for a keyless table or a type with quantum
+     * facts (their openings are not row state).
+     */
+    @Override public WriteImage writeImage(String objectType, String objectId, Object value) {
+        if (quantumFacts != null && quantumFacts.attributes().containsKey(objectType)) return null;
+        var connection = enlisted();
+        var parts = new java.util.ArrayList<RowImage>();
+        var ids = new java.util.LinkedHashSet<String>();
+        ids.add(objectId);
+        if (mapped(objectType)) {
+            var table = ops(objectType);
+            RowImage row = table.rowImage(connection, objectId, value == null ? null : ordinary(value));
+            if (row == null) return null;
+            parts.add(row);
+            if (value != null) {
+                try { ids.add(table.physicalId(objectId, ordinary(value))); } catch (IllegalStateException keyless) { return null; }
+            }
+        }
+        for (String id : ids)
+            parts.add(RowImage.read(connection, store.getTableName(), List.of("object_type", "object_id"), List.of(objectType, id)));
+        String links = roleRelationships == null ? null : roleRelationships.performerTable(objectType);
+        if (links != null) for (String id : ids)
+            parts.add(RowImage.read(connection, links, List.of("role_type", "role_id"), List.of(objectType, id)));
+        return new WriteImage(store.getDataSource(), objectType + ":" + objectId, parts);
+    }
+
     public JdbcObjectSnapshotStore getStore() {
         return store;
     }

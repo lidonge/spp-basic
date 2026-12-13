@@ -394,14 +394,6 @@ public final class LocalDomainServices {
             // The provider books on its projected arguments: the call-site bounds follow them there.
             com.servpp.service.transaction.QuantumInvocationBounds.execute(bounds,
                     () -> com.servpp.service.repository.TransactionQueryReads.project(participants, projected, action));
-        } else if (com.servpp.service.transaction.ScenarioTx.current() != null) {
-            Runnable invocation = () -> com.servpp.service.transaction.ScenarioTx.execute(false,
-                    com.servpp.service.transaction.ScenarioTx.Call.of(service, projected, bounds, null, false, false, null, () -> { },
-                            () -> com.servpp.service.repository.TransactionQueryReads.project(participants, projected, action)));
-            if (com.servpp.service.transaction.DeclaredTransactionContext.currentMode() == com.servpp.service.transaction.TransactionMode.SAGA
-                    && service instanceof com.servpp.service.repository.RepositoryWriteRuleProvider)
-                com.servpp.service.repository.RepositoryWriteRuleProvider.executeInRepositoryScope(service, invocation);
-            else invocation.run();
         } else com.servpp.service.repository.TransactionQueryReads.project(participants, projected, action);
         for (int index = 0; index < participants.length; index++) copyFacts(participants[index], projected[index], participantTypes[index], facts[index], identities[index], existing[index], query);
     }

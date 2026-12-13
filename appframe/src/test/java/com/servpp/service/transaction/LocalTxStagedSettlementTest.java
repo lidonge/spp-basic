@@ -167,6 +167,57 @@ public class LocalTxStagedSettlementTest {
         assertTrue(TransactionOutcomes.outcome(failure) != TransactionOutcomes.Outcome.UNKNOWN);
     }
 
+    /** A generated update with a LocalTx body: its repository writes record row images in a SAGA stage. */
+    private static final class LocalUpdate implements Service, com.servpp.service.ngr.LocalTxBody {
+        public String getName() { return "saveReservationRow"; }
+        public Object execute(Object... args) { return null; }
+        public void $bodyOf(LocalTx tx, Object[] arguments) { }
+    }
+
+    private int reservations(javax.sql.DataSource dataSource) throws SQLException {
+        try (var connection = dataSource.getConnection(); var rows = connection.createStatement().executeQuery(
+                "select count(*) from spp_object_snapshot where object_type = 'Reservation'")) {
+            rows.next();
+            return rows.getInt(1);
+        }
+    }
+
+    @Test
+    public void aLaterSagaStageFailureReversesTheQuantumStageAndRestoresTheCommittedLocalStage() throws Exception {
+        // A SAGA block of a quantum update and local writes (A-453): the quantum stage settles, the local SAGA stage
+        // commits its insert, a later SAGA stage fails: reverse transfers for the quantum stage, the inserted row is
+        // deleted again by automatic technical compensation, and the outcome is a clean rollback.
+        var h2 = new org.h2.jdbcx.JdbcDataSource();
+        h2.setURL("jdbc:h2:mem:saga-mix-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var repository = new com.servpp.service.repository.JdbcObjectRepository(new com.servpp.service.repository.JdbcObjectSnapshotStore(h2, value -> {
+            try { return json.writeValueAsString(value); } catch (Exception failure) { throw new IllegalStateException(failure); }
+        }), json);
+        var update = new LocalUpdate();
+        var local = new LocalBlocks.Stage(TransactionMode.SAGA, new Service[]{update}, () -> {
+            try (LocalTx tx = LocalTx.begin(h2)) {
+                var writes = repository.on(tx.connection());
+                Map<String, Object> row = new java.util.LinkedHashMap<>(Map.of("id", "R1", "qty", 2));
+                com.servpp.service.ngr.SagaStageImages.beforeWrite(tx, update, writes, "Reservation", "R1", row);
+                writes.insert("Reservation", "R1", row);
+                events.add("local");
+                tx.commit();
+            } catch (SQLException sql) { throw new IllegalStateException(sql); }
+        });
+        var later = new LocalBlocks.Stage(TransactionMode.SAGA, new Service[]{SAVE}, () -> {
+            events.add("later");
+            throw new IllegalStateException("LATER_SAGA_STAGE_FAILED");
+        });
+        var failure = assertThrows(IllegalStateException.class,
+                () -> run(settlementStores(), "TRACE-QS-9", quantumStage(new Stock()), local, later));
+        assertEquals("LATER_SAGA_STAGE_FAILED", failure.getMessage());
+        assertEquals(List.of("settle", "local", "later", "reverse"), events);
+        assertEquals(List.of("-2", "2"), reversed.get(0).mutations().stream().map(m -> m.delta()).toList());
+        assertEquals("the committed local stage is compensated", 0, reservations(h2));
+        assertEquals(0, failure.getSuppressed().length);
+        assertEquals(TransactionOutcomes.Outcome.ROLLED_BACK, TransactionOutcomes.outcome(failure));
+    }
+
     /** The generated if-block of ordinary updates runs inside the ordinary stage, after the settlement. */
     private LocalBlocks.Stage conditional(boolean taken, boolean fails) {
         return ordinaryStage(() -> {

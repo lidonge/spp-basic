@@ -9,9 +9,9 @@ import com.servpp.service.scenario.IExecutor;
 
 /**
  * Old facade of the quantum store (NGR LocalTx). The store and the active-context lookups live in
- * {@link QuantumStores}; this class only forwards to it for the callers outside spp-basic that still name it
- * (spp-distributed, demos), and keeps {@link #execute(Collection)} for hand-written callers of the old executor API.
- * Deleted with ScenarioTx.
+ * {@link QuantumStores}. Nothing in spp-basic uses this class any more: it stays only for spp-distributed (main:
+ * DomainServiceProtocol, DtmSagaTransactionGroupCoordinator; tests) until NGR step (e) moves those callers to
+ * QuantumStores / generated LocalTx code, then it is deleted.
  */
 public class DefaultTransactionManager {
     private static final DefaultTransactionManager INSTANCE = new DefaultTransactionManager(QuantumStores.process());
@@ -53,20 +53,22 @@ public class DefaultTransactionManager {
         QuantumBoundaries.reverseCommitted(stores, payload, original);
     }
 
-    /** Hand-written callers of the old executor API: each executor becomes one call of {@link ScenarioTx#execute}. */
+    /**
+     * spp-distributed's hand-written executor calls (until step (e)): each executor is one single call on a LocalTx
+     * ({@link com.servpp.service.ngr.LocalBlocks#single}), in order, joining the open declared transaction or quantum
+     * frame. There is no generic engine behind it any more (no participant protocol, no batching).
+     */
     public void execute(Collection<IExecutor> executors) { execute(executors, false); }
 
     public void execute(Collection<IExecutor> executors, boolean parallelUpdates) {
-        var calls = new ScenarioTx.Call[executors.size()];
-        var scopes = new java.util.ArrayList<Service>();
-        int index = 0;
-        for (IExecutor executor : executors) {
-            calls[index++] = ScenarioTx.Call.of(executor.getService(), executor.getArguments(), executor.getQuantumBounds(),
-                    executor.getRoleArguments(), executor.isPreparedOrdinaryUpdate(), executor.isQuantumUpdate(),
-                    executor.getTransactionModeHint(), executor::prepareForParallelExecution, executor::execute);
-            scopes.addAll(executor.getRepositoryScopeServices());
-        }
-        QuantumStores.with(stores, () -> ScenarioTx.execute(parallelUpdates, scopes.toArray(Service[]::new), calls));
+        QuantumStores.with(stores, () -> {
+            for (IExecutor executor : executors) {
+                Service service = executor.getService();
+                if (service == null) executor.execute();
+                else com.servpp.service.ngr.LocalBlocks.single(service, executor.getArguments(), executor.getQuantumBounds(),
+                        executor.isQuantumUpdate(), executor::execute);
+            }
+        });
     }
 
     public void executeIndependently(Runnable action) { QuantumStores.executeIndependently(action); }

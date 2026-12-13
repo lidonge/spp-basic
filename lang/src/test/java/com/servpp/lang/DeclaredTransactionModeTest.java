@@ -15,7 +15,7 @@ public class DeclaredTransactionModeTest {
             bind(domain, "domain rules; scope { local { " + mode + " resource(store) write; save; } }");
             assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
             var save = (SppService) domain.getSppClass("Save");
-            String generated = save.getScenarioBodyJava() + save.getTransactionPlanMembers();
+            String generated = save.getScenarioBodyJava();
             assertTrue(generated, generated.contains("TransactionMode." + mode.toUpperCase(java.util.Locale.ROOT)));
             // Every strategy is generated code (NGR): AT/QUANTUM run on a LocalTx block, SAGA as generated stages
             // committing on their own, TCC (Enterprise, refused by the Community generator) fails clearly at run time.
@@ -56,7 +56,7 @@ public class DeclaredTransactionModeTest {
         bind(domain, "domain rules; scope { local { quantum resource(store) write; save; } }");
         assertTrue(domain.validateDeclaredTransactionGroups().toString(), domain.validateDeclaredTransactionGroups().isEmpty());
         var save = (SppService) domain.getSppClass("Save");
-        String java = save.getScenarioBodyJava() + save.getTransactionPlanMembers();
+        String java = save.getScenarioBodyJava();
         for (String propagation : new String[]{"NESTED", "REQUIRES_NEW"})
             assertTrue(java, java.contains("LocalBlocks.localBlock(com.servpp.service.transaction.TransactionPropagation." + propagation));
         // The REQUIRED block is a LocalTx block of the APP mode; the NESTED one opens a quantum frame of its own.

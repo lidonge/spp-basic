@@ -53,7 +53,11 @@ public final class RepoEmit {
         }
         if (self.hasObjectSnapshotRules()) {
             interfaces.append(", ObjectSnapshotRuleProvider");
-            if (!InterceptEmit.snapshotMembers(self).isEmpty()) interfaces.append(", com.servpp.service.repository.SnapshotWrites.Aware");
+            // Snapshot rules are written by the generated $body (NGR); no runtime participant decoration exists.
+            if (InterceptEmit.snapshotMembers(self).isEmpty())
+                throw new IllegalStateException("SPP_SNAPSHOT_RULES_NEED_LOCALTX_BODY: APP snapshot rules of " + self.getDomainName() + "."
+                        + self.getFuncName() + " need a writing update with a generated LocalTx body");
+            interfaces.append(", com.servpp.service.repository.SnapshotWrites.Aware");
         }
         if (self.hasRepositoryHydrationRules()) {
             interfaces.append(", RepositoryHydrationRuleProvider, com.servpp.service.repository.RepositoryReadsAware");
