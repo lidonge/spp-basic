@@ -17,6 +17,10 @@ def adapt(name, text):
     text = text.replace('com.servpp.service.runtime.ExampleServiceBarrier.activate', 'SpringFaults.barrier')
     text = text.replace('com.servpp.service.idempotency.BusinessIdempotencyManager.wasReplay()', 'BankDepositTestSupport.wasReplay()')
 
+    # Simulate a competing Spring writer with a fresh string revision on H2 and PostgreSQL.
+    text = re.sub(r'\bspp_version\s*=\s*spp_version\s*\+\s*1\b',
+                  """SPP_REVISION='" + java.util.UUID.randomUUID() + "'""", text)
+
     match name:
         case 'BankDepositAgreementReuseTest':
             return replace_range(text, '            for (String name', '            var result', '''            var state = (com.fasterxml.jackson.databind.node.ObjectNode) request;
@@ -41,13 +45,6 @@ def adapt(name, text):
                                 'else assertThrows(points[i], IllegalStateException.class,()->demo.execute(scene,request));')
         case 'BankDepositHttpTest':
             return http_case(text)
-        case 'BankDepositOriginalAgreementIntegrityTest':
-            return replace_range(text, '                var store=', '                try(var connection')
-        case 'BankDepositOriginalPostingIntegrityTest':
-            text = replace_range(text, '            var snapshots', '            var stored')
-            return text.replace('the stored fixture in both persistence representations', 'the stored Spring posting')
-        case 'BankDepositCurrentEligibilityTest':
-            return replace_range(text, '            var snapshots=', '            try(var connection')
         case 'BankDepositStaleReversalTest':
             if '            var gate=com.servpp.service.runtime.ExampleServiceBarrier.gate(' in text:
                 # NGR S8: the demo test uses the generated barrier probe; the Spring target keeps its latch + SpringFaults gate.
@@ -58,7 +55,8 @@ def adapt(name, text):
             text = replace_range(text, '            var services=', '                var attempt=', '''            var worker = Executors.newSingleThreadExecutor();
             try (var gate = SpringFaults.gate("bankdeposit.prepareCashReversalPostings", prepared, resume)) {
 ''')
-            return replace_range(text, '        var store=', '        try(var connection')
+            return text.replace('changeStoredReceiptFee(paid.', 'changeStoredReceiptFee(demo, paid.').replace(
+                'void changeStoredReceiptFee(String number', 'void changeStoredReceiptFee(BankDepositTestSupport demo, String number')
         case 'BankDepositFailureDispositionTest':
             text = replace_range(text, '    public static class RejectFailureRecord', '    @Test')
             text = replace_range(text, '            RejectFailureRecord.attempts', '            String scene=',
@@ -138,4 +136,4 @@ def repayment_case(text):
                 assertEquals(1, statement.executeUpdate("UPDATE INTEREST_INCOME_ACCOUNTS SET BALANCE=0 WHERE ACCOUNTNUMBER='BANK-INTEREST'"));
             }
 ''')
-    return replace_range(text, '            var snapshots =', '            demo.call("registerFeeSchedule"')
+    return text
