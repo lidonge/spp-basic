@@ -115,7 +115,7 @@ generated tests, so it needs no oracle; the two are complementary (a difftest is
 
 ## 5. Pilot: petstore, domain `petshop`
 
-Run on epyc (2× AMD EPYC 7571), 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
+Run 2026-12-13; full report and suite: `sdk-tools/testgen/pilot/`.
 
 - Model: 94 atomic services in `petshop`; 186 candidate tests; 180 pass on the current build and are kept:
   102 boundary (22 checks), 2 conservation (`transferWalletFunds`), 76 recorded calculation tests (38 calculates).
