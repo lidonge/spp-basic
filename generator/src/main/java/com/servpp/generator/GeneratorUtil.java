@@ -114,10 +114,10 @@ public class GeneratorUtil {
             java.nio.file.Path catalogRoot = new File(javaOutputDirectory.getParentFile(), "resources/META-INF/spp").toPath();
             for (var resolved : com.servpp.generator.deploy.DeploymentCompiler.resolve(catalogRoot,
                     multipleDomains ? null : project.getSppDomainMap().keySet().iterator().next())) {
-                deploymentMembers.put(resolved.name(), resolved.members());
+                deploymentMembers.put(resolved.name(), resolved.members() + resolved.configuration());
                 var directory = catalogRoot.resolve("applications/" + resolved.name());
                 java.nio.file.Files.createDirectories(directory);
-                for (var entry : java.util.Map.of("physical", resolved.physical(), "app-ddl", resolved.ddl(),
+                for (var entry : java.util.Map.of("app-ddl", resolved.ddl(),
                         "role-participants", resolved.roles()).entrySet()) {
                     try (var output = java.nio.file.Files.newOutputStream(directory.resolve(entry.getKey() + ".properties"))) {
                         storeStable(entry.getValue(), output, "Resolved APP deployment");

@@ -39,7 +39,7 @@ public final class InterceptEmit {
             source = self.sourceOf(self.implicitCrudTarget);
         String position = source == null ? "" : source.id();
         String level = self.declaringDomain == null ? "off" : self.declaringDomain.getRuleBlock().getPhysicalConfiguration().getOrDefault("executionTrace", "off");
-        return "private final com.servpp.service.trace.TraceSite $sppTraceSite = new com.servpp.service.trace.TraceSite(" + "\"" + self.getDomainName() + "." + self.getFuncName() + "\", GeneratedServiceKind." + InterceptEmit.getGeneratedServiceKindLiteral(self) + ", \"" + position + "\", " + InterceptEmit.getServiceParameterNamesLiteral(self) + ", " + (self.getRequestSuffix() != null && !self.getRequestSuffix().isEmpty()) + ", Simple" + self.getName() + ".class);\n" + "@Override public com.servpp.service.trace.TraceSite sppTraceSite() { return $sppTraceSite; }\n" + "@Override public String sppTraceLevel() { return \"" + SppSourcePosition.escapeJava(level) + "\"; }\n";
+        return "private final com.servpp.service.trace.TraceSite $sppTraceSite = new com.servpp.service.trace.TraceSite(" + "\"" + self.getDomainName() + "." + self.getFuncName() + "\", GeneratedServiceKind." + InterceptEmit.getGeneratedServiceKindLiteral(self) + ", \"" + position + "\", " + InterceptEmit.getServiceParameterNamesLiteral(self) + ", " + (self.getRequestSuffix() != null && !self.getRequestSuffix().isEmpty()) + ", Simple" + self.getName() + ".class);\n" + "@Override public com.servpp.service.trace.TraceSite sppTraceSite() { return $sppTraceSite; }\n" + "@Override public String sppTraceLevel() { return " + AppWiringEmit.physicalValue(level) + "; }\n";
     }
 
      public static String getIdempotencyInvocationCondition(SppService self) {
@@ -184,7 +184,7 @@ public final class InterceptEmit {
             if (names.contains(binding.name())) continue;
             names.add(binding.name());
             String config = binding.implementation().configuration().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey())
-                    .map(entry -> "java.util.Map.entry(" + TechnicalServices.quote(entry.getKey()) + ", " + TechnicalServices.quote(entry.getValue()) + ")")
+                    .map(entry -> "java.util.Map.entry(" + TechnicalServices.quote(entry.getKey()) + ", " + AppWiringEmit.physicalValue(entry.getValue()) + ")")
                     .collect(Collectors.joining(", "));
             fields.append("    private static final com.servpp.service.technical.TechnicalService $sppTechnical_").append(names.size() - 1)
                     .append(" = com.servpp.service.technical.TechnicalFrame.configured(new ")

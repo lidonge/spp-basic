@@ -81,7 +81,7 @@ public class TechnicalFrameTest {
         String key="spp.test.technical.logger"; String old=System.getProperty(key);
         try {
             System.setProperty(key,"configured");
-            TechnicalFrame.configured(new ConfiguredRecorder(), Map.of("logger","${"+key+":fallback}"));
+            TechnicalFrame.configured(new ConfiguredRecorder(), Map.of("logger",com.servpp.service.runtime.PhyValue.prop(key, "fallback")));
             assertEquals("configured",ConfiguredRecorder.configuration.get("logger"));
             assertThrows(UnsupportedOperationException.class,()->ConfiguredRecorder.configuration.put("bad","value"));
         } finally { if (old==null)System.clearProperty(key); else System.setProperty(key,old); }

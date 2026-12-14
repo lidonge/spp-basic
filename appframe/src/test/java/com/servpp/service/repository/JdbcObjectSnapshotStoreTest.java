@@ -914,49 +914,6 @@ public class JdbcObjectSnapshotStoreTest {
 
 
     @Test
-    public void physicalRuntimeCatalogResolvesDeploymentConfigPlaceholders() {
-        String previousEndpoint = System.getProperty("spp.test.customer.endpoint");
-        String previousJdbcUrl = System.getProperty("spp.test.local.jdbc.url");
-        try {
-            System.setProperty("spp.test.customer.endpoint", "https://customer.override.test/query");
-            System.setProperty("spp.test.local.jdbc.url", "jdbc:h2:mem:spp-placeholder-local");
-            PhysicalRuntimeCatalog catalog = PhysicalRuntimeCatalog.fromProperties(new ByteArrayInputStream(
-                    ("backends=localJdbc\n"
-                            + "backend.localJdbc.bindings=\n"
-                            + "backend.localJdbc.config.datasourceUrl=${spp.test.local.jdbc.url}\n"
-                            + "backend.localJdbc.config.driverClassName=${spp.test.missing.driver:org.h2.Driver}\n"
-                            + "remoteServices=queryCustomer\n"
-                            + "remote.queryCustomer.adapter=httpJson\n"
-                            + "remote.queryCustomer.config.endpoint=${spp.test.customer.endpoint}\n"
-                            + "remote.queryCustomer.config.timeoutMillis=${spp.test.missing.timeout:2500}\n"
-                            + "repositories=objectStore\n"
-                            + "repository.objectStore.adapter=jdbcObjectRepository\n"
-                            + "repository.objectStore.config.datasourceUrl=${spp.test.object.url:jdbc:h2:mem:spp-object}\n"
-                            + "quantumStores=globalQuantum\n"
-                            + "quantumStore.globalQuantum.attributes=CreditAccount.availableCredit\n"
-                            + "quantumStore.globalQuantum.adapter=jdbcQuantum\n"
-                            + "quantumStore.globalQuantum.config.datasourceUrl=${spp.test.quantum.url:jdbc:h2:mem:spp-quantum}\n")
-                            .getBytes(StandardCharsets.UTF_8)));
-
-            assertEquals("jdbc:h2:mem:spp-placeholder-local",
-                    catalog.backends().get(0).configuration().get("datasourceUrl"));
-            assertEquals("org.h2.Driver",
-                    catalog.backends().get(0).configuration().get("driverClassName"));
-            assertEquals("https://customer.override.test/query",
-                    catalog.remoteAdapters().get(0).configuration().get("endpoint"));
-            assertEquals("2500", catalog.remoteAdapters().get(0).configuration().get("timeoutMillis"));
-            assertEquals("jdbc:h2:mem:spp-object",
-                    catalog.repositoryAdapters().get(0).configuration().get("datasourceUrl"));
-            assertEquals("jdbc:h2:mem:spp-quantum",
-                    catalog.quantumStores().get(0).configuration().get("datasourceUrl"));
-        } finally {
-            restoreSystemProperty("spp.test.customer.endpoint", previousEndpoint);
-            restoreSystemProperty("spp.test.local.jdbc.url", previousJdbcUrl);
-        }
-    }
-
-
-    @Test
     public void singleUnboundPhysicalBackendIsDefaultForAppSemantics() {
         PhysicalRuntimeCatalog catalog = PhysicalRuntimeCatalog.fromProperties(
                 new ByteArrayInputStream("backends=localJdbc\nbackend.localJdbc.bindings=\n"

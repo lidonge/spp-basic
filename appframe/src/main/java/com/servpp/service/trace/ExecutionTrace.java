@@ -5,7 +5,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.servpp.service.repository.ObjectPropertyAccess;
 import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.runtime.GeneratedServiceKind;
-import com.servpp.service.runtime.PhysicalRuntimeCatalog;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -26,7 +25,7 @@ public final class ExecutionTrace {
     public enum Level {
         OFF, FAILURES, FULL;
         public static Level configured(String value) {
-            return valueOf(PhysicalRuntimeCatalog.resolveConfigValue(value).strip().toUpperCase(Locale.ROOT));
+            return valueOf(value.strip().toUpperCase(Locale.ROOT));
         }
     }
 

@@ -26,7 +26,13 @@ public final class DeploymentCompiler {
 
     /** The resolved deployment of one application: the Java member source for {@code <App>Application} and the resolved PHY catalogs. */
     public record Resolved(String name, String members, Map<String, Properties> physicalByDomain,
-                           Properties physical, Properties ddl, Properties roles) { }
+                           Properties physical, Properties ddl, Properties roles) {
+        public String configuration() {
+            var catalog = com.servpp.service.runtime.PhysicalRuntimeCatalog.fromProperties(physical);
+            return "    static void configure(com.servpp.service.runtime.LocalGeneratedServiceRuntime runtime) {\n"
+                    + "        runtime.loadPhysicalRuntimeCatalog(" + JavaConstant.emit(catalog) + ");\n    }\n";
+        }
+    }
 
     /**
      * Resolves every application of {@code catalogRoot} ({@code META-INF/spp} below the generated resources). Includes implicit single-domain applications.

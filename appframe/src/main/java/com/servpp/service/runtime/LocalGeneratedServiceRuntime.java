@@ -944,7 +944,7 @@ public class LocalGeneratedServiceRuntime {
         return loadPhysicalRuntimeCatalog(PhysicalRuntimeCatalog.fromProperties(stream));
     }
 
-    private PhysicalRuntimeCatalog loadPhysicalRuntimeCatalog(PhysicalRuntimeCatalog catalog) {
+    public PhysicalRuntimeCatalog loadPhysicalRuntimeCatalog(PhysicalRuntimeCatalog catalog) {
         if (localTestDataSource != null && catalog.quantumStores().stream().anyMatch(store ->
                 !Set.of("jdbcQuantum", "jdbc-quantum").contains(store.adapterName())))
             throw new IllegalArgumentException("S++ tests require a local JDBC quantum store. Select a local PHY profile.");
@@ -1600,7 +1600,7 @@ public class LocalGeneratedServiceRuntime {
                 jdbcObjectRepository.useAppDdlCatalog(appDdlCatalog);
                 jdbcObjectRepository.useTables(generated);
                 jdbcObjectRepository.useNativeUpdateExecutor(com.servpp.service.repository.NativeUpdateExecutor.load(
-                        PhysicalRuntimeCatalog.resolveConfigValue(config.getOrDefault("nativeUpdateExecutor","")),
+                        config.getOrDefault("nativeUpdateExecutor",""),
                         Thread.currentThread().getContextClassLoader()));
                 var quantumAttributes = physicalRuntimeCatalog.quantumStores().stream()
                         .flatMap(store -> store.attributeIds().stream()).distinct().toList();

@@ -1,10 +1,8 @@
 package com.servpp.service.technical;
 
 import com.servpp.service.repository.ObjectPropertyAccess;
-import com.servpp.service.runtime.PhysicalRuntimeCatalog;
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -38,7 +36,7 @@ public final class RecordInterceptors {
         if (!com.servpp.service.ngr.ModelFacts.hasProperty(owner, property))
             throw new IllegalStateException("RECORD_INTERCEPTION_SETTER_MISSING: " + property);
         Class<?> type = ((com.servpp.service.ngr.SppModel) owner).sppType(property);
-        var resolved = resolve(binding.configuration());
+        var resolved = binding.configuration();
         var service = instance(binding, FieldValueInterceptor.class, factory);
         Object produced = ((FieldValueInterceptor) service).produce(
                 new FieldValueContext(entityName, property, type, owner, resolved, repository));
@@ -64,7 +62,7 @@ public final class RecordInterceptors {
                 service = INSTANCES.get(binding);
                 if (service == null) {
                     service = factory.get();
-                    service.configure(resolve(binding.configuration()));
+                    service.configure(binding.configuration());
                     INSTANCES.put(binding, service);
                 }
             }
@@ -91,11 +89,6 @@ public final class RecordInterceptors {
         if (value == null) return true;
         if (value instanceof Number number) return number.doubleValue() == 0;
         return value.toString().isBlank();
-    }
-    private static Map<String, String> resolve(Map<String, String> configuration) {
-        var resolved = new LinkedHashMap<String, String>();
-        configuration.forEach((name, value) -> resolved.put(name, PhysicalRuntimeCatalog.resolveConfigValue(value)));
-        return Map.copyOf(resolved);
     }
     static Object convert(Object value, Class<?> type, String service, String field) {
         if (value == null) throw new IllegalStateException("FIELD_VALUE_REQUIRED: " + service + " -> " + field);

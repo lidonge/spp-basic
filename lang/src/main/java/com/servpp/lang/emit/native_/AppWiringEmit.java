@@ -36,9 +36,6 @@ public final class AppWiringEmit {
     /** The result for one application: the generated source and the problems that stopped it, if any. */
     public record Emitted(String className, String source, List<String> problems) { }
 
-    /** The emitted application reads its PHY values from system properties; spelled apart so the compiler's own property guard does not mistake emitted text for a compiler read. */
-    private static final String READ_PROPERTY = "System." + "getProperty";
-
     private AppWiringEmit() { }
 
     /** Writes one class per declared application (or one for the single-domain project) below {@code javaRoot}. */
@@ -102,7 +99,11 @@ public final class AppWiringEmit {
         out.append("    @Override public void configure(String name, com.servpp.service.runtime.LocalGeneratedServiceRuntime runtime) {\n");
         out.append("        String root = \"/META-INF/spp/applications/\" + name + \"/\";\n");
         out.append("        runtime.loadAppDdlCatalog(root + \"app-ddl.properties\");\n");
-        out.append("        runtime.loadPhysicalRuntimeCatalog(root + \"physical.properties\");\n");
+        out.append("        switch (name) {\n");
+        for (var application : applications) if (!failed.containsKey(application.name()))
+            out.append("            case ").append(literal(application.name())).append(" -> ")
+                    .append(className(application.name())).append(".configure(runtime);\n");
+        out.append("            default -> throw new IllegalStateException(\"SPP_APP_WIRING: \" + name);\n        }\n");
         out.append("        runtime.loadRoleParticipantPlans(root + \"role-participants.properties\");\n    }\n\n");
         out.append("    @Override public com.servpp.service.runtime.GeneratedApplication boot(String name, com.servpp.service.repository.ServiceWiring wiring) {\n");
         out.append("        return switch (name) {\n");
@@ -222,6 +223,8 @@ public final class AppWiringEmit {
         out.append("    public static final java.util.List<String> DOMAINS = java.util.List.of(")
                 .append(domains.stream().map(unit -> literal(unit.domain().getName())).collect(Collectors.joining(", "))).append(");\n\n");
         out.append(deploymentMembers);
+        if (deploymentMembers.isEmpty())
+            out.append("    static void configure(com.servpp.service.runtime.LocalGeneratedServiceRuntime runtime) { }\n");
         out.append("    /** The JDBC resources of this application, one per distinct physical connection (PHY). */\n");
         out.append("    public static final class DataSources {\n");
         for (var field : sources.keySet()) out.append("        public final javax.sql.DataSource ").append(field).append(";\n");
@@ -301,7 +304,7 @@ public final class AppWiringEmit {
         out.append("        server.start();\n        try { startup(); server.markReady(); } catch (Exception | Error failure) { server.close(); throw failure; }\n");
         out.append("        return server;\n    }\n\n");
         out.append("    @Override public void close() { }\n\n");
-        out.append("    private static String prop(String key, String fallback) { return " + READ_PROPERTY + "(key, fallback); }\n\n");
+        out.append("    private static String prop(String key, String fallback) { return com.servpp.service.runtime.PhyValue.prop(key, fallback); }\n\n");
         out.append("    public static void main(String[] args) throws Exception {\n");
         out.append("        var application = new ").append(className).append("();\n");
         out.append("        var server = application.serve(new java.net.InetSocketAddress(prop(\"spp.web.host\", \"127.0.0.1\"), Integer.parseInt(prop(\"spp.web.port\", \"8086\"))));\n");
@@ -395,14 +398,20 @@ public final class AppWiringEmit {
     }
 
     /** A Java expression for a PHY value; {@code ${key:default}} placeholders become system-property reads. */
-    static String expr(String value) {
+    public static String physicalValue(String value) {
+        return expr(value, "com.servpp.service.runtime.PhyValue.prop");
+    }
+
+    static String expr(String value) { return expr(value, "prop"); }
+
+    private static String expr(String value, String lookup) {
         if (value == null) return "null";
         Matcher matcher = PLACEHOLDER.matcher(value);
         var parts = new ArrayList<String>();
         int last = 0;
         while (matcher.find()) {
             if (matcher.start() > last) parts.add(literal(value.substring(last, matcher.start())));
-            parts.add("prop(" + literal(matcher.group(1)) + ", " + (matcher.group(2) == null ? "null" : literal(matcher.group(2))) + ")");
+            parts.add(lookup + "(" + literal(matcher.group(1)) + ", " + (matcher.group(2) == null ? literal("") : literal(matcher.group(2))) + ")");
             last = matcher.end();
         }
         if (parts.isEmpty()) return literal(value);

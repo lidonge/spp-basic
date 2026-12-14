@@ -25,9 +25,7 @@ public final class TechnicalFrame implements AutoCloseable {
     }
 
     public static <T extends TechnicalService> T configured(T service, java.util.Map<String,String> configuration) {
-        var resolved = new java.util.LinkedHashMap<String,String>();
-        configuration.forEach((name, value) -> resolved.put(name, PhysicalRuntimeCatalog.resolveConfigValue(value)));
-        service.configure(java.util.Map.copyOf(resolved));
+        service.configure(java.util.Map.copyOf(configuration));
         return service;
     }
 
