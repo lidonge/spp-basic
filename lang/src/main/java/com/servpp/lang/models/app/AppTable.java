@@ -34,6 +34,10 @@ public class AppTable extends Annotation implements INamedObject{
     private final Map<String, String> mappedStorageModes = new LinkedHashMap<>();
     public Map<String, String> getMappedStorageModes() { return mappedStorageModes; }
 
+    private final Map<String, String> storage = new LinkedHashMap<>();
+    /** APP key {@code storage}: PostgreSQL table storage parameters in declaration order (empty: none). */
+    public Map<String, String> getStorage() { return storage; }
+
     private String concurrency;
     /** {@code version} (default, null) or {@code snapshot}: how concurrent writers are detected on this table. */
     public String getConcurrency() { return concurrency; }

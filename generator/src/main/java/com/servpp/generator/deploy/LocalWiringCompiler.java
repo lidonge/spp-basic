@@ -245,8 +245,11 @@ final class LocalWiringCompiler {
         String source = sources.add("journal_" + store.name(), config, backend.filter(b -> LOCAL.contains(b.adapterName())).isPresent());
         body.append("        physical.setQuantumJournalStore(new com.servpp.service.transaction.JdbcQuantumJournalStore(sources.")
                 .append(source).append(", ").append(emit(config.get("journalTable"))).append(", ")
-                .append(emit(config.get("valueTable"))).append(", ").append(emit(config.getOrDefault("decimalStorage", "decimal")))
-                .append("));\n");
+                .append(emit(config.get("valueTable"))).append(", ").append(emit(config.getOrDefault("decimalStorage", "decimal")));
+        if (config.containsKey("journalTableStorage") || config.containsKey("valueTableStorage"))
+            body.append(", ").append(emit(config.getOrDefault("journalTableStorage", ""))).append(", ")
+                    .append(emit(config.getOrDefault("valueTableStorage", "")));
+        body.append("));\n");
     }
 
     static QuantumStore selectStore(PhysicalRuntimeCatalog phy) {

@@ -1502,6 +1502,17 @@ public class SppDomain {
                 if (decimalStorage.isPresent() && !java.util.Set.of("decimal", "text").contains(decimalStorage.get())) {
                     errors.add("PHY quantum store adapter " + adapter.getName() + " has unsupported decimalStorage " + decimalStorage.get());
                 }
+                for (String storageKey : new String[] {"journalTableStorage", "valueTableStorage"}) {
+                    Optional<String> storage = configValueForStaticValidation(adapter.getConfiguration().get(storageKey));
+                    if (storage.isPresent()) {
+                        try {
+                            com.servpp.lang.models.app.TableStorage.parse(storage.get());
+                        } catch (IllegalArgumentException e) {
+                            errors.add("PHY_QUANTUM_STORAGE_INVALID: PHY quantum store adapter " + adapter.getName()
+                                    + " config " + storageKey + ": " + e.getMessage());
+                        }
+                    }
+                }
                 validateSupportedQuantumStoreConfig(adapter, errors, "journalStore",
                         JDBC_QUANTUM_JOURNAL_STORE);
             } else if ("quantumService".equals(adapter.getAdapterName())) {

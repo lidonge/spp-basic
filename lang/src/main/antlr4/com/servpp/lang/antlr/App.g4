@@ -346,7 +346,7 @@ annotateTableDefine
     ;
 
 tableDefine
-    : 'table' Identifier  '(' identifyList ')' '{' (columnDefine | keyDefine | autoNumberDefine | roleStorageDefine | roleIdentityDefine | performerStorageDefine | concurrencyDefine | readCacheDefine | consistencyDefine)* '}'
+    : 'table' Identifier  '(' identifyList ')' '{' (columnDefine | keyDefine | autoNumberDefine | roleStorageDefine | roleIdentityDefine | performerStorageDefine | concurrencyDefine | readCacheDefine | consistencyDefine | storageDefine)* '}'
     ;
 
 roleIdentityDefine : 'identity' 'independent' ';';
@@ -356,6 +356,10 @@ concurrencyDefine : {getCurrentToken().getText().equals("concurrency")}? Identif
 
 /** Per-table read cache (A-450, A-213): {@code readCache: invocation;} reuses rows read by primary key within one invocation; {@code caffeine} / {@code valkey} name a shared cache. Default: off. */
 readCacheDefine : {getCurrentToken().getText().equals("readCache")}? Identifier ':' value=Identifier ';';
+
+/** Per-table PostgreSQL storage parameters: {@code storage: fillfactor=70, autovacuum_vacuum_threshold=200;}. Names are whitelisted. */
+storageDefine : {getCurrentToken().getText().equals("storage")}? Identifier ':' storageParam (',' storageParam)* ';';
+storageParam : name=Identifier '=' value=(IntegerLiteral | FloatingPointLiteral | BooleanLiteral);
 
 consistencyDefine : {getCurrentToken().getText().equals("consistency")}? Identifier ':' value=Identifier ';';
 
