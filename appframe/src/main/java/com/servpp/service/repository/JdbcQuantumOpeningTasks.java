@@ -11,8 +11,11 @@ final class JdbcQuantumOpeningTasks {
     private final JdbcObjectSnapshotStore store;
     private final QuantumFactLedger ledger;
     private final String table;
+    private final java.util.function.Function<String, TableOps> tables;
 
-    JdbcQuantumOpeningTasks(JdbcObjectSnapshotStore store, QuantumFactLedger ledger) {
+    JdbcQuantumOpeningTasks(JdbcObjectSnapshotStore store, QuantumFactLedger ledger,
+                            java.util.function.Function<String, TableOps> tables) {
+        this.tables = tables;
         this.store = store; this.ledger = ledger;
         table = store.getTableName() + "_quantum_openings";
         try (var connection = store.getDataSource().getConnection(); var statement = connection.createStatement()) {
@@ -48,6 +51,15 @@ final class JdbcQuantumOpeningTasks {
         } catch (SQLException failure) { throw new IllegalStateException("QUANTUM_OPENING_READ_FAILED", failure); }
     }
 
+    // A versioned APP row has no snapshot. Check the committed owner via its generated primary-key select.
+    private boolean ownerExists(String type, String id) throws SQLException {
+        TableOps owner = tables.apply(type);
+        if (owner == null || !owner.versioned()) return store.find(type, id).isPresent();
+        var keys = owner.keyColumns().size() == 1 ? List.of(id) : CompositeObjectId.decode(id, owner.keyColumns().size());
+        return !keys.isEmpty() && JdbcTransactionScope.execute(store.getDataSource(),
+                connection -> !owner.rowsByKey(connection, keys, false).isEmpty());
+    }
+
     void recover() {
         // Never send an uncommitted task to the remote ledger. Reads in this scope see its pending zero.
         if (JdbcTransactionScope.currentConnection(store.getDataSource()).isPresent()) return;
@@ -62,7 +74,7 @@ final class JdbcQuantumOpeningTasks {
             });
             for (String[] task : tasks) {
                 // A removed owner cancels unfinished technical provisioning.
-                if (store.find(task[0], task[1]).isPresent())
+                if (ownerExists(task[0], task[1]))
                     JdbcTransactionScope.suspend(() -> ledger.initializeZeroValueIfAbsent(task[2], task[1]));
                 JdbcTransactionScope.execute(store.getDataSource(), connection -> {
                     try (var statement = connection.prepareStatement("delete from " + table

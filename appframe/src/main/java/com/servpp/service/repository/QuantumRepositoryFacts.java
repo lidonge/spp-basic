@@ -20,7 +20,7 @@ final class QuantumRepositoryFacts {
                            java.util.function.Function<String, TableOps> tables, Collection<String> attributeIds, JdbcObjectSnapshotStore store) {
         this.mapper = mapper; this.ledger = ledger; this.tables = tables;
         openingTasks = ledger.getDataSource() != null && ledger.getDataSource() == store.getDataSource() ? null
-                : new JdbcQuantumOpeningTasks(store, ledger);
+                : new JdbcQuantumOpeningTasks(store, ledger, tables);
         recoverOpenings();
         for (String id : attributeIds) {
             int separator = id.lastIndexOf('.');

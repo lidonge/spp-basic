@@ -41,6 +41,29 @@ public class QuantumOpeningRecoveryTest {
         }
     }
 
+    @Test public void recoveryChecksVersionedOwnersInTheirGeneratedTable() throws Exception {
+        var owner = source();
+        var ledger = new JdbcQuantumJournalStore(source(), "journal", "values_table", "text");
+        var repository = repository(owner, ledger);
+        var mapping = new java.util.Properties();
+        mapping.setProperty("tables", "ACCOUNTS");
+        mapping.setProperty("table.ACCOUNTS.businessType", "Account");
+        mapping.setProperty("table.ACCOUNTS.primaryKeys", "code");
+        mapping.setProperty("table.ACCOUNTS.columns", "code");
+        mapping.setProperty("table.ACCOUNTS.column.code.type", "VARCHAR");
+        repository.useAppDdlCatalog(com.servpp.service.runtime.AppDdlCatalog.fromProperties(mapping));
+        try (var connection = owner.getConnection(); var sql = connection.createStatement()) {
+            sql.execute("create table ACCOUNTS(code varchar primary key, spp_version bigint not null)");
+            sql.executeUpdate("insert into ACCOUNTS values ('live', 0)");
+            sql.executeUpdate("insert into spp_object_snapshot_quantum_openings values "
+                    + "('Account', 'live', 'Account.balance'), ('Account', 'removed', 'Account.balance')");
+        }
+        repository.recoverQuantumOpenings();
+        assertEquals(BigDecimal.ZERO, ledger.findCurrentValue("Account.balance", "live").orElseThrow());
+        assertTrue(ledger.findCurrentValue("Account.balance", "removed").isEmpty());
+        assertEquals(0, pending(owner));
+    }
+
     @Test public void omittedInitialValueCreatesZeroForLocalAndIndependentLedger() {
         for (boolean split : List.of(false, true)) {
             var owner = source(); var ledger = new JdbcQuantumJournalStore(split ? source() : owner, "journal", "values_table", "text");
