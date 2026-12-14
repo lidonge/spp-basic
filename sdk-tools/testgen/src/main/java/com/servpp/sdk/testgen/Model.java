@@ -49,12 +49,21 @@ final class Model {
         }
     }
 
+    /** One scenario: its participants and the atomic calls in document order (calls after an {@code if} are not listed). */
+    record Scenario(String name, List<Param> params, List<String> steps, boolean conditional) {
+        Param param(String name) {
+            for (Param p : params) if (p.name().equals(name)) return p;
+            return null;
+        }
+    }
+
     record SourceFile(Path path, String text, SppParser.ProgramContext tree) { }
 
     final SppProject project;
     final SppDomain domain;
     final Path sourceRoot;
     final Map<String, Service> services = new LinkedHashMap<>();
+    final Map<String, Scenario> scenarios = new LinkedHashMap<>();
     final List<SourceFile> files = new ArrayList<>();
     final Map<String, String> constants = new LinkedHashMap<>();
 
@@ -93,7 +102,30 @@ final class Model {
                 }
             }
         }
+        Map<String, SppParser.ScenarioContext> scenarioTrees = new LinkedHashMap<>();
+        for (var file : files)
+            for (var unit : file.tree().compilationUnits().compilationUnit())
+                if (unit.scenario() != null && unit.scenario().scenarioDeclaration() != null)
+                    scenarioTrees.put(unit.scenario().serviceDefinition().Identifier().getText(), unit.scenario());
         for (SppCompilationUnit unit : domain.getMapsOfClass().values()) {
+            if (unit instanceof SppService scenario && unit.getType() == IConstance.CompilationUnitType.scenario) {
+                var tree = scenarioTrees.get(scenario.getFuncName());
+                if (tree == null) continue;
+                var declared = com.servpp.lang.ParticipantNames.parameters(tree.serviceDefinition());
+                var locals = scenario.getServiceBody().getSppLocalVarList();
+                if (declared.size() != locals.size()) continue;
+                var params = new ArrayList<Param>();
+                for (int index = 0; index < locals.size(); index++) {
+                    SppLocalVar local = locals.get(index);
+                    String shortName = names.name(domain.getName(), com.servpp.lang.ParticipantNames.shape(declared.get(index)));
+                    params.add(new Param(shortName, local.getType().getName(), type(local)));
+                }
+                var steps = new ArrayList<String>();
+                boolean[] conditional = {false};
+                collectSteps(tree.scenarioDeclaration().executegroup(), steps, conditional);
+                scenarios.put(scenario.getFuncName(), new Scenario(scenario.getFuncName(), params, steps, conditional[0]));
+                continue;
+            }
             if (!(unit instanceof SppService service) || unit.getType() != IConstance.CompilationUnitType.atomicservice) continue;
             var tree = trees.get(service.getFuncName());
             if (tree == null) continue;
@@ -109,6 +141,28 @@ final class Model {
             String kind = service.isQuantumService() ? "quantum" : String.valueOf(service.getServiceType());
             services.put(service.getFuncName(), new Service(service.getFuncName(), kind, params, owners.get(service.getFuncName()), tree));
         }
+    }
+
+    /** Atomic calls in document order; an {@code if} ends the unconditional prefix (nothing after it is listed). */
+    private static boolean collectSteps(org.antlr.v4.runtime.tree.ParseTree node, List<String> steps, boolean[] conditional) {
+        for (int index = 0; index < node.getChildCount(); index++) {
+            var child = node.getChild(index);
+            if (child instanceof SppParser.ScenarioIfContext) { conditional[0] = true; return false; }
+            if (child instanceof SppParser.AtomiccallContext call) {
+                steps.add(call.Identifier() != null ? call.Identifier().getText() : "identify");
+                continue;
+            }
+            if (child instanceof org.antlr.v4.runtime.tree.TerminalNode) continue;
+            if (!collectSteps(child, steps, conditional)) return false;
+        }
+        return true;
+    }
+
+    /** Items of the domain's rejection-code enum (empty when it has none). */
+    List<String> rejectionCodes() {
+        var enumeration = domain.getSppClass("RejectionCode");
+        if (!(enumeration instanceof SppEnum e)) return List.of();
+        return e.getItems().stream().filter(i -> i.getFallback() == null).map(SppEnumItem::getName).toList();
     }
 
     static Type type(SppLocalVar variable) {

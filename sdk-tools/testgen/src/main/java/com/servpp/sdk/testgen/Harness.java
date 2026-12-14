@@ -51,6 +51,13 @@ final class Harness {
         String pom = Files.readString(demo.resolve("pom.xml"));
         pom = pom.replaceFirst("<relativePath>[^<]*</relativePath>", "<relativePath>" + examplesPom.toAbsolutePath() + "</relativePath>")
                  .replace("<goal>sppdebug</goal>", "").replace("<goal>sppcoverage</goal>", "");
+        if (!pom.contains("spptestcompile")) {           // a demo without native tests: wire them in the scratch copy only
+            pom = pom.replaceFirst("<goal>sppcompile</goal>", "<goal>sppcompile</goal><goal>spptestcompile</goal>");
+            if (!pom.contains("junit-jupiter"))
+                pom = pom.replaceFirst("<dependencies>", "<dependencies>\n    <dependency><groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter</artifactId>"
+                        + "<version>5.10.2</version><scope>test</scope></dependency>\n    <dependency><groupId>org.junit.vintage</groupId>"
+                        + "<artifactId>junit-vintage-engine</artifactId><version>5.10.2</version><scope>test</scope></dependency>");
+        }
         Files.writeString(target.resolve("pom.xml"), pom);
         Files.createDirectories(target.resolve("src/test/spp"));
     }
@@ -85,6 +92,9 @@ final class Harness {
         try (Stream<Path> files = Files.list(directory)) {
             var factory = DocumentBuilderFactory.newInstance();
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+            // surefire reports now carry S++ traces: one report can exceed the default 100,000 character entity limit
+            factory.setAttribute("jdk.xml.maxGeneralEntitySizeLimit", "0");
+            factory.setAttribute("jdk.xml.totalEntitySizeLimit", "0");
             for (Path path : files.filter(p -> p.getFileName().toString().matches("TEST-.*SppTest_.*\\.xml")).sorted().toList()) {
                 var cases = factory.newDocumentBuilder().parse(path.toFile()).getElementsByTagName("testcase");
                 for (int index = 0; index < cases.getLength(); index++) {

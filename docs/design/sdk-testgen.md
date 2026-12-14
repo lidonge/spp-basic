@@ -1,6 +1,6 @@
 # SDK test generation and mutation analysis (C18), design note and MVP
 
-Status: MVP on branch `feat/sdk-testgen` (not merged; spp-basic main is frozen until 2026-12-14 07:00 Chicago).
+Status: MVP (phase 1) plus phase 2 (section 7) on branch `feat/sdk-testgen2`, based on `ngr/main` (not merged; spp-basic main is frozen until 2026-12-14 07:00 Chicago).
 Decision: pending-decisions C18 (direction decided 2026-12-02), test syntax E1–E6 (A-097), tracker row C18 `sdk-testgen`.
 
 ## 1. What C18 asks for
@@ -140,7 +140,7 @@ Run on epyc (2× AMD EPYC 7571), 2026-12-13; full report and suite: `sdk-tools/t
 
 ## 6. Gaps and next steps
 
-1. **Functional tests per rejection code**: generate `test ... scenario` with stored entities (`given Entity key`)
+1. ~~**Functional tests per rejection code**~~ (done in phase 2, section 7.1; seeding stored entities is still open): generate `test ... scenario` with stored entities (`given Entity key`)
    and fakes for cross-domain calls (`fake d.service returns {}`), one per code a scenario can reach through its
    checks. Needs the key paths from APP and a fake shape from the provider's signature.
 2. **Interface and integration kinds** need the E2 syntax (`interface test`, `integration test ... deploy (...)`)
@@ -150,3 +150,78 @@ Run on epyc (2× AMD EPYC 7571), 2026-12-13; full report and suite: `sdk-tools/t
 4. **Participant identity** (`cart.buyer == buyer`): needs the key fields from APP to build equal/unequal pairs.
 5. **Survivor triage**: equivalent mutants are not detected automatically; survivors are listed for review.
 6. **Billing by content hash** (C18) and a `spp testgen` subcommand in `basic-cli` once main reopens.
+
+## 7. Phase 2: functional tests per rejection code, collections, the services phase 1 skipped
+
+Still no new S++ or `.spptest` syntax: everything below emits the existing `test ... scenario` and `unit test ... for`
+forms. Run on epyc 2026-12-13 against the NGR runner (`ngr/main` c1cfe616); suites and reports in
+`sdk-tools/testgen/pilot/phase2/` (petstore `petshop`, bank-deposit `bankdeposit`). Mutation analysis was not rerun in
+phase 2 (about 3 h per domain); the phase 1 figures in section 5 are for the phase 1 suite.
+
+### 7.1 Functional tests (scenario level)
+
+For every scenario the generator reads the call list in document order (an `if` ends the unconditional prefix) and
+follows which request participant paths are still the caller's own values:
+
+- A calculate taints the paths it assigns; any other step (implicit read/insert, query) taints the participant it is named
+  for (`findBuyer` taints `buyer`), or every participant when the name does not say.
+- A check whose rule paths are all untainted and whose participants are all scenario participants is *request-bound*.
+  Its rule analysis is the phase 1 one (candidates, baseline, evaluator), reused unchanged.
+- For each rejection code of a request-bound check, one test `test "..." scenario S { request {..} expect rejected CODE;
+  expect journal count 0; }`. The request is the violating assignment plus the baselines of the request-bound checks
+  before it, so earlier checks pass.
+- Per scenario, two **recorded** requests (typical values, zero/blank values; request-bound baselines overlaid). The
+  outcome (`accepted` or `rejected CODE`) is recorded from the current build and marked `[recorded]`, like calculations.
+- A scenario that calls another domain fails with `the scenario called d.s`; the harness adds `fake d.s returns {}` and
+  runs it again (up to 4 rounds).
+- Everything is run once on the unmutated build; a test the build disagrees with is dropped and listed in the report
+  (for example `PARTICIPANT_NOT_IDENTIFIED` when an `identify` step needs a key the request did not carry).
+
+The report gains a **Rejection codes** section: how many documented codes of the domain's `RejectionCode` enum have a
+generated negative test, by test kind, and which have none.
+
+### 7.2 Collection participants and nested participants
+
+Unit tests can `given` a participant whose *fields* hold collections or other participants; they cannot `given` a
+participant that is itself an array (`StockLine[] stockLines`): the `.spptest` grammar takes an object, and the runner
+binds that object to a list parameter only by default (empty list). So:
+
+- New profile C for calculates and recorded checks: nested participants repeat the top-level values (identity such as
+  `cart.buyer == buyer` holds) and every collection gets one element built the same way; profile D (checks only) makes the
+  nested participants differ.
+- Calculation probes also cover assigned collections (`cart.lines.size`, `cart.lines[0].quantity`) and assigned nested
+  participants (their first four scalar facts), so calculates with only object outputs (`initialize*Agreement`) are covered.
+- Checks the rule evaluator cannot read (loops, locals, participant identity) are no longer skipped: they run on the
+  profiles and the outcome is recorded (`recorded-check`), including the code.
+
+### 7.3 Results
+
+| Demo | Tests passing on the current build | Atomic services covered (phase 1: 61/94 petshop) | Scenarios with a functional test | Documented codes with a negative test |
+|---|---|---|---|---|
+| petstore, `petshop` | 361: 102 boundary, 2 conservation, 156 calculation, 10 recorded-check, 38 functional, 53 functional-recorded | 79 of 94 | 27 of 28 | 21 of 27 |
+| bank-deposit, `bankdeposit` | 305: 128 boundary, 2 conservation, 66 calculation, 24 recorded-check, 32 functional, 53 functional-recorded | 60 of 73 | 27 of 27 | 42 of 61 |
+
+Run time of generate, record and validate: about 3 min per domain (mutation analysis excluded). The demos are not
+changed; the harness copies the pom (and, for bank-deposit which has no native-test wiring, adds the `spptestcompile`
+goal and the JUnit Jupiter dependency in the scratch copy only).
+
+Still not generated, with the reason (petshop, 15 services):
+
+- 12 services take a participant **collection** as a parameter (`quoteOrder`, `captureCartLines`, `filterProducts`,
+  `checkReservedInventory`, ...): not expressible in a unit test (see proposals).
+- 3 quantum updates (`payOrderFunds`, `refundCancellationFunds`, `refundReturnFunds`) move funds of `Merchant`, whose APP
+  table needs a platform primary key a unit test cannot supply (phase 1 finding, unchanged).
+- Rejection codes with no negative test (petshop: `CUSTOMER_EXISTS`, `EMPTY_CART`, `INSUFFICIENT_STOCK`,
+  `INVENTORY_ITEM_NOT_FOUND`, `RESERVATION_MISSING`, `SOLD_STOCK_MISSING`) are decided on stored facts or by a callee in
+  another domain: they need stored entities (`given Entity key`) and typed fakes.
+
+### 7.4 Proposals (not implemented; need the owner or the runner)
+
+1. **Array participants in unit tests**: `given stockLines [ { .. }, { .. } ]` (or an object with `items = [..]`)
+   so a collection parameter can be set. Would cover the 12 petshop services above and the 13 bank-deposit ones.
+2. **Interface and integration tests** (E2): `interface test` against the generated OpenAPI, `integration test ... deploy (...)`.
+   Unchanged from phase 1; needs the grammar and runner.
+3. **Seeding from APP keys**: give the generator the entity key paths of each `given Entity key` (from APP) and the typed shape
+   of cross-domain replies (from the provider's signature) so the remaining codes get a negative test, and `identify`
+   steps can be satisfied. Reads only existing model data; no new syntax.
+4. **Unit-test identity for quantum participants** (`merchantRowId` platform keys), as in phase 1.

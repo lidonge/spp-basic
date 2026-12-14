@@ -108,33 +108,51 @@ public final class Main {
         harness.prepare(base);
         Path suite = base.resolve("src/test/spp/generated.spptest");
         var keys = new ArrayList<String>();
-        Harness.write(suite, Generator.render(domain, application, generator.tests, true, keys));
-        var record = byKey(harness.test(base, work.resolve("record.log")), keys);
-        if (!record.built()) { log("record build failed, see %s", record.log()); return 1; }
         var disagreements = new LinkedHashMap<String, String>();
         var unrecorded = new LinkedHashMap<String, String>();
         var kept = new ArrayList<Generator.Test>();
-        for (var test : generator.tests) {
-            if (test.probes.isEmpty()) {
-                var result = record.results().get(test.name);
-                if (result == null) { disagreements.put(test.name, "not reported"); continue; }
-                if (result.passed()) kept.add(test); else disagreements.put(test.name, firstLines(result.message()));
-                continue;
+        // A scenario that calls another domain needs a fake: add `fake d.s returns {}` from the failure and run it again.
+        List<Generator.Test> todo = generator.tests;
+        for (int round = 0; round < 4 && !todo.isEmpty(); round++) {
+            keys.clear();
+            Harness.write(suite, Generator.render(domain, application, todo, true, keys));
+            var record = byKey(harness.test(base, work.resolve("record" + round + ".log")), keys);
+            if (!record.built()) { log("record build failed, see %s", record.log()); return 1; }
+            var retry = new ArrayList<Generator.Test>();
+            for (var test : todo) {
+                disagreements.remove(test.name);
+                unrecorded.remove(test.name);
+                String failure = null;
+                var primary = record.results().get(test.probes.isEmpty() && !test.record ? test.name : test.name + " | probe outcome");
+                if (primary != null && primary.message() != null) failure = primary.message();
+                if (failure != null && test.form.equals("scenario")) {
+                    var missing = java.util.regex.Pattern.compile("the scenario called (\\w+\\.\\w+)").matcher(failure);
+                    if (missing.find() && !test.fakes.contains(missing.group(1))) { test.fakes.add(missing.group(1)); retry.add(test); continue; }
+                }
+                if (test.probes.isEmpty() && !test.record) {
+                    if (primary == null) { disagreements.put(test.name, "not reported"); continue; }
+                    if (primary.passed()) kept.add(test); else disagreements.put(test.name, firstLines(primary.message()));
+                    continue;
+                }
+                String actual = primary == null ? null : Harness.actual(primary.message());
+                if (actual == null) { unrecorded.put(test.name, primary == null ? "not reported" : firstLines(primary.message())); continue; }
+                if (!actual.equals("accepted") && !actual.matches("rejected [A-Za-z_][A-Za-z0-9_]*")) {   // a runtime error, not an outcome
+                    unrecorded.put(test.name, actual.length() > 160 ? actual.substring(0, 160) : actual);
+                    continue;
+                }
+                if (actual.startsWith("rejected")) { test.expectations.add("expect " + actual + ";"); kept.add(test); continue; }
+                test.expectations.add("expect accepted;");
+                for (String probe : test.probes) {
+                    var probed = record.results().get(test.name + " | probe " + probe);
+                    String value = probed == null ? null : Harness.actual(probed.message());
+                    if (value == null || value.equals("null") || value.equals("<absent>") || value.startsWith("{") || value.startsWith("[")) continue;
+                    var type = model.resolve(model.services.get(test.service), probe);
+                    if (type != null && type.kind() == Model.Kind.ENUM && value.startsWith("\"")) value = value.substring(1, value.length() - 1);
+                    test.expectations.add("expect " + probe + " == " + value + ";");
+                }
+                kept.add(test);
             }
-            var outcome = record.results().get(test.name + " | probe outcome");
-            String actual = outcome == null ? null : Harness.actual(outcome.message());
-            if (actual == null) { unrecorded.put(test.name, outcome == null ? "not reported" : firstLines(outcome.message())); continue; }
-            if (actual.startsWith("rejected")) { test.expectations.add("expect " + actual + ";"); kept.add(test); continue; }
-            test.expectations.add("expect accepted;");
-            for (String probe : test.probes) {
-                var probed = record.results().get(test.name + " | probe " + probe);
-                String value = probed == null ? null : Harness.actual(probed.message());
-                if (value == null || value.equals("null") || value.equals("<absent>") || value.startsWith("{") || value.startsWith("[")) continue;
-                var type = model.resolve(model.services.get(test.service), probe);
-                if (type != null && type.kind() == Model.Kind.ENUM && value.startsWith("\"")) value = value.substring(1, value.length() - 1);
-                test.expectations.add("expect " + probe + " == " + value + ";");
-            }
-            kept.add(test);
+            todo = retry;
         }
         keys.clear();
         Harness.write(suite, Generator.render(domain, application, kept, false, keys));
@@ -157,7 +175,7 @@ public final class Main {
         var all = new Mutants(model).enumerate().mutants;
         var selected = all.stream().filter(m -> only.isEmpty() || only.contains(m.id())).limit(limit).toList();
         Set<String> covered = new LinkedHashSet<>();
-        kept.forEach(t -> covered.add(t.service));
+        kept.forEach(t -> { if (model.services.containsKey(t.service)) covered.add(t.service); });
         Map<String, String> status = new ConcurrentHashMap<>();
         Map<String, List<String>> killers = new ConcurrentHashMap<>();
         // --resume LOG: reuse mutant states logged by an interrupted run of the same suite and mutant list
@@ -207,7 +225,9 @@ public final class Main {
         Map<String, Long> kinds = new LinkedHashMap<>();
         kept.forEach(t -> kinds.merge(t.kind, 1L, Long::sum));
         report.append("Generated tests passing on the current build: ").append(kept.size()).append(' ').append(kinds).append("\n\n");
-        report.append("Services covered: ").append(covered.size()).append(" of ").append(model.services.size()).append("\n\n");
+        report.append("Atomic services covered: ").append(covered.size()).append(" of ").append(model.services.size()).append("\n\n");
+        long scenariosCovered = kept.stream().filter(t -> t.form.equals("scenario")).map(t -> t.service).distinct().count();
+        report.append("Scenarios with a functional test: ").append(scenariosCovered).append(" of ").append(model.scenarios.size()).append("\n\n");
         int killed = 0, survived = 0, stillborn = 0, killedCovered = 0, survivedCovered = 0;
         Map<String, int[]> perOperator = new java.util.TreeMap<>();
         for (var mutant : selected) {
@@ -233,6 +253,16 @@ public final class Main {
             if (by != null) report.append(" (").append(by.size()).append(" tests, e.g. `").append(by.get(0)).append("`)");
             report.append('\n');
         }
+        report.append("\n## Rejection codes\n\n");
+        Map<String, Set<String>> codeTests = new LinkedHashMap<>();
+        for (var test : kept) for (String expectation : test.expectations)
+            if (expectation.startsWith("expect rejected ")) codeTests.computeIfAbsent(expectation.substring(16, expectation.length() - 1),
+                    k -> new LinkedHashSet<>()).add(test.kind);
+        var codes = model.rejectionCodes();
+        long covered_codes = codes.stream().filter(codeTests::containsKey).count();
+        report.append(String.format("%d of %d documented codes have a generated negative test (by kind of test: %s)%n%n", covered_codes,
+                codes.size(), codeTests));
+        report.append("Without a generated negative test: ").append(codes.stream().filter(c -> !codeTests.containsKey(c)).toList()).append("\n");
         report.append("\n## Services not generated\n\n");
         generator.skipped.forEach(s -> report.append("- ").append(s.kind()).append(' ').append(s.service()).append(": ").append(s.reason()).append('\n'));
         report.append("\n## Rule-derived tests the current build disagrees with (dropped, to review)\n\n");

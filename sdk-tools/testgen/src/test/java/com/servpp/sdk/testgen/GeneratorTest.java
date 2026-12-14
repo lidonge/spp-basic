@@ -27,6 +27,23 @@ public class GeneratorTest {
     }
 
     @Test
+    public void generatesFunctionalTestsPerRejectionCodeAndRecordedParticipantTests() throws Exception {
+        var model = Model.load(PETSTORE, "petshop");
+        var generator = new Generator(model).generate();
+        var suite = Generator.render("petshop", "petstore", generator.tests, false);
+        // setCartQuantity: checkCartQuantityAgreementInput runs on request values before any read
+        assertTrue(suite.contains("scenario setCartQuantity {\n    request { buyer = { membershipNumber = \"X1\" }; goods = { sku = \"X1\" };"
+                + " cartQuantityAgreement = { quantity = -1 } }\n    expect rejected INVALID_QUANTITY;\n    expect journal count 0;"));
+        assertTrue(generator.tests.stream().anyMatch(t -> t.kind.equals("functional-recorded") && t.record));
+        // checks with loops or participant identity are recorded on profiles, not skipped
+        assertTrue(generator.tests.stream().anyMatch(t -> t.kind.equals("recorded-check") && t.service.equals("checkCart")));
+        // a participant holding a collection gets one element in profile C
+        assertTrue(generator.tests.stream().anyMatch(t -> t.service.equals("removeCartProduct") && t.name.contains("profile C")
+                && t.given.get("cart").get("lines") instanceof java.util.List<?> lines && lines.size() == 1));
+        assertTrue(model.rejectionCodes().contains("INVALID_QUANTITY"));
+    }
+
+    @Test
     public void mutantsApplyAtExactSourcePositions() throws Exception {
         var model = Model.load(PETSTORE, "petshop");
         var mutants = new Mutants(model).enumerate().mutants;
