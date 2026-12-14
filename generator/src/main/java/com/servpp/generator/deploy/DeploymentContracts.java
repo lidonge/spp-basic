@@ -34,6 +34,14 @@ public final class DeploymentContracts {
                     String root="backend."+backend+".";
                     String binding=("XA".equals(mode)?"xa:":"at:");
                     Set<String> bindings=list(physical,root+"bindings");
+                    String adapter = physical.getProperty(root+"adapter", "");
+                    if ("XA".equals(mode) && Set.of("localJdbc", "local-jdbc").contains(adapter)) {
+                        if (bindings.stream().anyMatch(name -> name.startsWith("xa:"))) {
+                            localStores.add(identity(physical, root+"config."));
+                            found |= bindings.contains(binding+resource) || bindings.contains(binding+"*");
+                        }
+                        continue;
+                    }
                     if (!bindings.contains(binding+resource) && !bindings.contains(binding+"*")) continue;
                     if (!"seata".equals(physical.getProperty(root+"adapter")))
                         throw new IllegalStateException("DISTRIBUTED_TRANSACTION_SEATA_BACKEND_REQUIRED");
@@ -103,7 +111,10 @@ public final class DeploymentContracts {
         }
         if ("LOCAL".equals(mode) && localStores.size() != 1)
             throw new IllegalStateException("LOCAL_REQUIRES_SHARED_DATABASE_SCHEMA_AND_RESOURCE");
-        if (Set.of("XA","SEATA_AT").contains(mode) && coordinators.size()!=1)
+        if ("XA".equals(mode) && !localStores.isEmpty()) {
+            if (localStores.size()!=1 || !coordinators.isEmpty())
+                throw new IllegalStateException("SPP_XA_MULTI_DATASOURCE: local XA requires one shared JDBC resource");
+        } else if (Set.of("XA","SEATA_AT").contains(mode) && coordinators.size()!=1)
             throw new IllegalStateException("APP_TRANSACTION_COORDINATION_IDENTITY_MISMATCH");
         // Cross-domain transfers whose endpoints all resolve to the one QService (same endpoint, namespace and
         // protocol in every domain) are one ONE_PHASE command on a central store, not a distributed transfer.

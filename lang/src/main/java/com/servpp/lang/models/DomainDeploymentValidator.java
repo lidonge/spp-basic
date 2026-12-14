@@ -280,7 +280,8 @@ public final class DomainDeploymentValidator {
                 var visitedProviders = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<SppService,Boolean>());
                 while (provider!=null && provider.getLocalServiceProvider()!=null && visitedProviders.add(provider)) provider=provider.getLocalServiceProvider();
                 if (provider!=null && provider.getServiceType()==IConstance.ServiceType.update
-                        && "XA".equals(provider.getTransactionModeName()) && !deployed.contains(provider.getDomainName())) {
+                        && "XA".equals(provider.getTransactionModeName())
+                        && provider.getDomainName()!=null && !deployed.contains(provider.getDomainName())) {
                     if (provider.getScopeItem()==null) continue;
                     for (var write : provider.getScopeItem().getPersistenceRules()) {
                         if (write.argumentIndex()<0 || write.argumentIndex()>=call.getSppParameterList().size()) continue;

@@ -2,6 +2,7 @@ package com.servpp.generator.openapi;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
+import com.servpp.service.runtime.ExampleServiceBarrier;
 import com.servpp.service.runtime.ExampleServiceFaults;
 import com.servpp.service.test.GeneratedApp;
 import com.servpp.service.transaction.JdbcQuantumJournalStore;
@@ -22,6 +23,14 @@ public class MixedStageRecoveryTest {
     private static final String LEDGER = "jdbc:h2:mem:positions;DB_CLOSE_DELAY=-1";
 
     @Test public void everyStageReversesItsPredecessors() throws Exception {
+        runPlan(false);
+    }
+
+    @Test public void localXaHoldsBothWritesAcrossTheCalculation() throws Exception {
+        runPlan(true);
+    }
+
+    private void runPlan(boolean xa) throws Exception {
         var root = temporary.getRoot().toPath();
         var source = Files.createDirectory(root.resolve("source"));
         Files.writeString(source.resolve("shop.spp"), """
@@ -41,6 +50,7 @@ public class MixedStageRecoveryTest {
                 domain shop;
                 application shopApp { environment develop {
                     deploy shop;
+                    %s
                     quantum { system: UNIFIED_STORE; resource: ledger; }
                 } }
                 header requestContext { unique String globalSerialNumber; }
@@ -52,9 +62,9 @@ public class MixedStageRecoveryTest {
                 tables contracts { table TICKETS(Ticket) { primarykey(Ticket.code); } }
                 scope { local(in requestContext, out responseContext) {
                     at resource(entries) persist entry insert keys (code) addEntry;
-                    saga resource(records) persist ticket insert keys (code) addTicket;
+                    %s resource(records) persist ticket insert keys (code) addTicket;
                 } }
-                """);
+                """.formatted(xa ? "transactions { mode: XA; resource: records; }" : "", xa ? "at" : "saga"));
         Files.writeString(source.resolve("shop.phy"), """
                 domain shop;
                 phy {
@@ -69,8 +79,7 @@ public class MixedStageRecoveryTest {
                         }
                         backend database {
                             adapter localJdbc;
-                            saga records;
-                            at entries;
+                            %3$s
                             repository records;
                             config datasourceUrl = "%1$s";
                             config driverClassName = "org.h2.Driver";
@@ -92,8 +101,13 @@ public class MixedStageRecoveryTest {
                         }
                     }
                 }
-                """.formatted(URL, LEDGER));
-        GeneratedDatabaseFixture.run(root, source, "shop", Fixture.class, "run");
+                """.formatted(URL, LEDGER, xa
+                        ? "xa records; xa entries; config supportedTransactions = \"xa,at\";"
+                        : "saga records; at entries;"));
+        GeneratedDatabaseFixture.run(root, source, "shop", Fixture.class, xa ? "xa" : "staged");
+        var code = Files.readString(root.resolve("java/generated/shop/service/SimplePlace.java"));
+        assertTrue(code.contains("TransactionMode.QUANTUM"));
+        assertTrue(code.contains(xa ? "TransactionMode.XA" : "TransactionMode.SAGA"));
     }
 
     public static class Fixture {
@@ -106,12 +120,17 @@ public class MixedStageRecoveryTest {
             ledger.seedCurrentValue("$state", "Stock.available", "A", BigDecimal.TEN);
             ledger.seedCurrentValue("$state", "Stock.reserved", "A", BigDecimal.ZERO);
             var type = Class.forName("generated.shop.model.PlaceRequest");
-            for (String stage : List.of("reserve", "addEntry", "confirm", "addTicket", "success")) {
+            var cases = new java.util.ArrayList<>(List.of("reserve", "addEntry", "confirm", "addTicket"));
+            if (args[0].equals("staged")) cases.add("conflict");
+            cases.add("success");
+            for (String stage : cases) {
+                boolean conflict = stage.equals("conflict");
                 var request = mapper.convertValue(Map.of("stock", Map.of("sku", "A"),
-                        "entry", Map.of("code", "E", "qty", 2), "ticket", Map.of("code", "T"),
+                        "entry", Map.of("code", conflict ? "C" : "E", "qty", 2), "ticket", Map.of("code", "T"),
                         "AppHeader", Map.of("globalSerialNumber", stage)), type);
                 boolean success = stage.equals("success");
                 if (success) app.execute("shop.place", request);
+                else if (conflict) concurrentEdit(app, request, db);
                 else try (var fault = ExampleServiceFaults.activate("shop." + stage, "after")) {
                     var failure = assertThrows(RuntimeException.class, () -> app.execute("shop.place", request));
                     assertTrue(failure.toString(), failure.toString().contains("EXAMPLE_SERVICE_FAULT"));
@@ -121,7 +140,7 @@ public class MixedStageRecoveryTest {
                 }
                 try (var connection = db.getConnection(); var statement = connection.createStatement()) {
                     for (String table : List.of("ENTRIES", "TICKETS"))
-                        try (var rows = statement.executeQuery("select qty from " + table)) {
+                        try (var rows = statement.executeQuery("select qty from " + table + " where code <> 'C'")) {
                             assertEquals(stage + " " + table, success, rows.next());
                             if (success) assertEquals(2, rows.getInt(1));
                         }
@@ -130,6 +149,30 @@ public class MixedStageRecoveryTest {
                 assertEquals(stage, success ? 2 : 0, ledger.findCurrentValue("Stock.reserved", "A").orElseThrow().intValueExact());
                 assertEquals(stage, 0, ledger.findAll().stream().map(row -> row.getDeltaValue())
                         .reduce(BigDecimal.ZERO, BigDecimal::add).signum());
+            }
+        }
+
+        // Change an already committed AT row while the generated plan is entering its SAGA stage.
+        private static void concurrentEdit(GeneratedApp app, Object request, javax.sql.DataSource db) throws Exception {
+            try (var gate = ExampleServiceBarrier.gate("shop.addTicket");
+                 var fault = ExampleServiceFaults.activate("shop.addTicket", "after");
+                 var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+                var edit = executor.submit(() -> {
+                    try (var connection = db.getConnection(); var sql = connection.createStatement()) {
+                        assertTrue(gate.awaitReached(10000));
+                        return sql.executeUpdate("update ENTRIES set qty = 7 where code = 'C'");
+                    } finally { gate.release(); }
+                });
+                var failure = assertThrows(RuntimeException.class, () -> app.execute("shop.place", request));
+                assertEquals(1, edit.get().intValue());
+                fault.verifyTriggered();
+                assertEquals(TransactionOutcomes.Outcome.UNKNOWN, TransactionOutcomes.outcome(failure));
+                assertTrue(java.util.Arrays.toString(failure.getSuppressed()).contains("AT_COMPENSATION_CONFLICT"));
+                try (var connection = db.getConnection(); var sql = connection.createStatement();
+                     var rows = sql.executeQuery("select qty from ENTRIES where code = 'C'")) {
+                    assertTrue(rows.next());
+                    assertEquals(7, rows.getInt(1));
+                }
             }
         }
     }

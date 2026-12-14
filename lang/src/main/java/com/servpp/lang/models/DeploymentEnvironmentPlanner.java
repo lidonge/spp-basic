@@ -86,6 +86,11 @@ public final class DeploymentEnvironmentPlanner {
                 boolean local = !hasExternalBindings(project, environment) && commonLocalStore(project,environment)
                         && !selectsSagaEngine(project, environment);
                 String mode = environment.getTransactionMode() == null ? local && !distributedEnvironment ? "LOCAL" : "SAGA" : environment.getTransactionMode();
+                // A-452: all ordinary XA writes can use one local connection. A separately settled quantum
+                // ledger is reversed by transfer and is never an XA branch.
+                boolean localXa = "XA".equals(mode) && !distributedEnvironment && !selectsSagaEngine(project, environment)
+                        && environment.getDomains().containsAll(project.getSppDomainMap().keySet())
+                        && commonLocalStore(project, environment, true);
                 if ("LOCAL".equals(mode) && !local)
                     errors.add("LOCAL environment " + selected + " requires same JVM, database, schema and shared JDBC resource");
                 String resource = environment.getTransactionResource();
@@ -114,10 +119,10 @@ public final class DeploymentEnvironmentPlanner {
                     }
                     String domainResource=domainResources.getOrDefault(domain.getName(),resource);
                     member.setDefaultUpdateTransaction(storageMode, domainResource);
-                    validateCoordinator(domain, mode, domainResource, errors);
+                    if (!localXa) validateCoordinator(domain, mode, domainResource, errors);
                 }
                 validateQuantumSystem(project, environment, errors);
-                if (Set.of("XA", "SEATA_AT").contains(mode)) {
+                if (!localXa && Set.of("XA", "SEATA_AT").contains(mode)) {
                     Set<String> coordinators = new HashSet<>();
                     for (var domain : project.getSppDomainMap().values())
                         for (var backend : domain.getRuleBlock().getAppPhysicalBackends())
@@ -789,12 +794,17 @@ public final class DeploymentEnvironmentPlanner {
         return false;
     }
     private static boolean commonLocalStore(SppProject project, DeploymentEnvironment environment) {
+        return commonLocalStore(project, environment, false);
+    }
+    private static boolean commonLocalStore(SppProject project, DeploymentEnvironment environment, boolean ordinaryOnly) {
         Set<String> identities = new HashSet<>();
         for (String name : environment.getDomains()) {
             var domain = project.getDomain(name); if (domain == null) return false;
             var rules = domain.getRuleBlock();
             for (var backend : rules.getAppPhysicalBackends()) {
                 if (!("localJdbc".equals(backend.getAdapterName()) || "local-jdbc".equals(backend.getAdapterName()))) return false;
+                if (ordinaryOnly && !backend.getBindings().isEmpty() && backend.getBindings().stream()
+                        .allMatch(binding -> binding.getKind() == AppPhysicalBinding.Kind.quantum)) continue;
                 String url = backend.getConfiguration().get("datasourceUrl");
                 if (url == null || url.isBlank()) return false;
                 String schema = backend.getConfiguration().getOrDefault("schema", "<default>");
@@ -804,7 +814,7 @@ public final class DeploymentEnvironmentPlanner {
                     if (!Objects.equals(url,repository.getConfiguration().get("datasourceUrl"))
                             || !Objects.equals(schema,repository.getConfiguration().getOrDefault("schema", "<default>"))
                             || !localIdentity(backend.getConfiguration()).equals(localIdentity(repository.getConfiguration()))) return false;
-                for (var quantum : rules.getAppQuantumStoreAdapters())
+                if (!ordinaryOnly) for (var quantum : rules.getAppQuantumStoreAdapters())
                     if (!Objects.equals(url,quantum.getConfiguration().get("datasourceUrl"))
                             || !Objects.equals(schema,quantum.getConfiguration().getOrDefault("schema", "<default>"))
                             || !localIdentity(backend.getConfiguration()).equals(localIdentity(quantum.getConfiguration()))) return false;

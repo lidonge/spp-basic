@@ -3820,6 +3820,7 @@ public class SppDomain {
 
     private static boolean matchesPhysicalTransaction(ScopeItem scope, IConstance.TransactionType type) {
         return scope.getTransactionType() == type
+                || type == IConstance.TransactionType.xa && "XA".equals(scope.getTransactionModeName())
                 || type == IConstance.TransactionType.at && "LOCAL".equals(scope.getTransactionModeName());
     }
 
