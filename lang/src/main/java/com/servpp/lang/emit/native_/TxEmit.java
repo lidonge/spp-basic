@@ -1312,19 +1312,18 @@ public final class TxEmit {
         String tx = TxEmit.failureVariable(self, "$sppTx");
         boolean quantum = quantumLocal(self, entries);
         String q = tx.replace("$sppTx", "$sppQ");
-        var first = entries.stream().filter(entry -> !plainRead(self, entry.call())).findFirst().orElseThrow().call().getCallee();
-        // The boundary is the repository's of the first writing update; a block of quantum updates only runs on the
-        // quantum journal's (its rows are the only ones written).
-        String boundary = LB + ".quantumTx()";
+        List<SppService> updates = entries.stream().filter(entry -> !plainRead(self, entry.call())).map(entry -> entry.call().getCallee()).toList();
+        // A post-settlement calculation has no JDBC work. Quantum updates use the journal, ordinary writes
+        // use the first repository. Other resources must share that connection for LOCAL, XA and AT.
+        String boundary = updates.isEmpty() ? "com.servpp.service.ngr.LocalTx.detached()" : LB + ".quantumTx()";
         for (var entry : entries)
             if (writesRepository(entry.call().getCallee())) {
                 boundary = "com.servpp.service.ngr.LocalTx.forService(" + entry.call().getCallee().getFuncName() + ")";
                 break;
             }
-        List<SppService> updates = entries.stream().filter(entry -> !plainRead(self, entry.call())).map(entry -> entry.call().getCallee()).toList();
         requireSingleDataSource(self, updates, mode);
         openLocalBlock(self, java, objects, tx, q, boundary, quantum, updates, indent, mode, plan, framed);
-        String resource = "LOCAL".equals(mode) ? null : first.getTransactionResourceIdLiteral();
+        String resource = updates.isEmpty() ? null : updates.getFirst().getTransactionResourceIdLiteral();
         for (int index = 0; index < entries.size();)
             index = appendLocalEntries(self, java, entries, index, indent + 12, tx, quantum ? q : null, resource, mode, plan && parallel);
         TxEmit.indent(self, java, indent + 12).append("com.servpp.service.transaction.SourceTransactionBoundary.assertCommittable();\n");
@@ -1409,7 +1408,10 @@ public final class TxEmit {
                         .append(call.getSppParameterList().get(number.target().argumentIndex()).getNameCall()).append(", \"")
                         .append(number.target().getObjectIdPath()).append("\", \"").append(number.prefix()).append("\");\n");
         String args = call.getSppParameterList().stream().map(SppParameter::getNameCall).collect(Collectors.joining(", "));
-        String restore = args.isEmpty() ? "" : tx + ".onRollback(com.servpp.service.ngr.ArgumentRestore.capture(" + args + ")); ";
+        String capture = "com.servpp.service.ngr.ArgumentRestore.capture(" + args + ")";
+        String restore = args.isEmpty() ? "" : "ATOMIC_CALCULATE".equals(kind(callee))
+                ? "com.servpp.service.ngr.SagaStageImages.beforeCalculation(" + tx + ", " + capture + "); "
+                : tx + ".onRollback(" + capture + "); ";
         var position = self.sourceOf(call);
         String invocation;
         if (plainRead(self, call) || !callee.hasLocalTxBody()) invocation = restore + scenarioInvocation(self, call);
@@ -1485,23 +1487,21 @@ public final class TxEmit {
     /**
      * Whether a staged block runs as generated LocalTx stages ({@link com.servpp.service.ngr.LocalBlocks#staged}): no
      * independent nested block, every stage of a local mode (LOCAL, AT, XA, QUANTUM) or SAGA (one stage per resource,
-     * committing on its own) and made of LocalTx updates and reads with at least one update; LOCAL stages on one
-     * resource. TCC never gets here ({@link #tccBlock}).
+     * committing on its own). A calculation is a separate stage after settlement. Resource aliases in a LOCAL
+     * stage must resolve to one data source (checked by LocalBlocks and LocalTx.shared).
      */
     static boolean localStages(SppService self, TransactionBlock block, List<List<TxEntry>> stages, List<String> stageModes) {
         for (int index = 0; index < stages.size(); index++) {
             String mode = stageModes.get(index);
             if (mode == null || !"LOCAL".equals(mode) && !"SAGA".equals(mode) && !LOCAL_TX_MODES.contains(mode)) return false;
-            String resource = null;
             for (var entry : stages.get(index)) {
                 if (entry.opaque() || entry.call().getCallee() == null) return false;
-                if (plainRead(self, entry.call())) continue;
+                if (plainRead(self, entry.call())) {
+                    if (!"ATOMIC_CALCULATE".equals(kind(entry.call().getCallee()))) return false;
+                    continue;
+                }
                 if (!localUpdate(self, entry.call(), mode)) return false;
-                String own = entry.call().getCallee().getTransactionResourceIdLiteral();
-                if (resource == null) resource = own;
-                else if ("LOCAL".equals(mode) && !resource.equals(own)) return false;
             }
-            if (resource == null) return false;
         }
         return true;
     }

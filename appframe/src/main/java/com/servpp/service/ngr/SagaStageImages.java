@@ -32,6 +32,7 @@ public final class SagaStageImages {
     private static final ThreadLocal<SagaStageImages> CURRENT = new ThreadLocal<>();
 
     private final Map<String, WriteImage> images = new LinkedHashMap<>();
+    private Runnable restoreCalculation;
     private final List<String> uncompensable = new ArrayList<>();
     private final Map<Connection, List<WriteImage>> pendingAfter = new IdentityHashMap<>();
     /** SAGA or AT: names the conflict ({@code <mode>_COMPENSATION_CONFLICT}). */
@@ -46,6 +47,13 @@ public final class SagaStageImages {
                                    Object value) {
         SagaStageImages stage = CURRENT.get();
         if (stage != null) stage.record(tx, service, repository, objectType, objectId, value);
+    }
+
+    /** A calculation runs alone between stages. Restore its inputs on either its own failure or a later reversal. */
+    public static void beforeCalculation(LocalTx tx, Runnable restore) {
+        tx.onRollback(restore);
+        SagaStageImages stage = CURRENT.get();
+        if (stage != null) stage.restoreCalculation = restore;
     }
 
     static SagaStageImages current() { return CURRENT.get(); }
@@ -98,6 +106,7 @@ public final class SagaStageImages {
      * {@code <mode>_COMPENSATION_CONFLICT} when a row changed after the stage committed; a failure rolls that LocalTx back.
      */
     synchronized void compensate() {
+        if (restoreCalculation != null) restoreCalculation.run();
         if (!uncompensable.isEmpty())
             throw new IllegalStateException("COMMITTED_STAGE_COMPENSATION_REQUIRED: " + String.join(", ", uncompensable));
         Map<DataSource, List<WriteImage>> bySource = new LinkedHashMap<>();

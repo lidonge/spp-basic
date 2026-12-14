@@ -1229,7 +1229,12 @@ public class SppDomain {
                         while (implementation.getLocalServiceProvider() != null) implementation = implementation.getLocalServiceProvider();
                         if (implementation.hasBusinessImplementation())
                             errors.add("Scenario " + scenario.getFuncName() + " mixed transaction requires prepared ordinary writes; move calculation from update " + implementation.getFuncName() + " before the boundary.");
-                        if (plannedModes.indexOf(callee.getTransactionModeName()) < plannedModes.size() - 1
+                        // A-453: generated local AT/SAGA writes capture row images. LOCAL/XA join the held
+                        // JDBC transaction. Neither needs an APP compensation service for a later stage.
+                        boolean localStage = callee.isLocalService() && implementation.isLocalService()
+                                && implementation.hasLocalTxBody()
+                                && Set.of("LOCAL", "XA", "AT", "SAGA").contains(callee.getTransactionModeName());
+                        if (!localStage && plannedModes.indexOf(callee.getTransactionModeName()) < plannedModes.size() - 1
                                 && (callee.getScopeItem() == null || !callee.getScopeItem().hasCompensationServices()))
                             errors.add("Scenario " + scenario.getFuncName() + " committed ordinary stage " + callee.getFuncName() + " requires explicit compensation before a later transaction mode; compensation business semantics remain an open design item.");
                     }
