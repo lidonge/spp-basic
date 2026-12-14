@@ -30,6 +30,7 @@ phy {
             config decimalStorage = "text";
         }
     }
+    environment communityTesting inherits stagedShop;
     environment testing {
         config domainRpcToken = "${spp.petstore.testing.rpc-token}";
         repository shopRecords {

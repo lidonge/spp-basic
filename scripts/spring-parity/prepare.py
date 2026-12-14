@@ -50,6 +50,7 @@ for name in ('PetstoreCatalogueTest', 'PetstoreTechnicalServicesTest', 'Petstore
     text = text.replace('com.servpp.service.runtime.InvocationContext.', 'PetstoreSpring.')
     text = text.replace('ExampleServiceFaults.activate', 'SpringFaults.activate').replace('ExampleJdbcFaults.activate', 'SpringFaults.activate')
     text = text.replace('TransactionOutcomes.', 'SpringFaults.')
+    text = text.replace('shop.ledgerConnection()', 'shop.connection()')
     text = text.replace('DriverManager.getConnection(shop.jdbcUrl)', 'shop.connection()')
     text = text.replace('statement.execute("SHUTDOWN")', 'if (shop.jdbcUrl.startsWith("jdbc:h2:")) statement.execute("SHUTDOWN")')
     text = text.replace('select cartLineId from SHOP_CART_LINES', r'select \"CARTLINEID\" from \"SHOP_CART_LINES\"')

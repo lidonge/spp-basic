@@ -158,7 +158,7 @@ public class PetstoreScenarioTest {
         money(session, "0", "0"); stock(session, "0", "0", "0");
         shop.fund(session, "5000"); shop.receive("FOOD-001", 10);
         money(session, "5000", "0"); stock(session, "10", "0", "0");
-        try (var connection = DriverManager.getConnection(shop.jdbcUrl); var statement = connection.createStatement()) {
+        try (var connection = shop.ledgerConnection(); var statement = connection.createStatement()) {
             try (var rows = statement.executeQuery("select attribute_id, current_value from petstore_quantum_value where attribute_id in ('SettlementAccount.balance', 'StockSupply.balance')")) {
                 int supplies = 0;
                 while (rows.next()) {
@@ -437,7 +437,7 @@ public class PetstoreScenarioTest {
 
     @Test public void quantumLedgerExample() throws Exception {
         Session session = order("QUANTUM", "2", false); pay(session);
-        try (var connection = DriverManager.getConnection(shop.jdbcUrl)) {
+        try (var connection = shop.ledgerConnection()) {
             try (var statement = connection.prepareStatement("select status, delta_value from petstore_quantum_journal where object_id in (?, ?, ?) and transaction_id not in (select transaction_id from petstore_quantum_journal where attribute_id in ('StockSupply.balance', 'SettlementAccount.balance'))")) {
                 statement.setString(1, "MERCHANT-001"); statement.setString(2, session.customerId); statement.setString(3, "FOOD-001");
                 BigDecimal delta = BigDecimal.ZERO; int count = 0;

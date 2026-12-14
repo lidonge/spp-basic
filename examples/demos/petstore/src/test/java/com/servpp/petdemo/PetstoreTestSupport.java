@@ -15,12 +15,19 @@ final class PetstoreTestSupport implements AutoCloseable {
     final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
     final String jdbcUrl;
     private final String previousUrl;
+    private static final String LEDGER_PROPERTY = "spp.petstore.testing.ledger-url";
+    private final String previousLedgerUrl;
+    private final String ledgerUrl;
     private final GeneratedApp runtime;
 
     PetstoreTestSupport(String jdbcUrl) {
         this.jdbcUrl = jdbcUrl;
         previousUrl = System.getProperty("spp.petstore.datasource-url");
         System.setProperty("spp.petstore.datasource-url", jdbcUrl);
+        previousLedgerUrl = System.getProperty(LEDGER_PROPERTY);
+        ledgerUrl = "communityTesting".equals(com.servpp.petdemo.generated.PetstoreApplication.Deployment.ENVIRONMENT)
+                ? jdbcUrl.replace(";DB_CLOSE_DELAY", "-ledger;DB_CLOSE_DELAY") : jdbcUrl;
+        System.setProperty(LEDGER_PROPERTY, ledgerUrl);
         GeneratedApp.reset();
         runtime = GeneratedApp.boot(new DriverManagerJdbcDataSource("org.h2.Driver", jdbcUrl, null, null), mapper);
         runtime.install("petstore");
@@ -207,10 +214,16 @@ final class PetstoreTestSupport implements AutoCloseable {
         return command(service, session.command(action, requestId));
     }
 
+    java.sql.Connection ledgerConnection() throws java.sql.SQLException {
+        return java.sql.DriverManager.getConnection(ledgerUrl);
+    }
+
     @Override public void close() {
         // Do not clear persistent stores: the restart probe must retain physical evidence.
         com.servpp.service.ngr.QuantumStores.clearLastContext();
         GeneratedApp.reset();
+        if (previousLedgerUrl == null) System.clearProperty(LEDGER_PROPERTY);
+        else System.setProperty(LEDGER_PROPERTY, previousLedgerUrl);
         if (previousUrl == null) System.clearProperty("spp.petstore.datasource-url");
         else System.setProperty("spp.petstore.datasource-url", previousUrl);
     }

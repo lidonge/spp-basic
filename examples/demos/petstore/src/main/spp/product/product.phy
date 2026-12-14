@@ -29,6 +29,7 @@ phy {
             config driverClassName = "${spp.petstore.jdbc-driver:org.h2.Driver}";
         }
     }
+    environment communityTesting inherits stagedRecords;
     environment testing {
         config domainRpcToken = "${spp.petstore.testing.rpc-token}";
         repository shopRecords {

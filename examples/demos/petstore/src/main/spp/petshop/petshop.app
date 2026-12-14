@@ -12,6 +12,16 @@ application petstore {
             ordinaryUpdates: PARALLEL;
         }
     }
+    environment communityTesting {
+        deploy customer;
+        deploy product;
+        deploy inventory;
+        deploy petshop;
+        quantum {
+            system: UNIFIED_STORE;
+            resource: shopLedger;
+        }
+    }
     environment testing {
         deploy inventory;
         deploy petshop;
