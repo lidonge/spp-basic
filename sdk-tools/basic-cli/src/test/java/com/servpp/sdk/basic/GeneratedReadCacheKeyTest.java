@@ -1,5 +1,6 @@
 package com.servpp.sdk.basic;
 
+import com.servpp.sdk.CompilationException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -86,5 +87,32 @@ public class GeneratedReadCacheKeyTest {
         assertThrows(Throwable.class, () -> generate("concurrency: snapshot; readCache: invocation;"));
         assertThrows(Throwable.class, () -> generate("readCache: forever;"));
         assertThrows(Throwable.class, () -> generate("readCache: invocation; readCache: invocation;"));
+    }
+
+    @Test public void agreedBindsOnlyTheNamedCaffeineTable() throws Exception {
+        var caffeine = generate("readCache: caffeine;");
+        assertTrue(differing(caffeine, generate("readCache: caffeine; consistency: eventual;")).isEmpty());
+        var keys = "consistency: agreed; readCache: caffeine;";
+        if (!Boolean.getBoolean("spp.test.agreed")) {
+            var error = assertThrows(CompilationException.class, () -> generate(keys));
+            assertEquals("PERSISTENCE_SHARED_CACHE_PROVIDER_MISSING", error.code());
+            assertTrue(error.getMessage(), error.getMessage().contains(
+                    "APP key consistency: agreed needs the appframe-cache-agreed module on the classpath"));
+            return;
+        }
+        var agreed = generate(keys);
+        assertEquals(2, differing(caffeine, agreed).size());
+        assertTrue(agreed.entrySet().stream().anyMatch(e -> e.getKey().endsWith("ProductTable.java")
+                && e.getValue().contains("public String sharedReadCache() { return \"agreed\"; }")));
+        assertTrue(agreed.entrySet().stream().anyMatch(e -> e.getKey().endsWith(".properties")
+                && e.getValue().contains("readCache=caffeine") && e.getValue().contains("consistency=agreed")));
+    }
+
+    @Test public void agreedRequiresVersionedCaffeineAndRejectsUnknownOrDuplicateSettings() {
+        for (var keys : List.of("consistency: agreed;", "readCache: valkey; consistency: agreed;",
+                "readCache: invocation; consistency: agreed;", "readCache: caffeine; consistency: strong;",
+                "readCache: caffeine; consistency: agreed; concurrency: snapshot;",
+                "readCache: caffeine; consistency: eventual; consistency: agreed;"))
+            assertThrows(keys, Throwable.class, () -> generate(keys));
     }
 }

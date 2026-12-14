@@ -24,6 +24,7 @@ import com.servpp.lang.models.app.AppTable;
 import com.servpp.lang.models.app.AppTables;
 import com.servpp.lang.models.app.RuleBlock;
 import com.servpp.lang.models.app.SppExtendField;
+import com.servpp.service.repository.SharedReadCaches;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
 import io.swagger.v3.oas.models.Operation;
@@ -122,6 +123,7 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         openAPI.setInfo(new Info().description("S++ API").version("1.0.0").title("OpenAPI "+domainName));
         Map<String, SppCompilationUnit> sppClassMap = sppDomain.getMapsOfClass();
         for (var tables : sppDomain.getRuleBlock().getAppTables()) for (var table : tables.getAppTableList()) {
+            if ("agreed".equals(table.getCacheConsistency())) SharedReadCaches.provider("agreed");
             if (table.getEntity() != null) {
                 var direct = table.getPrimaryKeys().stream().filter(key -> key.getSppField() != null)
                         .map(key -> key.getObjectPath()).filter(path -> !path.contains(".") && table.getEntity().getField(path) != null
@@ -735,6 +737,8 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 out.println("table." + table.getName() + ".concurrency=" + (table.getAppTable().isVersioned() ? "version" : "snapshot"));
                 if (table.getAppTable().getReadCache() != null)
                     out.println("table." + table.getName() + ".readCache=" + table.getAppTable().getReadCache());
+                if ("agreed".equals(table.getAppTable().getCacheConsistency()))
+                    out.println("table." + table.getName() + ".consistency=agreed");
                 out.println("table." + table.getName() + ".columns=" + joinDbColumnNames(table.getColumns().getArrayList()));
                 out.println("table." + table.getName() + ".primaryKeys="
                         + joinDbColumnNames(table.getPrimaryKeys() == null

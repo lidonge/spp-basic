@@ -33,6 +33,12 @@
                 <module>examples</module>
             </modules>
         </profile>
+        <profile>
+            <id>agreed</id>
+            <modules>
+                <module>appframe-cache-agreed</module>
+            </modules>
+        </profile>
     </profiles>
     <properties>
         <maven.compiler.release>25</maven.compiler.release>

@@ -1,5 +1,7 @@
 package com.servpp.sdk.basic;
 
+import com.servpp.service.repository.SharedReadCaches.ProviderMissingException;
+
 import com.servpp.sdk.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -71,6 +73,8 @@ public final class BasicCompilerWorker {
                     project.put("scenarioCount",scenarios);
                 }, structured ? (domain, finding) -> diagnostics.add(com.servpp.lang.lint.RepairDiagnostic.warning(
                         domain, finding, request.path("strict").asBoolean())) : null);
+            } catch (ProviderMissingException failure) {
+                throw new CompilationException(ProviderMissingException.CODE, failure.getMessage());
             } catch (Exception failure) {
                 if (!structured) throw failure;
                 diagnostics.failed(failure);

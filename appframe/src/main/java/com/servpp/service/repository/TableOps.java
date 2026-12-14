@@ -241,9 +241,17 @@ public abstract class TableOps {
     public String sharedReadCache() { return null; }
 
     public final List<Row> rowsByKey(Connection connection, List<?> keyValues, boolean locked) {
+        return select(connection, selects[locked ? BY_KEY_LOCKED : BY_KEY], keyParameters(keyValues), 0, null);
+    }
+
+    private List<Object> keyParameters(List<?> keyValues) {
         var parameters = new ArrayList<Object>(keyValues.size());
         for (int i = 0; i < keyValues.size(); i++) parameters.add(columnValue(keys()[i], RowValues.query(keyValues.get(i))));
-        return select(connection, selects[locked ? BY_KEY_LOCKED : BY_KEY], parameters, 0, null);
+        return parameters;
+    }
+
+    String cacheObjectId(List<?> keyValues) {
+        return RowValues.objectId(keyParameters(keyValues));
     }
 
     /** Every row of the table, in key order, with the emitted select. */

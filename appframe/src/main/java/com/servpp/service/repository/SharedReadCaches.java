@@ -13,7 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
- * Coordinates the shared read caches of the tables that name one in APP ({@code readCache: caffeine|valkey}, A-213).
+ * Coordinates APP shared read caches and agreed table snapshots (A-213).
  *
  * <p>Write set: every write the repository makes through {@link TableOps} (and the SAGA row restores) records its table
  * as written on the transaction's connection. When the owning transaction commits, exactly those tables are
@@ -21,8 +21,8 @@ import java.util.concurrent.atomic.LongAdder;
  * it was ({@link #discard}). Until then the transaction itself never reads such a table from the cache and never fills
  * it ({@link #dirty}), so it sees its own writes. A read with a lock never uses the cache.
  *
- * <p>A cache failure is never a business failure: a lookup or store that fails counts as a miss. A failed
- * invalidation is logged at ERROR, because the entries then live until their time-to-live expires.
+ * <p>A failed eventual-cache lookup or store counts as a miss. Agreed reads propagate the failure to preserve
+ * the agreed version boundary. A failed post-commit invalidation is logged at ERROR.
  */
 public final class SharedReadCaches {
     private static final System.Logger LOG = System.getLogger(SharedReadCaches.class.getName());
@@ -45,11 +45,24 @@ public final class SharedReadCaches {
     /** The adapter of that name on the classpath; a clear failure when the module is absent. */
     public static SharedReadCache provider(String name) {
         return PROVIDERS.computeIfAbsent(name, key -> {
-            for (var provider : ServiceLoader.load(SharedReadCache.class))
-                if (provider.name().equals(key)) return provider;
-            throw new IllegalStateException("PERSISTENCE_SHARED_CACHE_PROVIDER_MISSING: APP key readCache: " + key
-                    + " needs the appframe-cache module on the classpath");
+            boolean agreed = "agreed".equals(key);
+            return ServiceLoader.load(SharedReadCache.class).stream()
+                    .filter(candidate -> !agreed || SharedReadCache.Agreed.class.isAssignableFrom(candidate.type()))
+                    .map(ServiceLoader.Provider::get)
+                    .filter(provider -> provider.name().equals(key))
+                    .findFirst()
+                    .orElseThrow(() -> new ProviderMissingException(
+                            agreed ? "consistency: agreed" : "readCache: " + key,
+                            agreed ? "appframe-cache-agreed" : "appframe-cache"));
         });
+    }
+
+    public static final class ProviderMissingException extends IllegalStateException {
+        public static final String CODE = "PERSISTENCE_SHARED_CACHE_PROVIDER_MISSING";
+
+        private ProviderMissingException(String binding, String module) {
+            super(CODE + ": APP key " + binding + " needs the " + module + " module on the classpath");
+        }
     }
 
     /** Uses {@code provider} for its name instead of the one found by the service loader (tests, embedding). */
@@ -120,22 +133,22 @@ public final class SharedReadCaches {
         Set<String> tables;
         synchronized (WRITTEN) { tables = WRITTEN.remove(connection); }
         if (tables == null) return;
-        invalidate(tables);
+        invalidate(tables, true);
     }
 
     /**
-     * The S++ work inside a caller-owned transaction ended: its write set is invalidated now, and kept as pending so
-     * that reads on this connection still bypass the cache until the caller reports its outcome
+     * The S++ work inside a caller-owned transaction ended. Eventual caches invalidate now. The write set stays pending
+     * so that reads on this connection still bypass the cache until the caller reports its outcome
      * ({@link #callerCommitted}, {@link #callerRolledBack}).
      */
     public static void endOfCallerWork(Connection connection) {
         if (!active) return;
         Set<String> tables;
         synchronized (WRITTEN) {
-            tables = WRITTEN.get(connection);
+            tables = WRITTEN.remove(connection);
             if (tables != null) PENDING.computeIfAbsent(connection, c -> new HashSet<>()).addAll(tables);
         }
-        committed(connection);
+        if (tables != null) invalidate(tables, false);
     }
 
     /** The caller committed its own transaction: the tables written in it are invalidated again, after the commit. */
@@ -144,7 +157,7 @@ public final class SharedReadCaches {
         Set<String> tables;
         synchronized (WRITTEN) { tables = PENDING.remove(connection); }
         if (tables == null) return;
-        invalidate(tables);
+        invalidate(tables, true);
     }
 
     /** The caller rolled back its own transaction: nothing was written, the pending record is dropped. */
@@ -153,16 +166,29 @@ public final class SharedReadCaches {
         synchronized (WRITTEN) { PENDING.remove(connection); }
     }
 
-    private static void invalidate(Set<String> tables) {
+    private static void invalidate(Set<String> tables, boolean committed) {
         for (String table : tables) {
             var provider = TABLES.get(table);
-            if (provider == null) continue;
+            if (provider == null || !committed && provider instanceof SharedReadCache.Agreed) continue;
             try { provider.invalidate(table); }
             catch (RuntimeException failure) {
                 LOG.log(System.Logger.Level.ERROR, "shared read cache invalidation of " + table
-                        + " failed after commit; cached rows stay until they expire", failure);
+                        + " failed", failure);
             }
         }
+    }
+
+    /** Restores the agreed-cache write set when a JDBC savepoint rolls back. */
+    public static Runnable agreedSavepoint(Connection connection) {
+        var retained = writtenOn(connection).orElseGet(Set::of);
+        return () -> {
+            synchronized (WRITTEN) {
+                var tables = WRITTEN.get(connection);
+                if (tables == null) return;
+                tables.removeIf(table -> !retained.contains(table) && TABLES.get(table) instanceof SharedReadCache.Agreed);
+                if (tables.isEmpty()) WRITTEN.remove(connection);
+            }
+        };
     }
 
     /** The transaction on {@code connection} rolled back or ended without committing: nothing to invalidate. */

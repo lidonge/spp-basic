@@ -90,6 +90,13 @@ public interface ITablesHandler extends IApplicationHandler {
                 || !table.getPrimaryKeys().isEmpty()
                 || table.getAppColumns().stream().filter(AppColumn::isPrimaryKey).count() != 1))
             logSppError(ctx, "Independent identity requires one APP-only primary key on an entity or role table.");
+        if ("agreed".equals(table.getCacheConsistency())) {
+            if (!"caffeine".equals(table.getReadCache()))
+                logSppError(ctx, "Table consistency: agreed requires readCache: caffeine.");
+            if (!table.isVersioned() || table.getPrimaryKeys().isEmpty()
+                    && table.getAppColumns().stream().noneMatch(AppColumn::isPrimaryKey))
+                logSppError(ctx, "Table consistency: agreed requires a primary key and version-column concurrency.");
+        }
     }
 
     @Override default void enterConcurrencyDefine(AppParser.ConcurrencyDefineContext ctx) { }
@@ -109,6 +116,16 @@ public interface ITablesHandler extends IApplicationHandler {
         else if (table.getReadCache() != null) logSppError(ctx, "Duplicate readCache declaration.");
         else if (!table.isVersioned()) logSppError(ctx, "readCache needs the default version-column concurrency, not concurrency: snapshot.");
         else table.setReadCache(mode);
+    }
+
+    @Override default void enterConsistencyDefine(AppParser.ConsistencyDefineContext ctx) { }
+    @Override default void exitConsistencyDefine(AppParser.ConsistencyDefineContext ctx) {
+        AppTable table = getLastAppTable();
+        String mode = ctx.value.getText();
+        if (!mode.equals("eventual") && !mode.equals("agreed"))
+            logSppError(ctx, "Table cache consistency must be eventual or agreed.");
+        else if (table.getCacheConsistency() != null) logSppError(ctx, "Duplicate consistency declaration.");
+        else table.setCacheConsistency(mode);
     }
     @Override default void enterRoleIdentityDefine(AppParser.RoleIdentityDefineContext ctx) { }
     @Override default void enterPerformerStorageDefine(AppParser.PerformerStorageDefineContext ctx) { }

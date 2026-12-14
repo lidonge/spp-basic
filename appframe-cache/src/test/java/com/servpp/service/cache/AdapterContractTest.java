@@ -159,6 +159,18 @@ public class AdapterContractTest {
 
     public static final class ForeignValue implements java.io.Serializable { }
 
+    @Test public void missingAgreedProviderIsReportedBeforeLoadingValkeyConfiguration() {
+        String prior = System.setProperty("valkey.ttl", "invalid-duration");
+        try {
+            var failure = assertThrows(SharedReadCaches.ProviderMissingException.class,
+                    () -> SharedReadCaches.provider("agreed"));
+            assertTrue(failure.getMessage(), failure.getMessage().contains("appframe-cache-agreed"));
+        } finally {
+            if (prior == null) System.clearProperty("valkey.ttl");
+            else System.setProperty("valkey.ttl", prior);
+        }
+    }
+
     @Test public void theServiceLoaderFindsBothAdapters() {
         assertEquals(CaffeineSharedReadCache.class, SharedReadCaches.provider("caffeine").getClass());
         Assume.assumeNotNull(VALKEY);

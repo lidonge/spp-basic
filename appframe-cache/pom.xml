@@ -11,9 +11,7 @@
 
     <artifactId>appframe-cache</artifactId>
     <name>S++ shared read caches over Caffeine and Valkey (optional)</name>
-    <description>Optional adapters for the APP key readCache: caffeine and readCache: valkey. Caffeine (Apache-2.0) is the
-        in-process cache; Valkey (BSD-3-Clause, Redis-compatible) is reached through the Lettuce client (Apache-2.0).
-        The libraries are on the classpath only when this module is used.</description>
+    <description>Optional adapters for APP shared row caches.</description>
 
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
