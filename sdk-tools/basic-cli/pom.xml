@@ -22,6 +22,25 @@
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-web</artifactId><version>3.1.5</version><scope>test</scope></dependency>
     <dependency><groupId>io.swagger.core.v3</groupId><artifactId>swagger-annotations</artifactId><version>2.2.17</version><scope>test</scope></dependency>
   </dependencies>
+  <profiles>
+    <profile>
+      <id>agreed</id>
+      <dependencies>
+        <dependency>
+          <groupId>com.servpp</groupId>
+          <artifactId>appframe-cache-agreed</artifactId>
+          <version>${project.version}</version>
+          <scope>runtime</scope>
+        </dependency>
+      </dependencies>
+      <build><plugins>
+        <plugin>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <configuration><systemPropertyVariables><spp.test.agreed>true</spp.test.agreed></systemPropertyVariables></configuration>
+        </plugin>
+      </plugins></build>
+    </profile>
+  </profiles>
   <build><plugins>
     <plugin><artifactId>maven-surefire-plugin</artifactId><version>3.5.4</version></plugin>
     <plugin><artifactId>maven-shade-plugin</artifactId><version>3.6.1</version><executions><execution><phase>package</phase><goals><goal>shade</goal></goals><configuration>

@@ -10,14 +10,13 @@
     </parent>
 
     <artifactId>appframe-cache</artifactId>
-    <name>S++ shared read caches over Caffeine, Valkey and AgreeCache (optional)</name>
-    <description>Optional adapters for APP shared row caches and agreed table snapshots.</description>
+    <name>S++ shared read caches over Caffeine and Valkey (optional)</name>
+    <description>Optional adapters for APP shared row caches.</description>
 
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <lettuce.version>6.8.1.RELEASE</lettuce.version>
-        <agreecache.version>0.1.0-spp-agreed-SNAPSHOT</agreecache.version>
     </properties>
     <dependencies>
         <dependency>
@@ -33,16 +32,6 @@
             <groupId>io.lettuce</groupId>
             <artifactId>lettuce-core</artifactId>
             <version>${lettuce.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.servpp</groupId>
-            <artifactId>agreecache</artifactId>
-            <version>${agreecache.version}</version>
-        </dependency>
-        <dependency>
-            <groupId>com.servpp</groupId>
-            <artifactId>agreecache-valkey</artifactId>
-            <version>${agreecache.version}</version>
         </dependency>
         <dependency>
             <groupId>junit</groupId>

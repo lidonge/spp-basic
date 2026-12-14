@@ -45,12 +45,24 @@ public final class SharedReadCaches {
     /** The adapter of that name on the classpath; a clear failure when the module is absent. */
     public static SharedReadCache provider(String name) {
         return PROVIDERS.computeIfAbsent(name, key -> {
-            for (var provider : ServiceLoader.load(SharedReadCache.class))
-                if (provider.name().equals(key)) return provider;
-            String binding = "agreed".equals(key) ? "consistency: agreed" : "readCache: " + key;
-            throw new IllegalStateException("PERSISTENCE_SHARED_CACHE_PROVIDER_MISSING: APP key " + binding
-                    + " needs the appframe-cache module on the classpath");
+            boolean agreed = "agreed".equals(key);
+            return ServiceLoader.load(SharedReadCache.class).stream()
+                    .filter(candidate -> !agreed || SharedReadCache.Agreed.class.isAssignableFrom(candidate.type()))
+                    .map(ServiceLoader.Provider::get)
+                    .filter(provider -> provider.name().equals(key))
+                    .findFirst()
+                    .orElseThrow(() -> new ProviderMissingException(
+                            agreed ? "consistency: agreed" : "readCache: " + key,
+                            agreed ? "appframe-cache-agreed" : "appframe-cache"));
         });
+    }
+
+    public static final class ProviderMissingException extends IllegalStateException {
+        public static final String CODE = "PERSISTENCE_SHARED_CACHE_PROVIDER_MISSING";
+
+        private ProviderMissingException(String binding, String module) {
+            super(CODE + ": APP key " + binding + " needs the " + module + " module on the classpath");
+        }
     }
 
     /** Uses {@code provider} for its name instead of the one found by the service loader (tests, embedding). */
