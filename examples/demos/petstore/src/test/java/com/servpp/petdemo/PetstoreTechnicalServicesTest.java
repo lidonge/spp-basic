@@ -69,11 +69,15 @@ public class PetstoreTechnicalServicesTest {
         }
         assertEquals(1,count("BEFORE","reserveShopPet")); assertEquals(1,count("AFTER","reserveShopPet"));
         assertEquals(0,count("FAILURE","reserveShopPet"));
-        assertEquals(1,count("BEFORE","reserveRequestedInventory")); assertEquals(1,count("AFTER","reserveRequestedInventory"));
+        assertEquals(1,count("BEFORE","insertPetReservationAgreement")); assertEquals(1,count("AFTER","insertPetReservationAgreement"));
+        assertEquals(1,count("BEFORE","findBuyer")); assertEquals(1,count("AFTER","findBuyer"));
+        // The inventory delegate reaches a quantum provider. Only ordinary services are bound here.
+        assertEquals(0,count("BEFORE","reserveRequestedInventory")); assertEquals(0,count("AFTER","reserveRequestedInventory"));
         assertTrue(messages.stream().anyMatch(message -> message.contains("service=petshop.rejectPetReservation kind=ATOMIC_CALCULATE")));
         messages.clear(); shop.execute("reserveShopPet",retry); assertTrue(BusinessIdempotencyManager.wasReplay());
         assertEquals(1,count("BEFORE","reserveShopPet")); assertEquals(1,count("AFTER","reserveShopPet"));
-        assertEquals(0,count("BEFORE","reserveRequestedInventory")); assertEquals(0,count("BEFORE","insertPetReservationAgreement"));
+        assertEquals(0,count("BEFORE","findBuyer")); assertEquals(0,count("BEFORE","insertPetReservationAgreement"));
+        assertEquals(0,count("BEFORE","reserveRequestedInventory"));
     }
     @Test public void unhandledTechnicalFailureIsObservedAtAtomAndScenario() {
         var session=shop.openStore("TRACE-FAIL",false); messages.clear();

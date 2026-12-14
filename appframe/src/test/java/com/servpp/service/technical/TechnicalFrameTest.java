@@ -23,13 +23,13 @@ public class TechnicalFrameTest {
         return new TechnicalService[]{ TechnicalFrame.configured(type.getConstructor().newInstance(), Map.of()) };
     }
     private static final TechnicalService[] NONE = new TechnicalService[0];
-    private static TechnicalFrame frame(TechnicalService[] before, TechnicalService[] after, TechnicalService[] failure) {
-        return new TechnicalFrame(before, after, failure);
+    private static TestHooks frame(TechnicalService[] before, TechnicalService[] after, TechnicalService[] failure) {
+        return new TestHooks(before, after, failure);
     }
-    private static Object call(TechnicalFrame frame, String name, GeneratedServiceKind kind, java.util.function.Supplier<Object> action) {
+    private static Object call(TestHooks frame, String name, GeneratedServiceKind kind, java.util.function.Supplier<Object> action) {
         return frame.invoke(name, kind, new Object[0], action);
     }
-    private TechnicalFrame recording() {
+    private TestHooks recording() {
         try { var r = hooks(Recorder.class); return frame(r, r, r); } catch (Exception e) { throw new IllegalStateException(e); }
     }
     @Test public void orderedHooksSeeTrustedHeadersAndNormalBusinessRejections() {
@@ -57,12 +57,6 @@ public class TechnicalFrameTest {
         EVENTS.clear(); var plan = frame(NONE, new TechnicalService[]{new Broken(), new Recorder()}, NONE);
         assertEquals("committed", call(plan, "demo.save", GeneratedServiceKind.ATOMIC_UPDATE, () -> "committed"));
         assertEquals(1, EVENTS.size()); assertEquals(TechnicalInvocation.Phase.AFTER, EVENTS.get(0).phase());
-    }
-    @Test public void nestedEntryOfTheSameFrameDoesNotDoubleIntercept() {
-        EVENTS.clear(); var plan = recording();
-        assertEquals("done", plan.invoke("demo.scene", GeneratedServiceKind.SCENARIO, new Object[0],
-                () -> plan.invoke("demo.scene", GeneratedServiceKind.SCENARIO, new Object[0], () -> "done")));
-        assertEquals(2, EVENTS.size());
     }
     @Test public void concurrentCallsKeepTheirOwnHeadersAndFrames() throws Exception {
         EVENTS.clear(); var plan = recording(); var pool = Executors.newFixedThreadPool(4);

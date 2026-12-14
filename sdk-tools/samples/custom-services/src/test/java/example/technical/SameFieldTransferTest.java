@@ -110,7 +110,11 @@ public class SameFieldTransferTest {
                 if (played) runtime.execute("ledger.transferPosition", mapper.convertValue(input, TransferPositionRequest.class));
                 else runtime.execute("ledger.transferWallet", mapper.convertValue(input, TransferWalletRequest.class));
             };
+            CallCounter.reset();
             move.accept("B", 3);
+            String service = played ? "ledger.movePosition" : "ledger.moveWallet";
+            assertEquals(1, CallCounter.count(service, com.servpp.service.technical.TechnicalInvocation.Phase.BEFORE));
+            assertEquals(1, CallCounter.count(service, com.servpp.service.technical.TechnicalInvocation.Phase.AFTER));
             assertEquals(0, BigDecimal.valueOf(7).compareTo(observer.findCurrentValue(attribute, a).orElseThrow()));
             assertEquals(0, BigDecimal.valueOf(4).compareTo(observer.findCurrentValue(attribute, b).orElseThrow()));
             var rows = observer.findAll();

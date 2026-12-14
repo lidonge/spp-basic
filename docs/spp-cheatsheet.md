@@ -78,6 +78,25 @@ A repository where-term may compare a column with a named `const` of the same ty
 Aggregate / history / summary = an S++ `query` service + SQL in APP (MyBatis), never a calculate over found rows:
 `scope { local { query tots using mybatis "mappers/x.xml#totals" totalsFor; } }` (service `atomic query totalsFor(Account, Totals[]);`, `Role Totals short tot, tots {..}`).
 
+### Technical services (native Java)
+
+```app
+technical services { entryPrimary; feeReplicas; }
+intercept findEntry { before: entryPrimary; }
+intercept findFee { before: feeReplicas; }
+```
+
+```phy
+phy {
+    technical service entryPrimary { implementation: "com.servpp.service.technical.PrimaryRead"; }
+    technical service feeReplicas { implementation: "com.servpp.service.technical.postgres.ReplicaRead"; }
+}
+```
+
+Use `intercept scenarios`, `intercept services` or named targets. Hooks run in declaration order in `before`, `after` and `failure`. A query (including implicit `find`) allows one `SELECT_READ_SOURCE` hook in `before`. Bind primary for read-your-writes and locking. Replica pools use [native pgJDBC and HikariCP configuration](tutorial/spp-tutorial.md#choose-a-read-source-for-one-query). Regenerate after each binding change.
+
+Quantum updates and their delegates reject interception by default, including global matches. Observation requires `--allow-quantum-intercept` or `-Dspp.allowQuantumIntercept=true` and noncritical `QUANTUM_OBSERVER` hooks. Scenario observation stays outside this boundary.
+
 ## 2. Types and literals
 
 | Type / literal | Notes |

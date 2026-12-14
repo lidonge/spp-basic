@@ -104,7 +104,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 {{#entryExecution}}
         java.util.function.Supplier<Object> action = () -> {
 {{/entryExecution}}
-        {{#entryExecution}}    {{/entryExecution}}{{checkExecutionPrefix}}{{funcName}}({{requestArgumentsJava}}){{checkExecutionSuffix}};
+        {{#entryExecution}}    {{/entryExecution}}{{checkExecutionPrefix}}{{technicalExecuteCall}}{{requestArgumentsJava}}){{checkExecutionSuffix}};
         {{#entryExecution}}    {{/entryExecution}}{{name}}{{responseSuffix}} ret = new {{name}}{{responseSuffix}}();
 {{defaultQueryResponseStatement}}
 {{responseHeaderInitialization}}
@@ -121,7 +121,7 @@ public class Simple{{name}} implements {{name}}, ScopeMetadataProvider, Generate
 {{/entryExecution}}
 {{/requestSuffix}}
         {{^requestSuffix}}
-        {{checkExecutionPrefix}}{{funcName}}({{directArgumentCallJava}}){{checkExecutionSuffix}};
+        {{checkExecutionPrefix}}{{technicalExecuteCall}}{{directArgumentCallJava}}){{checkExecutionSuffix}};
         return null;
         {{/requestSuffix}}
     }

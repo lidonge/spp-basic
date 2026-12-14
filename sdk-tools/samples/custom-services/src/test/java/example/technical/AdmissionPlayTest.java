@@ -139,7 +139,10 @@ public class AdmissionPlayTest {
                 DeclaredTransactionContext.execute(TransactionMode.LOCAL, () -> repository.executeInTransaction(() ->
                         repository.insert("Admission", account, admission)));
                 var request = mapper.convertValue(Map.of("result", Map.of("accountNumber", account)), VerifyAdmissionRequest.class);
+                CallCounter.reset();
                 runtime.execute("ledger.verifyAdmission", request);
+                assertEquals(1, CallCounter.count("ledger.checkProvider", com.servpp.service.technical.TechnicalInvocation.Phase.AFTER));
+                assertEquals(0, CallCounter.count("ledger.checkProvider", com.servpp.service.technical.TechnicalInvocation.Phase.FAILURE));
                 assertEquals(new BusinessChecks.Result(i == 0 || i == 5, expected[i]), BusinessChecks.scenarioResult());
                 assertEquals(expected[i], request.getResult().getCode().getValue());
                 if (alternate && i == 6)

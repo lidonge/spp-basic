@@ -62,7 +62,7 @@ public final class Main {
                     + " | prefab deploy --url URL [--token-file FILE] [--insecure]"
                     + " | fix (--code CODE|--all-safe)"
                     + " | build --target spring-mybatis|ts|ts-nest --out DIR [--group-id NAME] [--tests DIR]"
-                    + " | <status|check|generate> [--format json|text] [--strict] [--source DIR] [--output DIR]"
+                    + " | <status|check|generate> [--format json|text] [--strict] [--allow-quantum-intercept] [--source DIR] [--output DIR]"
                     + " [--package NAME] [--profile NAME] [--environment NAME] [--timeout-seconds 1..120]");
             return info;
         }
@@ -84,7 +84,7 @@ public final class Main {
         var options=new LinkedHashMap<String,String>();
         for(int i=1;i<arguments.length;i++) {
             String option=arguments[i];
-            if ((option.equals("--strict") || (fix && option.equals("--all-safe"))) && options.put(option, "true") == null) continue;
+            if ((option.equals("--strict") || option.equals("--allow-quantum-intercept") || (fix && option.equals("--all-safe"))) && options.put(option, "true") == null) continue;
             if ((option.equals("--format") && !arguments[0].equals("check")) || (option.equals("--code") && !fix))
                 throw invalid("Invalid option for this command.");
             if (!build && Set.of("--target", "--out", "--group-id", "--tests").contains(option))
@@ -120,6 +120,7 @@ public final class Main {
                 Path.of(build ? options.get("--out") : options.getOrDefault("--output","target/spp-basic")),basePackage,
                 options.get("--profile"),options.getOrDefault("--environment",System.getProperty("spp.environment","develop")),
                 Map.of("releaseVersion","1.0-SNAPSHOT","strict",options.containsKey("--strict") || Boolean.getBoolean("spp.lint.strict"),
+                        "allowQuantumIntercept", options.containsKey("--allow-quantum-intercept") || Boolean.getBoolean("spp.allowQuantumIntercept"),
                         "diagnostics",fix || format.equals("json"), "target", target,
                         "groupId", groupId, "tests", options.getOrDefault("--tests", "")));
         var report = new LinkedHashMap<>(fix ? SafeFix.apply(source.toRealPath(), options.get("--code"), check) : check.run());

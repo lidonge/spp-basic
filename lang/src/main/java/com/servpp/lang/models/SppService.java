@@ -638,6 +638,7 @@ public class SppService extends SppClass{
     /** The calculate callees of a generated atomic service as constructor-injected final fields (NGR S7). */
     public String getCalculationCalleesJava() { return com.servpp.lang.emit.native_.AppWiringEmit.calculationCallees(this); }
 
+    public String getTechnicalExecuteCall() { return com.servpp.lang.emit.native_.InterceptEmit.executeCall(this); }
     public String getTechnicalFrameMembers() { return com.servpp.lang.emit.native_.InterceptEmit.frameMembers(this); }
     public String getTechnicalScenarioOpen() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioOpen(this); }
     public String getTechnicalScenarioClose() { return com.servpp.lang.emit.native_.InterceptEmit.scenarioClose(this); }

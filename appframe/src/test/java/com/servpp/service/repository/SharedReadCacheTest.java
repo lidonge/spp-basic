@@ -3,6 +3,7 @@ package com.servpp.service.repository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.JdbcTransactionScope;
 import com.servpp.service.runtime.AppDdlCatalog;
+import com.servpp.service.technical.ReadSource;
 import com.servpp.service.transaction.*;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -114,6 +115,54 @@ public class SharedReadCacheTest {
         inOtherThread(() -> assertEquals("first", name("a")));         // outside any transaction, other thread
         assertEquals(1, SharedReadCaches.misses());
         assertEquals(2, SharedReadCaches.hits());
+    }
+
+    @Test public void replicaUsesSharedHitButCannotRefillANewEpochWithALaggingRow() throws Exception {
+        open(null);
+        transaction(() -> write(TestWriteRule.Operation.INSERT, item("a", "lagging")));
+        var replica = ReadSource.of(source);
+        open("caffeine");
+        transaction(() -> write(TestWriteRule.Operation.INSERT, item("a", "committed")));
+        assertEquals("committed", name("a"));
+        SharedReadCaches.resetCounters();
+        try (var lease = ReadSource.open(replica, () -> repository)) {
+            assertEquals("committed", lease.repository().get().require("Item", "a", Item.class).getName());
+            assertEquals(1, SharedReadCaches.hits());
+            update("a", "new");
+            assertEquals("lagging", lease.repository().get().require("Item", "a", Item.class).getName());
+            assertEquals(1, SharedReadCaches.misses());
+            assertNull(cache.lookup("items", List.of("a")).row());
+        }
+        assertEquals("new", name("a"));
+        assertEquals(2, SharedReadCaches.misses());
+    }
+
+    @Test public void primaryReadSeesOwnWriteWithoutPublishingItBeforeCommit() throws Exception {
+        open("caffeine");
+        transaction(() -> write(TestWriteRule.Operation.INSERT, item("a", "first")));
+        assertEquals("first", name("a"));
+        long epoch = cache.epoch("items");
+        transaction(() -> {
+            var read = repository.require("Item", "a", Item.class);
+            read.setName("second");
+            write(TestWriteRule.Operation.UPDATE, read);
+            SharedReadCaches.resetCounters();
+            try (var lease = ReadSource.open(ReadSource.primary(), () -> repository)) {
+                var view = lease.repository().get();
+                assertSame(repository.transactionConnection().orElseThrow(), view.transactionConnection().orElseThrow());
+                assertEquals("second", view.require("Item", "a", Item.class).getName());
+            }
+            assertEquals(0, SharedReadCaches.hits() + SharedReadCaches.misses());
+            assertEquals(epoch, cache.epoch("items"));
+            inOtherThread(() -> assertEquals("first", name("a")));
+        });
+        assertEquals(epoch + 1, cache.epoch("items"));
+        try (var lease = ReadSource.open(ReadSource.primary(), () -> repository)) {
+            assertEquals("second", lease.repository().get().require("Item", "a", Item.class).getName());
+        }
+        assertEquals("explicit primary reads also bypass a clean table", 0, SharedReadCaches.misses());
+        assertEquals("second", name("a"));
+        assertEquals(1, SharedReadCaches.misses());
     }
 
     @Test public void ownWriteIsSeenInsideTheTransactionAndInvalidatesAfterCommit() throws Exception {

@@ -840,6 +840,56 @@ install this counter for other projects.
 caller's transaction, and a business check may have rejected the operation.
 Do not treat every `after` callback as a database commit notification.
 
+The native Java generator emits direct hook calls in APP order. A global `intercept services` also matches quantum updates and their local delegates. Compilation rejects these matches by default. Narrow the targets or opt in with `--allow-quantum-intercept` or `-Dspp.allowQuantumIntercept=true`. Each matched quantum hook must declare `QUANTUM_OBSERVER` and be noncritical. It may observe the boundary only. Completion, field selection and routing are forbidden. Observing an outer scenario grants no access to its quantum updates.
+
+The ledger example opts in through the generator's `allowQuantumIntercept` Maven parameter. Its counter declares the observer capability. The query selectors below share the same APP and PHY sections as that counter.
+
+### Choose a read source for one query
+
+Suppose a fee lookup can use a slightly older amount. A ledger lookup after a posting must see the new entry. Keep both queries in SPP and bind their existing names in APP. An implicit `find` is already a query service.
+
+```app
+technical services {
+    entryPrimary;
+    feeReplicas;
+}
+intercept findEntry {
+    before: entryPrimary;
+}
+intercept findFee {
+    before: feeReplicas;
+}
+```
+
+Bind the classes in PHY.
+
+```phy
+phy {
+    technical service entryPrimary {
+        implementation: "com.servpp.service.technical.PrimaryRead";
+    }
+    technical service feeReplicas {
+        implementation: "com.servpp.service.technical.postgres.ReplicaRead";
+    }
+}
+```
+
+Regenerate the native Java services after changing either file. Each selector applies to all calls of its named query. Use `PrimaryRead` for lock reads, write decisions and any service with mixed consistency requirements. It retains the original repository and reuses its transaction connection, so an uncommitted posting is visible. Writes keep their original resource.
+
+`ReplicaRead` uses the primary in a transaction. Outside one it borrows from a read-only HikariCP pool. Put pgJDBC on the application classpath and provide the component's native `pgreplica.properties` on the classpath or set `-Dpgreplica.hikariConfig=/path/to/pool.properties`. Supply credentials through deployment configuration. An example pool file contains
+
+```properties
+jdbcUrl=jdbc:postgresql://replica1:5432,replica2:5432/ledger?targetServerType=secondary&loadBalanceHosts=true
+maximumPoolSize=12
+connectionTimeout=1000
+```
+
+pgJDBC balances physical connections. Pooled requests can reuse the same standby. An absent pool file or a failed borrow sends the read to the primary before SQL runs. SQL errors propagate without a retry. Both repository hydration and MyBatis bindings keep the original parameters and result mapping. Routed reads bypass the invocation row cache in both directions.
+
+For tables with `readCache: caffeine` or `readCache: valkey`, a replica query can use a shared primary-key hit in the current table epoch. On a miss, the replica returns its own row without caching it, since it may still be behind the latest commit. `PrimaryRead` and fallback to the primary bypass both caches and reuse the open transaction connection when present.
+
+A custom selector declares `TechnicalService.Capability.SELECT_READ_SOURCE` and calls `event.call().useReadSource(ReadSource.primary())` or supplies `ReadSource.of(dataSource)`. Only one selector may bind to a query, in `before`. It must let the query hydrate its participants. Replacing an enlisted connection fails. The implementation owns the consistency decision.
+
 ## 8. Choose additional facilities
 
 The open basic SDK provides the language, business generator, public extension

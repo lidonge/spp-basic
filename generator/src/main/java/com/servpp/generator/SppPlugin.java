@@ -31,12 +31,24 @@ public class SppPlugin extends AbstractMojo {
     @Parameter(property = "sppPhysicalProfile")
     private String physicalProfile;
 
+    @Parameter(property = "spp.allowQuantumIntercept", defaultValue = "false")
+    private boolean allowQuantumIntercept;
+
     static interface IAntlrCompiler{
         ParseTreeListener parse(File sppFile, SppProject sppProject) throws IOException;
     }
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
-        GeneratorUtil.execute(sppSourceDirectory, yamlOutputDirectory, javaOutputDirectory,
-                basePackage, physicalProfile);
+        try {
+            ScopedValue.where(com.servpp.lang.models.app.TechnicalServices.ALLOW_QUANTUM_INTERCEPT, allowQuantumIntercept)
+                    .call(() -> {
+                        GeneratorUtil.execute(sppSourceDirectory, yamlOutputDirectory, javaOutputDirectory, basePackage, physicalProfile);
+                        return null;
+                    });
+        } catch (MojoExecutionException | MojoFailureException failure) {
+            throw failure;
+        } catch (Exception failure) {
+            throw new MojoExecutionException("S++ compilation failed", failure);
+        }
     }
 }

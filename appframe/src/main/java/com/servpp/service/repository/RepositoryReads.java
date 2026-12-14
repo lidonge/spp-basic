@@ -54,6 +54,13 @@ public final class RepositoryReads {
 
     public ObjectRepository repository() { return repository.get(); }
 
+    public void hydrate(com.servpp.service.technical.ReadSource source, List<Plan> plans, Object[] args) {
+        if (source == null) { hydrate(plans, args); return; }
+        try (var lease = com.servpp.service.technical.ReadSource.open(source, repository)) {
+            new RepositoryReads(lease.repository(), roleIdentityResolver).hydrate(plans, args);
+        }
+    }
+
     /** Runs the reads of a service body in declaration order. */
     public void hydrate(List<Plan> plans, Object[] args) {
         for (Plan plan : plans) hydrateParticipant(plan, args);

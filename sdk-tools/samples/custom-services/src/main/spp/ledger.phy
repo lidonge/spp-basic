@@ -28,6 +28,12 @@ phy {
             config valueTable = "transfer_values";
         }
     }
+    technical service entryPrimary {
+        implementation: "com.servpp.service.technical.PrimaryRead";
+    }
+    technical service feeReplicas {
+        implementation: "com.servpp.service.technical.postgres.ReplicaRead";
+    }
     technical service callCounter {
         implementation: "example.technical.CallCounter";
     }
