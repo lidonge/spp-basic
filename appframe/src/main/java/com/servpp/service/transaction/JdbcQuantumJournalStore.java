@@ -85,6 +85,8 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
     private final String journalTable;
     private final String valueTable;
     private final boolean textDecimals;
+    private final String journalStorage;
+    private final String valueStorage;
     private final String createTable;
     private final String createValueTable;
     private final String insert;
@@ -110,6 +112,15 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
 
     /** Physical representation choice; business arithmetic and rounding remain outside storage. */
     public JdbcQuantumJournalStore(DataSource dataSource, String journalTable, String valueTable, String decimalStorage) {
+        this(dataSource, journalTable, valueTable, decimalStorage, "", "");
+    }
+
+    /**
+     * As above, with PostgreSQL storage parameters for the two tables (PHY keys {@code journalTableStorage} and
+     * {@code valueTableStorage}, {@code name=value,...}); other databases ignore them.
+     */
+    public JdbcQuantumJournalStore(DataSource dataSource, String journalTable, String valueTable, String decimalStorage,
+                                   String journalStorage, String valueStorage) {
         if (!java.util.Set.of("decimal", "text").contains(decimalStorage == null ? "" : decimalStorage)) {
             throw new IllegalArgumentException("Unsupported quantum decimalStorage: " + decimalStorage);
         }
@@ -135,6 +146,8 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
                     + " where attribute_id = ? and object_id = ? and current_value = ?"
                     + ((variant & 1) != 0 ? " and ? >= ?" : "") + ((variant & 2) != 0 ? " and ? <= ?" : "");
         }
+        this.journalStorage = journalStorage == null ? "" : journalStorage;
+        this.valueStorage = valueStorage == null ? "" : valueStorage;
         ensureTable();
     }
 
@@ -539,11 +552,24 @@ public class JdbcQuantumJournalStore implements QuantumJournalStore, QuantumFact
         }
     }
 
+    /** PostgreSQL storage parameters of the two tables (idempotent); a no-op on every other database. */
+    private void applyStorage(Connection connection, Statement statement) throws SQLException {
+        if (!com.servpp.service.repository.SqlDialect.isPostgres(connection)) return;
+        for (String[] table : new String[][] {{journalTable, journalStorage}, {valueTable, valueStorage}}) {
+            if (table[1].isEmpty()) continue;
+            // The compiler checked the names and values against its whitelist; this only guards the SQL text.
+            if (!table[1].matches("[a-z_]+=-?[0-9a-z.]+(,[a-z_]+=-?[0-9a-z.]+)*"))
+                throw new IllegalArgumentException("Invalid table storage parameters: " + table[1]);
+            statement.execute("alter table " + table[0] + " set (" + table[1].replace(",", ", ") + ")");
+        }
+    }
+
     private void ensureTable() {
         try (Connection connection = dataSource.getConnection();
             Statement statement = connection.createStatement()) {
             statement.execute(createTable);
             statement.execute(createValueTable);
+            if (!journalStorage.isEmpty() || !valueStorage.isEmpty()) applyStorage(connection, statement);
             if (textDecimals) {
                 verifyTextColumns(statement, journalTable, "before_value, delta_value, after_value");
                 verifyTextColumns(statement, valueTable, "current_value");

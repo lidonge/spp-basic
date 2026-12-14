@@ -738,6 +738,9 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 out.println("table." + table.getName() + ".concurrency=" + (table.getAppTable().isVersioned() ? "version" : "snapshot"));
                 if (table.getAppTable().getReadCache() != null)
                     out.println("table." + table.getName() + ".readCache=" + table.getAppTable().getReadCache());
+                if (!table.getAppTable().getStorage().isEmpty())
+                    out.println("table." + table.getName() + ".storage=" + table.getAppTable().getStorage().entrySet().stream()
+                            .map(e -> e.getKey() + "=" + e.getValue()).collect(java.util.stream.Collectors.joining(",")));
                 if ("agreed".equals(table.getAppTable().getCacheConsistency()))
                     out.println("table." + table.getName() + ".consistency=agreed");
                 out.println("table." + table.getName() + ".columns=" + joinDbColumnNames(table.getColumns().getArrayList()));
@@ -748,15 +751,13 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
                 out.println("table." + table.getName() + ".indexes="
                         + joinUnique(table.getAppTable().getIndexes()));
                 out.println("table." + table.getName() + ".indexNames="
-                        + joinAppIndexNames(table.getAppTable().getAppIndexes()));
+                        + joinAppIndexNames(table.getAppTable()));
                 out.println("table." + table.getName() + ".businessCredentialColumns="
                         + String.join(",", appTableBusinessCredentialFields(table.getAppTable())));
                 for (AppIndex index : table.getAppTable().getAppIndexes()) {
-                    if (index.getName() == null) {
-                        continue;
-                    }
-                    out.println("table." + table.getName() + ".index." + index.getName() + ".unique=" + index.isUnique());
-                    out.println("table." + table.getName() + ".index." + index.getName() + ".paths="
+                    String indexName = declaredIndexName(table.getAppTable(), index);
+                    out.println("table." + table.getName() + ".index." + indexName + ".unique=" + index.isUnique());
+                    out.println("table." + table.getName() + ".index." + indexName + ".paths="
                             + String.join(",", index.getPaths()));
                 }
                 for (DbColumn column : table.getColumns().getArrayList()) {
@@ -1151,14 +1152,22 @@ public class OpenApiGenerator extends BaseClassGenerator implements ILogable {
         return String.join(",", names);
     }
 
-    private String joinAppIndexNames(List<AppIndex> indexes) {
+    private String joinAppIndexNames(com.servpp.lang.models.app.AppTable table) {
         List<String> names = new ArrayList<>();
-        for (AppIndex index : indexes) {
-            if (index.getName() != null) {
-                names.add(index.getName());
-            }
-        }
+        for (AppIndex index : table.getAppIndexes()) names.add(declaredIndexName(table, index));
         return String.join(",", names);
+    }
+
+    /**
+     * The DDL name of a declared index: its own name, or for an anonymous {@code index(a, b)} a name derived from its
+     * paths ({@code idx_a_b}), so the declaration still produces exactly one (composite) index.
+     */
+    private static String declaredIndexName(com.servpp.lang.models.app.AppTable table, AppIndex index) {
+        if (index.getName() != null) return index.getName();
+        String prefix = table.getEntity() == null ? "" : table.getEntity().getName() + ".";
+        var parts = new ArrayList<String>();
+        for (String path : index.getPaths()) parts.add((path.startsWith(prefix) ? path.substring(prefix.length()) : path).replace('.', '_'));
+        return "idx_" + String.join("_", parts);
     }
 
     private String joinUnique(List<String> values) {
