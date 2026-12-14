@@ -86,6 +86,13 @@ final class SpringDomainEmitter {
         }
     }
 
+    void collectIdentifiers(Set<String> identifiers) {
+        for (var table : tables.values()) {
+            identifiers.add(table.name().replace("\"", ""));
+            for (var column : table.columns()) identifiers.add(column.name().replace("\"", ""));
+        }
+    }
+
     void emitMappers(StringBuilder schema) throws IOException, CompilationException {
         for (var table : tables.values())
             project.lower(domain.getName() + "." + table.name(), () -> emitMapper(table, schema));
@@ -172,7 +179,15 @@ final class SpringDomainEmitter {
     }
 
     private boolean isUnitService(SppService service) {
-        return testService && project.isUnitService(domain.getName(), service.getFuncName());
+        if (!testService || !project.isUnitService(domain.getName(), service.getFuncName())
+                || service.hasLocalServiceBinding() || service instanceof SppScenario) return false;
+        // Leave unsupported unit dispatch to the individual test so partial emission can report its name.
+        if (service.isDeclaredQuantumService()) {
+            var body = service.getDeclaredJavaStatements();
+            return body != null && body.size() == 1 && body.getFirst() instanceof QuantumTransferStatement;
+        }
+        return service.hasBusinessImplementation() && Set.of(calculate, check).contains(service.getServiceType())
+                || service.isImplicitParticipantCrud() && service.getServiceType() == update;
     }
 
     private boolean hasProviderFakes() {
@@ -1434,9 +1449,9 @@ final class SpringDomainEmitter {
         queryOrdinal = 0;
         if (transaction && statements.size() >= 5) {
             var steps = new StringBuilder();
-            emitScenarioStatements(steps, scenario, statements, true, false);
+            emitScenarioStatements(steps, scenario, statements, true);
             emitScenarioStage(java, scenario, statements, steps, "Transaction");
-        } else emitScenarioStatements(java, scenario, statements, transaction, false);
+        } else emitScenarioStatements(java, scenario, statements, transaction);
         if (scenario.isUsesSystemResult()) {
             String system = variable("ResultInfo");
             line(java, 2, "if (\"PENDING\".equals(" + system + ".getStatus())) " + system + ".setStatus(\"SUCCEEDED\");");
@@ -1550,26 +1565,26 @@ final class SpringDomainEmitter {
     }
 
     private void emitScenarioStatements(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> statements,
-                                        boolean transaction, boolean branch) throws CompilationException {
-        emitScenarioStatements(java, scenario, statements, transaction, branch, null);
+                                        boolean transaction) throws CompilationException {
+        emitScenarioStatements(java, scenario, statements, transaction, null);
     }
 
     private void emitScenarioStatements(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> statements,
-                                        boolean transaction, boolean branch, String checkExit) throws CompilationException {
+                                        boolean transaction, String checkExit) throws CompilationException {
         String name = scenario.getFuncName();
         boolean writable = transaction && !scenario.isReadonly();
         project.lower(domain.getName() + "." + name, () -> {
-            if ((!writable || branch) && statements.stream().anyMatch(SpringDomainEmitter::isQuantumStatement))
-                throw unsupported("quantum settlement without an unconditional source transaction on " + name);
+            if (!writable && statements.stream().anyMatch(SpringDomainEmitter::isQuantumStatement))
+                throw unsupported("quantum settlement without a writable source transaction on " + name);
         });
         for (var statement : statements) {
             project.lower(domain.getName() + "." + name,
-                    () -> emitScenarioStatement(java, scenario, statement, transaction, branch, checkExit));
+                    () -> emitScenarioStatement(java, scenario, statement, transaction, checkExit));
         }
     }
 
     private void emitScenarioStatement(StringBuilder java, SppScenario scenario, IServiceBodyStatement statement,
-                                       boolean transaction, boolean branch, String checkExit) throws CompilationException {
+                                       boolean transaction, String checkExit) throws CompilationException {
         String name = scenario.getFuncName();
         boolean writable = transaction && !scenario.isReadonly();
         if (statement instanceof ExecuteBlock group && group.getScenarioType() == parallel) {
@@ -1579,7 +1594,7 @@ final class SpringDomainEmitter {
             });
             var queries = group.getSppServiceCallList();
             var body = new StringBuilder();
-            emitScenarioStatements(body, scenario, queries, transaction, branch);
+            emitScenarioStatements(body, scenario, queries, transaction);
             if (queries.size() >= 2)
                 emitScenarioStage(java, scenario, queries, body, "Lookups");
             else java.append(body);
@@ -1592,7 +1607,7 @@ final class SpringDomainEmitter {
             String label = "$serial" + queryOrdinal++;
             line(java, 2, label + ": {");
             var body = new StringBuilder();
-            emitScenarioStatements(body, scenario, steps, transaction, branch, label);
+            emitScenarioStatements(body, scenario, steps, transaction, label);
             java.append(body.toString().indent(4));
             line(java, 2, "}");
             return;
@@ -1627,7 +1642,7 @@ final class SpringDomainEmitter {
             line(body, 2, "$transactions." + method + "(() -> {");
             var transactionBody = new StringBuilder();
             var steps = serialStatements(scenario.transactionStatementsInSourceOrder(block));
-            emitScenarioStatements(transactionBody, scenario, steps, true, false);
+            emitScenarioStatements(transactionBody, scenario, steps, true);
             var stage = new StringBuilder();
             if (steps.size() >= 5) emitScenarioStage(stage, scenario, steps, transactionBody, "Transaction");
             else stage.append(transactionBody);
@@ -1938,7 +1953,7 @@ final class SpringDomainEmitter {
         line(java, 4, "$transactions.withOutcome($outcome::set, () -> {");
         var body = new StringBuilder();
         var steps = serialStatements(scenario.transactionStatementsInSourceOrder(block));
-        emitScenarioStatements(body, scenario, steps, true, false);
+        emitScenarioStatements(body, scenario, steps, true);
         var stage = new StringBuilder();
         if (steps.size() >= 5) emitScenarioStage(stage, scenario, steps, body, "Transaction");
         else stage.append(body);
@@ -1963,7 +1978,7 @@ final class SpringDomainEmitter {
         line(java, 5, "$work.identify($failure);");
         var disposition = new StringBuilder();
         emitScenarioStatements(disposition, scenario, serialStatements(handler.getFailureHandler().getExecuteCallList()),
-                false, false);
+                false);
         java.append(disposition.toString().indent(12));
         line(java, 5, "if ($rolledBack) " + result + ".setHandled(true);");
         line(java, 4, "} catch (RuntimeException | Error $dispositionFailure) {");
@@ -1980,7 +1995,7 @@ final class SpringDomainEmitter {
     private void emitScenarioBranch(StringBuilder java, SppScenario scenario, List<IServiceBodyStatement> statements,
                                     boolean transaction, String checkExit) throws CompilationException {
         var body = new StringBuilder();
-        emitScenarioStatements(body, scenario, serialStatements(statements), transaction, true, checkExit);
+        emitScenarioStatements(body, scenario, serialStatements(statements), transaction, checkExit);
         java.append(body.toString().indent(4));
     }
 
@@ -2082,8 +2097,8 @@ final class SpringDomainEmitter {
         if (!quantum) parameters.add("$work");
         boolean crud = provider.isImplicitParticipantCrud() || needsExplicitPersistence(provider);
         boolean repository = isRepositoryQuery(provider);
-        if (repository && !writable.equals("false"))
-            throw unsupported(limitation + " with a locked collection repository query");
+        if (repository && provider.getScopeItem().isRepositoryReadLocked() && writable.equals("false"))
+            throw unsupported(limitation + " with a locked APP query outside a writable transaction");
         if (crud || repository) {
             parameters.add(writable);
         } else if (!quantum && !Set.of(calculate, check).contains(provider.getServiceType())) {
@@ -2167,8 +2182,11 @@ final class SpringDomainEmitter {
             parameters.add(bound.minimum());
             parameters.add(bound.maximum());
         }
-        String invocation = service + ".getObject()."
-                + identifier(provider.getFuncName()) + "(" + String.join(", ", parameters) + ");";
+        String lookup = hasProviderFakes() && !quantum
+                ? ".getIfAvailable(() -> { throw new IllegalStateException(" + quote("Unfaked cross-domain call "
+                        + target + " from " + domain.getName() + ": no fake and no locally deployed provider") + "); })"
+                : ".getObject()";
+        String invocation = service + lookup + "." + identifier(provider.getFuncName()) + "(" + String.join(", ", parameters) + ");";
         if (hasProviderFakes() && !quantum) {
             line(java, 3, "var $override = $providerOverrides.getIfAvailable();");
             line(java, 3, "if ($override == null || !$override.invoke(" + quote(domain.getName()) + ", " + quote(target)
@@ -2259,7 +2277,6 @@ final class SpringDomainEmitter {
         line(java, 1, "public void " + identifier(provider.getFuncName())
                 + "(UnitOfWork $work, boolean $writable, "
                 + signature(parameters) + ") {");
-        rejectPersistenceIf(java, 2, "$writable", "LOCKED_REPOSITORY_QUERY_UNSUPPORTED");
         var body = new StringBuilder();
         emitRepositoryQueryCall(body, call, false, provider);
         emitTrace(java, provider, body);
@@ -2290,7 +2307,7 @@ final class SpringDomainEmitter {
                 throw unsupported("non-participant APP MyBatis query result on " + name);
             String namespace = pkg + "." + upper(plainName(name)) + "Query" + (queries.isEmpty() ? "" : queries.size() + 1);
             var mapper = SpringQueryMapper.select(project.source(), binding.reference(), namespace,
-                    pkg + "." + identifier(model.getName()));
+                    pkg + "." + identifier(model.getName()), project.sqlIdentifiers());
             queries.add(new BoundQuery(argument, member, target, namespace, mapper));
         }
         return queries;
@@ -2401,20 +2418,24 @@ final class SpringDomainEmitter {
                 queries.add(repositoryQuery(callee, rule, queries.size()));
             repositoryQueries.put(callee, queries);
         }
+        // A local provider receives the caller's transaction mode. Direct scenario reads have a fixed lock policy.
+        boolean provider = owner == callee;
+        boolean locked = scope.isRepositoryReadLocked() || writable && owner.requiresLockedQuery(call);
+        if (locked && !writable && !provider)
+            throw unsupported("locked APP query without a writable transaction on " + callee.getFuncName());
+        String lock = provider ? "$writable" : Boolean.toString(locked);
         for (var query : queries) {
-            if (query.identityBatch()) emitRepositoryIdentityBatch(java, call, writable, owner, query);
-            else emitRepositoryRead(java, call, writable, owner, query);
+            if (query.identityBatch()) emitRepositoryIdentityBatch(java, call, lock, owner, query);
+            else emitRepositoryRead(java, call, lock, owner, query);
         }
     }
 
-    private void emitRepositoryIdentityBatch(StringBuilder java, SppServiceCall call, boolean writable, SppService owner,
+    private void emitRepositoryIdentityBatch(StringBuilder java, SppServiceCall call, String lock, SppService owner,
                                              RepositoryQuery query) throws CompilationException {
         var service = call.getCallee();
         if (query.projection() != null || !call.getSharedPlayerBindings().isEmpty()
                 || !service.getRoleHydrations().isEmpty() || query.inputs().stream().anyMatch(input -> input.association() != null))
             throw unsupported("projected or associated identity batch in APP query " + service.getFuncName());
-        boolean lock = service.getScopeItem().isRepositoryReadLocked() || writable && owner.requiresLockedQuery(call);
-        if (lock && !writable) throw unsupported("locked APP query without a writable transaction on " + service.getFuncName());
         String result = participantArgument(owner, call.getSppParameterList().get(query.result()).getName());
         String type = query.resultType().getName();
         line(java, 2, "{");
@@ -2443,7 +2464,7 @@ final class SpringDomainEmitter {
             missing.add(missingKey);
             args.add(argument);
         }
-        args.add(Boolean.toString(lock));
+        args.add(lock);
         String select = query.table().variable() + "." + query.method() + "(" + String.join(", ", args) + ")";
         line(java, 4, "var $rows = " + String.join(" || ", missing) + " ? java.util.List.<" + type + ">of() : " + select + ";");
         rejectPersistenceIf(java, 4, "$rows.size() > 1", "REPOSITORY_SCALAR_QUERY_AMBIGUOUS");
@@ -2461,14 +2482,13 @@ final class SpringDomainEmitter {
         line(java, 2, "}");
     }
 
-    private void emitRepositoryRead(StringBuilder java, SppServiceCall call, boolean writable, SppService owner,
+    private void emitRepositoryRead(StringBuilder java, SppServiceCall call, String lock, SppService owner,
                                     RepositoryQuery query) throws CompilationException {
         var callee = call.getCallee();
-        var scope = callee.getScopeItem();
-        boolean lock = scope.isRepositoryReadLocked() || writable && owner.requiresLockedQuery(call);
-        if (lock && (!writable || query.inputs().stream().anyMatch(input -> input.association() != null)))
-            throw unsupported("locked APP query without a writable local transaction or with an association on "
-                    + callee.getFuncName());
+        if (query.inputs().stream().anyMatch(input -> input.association() != null)) {
+            if (lock.equals("true")) throw unsupported("locked APP query with an association on " + callee.getFuncName());
+            if (lock.equals("$writable")) rejectPersistenceIf(java, 2, lock, "LOCKED_REPOSITORY_QUERY_UNSUPPORTED");
+        }
 
         line(java, 2, "{");
         var actuals = call.getSppParameterList();
@@ -2510,7 +2530,7 @@ final class SpringDomainEmitter {
             else line(java, 3, "if (" + missing + ") " + argument + " = null;");
             args.add(argument);
         }
-        args.add(Boolean.toString(lock));
+        args.add(lock);
         String rootPath = actuals.get(query.result()).getName();
         var adapter = adapters.get(query.result());
         boolean nested = !query.resultMember().isEmpty();
@@ -2552,7 +2572,7 @@ final class SpringDomainEmitter {
         for (var step : callee.getRoleHydrations()) {
             if (step.participantIndex() != query.result())
                 throw unsupported("APP query hydration of a non-result participant on " + callee.getFuncName());
-            emitRoleHydration(hydrations, callee, step, query.collection() ? "$member" : result, Boolean.toString(lock));
+            emitRoleHydration(hydrations, callee, step, query.collection() ? "$member" : result, lock);
         }
         java.append(hydrations.toString().indent(8));
         if (query.collection()) {

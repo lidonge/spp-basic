@@ -12,6 +12,7 @@ in `app-performance-keys.md`.
 | --- | --- |
 | `spp.environment` | Selects the deployment environment of APP `environment` blocks. Default `develop`. Also the CLI option `--environment`. |
 | `spp.allowQuantumIntercept` | Default `false`. Set `true` (CLI `--allow-quantum-intercept`, Maven generator `allowQuantumIntercept`) to allow explicit APP bindings to observe quantum updates and their delegates. Hooks must be noncritical and declare `QUANTUM_OBSERVER`. |
+| `spp.spring.skipUnsupportedTests` | Spring target only. Set to `true` or set `SPP_SPRING_SKIP_UNSUPPORTED_TESTS=true` to omit unsupported test cases and list their names and reasons in `skippedTests` in the emit report. By default, unsupported tests fail the build. |
 | `spp.rule.` | Prefix: `spp.rule.<rule>=warning` turns a named migration rule error into a warning. |
 | `spp.lint.` | Prefix: `spp.lint.<key>` sets a numeric lint threshold of the review lint. |
 | `spp.lint.strict` | `true` makes lint findings errors. |

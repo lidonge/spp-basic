@@ -6,7 +6,6 @@ import com.servpp.lang.antlr.SppTestParser.*;
 import com.servpp.lang.models.SppClass;
 import com.servpp.lang.models.SppDomain;
 import com.servpp.lang.models.SppService;
-import com.servpp.lang.general.IConstance.ServiceType;
 import com.servpp.lang.models.app.expr.EnumValue;
 import com.servpp.sdk.CompilationException;
 import com.servpp.service.repository.CompositeObjectId;
@@ -99,7 +98,9 @@ final class SpringTestEmitter {
         int count = 0;
         boolean dynamicRequests = false;
         var testClasses = new LinkedHashMap<String, String>();
+        tests:
         for (var test : suite.test()) {
+            String location = file + " " + test.STRING().getText();
             String displayName = readString(test.STRING().getText());
             String stem = typeWords(displayName);
             if (stem.length() > 70) stem = stem.substring(0, 70);
@@ -109,6 +110,7 @@ final class SpringTestEmitter {
                 testName = suiteName + stem + suffix + "Test";
             var java = new StringBuilder();
             Entry scenario;
+            var steps = new ArrayList<StatementContext>();
             try {
                 if (test.getStart().getText().equals("unit")) {
                     int priorCount = count;
@@ -117,18 +119,16 @@ final class SpringTestEmitter {
                     continue;
                 }
                 scenario = scenario(test.qualified());
+                flatten(test.statement(), steps, new HashSet<>());
             } catch (CompilationException failure) {
-                project.reportUnsupported(file, failure);
+                if (!project.skipUnsupportedTest(location, failure)) project.reportUnsupported(file, failure);
                 continue;
             }
             java.append('\n');
             line(java, 1, "@Test");
             line(java, 1, "@DisplayName(" + quote(displayName) + ")");
-            count++;
             line(java, 1, "void verifiesScenario() throws Exception {");
             line(java, 2, "org.springframework.test.web.servlet.MvcResult response = null;");
-            var steps = new ArrayList<StatementContext>();
-            flatten(test.statement(), steps, new HashSet<>());
             boolean journal = steps.stream().anyMatch(step -> step instanceof JournalContext || step instanceof TransferContext);
             if (journal && project.hasTransfers()) line(java, 2, "long journalStart = 0;");
             String locale = "en-US";
@@ -163,11 +163,13 @@ final class SpringTestEmitter {
                         default -> throw limitation(statement, "test statement " + statement.getStart().getText());
                     }
                 } catch (CompilationException failure) {
-                    project.reportUnsupported(file + " " + test.STRING().getText(), failure);
+                    if (project.skipUnsupportedTest(location, failure)) continue tests;
+                    project.reportUnsupported(location, failure);
                 }
             }
             line(java, 1, "}");
             testClasses.put(testName, java.toString());
+            count++;
         }
         fixtureCode.append("""
 
@@ -311,9 +313,7 @@ final class SpringTestEmitter {
     private int emitUnit(StringBuilder java, TestContext test, int count) throws IOException, CompilationException {
         String name = localName(test.qualified());
         var service = emitter.unitService(name);
-        if (service == null || service.hasLocalServiceBinding()
-                || !service.isDeclaredQuantumService() && !Set.of(ServiceType.check, ServiceType.calculate).contains(service.getServiceType())
-                && !(service.isImplicitParticipantCrud() && service.getServiceType() == ServiceType.update))
+        if (service == null || emitter.unitOwner(service) == null)
             throw limitation(test, "unit dispatch for " + name);
         var formals = service.getServiceBody().getSppLocalVarList();
         for (var formal : formals) {

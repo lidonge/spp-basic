@@ -29,8 +29,11 @@ final class SpringJava {
 
     static List<String> workerOptions() {
         // The formatter embeds javac's parser. Only the Spring worker needs its internal packages.
-        return Stream.of("api", "code", "file", "parser", "tree", "util")
-                .map(name -> "--add-exports=jdk.compiler/com.sun.tools.javac." + name + "=ALL-UNNAMED").toList();
+        var exports = Stream.of("api", "code", "file", "parser", "tree", "util")
+                .map(name -> "--add-exports=jdk.compiler/com.sun.tools.javac." + name + "=ALL-UNNAMED");
+        if (Boolean.getBoolean("spp.spring.skipUnsupportedTests"))
+            return Stream.concat(exports, Stream.of("-Dspp.spring.skipUnsupportedTests=true")).toList();
+        return exports.toList();
     }
 
     static boolean hasCode(String source, String identifier) {
