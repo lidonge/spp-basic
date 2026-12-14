@@ -72,7 +72,7 @@ final class TsNestEmitter {
         var database = new StringBuilder("export interface Database {\n");
         var repositories = new LinkedHashMap<String, TsRepository>();
         for (var domain : ordered.values()) {
-            validate(domain, claimed);
+            validate(domain, extension);
             repositories.put(domain.getName(), new TsRepository(domain));
         }
         for (var domain : ordered.values()) {
@@ -157,13 +157,17 @@ final class TsNestEmitter {
     private List<String> enterpriseSettings(Map<String, SppDomain> domains, Map<String, List<String>> applications) {
         var datasources = new HashSet<List<String>>();
         var modes = new TreeSet<String>();
+        var adapters = new TreeSet<String>();
         for (var domain : domains.values()) {
             var rules = domain.getRuleBlock();
             applications.putAll(rules.getApplicationDeployments());
             var configurations = new ArrayList<Map<String, String>>();
             rules.getAppRepositoryAdapters().forEach(adapter -> configurations.add(adapter.getConfiguration()));
             rules.getAppPhysicalBackends().forEach(backend -> configurations.add(backend.getConfiguration()));
-            rules.getAppQuantumStoreAdapters().forEach(store -> configurations.add(store.getConfiguration()));
+            for (var store : rules.getAppQuantumStoreAdapters()) {
+                configurations.add(store.getConfiguration());
+                if (!"jdbcQuantum".equals(store.getAdapterName())) adapters.add(store.getAdapterName());
+            }
             for (var configuration : configurations) {
                 String url = configuration.get("datasourceUrl");
                 if (url != null && !url.isBlank())
@@ -183,6 +187,7 @@ final class TsNestEmitter {
                     + " applications " + applications.keySet());
         if (!modes.isEmpty())
             settings.add("APP environment `" + environment + "` uses transaction mode " + String.join(", ", modes));
+        for (String adapter : adapters) settings.add("quantumStore adapter " + adapter);
         return settings;
     }
 
@@ -256,7 +261,8 @@ final class TsNestEmitter {
         return controller;
     }
 
-    private static void validate(SppDomain domain, boolean distributed) throws CompilationException {
+    private static void validate(SppDomain domain, TargetEmitExtension extension) throws CompilationException {
+        boolean distributed = extension != null;
         var rules = domain.getRuleBlock();
         var deployment = rules.getDeploymentTransactionMode();
         boolean explicitDistributed = rules.getDeploymentEnvironments().values().stream()
@@ -280,7 +286,8 @@ final class TsNestEmitter {
         }
         if (!distributed && (rules.getAppQuantumStores().size() > 1 || rules.getAppQuantumStoreAdapters().size() > 1)
                 || rules.getAppQuantumStoreAdapters().stream().anyMatch(adapter ->
-                        !"jdbcQuantum".equals(adapter.getAdapterName())))
+                        !"jdbcQuantum".equals(adapter.getAdapterName())
+                        && (!distributed || !extension.supportsQuantumStore(adapter.getAdapterName()))))
             throw unsupported("quantum storage outside a single local JDBC store");
         if (!distributed && (rules.getAppRepositoryAdapters().size() > 1 || rules.getAppPhysicalBackends().size() > 1)
                 || rules.getAppRepositoryAdapters().stream().anyMatch(adapter ->

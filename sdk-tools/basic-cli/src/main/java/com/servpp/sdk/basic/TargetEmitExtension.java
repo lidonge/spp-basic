@@ -39,6 +39,9 @@ public interface TargetEmitExtension {
     /** Whether this extension generates {@code target} for the settings found in the selected environment. */
     boolean claims(String target, String environment, List<String> enterpriseSettings);
 
+    /** Opt into replacing the default ts-nest settlement for this PHY adapter. */
+    default boolean supportsQuantumStore(String adapter) { return false; }
+
     /** Runs after the Community emitter has written the project. A failure aborts the build with no output. */
     void emit(Context context) throws Exception;
 
