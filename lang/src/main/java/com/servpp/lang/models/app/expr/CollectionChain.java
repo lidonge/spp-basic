@@ -89,9 +89,12 @@ public final class CollectionChain {
         };
     }
 
+    /** The runtime let/letList overloads take up to this many locals. */
+    public static final int MAX_CAPTURE = 8;
+
     /**
      * A predicate lambda may only capture effectively final locals. Locals the predicate reads are therefore passed in by value:
-     * runtime.let(local, $cap_local -> chain), so a local that is reassigned later still works.
+     * runtime.let(a, b, ($cap_a, $cap_b) -> chain), so a local that is reassigned later still works.
      */
     public static String captureLocals(String runtime, String localPrefix, String rendered, boolean array) {
         var matcher = java.util.regex.Pattern.compile(java.util.regex.Pattern.quote(localPrefix) + "[A-Za-z0-9_]+").matcher(rendered);
@@ -107,8 +110,15 @@ public final class CollectionChain {
             captures.put(name, capture);
             result = result.replaceAll(java.util.regex.Pattern.quote(name) + "(?![A-Za-z0-9_])", java.util.regex.Matcher.quoteReplacement(capture));
         }
-        for (String name : new java.util.ArrayList<>(names).reversed())
-            result = runtime + (array ? ".letList(" : ".let(") + name + ", " + captures.get(name) + " -> " + result + ")";
+        // All locals go in one call: nested let(a, $a -> let(b, ...)) would read b inside the outer lambda and capture it.
+        var ordered = new java.util.ArrayList<>(names);
+        if (ordered.size() > MAX_CAPTURE) throw new IllegalArgumentException(
+                "A filter reads more than " + MAX_CAPTURE + " local variables; copy some of them into one record first");
+        if (!ordered.isEmpty()) {
+            String args = String.join(", ", ordered);
+            String params = ordered.stream().map(captures::get).collect(java.util.stream.Collectors.joining(", "));
+            result = runtime + (array ? ".letList(" : ".let(") + args + ", " + (ordered.size() == 1 ? params : "(" + params + ")") + " -> " + result + ")";
+        }
         return result;
     }
 }
