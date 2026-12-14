@@ -90,7 +90,7 @@ public final class TechnicalServices {
     }
     public static String javaRecordInsert(String argument, ScopeItem.RecordValue value) {
         String config = value.configuration().entrySet().stream().sorted(Map.Entry.comparingByKey())
-                .map(entry -> "java.util.Map.entry(" + quote(entry.getKey()) + ", " + quote(entry.getValue()) + ")")
+                .map(entry -> "java.util.Map.entry(" + quote(entry.getKey()) + ", " + com.servpp.lang.emit.native_.AppWiringEmit.physicalValue(entry.getValue()) + ")")
                 .collect(Collectors.joining(", "));
         return "com.servpp.service.technical.RecordInterceptors.insert(" + argument + ", " + quote(value.entity()) + ", "
                 + quote(value.field()) + ", new com.servpp.service.technical.RecordInterceptors.Binding("

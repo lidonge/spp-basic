@@ -119,12 +119,13 @@ public class GeneratorUtil {
             }
 
         }
-        var deploymentMembers = new java.util.LinkedHashMap<String, String>();
+        var deploymentMembers = new java.util.LinkedHashMap<String, com.servpp.lang.emit.native_.AppWiringEmit.Deployment>();
         try {
             // Deployment logic is compile-time: contract violations are generation errors, results become constants.
             java.nio.file.Path catalogRoot = new File(javaOutputDirectory.getParentFile(), "resources/META-INF/spp").toPath();
-            for (var resolved : com.servpp.generator.deploy.DeploymentCompiler.resolve(catalogRoot)) {
-                deploymentMembers.put(resolved.name(), resolved.members());
+            for (var resolved : com.servpp.generator.deploy.DeploymentCompiler.resolve(catalogRoot,
+                    multipleDomains ? null : project.getSppDomainMap().keySet().iterator().next())) {
+                deploymentMembers.put(resolved.name(), resolved);
                 for (var domain : resolved.physicalByDomain().entrySet()) {
                     File target = catalogRoot.resolve("applications/" + resolved.name() + "/" + domain.getKey() + ".physical.properties").toFile();
                     java.nio.file.Files.createDirectories(target.getParentFile().toPath());
@@ -144,6 +145,8 @@ public class GeneratorUtil {
                 new org.apache.maven.plugin.logging.SystemStreamLog().warn(problem);
         } catch (IOException failure) {
             throw new MojoExecutionException("Failed to generate the S++ application classes.", failure);
+        } catch (IllegalStateException violation) {
+            throw new MojoFailureException("S++ application wiring failed:\n" + violation.getMessage());
         }
         var projectContext = new com.servpp.generator.extension.GeneratorArtifactHook.ProjectContext(project,
                 javaOutputDirectory, yamlOutputDirectory, basePackage);

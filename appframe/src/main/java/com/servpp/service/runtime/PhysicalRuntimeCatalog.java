@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -237,7 +236,7 @@ public record PhysicalRuntimeCatalog(List<PhysicalBackend> backends,
                 if ("quantumStore".equals(key)) {
                     continue;
                 }
-                values.put(key, resolveConfigValue(properties.getProperty(propertyName)));
+                values.put(key, properties.getProperty(propertyName));
             }
         }
         return Map.copyOf(values);
@@ -249,7 +248,7 @@ public record PhysicalRuntimeCatalog(List<PhysicalBackend> backends,
         for (String propertyName : properties.stringPropertyNames()) {
             if (propertyName.startsWith(prefix)) {
                 values.put(propertyName.substring(prefix.length()),
-                        resolveConfigValue(properties.getProperty(propertyName)));
+                        properties.getProperty(propertyName));
             } else if (propertyName.startsWith("numeric.") || propertyName.startsWith("numericAdapter.")) {
                 values.put(propertyName, properties.getProperty(propertyName));
             }
@@ -296,7 +295,7 @@ public record PhysicalRuntimeCatalog(List<PhysicalBackend> backends,
         for (String propertyName : properties.stringPropertyNames()) {
             if (propertyName.startsWith(prefix)) {
                 values.put(propertyName.substring(prefix.length()),
-                        resolveConfigValue(properties.getProperty(propertyName)));
+                        properties.getProperty(propertyName));
             }
         }
         return Map.copyOf(values);
@@ -391,7 +390,7 @@ public record PhysicalRuntimeCatalog(List<PhysicalBackend> backends,
         for (String propertyName : properties.stringPropertyNames()) {
             if (propertyName.startsWith(prefix)) {
                 values.put(propertyName.substring(prefix.length()),
-                        resolveConfigValue(properties.getProperty(propertyName)));
+                        properties.getProperty(propertyName));
             }
         }
         return Map.copyOf(values);
@@ -460,60 +459,10 @@ public record PhysicalRuntimeCatalog(List<PhysicalBackend> backends,
         for (String propertyName : properties.stringPropertyNames()) {
             if (propertyName.startsWith(prefix)) {
                 values.put(propertyName.substring(prefix.length()),
-                        resolveConfigValue(properties.getProperty(propertyName)));
+                        properties.getProperty(propertyName));
             }
         }
         return Map.copyOf(values);
-    }
-
-    public static String resolveConfigValue(String value) {
-        if (value == null || value.isBlank()) {
-            return value;
-        }
-        if (value.indexOf("${") < 0) {
-            return value;
-        }
-        StringBuilder resolved = new StringBuilder();
-        int cursor = 0;
-        while (cursor < value.length()) {
-            int start = value.indexOf("${", cursor);
-            if (start < 0) {
-                resolved.append(value.substring(cursor));
-                break;
-            }
-            int end = value.indexOf('}', start + 2);
-            if (end < 0) {
-                resolved.append(value.substring(cursor));
-                break;
-            }
-            resolved.append(value, cursor, start);
-            resolved.append(resolvePlaceholder(value.substring(start + 2, end)));
-            cursor = end + 1;
-        }
-        return resolved.toString();
-    }
-
-    private static String resolvePlaceholder(String expression) {
-        int defaultSeparator = expression.indexOf(':');
-        String key = defaultSeparator < 0 ? expression : expression.substring(0, defaultSeparator);
-        String defaultValue = defaultSeparator < 0 ? "" : expression.substring(defaultSeparator + 1);
-        String resolved = lookupConfigValue(key);
-        return resolved == null ? defaultValue : resolved;
-    }
-
-    private static String lookupConfigValue(String key) {
-        if (key == null || key.isBlank()) {
-            return null;
-        }
-        String systemValue = System.getProperty(key);
-        if (systemValue != null) {
-            return systemValue;
-        }
-        String environmentValue = System.getenv(key);
-        if (environmentValue != null) {
-            return environmentValue;
-        }
-        return System.getenv(key.replace('.', '_').replace('-', '_').toUpperCase(Locale.ROOT));
     }
 
     private static String stripLeadingSlash(String resourceName) {

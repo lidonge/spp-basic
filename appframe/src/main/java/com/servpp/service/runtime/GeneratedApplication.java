@@ -18,6 +18,8 @@ public interface GeneratedApplication {
     /** Every service of the application by deployment name ({@code <domain>.<service>}), in construction order. */
     Map<String, Service> services();
 
+    GeneratedServiceKind serviceKind(String qualifiedName);
+
     /** The generated request type of service {@code qualifiedName}, or null when the application has no such service. */
     Class<?> requestType(String qualifiedName);
 }

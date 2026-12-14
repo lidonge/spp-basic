@@ -21,13 +21,15 @@ public class GeneratedExampleRunnerTest {
         public Header getAppHeader() { return appHeader; }
         public void setAppHeader(Header value) { appHeader = value; }
     }
-    public static class Sample implements Service, ScopeMetadataProvider {
+    public static class Sample implements Service, ScopeMetadataProvider, GeneratedServiceKindProvider {
+        public GeneratedServiceKind getGeneratedServiceKind() { return GeneratedServiceKind.SCENARIO; }
         public String getName() { return "sample"; }
         public boolean isLocalScope() { return true; }
         public String getInputHeaderName() { return "header"; }
         public String getOutputHeaderName() { return null; }
         public String getIdempotencyKeyFieldName() { return "token"; }
         public Object execute(Object... values) {
+            GeneratedServiceEntry.enterScenario(this);
             Request request = (Request) values[values.length - 1];
             if (request.getFacts() == null || request.getFacts().value != 0
                     || request.getAppHeader() == null || !request.getAppHeader().getToken().startsWith("sample:")) {
@@ -38,7 +40,8 @@ public class GeneratedExampleRunnerTest {
             return null;
         }
     }
-    public static class Setup implements Service, ScopeMetadataProvider {
+    public static class Setup implements Service, ScopeMetadataProvider, GeneratedServiceKindProvider {
+        public GeneratedServiceKind getGeneratedServiceKind() { return GeneratedServiceKind.SCENARIO; }
         static int local;
         public String getName() { return "setup"; }
         public boolean isLocalScope() { return true; }
@@ -46,6 +49,7 @@ public class GeneratedExampleRunnerTest {
         public String getOutputHeaderName() { return null; }
         public String getIdempotencyKeyFieldName() { return "token"; }
         public Object execute(Object... values) {
+            GeneratedServiceEntry.enterScenario(this);
             Request request = (Request) values[values.length - 1];
             if (local++ != 0 || request.getFacts().value != 0) throw new AssertionError("Fresh stage required");
             if (!"preserved".equals(System.getProperty("fixture.option"))) throw new AssertionError("Application configuration must reach child JVM");
@@ -62,6 +66,7 @@ public class GeneratedExampleRunnerTest {
     public static class Resume extends Setup {
         public String getName() { return "resume"; }
         public Object execute(Object... values) {
+            GeneratedServiceEntry.enterScenario(this);
             Request request = (Request) values[values.length - 1];
             if (local != 0 || request.getFacts().value != 0) throw new AssertionError("No static or participant state may cross restart");
             if (!"preserved".equals(System.getProperty("fixture.option"))) throw new AssertionError("Application configuration must reach child JVM");
@@ -83,23 +88,49 @@ public class GeneratedExampleRunnerTest {
         public String name() { return "fixture"; }
         public java.util.List<String> domains() { return java.util.List.of("fixture"); }
         public java.util.Map<String, Service> services() { return services; }
+        public GeneratedServiceKind serviceKind(String name) { return GeneratedServiceKind.SCENARIO; }
         public Class<?> requestType(String service) { return services.containsKey(service) ? Request.class : null; }
     }
     public static class Index implements GeneratedApplications {
         public java.util.Map<String, java.util.List<String>> applications() { return java.util.Map.of("fixture", java.util.List.of("fixture")); }
         public GeneratedApplication boot(String name, com.servpp.service.repository.ServiceWiring wiring) { return new Fixture(); }
+        public GeneratedApplication bootLocal(String name, LocalGeneratedServiceRuntime runtime) { return new Fixture(); }
+        static GeneratedExamples.Stage stage(String name) {
+            return new GeneratedExamples.Stage(name, () -> {
+                var request = new Request();
+                request.setFacts(new Facts());
+                var header = new Header();
+                header.setToken(name + ":" + java.util.UUID.randomUUID());
+                request.setAppHeader(header);
+                return request;
+            });
+        }
+        static GeneratedExamples program(String name, GeneratedExamples.Restart restart) {
+            return new GeneratedExamples(() -> new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver",
+                    "jdbc:h2:mem:fixture_" + java.util.UUID.randomUUID() + ";DB_CLOSE_DELAY=-1", null, null),
+                    java.util.List.of(new GeneratedExamples.Example(stage(name), restart, null, null, 1, null, null, 0, null, null)));
+        }
+        public GeneratedExamples examples(String name) { return program("sample", null); }
         public boolean domainCatalogs() { return false; }
         public java.util.Set<String> sourceServices() { return java.util.Set.of("sample", "setup", "resume"); }
+    }
+    public static class RestartIndex extends Index {
+        @Override public GeneratedExamples examples(String name) {
+            String key = "example.fixture.url";
+            return program("setup", new GeneratedExamples.Restart(stage("resume"), key,
+                    dir -> "jdbc:h2:file:" + dir.resolve("storage").toAbsolutePath() + ";DB_CLOSE_DELAY=-1",
+                    () -> new com.servpp.service.jdbc.DriverManagerJdbcDataSource("org.h2.Driver", System.getProperty(key), null, null)));
+        }
     }
     private record Result(int code, String output) {}
     private Result run(boolean fail, String... arguments) throws Exception {
         Path root = Files.createTempDirectory("spp-runner-catalog");
         Path catalogs = root.resolve("META-INF/spp"); Files.createDirectories(catalogs);
         Files.writeString(catalogs.resolve("application-index"), Index.class.getName() + "\n");
-        Files.writeString(catalogs.resolve("examples.properties"), "example.count=1\nexample.0.service=sample\nexample.0.request=" + Request.class.getName() + "\nexample.0.participants=facts\n");
         Path output = root.resolve("output.txt");
         var command = new java.util.ArrayList<String>();
         command.add(Path.of(System.getProperty("java.home"), "bin/java").toString());
+        command.add("-Dspp.runtime.jdbc.driver=must.not.be.loaded");
         command.add("-Dexample.fail=" + fail);
         command.add("-Dspp.examples.evidenceDirectory=" + root.resolve("evidence")); command.add("-cp");
         command.add(root + java.io.File.pathSeparator + System.getProperty("java.class.path"));
@@ -134,10 +165,7 @@ public class GeneratedExampleRunnerTest {
     private Result restart(boolean failSetup, boolean failResume) throws Exception {
         Path root = Files.createTempDirectory("spp-restart-catalog");
         Path catalogs = root.resolve("META-INF/spp"); Files.createDirectories(catalogs);
-        Files.writeString(catalogs.resolve("application-index"), Index.class.getName() + "\n");
-        Files.writeString(catalogs.resolve("examples.properties"), "example.count=1\nexample.0.service=setup\nexample.0.request=" + Request.class.getName()
-            + "\nexample.0.participants=facts\nexample.0.restart.service=resume\nexample.0.restart.request=" + Request.class.getName()
-            + "\nexample.0.restart.participants=facts\nexample.0.restart.datasourceProperty=example.fixture.url\n");
+        Files.writeString(catalogs.resolve("application-index"), RestartIndex.class.getName() + "\n");
         Path output = root.resolve("output.txt"), stages = root.resolve("stages");
         var command = new java.util.ArrayList<String>();
         command.add(Path.of(System.getProperty("java.home"), "bin/java").toString());

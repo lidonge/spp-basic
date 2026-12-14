@@ -14,10 +14,8 @@ import com.servpp.service.runtime.BusinessChecks;
 import com.servpp.service.runtime.CrossDomainHook;
 import com.servpp.service.runtime.GeneratedServiceEntry;
 import com.servpp.service.runtime.GeneratedServiceKind;
-import com.servpp.service.runtime.GeneratedServiceKindProvider;
 import com.servpp.service.runtime.ParticipantIdentity;
 import com.servpp.service.runtime.ScopeMetadataProvider;
-import com.servpp.service.server.DefaultServiceContainer;
 import com.servpp.service.transaction.DeclaredTransactionContext;
 import com.servpp.service.transaction.QuantumAttributeValue;
 import com.servpp.service.transaction.QuantumEntanglementBoundary;
@@ -191,7 +189,7 @@ public final class SppTestRun implements AutoCloseable {
 
     /** The generated seed write of {@code entity}: an insert rule of argument 0 without projection or version. */
     private com.servpp.service.repository.RepositoryWrites.Seed findInsertRule(String entity) {
-        for (Service registered : app.runtime.getRegisteredGeneratedServices()) {
+        for (Service registered : app.application.services().values()) {
             if (!(registered instanceof com.servpp.service.repository.RepositoryWrites.SeedProvider provider)) continue;
             for (var seed : provider.repositorySeeds()) if (seed.type().equalsIgnoreCase(entity)) return seed;
         }
@@ -341,8 +339,8 @@ public final class SppTestRun implements AutoCloseable {
     }
 
     private GeneratedServiceKind serviceKind(String qualified) {
-        var service = DefaultServiceContainer.getInstance().getService(qualified);
-        if (service instanceof GeneratedServiceKindProvider kind) return kind.getGeneratedServiceKind();
+        var kind = app.application.serviceKind(qualified);
+        if (kind != GeneratedServiceKind.UNKNOWN) return kind;
         throw fail("Service " + qualified + " is not deployed with generated service metadata", null, null);
     }
 
@@ -357,7 +355,7 @@ public final class SppTestRun implements AutoCloseable {
     private Object buildRequest(String qualified, Map<String, Object> participants) {
         Class<?> type = app.application.requestType(qualified);
         if (type == null) throw fail("no generated request type for " + qualified, null, null);
-        var service = DefaultServiceContainer.getInstance().getService(qualified);
+        var service = app.application.services().get(qualified);
         if (!(service instanceof ScopeMetadataProvider metadata))
             throw fail(qualified + " is not deployed in this application", null, null);
         List<String> declared = new ArrayList<>(metadata.getServiceParameterNames());
@@ -490,7 +488,7 @@ public final class SppTestRun implements AutoCloseable {
         BusinessChecks.restoreScenarioResult(null);
         Object result = null;
         try {
-            var service = DefaultServiceContainer.getInstance().getService(qualified);
+            var service = app.application.services().get(qualified);
             app.runtime.install();
             if (atomic) {
                 if (serviceKind(qualified) == GeneratedServiceKind.ATOMIC_UPDATE) {

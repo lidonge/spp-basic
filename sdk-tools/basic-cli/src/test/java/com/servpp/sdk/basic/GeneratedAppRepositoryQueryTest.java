@@ -1,7 +1,6 @@
 package com.servpp.sdk.basic;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.servpp.service.Service;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
 import com.servpp.service.server.DefaultServiceContainer;
@@ -81,37 +80,24 @@ public class GeneratedAppRepositoryQueryTest {
         var dataSource = new DriverManagerJdbcDataSource("org.h2.Driver", url, null, null);
         var previousLoader = Thread.currentThread().getContextClassLoader();
         try (var loader = new URLClassLoader(new URL[]{classes.toUri().toURL(), output.resolve("src/main/resources").toUri().toURL()},
-                getClass().getClassLoader())) {
+                getClass().getClassLoader()) {
+            @Override public java.net.URL getResource(String name) {
+                if (name.startsWith("META-INF/spp/") && name.endsWith(".properties"))
+                    throw new AssertionError("Startup read a catalog: " + name);
+                return super.getResource(name);
+            }
+        }) {
             Thread.currentThread().setContextClassLoader(loader);
-            var raw = (Service) loader.loadClass("com.servpp.generated.records.service.SimplePage").getConstructor().newInstance();
             var cursorClass = loader.loadClass("com.servpp.generated.records.model.Cursor");
             var cursor = cursorClass.getConstructor().newInstance();
             cursorClass.getMethod("setGroupCode", String.class).invoke(cursor, "A");
             cursorClass.getMethod("setSequence", Integer.class).invoke(cursor, 1);
             var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
-            var resources = output.resolve("src/main/resources/META-INF/spp");
-            try (var catalog = Files.newInputStream(resources.resolve("app-ddl.properties"))) {
-                runtime.loadAppDdlCatalog(catalog);
-            }
-            try (var physical = Files.newInputStream(resources.resolve("physical.properties"))) {
-                runtime.loadPhysicalRuntimeCatalog(physical);
-            }
-            runtime.useTables((com.servpp.service.repository.TableRegistry) loader.loadClass("com.servpp.generated.records.repo.RecordsTables").getConstructor().newInstance());
+            com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, null);
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.executeUpdate("insert into ENTRIES (groupCode, sequence, price, label) values "
                         + "('A', 4, 9, 'fourth'), ('B', 2, 10, 'other group'), ('A', 2, 9, 'second'), ('A', 3, 7, 'third')");
             }
-            var bids = service(loader, "BestBids");
-            var services = DefaultServiceContainer.getInstance();
-            var generated = runtime.getGeneratedServiceRuntime();
-            wiredRegister(generated, services, raw);
-            wiredRegister(generated, services, bids);
-            wiredRegister(generated, services, service(loader, "ReadBids"));
-            wiredRegister(generated, services, service(loader, "ReadPage"));
-            wiredRegister(generated, services, service(loader, "Membership"));
-            wiredRegister(generated, services, service(loader, "TuplePage"));
-            wiredRegister(generated, services, service(loader, "ReadTuple"));
-            wiredRegister(generated, services, service(loader, "ReadMembership"));
 
             var pageType = loader.loadClass("com.servpp.generated.records.model.ReadPageRequest");
             var request = pageType.getConstructor().newInstance();
@@ -160,16 +146,5 @@ public class GeneratedAppRepositoryQueryTest {
         } finally {
             Thread.currentThread().setContextClassLoader(previousLoader);
         }
-    }
-
-    private static Service service(ClassLoader loader, String name) throws ReflectiveOperationException {
-        return com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("com.servpp.generated.records.service.Simple" + name), com.servpp.service.server.DefaultServiceContainer.getInstance());
-    }
-
-    /** What the generated application does before installing a service: wire it (sppWire) when its APP rules take runtime resources. */
-    private static void wiredRegister(com.servpp.service.repository.GeneratedServiceRuntime generated,
-                                      com.servpp.service.server.DefaultServiceContainer services, Object service) {
-        if (service instanceof com.servpp.service.repository.GeneratedWiring wired) wired.sppWire(generated.wiring());
-        generated.register(services, (com.servpp.service.Service) service);
     }
 }
