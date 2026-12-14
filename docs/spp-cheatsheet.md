@@ -58,6 +58,8 @@ Scenario transferCash(Origin, Dest, Transfer) {
 domain ledger;
 application basicLedger { environment develop { deploy ledger; transactions { mode: LOCAL; resource: ledgerResource; } } }
 tables entities { table ACCOUNT(Account) { primarykey(Account.code); index byOwner(Account.owner); } }
+// Indexes are exactly the declared ones (no per-column index is derived from a composite one); declare what a query needs.
+// Table keys also: concurrency: snapshot;  readCache: invocation|caffeine|valkey;  storage: fillfactor=70, autovacuum_vacuum_threshold=200;  (storage = PostgreSQL table parameters, whitelisted; PHY quantumStore: config valueTableStorage/journalTableStorage = "name=value,...")
 transactions { default at resource ledgerResource; }
 scope { local { repository account where (code == account.code) using records findAccount; } }
 play Origin by ledger.Account { code = code; cash = cash; hold = hold; }    // role played by an entity (here, or provider.Entity)

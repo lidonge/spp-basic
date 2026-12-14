@@ -35,6 +35,11 @@ public final class RepositoryDdl {
                 .replaceAll("(?i)\\bdouble\\b(?!\\s+precision)", "double precision")).toList();
     }
 
+    /** The PostgreSQL-only storage statement of the table (APP key {@code storage}), or null. */
+    public static String storageSql(AppDdlCatalog.Table table) {
+        return com.servpp.lang.models.app.TableStorage.alterTableSql(safeIdentifier(table.name(), "APP DDL table"), table.storage());
+    }
+
     static String performerTableSql(String performerTable) {
         return "create table if not exists " + performerTable
                 + " (role_type varchar(255) not null, role_id varchar(2048) not null,"
@@ -66,15 +71,9 @@ public final class RepositoryDdl {
 
     static String performerColumn(String slot) { return "spp_performer_" + slot; }
 
+    /** Exactly the indexes the APP declares (named or anonymous, each as declared); no index is derived per column. */
     private static List<String> createIndexSql(AppDdlCatalog.Table table) {
         List<String> indexes = new ArrayList<>();
-        for (String indexPath : table.indexes()) {
-            if (indexPath == null || indexPath.isBlank()) continue;
-            List<String> columns = columnNamesForPath(table, indexPath);
-            String column = String.join("_", columns);
-            indexes.add("create index if not exists " + safeIdentifier(table.name() + "_idx_" + column, "APP DDL index")
-                    + " on " + safeIdentifier(table.name(), "APP DDL table") + " (" + rendered(columns) + ")");
-        }
         for (String indexName : table.indexNames()) {
             List<String> paths = table.indexPathsByName().get(indexName);
             if (paths == null || paths.isEmpty()) continue;

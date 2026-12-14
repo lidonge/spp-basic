@@ -74,17 +74,6 @@ public class JdbcAppDdlSchemaManager {
 
     private List<String> createIndexSql(AppDdlCatalog.Table table) {
         List<String> indexes = new ArrayList<>();
-        for (String indexPath : table.indexes()) {
-            if (indexPath == null || indexPath.isBlank()) {
-                continue;
-            }
-            List<String> columns = columnNamesForPath(table, indexPath);
-            String column = String.join("_", columns);
-            indexes.add("create index if not exists "
-                    + safeIdentifier(table.name() + "_idx_" + column, "APP DDL index")
-                    + " on " + safeIdentifier(table.name(), "APP DDL table")
-                    + " (" + rendered(columns) + ")");
-        }
         for (String indexName : table.indexNames()) {
             List<String> paths = table.indexPathsByName().get(indexName);
             if (paths == null || paths.isEmpty()) {

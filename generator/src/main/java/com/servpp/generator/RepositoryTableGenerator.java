@@ -365,7 +365,7 @@ public final class RepositoryTableGenerator {
             j.append("    @Override protected String[] selects() { return SELECTS; }\n");
             var ddl = RepositoryDdl.statements(table, catalog);
             j.append("    private static final String[] DDL = ").append(array(ddl)).append(";\n");
-            j.append("    private static final String[] DDL_POSTGRES = ").append(array(RepositoryDdl.postgres(ddl))).append(";\n");
+            j.append("    private static final String[] DDL_POSTGRES = ").append(array(withStorage(RepositoryDdl.postgres(ddl), RepositoryDdl.storageSql(table)))).append(";\n");
             j.append("    @Override public String[] ddl(boolean postgres) { return postgres ? DDL_POSTGRES : DDL; }\n");
             j.append("    @Override public Object create() { return new ").append(entityType()).append("(); }\n");
             j.append("    @Override public Class<?> modelClass() { return ").append(entityType()).append(".class; }\n\n");
@@ -554,5 +554,12 @@ public final class RepositoryTableGenerator {
         private static String bools(List<Boolean> values) {
             return "{" + values.stream().map(String::valueOf).collect(Collectors.joining(", ")) + "}";
         }
+    }
+
+    private static java.util.List<String> withStorage(java.util.List<String> postgres, String storage) {
+        if (storage == null) return postgres;
+        var all = new java.util.ArrayList<>(postgres);
+        all.add(storage);
+        return all;
     }
 }

@@ -118,6 +118,39 @@ public interface ITablesHandler extends IApplicationHandler {
         else table.setReadCache(mode);
     }
 
+    @Override default void enterStorageParam(AppParser.StorageParamContext ctx) { }
+    @Override default void exitStorageParam(AppParser.StorageParamContext ctx) { }
+    @Override default void enterStorageDefine(AppParser.StorageDefineContext ctx) { }
+    @Override default void exitStorageDefine(AppParser.StorageDefineContext ctx) {
+        AppTable table = getLastAppTable();
+        if (!table.getStorage().isEmpty()) { storageError(ctx, "APP_TABLE_STORAGE_DUPLICATE", "Duplicate storage declaration."); return; }
+        var declared = new java.util.LinkedHashMap<String, String>();
+        for (var param : ctx.storageParam()) {
+            String name = param.name.getText(), value = param.value.getText();
+            String reason = com.servpp.lang.models.app.TableStorage.check(name, value);
+            if (reason != null) {
+                storageError(param, com.servpp.lang.models.app.TableStorage.code(reason),
+                        com.servpp.lang.models.app.TableStorage.message(name, value, reason));
+            } else if (declared.put(name, value) != null) {
+                storageError(param, "APP_TABLE_STORAGE_DUPLICATE", "Duplicate table storage parameter " + name + ".");
+            }
+        }
+        table.getStorage().putAll(declared);
+        if (!declared.isEmpty())
+            com.servpp.lang.lint.CompilerDiagnostics.info("APP_TABLE_STORAGE_POSTGRES_ONLY",
+                    new com.servpp.lang.lint.RepairDiagnostic.Location(String.valueOf(getAntlrFile()), ctx.getStart().getLine(),
+                            ctx.getStart().getCharPositionInLine() + 1),
+                    "storage of table " + table.getName() + " is applied on PostgreSQL only; other databases ignore it.");
+    }
+    private void storageError(org.antlr.v4.runtime.ParserRuleContext ctx, String code, String message) {
+        com.servpp.lang.lint.CompilerDiagnostics.error(code, getAntlrFile(), ctx.getStart().getLine(),
+                ctx.getStart().getCharPositionInLine() + 1, message, "Use storage: name=value, ...; with the documented parameter names.");
+        getLogger().error(getAntlrFile() + ":" + ctx.getStart().getLine());
+        getLogger().error(message);
+        getSppDomian().addAppParseError(getAntlrFile() + ":" + ctx.getStart().getLine() + ":"
+                + (ctx.getStart().getCharPositionInLine() + 1) + ": [" + code + "] " + message);
+    }
+
     @Override default void enterConsistencyDefine(AppParser.ConsistencyDefineContext ctx) { }
     @Override default void exitConsistencyDefine(AppParser.ConsistencyDefineContext ctx) {
         AppTable table = getLastAppTable();

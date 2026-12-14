@@ -133,7 +133,8 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                     indexNames.stream().filter(index -> parseBoolean(properties,
                             "table." + normalizedName + ".index." + index + ".unique", false)).toList(),
                     !primaryKeys.isEmpty() && concurrencyVersioned(properties, normalizedName),
-                    cacheMode(properties, normalizedName, primaryKeys)));
+                    cacheMode(properties, normalizedName, primaryKeys),
+                    properties.getProperty("table." + normalizedName + ".storage", "")));
         }
         Map<String,RoleStorage> roles = new LinkedHashMap<>();
         for (Table table : tables) {
@@ -328,7 +329,7 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
                         List<String> objectBackedPrimaryKeys, List<String> platformPrimaryKeys,
                         List<String> objectBackedIndexPaths, List<String> platformIndexPaths,
                         List<String> platformColumns, List<String> excludedFacts, String queryService, List<String> snapshotFacts,
-                        List<String> uniqueIndexNames, boolean versioned, String readCache) {
+                        List<String> uniqueIndexNames, boolean versioned, String readCache, String storage) {
         /** Name of the platform column that carries the row version of a {@code versioned} table (APP default, A-370). */
         public static final String VERSION_COLUMN = "spp_version";
         public static final String INVOCATION_CACHE = "invocation";
@@ -339,6 +340,17 @@ public record AppDdlCatalog(List<Table> tables, Map<String, RoleStorage> roleSto
         public boolean invocationCache() { return INVOCATION_CACHE.equals(readCache); }
         /** The shared cache provider of the table ({@code caffeine} or {@code valkey}), or null. */
         public String sharedCache() { return AGREED_CACHE.equals(readCache) || SHARED_CACHES.contains(readCache) ? readCache : null; }
+        public Table(String name, String category, String businessType,
+                     List<String> primaryKeys, List<String> indexes, List<String> indexNames,
+                     List<String> businessCredentialColumns, Map<String,List<String>> indexPathsByName,
+                     List<Column> columns, List<String> objectBackedPrimaryKeys, List<String> platformPrimaryKeys,
+                     List<String> objectBackedIndexPaths, List<String> platformIndexPaths, List<String> platformColumns,
+                     List<String> excludedFacts, String queryService, List<String> snapshotFacts,
+                     List<String> uniqueIndexNames, boolean versioned, String readCache) {
+            this(name,category,businessType,primaryKeys,indexes,indexNames,businessCredentialColumns,indexPathsByName,
+                    columns,objectBackedPrimaryKeys,platformPrimaryKeys,objectBackedIndexPaths,platformIndexPaths,
+                    platformColumns,excludedFacts,queryService,snapshotFacts,uniqueIndexNames,versioned,readCache,"");
+        }
         public Table(String name, String category, String businessType,
                      List<String> primaryKeys, List<String> indexes, List<String> indexNames,
                      List<String> businessCredentialColumns, Map<String,List<String>> indexPathsByName,
