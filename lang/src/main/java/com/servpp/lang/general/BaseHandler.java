@@ -39,6 +39,8 @@ public abstract class BaseHandler implements
         String name = ctx.Identifier().getText();
         var type = getSppDomain().getSppClass(null, ctx.primitiveType().getText());
         String literalText = ctx.literal().getText();
+        // Digit separators (1_000_000) are source layout only: every later stage reads the plain digits.
+        if (ctx.literal().IntegerLiteral() != null || ctx.literal().FloatingPointLiteral() != null) literalText = literalText.replace("_", "");
         if (ctx.constantSign != null) {
             if (ctx.literal().IntegerLiteral() == null && ctx.literal().FloatingPointLiteral() == null)
                 logSppError(ctx, "A sign is only allowed before a numeric constant literal.");

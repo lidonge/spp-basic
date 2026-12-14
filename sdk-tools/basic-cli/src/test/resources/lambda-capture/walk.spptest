@@ -1,0 +1,12 @@
+domain walk;
+application walkApp;
+test "A filter reads locals that the loop reassigns" scenario walkOrder {
+    request { order = { hits = 0; items = [
+        { key = 0; qty = 1; code = "a" },
+        { key = 1; qty = 2; code = "b" },
+        { key = 2; qty = 0; code = "x" },
+        { key = 3; qty = 4; code = "c" } ] } }
+    expect accepted;
+    expect reply.order.hits == 2;
+    expect reply.order.firstCode == "b";
+}

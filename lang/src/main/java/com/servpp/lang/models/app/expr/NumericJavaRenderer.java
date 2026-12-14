@@ -403,13 +403,13 @@ public final class NumericJavaRenderer {
         String source = expression(control.condition);
         if (checked()) {
             String collection = temporary("$sppPool");
-            return "var " + collection + " = " + source + ";\n"
+            return "var " + collection + " = " + COLLECTIONS + ".iterable(" + source + ");\n"
                     + "$sppBudget.pool(" + collection + ", com.servpp.service.runtime.ParticipantCollections.length("
                     + collection + "), " + service.getPushdownReadLimit() + ");\n"
                     + "for (var " + element + " : new java.util.ArrayList<>(" + collection + ")) {\n"
                     + localType(control.local) + " " + local + " = " + value + ";\n" + body + "}";
         }
-        if (service.isDeclaredQuantumService()) source = COLLECTIONS + ".iterable(" + source + ")";
+        source = COLLECTIONS + ".iterable(" + source + ")"; // an unset array is empty
         return "for (var " + element + " : " + source + ") {\n"
                 + localType(control.local) + " " + local + " = " + value + ";\n"
                 + body + "}";

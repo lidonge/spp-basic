@@ -89,4 +89,22 @@ public class NumericUnassignedLintTest {
                 }
                 """));
     }
+
+    @Test public void aForEachVariableIsAssignedByTheLoop() {
+        String types = TYPES.replace("Line[] lines;", "Line[] lines; int[] orders; decimal(12,2)[] amounts;");
+        assertEquals(List.of(), findings(types + """
+                atomic calculate c(T) {
+                    for (int n : T.orders) { T.total += n; }
+                    for (decimal(12,2) a : T.amounts) { T.total += a - 1; }
+                }
+                """));
+        // a plain numeric local declared next to a loop still warns
+        assertEquals(List.of("7:m"), findings(types + """
+                atomic calculate c(T) {
+                    for (int n : T.orders) { T.total += n; }
+                    int m;
+                    T.n = m;
+                }
+                """));
+    }
 }

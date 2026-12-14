@@ -1,0 +1,17 @@
+domain walk;
+Role Line short line { int key; int qty; String code; }
+Role Order { int hits; String firstCode; Line[] items; }
+
+atomic calculate walk(Order) {
+    Line[] rows = order.items[qty > 0];
+    int cursor = 0;
+    int guard = 0;
+    while (guard < 2) {
+        Line l = rows[key == cursor].first;
+        if (l != null) { order.firstCode = l.code; }
+        order.hits += rows[key == cursor].length;
+        cursor = rows[key > cursor].key.min;
+        guard += 1;
+    }
+}
+readonly Scenario walkOrder = walk;
