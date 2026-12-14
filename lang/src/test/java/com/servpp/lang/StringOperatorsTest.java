@@ -123,7 +123,7 @@ public class StringOperatorsTest {
 
     @Test public void validOperatorsCompile() throws Exception {
         for (String body : java.util.List.of(
-                "t.n = t.s.length;", "t.flag = t.s.isDigital;", "t.flag = t.s ~= t.t;", "t.flag = t.s ~= \"usd\";",
+                "t.n = t.s.length;", "t.flag = t.s.isDigital;", "t.flag = t.s.isAsciiDigits;", "t.flag = t.s<1:3>.isAsciiDigits;", "t.flag = t.s ~= t.t;", "t.flag = t.s ~= \"usd\";",
                 "t.out = t.s<t.n>;", "t.out = t.s<1:t.n>;", "t.out = t.s<:2>;", "t.out = t.s<2:>;", "t.n = t.s<1:3>.length;",
                 "t.flag = t.t in t.s;", "t.flag = t.t in t.codes;", "t.flag = t.n in t.numbers;", "t.flag = \"RED\" in t.colors;",
                 "t.flag = t.color in t.colors;", "t.amount = #t.s + 10;", "t.n = #t.s;", "if (t.s.isDigital) { t.amount = #t.s * #t.t; }",
@@ -137,7 +137,7 @@ public class StringOperatorsTest {
         for (String body : java.util.List.of(
                 "t.flag = t.n ~= t.s;", "t.flag = t.s ~= BLANK;", "t.n = #t.n;", "t.out = t.n<1>;", "t.out = t.s<t.flag>;",
                 "t.flag = t.n in t.s;", "t.flag = t.s in t.numbers;", "t.flag = t.peer in t.peers;", "t.flag = t.n < t.s > t.n;",
-                "t.out = t.s + t.flag;", "t.out = t.s + t.codes;", "t.out = t.n;", "t.flag = t.codes.isDigital;")) {
+                "t.out = t.s + t.flag;", "t.out = t.s + t.codes;", "t.out = t.n;", "t.flag = t.codes.isDigital;", "t.flag = t.codes.isAsciiDigits;", "t.n = t.s.isAsciiDigits;")) {
             java.util.List<String> found;
             try { found = errors(body); } catch (java.io.IOException syntax) { found = java.util.List.of(syntax.getMessage()); }
             assertNotEquals(body, java.util.List.of(), found);

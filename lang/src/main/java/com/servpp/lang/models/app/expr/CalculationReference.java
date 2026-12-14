@@ -11,7 +11,7 @@ public final class CalculationReference extends Reference {
     /** a.field of an array a (a projection), alone or followed by sum, min, max, first, last, length, exists, empty. */
     public String projectionField;
     public String filterReceiver;
-    /** {@code length} or {@code isDigital} of a scalar String path. */
+    /** {@code length}, {@code isDigital} or {@code isAsciiDigits} of a scalar String path. */
     public String textMember;
     /** {@code year}, {@code monthEnd}, ... of a scalar Date path. */
     public String dateMember;

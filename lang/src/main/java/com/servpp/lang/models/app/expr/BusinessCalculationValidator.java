@@ -1289,7 +1289,7 @@ public final class BusinessCalculationValidator {
             error(diagnostic);
         }
     }
-    static final Set<String> TEXT_PROPERTIES = Set.of("length", "isDigital");
+    static final Set<String> TEXT_PROPERTIES = Set.of("length", "isDigital", "isAsciiDigits");
     private static final Set<String> TEXT_OPERATORS = Set.of(com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_NUMBER,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_AT, com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_SLICE,
             com.servpp.lang.general.expr.BusinessCalculationCompiler.TEXT_IN);

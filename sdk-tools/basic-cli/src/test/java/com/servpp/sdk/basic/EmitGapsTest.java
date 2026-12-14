@@ -21,7 +21,7 @@ public class EmitGapsTest {
                 "--out", output.toString(), "--package", "example.client"});
         String rules = Files.readString(output.resolve("src/main/java/example/client/gaps/BusinessRules.java"));
         for (String expected : List.of("SppDates.year(", "SppDates.dayOfYear(", "SppDates.yearEnd(", "SppText.length(",
-                "SppText.isDigital(", "SppCollections.insert("))
+                "SppText.isDigital(", "SppText.isAsciiDigits(", "SppCollections.insert("))
             assertTrue(expected + "\n" + rules, rules.contains(expected));
         if (Boolean.getBoolean("spp.spring.verifyGeneratedProjects")) SpringTargetTest.verifyProject(output);
     }

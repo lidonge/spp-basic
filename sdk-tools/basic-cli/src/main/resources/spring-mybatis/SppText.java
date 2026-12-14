@@ -32,6 +32,13 @@ public final class SppText {
         return fraction > 0 && i == value.length();
     }
 
+    /** {@code s.isAsciiDigits}: non-empty and every char is 0-9 (no sign, point or space; null is false). */
+    public static boolean isAsciiDigits(String value) {
+        if (value == null || value.isEmpty()) return false;
+        for (int i = 0; i < value.length(); i++) if (!ascii(value.charAt(i))) return false;
+        return true;
+    }
+
     private static boolean ascii(char c) { return c >= '0' && c <= '9'; }
 
     /** {@code #s}: the exact decimal value of the text; the scale is the number of written fraction digits. */

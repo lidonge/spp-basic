@@ -439,7 +439,7 @@ public final class LegacySpelling {
 
     private static String retiredBuiltin(String name) {
         return switch (name) {
-            case "isAsciiDigits" -> "isAsciiDigits(s) is an XBOD encoding helper and is retired: use s.isDigital (it also accepts a sign and decimals, so add a length or sign check where only digits are legal).";
+            case "isAsciiDigits" -> "isAsciiDigits(s) as a function call is retired: write s.isAsciiDigits (digits only), or s.isDigital for a signed decimal.";
             case "parseUnsignedInteger" -> "parseUnsignedInteger(s) is an XBOD encoding helper and is retired: write #s, after s.isDigital.";
             case "isGregorianDate" -> "isGregorianDate(n) decodes an 8-digit date and is retired: keep the field a Date, or test parts with isDate(y, m, d).";
             case "addUtcMonths" -> "addUtcMonths(epoch, n) is retired: use Date arithmetic, d + n months.";

@@ -118,7 +118,7 @@ final class TsExpressions {
                 yield result;
             }
             case ArrayExpression array when CollectionChain.of(array) != null && !(array.member != null && DATE_MEMBERS.contains(array.member) && array.condition == null && date(array.source))
-                    && !(array.member != null && Set.of("length", "isDigital").contains(array.member) && array.condition == null && !(array.source instanceof ArrayExpression)
+                    && !(array.member != null && Set.of("length", "isDigital", "isAsciiDigits").contains(array.member) && array.condition == null && !(array.source instanceof ArrayExpression)
                         && array.source.getReturnType() != null && "String".equals(array.source.getReturnType().getName())) -> {
                 var chain = CollectionChain.of(array);
                 yield chain(chain, value(chain.base));
@@ -127,7 +127,7 @@ final class TsExpressions {
                     && member.condition == null && date(member.source) ->
                 "dateFact." + member.member + "(" + value(member.source) + ")";
             case ArrayExpression member when member.member != null && member.condition == null
-                    && Set.of("length", "isDigital").contains(member.member) ->
+                    && Set.of("length", "isDigital", "isAsciiDigits").contains(member.member) ->
                 "textFact." + member.member + "(" + value(member.source) + ")";
             case ConditionalExpression choice -> "(" + ruleCondition(choice.getCondition()) + " ? "
                     + value(choice.getWhenTrue()) + " : " + value(choice.getWhenFalse()) + ")";

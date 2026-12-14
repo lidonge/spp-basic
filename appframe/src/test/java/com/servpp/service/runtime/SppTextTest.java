@@ -22,6 +22,14 @@ public class SppTextTest {
         assertEquals("SPP_TEXT_NOT_NUMBER", code(() -> SppText.integral(new BigDecimal("2.5"))));
     }
 
+    @Test public void asciiDigitsAreNonEmptyZeroToNineOnly() {
+        for (String text : List.of("0", "0123", "007", "123456789012345678901234567890"))
+            assertTrue(text, SppText.isAsciiDigits(text));
+        for (String text : new String[]{null, "", "+1", "-1", "1.0", " 1", "1 ", "1,0", "1e3", "\uFF11\uFF12", "\u0661\u0662", "\u0663"})
+            assertFalse(String.valueOf(text), SppText.isAsciiDigits(text));
+        assertTrue(SppText.isDigital("-1.5") && !SppText.isAsciiDigits("-1.5"));
+    }
+
     @Test public void lengthsAndIndexesCountCodePoints() {
         String text = "a😀b";
         assertEquals(3, SppText.length(text));

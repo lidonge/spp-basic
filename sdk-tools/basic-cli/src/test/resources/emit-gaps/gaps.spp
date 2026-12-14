@@ -33,6 +33,7 @@ Contract Sample short sample {
     Date yearLast;
     int textLength;
     boolean textDigital;
+    boolean textAscii;
     boolean lowAmount;
     boolean highAmount;
     boolean discounted;
@@ -56,6 +57,7 @@ atomic calculate derive(Sample) {
     }
     sample.textLength = sample.text.length;
     sample.textDigital = sample.digits.isDigital;
+    sample.textAscii = sample.digits.isAsciiDigits;
 }
 atomic calculate compare(Sample) {
     sample.lowAmount = sample.amount <= sample.limit;

@@ -16,7 +16,7 @@ public final class ArrayExpression extends Expression {
     public boolean index;
     /** a[i].field: a field of the element at a position (set by the validator). */
     public boolean indexedField;
-    /** {@code length} or {@code isDigital} of a String-valued source such as {@code s<i:j>}. */
+    /** {@code length}, {@code isDigital} or {@code isAsciiDigits} of a String-valued source such as {@code s<i:j>}. */
     String textMember;
     /** A date property (year, monthEnd, ...) of a Date-valued source such as {@code (d + 1 month).year}. */
     String dateMember;

@@ -19,6 +19,7 @@ test "Date and text properties, comparisons, enum values and scalar appends" sce
     expect reply.sample.yearLast == "2024-12-31";
     expect reply.sample.textLength == 5;
     expect reply.sample.textDigital == true;
+    expect reply.sample.textAscii == false;
     expect reply.sample.lowAmount == true;
     expect reply.sample.highAmount == false;
     expect reply.sample.discounted == true;
@@ -29,4 +30,44 @@ test "Date and text properties, comparisons, enum values and scalar appends" sce
 test "A null date rejects" scenario runSamples {
     request { sample = { code = "b"; text = "x"; digits = "x"; tier = NONE; amount = 11.00; limit = 10.00; premium = 1.00 }; tally = { rowId = 1 } }
     expect rejected SPP_DATE_NULL;
+}
+test "isAsciiDigits case 1" scenario runSamples {
+    request {
+        sample = { code = "a"; starts = "2024-01-31"; text = "hello"; digits = "0123"; tier = SECOND; amount = 10.00; limit = 10.00; premium = 100.00 };
+        tally = { rowId = 7 }
+    }
+    expect accepted;
+    expect reply.sample.textAscii == true;
+}
+test "isAsciiDigits case 2" scenario runSamples {
+    request {
+        sample = { code = "a"; starts = "2024-01-31"; text = "hello"; digits = "+1"; tier = SECOND; amount = 10.00; limit = 10.00; premium = 100.00 };
+        tally = { rowId = 7 }
+    }
+    expect accepted;
+    expect reply.sample.textAscii == false;
+}
+test "isAsciiDigits case 3" scenario runSamples {
+    request {
+        sample = { code = "a"; starts = "2024-01-31"; text = "hello"; digits = "1.0"; tier = SECOND; amount = 10.00; limit = 10.00; premium = 100.00 };
+        tally = { rowId = 7 }
+    }
+    expect accepted;
+    expect reply.sample.textAscii == false;
+}
+test "isAsciiDigits case 4" scenario runSamples {
+    request {
+        sample = { code = "a"; starts = "2024-01-31"; text = "hello"; digits = "１２"; tier = SECOND; amount = 10.00; limit = 10.00; premium = 100.00 };
+        tally = { rowId = 7 }
+    }
+    expect accepted;
+    expect reply.sample.textAscii == false;
+}
+test "isAsciiDigits case 5" scenario runSamples {
+    request {
+        sample = { code = "a"; starts = "2024-01-31"; text = "hello"; digits = "١٢"; tier = SECOND; amount = 10.00; limit = 10.00; premium = 100.00 };
+        tally = { rowId = 7 }
+    }
+    expect accepted;
+    expect reply.sample.textAscii == false;
 }
