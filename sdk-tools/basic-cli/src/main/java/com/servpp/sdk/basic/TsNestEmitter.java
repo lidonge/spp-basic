@@ -79,7 +79,8 @@ final class TsNestEmitter {
             var repository = repositories.get(domain.getName());
             for (String name : repository.relationNames())
                 if (!relationNames.add(name)) throw unsupported("duplicate SQL relation " + name);
-            var scenarios = new TsScenarios(domain, repository, new TsRoles(domain, repositories)).distributedModes(claimed);
+            var scenarios = new TsScenarios(domain, repository, new TsRoles(domain, repositories))
+                    .distributedModes(claimed).localRequestClaims(claimed && extension.supportsLocalRequestClaims());
             var files = multiple ? new TsNestEmitter(output, "domains/" + domain.getName() + "/") : this;
             parts.add(new DomainOutput(domain, repository, scenarios, files));
             schema.append(repository.schema(repository.hasQuantum() && !journal));

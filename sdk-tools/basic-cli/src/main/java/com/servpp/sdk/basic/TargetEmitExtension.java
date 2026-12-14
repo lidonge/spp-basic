@@ -42,6 +42,9 @@ public interface TargetEmitExtension {
     /** Opt into replacing the default ts-nest settlement for this PHY adapter. */
     default boolean supportsQuantumStore(String adapter) { return false; }
 
+    /** Reuse the local request claim and final SQL callback while the extension handles external effects. */
+    default boolean supportsLocalRequestClaims() { return false; }
+
     /** Runs after the Community emitter has written the project. A failure aborts the build with no output. */
     void emit(Context context) throws Exception;
 

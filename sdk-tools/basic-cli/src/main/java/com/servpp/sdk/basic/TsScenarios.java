@@ -103,7 +103,7 @@ final class TsScenarios {
         }
         boolean coordinated = TsRequests.coordinated(scenario);
         boolean scoped = coordinated && !transactional;
-        if (scoped && (!"LOCAL".equals(domain.getRuleBlock().getDeploymentTransactionMode())
+        if (scoped && (!localRequestClaims && !"LOCAL".equals(domain.getRuleBlock().getDeploymentTransactionMode())
                 || steps.isEmpty() || !transactionBoundary(steps.getLast())))
             throw unsupported("request coordination without a final LOCAL transaction on " + name);
         String signature = signature(scenario);
@@ -570,6 +570,12 @@ final class TsScenarios {
 
     /** A claimed distributed environment: the {@code TargetEmitExtension} realizes the declared mode (AT, TCC, ...). */
     private boolean distributedModes;
+    private boolean localRequestClaims;
+
+    TsScenarios localRequestClaims(boolean enabled) {
+        this.localRequestClaims = enabled;
+        return this;
+    }
 
     TsScenarios distributedModes(boolean distributed) {
         this.distributedModes = distributed;
