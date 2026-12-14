@@ -104,6 +104,15 @@ public final class DataAccessLint {
         return Effect.UNKNOWN;
     }
 
+    /** Whether the call reads data: a declared query (bound in APP or delegated) or an implicit find of an Entity/Role. */
+    boolean isQuery(AtomiccallContext call) {
+        if (call.Identifier() == null) return false;
+        String name = method(call.Identifier().getText());
+        var declared = services.get(name);
+        if (declared != null) return declared == Effect.QUERY;
+        return name.startsWith("find") && participants.contains(name.substring("find".length()));
+    }
+
     private void checkScenario(RedundancyLint.Source source, ScenarioContext scenario, RedundancyLint.Reporter reporter) {
         var body = scenario.scenarioDeclaration();
         var calls = Trees.findAllRuleNodes(body, SppParser.RULE_atomiccall);

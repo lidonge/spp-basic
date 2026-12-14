@@ -162,6 +162,24 @@ public class OpexV011RuntimeTest {
         assertTrue(java, java.contains(absolute));
     }
 
+    /** S-1205-4: the order-book push group is a QService sink; a central quantum store must be a compile error. */
+    @Test public void pushGroupSinkIsRejectedUnderACentralQuantumStore() throws Exception {
+        Path root = temporary.newFolder().toPath();
+        Path source = copyFixture(root);
+        Path app = source.resolve("opexv11.app");
+        String original = Files.readString(app);
+        String local = "application opexv11App { deploy opexv11; }";
+        assertTrue(original.contains(local));
+        Files.writeString(app, original.replace(local, "application opexv11App { environment develop { deploy opexv11;"
+                + " quantum { system: UNIFIED_STORE; resource: localValues; } } }"));
+        var error = assertThrows(MojoFailureException.class, () -> GeneratorUtil.execute(source.toFile(),
+                root.resolve("yaml").toFile(), root.resolve("java").toFile(), "generated"));
+        assertTrue(error.getMessage(), error.getMessage().contains("[SPP_SINK_PHY_UNSUPPORTED]")
+                && error.getMessage().contains("APP `push group OrderBook`")
+                && error.getMessage().contains("quantum system UNIFIED_STORE (central quantum store) of environment develop")
+                && error.getMessage().contains("opexv11.app"));
+    }
+
     private String generateOrderBook(java.util.function.UnaryOperator<String> edit) throws Exception {
         Path root = temporary.newFolder().toPath();
         Path source = copyFixture(root);

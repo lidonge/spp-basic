@@ -74,6 +74,7 @@ public final class RedundancyLint {
             StructuralRedundancy.check(domain, reporter);
             DataAccessLint.check(domain, reporter);
             QueryLint.check(domain, reporter);
+            LoopQueryLint.check(domain, reporter);
             ReviewLint.check(domain, reporter);
             ParticipantTypeLint.check(domain, reporter);
             var names = new ParticipantNames();

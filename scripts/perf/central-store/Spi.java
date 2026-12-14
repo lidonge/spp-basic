@@ -24,7 +24,7 @@ public class Spi implements Bench.Workload {
     static final QuantumDefinition LONG = new QuantumDefinition(QuantumDefinition.NumberType.LONG,
             Long.toString(Long.MIN_VALUE), Long.toString(Long.MAX_VALUE), 0);
     static final String NS = "bench";
-    final String url = Bench.arg("url", "jdbc:h2:mem:floor;DB_CLOSE_DELAY=-1");
+    final String url = Bench.pgUrl();
     final int legs = Bench.iarg("legs", 2), accounts = Bench.iarg("accounts", 10000);
     final boolean hot = Bench.arg("dist", "spread").equals("hot");
     final String edition = Bench.arg("edition", "standard");
@@ -43,7 +43,7 @@ public class Spi implements Bench.Workload {
     }
 
     public String name() {
-        return getClass().getSimpleName().toLowerCase() + "-" + edition + "\t" + (url.startsWith("jdbc:h2") ? "h2" : "pg")
+        return getClass().getSimpleName().toLowerCase() + "-" + edition + "\tpg"
                 + "\tlegs=" + legs + "\t" + (hot ? "hot" : "spread");
     }
 

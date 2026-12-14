@@ -3,9 +3,8 @@
 The scenario variants use generated S++ code from the same SPP, APP and PHY inputs. The harness runs
 the application JVM and PostgreSQL on separate CPU sets. The gated matrix checks for contention around each run.
 
-Databases:
+Database:
 
-- **H2 2.2.224**: in-memory, embedded in the same JVM, named database with `DB_CLOSE_DELAY=-1`.
 - **PostgreSQL 16.14**: `postgres:16-alpine` in Docker, reached over loopback TCP. Settings: `shared_buffers=1GB`, `max_connections=300`, `fsync=on`, `full_page_writes=on`, `wal_sync_method=fdatasync`, WAL on local consumer NVMe.
   - Each PG table is labelled **synchronous_commit=on** or **synchronous_commit=off**.
   - The commit wait under `synchronous_commit=on` is a database durability setting, not an S++ requirement. S++ quantum durability is provided by in-memory multi-space replication, not by a per-transaction fsync.
@@ -20,12 +19,11 @@ These are the public COBOL/CICS demos, translated to S++. All of them are fully 
 | **posting** | CardDemo CBTRN02C | validates the card, account, limits and expiry; posts the amount (quantum); updates the category balance; writes the transaction |
 | **acctupd** | CardDemo COACTUPC | locks the account and customer rows; compares the old, new and current images; rewrites both rows |
 | **txnadd** | CardDemo COTRN02C (confirm path) | field, format and date validation, routing, result message. The captured case does no DB I/O, so it measures the pure scenario-runtime cost |
-| **gaadd / gainq** | GENAPP LGAPOL01 / LGIPOL01 | policy add / inquire. GENAPP storage is still the migration adapter (in-memory), so these numbers isolate the scenario runtime; no PG run |
 
 Variants:
 
 - **floor**: hand-written plain Java (JDBC + HikariCP) doing the same reads and writes in one transaction per call. It uses the same DDL (`floor_*` tables) and the same transfer arithmetic. It is the raw lower bound for that I/O.
-  - For txnadd and GENAPP, the floor is the bare validation logic in memory,.
+  - For txnadd, the floor is the validation logic in memory.
 - **before**: Basic `main` b7dae28; generator and runtime as merged.
 - **after**: branch `perf/compiled-scenarios` at b90bb82. The commits are listed below; the same commits are rebased onto 5eb57a3 as `perf/compiled-scenarios-rebased`.
 
@@ -58,12 +56,12 @@ All fixes are in the generator or the runtime (the APP/PHY platform layer), one 
 | d09b249 | Quantum endpoint identity resolved once per execution | Re-resolved 2–3× per attribute |
 | 9fe124e | APP row rewrite = `UPDATE`, then `INSERT` only if absent | `DELETE` + `INSERT` for every rewrite |
 | 57fc553, 3e2d919 | Role-binding plans, class facts, scalar-getter skip, and precomputed role paths in `GeneratedRoleIdentityContextBinder` | The acctupd profile showed time in streams, `getSimpleName`, and reflective reads of every scalar getter |
-| 3152b46 | Skip the empty quantum journal batch | H2 builds an `SQLException` for an empty `executeBatch` |
+| 3152b46 | Skip the empty quantum journal batch | The driver builds an `SQLException` for an empty `executeBatch` |
 
 ## Observations
 
 - JDBC connection pooling avoids physical connection setup on each call and reduces connection exhaustion under load.
-- Read-only paths avoid the scenario-completion write. The captured txnadd and GENAPP inquiry cases exercise in-memory logic.
+- Read-only paths avoid the scenario-completion write. The captured txnadd case exercises in-memory logic.
 - Remaining work in acctupd includes role binding, participant snapshot copying, JDBC statement parsing and row I/O.
 - The PostgreSQL commit setting changes whether each transaction waits for its WAL flush.
 
@@ -73,14 +71,12 @@ The harness is in `scripts/perf/compiled-scenarios/`:
 
 - `CdBench.java`: CardDemo driver (gen / floor), VERIFY, latency rings.
 - `Floor.java`: hand-written JDBC floor.
-- `GenericBench.java`: GENAPP driver.
 - `run.sh`, `matrix.sh`, `idle.sh`, `busy.py`, `diskgate.sh`, `fin.sh`: drivers and gates.
 
 ```bash
-# 1. CardDemo and GENAPP sample repos (public). Generate with the CLI under test, then run the difftests
+# 1. Public CardDemo sample repository. Generate with the CLI under test, then run the difftests
 export BASIC_CLI_JAR=$PWD/sdk-tools/basic-cli/target/spp-basic-cli-1.0-SNAPSHOT.jar
 (cd carddemo && bash tools/build-spp.sh && for p in COBIL00C COTRN02C COACTUPC CBTRN02C; do python3 tools/difftest.py $p /tmp/$p.json; done)
-(cd genapp && bash tools/build-spp.sh && for p in LGAPOL01 LGIPOL01 LGACUS01 LGICUS01 LGUPOL01; do python3 tools/difftest.py --program $p --output /tmp/$p.json; done)
 # 2. PostgreSQL 16 (for the PG runs, the CardDemo PHY localJdbc datasourceUrl points here)
 docker run -d --name perfcs-pg16 --cpuset-cpus 56-63,120-127 -p 127.0.0.1:55432:5432 \
   -e POSTGRES_USER=perfcs -e POSTGRES_PASSWORD=perfcs -e POSTGRES_DB=carddemo postgres:16-alpine \
@@ -88,8 +84,8 @@ docker run -d --name perfcs-pg16 --cpuset-cpus 56-63,120-127 -p 127.0.0.1:55432:
 docker exec perfcs-pg16 psql -U perfcs -d carddemo -c "alter system set synchronous_commit=off" -c "select pg_reload_conf()"   # for the 'off' rows
 # 3. Compile the harness against a generated tree and run one cell
 scripts/perf/compiled-scenarios/build.sh <carddemo>/.pilot-scratch/generated
-CLIJAR=<cli jar> scripts/perf/compiled-scenarios/run.sh <generated dir> billpay gen h2 -Dthreads=1,4,16,64 -Dsecs=8 -Dwarm=3 -Dglobalwarm=8
-# 4. The full gated matrix (floor / before / after x H2 / PG on / PG off, plus GENAPP)
+CLIJAR=<cli jar> scripts/perf/compiled-scenarios/run.sh <generated dir> billpay gen pg -Dthreads=1,4,16,64 -Dsecs=8 -Dwarm=3 -Dglobalwarm=8
+# 4. The full gated matrix (floor / before / after x PG on / PG off)
 scripts/perf/compiled-scenarios/fin.sh
 ```
 
