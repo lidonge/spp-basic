@@ -188,15 +188,19 @@ final class SpringProjectEmitter {
         int scenarios = 0;
         for (var domain : domains.values())
             emitters.put(domain.getName(), new SpringDomainEmitter(this, domain, basePackage));
+        // Resolve all player tables before lowering calls, including players declared after their consumers.
+        for (var emitter : emitters.values()) emitter.prepareTables(physicalTables);
         for (var domain : domains.values()) {
             var emitter = emitters.get(domain.getName());
             try {
-                emitter.emit(schema, physicalTables);
+                emitter.emit();
             } catch (CompilationException limitation) {
                 throw new CompilationException(limitation.code(), domain.getName() + ": " + limitation.getMessage());
             }
             scenarios += emitter.scenarioCount();
         }
+        // A later consumer may also journal a debit through an earlier provider's mapper.
+        for (var emitter : emitters.values()) emitter.emitMappers(schema);
         if (scenarios == 0) throw unsupported("a project without a scenario");
         if (hasTransfers) {
             if (physicalTables.contains(JOURNAL)) throw unsupported("APP table name " + JOURNAL + " reserved for transfers");
@@ -333,13 +337,15 @@ final class SpringProjectEmitter {
                 import org.springframework.boot.SpringApplication;
                 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
-                @SpringBootApplication
+                @SpringBootApplication%s
                 public class Application {
                     public static void main(String[] args) {
                         SpringApplication.run(Application.class, args);
                     }
                 }
-                """);
+                """.formatted(multiDomain
+                        ? "(nameGenerator = org.springframework.context.annotation.FullyQualifiedAnnotationBeanNameGenerator.class)"
+                        : ""));
         resource("application.properties", """
                 spring.datasource.generate-unique-name=true
                 spring.sql.init.mode=embedded

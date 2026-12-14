@@ -32,7 +32,7 @@ public final class ProviderFakes implements ProviderOverrides {
 
     @Override
     public boolean invoke(String caller, String service, Set<Object> confirmed, boolean query, List<Argument> arguments) {
-        if (!domain.equals(caller)) return false;
+        if (!domain.equals(caller) || !replies.containsKey(service)) return false;
         var reply = requiredReply(service);
         var used = new HashSet<String>();
         for (var argument : arguments) {
@@ -89,6 +89,7 @@ public final class ProviderFakes implements ProviderOverrides {
 
     @Override
     public List<Leg> transfers(String service) {
+        if (!replies.containsKey(service)) return null;
         var transfers = new ArrayList<Leg>();
         for (var move : requiredReply(service).path("transfers")) {
             var amount = move.path("amount");

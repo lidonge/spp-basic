@@ -16,6 +16,11 @@ public final class SppMath {
 
     private SppMath() { }
 
+    public static BigDecimal clamp(BigDecimal value, BigDecimal low, BigDecimal high) {
+        if (low.compareTo(high) > 0) throw new ArithmeticException(".clamp requires lo <= hi.");
+        return value.max(low).min(high);
+    }
+
     public static BigDecimal capacity(BigDecimal value, int precision) {
         if (value.precision() > precision) throw new ArithmeticException("PHYSICAL_NUMERIC_CAPACITY_EXCEEDED");
         return value;
