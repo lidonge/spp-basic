@@ -3,7 +3,6 @@ package com.servpp.service.test;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.runtime.GeneratedApplication;
-import com.servpp.service.runtime.GeneratedApplicationDeployment;
 import com.servpp.service.runtime.GeneratedApplications;
 import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
 import com.servpp.service.server.DefaultServiceContainer;
@@ -44,7 +43,8 @@ public final class SppTestApp implements AutoCloseable {
         runtime = LocalGeneratedServiceRuntime.forLocalTests(
                 new DriverManagerJdbcDataSource("org.h2.Driver", jdbcUrl, null, null), mapper);
         try {
-            this.application = GeneratedApplicationDeployment.install(runtime, selected);
+            this.application = index.bootLocal(selected, runtime);
+            runtime.install(this.application);
             if (!this.application.domains().contains(domain))
                 throw new IllegalArgumentException("Domain " + domain + " is not deployed in application " + selected);
         } catch (RuntimeException | Error failure) {

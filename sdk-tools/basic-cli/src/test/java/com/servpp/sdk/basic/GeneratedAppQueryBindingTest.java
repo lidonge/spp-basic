@@ -128,21 +128,11 @@ public class GeneratedAppQueryBindingTest {
                 getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(loader);
             var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
-            var resources = output.resolve("src/main/resources/META-INF/spp");
-            try (var catalog = Files.newInputStream(resources.resolve("app-ddl.properties"))) {
-                runtime.loadAppDdlCatalog(catalog);
-            }
-            try (var physical = Files.newInputStream(resources.resolve("physical.properties"))) {
-                runtime.loadPhysicalRuntimeCatalog(physical);
-            }
-            runtime.useTables((com.servpp.service.repository.TableRegistry) loader.loadClass("com.servpp.generated.stats.repo.StatsTables").getConstructor().newInstance());
+            com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, null);
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.executeUpdate("insert into TRADES (market, seq, qty, bizDate) values "
                         + "('A', 1, 5, '2026-12-01'), ('A', 2, 7, '2026-12-02'), ('B', 1, 20, '2026-12-02'), ('C', 1, 1, '2026-12-03')");
             }
-            var generated = runtime.getGeneratedServiceRuntime();
-            var services = DefaultServiceContainer.getInstance();
-            for (String name : List.of("MarketStats", "MarketTotal", "ReadStats", "ReadTotal")) wiredRegister(generated, services, service(loader, name));
 
             var filterClass = loader.loadClass("com.servpp.generated.stats.model.Filter");
             var filter = filterClass.getConstructor().newInstance();
@@ -220,9 +210,7 @@ public class GeneratedAppQueryBindingTest {
                 getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(loader);
             var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
-            var generated = runtime.getGeneratedServiceRuntime();
-            var services = DefaultServiceContainer.getInstance();
-            for (String name : List.of("MarketStats", "ReadStats")) wiredRegister(generated, services, service(loader, name));
+            com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, null);
             var type = loader.loadClass("com.servpp.generated.stats.model.ReadStatsRequest");
             var request = type.getConstructor().newInstance();
             var filterClass = loader.loadClass("com.servpp.generated.stats.model.Filter");
@@ -245,16 +233,5 @@ public class GeneratedAppQueryBindingTest {
 
     private static void set(Object target, String method, Class<?> type, Object value) throws ReflectiveOperationException {
         target.getClass().getMethod(method, type).invoke(target, value);
-    }
-
-    private static Service service(ClassLoader loader, String name) throws ReflectiveOperationException {
-        return com.servpp.service.server.DefaultServiceContainer.construct(loader.loadClass("com.servpp.generated.stats.service.Simple" + name), com.servpp.service.server.DefaultServiceContainer.getInstance());
-    }
-
-    /** What the generated application does before installing a service: wire it (sppWire) when its APP rules take runtime resources. */
-    private static void wiredRegister(com.servpp.service.repository.GeneratedServiceRuntime generated,
-                                      com.servpp.service.server.DefaultServiceContainer services, Object service) {
-        if (service instanceof com.servpp.service.repository.GeneratedWiring wired) wired.sppWire(generated.wiring());
-        generated.register(services, (com.servpp.service.Service) service);
     }
 }

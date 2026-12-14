@@ -2,21 +2,17 @@ package com.servpp.service.runtime;
 
 import com.servpp.service.Service;
 import com.servpp.service.repository.CurrentObjectContext;
-import com.servpp.service.server.DefaultServiceContainer;
 
 /** Local generated atomic entry for tests using the installed application deployment. */
 public final class AtomicServiceTesting {
     private AtomicServiceTesting() { }
 
-    public static Object invokeAtomic(LocalGeneratedServiceRuntime runtime, String name, Object request) {
-        runtime.install();
-        Service service = DefaultServiceContainer.getInstance().getService(name);
-        Service original = service;
-        if (!(original instanceof GeneratedServiceKindProvider provider)
-                || !isAtomic(provider.getGeneratedServiceKind())) {
+    public static Object invokeAtomic(GeneratedApplication application, String name, Object request) {
+        Service service = application.services().get(name);
+        if (service == null || !isAtomic(application.serviceKind(name))) {
             throw new IllegalArgumentException("Expected a registered local generated atomic service: " + name);
         }
-        if (original instanceof com.servpp.service.ngr.RoleAttaching roles) roles.sppAttachRoles(request);
+        if (service instanceof com.servpp.service.ngr.RoleAttaching roles) roles.sppAttachRoles(request);
         return GeneratedServiceEntry.inService(() -> CurrentObjectContext.withObjects(
                 new Object[] { request }, () -> service.execute(request)));
     }

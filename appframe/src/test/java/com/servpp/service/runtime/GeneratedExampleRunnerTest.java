@@ -83,12 +83,13 @@ public class GeneratedExampleRunnerTest {
         public String name() { return "fixture"; }
         public java.util.List<String> domains() { return java.util.List.of("fixture"); }
         public java.util.Map<String, Service> services() { return services; }
+        public GeneratedServiceKind serviceKind(String name) { return GeneratedServiceKind.SCENARIO; }
         public Class<?> requestType(String service) { return services.containsKey(service) ? Request.class : null; }
     }
     public static class Index implements GeneratedApplications {
         public java.util.Map<String, java.util.List<String>> applications() { return java.util.Map.of("fixture", java.util.List.of("fixture")); }
         public GeneratedApplication boot(String name, com.servpp.service.repository.ServiceWiring wiring) { return new Fixture(); }
-        public void configure(String name, LocalGeneratedServiceRuntime runtime) { }
+        public GeneratedApplication bootLocal(String name, LocalGeneratedServiceRuntime runtime) { return new Fixture(); }
         public boolean domainCatalogs() { return false; }
         public java.util.Set<String> sourceServices() { return java.util.Set.of("sample", "setup", "resume"); }
     }

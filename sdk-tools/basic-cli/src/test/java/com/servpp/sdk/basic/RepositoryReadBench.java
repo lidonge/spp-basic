@@ -1,7 +1,6 @@
 package com.servpp.sdk.basic;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.servpp.service.Service;
 import com.servpp.service.jdbc.DriverManagerJdbcDataSource;
 import com.servpp.service.repository.ObjectRepository;
 import com.servpp.service.runtime.LocalGeneratedServiceRuntime;
@@ -68,9 +67,7 @@ public class RepositoryReadBench {
                 getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(loader);
             var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
-            var resources = output.resolve("src/main/resources/META-INF/spp");
-            try (var catalog = Files.newInputStream(resources.resolve("app-ddl.properties"))) { runtime.loadAppDdlCatalog(catalog); }
-            try (var physical = Files.newInputStream(resources.resolve("physical.properties"))) { runtime.loadPhysicalRuntimeCatalog(physical); }
+            com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, null);
             int rows = 1000;
             try (var connection = dataSource.getConnection(); var insert = connection.prepareStatement("insert into ITEMS (code, label, qty) values (?, ?, ?)")) {
                 for (int i = 0; i < rows; i++) {
@@ -78,9 +75,6 @@ public class RepositoryReadBench {
                     insert.executeUpdate();
                 }
             }
-            var generated = runtime.getGeneratedServiceRuntime();
-            var services = DefaultServiceContainer.getInstance();
-            for (String name : List.of("FindItem", "ShowItem")) wiredRegister(generated, services, service(loader, name));
             var itemClass = loader.loadClass("com.servpp.generated.shop.model.Item");
             var reqClass = loader.loadClass("com.servpp.generated.shop.model.Req");
             var requestClass = loader.loadClass("com.servpp.generated.shop.model.ShowItemRequest");
@@ -132,16 +126,5 @@ public class RepositoryReadBench {
         }
         Arrays.sort(ns);
         System.out.println("S3BENCH " + name + " median_ns=" + ns[batches / 2] + " min_ns=" + ns[0]);
-    }
-
-    private static Service service(ClassLoader loader, String name) throws ReflectiveOperationException {
-        return DefaultServiceContainer.construct(loader.loadClass("com.servpp.generated.shop.service.Simple" + name), DefaultServiceContainer.getInstance());
-    }
-
-    /** What the generated application does before installing a service: wire it (sppWire) when its APP rules take runtime resources. */
-    private static void wiredRegister(com.servpp.service.repository.GeneratedServiceRuntime generated,
-                                      com.servpp.service.server.DefaultServiceContainer services, Object service) {
-        if (service instanceof com.servpp.service.repository.GeneratedWiring wired) wired.sppWire(generated.wiring());
-        generated.register(services, (com.servpp.service.Service) service);
     }
 }

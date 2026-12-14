@@ -1,0 +1,206 @@
+package com.servpp.generator.deploy;
+
+import com.servpp.lang.emit.native_.AppWiringEmit;
+import com.servpp.lang.emit.native_.QuantumEmit;
+import com.servpp.lang.emit.native_.RepoEmit;
+import com.servpp.lang.models.SppService;
+import com.servpp.service.runtime.AppDdlCatalog;
+import com.servpp.service.runtime.PhysicalRuntimeCatalog;
+import com.servpp.service.runtime.PhysicalRuntimeCatalog.QuantumStore;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.stream.Collectors;
+import static com.servpp.generator.deploy.JavaConstant.emit;
+
+/** Compiles the in-process deployment alongside the generated application's production constructor. */
+final class LocalWiringCompiler {
+    private static final Set<String> LOCAL = Set.of("localJdbc", "local-jdbc");
+    private static final Set<String> JOURNAL = Set.of("jdbcQuantum", "jdbc-quantum");
+    private final PhysicalRuntimeCatalog phy;
+    private final AppDdlCatalog ddl;
+    private final IdentityEmitter identities;
+
+    LocalWiringCompiler(Properties physical, Properties ddl, Properties roles) {
+        phy = PhysicalRuntimeCatalog.fromProperties(physical);
+        this.ddl = AppDdlCatalog.fromProperties(ddl);
+        identities = new IdentityEmitter(this.ddl, roles);
+    }
+
+    String members(AppWiringEmit.JdbcSources sources, List<AppWiringEmit.DomainServices> domains, String basePackage) {
+        var services = domains.stream().flatMap(domain -> domain.services().stream()).toList();
+        var out = new StringBuilder();
+        var body = new StringBuilder();
+        var bypass = new LinkedHashSet<String>();
+        for (var service : services) {
+            if (service.hasLocalTxBody() && Boolean.parseBoolean(service.getPhysicalBindingRequiredLiteral())) {
+                String mode = service.getTransactionModeName();
+                checkLocal(phy, service.getDeploymentServiceName(), "LOCAL".equals(mode) ? "at" : mode.toLowerCase(Locale.ROOT),
+                        service.getTransactionResourceIdLiteral());
+            }
+        }
+        for (var backend : phy.backends()) {
+            var config = backend.configuration();
+            if ("seata".equals(backend.adapterName()) || !"native".equalsIgnoreCase(config.getOrDefault("coordinator", "native"))
+                    || "SEATA_SAGA".equalsIgnoreCase(config.get("sagaImplementation")))
+                throw new IllegalStateException("Physical backend " + backend.name() + " requires Enterprise (spp-distributed)");
+        }
+        var framework = phy.backends().stream().filter(b -> LOCAL.contains(b.adapterName())).findFirst()
+                .or(() -> phy.backends().stream().filter(b -> "true".equalsIgnoreCase(b.configuration().get("frameworkStores"))).findFirst());
+        framework.ifPresent(backend -> {
+            var config = backend.configuration();
+            if (!config.containsKey("datasourceUrl")) return;
+            var source = "sources." + sources.add(backend.name(), config, true);
+            body.append("        physical.setIdempotencyStore(new com.servpp.service.idempotency.JdbcBusinessIdempotencyStore(")
+                    .append(source).append(", ").append(emit(config.get("idempotencyTable"))).append("));\n")
+                    .append("        physical.setSagaLogStore(new com.servpp.service.transaction.JdbcSagaLogStore(")
+                    .append(source).append(", ").append(emit(config.get("sagaLogTable"))).append("));\n");
+        });
+        var attributes = new LinkedHashSet<String>();
+        int number = 0;
+        for (var store : phy.quantumStores()) {
+            var config = store.configuration();
+            String strategy = fixed(config, "implementationStrategy", JOURNAL.contains(store.adapterName()) ? "GLOBAL_QUANTUM_STORE"
+                    : "quantumService".equals(store.adapterName()) ? "QUANTUM_SERVICE" : "CUSTOM_QUANTUM_STORE");
+            String access = fixed(config, "accessMode", switch (strategy) {
+                case "GLOBAL_QUANTUM_STORE" -> "GLOBAL_STORE_ADAPTER";
+                case "QUANTUM_SERVICE" -> "QUANTUM_SERVICE_ADAPTER";
+                default -> "CUSTOM_QUANTUM_ADAPTER";
+            });
+            String mode = fixed(config, "idempotencyMode",
+                    "QUANTUM_SERVICE".equals(strategy) ? "SERVICE_IDEMPOTENCY" : "FRAMEWORK_IDEMPOTENCY");
+            String reversal = fixed(config, "reversalMode", "NEGATIVE_DELTA");
+            if (number == 0) out.append("    public record QuantumBinding(String store, String strategy, String access, String idempotency, String reversal) { }\n");
+            out.append("    public static final QuantumBinding QUANTUM_").append(number++).append(" = new QuantumBinding(")
+                    .append(List.of(store.name(), strategy, access, mode, reversal).stream().map(JavaConstant::emit)
+                            .collect(Collectors.joining(", "))).append(");\n");
+            if ("SERVICE_IDEMPOTENCY".equals(mode))
+                for (var service : services) if (ownsRequest(service, store)) bypass.add(service.getDeploymentServiceName());
+            attributes.addAll(store.attributeIds());
+        }
+        if (!phy.quantumStores().isEmpty()) journal(sources, body);
+        requestPolicy(body);
+        repository(sources, body, out, domains, basePackage, List.copyOf(attributes));
+        out.append("    private static final java.util.List<String> BYPASS = ").append(emit(List.copyOf(bypass))).append(";\n")
+                .append(identities.methods())
+                .append("    private static void configure(com.servpp.service.runtime.LocalGeneratedServiceRuntime host, DataSources sources) {\n")
+                .append("        var physical = host.getPhysicalRuntime();\n")
+                .append("        host.bypassServices(BYPASS);\n")
+                .append("        host.getGeneratedServiceRuntime().resolveRepositoryRoleIdentities((type, args) -> identity(type, args));\n")
+                .append(body).append("    }\n\n");
+        return out.toString();
+    }
+
+    static void checkLocal(PhysicalRuntimeCatalog phy, String service, String kind, String target) {
+        if (phy.backends().isEmpty()) return;
+        var backend = phy.backendFor(kind, target).orElseThrow(() -> new IllegalStateException(
+                "Physical backend is not resolved for " + kind + " " + target + " used by service " + service));
+        if (!LOCAL.contains(backend.adapterName()))
+            throw new IllegalStateException("Service " + service + " runs on the local JDBC transaction (LocalTx) but "
+                    + kind + " " + target + " is bound to physical backend " + backend.name() + " adapter " + backend.adapterName()
+                    + "; only the localJdbc backend is supported for it.");
+        String supported = backend.configuration().get("supportedTransactions");
+        if (supported != null && java.util.Arrays.stream(supported.split(",")).map(String::trim).noneMatch(kind::equals))
+            throw new IllegalStateException("Physical backend " + backend.name() + " does not support " + kind + " " + target);
+    }
+
+    private static boolean ownsRequest(SppService service, QuantumStore store) {
+        if (!"QUANTUM".equals(service.getTransactionModeName()) || !Boolean.parseBoolean(service.getScopeLocalLiteral())) return false;
+        if (!Boolean.parseBoolean(service.getIdempotencyKeyRequiredLiteral())
+                && ("null".equals(service.getScopeInputHeaderNameLiteral())
+                || !Set.of("ATOMIC_UPDATE", "SCENARIO").contains(service.getGeneratedServiceKindLiteral()))) return false;
+        if (service.quantumParticipantGraph)
+            return QuantumEmit.graphTypes(service).stream().anyMatch(type -> type.getSppFieldList().stream()
+                    .anyMatch(field -> field.isQuantum() && store.attributeIds().contains(type.getName() + "." + field.getName())));
+        return service.getQuantumServiceAttributes().stream().anyMatch(attribute -> {
+            var endpoints = service.quantumEndpoints.get(attribute.getAttributeId());
+            return endpoints == null ? store.attributeIds().contains(attribute.getAttributeId())
+                    : endpoints.stream().anyMatch(endpoint -> store.attributeIds().contains(endpoint.attributeId()));
+        });
+    }
+
+    private void journal(AppWiringEmit.JdbcSources sources, StringBuilder body) {
+        var store = selectStore(phy);
+        var config = store.configuration();
+        var backend = phy.backends().stream().filter(b -> store.name().equals(b.quantumStoreName())).findFirst();
+        String source = sources.add("journal_" + store.name(), config, backend.filter(b -> LOCAL.contains(b.adapterName())).isPresent());
+        body.append("        physical.setQuantumJournalStore(new com.servpp.service.transaction.JdbcQuantumJournalStore(sources.")
+                .append(source).append(", ").append(emit(config.get("journalTable"))).append(", ")
+                .append(emit(config.get("valueTable"))).append(", ").append(emit(config.getOrDefault("decimalStorage", "decimal")))
+                .append("));\n");
+    }
+
+    static QuantumStore selectStore(PhysicalRuntimeCatalog phy) {
+        for (var store : phy.quantumStores())
+            if (!JOURNAL.contains(store.adapterName()))
+                throw new IllegalStateException("Quantum store " + store.name() + " adapter " + store.adapterName()
+                        + " requires Enterprise (spp-distributed)");
+        for (var backend : phy.backends())
+            for (var store : phy.quantumStores()) if (store.name().equals(backend.quantumStoreName())) return store;
+        if (phy.quantumStores().size() == 1) return phy.quantumStores().getFirst();
+        throw new IllegalStateException("APP_QUANTUM_STORE_BINDING_REQUIRED");
+    }
+
+    private static String fixed(Map<String, String> config, String name, String defaultValue) {
+        String value = config.getOrDefault(name, defaultValue).trim();
+        if (value.contains("${")) throw new IllegalStateException("PHY " + name + " must be fixed at generation time");
+        return value;
+    }
+
+    private void requestPolicy(StringBuilder body) {
+        var config = phy.configuration();
+        body.append("        com.servpp.service.idempotency.RequestPolicy.configure(").append(emit(config)).append(");\n");
+        String adapter = fixed(config, "requestIdempotencyAdapter", "jdbc");
+        if ("jdbc".equals(adapter)) body.append("        physical.setRequestStore(null);\n");
+        else {
+            String type = "memory".equals(adapter) ? "com.servpp.service.idempotency.InMemoryBusinessIdempotencyStore" : className(adapter);
+            body.append("        com.servpp.service.idempotency.RequestIdempotencyStore requests = new ").append(type)
+                    .append("();\n        requests.configure(").append(emit(config)).append(");\n        physical.setRequestStore(requests);\n");
+        }
+    }
+
+    private static String className(String implementation) {
+        if (!javax.lang.model.SourceVersion.isName(implementation))
+            throw new IllegalStateException("PHY implementation must be a Java class name");
+        return implementation.replace('$', '.');
+    }
+
+    private void repository(AppWiringEmit.JdbcSources sources, StringBuilder body, StringBuilder out,
+                            List<AppWiringEmit.DomainServices> domains, String basePackage, List<String> attributes) {
+        if (phy.repositoryAdapters().isEmpty()) return;
+        var adapter = phy.defaultRepositoryAdapter().orElseThrow(() -> new IllegalStateException("APP_REPOSITORY_BINDING_REQUIRED"));
+        var config = adapter.configuration();
+        var backend = phy.backendFor("repository", adapter.repositoryName());
+        String source = "sources." + sources.add("repository_" + adapter.repositoryName(), config,
+                backend.filter(b -> LOCAL.contains(b.adapterName())).isPresent());
+        if ("objectSnapshot".equals(adapter.adapterName())) {
+            body.append("        host.snapshots(").append(source).append(", ").append(emit(config.get("table"))).append(");\n");
+            return;
+        }
+        if (!Set.of("jdbcObjectRepository", "jdbc-object-repository").contains(adapter.adapterName()))
+            throw new IllegalStateException("Unsupported local repository " + adapter.adapterName());
+        body.append("        var repository = host.jdbcRepository(").append(source).append(", ").append(emit(config.get("table"))).append(");\n");
+        if (ddl.tables().isEmpty() || !"true".equals(fixed(config, "appDdlTables", "false"))) return;
+        var tables = new ArrayList<String>();
+        for (var table : ddl.tables()) {
+            String method = "table" + tables.size();
+            out.append("    private static com.servpp.service.runtime.AppDdlCatalog.Table ").append(method)
+                    .append("() { return ").append(emit(table)).append("; }\n");
+            tables.add(method + "()");
+        }
+        out.append("    private static final com.servpp.service.runtime.AppDdlCatalog DDL = new com.servpp.service.runtime.AppDdlCatalog(")
+                .append("java.util.List.of(").append(String.join(", ", tables)).append("), ").append(emit(ddl.roleStorage()))
+                .append(", ").append(ddl.propertyTracking()).append(", ").append(ddl.optimisticConcurrency()).append(");\n");
+        body.append("        repository.useAppDdlCatalog(DDL);\n")
+                .append(RepoEmit.applicationRepositoryStatements(domains.stream().map(AppWiringEmit.DomainServices::domain).toList(),
+                        basePackage, source, "repository").indent(8));
+        String executor = fixed(config, "nativeUpdateExecutor", "");
+        if (!executor.isEmpty()) body.append("        repository.useNativeUpdateExecutor(new ").append(className(executor)).append("());\n");
+        if (!attributes.isEmpty()) body.append("        repository.useQuantumFacts(physical.getQuantumJournalStore(), ")
+                .append(emit(attributes)).append(");\n");
+    }
+}

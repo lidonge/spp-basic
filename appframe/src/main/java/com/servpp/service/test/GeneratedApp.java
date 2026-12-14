@@ -15,6 +15,7 @@ import javax.sql.DataSource;
  */
 public final class GeneratedApp {
     private final LocalGeneratedServiceRuntime runtime;
+    private com.servpp.service.runtime.GeneratedApplication application;
 
     private GeneratedApp(LocalGeneratedServiceRuntime runtime) { this.runtime = runtime; }
 
@@ -25,7 +26,7 @@ public final class GeneratedApp {
 
     /** Boot the generated application {@code applicationName}: its generated class constructs and wires every service. */
     public GeneratedApp install(String applicationName) {
-        GeneratedApplicationDeployment.install(runtime, applicationName);
+        application = GeneratedApplicationDeployment.install(runtime, applicationName);
         return this;
     }
 
@@ -35,6 +36,7 @@ public final class GeneratedApp {
     /** Install the services of a generated application the caller constructed (check and register; no decoration). */
     public GeneratedApp install(com.servpp.service.runtime.GeneratedApplication application) {
         runtime.install(application);
+        this.application = application;
         return this;
     }
 
@@ -78,6 +80,7 @@ public final class GeneratedApp {
 
     /** Run a locally generated atomic service directly (calculation tests). */
     public Object invokeAtomic(String qualifiedService, Object request) {
-        return com.servpp.service.runtime.AtomicServiceTesting.invokeAtomic(runtime, qualifiedService, request);
+        runtime.install();
+        return com.servpp.service.runtime.AtomicServiceTesting.invokeAtomic(application, qualifiedService, request);
     }
 }

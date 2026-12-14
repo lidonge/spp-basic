@@ -101,21 +101,12 @@ public class GeneratedSagaCompensationTest {
                 getClass().getClassLoader())) {
             Thread.currentThread().setContextClassLoader(loader);
             var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), ignored -> null);
-            var resources = output.resolve("src/main/resources/META-INF/spp");
-            try (var catalog = Files.newInputStream(resources.resolve("app-ddl.properties"))) {
-                runtime.loadAppDdlCatalog(catalog);
-            }
-            try (var physical = Files.newInputStream(resources.resolve("physical.properties"))) {
-                runtime.loadPhysicalRuntimeCatalog(physical);
-            }
-            runtime.useTables((com.servpp.service.repository.TableRegistry) loader.loadClass("com.servpp.generated.shop.repo.ShopTables").getConstructor().newInstance());
+            com.servpp.service.runtime.GeneratedApplicationDeployment.install(runtime, null);
             try (var connection = dataSource.getConnection(); var statement = connection.createStatement()) {
                 statement.executeUpdate("insert into SHELVES (code, qty) values ('S1', 5)");
                 statement.executeUpdate("insert into TICKETS (code, qty) values ('T1', 1)");
             }
             var services = DefaultServiceContainer.getInstance();
-            var generated = runtime.getGeneratedServiceRuntime();
-            for (String name : List.of("AddItem", "StoreShelf", "AddTicket", "Place")) wiredRegister(generated, services, service(loader, name));
 
             Object item = model(loader, "Item", "I1", 3), shelf = model(loader, "Shelf", "S1", 9), ticket = model(loader, "Ticket", "T1", 7);
             var request = loader.loadClass("com.servpp.generated.shop.model.PlaceRequest").getConstructor().newInstance();
@@ -204,16 +195,5 @@ public class GeneratedSagaCompensationTest {
             assertTrue(sql, rows.next());
             return rows.getInt(1);
         }
-    }
-
-    private static Service service(ClassLoader loader, String name) throws ReflectiveOperationException {
-        return DefaultServiceContainer.construct(loader.loadClass("com.servpp.generated.shop.service.Simple" + name), DefaultServiceContainer.getInstance());
-    }
-
-    /** What the generated application does before installing a service: wire it (sppWire) when its APP rules take runtime resources. */
-    private static void wiredRegister(com.servpp.service.repository.GeneratedServiceRuntime generated,
-                                      com.servpp.service.server.DefaultServiceContainer services, Object service) {
-        if (service instanceof com.servpp.service.repository.GeneratedWiring wired) wired.sppWire(generated.wiring());
-        generated.register(services, (com.servpp.service.Service) service);
     }
 }

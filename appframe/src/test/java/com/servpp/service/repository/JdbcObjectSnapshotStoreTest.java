@@ -717,82 +717,9 @@ public class JdbcObjectSnapshotStoreTest {
 
 
     @Test
-    public void generatedRoleParticipantBooleanPropertiesFailFastOnInvalidValues() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadRoleParticipantPlans(new ByteArrayInputStream(
-                        ("roleParticipant.count=1\n"
-                                + "roleParticipant.0.roleType=Inventory\n"
-                                + "roleParticipant.0.performerTypes=Store,Goods\n"
-                                + "roleParticipant.0.complete=maybe\n")
-                                .getBytes(StandardCharsets.UTF_8))));
-
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Generated APP semantic migration catalog roleParticipant.0.complete"
-                        + " must be true or false, but was maybe"));
-    }
-
-    @Test
-    public void generatedRoleParticipantCountsFailFastOnNegativeValues() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadRoleParticipantPlans(new ByteArrayInputStream(
-                        "roleParticipant.count=-1\n".getBytes(StandardCharsets.UTF_8))));
-
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Generated APP semantic migration catalog roleParticipant.count"
-                        + " must be non-negative, but was -1"));
-    }
-
-    @Test
-    public void generatedRoleParticipantPerformerCountMustMatchTypes() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadRoleParticipantPlans(new ByteArrayInputStream(
-                        ("roleParticipant.count=1\n"
-                                + "roleParticipant.0.roleType=Inventory\n"
-                                + "roleParticipant.0.performerTypes=Store,Goods\n"
-                                + "roleParticipant.0.performerCount=1\n")
-                                .getBytes(StandardCharsets.UTF_8))));
-
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Generated APP semantic migration catalog roleParticipant.0.performerCount"
-                        + " must match performerTypes size 2, but was 1"));
-    }
-
-    @Test
-    public void generatedRoleParticipantJointFlagMustMatchPerformerCount() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
-
-        IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadRoleParticipantPlans(new ByteArrayInputStream(
-                        ("roleParticipant.count=1\n"
-                                + "roleParticipant.0.roleType=Inventory\n"
-                                + "roleParticipant.0.performerTypes=Store,Goods\n"
-                                + "roleParticipant.0.performerCount=2\n"
-                                + "roleParticipant.0.jointPerformer=false\n")
-                                .getBytes(StandardCharsets.UTF_8))));
-
-        assertTrue(error.getMessage(), error.getMessage().contains(
-                "Generated APP semantic migration catalog roleParticipant.0.jointPerformer"
-                        + " must be true when performerCount is 2, but was false"));
-    }
-
-
-
-    @Test
     public void repositoryAdapterValidationRejectsDuplicateRepositoryNames() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
+                () -> com.servpp.service.runtime.PhysicalRuntimeCatalog.fromProperties(new ByteArrayInputStream(
                         ("repositories=objectStore,objectStore\n"
                                 + "repository.objectStore.adapter=objectSnapshot\n")
                                 .getBytes(StandardCharsets.UTF_8))));
@@ -929,10 +856,8 @@ public class JdbcObjectSnapshotStoreTest {
 
     @Test
     public void physicalBackendValidationRejectsDuplicateBindingsInSameBackend() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
+                () -> com.servpp.service.runtime.PhysicalRuntimeCatalog.fromProperties(new ByteArrayInputStream(
                         ("backends=seata\n"
                                 + "backend.seata.bindings=at:currentOrder,at:currentOrder\n"
                                 + "backend.seata.config.applicationId=credit-commerce\n"
@@ -945,10 +870,8 @@ public class JdbcObjectSnapshotStoreTest {
 
     @Test
     public void physicalBackendValidationRejectsDuplicateBackendNames() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
+                () -> com.servpp.service.runtime.PhysicalRuntimeCatalog.fromProperties(new ByteArrayInputStream(
                         ("backends=localJdbc,localJdbc\n"
                                 + "backend.localJdbc.bindings=\n")
                                 .getBytes(StandardCharsets.UTF_8))));
@@ -965,13 +888,8 @@ public class JdbcObjectSnapshotStoreTest {
         LocalGeneratedServiceRuntime runtime =
                 LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
 
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
-                ("repositories=objectStore\n"
-                        + "repository.objectStore.adapter=objectSnapshot\n"
-                        + "repository.objectStore.config.datasourceUrl=" + repositoryUrl + "\n"
-                        + "repository.objectStore.config.driverClassName=org.h2.Driver\n"
-                        + "repository.objectStore.config.table=spp_object_snapshot_runtime\n")
-                        .getBytes(StandardCharsets.UTF_8)));
+        runtime.snapshots(new DriverManagerJdbcDataSource("org.h2.Driver", repositoryUrl, null, null),
+                "spp_object_snapshot_runtime");
 
         assertEquals("spp_object_snapshot_runtime", runtime.getSnapshotStore().getTableName());
         DriverManagerJdbcDataSource dataSource =
@@ -1094,10 +1012,8 @@ public class JdbcObjectSnapshotStoreTest {
 
     @Test
     public void quantumStoreValidationRejectsDuplicateStoreNames() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
+                () -> com.servpp.service.runtime.PhysicalRuntimeCatalog.fromProperties(new ByteArrayInputStream(
                         ("quantumStores=globalQuantum,globalQuantum\n"
                                 + "quantumStore.globalQuantum.attributes=CreditAccount.availableCredit\n"
                                 + "quantumStore.globalQuantum.adapter=jdbcQuantum\n"
@@ -1114,10 +1030,8 @@ public class JdbcObjectSnapshotStoreTest {
 
     @Test
     public void quantumStoreValidationRejectsDuplicateStoreAttributes() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
+                () -> com.servpp.service.runtime.PhysicalRuntimeCatalog.fromProperties(new ByteArrayInputStream(
                         ("quantumStores=globalQuantum\n"
                                 + "quantumStore.globalQuantum.attributes="
                                 + "CreditAccount.availableCredit,CreditAccount.availableCredit\n"
@@ -1137,10 +1051,8 @@ public class JdbcObjectSnapshotStoreTest {
 
     @Test
     public void remoteServiceValidationRejectsDuplicatePhysicalAdapters() {
-        LocalGeneratedServiceRuntime runtime =
-                LocalGeneratedServiceRuntime.jsonSnapshots(h2DataSource(), new ObjectMapper(), type -> null);
         IllegalStateException error = assertThrows(IllegalStateException.class,
-                () -> runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(
+                () -> com.servpp.service.runtime.PhysicalRuntimeCatalog.fromProperties(new ByteArrayInputStream(
                         ("remoteServices=remoteSnapshotQuery,remoteSnapshotQuery\n"
                                 + "remote.remoteSnapshotQuery.adapter=httpJson\n"
                                 + "remote.remoteSnapshotQuery.config.endpoint=https://snapshot.example.test/spp\n")

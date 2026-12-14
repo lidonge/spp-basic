@@ -9,8 +9,7 @@ public final class GeneratedApplicationDeployment {
         String name = applicationName == null ? index.applicationOf(null) : applicationName;
         if (!index.applications().containsKey(name))
             throw new IllegalStateException("APP_APPLICATION_NOT_DECLARED: " + name);
-        index.configure(name, runtime);
-        var application = index.boot(name, runtime.wiring());
+        var application = index.bootLocal(name, runtime);
         runtime.install(application);
         return application;
     }

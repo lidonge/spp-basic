@@ -1,105 +1,34 @@
 package com.servpp.service.runtime;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.servpp.service.extension.MissingQuantumStoreAdapter;
 import com.servpp.service.extension.QuantumStoreAdapterFactory;
-import com.servpp.service.ngr.QuantumStores;
 import com.servpp.service.transaction.QuantumAccessAdapter;
 import com.servpp.service.transaction.QuantumEntanglementBoundary;
 import com.servpp.service.transaction.TransactionContext;
-import org.h2.jdbcx.JdbcDataSource;
-import org.junit.After;
-import org.junit.Before;
 import org.junit.Test;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
-/**
- * Several PHY quantum stores of one extension kind (one per domain) and no backend naming one: the store comes from
- * the extension factory, or fails loudly without it; it never falls back to the same-process journal silently.
- */
+/** Explicitly supplied extension adapters retain their SPI independently of Community wiring. */
 public class ExtensionQuantumStoreSelectionTest {
-    private QuantumAccessAdapter previous;
-
-    @Before public void remember() { previous = QuantumStores.process().getQuantumAccessAdapter(); }
-
-    @After public void restore() { QuantumStores.process().setQuantumAccessAdapter(previous); }
-
-    @Test
-    public void severalStoresOfOneExtensionFactoryInstallThroughTheFactory() throws Exception {
-        load("quantumStores=orders,stock\n"
-                + "quantumStore.orders.adapter=testSettlement\n"
-                + "quantumStore.orders.attributes=Order.qty\n"
-                + "quantumStore.stock.adapter=testSettlement\n"
-                + "quantumStore.stock.attributes=Stock.qty\n");
-        QuantumAccessAdapter installed = QuantumStores.process().getQuantumAccessAdapter();
-        assertTrue(String.valueOf(installed), installed instanceof RecordingAdapter);
-        assertEquals("orders", ((RecordingAdapter) installed).store);
+    @Test public void suppliedStoreReadsFactsThroughItsOwnFactory() {
+        var factory = QuantumStoreAdapterFactory.find("testSettlement").orElseThrow();
+        var installed = new RecordingAdapter("orders");
+        var ledger = factory.factLedger(installed).orElseThrow();
+        assertSame(installed, ((RecordingLedger) ledger).installed);
     }
 
-    @Test
-    public void severalStoresOfAnExtensionKindWithoutItsModuleFailLoudly() throws Exception {
-        load("quantumStores=orders,stock\n"
-                + "quantumStore.orders.adapter=closedSettlement\n"
-                + "quantumStore.orders.attributes=Order.qty\n"
-                + "quantumStore.stock.adapter=closedSettlement\n"
-                + "quantumStore.stock.attributes=Stock.qty\n");
-        QuantumAccessAdapter installed = QuantumStores.process().getQuantumAccessAdapter();
-        assertTrue(String.valueOf(installed), installed instanceof MissingQuantumStoreAdapter);
-        UnsupportedOperationException failure = assertThrows(UnsupportedOperationException.class,
-                () -> installed.commit(new TransactionContext(java.util.Map.of()), new QuantumEntanglementBoundary("orders", java.util.List.of("orders"))));
-        assertTrue(failure.getMessage(), failure.getMessage().contains("requires spp-distributed"));
-        assertTrue(failure.getMessage(), failure.getMessage().contains("closedSettlement"));
-    }
-
-    @Test
-    public void mixedStoreKindsKeepTheirPreviousSelection() throws Exception {
-        QuantumAccessAdapter before = QuantumStores.process().getQuantumAccessAdapter();
-        load("quantumStores=orders,stock\n"
-                + "quantumStore.orders.adapter=testSettlement\n"
-                + "quantumStore.orders.attributes=Order.qty\n"
-                + "quantumStore.stock.adapter=closedSettlement\n"
-                + "quantumStore.stock.attributes=Stock.qty\n");
-        assertNotNull(QuantumStores.process().getQuantumAccessAdapter());
-        assertSame(before, QuantumStores.process().getQuantumAccessAdapter());
-    }
-
-    @Test
-    public void storesOfOneExtensionAdapterReadFactsThroughItsFactory() throws Exception {
-        var runtime = load("quantumStores=orders,stock\n"
-                + "quantumStore.orders.adapter=testSettlement\n"
-                + "quantumStore.orders.attributes=Order.qty\n"
-                + "quantumStore.stock.adapter=testSettlement\n"
-                + "quantumStore.stock.attributes=Stock.qty\n");
-        var method = LocalGeneratedServiceRuntime.class.getDeclaredMethod("quantumFactLedger");
-        method.setAccessible(true);
-        Object ledger = method.invoke(runtime);
-        assertTrue(String.valueOf(ledger), ledger instanceof RecordingLedger);
-        assertSame(QuantumStores.process().getQuantumAccessAdapter(), ((RecordingLedger) ledger).installed);
-    }
-
-    private static java.util.Properties properties(String text) {
-        java.util.Properties result = new java.util.Properties();
-        try { result.load(new java.io.StringReader(text)); } catch (java.io.IOException e) { throw new AssertionError(e); }
-        return result;
-    }
-
-    private static LocalGeneratedServiceRuntime load(String catalog) throws Exception {
-        JdbcDataSource dataSource = new JdbcDataSource();
-        dataSource.setURL("jdbc:h2:mem:extension-store-" + System.nanoTime() + ";DB_CLOSE_DELAY=-1");
-        dataSource.setUser("sa");
-        var runtime = LocalGeneratedServiceRuntime.jsonSnapshots(dataSource, new ObjectMapper(), type -> null);
-        runtime.loadPhysicalRuntimeCatalog(new ByteArrayInputStream(catalog.getBytes(StandardCharsets.UTF_8)));
-        return runtime;
+    @Test public void missingProviderCannotSettleInTheJournal() {
+        var installed = new MissingQuantumStoreAdapter("closedSettlement");
+        var error = assertThrows(UnsupportedOperationException.class,
+                () -> installed.commit(new TransactionContext(java.util.Map.of()),
+                        new QuantumEntanglementBoundary("orders", java.util.List.of("orders"))));
+        assertTrue(error.getMessage().contains("requires spp-distributed"));
+        assertTrue(error.getMessage().contains("closedSettlement"));
     }
 
     /** Test-only factory registered in META-INF/services; supports only {@code testSettlement}. */

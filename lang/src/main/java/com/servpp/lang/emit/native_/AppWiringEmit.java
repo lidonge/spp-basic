@@ -46,7 +46,7 @@ public final class AppWiringEmit {
 
     /** {@code deploymentMembers} maps an application name to the {@code Deployment} constants the compiler resolved for it. */
     public static List<String> emit(SppProject project, Map<String, List<SppService>> deployed, File javaRoot,
-                                    String basePackage, Map<String, String> deploymentMembers) throws IOException {
+                                    String basePackage, Map<String, Deployment> deploymentMembers) throws IOException {
         var diagnostics = new ArrayList<String>();
         var failed = new LinkedHashMap<String, List<String>>();
         for (var application : applications(project)) {
@@ -59,7 +59,7 @@ public final class AppWiringEmit {
                 }
                 domains.add(new DomainServices(domain, deployed.get(name)));
             }
-            var emitted = emit(application, domains, basePackage, deploymentMembers.getOrDefault(application.name(), ""));
+            var emitted = emit(application, domains, basePackage, deploymentMembers.get(application.name()));
             diagnostics.addAll(emitted.problems());
             if (!emitted.problems().isEmpty()) { failed.put(application.name(), emitted.problems()); continue; }
             File target = new File(new File(javaRoot, basePackage.replace('.', File.separatorChar)), emitted.className() + ".java");
@@ -96,15 +96,6 @@ public final class AppWiringEmit {
         out.append("    }\n\n");
         out.append("    @Override public java.util.Map<String, java.util.List<String>> applications() { return java.util.Collections.unmodifiableMap(APPLICATIONS); }\n\n");
         out.append("    @Override public boolean domainCatalogs() { return ").append(domainCatalogs).append("; }\n\n");
-        out.append("    @Override public void configure(String name, com.servpp.service.runtime.LocalGeneratedServiceRuntime runtime) {\n");
-        out.append("        String root = \"/META-INF/spp/applications/\" + name + \"/\";\n");
-        out.append("        runtime.loadAppDdlCatalog(root + \"app-ddl.properties\");\n");
-        out.append("        switch (name) {\n");
-        for (var application : applications) if (!failed.containsKey(application.name()))
-            out.append("            case ").append(literal(application.name())).append(" -> ")
-                    .append(className(application.name())).append(".configure(runtime);\n");
-        out.append("            default -> throw new IllegalStateException(\"SPP_APP_WIRING: \" + name);\n        }\n");
-        out.append("        runtime.loadRoleParticipantPlans(root + \"role-participants.properties\");\n    }\n\n");
         out.append("    @Override public com.servpp.service.runtime.GeneratedApplication boot(String name, com.servpp.service.repository.ServiceWiring wiring) {\n");
         out.append("        return switch (name) {\n");
         for (var application : applications) {
@@ -114,6 +105,15 @@ public final class AppWiringEmit {
             if (problems == null) out.append("new ").append(type).append("(new ").append(type).append(".DataSources(), wiring);\n");
             else out.append("throw new IllegalStateException(").append(literal("SPP_APP_WIRING: application " + application.name()
                     + " was not generated: " + String.join("; ", problems))).append(");\n");
+        }
+        out.append("            default -> throw new IllegalStateException(\"APP_APPLICATION_NOT_DECLARED: \" + name);\n        };\n    }\n\n");
+        out.append("    @Override public com.servpp.service.runtime.GeneratedApplication bootLocal(String name, com.servpp.service.runtime.LocalGeneratedServiceRuntime host) {\n");
+        out.append("        return switch (name) {\n");
+        for (var application : applications) {
+            var problems = failed.get(application.name());
+            out.append("            case ").append(literal(application.name())).append(" -> ");
+            if (problems == null) out.append(className(application.name())).append(".local(host);\n");
+            else out.append("throw new IllegalStateException(").append(literal("SPP_APP_WIRING: " + String.join("; ", problems))).append(");\n");
         }
         out.append("            default -> throw new IllegalStateException(\"APP_APPLICATION_NOT_DECLARED: \" + name);\n        };\n    }\n\n");
         var names = new java.util.TreeSet<String>();
@@ -148,37 +148,51 @@ public final class AppWiringEmit {
         return result;
     }
 
+    @FunctionalInterface
+    public interface Deployment {
+        String members(JdbcSources sources, List<DomainServices> domains, String basePackage);
+    }
+
+    /** Connection identities are compared during generation, before external values are read. */
+    public static final class JdbcSources {
+        private final Map<String, Map<String, String>> fields = new LinkedHashMap<>();
+        private final Map<List<String>, String> shared = new LinkedHashMap<>();
+        private final Set<String> used = new LinkedHashSet<>(Set.of("injected"));
+
+        public String add(String name, Map<String, String> config, boolean share) {
+            var key = java.util.Arrays.asList(config.get("driverClassName"), config.get("datasourceUrl"),
+                    config.getOrDefault("username", config.get("user")), config.get("password"), config.get("schema"));
+            if (share && shared.containsKey(key)) return shared.get(key);
+            String field = unique(camel(name), used);
+            if (share) shared.put(key, field);
+            fields.put(field, config);
+            return field;
+        }
+    }
+
     static Emitted emit(Application application, List<DomainServices> domains, String basePackage) {
-        return emit(application, domains, basePackage, "");
+        return emit(application, domains, basePackage, null);
     }
 
     private static List<SppService> scenariosOf(DomainServices unit) {
         return unit.services().stream().filter(service -> service.getType() == com.servpp.lang.general.IConstance.CompilationUnitType.scenario).toList();
     }
 
-    static Emitted emit(Application application, List<DomainServices> domains, String basePackage, String deploymentMembers) {
+    static Emitted emit(Application application, List<DomainServices> domains, String basePackage, Deployment deployment) {
         String className = className(application.name());
         var problems = new ArrayList<String>();
         var out = new StringBuilder();
         var rules = application.entry().getRuleBlock();
 
         // 1. DataSource holder: one JDBC source per distinct physical connection of the application's domains.
-        var sources = new LinkedHashMap<String, Map<String, String>>();       // field -> connection config
-        var sourceByConnection = new LinkedHashMap<String, String>();            // connection key -> field
-        var sourceByResource = new LinkedHashMap<String, String>();              // at/xa resource -> field
-        var usedFields = new LinkedHashSet<String>();
+        var jdbc = new JdbcSources();
+        var sources = jdbc.fields;
+        var sourceByResource = new LinkedHashMap<String, String>();
         for (var unit : domains) {
             for (var backend : unit.domain().getRuleBlock().getAppPhysicalBackends()) {
                 var config = backend.getConfiguration();
                 if (config.get("datasourceUrl") == null) continue;
-                String key = String.join("\u0000", java.util.Arrays.asList(config.get("driverClassName"), config.get("datasourceUrl"),
-                        config.get("username"), config.get("user"), config.get("password"), config.get("schema")));
-                String field = sourceByConnection.get(key);
-                if (field == null) {
-                    field = unique(camel(backend.getName()), usedFields);
-                    sourceByConnection.put(key, field);
-                    sources.put(field, config);
-                }
+                String field = jdbc.add(backend.getName(), config, true);
                 for (var binding : backend.getBindings())
                     if (binding.getKind() == AppPhysicalBinding.Kind.at || binding.getKind() == AppPhysicalBinding.Kind.xa)
                         sourceByResource.putIfAbsent(binding.getTargetName(), field);
@@ -187,6 +201,8 @@ public final class AppWiringEmit {
         String transactionResource = rules.getDefaultUpdateResource();
         String transactionSource = transactionResource == null ? null : sourceByResource.get(transactionResource);
         if (transactionSource == null && sources.size() == 1) transactionSource = sources.keySet().iterator().next();
+
+        String deploymentMembers = deployment == null ? "" : deployment.members(jdbc, domains, basePackage);
 
         // 2. Services in call-graph order, constructor-injected.
         var nodes = new LinkedHashMap<String, Node>();                          // domain.name -> node
@@ -223,16 +239,18 @@ public final class AppWiringEmit {
         out.append("    public static final java.util.List<String> DOMAINS = java.util.List.of(")
                 .append(domains.stream().map(unit -> literal(unit.domain().getName())).collect(Collectors.joining(", "))).append(");\n\n");
         out.append(deploymentMembers);
-        if (deploymentMembers.isEmpty())
-            out.append("    static void configure(com.servpp.service.runtime.LocalGeneratedServiceRuntime runtime) { }\n");
+        out.append("    static ").append(className).append(" local(com.servpp.service.runtime.LocalGeneratedServiceRuntime host) {\n");
+        out.append("        var sources = new DataSources(host.testDataSource());\n");
+        if (deployment != null) out.append("        configure(host, sources);\n");
+        out.append("        return new ").append(className).append("(sources, host.wiring());\n    }\n\n");
         out.append("    /** The JDBC resources of this application, one per distinct physical connection (PHY). */\n");
         out.append("    public static final class DataSources {\n");
         for (var field : sources.keySet()) out.append("        public final javax.sql.DataSource ").append(field).append(";\n");
-        out.append("        public DataSources() {\n");
+        out.append("        public DataSources() { this(null); }\n        public DataSources(javax.sql.DataSource injected) {\n");
         for (var entry : sources.entrySet()) {
             var c = entry.getValue();
             String user = c.get("username") != null ? c.get("username") : c.get("user");
-            out.append("            ").append(entry.getKey()).append(" = new com.servpp.service.jdbc.DriverManagerJdbcDataSource(")
+            out.append("            ").append(entry.getKey()).append(" = injected != null ? injected : new com.servpp.service.jdbc.DriverManagerJdbcDataSource(")
                     .append(expr(c.get("driverClassName"))).append(", ").append(expr(c.get("datasourceUrl"))).append(", ")
                     .append(expr(user)).append(", ").append(expr(c.get("password"))).append(", ").append(expr(c.get("schema")))
                     .append(").pooling(").append(expr(c.get("connectionPool"))).append(", ").append(expr(c.get("connectionPoolMaxSize")))
@@ -270,6 +288,10 @@ public final class AppWiringEmit {
         out.append("    @Override public java.util.List<String> domains() { return DOMAINS; }\n\n");
         out.append("    /** Every service by deployment name, as constructed above. */\n");
         out.append("    @Override public java.util.Map<String, com.servpp.service.Service> services() { return java.util.Collections.unmodifiableMap(services); }\n\n");
+        out.append("    @Override public com.servpp.service.runtime.GeneratedServiceKind serviceKind(String service) {\n        switch (service) {\n");
+        for (var node : order) out.append("            case ").append(literal(node.service.getDeploymentServiceName()))
+                .append(": return com.servpp.service.runtime.GeneratedServiceKind.").append(node.service.getGeneratedServiceKindLiteral()).append(";\n");
+        out.append("            default: return com.servpp.service.runtime.GeneratedServiceKind.UNKNOWN;\n        }\n    }\n\n");
         out.append("    @Override public Class<?> requestType(String service) {\n        return switch (service) {\n");
         for (var node : order) out.append("            case ").append(literal(node.service.getDeploymentServiceName())).append(" -> ").append(node.requestClass()).append(".class;\n");
         out.append("            default -> null;\n        };\n    }\n\n");
